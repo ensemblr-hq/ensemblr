@@ -8,14 +8,16 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::refused_as;
+use crate::support::started_run;
 use std::path::PathBuf;
 
 use crate::support::{
     Gate, HANDSHAKE, Harness, OBEYS_THE_INTERRUPT, REPLY, directory, turn_finished, updates_until,
 };
 use concierge_client::{
-    AutomationSpec, Client, ClientError, EntryKind, FailureKind, FolderTarget, NewTask,
-    NoticeRemedy, TaskInfo, TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
+    AutomationSpec, Client, EntryKind, FailureKind, FolderTarget, NewTask, NoticeRemedy, TaskInfo,
+    TaskSubscription, TriggerSpec, TurnOutcome, Update, WaitingChange,
 };
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
 
@@ -37,10 +39,6 @@ async fn task_info(client: &Client, task: TaskId) -> TaskInfo {
         .into_iter()
         .find(|info| info.id == task)
         .unwrap()
-}
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
 }
 
 /// Sends `text` to `task` and waits until Claude is answering it.
@@ -409,12 +407,7 @@ async fn an_automation_keeps_its_read_only_folders_and_its_runs_get_them() {
     };
 
     let automation = client.create_automation(spec).await.unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     assert_eq!(automation.spec.read_only, std::slice::from_ref(&photos));
     assert_eq!(

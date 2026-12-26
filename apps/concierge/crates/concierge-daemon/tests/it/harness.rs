@@ -8,15 +8,18 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::automation;
+use crate::support::started_run;
+use crate::support::{codex_task, replies};
 use std::fs;
 use std::path::PathBuf;
 
 use crate::support::{Fake, HANDSHAKE, Harness, turn, turn_finished, updates_until};
 use concierge_client::{
-    Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
-    TaskInfo, TriggerSpec, TurnOutcome, Update,
+    Author, Client, ClientError, EntryKind, FailureKind, PermissionAnswer, TaskInfo, TriggerSpec,
+    TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
 use ensemblr_pi::EXTENSION;
 
 fn harness() -> Harness {
@@ -59,27 +62,11 @@ async fn an_automations_run_starts_on_the_same_choice() {
     let harness = codex_only_ready();
     let client = harness.client().await;
     let automation = client
-        .create_automation(AutomationSpec {
-            name: "Receipts".to_owned(),
-            prompt: "Sort the new receipts".to_owned(),
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger: TriggerSpec::TerminalCommand,
-            machines: None,
-        })
+        .create_automation(automation("Receipts", TriggerSpec::TerminalCommand))
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     let started = client
         .list_tasks(false)
@@ -234,39 +221,6 @@ fn with_codex() -> Harness {
         codex: true,
         ..Fake::default()
     })
-}
-
-async fn codex_task(client: &Client) -> TaskInfo {
-    client
-        .create_task_on(
-            Some(TaskHarness::Codex),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap()
-}
-
-/// What the agent said in `task`, newest first.
-async fn replies(client: &Client, task: TaskId) -> Vec<String> {
-    client
-        .history(task, None, 100)
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Message {
-                author: Author::Claude,
-                text,
-                ..
-            } => Some(text),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

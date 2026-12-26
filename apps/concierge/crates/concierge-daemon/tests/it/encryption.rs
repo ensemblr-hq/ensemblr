@@ -11,14 +11,16 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::files_below;
 use crate::support::transcript::{INIT, RESULT, turn};
+use crate::sync::signed_in;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
 use crate::support::{HANDSHAKE, Harness, REPLY, file_with, refusal, say_past_unmapped, until};
-use concierge_client::{AccountEntry, Client, Entry, EntryKind, FailureKind};
+use concierge_client::{Client, Entry, EntryKind, FailureKind};
 use concierge_core::{AccountId, ApprovalMode, TaskId};
 use tokio::time::sleep;
 
@@ -40,15 +42,10 @@ fn daemon() -> Harness {
     Harness::sandboxed(&quick())
 }
 
-/// The one Account `client`'s daemon is signed in to.
-async fn account_of(client: &Client) -> AccountEntry {
-    client.accounts().await.unwrap().accounts[0].clone()
-}
-
 /// Waits until the server holds everything `client`'s daemon wrote.
 async fn synced(client: &Client) {
     until("every event on the server", || async {
-        let account = account_of(client).await;
+        let account = signed_in(client).await;
         account
             .sync
             .filter(|sync| sync.unsent == 0 && sync.last_synced.is_some())
@@ -58,13 +55,14 @@ async fn synced(client: &Client) {
 }
 
 /// The user's messages in `client`'s history of `task`.
-async fn messages(client: &Client, task: TaskId) -> Vec<String> {
+pub(crate) async fn messages(client: &Client, task: TaskId) -> Vec<String> {
     let Ok((entries, _subscription)) = client.attach(task).await else {
         return Vec::new();
     };
     texts(&entries)
 }
 
+/// The text of every message among `entries`.
 fn texts(entries: &[Entry]) -> Vec<String> {
     entries
         .iter()
@@ -151,19 +149,10 @@ fn plain() -> String {
 
 /// The bytes of every file under `directory`, as text.
 fn every_file_in(directory: &Path) -> Vec<String> {
-    let mut found = Vec::new();
-    let Ok(entries) = fs::read_dir(directory) else {
-        return found;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(every_file_in(&path));
-        } else {
-            found.push(String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned());
-        }
-    }
-    found
+    files_below(directory)
+        .iter()
+        .map(|(_path, bytes)| String::from_utf8_lossy(bytes).into_owned())
+        .collect()
 }
 
 const SCRATCH_TEXT: &str = "the receipts total 4711";
@@ -516,8 +505,9 @@ impl Three {
         }
     }
 
+    /// The id of the one Account `client`'s daemon is signed in to.
     async fn account(client: &Client) -> AccountId {
-        account_of(client).await.account
+        signed_in(client).await.account
     }
 }
 

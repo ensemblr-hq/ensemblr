@@ -4,12 +4,9 @@
 
 use crate::support::Harness;
 use crate::support::linked;
-use concierge_client::{ClientError, FailureKind};
+use crate::support::refused_as;
+use concierge_client::FailureKind;
 use concierge_core::{AccessLevel, ApprovalMode};
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projects_links_and_a_tasks_own_are_kept_apart() {

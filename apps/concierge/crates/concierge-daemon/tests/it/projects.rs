@@ -1,18 +1,17 @@
 //! Projects and Folders driven through `concierge-client`, with the fake
 //! `claude` from phase 2 recording where it runs and what it's given.
+use crate::support::refused_as;
+use crate::support::welcomed;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::support::{HANDSHAKE, Harness, REPLY, eventually, say, turn_finished, updates_until};
 use concierge_client::{
-    AutomationSpec, ClientError, FailureKind, PermissionAnswer, TaskStatus, TriggerSpec,
-    TurnOutcome, Update,
+    AutomationSpec, FailureKind, PermissionAnswer, TaskStatus, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use concierge_protocol::frame::{read_message, write_message};
-use concierge_protocol::handshake::{Hello, HelloReply};
-use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
-use tokio::net::UnixStream;
+use concierge_protocol::frame::write_message;
+use concierge_protocol::{ClientFrame, Request, RequestId};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
 /// turn.
@@ -25,10 +24,6 @@ const ASKS_TO_WRITE: &str = r#"<
 
 fn add_dir(path: &Path) -> String {
     format!("--add-dir={}", path.display())
-}
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
 }
 
 /// Claude Code loads the working directory's CLAUDE.md and keeps its
@@ -549,6 +544,9 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
     assert!(refused_as(&refused, FailureKind::UnknownProject));
 }
 
+/// Asks and hangs up without waiting: the daemon reads the request and
+/// then the end of the stream, which drops the requests still waiting,
+/// before the directory has gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_deleted_by_a_client_that_hangs_up_at_once_still_loses_its_directory() {
     let harness = Harness::start("");
@@ -559,20 +557,7 @@ async fn a_project_deleted_by_a_client_that_hangs_up_at_once_still_loses_its_dir
     let directory = harness.project_directory(project.id);
     assert!(directory.is_dir());
 
-    // Asks and hangs up without waiting: the daemon reads the request and
-    // then the end of the stream, which drops the requests still waiting,
-    // before the directory has gone.
-    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
-    let hello = Hello {
-        protocol: PROTOCOL_VERSION,
-        client: "a client that hangs up".to_owned(),
-    };
-    write_message(&mut stream, &hello).await.unwrap();
-    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
-    assert!(
-        matches!(reply, Some(HelloReply::Welcome { .. })),
-        "{reply:?}"
-    );
+    let mut stream = welcomed(&harness, "a client that hangs up").await;
     let frame = ClientFrame {
         id: RequestId(1),
         request: Request::DeleteProject {

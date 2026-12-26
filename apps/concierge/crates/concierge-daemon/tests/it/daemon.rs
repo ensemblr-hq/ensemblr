@@ -1,6 +1,8 @@
 //! The daemon driven through `concierge-client`, with the fake `claude`
 //! from phase 2 playing each scenario.
 
+use crate::support::welcomed;
+use crate::support::{daemon_without_claude, is_failed};
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,15 +27,6 @@ use tokio::time::{sleep, timeout};
 
 /// Reads the message and dies with "boom".
 const CRASHES: &str = "<\nstderr boom\nexit 3\n";
-
-fn is_failed(update: &Update) -> bool {
-    matches!(
-        update,
-        Update::Status {
-            status: TaskStatus::Failed { .. }
-        }
-    )
-}
 
 fn messages(history: &[Entry]) -> Vec<(Author, &str)> {
     history
@@ -198,15 +191,7 @@ async fn a_crashed_claude_puts_the_task_in_an_error_state() {
         .send_message(task.id, "hello", Vec::new())
         .await
         .unwrap();
-    let updates = updates_until(&mut subscription, |update| {
-        matches!(
-            update,
-            Update::Status {
-                status: TaskStatus::Failed { .. }
-            }
-        )
-    })
-    .await;
+    let updates = updates_until(&mut subscription, is_failed).await;
 
     let Some(Update::Status {
         status: TaskStatus::Failed { message },
@@ -356,18 +341,7 @@ async fn a_second_daemon_on_the_same_socket_refuses_to_start() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::create_dir(directory.path().join("home")).unwrap();
-    let socket = directory.path().join("concierge").join("daemon.sock");
-    let config = Config::new(
-        &socket,
-        directory.path(),
-        directory.path().join("home"),
-        None,
-    );
-    let daemon = Daemon::start(config).unwrap();
-    let client = concierge_client::Client::connect(&socket, "tests")
-        .await
-        .unwrap();
+    let (daemon, client) = daemon_without_claude(directory.path()).await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
@@ -375,15 +349,7 @@ async fn without_claude_a_message_fails_the_task_with_what_is_missing() {
         .send_message(task.id, "hello", Vec::new())
         .await
         .unwrap();
-    let updates = updates_until(&mut subscription, |update| {
-        matches!(
-            update,
-            Update::Status {
-                status: TaskStatus::Failed { .. }
-            }
-        )
-    })
-    .await;
+    let updates = updates_until(&mut subscription, is_failed).await;
 
     assert!(matches!(
         updates.last(),
@@ -424,20 +390,12 @@ async fn an_interrupt_claude_never_answers_holds_up_no_other_request() {
     assert_eq!(listed.expect("the list in time").unwrap().len(), 1);
 }
 
+/// Until the daemon stops taking requests: its answers have nowhere
+/// to go.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_daemon_stops_in_time_while_a_client_never_reads() {
     let mut harness = Harness::start(HANDSHAKE);
-    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
-    let hello = Hello {
-        protocol: PROTOCOL_VERSION,
-        client: "a client that never reads".to_owned(),
-    };
-    write_message(&mut stream, &hello).await.unwrap();
-    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
-    assert!(
-        matches!(reply, Some(HelloReply::Welcome { .. })),
-        "{reply:?}"
-    );
+    let stream = welcomed(&harness, "a client that never reads").await;
     let (_unread, mut requests) = stream.into_split();
     let written = Arc::new(AtomicU64::new(0));
     let writing = tokio::spawn({
@@ -456,8 +414,6 @@ async fn the_daemon_stops_in_time_while_a_client_never_reads() {
         }
     });
 
-    // Until the daemon stops taking requests: its answers have nowhere
-    // to go.
     timeout(PATIENCE, async {
         loop {
             let before = written.load(Ordering::Relaxed);

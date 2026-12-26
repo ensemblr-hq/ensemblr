@@ -8,13 +8,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::refusal_message as refusal;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
 use crate::support::{
     Fake, HANDSHAKE, Harness, REPLY, history, say_past_unmapped, until, updates_until,
 };
-use concierge_client::{Author, Client, ClientError, Entry, EntryKind, TaskInfo, Update};
+use concierge_client::{Author, Client, Entry, EntryKind, TaskInfo, Update};
 use concierge_core::{AccessLevel, AccountId, ApprovalMode, TaskId};
 use tokio::time::sleep;
 
@@ -104,14 +105,6 @@ async fn collaborator(client: &Client, task: TaskId) -> AccountId {
         .find(|collaborator| collaborator.email == BO)
         .unwrap_or_else(|| panic!("Bo isn't a Collaborator: {sharing:?}"));
     found.account
-}
-
-/// The message a refused request came with.
-fn refusal(error: ClientError) -> String {
-    match error {
-        ClientError::Daemon(failure) => failure.message,
-        other => panic!("not a refusal: {other:?}"),
-    }
 }
 
 /// Bo's Machine has the Task, with Bo's own settings: Sandboxed, Ask. The turn

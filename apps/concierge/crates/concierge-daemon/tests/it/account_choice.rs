@@ -6,13 +6,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::{has, quick, refusal_message as refusal};
 use std::fs;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, REPLY, say, until};
+use crate::support::{Harness, say, until};
 use concierge_client::{Client, ClientError, NewTask, NewTaskDefaults, ReachPlace};
-use concierge_core::{AccountChoice, AccountId, ApprovalMode, TaskId};
+use concierge_core::{AccountChoice, AccountId, ApprovalMode};
 use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
@@ -20,23 +21,6 @@ const ADA: &str = "ada@example.com";
 /// Long enough for a few sync rounds, so a server that was going to get
 /// something has got it.
 const ROUNDS: Duration = Duration::from_secs(3);
-
-fn quick() -> String {
-    format!("{HANDSHAKE}{REPLY}")
-}
-
-/// Whether `client`'s daemon lists `task`, archived or not.
-async fn has(client: &Client, task: TaskId) -> bool {
-    let tasks = client.list_tasks(true).await.unwrap();
-    tasks.iter().any(|info| info.id == task)
-}
-
-fn refusal(error: ClientError) -> String {
-    match error {
-        ClientError::Daemon(failure) => failure.message,
-        other => panic!("not a refusal: {other:?}"),
-    }
-}
 
 /// The Default Account `client`'s daemon answers with.
 async fn default_account(client: &Client) -> AccountChoice {

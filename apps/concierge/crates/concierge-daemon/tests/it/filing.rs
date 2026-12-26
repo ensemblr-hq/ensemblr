@@ -7,6 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::refused_as;
 use std::time::Duration;
 
 use crate::support::{
@@ -14,7 +15,7 @@ use crate::support::{
     updates_until,
 };
 use concierge_client::{
-    Client, ClientError, FailureKind, TaskInfo, TaskListEvent, TaskStatus, TurnOutcome, Update,
+    Client, FailureKind, TaskInfo, TaskListEvent, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{ApprovalMode, ProjectId, TaskId};
 use serde_json::Value;
@@ -77,10 +78,6 @@ fn title_requests(harness: &Harness) -> Vec<Value> {
         .into_iter()
         .filter(|line| line["request"]["subtype"] == "generate_session_title")
         .collect()
-}
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
 }
 
 #[tokio::test(flavor = "multi_thread")]

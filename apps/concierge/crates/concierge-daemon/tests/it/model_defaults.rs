@@ -8,12 +8,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::spare::spare;
+use crate::support::started_run;
 use std::time::Duration;
 
 use crate::support::{Fake, Harness, REPLY, eventually, say, updates_until};
 use concierge_client::{AutomationSpec, Client, NewTaskDefaults, TaskStatus, TriggerSpec, Update};
 use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
-use concierge_daemon::WarmSpareSetup;
 
 /// Answers the handshake with Claude Code's pick, Opus and Haiku, each with
 /// the effort levels it supports.
@@ -255,27 +256,11 @@ async fn an_automations_run_starts_on_claude_codes_model_and_level_whatever_the_
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     let tasks = client.list_tasks(false).await.unwrap();
     let task = tasks.iter().find(|task| task.id == run.task).unwrap();
     assert_eq!((task.model.as_deref(), task.thinking_level), (None, None));
-}
-
-/// A spare checked often, so the test doesn't wait for the usual ten
-/// seconds.
-fn spare() -> WarmSpareSetup {
-    WarmSpareSetup {
-        enabled: true,
-        max_age: Duration::from_secs(3600),
-        check_every: Duration::from_millis(50),
-        unused_after: Duration::from_secs(3600),
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

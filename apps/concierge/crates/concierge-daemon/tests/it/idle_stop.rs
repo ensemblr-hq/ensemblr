@@ -9,11 +9,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::automation;
+use crate::support::started_run;
 use std::time::{Duration, Instant};
 
 use crate::support::{Fake, HANDSHAKE, Harness, REPLY, alive, eventually, say};
-use concierge_client::{AutomationSpec, Client, TaskStatus, TriggerSpec};
-use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_client::{Client, TaskStatus, TriggerSpec};
+use concierge_core::{ApprovalMode, TaskId};
 
 /// The Chat idle time of the tests that wait it out.
 const CHAT_IDLE: Duration = Duration::from_secs(1);
@@ -32,7 +34,7 @@ fn harness(chat_idle: Duration) -> Harness {
 }
 
 /// The session id that follows `flag` on a recorded command line.
-fn session_after<'a>(invocation: &'a str, flag: &str) -> &'a str {
+pub(crate) fn session_after<'a>(invocation: &'a str, flag: &str) -> &'a str {
     let (_, rest) = invocation
         .split_once(flag)
         .unwrap_or_else(|| panic!("{flag} on {invocation}"));
@@ -49,27 +51,11 @@ async fn a_runs_claude_stops_once_its_turn_ends() {
     let harness = harness(NEVER_IDLE);
     let client = harness.client().await;
     let automation = client
-        .create_automation(AutomationSpec {
-            name: "Receipts".to_owned(),
-            prompt: "Sort the new receipts".to_owned(),
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger: TriggerSpec::LoginOrWake,
-            machines: None,
-        })
+        .create_automation(automation("Receipts", TriggerSpec::LoginOrWake))
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     eventually(|| harness.started().len() == 1).await;
     let pid = harness.started()[0];
 

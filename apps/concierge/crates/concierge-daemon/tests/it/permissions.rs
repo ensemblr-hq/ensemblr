@@ -2,6 +2,7 @@
 //! refused, auto-approved or left waiting, with the fake `claude` from
 //! phase 2 playing each scenario.
 
+use crate::support::the_answer_to;
 use std::time::Duration;
 
 use crate::support::{
@@ -11,7 +12,6 @@ use concierge_client::{
     ClientError, EntryKind, FailureKind, PermissionAnswer, Resolution, TaskStatus, Update,
 };
 use concierge_core::ApprovalMode;
-use serde_json::Value;
 use tokio::time::{sleep, timeout};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
@@ -42,14 +42,6 @@ const CALLS_WRITE: &str = r#"<
 > {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"Not there.","is_error":true}]},"session_id":"{{session_id}}","parent_tool_use_id":null}
 > {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}
 "#;
-
-fn the_answer_to(harness: &Harness, request: &str) -> Value {
-    harness
-        .stdin()
-        .into_iter()
-        .find(|line| line["response"]["request_id"] == request)
-        .unwrap_or_else(|| panic!("no answer to {request} in {:?}", harness.stdin()))
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_ask_mode_a_write_waits_for_a_clients_answer() {

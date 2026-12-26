@@ -23,20 +23,27 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use concierge_client::{
-    AccountEntry, Client, ClientError, EnsemblrProjectInfo, Entry, FailureKind, TaskEvent,
-    TaskInfo, TaskSubscription, TurnOutcome, Update,
+    AccountEntry, Author, AutomationSpec, Client, ClientError, EnsemblrProjectInfo, Entry,
+    EntryKind, FailureKind, RunInfo, TaskEvent, TaskInfo, TaskStatus, TaskSubscription,
+    TriggerSpec, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, MachineId, ProjectId, TaskId};
+use concierge_core::{
+    AccessLevel, ApprovalMode, AutomationId, Harness as TaskHarness, MachineId, ProjectId, TaskId,
+};
 use concierge_daemon::{
     Clock, ComputerUseSetup, Config, Daemon, LoginSource, Notice, Notifier, PowerEvent,
     PowerSource, Triggers, WarmSpareSetup,
 };
+use concierge_protocol::PROTOCOL_VERSION;
+use concierge_protocol::frame::{read_message, write_message};
+use concierge_protocol::handshake::{Hello, HelloReply};
 use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
 use ensemblr_pi::Pi;
-use ensemblr_sandbox::Sandbox;
+use ensemblr_sandbox::{Sandbox, candidates};
 use serde_json::Value;
 use tempfile::TempDir;
+use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 use tokio::time::{sleep, timeout};
 
@@ -1113,5 +1120,212 @@ pub(crate) fn refusal(error: ClientError) -> (FailureKind, String) {
     match error {
         ClientError::Daemon(failure) => (failure.kind, failure.message),
         other => panic!("not a refusal: {other:?}"),
+    }
+}
+
+/// Whether `error` is the daemon refusing with `kind`.
+pub(crate) fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
+    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
+}
+
+/// The words of the daemon's refusal in `error`.
+///
+/// # Panics
+///
+/// When the daemon didn't refuse.
+pub(crate) fn refusal_message(error: ClientError) -> String {
+    refusal(error).1
+}
+
+/// A turn that answers at once.
+pub(crate) fn quick() -> String {
+    format!("{HANDSHAKE}{REPLY}")
+}
+
+/// Whether `client`'s daemon lists `task`, archived or not.
+pub(crate) async fn has(client: &Client, task: TaskId) -> bool {
+    let tasks = client.list_tasks(true).await.unwrap();
+    tasks.iter().any(|info| info.id == task)
+}
+
+/// What the user said to `task`, oldest first.
+pub(crate) async fn users_messages(client: &Client, task: TaskId) -> Vec<String> {
+    let history = client.history(task, None, 100).await.unwrap().entries;
+    history
+        .iter()
+        .rev()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Message {
+                author: Author::User,
+                text,
+                ..
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the agent said in `task`, newest first.
+pub(crate) async fn replies(client: &Client, task: TaskId) -> Vec<String> {
+    client
+        .history(task, None, 100)
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .filter_map(|entry| match entry.kind {
+            EntryKind::Message {
+                author: Author::Claude,
+                text,
+                ..
+            } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// [`replies`], each trimmed and in lower case, as the live tests compare them.
+pub(crate) async fn normalized_replies(client: &Client, task: TaskId) -> Vec<String> {
+    replies(client, task)
+        .await
+        .iter()
+        .map(|reply| reply.trim().to_lowercase())
+        .collect()
+}
+
+/// The answer the fake `claude` of `harness` got to `request`.
+pub(crate) fn the_answer_to(harness: &Harness, request: &str) -> Value {
+    harness
+        .stdin()
+        .into_iter()
+        .find(|line| line["response"]["request_id"] == request)
+        .unwrap_or_else(|| panic!("no answer to {request} in {:?}", harness.stdin()))
+}
+
+/// Whether `update` says the Task failed.
+pub(crate) fn is_failed(update: &Update) -> bool {
+    matches!(
+        update,
+        Update::Status {
+            status: TaskStatus::Failed { .. }
+        }
+    )
+}
+
+/// The prompt of [`automation`].
+pub(crate) const PROMPT: &str = "Sort the new receipts";
+
+/// An Automation called `name` that starts from `trigger`: at Full access in
+/// Auto, in no Project, with [`PROMPT`].
+pub(crate) fn automation(name: &str, trigger: TriggerSpec) -> AutomationSpec {
+    AutomationSpec {
+        name: name.to_owned(),
+        prompt: PROMPT.to_owned(),
+        project: None,
+        folders: Vec::new(),
+        read_only: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Auto,
+        trigger,
+        machines: None,
+    }
+}
+
+/// Runs `automation` now and returns its Run.
+///
+/// # Panics
+///
+/// When the daemon refuses, or only queues the request.
+pub(crate) async fn started_run(client: &Client, automation: AutomationId) -> RunInfo {
+    client
+        .run_automation_now(automation)
+        .await
+        .unwrap()
+        .started()
+        .unwrap()
+}
+
+/// A new Codex Task at Full access in Ask, with no Grants.
+pub(crate) async fn codex_task(client: &Client) -> TaskInfo {
+    client
+        .create_task_on(
+            Some(TaskHarness::Codex),
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            Some(Vec::new()),
+        )
+        .await
+        .unwrap()
+}
+
+/// A connection to `harness`'s daemon, made by hand as the client `name` and
+/// welcomed, for a test that hangs up or stops reading.
+pub(crate) async fn welcomed(harness: &Harness, name: &str) -> UnixStream {
+    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        client: name.to_owned(),
+    };
+    write_message(&mut stream, &hello).await.unwrap();
+    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
+    assert!(
+        matches!(reply, Some(HelloReply::Welcome { .. })),
+        "{reply:?}"
+    );
+    stream
+}
+
+/// A daemon in `directory` with no `claude`, and a client of it.
+pub(crate) async fn daemon_without_claude(directory: &Path) -> (Daemon, Client) {
+    fs::create_dir(directory.join("home")).unwrap();
+    let socket = directory.join("concierge").join("daemon.sock");
+    let config = Config::new(&socket, directory, directory.join("home"), None);
+    let daemon = Daemon::start(config).unwrap();
+    let client = Client::connect(&socket, "tests").await.unwrap();
+    (daemon, client)
+}
+
+/// Every file below `directory`, with its bytes; none when it can't be read.
+pub(crate) fn files_below(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                files_below(&path)
+            } else {
+                vec![(path.clone(), fs::read(&path).unwrap())]
+            }
+        })
+        .collect()
+}
+
+/// The sandbox a live test runs Tasks below Full access in, or `None`, with
+/// the reason printed, when this machine has none or `concierge-sandbox-init`
+/// isn't built beside the test binary.
+pub(crate) async fn live_sandbox() -> Option<Sandbox> {
+    let init = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .and_then(Path::parent)
+        .map(|target| target.join("concierge-sandbox-init"))
+        .filter(|init| init.is_file());
+    let Some(init) = init else {
+        eprintln!("skipping: build concierge-sandbox-init first");
+        return None;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    match Sandbox::probe(candidates(&[path.as_os_str()]), init).await {
+        Ok(sandbox) => Some(sandbox),
+        Err(unavailable) => {
+            eprintln!("skipping: {unavailable}");
+            None
+        }
     }
 }

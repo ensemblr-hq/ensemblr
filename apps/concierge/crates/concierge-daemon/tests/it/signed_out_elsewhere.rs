@@ -7,13 +7,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::encryption::messages;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
 use crate::support::{
     HANDSHAKE, Harness, REPLY, refusal, this, turn_finished, until, updates_until,
 };
-use concierge_client::{AccountEntry, AccountThing, Client, EntryKind, FailureKind};
+use concierge_client::{AccountEntry, AccountThing, Client, FailureKind};
 use concierge_core::{AccountChoice, AccountId, ApprovalMode, MachineId, TaskId};
 use tokio::time::sleep;
 
@@ -30,20 +31,6 @@ fn daemon() -> Harness {
 
 async fn only(client: &Client) -> AccountEntry {
     client.accounts().await.unwrap().accounts[0].clone()
-}
-
-/// The user's messages in `client`'s history of `task`.
-async fn messages(client: &Client, task: TaskId) -> Vec<String> {
-    let Ok((entries, _subscription)) = client.attach(task).await else {
-        return Vec::new();
-    };
-    entries
-        .iter()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::Message { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// How many times `client`'s history of `task` holds the first message.

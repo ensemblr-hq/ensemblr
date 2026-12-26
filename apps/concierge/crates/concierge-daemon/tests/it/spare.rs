@@ -5,11 +5,11 @@
 //! starts and check which process got a Task.
 
 #![expect(
-    clippy::unwrap_used,
     clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::idle_stop::session_after;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::process::Command;
@@ -25,7 +25,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 
 /// A spare that is checked often, so tests don't wait for the usual ten
 /// seconds, and otherwise lives for the whole test.
-fn spare() -> WarmSpareSetup {
+pub(crate) fn spare() -> WarmSpareSetup {
     WarmSpareSetup {
         enabled: true,
         max_age: HOUR,
@@ -74,10 +74,7 @@ fn kill(pid: u32) {
 
 /// The Claude Code session id on a recorded command line.
 fn session_of(invocation: &str) -> &str {
-    let (_, rest) = invocation
-        .split_once("--session-id=")
-        .expect("a new session's command line");
-    rest.split_whitespace().next().unwrap()
+    session_after(invocation, "--session-id=")
 }
 
 /// The only start since is the next spare.

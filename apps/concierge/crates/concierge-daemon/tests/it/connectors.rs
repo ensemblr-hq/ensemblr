@@ -6,6 +6,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::refused_as;
+use crate::support::say;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
@@ -14,10 +16,9 @@ use crate::support::{
     Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
 };
 use concierge_client::{
-    AutomationSpec, ClaudeStatus, Client, ClientError, ConnectorChangeSpec, ConnectorInfo,
-    ConnectorScope, ConnectorStatus, ConnectorsReport, EntryKind, FailureKind,
-    NamedConnectorSetting, PermissionAnswer, PermissionPrompt, TaskListEvent, TaskSubscription,
-    TriggerSpec, Update,
+    AutomationSpec, ClaudeStatus, Client, ConnectorChangeSpec, ConnectorInfo, ConnectorScope,
+    ConnectorStatus, ConnectorsReport, EntryKind, FailureKind, NamedConnectorSetting,
+    PermissionAnswer, PermissionPrompt, TaskListEvent, TaskSubscription, TriggerSpec, Update,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AskReason, AutomationId, ConnectorKind, ConnectorSetting,
@@ -60,10 +61,6 @@ fn named<'a>(report: &'a ConnectorsReport, name: &str) -> &'a ConnectorInfo {
         .unwrap_or_else(|| panic!("no {name} in {report:#?}"))
 }
 
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
-}
-
 /// Starts a Task's `claude` at `level` with one message, and waits for its
 /// turn to end.
 async fn run_task(client: &Client, level: AccessLevel, mode: ApprovalMode) -> TaskId {
@@ -71,12 +68,7 @@ async fn run_task(client: &Client, level: AccessLevel, mode: ApprovalMode) -> Ta
         .create_task_at(level, mode, None, Vec::new())
         .await
         .unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(client, task.id, "hello").await;
     task.id
 }
 
@@ -206,16 +198,8 @@ async fn every_scope_says_something(client: &Client) -> (ProjectId, TaskId, Auto
         .id;
     let automation = client
         .create_automation(AutomationSpec {
-            name: "Triage".to_owned(),
-            prompt: "Triage the inbox".to_owned(),
-            project: Some(project),
-            folders: Vec::new(),
-            read_only: Vec::new(),
             access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger: TriggerSpec::TerminalCommand,
-            machines: None,
+            ..triage(Some(project))
         })
         .await
         .unwrap()
@@ -453,6 +437,7 @@ async fn below_full_access_an_app_is_forwarded_and_what_is_off_still_left_out() 
     );
 }
 
+/// The same change again changes nothing, so nothing starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_a_tasks_connectors_starts_its_claude_again() {
     let harness = harness(false);
@@ -468,18 +453,12 @@ async fn changing_a_tasks_connectors_starts_its_claude_again() {
         )
         .await
         .unwrap();
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message(task, "again", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task, "again").await;
 
     eventually(|| harness.started().len() == 2).await;
     let settings = flag(&harness, "--settings").expect("inline settings");
     assert!(settings.contains("\"serverName\":\"linear\""), "{settings}");
 
-    // The same change again changes nothing, so nothing starts again.
     client
         .set_connectors(
             ConnectorScope::Task { task },
@@ -532,6 +511,10 @@ async fn below_full_access_a_program_runs_on_the_host_in_place_of_the_users() {
     assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
 }
 
+/// The sandbox that keeps the Folder read only would keep Apple Events
+/// from rea too, so rea runs on the host and the init pipes to it there.
+///
+/// This sandbox shows the file system where it is, so the init too.
 #[tokio::test(flavor = "multi_thread")]
 async fn at_full_access_with_a_read_only_folder_a_program_runs_on_the_host() {
     let harness = harness(true);
@@ -552,15 +535,8 @@ async fn at_full_access_with_a_read_only_folder_a_program_runs_on_the_host() {
         )
         .await
         .unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task.id, "hello").await;
 
-    // The sandbox that keeps the Folder read only would keep Apple Events
-    // from rea too, so rea runs on the host and the init pipes to it there.
     assert!(
         harness.sandbox_arguments().is_some(),
         "an unsandboxed claude"
@@ -570,7 +546,6 @@ async fn at_full_access_with_a_read_only_folder_a_program_runs_on_the_host() {
         serde_json::from_str(&fs::read_to_string(given).unwrap()).unwrap();
     let rea = &config["mcpServers"]["rea"];
     assert_eq!(rea["args"][0], "--pipe", "{config}");
-    // This sandbox shows the file system where it is, so the init too.
     assert_eq!(rea["command"], "/nowhere/init", "{config}");
 }
 
@@ -716,12 +691,7 @@ async fn a_projects_own_connector_shows_only_where_its_tasks_run() {
         .await
         .unwrap()
         .id;
-    let mut subscription = client.subscribe_task(inside).await.unwrap();
-    client
-        .send_message(inside, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, inside, "hello").await;
     holding(&client, 2).await;
     let outside = client
         .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
@@ -731,14 +701,8 @@ async fn a_projects_own_connector_shows_only_where_its_tasks_run() {
     let spec = |project| AutomationSpec {
         name: "Ledger".to_owned(),
         prompt: "Balance it".to_owned(),
-        project,
-        folders: Vec::new(),
-        read_only: Vec::new(),
         access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Auto,
-        trigger: TriggerSpec::TerminalCommand,
-        machines: None,
+        ..triage(project)
     };
     let in_project = client
         .create_automation(spec(Some(project)))
@@ -918,6 +882,13 @@ fn slow_reply() -> String {
     format!("{REPLY}sleep 2\n")
 }
 
+/// rea is Off by default but Allowed in the Project, so its Tasks host
+/// it while the defaults' probe leaves it out.
+///
+/// Its `claude` hasn't answered yet, so nothing else starts beside it.
+///
+/// The probe starts rea, which the defaults turn off, as the Task did:
+/// it leaves nothing out. The Task's own `--settings` names its file.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted() {
     let harness = Harness::with(&Fake {
@@ -930,8 +901,6 @@ async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted
     let client = harness.client().await;
     learned(&client).await;
     assert_eq!(probes(&harness), 1);
-    // rea is Off by default but Allowed in the Project, so its Tasks host
-    // it while the defaults' probe leaves it out.
     let project = client
         .create_project("Reverse", Vec::new())
         .await
@@ -963,20 +932,12 @@ async fn the_probe_after_a_launch_waits_for_its_answer_and_starts_what_it_hosted
         .await
         .unwrap()
         .id;
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client
-        .send_message(task, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    say(&client, task, "hello").await;
     assert!(flag(&harness, "--mcp-config").is_some(), "rea isn't hosted");
 
-    // Its `claude` hasn't answered yet, so nothing else starts beside it.
     assert_eq!(probes(&harness), 1);
 
     eventually(|| probes(&harness) == 2).await;
-    // The probe starts rea, which the defaults turn off, as the Task did:
-    // it leaves nothing out. The Task's own `--settings` names its file.
     eventually(|| flag(&harness, "--settings").is_none()).await;
     assert_eq!(
         harness.probe_directory(),

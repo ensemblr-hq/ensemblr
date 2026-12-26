@@ -8,6 +8,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::files_below;
+use crate::support::server::Probe;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -15,16 +17,13 @@ use std::time::Duration;
 use crate::support::server::{Server, open};
 use crate::support::{Fake, HANDSHAKE, Harness, REPLY, history, say, until};
 use concierge_client::{Client, Entry, EntryKind};
-use concierge_core::{ApprovalMode, EmailAddress, MachineId, SignInCode, TaskId};
+use concierge_core::{ApprovalMode, TaskId};
 use concierge_event::tombstone;
 use ensemblr_crypto::PublishedKey;
-use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use rusqlite::{Connection, OpenFlags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::sleep;
-use uuid::Uuid;
 
 const ADA: &str = "ada@example.com";
 
@@ -86,56 +85,6 @@ async fn get(url: &str) -> (u16, Vec<u8>) {
         .and_then(|status| status.parse().ok())
         .expect("a status");
     (status, answer[split + 4..].to_vec())
-}
-
-/// A fresh Machine of the Account that only looks at what the server holds.
-struct Probe {
-    client: SyncClient,
-    token: MachineToken,
-}
-
-impl Probe {
-    async fn join(server: &Server) -> Self {
-        let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
-        let email = EmailAddress::parse(ADA).unwrap();
-        client.request_code(&email).await.unwrap();
-        let code = SignInCode::parse(&server.code(ADA)).unwrap();
-        let signed = client
-            .sign_in(&SignInRequest {
-                email,
-                code,
-                machine: MachineId::from_uuid(Uuid::from_u128(0x0b5e)),
-                machine_name: "probe".to_owned(),
-                new_account_keys: None,
-            })
-            .await
-            .unwrap();
-        Self {
-            client,
-            token: signed.token,
-        }
-    }
-
-    /// Every event the server holds of `task`.
-    async fn events_of(&self, task: TaskId) -> Vec<WireEvent> {
-        let pulled = self
-            .client
-            .pull(
-                &self.token,
-                &PullRequest {
-                    holds: Vec::new(),
-                    shared_applied: None,
-                    removed_after: None,
-                },
-            )
-            .await
-            .unwrap();
-        pulled
-            .events
-            .into_iter()
-            .filter(|event| event.task == Some(task.uuid()))
-            .collect()
-    }
 }
 
 /// A copy of the history database in `data`, opened to read.
@@ -241,24 +190,6 @@ async fn file_of(url: &str, number: u64) -> (u16, Vec<u8>) {
 
 fn number_u32(number: u64) -> u32 {
     u32::try_from(number).unwrap()
-}
-
-/// Every file below `directory`, with its bytes.
-fn files_below(directory: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .flat_map(|entry| {
-            let path = entry.path();
-            if path.is_dir() {
-                files_below(&path)
-            } else {
-                vec![(path.clone(), fs::read(&path).unwrap())]
-            }
-        })
-        .collect()
 }
 
 fn holds(bytes: &[u8], text: &str) -> bool {
@@ -547,7 +478,7 @@ async fn a_task_removed_from_the_server_leaves_only_tombstones_on_the_server_and
         .then_some(())
     })
     .await;
-    let probe = Probe::join(&server).await;
+    let probe = Probe::sign_in(&server, ADA).await;
     for (what, events) in [
         ("the server", probe.events_of(task).await.len()),
         ("A", payloads(&a.data(), task).len()),
@@ -578,6 +509,8 @@ async fn a_task_removed_from_the_server_leaves_only_tombstones_on_the_server_and
     assert_eq!(get(&copies[0].url).await.0, 404, "its copy went with it");
 }
 
+/// Give B's push a chance to bring something back, then look at what a
+/// Machine that joins now is given.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_was_off_for_the_removal_drops_its_originals_and_brings_nothing_back() {
     let server = Server::start(open()).await;
@@ -613,10 +546,8 @@ async fn a_machine_that_was_off_for_the_removal_drops_its_originals_and_brings_n
         .then_some(())
     })
     .await;
-    // Give B's push a chance to bring something back, then look at what a
-    // Machine that joins now is given.
     sleep(Duration::from_millis(500)).await;
-    let probe = Probe::join(&server).await;
+    let probe = Probe::sign_in(&server, ADA).await;
     let held = probe.events_of(task).await;
     assert_ne!(held.len(), 0);
     assert!(

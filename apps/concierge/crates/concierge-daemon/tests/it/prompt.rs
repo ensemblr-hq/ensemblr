@@ -1,6 +1,7 @@
 //! What a Task's `claude` is told about Concierge and the Task (ADR 0036),
 //! read from the arguments the fake `claude` from phase 2 writes down.
 
+use crate::support::started_run;
 use crate::support::{
     Fake, HANDSHAKE, Harness, REPLY, TERMINAL_CLIENT, say, turn_finished, updates_until,
 };
@@ -142,12 +143,7 @@ async fn a_run_is_told_its_automation_and_what_started_it() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     let (_, mut subscription) = client.attach(run.task).await.unwrap();
     if subscription.state().task.status == TaskStatus::Working {
         updates_until(&mut subscription, turn_finished).await;

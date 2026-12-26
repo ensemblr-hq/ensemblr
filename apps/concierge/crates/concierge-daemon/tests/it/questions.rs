@@ -2,6 +2,7 @@
 //! Approval mode, answered, declined, refused when a reply doesn't fit,
 //! withdrawn, and raised as a notification when nobody watches (ADR 0038).
 
+use crate::support::the_answer_to;
 use crate::support::{
     Gate, HANDSHAKE, Harness, eventually, in_auto_mode, turn_finished, updates_until,
 };
@@ -11,7 +12,7 @@ use concierge_client::{
 };
 use concierge_core::ApprovalMode;
 use concierge_daemon::Need;
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Reads the message, asks two Questions, reads the answer and ends the
 /// turn.
@@ -65,14 +66,6 @@ fn awaiting_answer(update: &Update) -> bool {
         == Update::Status {
             status: TaskStatus::AwaitingAnswer,
         }
-}
-
-fn the_answer_to(harness: &Harness, request: &str) -> Value {
-    harness
-        .stdin()
-        .into_iter()
-        .find(|line| line["response"]["request_id"] == request)
-        .unwrap_or_else(|| panic!("no answer to {request} in {:?}", harness.stdin()))
 }
 
 fn questions_entry(updates: &[Update]) -> EntryKind {

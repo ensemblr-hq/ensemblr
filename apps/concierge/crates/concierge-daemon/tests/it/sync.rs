@@ -215,7 +215,7 @@ impl Probe {
 }
 
 /// The one Account `client`'s daemon is signed in to.
-async fn signed_in(client: &Client) -> AccountEntry {
+pub(crate) async fn signed_in(client: &Client) -> AccountEntry {
     let status = client.accounts().await.unwrap();
     assert_eq!(status.accounts.len(), 1, "{status:?}");
     status.accounts[0].clone()
