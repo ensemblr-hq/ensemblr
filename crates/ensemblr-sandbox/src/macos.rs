@@ -37,11 +37,9 @@ use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use ensemblr_base::Harness;
 use tokio::process::Command;
-use tokio::time::timeout;
 
 use crate::network::NetworkPolicy;
 use crate::proxy::{Endpoint, Proxy, ProxyError};
@@ -74,9 +72,6 @@ pub(crate) fn init_inside(init: &Path) -> PathBuf {
 /// What an earlier sandbox may have left in a session directory. Its
 /// temporary directory goes with the sandbox that made it.
 pub(crate) const LEFTOVERS: [&str; 2] = [SETTINGS, MCP_CONFIG];
-
-/// How long a probe gets.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the probe runs.
 const PROBE_PROGRAM: &str = "/usr/bin/true";
@@ -297,12 +292,7 @@ pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
         }
     }
     for directory in &ancestors(folders) {
-        deny(
-            &mut profile,
-            "file-write-unlink file-write-create",
-            "literal",
-            directory,
-        )?;
+        keep_in_place(&mut profile, directory)?;
     }
     pin_writable(&mut profile, reach)?;
     Ok(profile)
@@ -322,12 +312,7 @@ fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError>
             .parent()
             .is_some_and(|parent| shown.get(parent) == Show::Write);
         if show == Show::Write && inside && !in_writable {
-            deny(
-                profile,
-                "file-write-unlink file-write-create",
-                "literal",
-                path,
-            )?;
+            keep_in_place(profile, path)?;
         }
     }
     Ok(())
@@ -356,7 +341,15 @@ fn trust_service(reach: &Reach) -> bool {
 /// The Seatbelt profile for a sandbox that reaches `reach`, whose session
 /// directory is `session` and whose proxy listens on `proxy_port`. `init`,
 /// which a Connector's program on this computer is reached through
-/// (ADR 0056), can be read and so run, wherever it is, and not written.
+/// (ADR 0056), can be read and so run, wherever it is, and not written: no
+/// sandbox can swap the program another Task's sandbox runs.
+///
+/// The protected paths are denied after the writable directories they're in,
+/// so those stay whole. A path can be looked up through every directory
+/// above what's shown, though those directories can't be listed. None of the
+/// directories above what a rule decides can be moved aside or replaced, so
+/// every path keeps the rule that holds it, and nor can what is writable
+/// inside a read-only Folder.
 ///
 /// # Errors
 ///
@@ -371,7 +364,6 @@ pub(crate) fn profile(
     let mut profile = String::from("(version 1)\n(deny default)\n");
     profile.push_str(BASE);
     network(&mut profile, reach, proxy_port);
-    // What a rule decides, and of those what the sandbox reaches.
     let mut decided: Vec<PathBuf> = Vec::new();
     let mut reached: Vec<PathBuf> = Vec::new();
     for (path, show) in reach.shown().iter() {
@@ -392,33 +384,20 @@ pub(crate) fn profile(
         "subpath",
         &temporary,
     );
-    // Read-only wherever it is, so no sandbox can swap the program another
-    // Task's sandbox runs.
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
     let login = keychain(&mut profile, reach.home());
     reached.extend([settings, servers, temporary, login, init.to_owned()]);
     decided.extend(reached.iter().cloned());
-    // Over the writable directories they're in, so those stay whole.
     for path in reach.protected() {
         deny(&mut profile, "file-write*", "subpath", path)?;
         decided.push(path.clone());
     }
-    // A path can be looked up through every directory above what's shown,
-    // though those directories can't be listed.
     for directory in &ancestors(&reached) {
         allow(&mut profile, "file-read-metadata", "literal", directory);
     }
-    // None of the directories above what a rule decides can be moved aside
-    // or replaced, so every path keeps the rule that holds it. Nor can what
-    // is writable inside a read-only Folder.
     for directory in &ancestors(&decided) {
-        deny(
-            &mut profile,
-            "file-write-unlink file-write-create",
-            "literal",
-            directory,
-        )?;
+        keep_in_place(&mut profile, directory)?;
     }
     pin_writable(&mut profile, reach)?;
     Ok(profile)
@@ -515,6 +494,21 @@ fn allow(profile: &mut String, operations: &str, filter: &str, path: &Path) {
     }
 }
 
+/// Keeps `path` from being removed or created again, so it can't be moved
+/// aside or replaced.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when `path` can't be named in the profile.
+fn keep_in_place(profile: &mut String, path: &Path) -> Result<(), SandboxError> {
+    deny(
+        profile,
+        "file-write-unlink file-write-create",
+        "literal",
+        path,
+    )
+}
+
 /// Writes `(deny <operations> (<filter> "<path>"))`. A path that isn't
 /// Unicode can't be written into a profile, and leaving it out would let
 /// the sandbox reach it, so it fails instead (ADR 0093).
@@ -598,21 +592,7 @@ pub(crate) async fn try_sandbox(program: &Path, _init: &Path) -> Result<(), Stri
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    match timeout(PROBE_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) if output.status.success() => Ok(()),
-        Ok(Ok(output)) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(stderr.trim().lines().last().map_or_else(
-                || format!("it exited with {}", output.status),
-                str::to_owned,
-            ))
-        }
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!(
-            "it didn't finish within {} seconds",
-            PROBE_TIMEOUT.as_secs()
-        )),
-    }
+    sandbox::probed(&mut command).await
 }
 
 /// Always fails: Seatbelt can't put a layer of its own over a directory.
