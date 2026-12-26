@@ -190,7 +190,15 @@ fn restart(file: &mut File, hasher: &mut Sha256) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies `reader` to the end of `file`, `have` bytes in, until it ends.
+/// Copies `reader` to the end of `file`, `have` bytes in, until it ends,
+/// feeding `hasher` and telling `progress` how far it is. `partial` is
+/// `file`'s path, which a storage error names.
+///
+/// # Errors
+///
+/// [`DictationError::Download`] when the read fails or the bytes don't come
+/// to the expected size, [`DictationError::DownloadCancelled`] when
+/// `progress` breaks, and a storage error when `file` can't be written.
 fn receive(
     mut reader: Box<dyn Read>,
     file: &mut File,
@@ -208,11 +216,7 @@ fn receive(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(DictationError::Download(error.to_string())),
         };
-        let Some(chunk) = buffer.get(..read) else {
-            return Err(DictationError::Download(
-                "the connection reported more bytes than it was given room for".to_owned(),
-            ));
-        };
+        let chunk = &buffer[..read];
         have += u64::try_from(read).unwrap_or(u64::MAX);
         if have > expected.size {
             return Err(DictationError::Download(
