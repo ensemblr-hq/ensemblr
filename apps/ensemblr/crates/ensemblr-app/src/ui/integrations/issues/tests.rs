@@ -196,7 +196,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
     use ensemblr_core::integrations::{
-        IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+        IssueAccountId, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     };
     use gpui::AppContext as _;
 
@@ -208,7 +208,8 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use crate::strings::integrations::{linear as words, trackers};
 
     cx.update(ensemblr_ui::theme::init);
-    let account = IssueAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let account: IssueAccountId =
+        LinearAccountId::from_uuid(uuid::Uuid::from_u128(42)).into();
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(

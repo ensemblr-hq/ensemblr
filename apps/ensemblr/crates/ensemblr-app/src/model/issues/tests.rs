@@ -578,7 +578,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
 
 /// The account `n` as the integrations feed names it.
 fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
-    ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n))
+    ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n)).into()
 }
 
 /// The feed's answer with each of `accounts` in the state given.
