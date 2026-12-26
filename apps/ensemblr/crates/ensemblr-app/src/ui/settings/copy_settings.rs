@@ -132,6 +132,10 @@ impl Render for CopyView {
                 if !plan.left_out.is_empty() {
                     lines.push(note(words::left_out(&plan.left_out), cx));
                 }
+                lines.push(note(
+                    crate::strings::automation_machines::COPY_NOTE.get(),
+                    cx,
+                ));
                 v_flex().gap_1().children(lines).into_any_element()
             }
             (Some(Err(())), _) => alert(

@@ -15,7 +15,9 @@ use gpui::{
 use gpui_component::button::ButtonVariant;
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
+use crate::model::automation_machines::card::{Card, card as automation_card};
 use crate::state::app::AppState;
+use crate::strings::automation_machines as automation_words;
 use crate::strings::fleet as words;
 use crate::strings::{copy, integrations::kaneo};
 
@@ -150,6 +152,34 @@ fn lost_block(name: &str, rows: &[LostRow], cx: &App) -> Div {
     )
 }
 
+/// What removing `key`, called `name`, does to the automations of the Fleet
+/// `card` shows: one paragraph on them, and one on who hears of it later.
+fn automations(card: &Card, key: MachineKey, name: &str) -> Vec<SharedString> {
+    let selected_env = card.selected.as_ref().map(|(env, _)| *env);
+    let selected = card
+        .members
+        .iter()
+        .any(|member| member.key == key && Some(member.env) == selected_env);
+    let stopping = card.waiting.iter().any(|waited| waited.key == key);
+    let about = if selected {
+        Some(automation_words::remove_selected(name))
+    } else {
+        card.selected
+            .as_ref()
+            .filter(|_| stopping)
+            .map(|(_, selected)| automation_words::give_up_body(selected, name))
+    };
+    let Some(about) = about else {
+        return Vec::new();
+    };
+    let unreached = card.unreached(key);
+    let later = (!unreached.is_empty()).then(|| automation_words::unheard(&unreached));
+    std::iter::once(about)
+        .chain(later)
+        .map(SharedString::from)
+        .collect()
+}
+
 /// Asks before removing `key`, `name` to the user, naming the Machines it
 /// `added` and what to do if it is lost, from `app`'s integrations.
 /// Opens the dialog in `window` through `cx`.
@@ -162,11 +192,17 @@ pub(crate) fn confirm(
     cx: &mut App,
 ) {
     let lost = lost_rows(app.read(cx).issues().info.as_ref());
+    let automations = automations(
+        &automation_card(&app.read(cx).automation_machines(None)),
+        key,
+        name,
+    );
     let view = cx.new(|_| Remove {
         app: app.clone(),
         key,
         name: name.to_owned(),
         body: words::remove_body(name, !lost.is_empty(), added).into(),
+        automations,
         lost,
     });
     dialog::open(Size::Small, &view, window, cx);
@@ -178,6 +214,9 @@ struct Remove {
     key: MachineKey,
     name: String,
     body: SharedString,
+    /// What removing it does to the automations, when it runs them or is
+    /// still waited for.
+    automations: Vec<SharedString>,
     /// What to do if the Machine is lost.
     lost: Vec<LostRow>,
 }
@@ -187,6 +226,11 @@ impl Render for Remove {
         v_flex()
             .gap(px(space::CARD))
             .child(div().text_body().child(self.body.clone()))
+            .children(
+                self.automations
+                    .iter()
+                    .map(|paragraph| div().text_body().child(paragraph.clone())),
+            )
             .children((!self.lost.is_empty()).then(|| lost_block(&self.name, &self.lost, cx)))
     }
 }
@@ -227,6 +271,34 @@ mod tests {
     };
 
     use super::lost_rows;
+
+    #[test]
+    fn removing_the_selected_or_a_stopping_machine_says_what_the_automations_do() {
+        use crate::model::automation_machines::card::card;
+        use crate::model::automation_machines::testing::{all_say, fleet, key, named};
+
+        let stopping = [named(3, "build-box")];
+        let shown = card(&all_say(fleet(), Some(&named(2, "Studio")), &stopping));
+
+        let selected = super::automations(&shown, key(2), "Studio");
+        let waited = super::automations(&shown, key(3), "build-box");
+        let other = super::automations(&shown, key(1), "This Mac");
+
+        assert_eq!(
+            selected,
+            [crate::strings::automation_machines::remove_selected(
+                "Studio"
+            )]
+        );
+        assert_eq!(
+            waited,
+            [crate::strings::automation_machines::give_up_body(
+                "Studio",
+                "build-box"
+            )]
+        );
+        assert_eq!(other.len(), 0);
+    }
 
     #[test]
     fn the_removal_dialog_has_a_row_for_each_service_and_the_shared_rows() {
