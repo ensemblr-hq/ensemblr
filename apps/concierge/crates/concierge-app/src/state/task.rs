@@ -685,7 +685,8 @@ fn failed_feed(error: &ClientError) -> TaskFeed {
 }
 
 /// Runs `call` until it succeeds or fails in a way waiting won't fix,
-/// pausing longer each time, as the client's own subscriptions do.
+/// pausing longer each time, as the client's own subscriptions do, and
+/// returns what it answered.
 ///
 /// # Errors
 ///
@@ -694,12 +695,9 @@ pub(crate) async fn retrying<T, F>(call: impl FnMut() -> F) -> Result<T, ClientE
 where
     F: Future<Output = Result<T, ClientError>>,
 {
-    concierge_client::retry_from(
-        RETRY_START,
-        "the daemon didn't answer; trying again",
-        call,
-        ClientError::is_transient,
-    )
+    concierge_client::retry_from(RETRY_START, call, ClientError::is_transient, |error| {
+        tracing::debug!(%error, "the daemon didn't answer; trying again");
+    })
     .await
 }
 

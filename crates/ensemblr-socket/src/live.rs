@@ -99,27 +99,26 @@ pub(crate) async fn retry<T, E: Display, F>(
 where
     F: Future<Output = Result<T, E>>,
 {
-    retry_from(
-        Duration::from_millis(100),
-        "the daemon is still unreachable",
-        operation,
-        transient,
-    )
+    retry_from(Duration::from_millis(100), operation, transient, |error| {
+        tracing::debug!(%error, "the daemon is still unreachable");
+    })
     .await
 }
 
 /// Tries `operation` immediately, and again after each failure `transient`
-/// accepts, logging `waiting` and pausing `pause` first, twice as long each
-/// time, up to two seconds.
+/// accepts, handing that failure to `failed` and then pausing: `pause` the
+/// first time, twice as long each time after, up to two seconds. Returns the
+/// value of the first call that succeeds. `failed` logs in the caller's
+/// module, so each caller keeps its own tracing target.
 ///
 /// # Errors
 ///
 /// The first failure `transient` declines.
-pub async fn retry_from<T, E: Display, F>(
+pub async fn retry_from<T, E, F>(
     mut pause: Duration,
-    waiting: &str,
     mut operation: impl FnMut() -> F,
     transient: impl Fn(&E) -> bool,
+    failed: impl Fn(&E),
 ) -> Result<T, E>
 where
     F: Future<Output = Result<T, E>>,
@@ -127,7 +126,7 @@ where
     loop {
         match operation().await {
             Err(error) if transient(&error) => {
-                tracing::debug!(%error, "{waiting}");
+                failed(&error);
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(Duration::from_secs(2));
             }
