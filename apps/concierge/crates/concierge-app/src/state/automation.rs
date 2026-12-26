@@ -7,7 +7,7 @@ mod prompt_file;
 
 pub(crate) use prompt_file::directory as prompts_directory;
 
-use concierge_client::{AccountMachine, ConnectorScope, RunNow, run_now_asked};
+use concierge_client::{AccountMachine, ConnectorScope, RunNow};
 use concierge_core::{
     AccountChoice, ApprovalMode, AutomationId, FolderMode, MachineId, ProjectId, TaskId,
 };
@@ -18,11 +18,12 @@ use crate::model::approval::{NeverAskQuestion, ask_before};
 use crate::model::automations::form::{Field, Shown, field_error, refusal};
 use crate::model::automations::machines::this_machine;
 use crate::model::automations::tabs::{AutomationTab, Mark, mark};
+use crate::model::automations::words::joined;
 use crate::model::automations::{AutomationDraft, DraftError};
 use crate::state::app::{AppState, Draft, ListChanged};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::folder_chooser::choose_folder;
-use crate::words::msg;
+use crate::words::{msg, tr_with};
 
 /// What the editor waits for the daemon to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,11 +41,15 @@ const SAVED: Msg = msg("app-saved");
 const STARTED: Msg = msg("app-started-a-run-it-shows-under-runs");
 
 /// What the editor says once "Run now" was answered: a Run started here, or
-/// the requests sent to the Run machines (ADR 0078, 0092).
+/// the requests sent to the Run machines (ADR 0078, 0092). `run` is the
+/// daemon's answer.
 fn run_now_note(run: &RunNow) -> String {
     match run {
         RunNow::Started(_) => STARTED.to_string(),
-        RunNow::Requested { machines } => run_now_asked(machines),
+        RunNow::Requested { machines } => tr_with(
+            "automations-run-now-asked",
+            &[("machines", joined(machines).into())],
+        ),
     }
 }
 const ROTATED: Msg = msg("app-made-a-new-secret-the-old-one");

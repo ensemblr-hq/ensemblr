@@ -35,6 +35,8 @@ automations-header-dotted = · { $text }
 automations-header-runs-every = Runs on every Machine
 # Part of the header line naming the Machines that run it. $machines is such as "desktop and laptop".
 automations-header-runs-on = Runs on { $machines }
+# Shown by the form after Run now asked other Machines. $machines is such as "desktop and laptop".
+automations-run-now-asked = Asked { $machines } to run it.
 # A tab's name. Keep it short.
 automations-tab-prompt = Prompt
 # A tab's name. Keep it short.

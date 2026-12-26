@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, ConnectorScope, RunMachinesSpec, TaskInfo, TaskListEvent,
-    TaskStatus, TriggerSpec,
+    AutomationInfo, AutomationSpec, ConnectorScope, RunMachinesSpec, RunNow, TaskInfo,
+    TaskListEvent, TaskStatus, TriggerSpec,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, ConnectorSetting, ProjectId, TaskId,
@@ -11,7 +11,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
-use super::{AutomationModel, Pending, prompt_file};
+use super::{AutomationModel, Pending, prompt_file, run_now_note};
 use crate::model::automations::form::Field;
 use crate::model::automations::tabs::{AutomationTab, Mark};
 use crate::model::automations::{AutomationDraft, DraftError};
@@ -842,6 +842,49 @@ fn a_prompt_saved_in_another_encoding_says_it_cant_be_read(cx: &mut TestAppConte
     });
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn a_save_that_couldnt_be_opened_is_read_once_it_can_be(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts()], cx);
+        app.keep_prompts_in(Some(directory.path().join("prompts")));
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    editor.update(cx, |editor, cx| editor.write_prompt_file(|_, _| {}, cx));
+    cx.run_until_parked();
+
+    let path = directory.path().join("prompts/receipts.md");
+    let allow = |mode| {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    std::fs::write(&path, "Sort them by month\n").unwrap();
+    allow(0o000);
+    for _ in 0..3 {
+        cx.executor().advance_clock(prompt_file::POLL);
+        cx.run_until_parked();
+    }
+    editor.read_with(cx, |editor, _| {
+        assert!(
+            editor
+                .error()
+                .is_some_and(|error| error.starts_with("Couldn't read the prompt"))
+        );
+    });
+
+    allow(0o600);
+    cx.executor().advance_clock(prompt_file::POLL);
+    cx.run_until_parked();
+
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.error(), None);
+        assert_eq!(editor.draft().prompt, "Sort them by month");
+    });
+}
+
 #[gpui::test]
 fn a_prompt_with_nowhere_to_go_says_so(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
@@ -992,4 +1035,18 @@ fn registering_an_editor_does_not_keep_its_app_alive(cx: &mut TestAppContext) {
     cx.update(|_| {});
     cx.run_until_parked();
     assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn a_run_asked_of_other_machines_is_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let run = RunNow::Requested {
+        machines: vec!["desktop".to_owned(), "laptop".to_owned()],
+    };
+
+    assert_eq!(
+        run_now_note(&run),
+        "Ausführung bei desktop und laptop angefragt."
+    );
 }

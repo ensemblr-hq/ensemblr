@@ -33,6 +33,7 @@ automations-header-dotted = · { $text }
 
 automations-header-runs-every = S’exécute sur toutes les Machines
 automations-header-runs-on = S’exécute sur { $machines }
+automations-run-now-asked = Demande d’exécution envoyée à { $machines }.
 # A tab's name. Keep it short.
 # Same as English.
 automations-tab-prompt = Prompt

@@ -34,6 +34,7 @@ automations-header-dotted = · { $text }
 
 automations-header-runs-every = 모든 Machine에서 실행
 automations-header-runs-on = { $machines }에서 실행
+automations-run-now-asked = { $machines }에 실행을 요청했습니다.
 # A tab's name. Keep it short.
 automations-tab-prompt = 프롬프트
 # A tab's name. Keep it short.

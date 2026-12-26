@@ -130,6 +130,12 @@ impl AutomationModel {
     /// be read is said under the form until a save reads. While a save is on
     /// its way the form takes no edits, so the file is looked at again after
     /// it. `cx` redraws.
+    ///
+    /// The stamp is kept only once the file was read, or found not to be
+    /// UTF-8, which only another save mends. Any other failure, such as a
+    /// permission briefly denied, can clear without the stamp changing, so
+    /// the file is read again at the next look, and the same failure isn't
+    /// said twice.
     fn prompt_file_changed(
         &mut self,
         read: io::Result<String>,
@@ -142,12 +148,20 @@ impl AutomationModel {
         let Some(file) = &mut self.prompt_file else {
             return;
         };
-        file.stamp = stamp;
+        if read
+            .as_ref()
+            .map_or_else(|error| error.kind() == io::ErrorKind::InvalidData, |_| true)
+        {
+            file.stamp = stamp;
+        }
         let text = match read {
             Ok(text) => text,
             Err(error) => {
-                tracing::warn!(path = %file.path.display(), %error, "couldn't read the prompt's file");
                 let failure = failed(&NOT_READ, &error);
+                if self.prompt_failure.as_ref() == Some(&failure) {
+                    return;
+                }
+                tracing::warn!(path = %file.path.display(), %error, "couldn't read the prompt's file");
                 self.prompt_failure = Some(failure.clone());
                 self.error = Some(failure);
                 cx.notify();

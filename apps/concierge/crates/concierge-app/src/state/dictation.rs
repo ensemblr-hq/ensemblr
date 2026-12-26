@@ -506,6 +506,10 @@ impl DictationModel {
 
     /// One tick: finishes a recording that reached its limit, and starts
     /// recording once another download put the model in place.
+    ///
+    /// Whether that download was given up is asked before the model is
+    /// looked at: one that finishes in between renames its partial file away,
+    /// and the model then reads as there.
     fn on_tick(&mut self, cx: &mut Context<'_, Self>) -> bool {
         match &self.hold.phase {
             Phase::Recording(recording) if recording.reached_limit() => {
@@ -515,24 +519,27 @@ impl DictationModel {
             Phase::Downloading {
                 progress,
                 ours: false,
-            } => match self.dictation.model_state() {
-                ModelState::Ready => {
-                    self.downloaded(Ok(()), cx);
-                    false
+            } => {
+                let abandoned = download_abandoned(self.dictation.model_path());
+                match self.dictation.model_state() {
+                    ModelState::Ready => {
+                        self.downloaded(Ok(()), cx);
+                        false
+                    }
+                    left if abandoned => {
+                        tracing::info!(?left, "another download ended without the model");
+                        self.hold.phase = Phase::Confirming;
+                        cx.notify();
+                        false
+                    }
+                    ModelState::Partial { downloaded, total } => {
+                        progress.set(downloaded, total);
+                        cx.notify();
+                        true
+                    }
+                    ModelState::Missing => true,
                 }
-                left if download_abandoned(self.dictation.model_path()) => {
-                    tracing::info!(?left, "another download ended without the model");
-                    self.hold.phase = Phase::Confirming;
-                    cx.notify();
-                    false
-                }
-                ModelState::Partial { downloaded, total } => {
-                    progress.set(downloaded, total);
-                    cx.notify();
-                    true
-                }
-                ModelState::Missing => true,
-            },
+            }
             Phase::Recording(_) | Phase::Downloading { .. } => {
                 cx.notify();
                 true

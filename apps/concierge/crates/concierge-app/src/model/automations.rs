@@ -146,17 +146,21 @@ impl DraftError {
     }
 }
 
-/// Returns why a schedule can't be read, in the app's language. The parser's
-/// own reason for five fields it refuses is shown as it wrote it.
+/// Returns what the editor says about a schedule refused for `why`, in the
+/// app's language. The parser's own reason for an expression it refuses is
+/// English, so it is left out and stays in the error for diagnostics.
 fn schedule_fault(why: &InvalidSchedule) -> String {
-    match why {
+    let why = match why {
         InvalidSchedule::Blank => tr("automations-schedule-fault-blank").to_owned(),
         InvalidSchedule::FieldCount(count) => tr_with(
             "automations-schedule-fault-fields",
             &[("count", (*count).into())],
         ),
-        InvalidSchedule::Unreadable(reason) => reason.clone(),
-    }
+        InvalidSchedule::Unreadable(_) => {
+            return tr("automations-header-bad-schedule").to_owned();
+        }
+    };
+    tr_with("automations-error-bad-schedule", &[("why", why.into())])
 }
 
 impl fmt::Display for DraftError {
@@ -169,10 +173,7 @@ impl fmt::Display for DraftError {
                 "automations-error-blank-schedule",
                 &[("time", words::nine().into())],
             )),
-            Self::BadSchedule(why) => f.write_str(&tr_with(
-                "automations-error-bad-schedule",
-                &[("why", schedule_fault(why).into())],
-            )),
+            Self::BadSchedule(why) => f.write_str(&schedule_fault(why)),
             Self::NoWatchedFolder => f.write_str(tr("automations-error-no-watched-folder")),
             Self::RelativeWatchedFolder => {
                 f.write_str(tr("automations-error-relative-watched-folder"))

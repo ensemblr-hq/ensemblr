@@ -1,7 +1,9 @@
 use concierge_client::{RunInfo, RunOutcome, TaskInfo, TaskStatus, WebhookInfo};
 
 use super::*;
+use crate::model::automations::machines::run_machines_note;
 use crate::model::timeline::tests::state;
+use crate::words::tr;
 
 fn automation_id(n: u8) -> AutomationId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000002{n:02}")
@@ -606,4 +608,41 @@ fn a_schedule_with_too_few_parts_says_why_in_the_apps_language() {
 
     assert!(said.contains("Teile"), "{said}");
     assert!(!said.contains("parts"), "{said}");
+}
+
+#[test]
+fn a_refused_expression_is_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let draft = AutomationDraft {
+        trigger: TriggerKind::Schedule,
+        schedule: "99 9 * * *".to_owned(),
+        ..filled()
+    };
+
+    let said: Vec<String> = draft.problems().iter().map(ToString::to_string).collect();
+
+    assert_eq!(said, [tr("automations-header-bad-schedule")]);
+}
+
+#[test]
+fn the_run_machines_line_is_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    let mut automation = info(1, "Receipts", schedule("0 9 * * *"));
+    automation.spec.machines = Some(RunMachinesSpec::Every);
+
+    assert_eq!(
+        run_machines_note(&automation).as_deref(),
+        Some("Läuft auf jeder Machine")
+    );
+
+    automation.spec.machines = None;
+    automation.runs_here = false;
+    automation.machine_names = vec!["desktop".to_owned(), "laptop".to_owned()];
+
+    assert_eq!(
+        run_machines_note(&automation).as_deref(),
+        Some("Läuft auf desktop und laptop")
+    );
 }

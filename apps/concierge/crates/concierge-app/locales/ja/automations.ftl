@@ -33,6 +33,7 @@ automations-header-dotted = · { $text }
 
 automations-header-runs-every = すべてのMachineで実行
 automations-header-runs-on = { $machines }で実行
+automations-run-now-asked = { $machines }に実行を依頼しました。
 # A tab's name. Keep it short.
 automations-tab-prompt = プロンプト
 # A tab's name. Keep it short.
