@@ -139,7 +139,9 @@ struct Written {
 /// Writes `batch` in one transaction. One that fails is rolled back whole:
 /// a store that can't take it yet keeps every row, and when a row may be at
 /// fault, each is then written in its own, so only the rows that still fail
-/// are lost. Each failure is logged.
+/// are lost. Any other failure loses the batch: a broken store would refuse
+/// every row too, and hold up the daemon's stop behind them. Each failure is
+/// logged.
 fn write(store: &mut Store, batch: Vec<TimelineRow>) -> Written {
     let error = match store.append_timeline(&batch) {
         Ok(()) => {
@@ -161,8 +163,6 @@ fn write(store: &mut Store, batch: Vec<TimelineRow>) -> Written {
         return written;
     }
     if !one_row_may_be_at_fault(&error) {
-        // A broken store would refuse every row too, and hold up the
-        // daemon's stop behind them.
         tracing::error!(%error, rows = batch.len(), "couldn't store timeline entries");
         return written;
     }
@@ -230,7 +230,7 @@ pub(crate) async fn run(writer: Arc<EntryWriter>, shared: Weak<Shared>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use ensemblr_core::SessionId;
@@ -240,9 +240,13 @@ mod tests {
     use crate::control::ops::workspace::tests::open_harnessless;
     use crate::store::{Store, TimelineRow};
 
-    /// A stored text entry of one Session, at `seq`.
-    fn row(seq: u64) -> TimelineRow {
-        let session: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap();
+    /// The Session [`row`]'s entries are of.
+    pub(crate) fn session() -> SessionId {
+        "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap()
+    }
+
+    /// A stored text entry of [`session`] at `seq`.
+    pub(crate) fn row(seq: u64) -> TimelineRow {
         let entry = TimelineEntry {
             seq: TimelineSeq(seq),
             turn: 1,
@@ -253,7 +257,7 @@ mod tests {
                 incomplete: false,
             },
         };
-        TimelineRow::new(session, &entry).unwrap()
+        TimelineRow::new(session(), &entry).unwrap()
     }
 
     /// `written`'s rows stored, commits, failures and rows kept.

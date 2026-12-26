@@ -95,6 +95,8 @@ pub(crate) use self::actor::{
 };
 use self::harnesses::Harnesses;
 use self::writer::EntryWriter;
+#[cfg(test)]
+pub(crate) use self::writer::tests::{row as timeline_row, session as timeline_session};
 use crate::config::Config;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
