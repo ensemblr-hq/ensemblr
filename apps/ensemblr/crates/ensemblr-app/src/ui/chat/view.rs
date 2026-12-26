@@ -367,7 +367,15 @@ impl ChatTabsView {
     }
 
     /// Makes the open tab's views when its tab changed: the timeline's,
-    /// the card's, and the composer's, whose field needs the window.
+    /// the card's, and the composer's, whose field needs `window`. `cx` makes
+    /// them.
+    ///
+    /// The keyboard follows the user from one tab's composer to the next, or
+    /// into a new tab; elsewhere it stays where it is. Views made in a render
+    /// draw in that frame, where GPUI already counts them as read, so their
+    /// caches leave them out; once a later frame reuses those caches, their own
+    /// notify draws nothing (docs/gpui.md §Cached views). Drawing them again
+    /// once the frame is done fixes it.
     fn make_views(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(shown) = self.shown.as_ref() else {
             return;
@@ -394,7 +402,9 @@ impl ChatTabsView {
             }));
             shown_timeline(&self.app, chat.clone(), timeline, window, cx)
         });
-        let picked = picked_of(composer.as_ref(), cx);
+        let picked = composer
+            .as_ref()
+            .and_then(|state| state.read(cx).picked_harness(cx));
         let kept = same_composer.then(|| shown.composer.clone()).flatten();
         let composer = composer_view(kept, composer, &mut views, window, cx);
         let composer = composer.map(|(id, view)| {
@@ -408,8 +418,6 @@ impl ChatTabsView {
             }));
             (id, view)
         });
-        // The keyboard follows the user from one tab's composer to the next,
-        // or into a new tab; elsewhere it stays where it is.
         let had_focus = shown
             .composer
             .as_ref()
@@ -438,38 +446,18 @@ impl ChatTabsView {
             )
             .collect();
         if !made.is_empty() {
-            // Views made in a render draw in that frame, where GPUI already
-            // counts them as read, so their caches leave them out; once a
-            // later frame reuses those caches, their own notify draws
-            // nothing (docs/gpui.md §Cached views). Drawing them again once
-            // the frame is done fixes it.
             cx.defer(move |cx| {
                 for view in made {
                     cx.notify(view);
                 }
             });
         }
-        if let Some(Shown {
-            tabs,
-            strip,
-            composer_height,
-            surface,
-            _subscriptions: kept,
-            ..
-        }) = self.shown.take()
-        {
-            self.shown = Some(Shown {
-                tabs,
-                strip,
-                timeline,
-                composer,
-                slot,
-                picked,
-                composer_height,
-                surface,
-                _subscriptions: kept,
-                _views: views,
-            });
+        if let Some(shown) = self.shown.as_mut() {
+            shown.timeline = timeline;
+            shown.composer = composer;
+            shown.slot = slot;
+            shown.picked = picked;
+            shown._views = views;
         }
         if focus {
             cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -754,11 +742,6 @@ fn card_slot(card: AnyElement) -> impl IntoElement {
             .pb(px(BOTTOM))
             .child(card),
     )
-}
-
-/// The Harness `composer`'s trigger shows.
-fn picked_of(composer: Option<&Entity<ComposerState>>, cx: &App) -> Option<HarnessId> {
-    composer.and_then(|state| state.read(cx).picked_harness(cx))
 }
 
 /// Follows the Harness `state`'s trigger shows: a pick, or the catalogue
