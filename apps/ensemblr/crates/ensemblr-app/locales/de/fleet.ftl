@@ -1,7 +1,7 @@
 ## The Fleet's words: the Settings section, "Add to My Fleet", Remove and what a Fleet route says when it fails.
 fleet-section-title = Flotte
 # The note under the Fleet section's title.
-fleet-section-note = Rechner in Ihrer Flotte erreichen die Umgebungen der anderen ohne Anmeldung und teilen ihre Linear-, Kaneo- und Infisical-Konten und Secrets. Jeder Rechner behält seinen eigenen Schlüssel.
+fleet-section-note = Rechner in Ihrer Flotte erreichen die Umgebungen der anderen ohne Anmeldung und teilen ihre Linear-, Kaneo- und Infisical-Konten, Secrets und die Issue-Zuordnungen jedes Repositorys. Jeder Rechner behält seinen eigenen Schlüssel.
 # Heading of the card describing this computer.
 fleet-this-title = Dieser Rechner
 # Status when this Machine is in no Fleet.
@@ -151,4 +151,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] Die Werte an ihrer Quelle ersetzen.
     }
 
-fleet-shared-notice = Ihre Flotte teilt jetzt Linear-, Kaneo- und Infisical-Konten und Secrets. Ein Secret, das sich zwischen Rechnern unterschied, bleibt auf jedem und ist als „Nur auf diesem Rechner“ markiert.
+fleet-shared-notice = Ihre Flotte teilt jetzt Linear-, Kaneo- und Infisical-Konten, Secrets und die Issue-Zuordnungen jedes Repositorys. Ein Secret, das sich zwischen Rechnern unterschied, bleibt auf jedem und ist als „Nur auf diesem Rechner“ markiert.

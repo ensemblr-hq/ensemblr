@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
 use ensemblr_client::{BranchInfo, Client, ClientError};
+use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -230,6 +231,25 @@ impl RepoSettings {
         };
         self.run(
             move |client| async move { client.set_personal_setting(project, setting).await },
+            |_, ()| {},
+            true,
+            cx,
+        );
+    }
+
+    /// Makes `links` what the Project takes issues of `tracker` from, or with
+    /// `None` goes back to its settings file, then reads again.
+    pub(crate) fn set_issue_links(
+        &mut self,
+        tracker: LinkTracker,
+        links: Option<Vec<IssueLink>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(project) = self.project else {
+            return;
+        };
+        self.run(
+            move |client| async move { client.set_issue_links(project, tracker, links).await },
             |_, ()| {},
             true,
             cx,

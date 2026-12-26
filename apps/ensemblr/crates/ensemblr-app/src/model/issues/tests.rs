@@ -172,6 +172,7 @@ fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
                     id: ContainerId::from(format!("team-{}", key.to_lowercase())),
                     key: key.to_owned(),
                     name: key.to_owned(),
+                    organization: None,
                     states: Vec::new(),
                 })
                 .to_vec(),

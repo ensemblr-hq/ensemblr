@@ -4,7 +4,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа и делятся аккаунтами Linear, Kaneo и Infisical и секретами. Каждая система хранит свой ключ.
+fleet-section-note = Системы вашего Fleet подключаются к окружениям друг друга без входа и делятся аккаунтами Linear, Kaneo и Infisical, секретами и привязками задач к репозиториям. Каждая система хранит свой ключ.
 
 # Heading of the card describing this computer.
 fleet-this-title = Эта система
@@ -216,4 +216,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] Замените их значения там, где они получены.
     }
 
-fleet-shared-notice = Теперь ваш Fleet делится аккаунтами Linear, Kaneo и Infisical и секретами. Различавшиеся строки остаются на каждой системе с пометкой «Только в этой системе».
+fleet-shared-notice = Теперь ваш Fleet делится аккаунтами Linear, Kaneo и Infisical, секретами и привязками задач к репозиториям. Различавшиеся секреты остаются на каждой системе с пометкой «Только в этой системе».

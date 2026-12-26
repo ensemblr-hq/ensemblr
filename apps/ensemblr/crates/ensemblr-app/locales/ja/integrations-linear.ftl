@@ -92,7 +92,7 @@ integrations-linear-priority = 優先度
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 接続している組織です。 課題をプロジェクトに割り当てるには、{ settings-rows-repository } › { settings-pane-settings-file } で [linear] teams を設定します。
+integrations-linear-accounts-line = 接続している組織です。リポジトリに属する課題は、{ settings-rows-repository } › { settings-pane-issues } で選びます。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 接続している Linear アカウントはありません
 # All organizations.
@@ -209,7 +209,7 @@ integrations-linear-script-refused-not-found = 接続済みの Linear 組織に 
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = 接続済みの複数の Linear 組織に { $identifier } があります。課題ビューで課題の組織を選び、「{ integrations-linear-new-workspace }」を押してください。
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear で課題を受け付けるプロジェクトのフォルダを選ぶか、プロジェクトの設定ファイルの [linear] teams に課題のチームを追加してください。
+integrations-linear-script-refused-no-project = { $identifier } に合うプロジェクトがありません。Linear で課題を受け付けるプロジェクトのフォルダを選ぶか、設定 › { settings-rows-repository } › { settings-pane-issues } で課題のチームかプロジェクトを追加してください。
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。Linear でそのうち 1 つのフォルダを選んでください。
 # A toast: several Projects fit the issue.
@@ -228,7 +228,7 @@ integrations-linear-open-in-view = 課題ビューで開く
 integrations-linear-open-in-browser = ブラウザーで開く
 integrations-linear-another-organization = 別の組織
 integrations-linear-waiting-for-organization = 再接続するには、ブラウザーで { $organization } を選択してください。
-integrations-issues-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトの設定ファイルで [linear] teams を指定すると、課題の振り分けを設定できます。
+integrations-issues-view-refused-project = { $identifier } を受け付けるプロジェクトのワークスペースを選び、ここでもう一度お試しください。プロジェクトが受け付ける課題は、設定 › { settings-rows-repository } › { settings-pane-issues } で選べます。
 integrations-issues-view-refused-several-projects = { $identifier } は複数のプロジェクトに当てはまります: { $projects }。そのいずれかのワークスペースを選び、ここでもう一度お試しください。
 
 integrations-linear-waiting = フリートを待っています

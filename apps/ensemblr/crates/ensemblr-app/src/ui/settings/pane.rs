@@ -54,6 +54,7 @@ pub(crate) fn build(
         Pane::Experimental => experimental::pane(context, window, cx),
         Pane::RepoEnvironment
         | Pane::RepoSecrets
+        | Pane::RepoIssues
         | Pane::RepoGit
         | Pane::RepoScripts
         | Pane::RepoSettingsFile

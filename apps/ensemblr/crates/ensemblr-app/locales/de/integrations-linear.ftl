@@ -92,7 +92,7 @@ integrations-linear-priority = Priorität
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Verbundene Organisationen. Lege [linear] teams unter { settings-rows-repository } › { settings-pane-settings-file } fest, um Issues einem Projekt zuzuordnen.
+integrations-linear-accounts-line = Verbundene Organisationen. Welche ihrer Issues zu einem Repository gehören, wählen Sie unter { settings-rows-repository } › { settings-pane-issues }.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Kein Linear-Konto verbunden
 # All organizations.
@@ -212,7 +212,7 @@ integrations-linear-script-refused-not-found = Keine verbundene Linear-Organisat
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = Mehr als eine verbundene Linear-Organisation hat { $identifier }. Wählen Sie in der Issues-Ansicht die Organisation des Issues und danach „{ integrations-linear-new-workspace }“.
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Zu { $identifier } passt kein Projekt. Wählen Sie in Linear einen Ordner in einem passenden Projekt oder tragen Sie das Team des Issues unter [linear] teams in der Einstellungsdatei des Projekts ein.
+integrations-linear-script-refused-no-project = Zu { $identifier } passt kein Projekt. Wählen Sie in Linear einen Ordner in einem passenden Projekt oder fügen Sie das Team oder Projekt des Issues unter Einstellungen › { settings-rows-repository } › { settings-pane-issues } hinzu.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } passt zu mehreren Projekten: { $projects }. Wählen Sie in Linear einen Ordner in einem davon.
 # A toast: several Projects fit the issue.
@@ -231,7 +231,7 @@ integrations-linear-open-in-view = In der Issues-Ansicht öffnen
 integrations-linear-open-in-browser = Im Browser öffnen
 integrations-linear-another-organization = Weitere Organisation
 integrations-linear-waiting-for-organization = Wähle { $organization } im Browser aus, um die Verbindung wiederherzustellen.
-integrations-issues-view-refused-project = Wählen Sie einen Workspace in einem Projekt, das { $identifier } annimmt, und versuchen Sie es hier erneut. In der Einstellungsdatei des Projekts können Sie unter [linear] teams die Zuordnung festlegen.
+integrations-issues-view-refused-project = Wählen Sie einen Workspace in einem Projekt, das { $identifier } annimmt, und versuchen Sie es hier erneut. Welche Issues ein Projekt annimmt, wählen Sie unter Einstellungen › { settings-rows-repository } › { settings-pane-issues }.
 integrations-issues-view-refused-several-projects = { $identifier } passt zu mehreren Projekten: { $projects }. Wählen Sie einen Workspace in einem davon und versuchen Sie es hier erneut.
 
 integrations-linear-waiting = Wartet auf die Flotte

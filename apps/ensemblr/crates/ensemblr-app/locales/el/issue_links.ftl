@@ -1,0 +1,93 @@
+## Repository › Issues: which Linear and Kaneo issues belong to a repository.
+
+# The Linear section's title: the product's name, never translated.
+# Same as English.
+issue-links-linear = Linear
+
+# The Kaneo section's title: the product's name, never translated.
+# Same as English.
+issue-links-kaneo = Kaneo
+
+# Button beside a section's title: opens a search dialog that adds a link.
+issue-links-add = Προσθήκη
+
+# Button on a link's row: the repository stops taking issues from it.
+issue-links-remove = Αφαίρεση
+
+# The Linear section when nothing is linked.
+issue-links-everything-linear = Όλα τα ζητήματα από κάθε συνδεδεμένο λογαριασμό Linear.
+
+# The Kaneo section when nothing is linked.
+issue-links-everything-kaneo = Όλα τα ζητήματα από κάθε συνδεδεμένο λογαριασμό Kaneo.
+
+# The Linear section when no Linear account is connected, beside a button that opens Integrations.
+issue-links-unconnected-linear = Δεν έχει συνδεθεί λογαριασμός Linear.
+
+# The Kaneo section when no Kaneo account is connected, beside a button that opens Integrations.
+issue-links-unconnected-kaneo = Δεν έχει συνδεθεί λογαριασμός Kaneo.
+
+# Under the links when the repository's settings file names them. The part in backticks is a file name.
+issue-links-from-file = Από το `settings.toml` αυτού του αποθετηρίου.
+
+# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
+issue-links-over-file = Δική σας επιλογή, αντί για τη λίστα στο `settings.toml` αυτού του αποθετηρίου.
+
+# Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
+issue-links-use-file = Χρήση του settings.toml
+
+# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
+issue-links-shared = Κοινά με το Fleet σας.
+
+# Under both sections, in a Fleet, for a repository with no git remote.
+issue-links-only-here = Αυτό το αποθετήριο δεν έχει απομακρυσμένο, οπότε οι συνδέσεις του μένουν σε αυτό το μηχάνημα.
+
+# Under a link that no connected account has any more.
+issue-links-missing = Δεν βρέθηκε στους λογαριασμούς που είναι συνδεδεμένοι εδώ. Δεν φέρνει ζητήματα.
+
+# Under a linked Linear project's name: what it is, and its organization.
+issue-links-project-of = Έργο · { $organization }
+
+# Under a linked Linear team's name: what it is, and its organization.
+issue-links-team-of = Ομάδα · { $organization }
+
+# Under a linked Linear project's name while its organization isn't known.
+issue-links-project = Έργο
+
+# Under a linked Linear team's name while its organization isn't known.
+issue-links-team = Ομάδα
+
+# Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
+issue-links-kaneo-project-of = { $key } · { $organization }
+
+# The name of a linked project when nothing says what it is called.
+issue-links-unknown-project = Άγνωστο έργο
+
+# The name of a linked Linear team when nothing says what it is called.
+issue-links-unknown-team = Άγνωστη ομάδα
+
+# The dialog's search field for Linear.
+issue-links-search-linear = Αναζήτηση ομάδων και έργων Linear
+
+# The dialog's search field for Kaneo.
+issue-links-search-kaneo = Αναζήτηση έργων Kaneo
+
+# The dialog's list while the accounts are asked.
+issue-links-loading = Φόρτωση…
+
+# The dialog's list when nothing matches the search.
+issue-links-nothing-typed = Τίποτα δεν ταιριάζει με την αναζήτησή σας.
+
+# The dialog's list when the connected Linear accounts have nothing in them.
+issue-links-nothing-linear = Δεν υπάρχουν ομάδες ή έργα Linear για προσθήκη.
+
+# The dialog's list when the connected Kaneo accounts have nothing in them.
+issue-links-nothing-kaneo = Δεν υπάρχουν έργα Kaneo για προσθήκη.
+
+# One account's teams and projects couldn't be read. $reason is a whole sentence, or `issue-links-reconnect`.
+issue-links-unread = Δεν ήταν δυνατή η ανάγνωση του { $account }: { $reason }
+
+# The reason in the message above when the account's sign-in no longer works. Integrations is a Settings page.
+issue-links-reconnect = Συνδέστε ξανά τον λογαριασμό στις { settings-pane-integrations }.
+
+# Under the dialog's list when Linear gave as many projects as it gives at once.
+issue-links-cut-short = Εμφανίζονται μόνο τα πρώτα 250 έργα Linear.

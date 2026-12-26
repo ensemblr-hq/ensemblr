@@ -1,0 +1,93 @@
+## Repository › Issues: which Linear and Kaneo issues belong to a repository.
+
+# The Linear section's title: the product's name, never translated.
+# Same as English.
+issue-links-linear = Linear
+
+# The Kaneo section's title: the product's name, never translated.
+# Same as English.
+issue-links-kaneo = Kaneo
+
+# Button beside a section's title: opens a search dialog that adds a link.
+issue-links-add = Добавить
+
+# Button on a link's row: the repository stops taking issues from it.
+issue-links-remove = Убрать
+
+# The Linear section when nothing is linked.
+issue-links-everything-linear = Все задачи из всех подключённых аккаунтов Linear.
+
+# The Kaneo section when nothing is linked.
+issue-links-everything-kaneo = Все задачи из всех подключённых аккаунтов Kaneo.
+
+# The Linear section when no Linear account is connected, beside a button that opens Integrations.
+issue-links-unconnected-linear = Ни один аккаунт Linear не подключён.
+
+# The Kaneo section when no Kaneo account is connected, beside a button that opens Integrations.
+issue-links-unconnected-kaneo = Ни один аккаунт Kaneo не подключён.
+
+# Under the links when the repository's settings file names them. The part in backticks is a file name.
+issue-links-from-file = Из `settings.toml` этого репозитория.
+
+# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
+issue-links-over-file = Ваш собственный выбор вместо списка из `settings.toml` этого репозитория.
+
+# Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
+issue-links-use-file = Взять из settings.toml
+
+# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
+issue-links-shared = Общие для вашего Fleet.
+
+# Under both sections, in a Fleet, for a repository with no git remote.
+issue-links-only-here = Этот репозиторий не связан с удалённым, поэтому привязки остаются только в этой системе.
+
+# Under a link that no connected account has any more.
+issue-links-missing = Не найдено в подключённых здесь аккаунтах. Задачи отсюда не поступают.
+
+# Under a linked Linear project's name: what it is, and its organization.
+issue-links-project-of = Проект · { $organization }
+
+# Under a linked Linear team's name: what it is, and its organization.
+issue-links-team-of = Команда · { $organization }
+
+# Under a linked Linear project's name while its organization isn't known.
+issue-links-project = Проект
+
+# Under a linked Linear team's name while its organization isn't known.
+issue-links-team = Команда
+
+# Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
+issue-links-kaneo-project-of = { $key } · { $organization }
+
+# The name of a linked project when nothing says what it is called.
+issue-links-unknown-project = Неизвестный проект
+
+# The name of a linked Linear team when nothing says what it is called.
+issue-links-unknown-team = Неизвестная команда
+
+# The dialog's search field for Linear.
+issue-links-search-linear = Поиск команд и проектов Linear
+
+# The dialog's search field for Kaneo.
+issue-links-search-kaneo = Поиск проектов Kaneo
+
+# The dialog's list while the accounts are asked.
+issue-links-loading = Загрузка…
+
+# The dialog's list when nothing matches the search.
+issue-links-nothing-typed = Ничего не найдено.
+
+# The dialog's list when the connected Linear accounts have nothing in them.
+issue-links-nothing-linear = Нет команд и проектов Linear, которые можно добавить.
+
+# The dialog's list when the connected Kaneo accounts have nothing in them.
+issue-links-nothing-kaneo = Нет проектов Kaneo, которые можно добавить.
+
+# One account's teams and projects couldn't be read. $reason is a whole sentence, or `issue-links-reconnect`.
+issue-links-unread = Не удалось прочитать { $account }: { $reason }
+
+# The reason in the message above when the account's sign-in no longer works. Integrations is a Settings page.
+issue-links-reconnect = Переподключите аккаунт в разделе «{ settings-pane-integrations }».
+
+# Under the dialog's list when Linear gave as many projects as it gives at once.
+issue-links-cut-short = Показаны только первые 250 проектов Linear.

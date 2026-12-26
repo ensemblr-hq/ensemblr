@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = 此專案的共用和個人變數。
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = 此專案的代理程式可用的機密資料。
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = 選擇哪些 Linear 與 Kaneo 議題屬於此儲存庫。看板的待處理和「新增工作區」只會顯示這些議題。
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 此專案的工作區如何建立分支、推送和合併。
 

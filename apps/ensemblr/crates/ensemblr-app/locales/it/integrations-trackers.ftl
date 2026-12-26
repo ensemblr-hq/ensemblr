@@ -3,9 +3,9 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Questo spazio di lavoro non è stato creato da una issue.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = Il team della issue non è tra i team di [linear] per quel repository. Scegli un altro repository o aggiungi il team in .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Questa issue non appartiene a quel repository. Scegli un altro repository o aggiungi il team o il progetto della issue in Impostazioni › { settings-rows-repository } › { settings-pane-issues }.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = La chiave del team { $key } è usata in { $organizations }. Indica l’ID del team in [linear] teams.
+integrations-trackers-notice-team-key-ambiguous = La chiave del team { $key } è usata in { $organizations }. Scegli il team giusto in Impostazioni › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Issue nascosta dal backlog su questo computer.
 # The source facet's choices. Case: all.

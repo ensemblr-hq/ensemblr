@@ -6,10 +6,12 @@
 //! - `rows`: a pane's rows from the config snapshot, each with its value,
 //!   badge, lock, diagnostic and the row it depends on (C);
 //! - `root`: the root directory's row and its confirmation (C);
+//! - `issue_links`: Repository › Issues' rows, search and changes;
 //! - `repo`: the Repository panes' rows from a Project's layers (A);
 //! - `roles`: Delegation's roles, and the array with one given or taken.
 
 pub(crate) mod forge_row;
+pub(crate) mod issue_links;
 pub(crate) mod panes;
 pub(crate) mod repo;
 pub(crate) mod roles;

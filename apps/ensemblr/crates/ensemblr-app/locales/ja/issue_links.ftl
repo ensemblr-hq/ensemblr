@@ -1,0 +1,93 @@
+## Repository › Issues: which Linear and Kaneo issues belong to a repository.
+
+# The Linear section's title: the product's name, never translated.
+# Same as English.
+issue-links-linear = Linear
+
+# The Kaneo section's title: the product's name, never translated.
+# Same as English.
+issue-links-kaneo = Kaneo
+
+# Button beside a section's title: opens a search dialog that adds a link.
+issue-links-add = 追加
+
+# Button on a link's row: the repository stops taking issues from it.
+issue-links-remove = 外す
+
+# The Linear section when nothing is linked.
+issue-links-everything-linear = 接続中のすべての Linear アカウントの全課題。
+
+# The Kaneo section when nothing is linked.
+issue-links-everything-kaneo = 接続中のすべての Kaneo アカウントの全課題。
+
+# The Linear section when no Linear account is connected, beside a button that opens Integrations.
+issue-links-unconnected-linear = Linear アカウントが接続されていません。
+
+# The Kaneo section when no Kaneo account is connected, beside a button that opens Integrations.
+issue-links-unconnected-kaneo = Kaneo アカウントが接続されていません。
+
+# Under the links when the repository's settings file names them. The part in backticks is a file name.
+issue-links-from-file = このリポジトリの `settings.toml` によるものです。
+
+# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
+issue-links-over-file = 自分で選んだものです。このリポジトリの `settings.toml` にある一覧の代わりに使われます。
+
+# Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
+issue-links-use-file = settings.toml を使う
+
+# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
+issue-links-shared = フリートで共有されます。
+
+# Under both sections, in a Fleet, for a repository with no git remote.
+issue-links-only-here = このリポジトリにはリモートがないため、リンクはこのマシンにだけ残ります。
+
+# Under a link that no connected account has any more.
+issue-links-missing = ここで接続中のアカウントには見つかりません。ここから課題は入りません。
+
+# Under a linked Linear project's name: what it is, and its organization.
+issue-links-project-of = プロジェクト · { $organization }
+
+# Under a linked Linear team's name: what it is, and its organization.
+issue-links-team-of = チーム · { $organization }
+
+# Under a linked Linear project's name while its organization isn't known.
+issue-links-project = プロジェクト
+
+# Under a linked Linear team's name while its organization isn't known.
+issue-links-team = チーム
+
+# Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
+issue-links-kaneo-project-of = { $key } · { $organization }
+
+# The name of a linked project when nothing says what it is called.
+issue-links-unknown-project = 不明なプロジェクト
+
+# The name of a linked Linear team when nothing says what it is called.
+issue-links-unknown-team = 不明なチーム
+
+# The dialog's search field for Linear.
+issue-links-search-linear = Linear のチームとプロジェクトを検索
+
+# The dialog's search field for Kaneo.
+issue-links-search-kaneo = Kaneo のプロジェクトを検索
+
+# The dialog's list while the accounts are asked.
+issue-links-loading = 読み込み中…
+
+# The dialog's list when nothing matches the search.
+issue-links-nothing-typed = 検索に一致するものはありません。
+
+# The dialog's list when the connected Linear accounts have nothing in them.
+issue-links-nothing-linear = 追加できる Linear のチームやプロジェクトはありません。
+
+# The dialog's list when the connected Kaneo accounts have nothing in them.
+issue-links-nothing-kaneo = 追加できる Kaneo のプロジェクトはありません。
+
+# One account's teams and projects couldn't be read. $reason is a whole sentence, or `issue-links-reconnect`.
+issue-links-unread = { $account } を読み取れませんでした: { $reason }
+
+# The reason in the message above when the account's sign-in no longer works. Integrations is a Settings page.
+issue-links-reconnect = 「{ settings-pane-integrations }」で再接続してください。
+
+# Under the dialog's list when Linear gave as many projects as it gives at once.
+issue-links-cut-short = Linear のプロジェクトは最初の 250 件のみ表示しています。

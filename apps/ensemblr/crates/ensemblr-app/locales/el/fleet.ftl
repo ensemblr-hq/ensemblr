@@ -4,7 +4,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Τα μηχανήματα του Fleet σας φτάνουν στα περιβάλλοντα το ένα του άλλου χωρίς σύνδεση και μοιράζονται τους λογαριασμούς Linear, Kaneo και Infisical και τα secrets. Κάθε μηχάνημα κρατά το δικό του κλειδί.
+fleet-section-note = Τα μηχανήματα του Fleet σας φτάνουν στα περιβάλλοντα το ένα του άλλου χωρίς σύνδεση και μοιράζονται τους λογαριασμούς Linear, Kaneo και Infisical, τα secrets και τις συνδέσεις ζητημάτων κάθε αποθετηρίου. Κάθε μηχάνημα κρατά το δικό του κλειδί.
 
 # Heading of the card describing this computer.
 fleet-this-title = Αυτό το μηχάνημα
@@ -212,4 +212,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] Αντικαταστήστε τις τιμές τους στην πηγή τους.
     }
 
-fleet-shared-notice = Το Fleet σας μοιράζεται πλέον λογαριασμούς Linear, Kaneo και Infisical και secrets. Όσα διέφεραν μεταξύ μηχανημάτων μένουν στο καθένα με την ένδειξη «Μόνο σε αυτό το μηχάνημα».
+fleet-shared-notice = Το Fleet σας μοιράζεται πλέον λογαριασμούς Linear, Kaneo και Infisical, secrets και τις συνδέσεις ζητημάτων κάθε αποθετηρίου. Όσα secrets διέφεραν μεταξύ μηχανημάτων μένουν στο καθένα με την ένδειξη «Μόνο σε αυτό το μηχάνημα».

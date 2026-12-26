@@ -44,6 +44,7 @@ fn view(scripts: Scripts) -> RepoSettingsView {
         keys: Vec::new(),
         scripts,
         infisical: None,
+        issue_links: ensemblr_client::settings::IssueLinksView::default(),
         diagnostics: Vec::new(),
         stranded: false,
     }

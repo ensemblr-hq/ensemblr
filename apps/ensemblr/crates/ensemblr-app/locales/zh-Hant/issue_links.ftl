@@ -1,0 +1,93 @@
+## Repository › Issues: which Linear and Kaneo issues belong to a repository.
+
+# The Linear section's title: the product's name, never translated.
+# Same as English.
+issue-links-linear = Linear
+
+# The Kaneo section's title: the product's name, never translated.
+# Same as English.
+issue-links-kaneo = Kaneo
+
+# Button beside a section's title: opens a search dialog that adds a link.
+issue-links-add = 新增
+
+# Button on a link's row: the repository stops taking issues from it.
+issue-links-remove = 移除
+
+# The Linear section when nothing is linked.
+issue-links-everything-linear = 來自所有已連線 Linear 帳號的全部議題。
+
+# The Kaneo section when nothing is linked.
+issue-links-everything-kaneo = 來自所有已連線 Kaneo 帳號的全部議題。
+
+# The Linear section when no Linear account is connected, beside a button that opens Integrations.
+issue-links-unconnected-linear = 尚未連線 Linear 帳號。
+
+# The Kaneo section when no Kaneo account is connected, beside a button that opens Integrations.
+issue-links-unconnected-kaneo = 尚未連線 Kaneo 帳號。
+
+# Under the links when the repository's settings file names them. The part in backticks is a file name.
+issue-links-from-file = 來自此儲存庫的 `settings.toml`。
+
+# Under the links when the user picked them and the repository's settings file has a list of its own. The part in backticks is a file name.
+issue-links-over-file = 這是你自己的選擇，用來取代此儲存庫 `settings.toml` 中的清單。
+
+# Button beside the line above: drops the user's own choice, so the file's list counts again. A file name, so no backticks.
+issue-links-use-file = 使用 settings.toml
+
+# Under both sections, when this Machine is in a Fleet: every Machine of it has the same links.
+issue-links-shared = 與你的群組共用。
+
+# Under both sections, in a Fleet, for a repository with no git remote.
+issue-links-only-here = 此儲存庫沒有遠端儲存庫，因此連結只會保留在此裝置上。
+
+# Under a link that no connected account has any more.
+issue-links-missing = 在此處已連線的帳號中找不到，不會接收任何議題。
+
+# Under a linked Linear project's name: what it is, and its organization.
+issue-links-project-of = 專案 · { $organization }
+
+# Under a linked Linear team's name: what it is, and its organization.
+issue-links-team-of = 團隊 · { $organization }
+
+# Under a linked Linear project's name while its organization isn't known.
+issue-links-project = 專案
+
+# Under a linked Linear team's name while its organization isn't known.
+issue-links-team = 團隊
+
+# Under a linked Kaneo project's name: the prefix of its issue keys, and its organization.
+issue-links-kaneo-project-of = { $key } · { $organization }
+
+# The name of a linked project when nothing says what it is called.
+issue-links-unknown-project = 未知的專案
+
+# The name of a linked Linear team when nothing says what it is called.
+issue-links-unknown-team = 未知的團隊
+
+# The dialog's search field for Linear.
+issue-links-search-linear = 搜尋 Linear 團隊與專案
+
+# The dialog's search field for Kaneo.
+issue-links-search-kaneo = 搜尋 Kaneo 專案
+
+# The dialog's list while the accounts are asked.
+issue-links-loading = 載入中…
+
+# The dialog's list when nothing matches the search.
+issue-links-nothing-typed = 沒有符合搜尋條件的項目。
+
+# The dialog's list when the connected Linear accounts have nothing in them.
+issue-links-nothing-linear = 沒有可新增的 Linear 團隊或專案。
+
+# The dialog's list when the connected Kaneo accounts have nothing in them.
+issue-links-nothing-kaneo = 沒有可新增的 Kaneo 專案。
+
+# One account's teams and projects couldn't be read. $reason is a whole sentence, or `issue-links-reconnect`.
+issue-links-unread = 無法讀取 { $account }：{ $reason }
+
+# The reason in the message above when the account's sign-in no longer works. Integrations is a Settings page.
+issue-links-reconnect = 請在「{ settings-pane-integrations }」中重新連線。
+
+# Under the dialog's list when Linear gave as many projects as it gives at once.
+issue-links-cut-short = 僅列出前 250 個 Linear 專案。

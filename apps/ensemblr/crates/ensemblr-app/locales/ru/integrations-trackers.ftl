@@ -3,9 +3,9 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Это рабочее пространство создано не из задачи.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = В [linear] teams этого репозитория нет команды этой задачи. Выберите другой репозиторий или добавьте команду в .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Эта задача не относится к этому репозиторию. Выберите другой репозиторий или добавьте команду или проект задачи в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = Ключ команды { $key } используется в { $organizations }. Укажите команду по id в [linear] teams.
+integrations-trackers-notice-team-key-ambiguous = Ключ команды { $key } используется в { $organizations }. Выберите нужную команду в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Задача скрыта из бэклога в этой системе.
 # The source facet's choices. Case: all.

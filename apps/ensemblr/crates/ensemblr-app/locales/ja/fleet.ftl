@@ -3,7 +3,7 @@
 fleet-section-title = フリート
 
 # The note under the Fleet section's title.
-fleet-section-note = フリート内のマシンは、ログインなしで互いの環境に接続でき、Linear、Kaneo、Infisical のアカウントとシークレットを共有します。各マシンは自分の鍵を保持します。
+fleet-section-note = フリート内のマシンは、ログインなしで互いの環境に接続でき、Linear、Kaneo、Infisical のアカウント、シークレット、各リポジトリの課題リンクを共有します。各マシンは自分の鍵を保持します。
 
 # Heading of the card describing this computer.
 fleet-this-title = このマシン
@@ -208,4 +208,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] 発行元で値を差し替えます。
     }
 
-fleet-shared-notice = フリートで Linear、Kaneo、Infisical のアカウントとシークレットを共有するようになりました。マシン間で異なっていた項目は各マシンに残り、「このマシンのみ」と表示されます。
+fleet-shared-notice = フリートで Linear、Kaneo、Infisical のアカウント、シークレット、各リポジトリの課題リンクを共有するようになりました。マシン間で異なっていたシークレットは各マシンに残り、「このマシンのみ」と表示されます。
