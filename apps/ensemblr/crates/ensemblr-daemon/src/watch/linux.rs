@@ -2,6 +2,7 @@
 //! directory git doesn't ignore gets a watch of its own, and one that
 //! appears is walked and watched as it shows up.
 
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +39,36 @@ pub(super) fn created(
     }
 }
 
+/// What to watch for `repo`'s index: each directory of `worktree` that holds
+/// a tracked file at any depth and isn't in `held`.
+pub(super) fn tracked(
+    repo: Option<&gix::Repository>,
+    worktree: &Path,
+    held: &HashSet<PathBuf>,
+) -> Vec<(PathBuf, RecursiveMode)> {
+    let Some(index) = repo.and_then(|repo| read::index(repo).ok()) else {
+        return Vec::new();
+    };
+    let mut found = BTreeSet::new();
+    for entry in index.entries() {
+        let Ok(path) = gix::path::from_bstr(entry.path(&index)) else {
+            continue;
+        };
+        for above in path.ancestors().skip(1) {
+            let full = worktree.join(above);
+            if !above.as_os_str().is_empty() && !held.contains(&full) {
+                found.insert(full);
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|directory| (directory, RecursiveMode::NonRecursive))
+        .collect()
+}
+
+/// Every directory of `worktree` to watch from `tops` down, by `repo`'s
+/// ignore rules.
 fn below(
     repo: &gix::Repository,
     worktree: &Path,

@@ -2,6 +2,7 @@
 //! restarts it, so a worktree gets one recursive watch and the watcher's
 //! thread drops what git ignores.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use notify::RecursiveMode;
@@ -21,6 +22,15 @@ pub(super) fn created(
     _repo: Option<&gix::Repository>,
     _worktree: &Path,
     _directories: &[PathBuf],
+) -> Vec<(PathBuf, RecursiveMode)> {
+    Vec::new()
+}
+
+/// What to watch for the index: nothing more, the worktree's watch covers it.
+pub(super) fn tracked(
+    _repo: Option<&gix::Repository>,
+    _worktree: &Path,
+    _held: &HashSet<PathBuf>,
 ) -> Vec<(PathBuf, RecursiveMode)> {
     Vec::new()
 }

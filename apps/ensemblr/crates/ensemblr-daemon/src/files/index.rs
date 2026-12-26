@@ -143,37 +143,45 @@ impl Index {
     }
 
     /// Walk `walk`: puts what it finds in a chunk at a time, then takes the
-    /// batches that waited for it.
-    fn fill(&self, walk: u64) {
-        let mut chunk = Vec::with_capacity(CHUNK);
-        let mut stale = false;
-        walk::walk(&self.root, &self.root, |path, dir| {
-            chunk.push((path, dir));
-            if chunk.len() < CHUNK {
-                return ControlFlow::Continue(());
-            }
-            match self.put(walk, &mut chunk) {
-                Some(false) => ControlFlow::Continue(()),
-                Some(true) => ControlFlow::Break(()),
-                None => {
-                    stale = true;
-                    ControlFlow::Break(())
+    /// batches that waited for it. A `.gitignore` among those starts another
+    /// walk here, in a loop, so edits during a long walk don't deepen the
+    /// stack.
+    fn fill(&self, mut walk: u64) {
+        loop {
+            let mut chunk = Vec::with_capacity(CHUNK);
+            let mut stale = false;
+            walk::walk(&self.root, &self.root, |path, dir| {
+                chunk.push((path, dir));
+                if chunk.len() < CHUNK {
+                    return ControlFlow::Continue(());
                 }
-            }
-        });
-        if stale || self.put(walk, &mut chunk).is_none() {
-            return;
-        }
-        let waiting = {
-            let mut inner = lock(&self.inner);
-            if inner.walk != walk {
+                match self.put(walk, &mut chunk) {
+                    Some(false) => ControlFlow::Continue(()),
+                    Some(true) => ControlFlow::Break(()),
+                    None => {
+                        stale = true;
+                        ControlFlow::Break(())
+                    }
+                }
+            });
+            if stale || self.put(walk, &mut chunk).is_none() {
                 return;
             }
-            inner.walking = false;
-            std::mem::take(&mut inner.waiting)
-        };
-        if !waiting.is_empty() {
-            self.apply(waiting);
+            let waiting = {
+                let mut inner = lock(&self.inner);
+                if inner.walk != walk {
+                    return;
+                }
+                inner.walking = false;
+                std::mem::take(&mut inner.waiting)
+            };
+            if !changes_rules(&waiting) {
+                if !waiting.is_empty() {
+                    self.apply(waiting);
+                }
+                return;
+            }
+            walk = self.begin_walk();
         }
     }
 
@@ -207,10 +215,7 @@ impl Index {
                 return;
             }
         }
-        if paths
-            .iter()
-            .any(|path| path.file_name().is_some_and(|name| name == ".gitignore"))
-        {
+        if changes_rules(&paths) {
             self.fill(self.begin_walk());
             return;
         }
@@ -277,6 +282,14 @@ impl Index {
     }
 }
 
+/// Whether `paths` name a `.gitignore`, which changes which other paths
+/// belong.
+fn changes_rules(paths: &BTreeSet<PathBuf>) -> bool {
+    paths
+        .iter()
+        .any(|path| path.file_name().is_some_and(|name| name == ".gitignore"))
+}
+
 /// `workspace` opened: its index starts walking now, in the background,
 /// so the first search, Go to File's or the composer's `@`, finds it
 /// built. One it already has stays as the watcher keeps it.
@@ -334,6 +347,25 @@ mod tests {
             .into_iter()
             .map(|found| found.path)
             .collect()
+    }
+
+    #[test]
+    fn a_walk_with_a_changed_gitignore_waiting_walks_once_more() {
+        use super::CAP;
+        use crate::state::lock;
+
+        let root = tempfile::tempdir().unwrap();
+        let index = Index::new(root.path().to_owned(), CAP);
+        let walk = index.begin_walk();
+        lock(&index.inner)
+            .waiting
+            .insert(PathBuf::from(".gitignore"));
+
+        index.fill(walk);
+
+        let inner = lock(&index.inner);
+        assert_eq!(inner.walk, walk + 1);
+        assert!(!inner.walking);
     }
 
     #[test]
