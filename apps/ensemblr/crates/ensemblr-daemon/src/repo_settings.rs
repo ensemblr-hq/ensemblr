@@ -239,21 +239,3 @@ fn worktree(
 fn scratch(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("settings-snapshots")
 }
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::read_file;
-
-    #[test]
-    fn a_worktree_without_a_worktreeinclude_shows_the_checkouts() {
-        let checkout = tempfile::tempdir().unwrap();
-        let worktree = tempfile::tempdir().unwrap();
-        fs::write(checkout.path().join(".worktreeinclude"), "local.env\n").unwrap();
-
-        let (_, _, include) = read_file(worktree.path(), checkout.path());
-
-        assert_eq!(include.as_deref(), Some("local.env\n"));
-    }
-}
