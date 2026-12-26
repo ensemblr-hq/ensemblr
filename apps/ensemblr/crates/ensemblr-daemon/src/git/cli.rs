@@ -702,7 +702,10 @@ mod tests {
         assert!(moved.is_err(), "{moved:?}");
         checked_out.unwrap();
         held.unwrap();
-        let left = git(repo, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]);
+        let left = git(
+            repo,
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        );
         assert_eq!(left, "main\nmoved");
         assert!(!git(repo, &["config", "--list", "--local"]).contains("branch.held."));
     }

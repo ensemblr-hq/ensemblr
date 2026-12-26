@@ -156,8 +156,7 @@ impl Repo<'_> {
                 .join(format!("ensemblr-ckpt-{}.index", uuid::Uuid::now_v7())),
         );
         match std::fs::copy(self.git_dir.join("index"), &index.0) {
-            // shortcut: without an index (none written yet) every file is
-            // hashed, and a force-added ignored file is left out.
+            // shortcut: with no index yet, every file is hashed and a force-added ignored one left out.
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
@@ -332,14 +331,14 @@ impl Repo<'_> {
         Ok(count_pairs(&out))
     }
 
-    /// Writes `paths` back from `source` into the worktree only.
+    /// Writes `paths` back from `source` into the worktree only. The paths are
+    /// names, never patterns.
     pub(crate) async fn restore(&self, source: &str, paths: &[Vec<u8>]) -> Result<(), GitFailed> {
         if paths.is_empty() {
             return Ok(());
         }
         let source = format!("--source={source}");
         let mut command = self.git();
-        // The paths are names, never patterns.
         command.env("GIT_LITERAL_PATHSPECS", "1").args([
             "restore",
             &source,

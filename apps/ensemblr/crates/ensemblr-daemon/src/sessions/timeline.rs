@@ -28,8 +28,7 @@ const PAGE_BYTES: usize = 4 << 20;
 
 /// A page, newest first: a range of `timeline`'s primary key, read
 /// backwards, so its cost is the page's whatever the transcript's length.
-const PAGE: &str =
-    "SELECT body FROM timeline WHERE session = ?1 AND seq < ?2 ORDER BY seq DESC";
+const PAGE: &str = "SELECT body FROM timeline WHERE session = ?1 AND seq < ?2 ORDER BY seq DESC";
 
 /// A page after a point, oldest first: the same range read forwards.
 const PAGE_AFTER: &str =
@@ -415,10 +414,10 @@ mod tests {
         let plan: Vec<String> = store
             .read(|sql| {
                 let mut explain = sql.prepare(&format!("EXPLAIN QUERY PLAN {PAGE}"))?;
-                let rows = explain.query_map(
-                    rusqlite::params![session(1).to_string(), i64::MAX],
-                    |row| row.get::<_, String>(3),
-                )?;
+                let rows = explain
+                    .query_map(rusqlite::params![session(1).to_string(), i64::MAX], |row| {
+                        row.get::<_, String>(3)
+                    })?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
             .unwrap();
