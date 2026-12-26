@@ -165,21 +165,10 @@ impl Merges {
     /// Returns the close-out port selected by `issue`'s tracker from this registry.
     pub(crate) fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
         use crate::integrations::tracker::TrackerRegistry;
+        let (github, linear) = (Arc::clone(&self.github), Arc::clone(&self.linear));
         #[cfg(test)]
-        if let Some((github, linear)) = lock(&self.doubles).clone() {
-            return TrackerRegistry::closer(
-                &issue.tracker,
-                github,
-                Arc::clone(&self.gitlab),
-                linear,
-            );
-        }
-        TrackerRegistry::closer(
-            &issue.tracker,
-            Arc::clone(&self.github),
-            Arc::clone(&self.gitlab),
-            Arc::clone(&self.linear),
-        )
+        let (github, linear) = lock(&self.doubles).clone().unwrap_or((github, linear));
+        TrackerRegistry::closer(&issue.tracker, github, Arc::clone(&self.gitlab), linear)
     }
 
     /// Puts `github` and `linear` in place of the production ports.
