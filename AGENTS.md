@@ -251,7 +251,7 @@ Xcode installed.
 ```
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
 crates/                    shared ensemblr-* crates, Apache-2.0:
-  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, and the build's identity and update policy (`UpdatePolicy`, `PackageManager`; ADR 0102, 0127, 0218)
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, the build's identity and update policy (`UpdatePolicy`, `PackageManager`), and small pure rules both apps need: lowercase hex, by-text path cleanup and the `@` popup's scorer (ADR 0102, 0127, 0218)
   ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
   ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
