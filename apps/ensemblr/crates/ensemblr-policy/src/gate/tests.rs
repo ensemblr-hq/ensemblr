@@ -482,3 +482,28 @@ fn a_harness_launch_in_context_modes_shell_code_is_refused_outside_any_mode() {
         Gate::Pass
     );
 }
+
+#[test]
+fn a_heavy_command_in_context_modes_shell_code_goes_through_the_queue() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for (tool, input) in [
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_execute",
+            json!({"language": "shell", "code": "cargo test"}),
+        ),
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_batch",
+            json!({"commands": ["ls", "cargo build"]}),
+        ),
+    ] {
+        let call = Call {
+            tool,
+            input: &input,
+            sub_agent: false,
+        };
+        assert!(
+            matches!(gate(&root, &call), Gate::Refuse(refusal) if refusal.code == RefuseReason::ComputeQueue),
+            "{tool}"
+        );
+    }
+}
