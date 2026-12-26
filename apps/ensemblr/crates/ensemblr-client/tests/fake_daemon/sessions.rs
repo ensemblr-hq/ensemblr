@@ -43,7 +43,10 @@ async fn a_message_and_a_steer_say_what_the_daemon_did_with_them() {
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         let sent = client.send_message(session_id(), "later").await.unwrap();
-        let steered = client.steer(session_id(), "now").await.unwrap();
+        let steered = client
+            .send(session_id(), Message::text("now"), SendHow::Steer)
+            .await
+            .unwrap();
         let refused = client.send_message(session_id(), "blocked").await;
         let dropped = client.close_session(session_id()).await.unwrap();
         (sent, steered, refused, dropped)

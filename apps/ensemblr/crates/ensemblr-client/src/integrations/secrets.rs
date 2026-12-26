@@ -11,24 +11,16 @@ use ensemblr_protocol::{
 
 use crate::client::Client;
 use crate::error::ClientError;
+use crate::integrations::linear::info;
 
 impl Client {
-    /// The keyring and every account on this Machine.
-    ///
-    /// # Errors
-    ///
-    /// As every request.
-    pub async fn integrations_info(&self) -> Result<IntegrationsInfo, ClientError> {
-        info(self.integrations(IntegrationsRequest::Overview).await?)
-    }
-
     /// The Machine Identities on this Machine.
     ///
     /// # Errors
     ///
     /// As every request.
     pub async fn infisical_accounts(&self) -> Result<Vec<InfisicalAccountInfo>, ClientError> {
-        Ok(info(self.integrations(IntegrationsRequest::Overview).await?)?.infisical)
+        Ok(self.integrations_overview().await?.infisical)
     }
 
     /// Keeps secrets in the weaker file store from now on, as the user
@@ -237,13 +229,6 @@ impl Client {
             self.integrations(IntegrationsRequest::DeleteSecretRow { scope, name })
                 .await?,
         )
-    }
-}
-
-fn info(response: IntegrationsResponse) -> Result<IntegrationsInfo, ClientError> {
-    match response {
-        IntegrationsResponse::Info { info } => Ok(info),
-        _ => Err(ClientError::Unexpected),
     }
 }
 

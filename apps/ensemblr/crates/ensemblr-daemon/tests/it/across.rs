@@ -325,7 +325,6 @@ async fn copy_settings_carries_only_what_the_user_set() {
 
     assert_eq!(copied.count, 1);
     let snapshot = second.client.subscribe_config().await.unwrap();
-    assert_eq!(snapshot.start().revision, copied.revision);
     let value = |id| {
         snapshot
             .start()

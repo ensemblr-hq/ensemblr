@@ -119,21 +119,6 @@ impl Client {
         self.send(session, Message::text(text), SendHow::Auto).await
     }
 
-    /// Sends a message into the turn a Session runs, whatever the
-    /// follow-up behaviour says (the composer's Steer).
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn steer(
-        &self,
-        session: SessionId,
-        text: impl Into<String>,
-    ) -> Result<Disposition, ClientError> {
-        self.send(session, Message::text(text), SendHow::Steer)
-            .await
-    }
-
     /// Ends the Harness for `session` and returns its updated summary.
     ///
     /// # Errors

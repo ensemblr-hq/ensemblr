@@ -87,7 +87,7 @@ impl SecretsAccounts {
     }
 
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        self.run(|client| async move { client.integrations_info().await }, cx);
+        self.run(|client| async move { client.integrations_overview().await }, cx);
     }
 
     /// Keeps secrets in the encrypted file, once the user said yes.
@@ -400,7 +400,7 @@ impl RepoSecrets {
             &self.app,
             move |app| pane_client(app, Some(project)),
             move |client| async move {
-                let info = client.integrations_info().await?;
+                let info = client.integrations_overview().await?;
                 let (projects, narrowed) = client.infisical_projects().await?;
                 let link = match workspace {
                     Some(workspace) => Some(client.infisical_link(workspace).await?),

@@ -98,7 +98,11 @@ async fn block_refuses_a_message_while_a_turn_runs_but_a_steer_goes_in() {
         .await;
 
     let refused = world.client.send_message(session, "not now").await;
-    let steered = world.client.steer(session, "but this").await.unwrap();
+    let steered = world
+        .client
+        .send(session, Message::text("but this"), SendHow::Steer)
+        .await
+        .unwrap();
 
     assert!(
         matches!(refused, Err(ClientError::Daemon(Failure::TurnRunning))),
@@ -203,7 +207,11 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         .until(|view| view.summary.state == SessionState::Running)
         .await;
 
-    let sent = world.client.steer(session, "now").await.unwrap();
+    let sent = world
+        .client
+        .send(session, Message::text("now"), SendHow::Steer)
+        .await
+        .unwrap();
 
     assert_eq!(sent, Disposition::Queue);
     let notice = EntryKind::Notice {

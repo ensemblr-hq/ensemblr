@@ -339,16 +339,16 @@ async fn a_kaneo_account_added_on_one_member_reaches_the_other() {
         .unwrap();
 
     until("B has the Kaneo account", || async {
-        !b.client.integrations_info().await.unwrap().kaneo.is_empty()
+        !b.client.integrations_overview().await.unwrap().kaneo.is_empty()
     })
     .await;
-    let theirs = b.client.integrations_info().await.unwrap().kaneo.remove(0);
+    let theirs = b.client.integrations_overview().await.unwrap().kaneo.remove(0);
     assert_eq!(theirs.address, account.address);
     assert_ne!(theirs.id, account.id, "each Machine keeps its own id");
 
     a.client.kaneo_sign_out(account.id).await.unwrap();
     until("B signed out", || async {
-        b.client.integrations_info().await.unwrap().kaneo.is_empty()
+        b.client.integrations_overview().await.unwrap().kaneo.is_empty()
     })
     .await;
 }
@@ -937,7 +937,7 @@ async fn no_secret_is_in_the_store_the_log_or_debug_output() {
         .await
         .unwrap();
     until("B has the Kaneo account", || async {
-        !b.client.integrations_info().await.unwrap().kaneo.is_empty()
+        !b.client.integrations_overview().await.unwrap().kaneo.is_empty()
     })
     .await;
 
