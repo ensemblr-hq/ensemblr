@@ -299,9 +299,9 @@ fn split(text: &str) -> (&str, &str) {
     text.rsplit_once('-').unwrap_or(("", text))
 }
 
-/// What a key cap says for GPUI's key name: as gpui-component's `Kbd` writes
-/// it on Linux, and with the symbols of the Mac keyboard on macOS (⌦ for the
-/// forward delete, which `Kbd` writes as ⌫ too).
+/// Returns what a key cap says for GPUI's name of `key` in `style`: as
+/// gpui-component's `Kbd` writes it on Linux, and with the symbols of the Mac
+/// keyboard on macOS (⌦ for the forward delete, which `Kbd` writes as ⌫ too).
 fn key_name(key: &str, style: KeyStyle) -> String {
     let named = match (style, key) {
         (KeyStyle::Linux, "escape") => "Esc",
@@ -321,10 +321,7 @@ fn key_name(key: &str, style: KeyStyle) -> String {
     if !named.is_empty() {
         return named.to_owned();
     }
-    let mut chars = key.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+    concierge_core::capitalised(key)
 }
 
 #[cfg(test)]
