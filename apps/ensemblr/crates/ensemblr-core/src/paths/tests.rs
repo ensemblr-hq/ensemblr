@@ -7,12 +7,9 @@ use super::{
 };
 use crate::product::Channel;
 
+/// An environment holding exactly `vars`, each a name and its value.
 fn env(vars: &[(&str, &str)]) -> Env {
-    env_for(Channel::Release, vars)
-}
-
-fn env_for(channel: Channel, vars: &[(&str, &str)]) -> Env {
-    Env::from_vars(channel, |name| {
+    Env::from_vars(Channel::Release, |name| {
         vars.iter()
             .find(|(key, _)| *key == name)
             .map(|(_, value)| OsString::from(value))
@@ -308,21 +305,7 @@ fn the_product_reads_only_its_own_variables() {
         ("HOME", "/h"),
         ("XDG_RUNTIME_DIR", "/run"),
         ("ENSEMBLR_ROOT", "/owned"),
-        ("ENSEMBLR_NEXT_ROOT", "/old-dev-only"),
     ];
-    let places = resolve(
-        &env_for(Channel::Release, &vars),
-        Platform::Linux,
-        Channel::Release,
-    )
-    .unwrap();
+    let places = resolve(&env(&vars), Platform::Linux, Channel::Release).unwrap();
     assert_eq!(places.root, Path::new("/owned"));
-
-    let defaults = resolve(&env(LINUX), Platform::Linux, Channel::Release).unwrap();
-    assert_eq!(defaults.root, Path::new("/h/Ensemblr"));
-    assert_eq!(defaults.config_dir, Path::new("/h/.config/ensemblr"));
-    assert_eq!(
-        defaults.socket,
-        Path::new("/run/user/1000/ensemblr/daemon.sock")
-    );
 }

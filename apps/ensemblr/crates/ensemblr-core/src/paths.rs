@@ -33,19 +33,6 @@ pub const SOCKET: &str = "ENSEMBLR_SOCKET";
 /// Every variable that moves a place, most specific last.
 pub const VARIABLES: [&str; 5] = [DIRS, ROOT, CONFIG_DIR, DATA_DIR, SOCKET];
 
-/// Every place variable for `channel`, most specific last.
-#[must_use]
-pub const fn variables(channel: Channel) -> [&'static str; 5] {
-    let environment = channel.spec().environment;
-    [
-        environment.dirs,
-        environment.root,
-        environment.config_dir,
-        environment.data_dir,
-        environment.socket,
-    ]
-}
-
 /// The platform whose defaults apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
