@@ -940,4 +940,4 @@ fn description_of(detail: &IssueDetail) -> Option<&str> {
 #[cfg(test)]
 mod filter_tests;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;

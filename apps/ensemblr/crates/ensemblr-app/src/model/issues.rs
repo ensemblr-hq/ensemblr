@@ -586,7 +586,6 @@ fn order(left: &TrackerIssue, right: &TrackerIssue) -> Ordering {
 
 /// Returns the display ordering rank of `state`.
 const fn state_rank(state: IssueState) -> u8 {
-    use ensemblr_core::integrations::IssueState;
     match state {
         IssueState::Started => 0,
         IssueState::Triage => 1,
@@ -613,4 +612,4 @@ pub(crate) mod reads;
 mod view;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

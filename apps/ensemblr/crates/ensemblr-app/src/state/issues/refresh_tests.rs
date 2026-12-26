@@ -10,6 +10,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use crate::model::View;
+use crate::model::issues::tests::one_connected_account;
 use crate::model::issues::{OpenIssue, Saving};
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::runtime::{self, Io};
@@ -17,7 +18,6 @@ use crate::state::app::AppState;
 use crate::state::app::tests::places;
 use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
 use crate::state::refresh::REFRESH_EVERY;
-use crate::ui::integrations::issues::tests::one_connected_account;
 
 /// The one account these tests read.
 fn account() -> IssueAccountId {

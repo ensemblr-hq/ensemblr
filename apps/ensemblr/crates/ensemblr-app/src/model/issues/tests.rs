@@ -28,6 +28,37 @@ pub(super) fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
     }
 }
 
+/// The account list of a Machine holding one connected Linear account.
+///
+/// `account` is the account's id. Returns the integrations info the feed
+/// would carry, with every capability on.
+pub(crate) fn one_connected_account(
+    account: ensemblr_core::integrations::IssueAccountId,
+) -> ensemblr_client::integrations::IntegrationsInfo {
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
+    };
+    use ensemblr_core::integrations::LinearOrganizationId;
+
+    IntegrationsInfo {
+        kaneo: Vec::new(),
+        keyring: KeyringState::Memory,
+        linear_client_id: true,
+        linear: vec![LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
+            id: account.linear().unwrap(),
+            organization: LinearOrganizationId::new("org-a"),
+            organization_name: "Acme".to_owned(),
+            url_key: "acme".to_owned(),
+            viewer_id: "user-ada".to_owned(),
+            viewer_name: "Ada".to_owned(),
+            state: TrackerAccountState::Connected,
+        }],
+        infisical: Vec::new(),
+        fleet: None,
+    }
+}
+
 #[test]
 fn rows_are_newest_first_and_reset_restores_the_window() {
     let mut model = IssuesModel::default();

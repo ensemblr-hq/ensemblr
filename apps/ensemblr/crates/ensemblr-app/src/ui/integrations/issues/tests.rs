@@ -149,37 +149,6 @@ fn an_issue_without_comments_keeps_their_section_at_reading_width(cx: &mut gpui:
     assert_eq!(section.size.width, gpui::px(READING));
 }
 
-/// The account list of a Machine holding one connected Linear account.
-///
-/// `account` is the account's id. Returns the integrations info the feed
-/// would carry, with every capability on.
-pub(crate) fn one_connected_account(
-    account: ensemblr_core::integrations::IssueAccountId,
-) -> ensemblr_client::integrations::IntegrationsInfo {
-    use ensemblr_client::integrations::{
-        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
-    };
-    use ensemblr_core::integrations::LinearOrganizationId;
-
-    IntegrationsInfo {
-        kaneo: Vec::new(),
-        keyring: KeyringState::Memory,
-        linear_client_id: true,
-        linear: vec![LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
-            id: account.linear().unwrap(),
-            organization: LinearOrganizationId::new("org-a"),
-            organization_name: "Acme".to_owned(),
-            url_key: "acme".to_owned(),
-            viewer_id: "user-ada".to_owned(),
-            viewer_name: "Ada".to_owned(),
-            state: TrackerAccountState::Connected,
-        }],
-        infisical: Vec::new(),
-        fleet: None,
-    }
-}
-
 #[gpui::test]
 fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext) {
     use ensemblr_client::WorkspacesEvent;
@@ -191,6 +160,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
 
     use super::IssuesView;
     use crate::model::issues::IssuesModel;
+    use crate::model::issues::tests::one_connected_account;
     use crate::model::workspaces::testing::{project, workspace};
     use crate::state::app::{AppState, Feed};
     use crate::state::layout::Layout;
