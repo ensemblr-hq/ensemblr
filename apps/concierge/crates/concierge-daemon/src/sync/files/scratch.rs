@@ -77,6 +77,17 @@ struct Scan {
     /// under a directory that couldn't be listed isn't one, nor is one that
     /// is still there, however it was spelled.
     removed: Vec<PathBuf>,
+    /// Files and directories that are there and couldn't be read, absolute,
+    /// so nothing is known of what is in them.
+    unread: Vec<PathBuf>,
+}
+
+impl Scan {
+    /// Whether something is at `path` that the scan couldn't read, so what
+    /// is there can't be told from the log's version.
+    fn hides(&self, path: &Path) -> bool {
+        self.unread.iter().any(|closed| path.starts_with(closed)) && !gone(path)
+    }
 }
 
 /// Whether nothing is at `path` any more. A file that can't be looked for,
@@ -102,6 +113,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
         .collect();
     let present: HashSet<&Path> = found.files.iter().map(|file| file.path.as_path()).collect();
     let mut files = Vec::new();
+    let mut unread = found.unreadable.clone();
     for file in &found.files {
         let Ok(relative) = file.path.strip_prefix(scratch) else {
             continue;
@@ -119,6 +131,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
                 Ok(hash) => hash,
                 Err(error) => {
                     tracing::warn!(path = %file.path.display(), %error, "couldn't read a Scratch file to sync it");
+                    unread.push(file.path.clone());
                     continue;
                 }
             },
@@ -148,7 +161,11 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
     } else {
         Vec::new()
     };
-    Scan { files, removed }
+    Scan {
+        files,
+        removed,
+        unread,
+    }
 }
 
 /// What the log is missing of the Scratch.
@@ -278,8 +295,17 @@ pub(super) async fn sync_counting(
 }
 
 /// Sends the blobs of `plan` and records what they and the removals say, in
-/// one event for every `EVENT_FILES` files. Returns the indexes of the
-/// files that are in the log now.
+/// one event for every `EVENT_FILES` files. The removals are recorded even
+/// when the upload fails: a removal the log didn't hear of would be fetched
+/// back.
+///
+/// `shared` and `server` are the daemon and the session, `task` owns the
+/// Scratch that `found` scanned. Returns the indexes of the files that are
+/// in the log now.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the upload or the store fails.
 async fn send_changes(
     shared: &Shared,
     server: &ServerSession,
@@ -301,14 +327,14 @@ async fn send_changes(
         })
         .collect();
     let sent = if outgoing.is_empty() {
-        Vec::new()
+        Ok(Vec::new())
     } else {
         let limit = shared.files.file_limit(server).await;
-        blobs::send_sealed(server, limit, shared.layout.data(), &outgoing).await?
+        blobs::send_sealed(server, limit, shared.layout.data(), &outgoing).await
     };
     let mut files = Vec::new();
     let mut recorded = HashSet::new();
-    for ((index, local), result) in sending.iter().zip(&sent) {
+    for ((index, local), result) in sending.iter().zip(sent.as_deref().unwrap_or_default()) {
         let content = match result {
             Sealed::Stored(seal) => FileContent::Stored(BlobRef {
                 hash: local.hash,
@@ -339,7 +365,7 @@ async fn send_changes(
             })])
             .await?;
     }
-    Ok(recorded)
+    sent.map(|_| recorded)
 }
 
 /// Remembers the files of `found` this Machine and the log now agree on, or
@@ -392,8 +418,17 @@ async fn bring_down(
     // Names on this computer, to tell a file the file system would take for
     // another of a different case (ADR 0074).
     let mut placed = Placed::default();
-    for local in &found.files {
-        placed.add(&local.relative);
+    let unread = found
+        .unread
+        .iter()
+        .filter_map(|path| path.strip_prefix(scratch).ok());
+    for relative in found
+        .files
+        .iter()
+        .map(|local| local.relative.as_path())
+        .chain(unread)
+    {
+        placed.add(relative);
     }
     let mut fetched: Vec<KnownHash> = Vec::new();
     let mut outcome = Ok(());
@@ -414,6 +449,11 @@ async fn bring_down(
                 }
                 if placed.shadowed(scratch, &entry.path) {
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
+                    continue;
+                }
+                if here.is_none() && found.hides(&scratch.join(&entry.path)) {
+                    tracing::warn!(path = %entry.path.display(), "kept a Scratch file that couldn't be read");
+                    left += 1;
                     continue;
                 }
                 match fetch_file(server, task, scratch, &entry.path, &blob).await {

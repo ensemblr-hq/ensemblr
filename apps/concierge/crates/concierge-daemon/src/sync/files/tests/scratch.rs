@@ -235,6 +235,81 @@ async fn a_file_changed_here_is_recorded_before_another_machines_version_comes_d
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_changed_file_that_cant_be_read_isnt_overwritten_by_the_logs_version() {
+    let server = Server::start().await;
+    let (laptop, studio) = (
+        Machine::start(&server, "Laptop").await,
+        Machine::start(&server, "Studio").await,
+    );
+    let task = chat(14);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "plan.md", "v1");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    scratch::sync(&studio.shared, &studio.server, task.id(), true)
+        .await
+        .unwrap();
+    let edited = studio.write(task.id(), "plan.md", "studio edit");
+    laptop.write(task.id(), "plan.md", "the laptop's next turn");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    studio.take_from(&laptop).await;
+    fs::set_permissions(&edited, fs::Permissions::from_mode(0o000)).unwrap();
+    let can_read = fs::read(&edited).is_ok();
+
+    let left = scratch::sync_counting(
+        &studio.shared,
+        &studio.server,
+        task.id(),
+        true,
+        &HashSet::new(),
+    )
+    .await;
+
+    fs::set_permissions(&edited, fs::Permissions::from_mode(0o644)).unwrap();
+    if can_read {
+        // Running as a user that nothing is closed to.
+        return;
+    }
+    assert_eq!(
+        studio.read(task.id(), "plan.md").as_deref(),
+        Some("studio edit")
+    );
+    assert_eq!(left.unwrap(), 1, "the log's version is still to come");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_is_recorded_though_another_files_upload_fails() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(15);
+    laptop.make(&task, None).await;
+    let gone = laptop.write(task.id(), "gone.md", "bye");
+    scratch::sync(&laptop.shared, &laptop.server, task.id(), false)
+        .await
+        .unwrap();
+    fs::remove_file(&gone).unwrap();
+    laptop.write(task.id(), "new.md", "new");
+    let failing = server
+        .through_fault(&laptop.server, |line| line.starts_with("PUT "))
+        .await;
+
+    scratch::sync(&laptop.shared, &failing, task.id(), true)
+        .await
+        .unwrap();
+
+    assert!(!gone.exists(), "the deleted file wasn't fetched back");
+    let held = manifest(&laptop, task.id()).await;
+    assert!(
+        matches!(held.as_slice(), [(path, FileContent::Removed)] if path.ends_with("gone.md")),
+        "{held:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_file_over_the_servers_limit_stays_where_it_is_and_the_log_says_so() {
     // 16 bytes of a file in a blob, and the 16 encryption adds.
     let server = Server::start_limited(Some(32)).await;

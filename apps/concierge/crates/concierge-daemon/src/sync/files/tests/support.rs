@@ -1,6 +1,7 @@
 //! Machines and a Sync server in this process.
 
 use std::fs;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -17,6 +18,8 @@ use ensemblr_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
 use ensemblr_sync::client::{ServerAddress, SyncClient};
 use ensemblr_sync::wire::SignInRequest;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
 use crate::account::AccountKeys;
@@ -93,6 +96,56 @@ impl Server {
             keys: Some(Arc::new(AccountKeys::new(ada_key()))),
         }
     }
+}
+
+impl Server {
+    /// `session` as it is, but through a proxy on loopback that drops every
+    /// request whose request line `refused` picks, as a network that fails
+    /// does. Returns the session that goes through it.
+    pub(super) async fn through_fault(
+        &self,
+        session: &ServerSession,
+        refused: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> ServerSession {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address =
+            ServerAddress::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (upstream, refused) = (self.running.local_addr(), Arc::new(refused));
+        tokio::spawn(async move {
+            while let Ok((down, _)) = listener.accept().await {
+                tokio::spawn(forward(down, upstream, Arc::clone(&refused)));
+            }
+        });
+        ServerSession {
+            client: SyncClient::new(address),
+            ..session.clone()
+        }
+    }
+}
+
+/// Passes one request from `down` to the server at `upstream` and its answer
+/// back, or drops the connection when `refused` picks the request line.
+async fn forward(mut down: TcpStream, upstream: SocketAddr, refused: Arc<impl Fn(&str) -> bool>) {
+    let mut head = Vec::new();
+    let mut chunk = [0; 4096];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        match down.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => head.extend_from_slice(&chunk[..read]),
+        }
+    }
+    let Some(end) = head.windows(2).position(|window| window == b"\r\n") else {
+        return;
+    };
+    if refused(&String::from_utf8_lossy(&head[..end])) {
+        return;
+    }
+    // One request to a connection, so each is looked at.
+    head.splice(end + 2..end + 2, b"Connection: close\r\n".iter().copied());
+    let mut up = TcpStream::connect(upstream).await.unwrap();
+    up.write_all(&head).await.unwrap();
+    // The client that stops reading ends it.
+    let _ = tokio::io::copy_bidirectional(&mut down, &mut up).await;
 }
 
 /// Ada's Account key.
