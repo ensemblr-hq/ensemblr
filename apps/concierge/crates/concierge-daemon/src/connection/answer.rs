@@ -7,7 +7,7 @@ use super::{ConnectionId, misrouted};
 use crate::automation::RunNow;
 use crate::registry::Registry;
 use crate::remembered;
-use crate::restart::PendingRestart;
+use crate::restart::Plan;
 use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
 use concierge_protocol::{ConnectorChanges, Failure, Request, Response, SharedTask};
 use std::sync::Arc;
@@ -319,7 +319,8 @@ async fn answer_storage(registry: &Registry, request: Request) -> Result<Respons
     })
 }
 
-/// Answers a request about restarting the daemon (ADR 0025).
+/// Answers `request` about restarting the daemon whose Tasks `registry`
+/// holds (ADR 0025): a restart, its cancelling, or `RestartStatus`.
 fn answer_restart(registry: &Registry, request: &Request) -> Response {
     let shared = &registry.shared;
     let busy = || u32::try_from(shared.busy_tasks()).unwrap_or(u32::MAX);
@@ -334,11 +335,10 @@ fn answer_restart(registry: &Registry, request: &Request) -> Response {
             shared.restart.cancel();
             Response::Done
         }
-        // `RestartStatus`, the one request about restarting left.
         _ => match shared.restart.pending() {
-            PendingRestart::None => Response::Done,
-            PendingRestart::Now => Response::Restarting { waiting: 0 },
-            PendingRestart::WhenIdle => Response::Restarting { waiting: busy() },
+            Plan::Stay => Response::Done,
+            Plan::Now => Response::Restarting { waiting: 0 },
+            Plan::WhenIdle => Response::Restarting { waiting: busy() },
         },
     }
 }
