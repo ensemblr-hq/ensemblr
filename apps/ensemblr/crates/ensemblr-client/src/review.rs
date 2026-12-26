@@ -73,16 +73,6 @@ impl Client {
         self.subscribe_changes_in(workspace, None, source).await
     }
 
-    /// Follows `workspace`'s files and folders appearing, going and being
-    /// renamed; hold it only while All files shows.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn subscribe_files(&self, workspace: WorkspaceId) -> Result<FilesFeed, ClientError> {
-        self.subscribe_files_in(workspace, None).await
-    }
-
     /// Follows `workspace`'s comments and todos.
     ///
     /// # Errors
@@ -131,19 +121,6 @@ impl Client {
             },
         )
         .await
-    }
-
-    /// The branch's commits since the merge base, newest first.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_commits(
-        &self,
-        workspace: WorkspaceId,
-        limit: u32,
-    ) -> Result<Vec<CommitInfo>, ClientError> {
-        self.list_commits_in(workspace, None, limit).await
     }
 
     /// One file's diff, with the texts not in `have`.
@@ -292,19 +269,6 @@ impl Client {
             ReviewResponse::Ignored { paths } => Ok(paths),
             _ => Err(ClientError::Unexpected),
         }
-    }
-
-    /// Returns the regular files among `paths` (up to 500) in `workspace`'s root worktree.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn existing_files(
-        &self,
-        workspace: WorkspaceId,
-        paths: Vec<RepoPath>,
-    ) -> Result<Vec<RepoPath>, ClientError> {
-        self.existing_files_in(workspace, None, paths).await
     }
 
     /// Returns the regular files among `paths` (up to 500) in `workspace`'s selected

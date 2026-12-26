@@ -293,7 +293,7 @@ async fn existing_files_names_only_files_inside_the_worktree() {
     assert_eq!(
         world
             .client
-            .existing_files(world.workspace, asked)
+            .existing_files_in(world.workspace, None, asked)
             .await
             .unwrap(),
         [path("README.md")]
@@ -317,7 +317,7 @@ async fn existing_files_names_only_files_inside_the_worktree() {
     assert_eq!(
         world
             .client
-            .existing_files(world.workspace, vec![child_file])
+            .existing_files_in(world.workspace, None, vec![child_file])
             .await
             .unwrap(),
         []
@@ -328,7 +328,7 @@ async fn existing_files_names_only_files_inside_the_worktree() {
     assert!(
         world
             .client
-            .existing_files(world.workspace, too_many)
+            .existing_files_in(world.workspace, None, too_many)
             .await
             .is_err()
     );
