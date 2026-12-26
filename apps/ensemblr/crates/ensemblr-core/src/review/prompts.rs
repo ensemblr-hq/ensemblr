@@ -405,7 +405,8 @@ fn review(context: &BriefContext<'_>) -> String {
 }
 
 /// Quotes `value` as one POSIX shell argument and returns the quoted text.
-fn shell_argument(value: &str) -> String {
+#[must_use]
+pub fn shell_argument(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 

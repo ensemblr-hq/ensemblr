@@ -3,6 +3,7 @@
 use super::{progress, run, succeeded};
 use crate::{config::Config, spawn};
 use ensemblr_core::forge::Forge;
+use ensemblr_core::review::prompts::shell_argument;
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{Failure, GhCommand, GitCommand};
 use std::ffi::OsStr;
@@ -125,11 +126,6 @@ pub(crate) struct CredentialHelper {
     pub(crate) host: String,
 }
 
-/// Quotes `value` as one POSIX shell word.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
 /// `program` as a path that exists: itself when it has a directory part,
 /// else the first match along `config`'s `PATH`.
 ///
@@ -152,7 +148,7 @@ pub(crate) fn resolve_program(config: &Config, program: &Path) -> Option<PathBuf
 
 /// The git arguments that make `helper`'s CLI the only credential helper:
 /// an empty URL-scoped helper clears inherited ones for that authority, then the CLI's
-/// own `auth git-credential` by absolute path.
+/// own `auth git-credential` by absolute path. `config` names the CLI.
 ///
 /// # Returns
 ///
@@ -170,7 +166,7 @@ pub(super) fn helper_arguments(config: &Config, helper: &CredentialHelper) -> Op
         format!(
             "credential.https://{}.helper=!{} auth git-credential",
             helper.host,
-            shell_quote(&absolute.to_string_lossy())
+            shell_argument(&absolute.to_string_lossy())
         ),
     ])
 }
