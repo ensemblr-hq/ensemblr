@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use ensemblr_core::links::{LinkProblem, MAX_LINKS, RECENTS, checked};
 use ensemblr_core::timeline::SessionNotice;
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, Response, SessionState};
+use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, Response};
 use rusqlite::params;
 
 use crate::shared::Shared;
@@ -39,18 +39,6 @@ pub(crate) struct Links {
     launched: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
     /// Each set as the disk resolves it ([`real`]), worked out once.
     real: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
-}
-
-/// Whether a Session in `state` runs a turn, or waits for the user in one:
-/// what holds a link change back, and a restore (`checkpoints`).
-pub(crate) const fn working(state: SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    )
 }
 
 /// `SetLinkedDirectories` → `Agent(Linked)`.
@@ -71,7 +59,7 @@ pub(crate) async fn set(
         .live
         .hub
         .session(session)
-        .is_some_and(|feed| working(feed.summary().state));
+        .is_some_and(|feed| feed.summary().state.in_turn());
     publish(shared, session, &dirs, pending);
     Ok(Response::Agent(AgentResponse::Linked { dirs, pending }))
 }
@@ -169,7 +157,7 @@ pub(crate) fn for_launch(shared: &Shared, session: SessionId) -> Vec<PathBuf> {
 pub(crate) async fn settle(shared: &Arc<Shared>, session: SessionId) {
     let now = dirs(shared, session);
     if let Some(feed) = shared.live.hub.session(session) {
-        if working(feed.summary().state) {
+        if feed.summary().state.in_turn() {
             return;
         }
         feed.update_detail(|detail| detail.links_pending = false);

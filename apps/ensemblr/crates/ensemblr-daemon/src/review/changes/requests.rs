@@ -3,14 +3,15 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::review::{ContentHash, DiffSource, ReviewEvent};
+use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource, ReviewEvent};
 use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    DiscardPreview, DiscardScope, DiscardToken, Failure, FileDiff, ReviewFailure, SessionState,
-    TextAnswer, TextRef,
+    DiscardPreview, DiscardScope, DiscardToken, Failure, FileDiff, ReviewFailure, TextAnswer,
+    TextRef,
 };
 use gix::Repository;
 
+use super::engine::Caches;
 use super::lists::Listing;
 use super::sources::{known_files, old_base, put, resolve};
 use super::{Fault, blocking, blocking_at, engine, files, lists, read_failed};
@@ -18,7 +19,7 @@ use crate::git::WorkspaceGit;
 use crate::review::records;
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::stats::side::{Reader, content_hash};
+use crate::stats::side::{Computed, Reader, content_hash};
 use crate::workspaces;
 
 /// `ReadFileDiff`.
@@ -31,24 +32,43 @@ pub(super) async fn read_file_diff(
 ) -> Result<FileDiff, Failure> {
     let known = known_files(shared, workspace, source);
     blocking(shared, workspace, move |repo, git, caches| {
-        let entry = known.as_ref().and_then(|files| files.find(&path)).cloned();
-        let base = old_base(repo, git, source)?;
-        let resolved = resolve(
-            repo,
-            caches,
-            (source, base),
-            &path,
-            entry.as_ref().map(|(file, _)| file),
-        )?;
-        engine::file_diff(
-            repo,
-            caches,
-            resolved,
-            entry.as_ref().map(|(_, computed)| computed),
-            &have,
-        )
+        let entry = known.as_ref().and_then(|files| files.find(&path));
+        diff_of(repo, git, caches, source, &path, entry, &have)
     })
     .await
+}
+
+/// The diff of `path` in `source` of the worktree `git` describes, read through
+/// `repo` and `caches`, with the texts the client doesn't `have`. `entry` is
+/// the source's list row for the path, when it has one.
+///
+/// # Errors
+///
+/// A base or a side of the file that can't be read.
+pub(super) fn diff_of(
+    repo: &Repository,
+    git: &WorkspaceGit,
+    caches: &Caches,
+    source: DiffSource,
+    path: &RepoPath,
+    entry: Option<&(ChangedFile, Arc<Computed>)>,
+    have: &[ContentHash],
+) -> Result<FileDiff, Fault> {
+    let base = old_base(repo, git, source)?;
+    let resolved = resolve(
+        repo,
+        caches,
+        (source, base),
+        path,
+        entry.map(|(file, _)| file),
+    )?;
+    engine::file_diff(
+        repo,
+        caches,
+        resolved,
+        entry.map(|(_, computed)| computed),
+        have,
+    )
 }
 
 /// `ReadText`, in `worktree`, a Child worktree of `workspace`, or in its
@@ -131,7 +151,7 @@ pub(super) async fn preview_discard(
         tracked: plan.tracked_files,
         untracked: count(&plan.untracked),
         token: plan.token,
-        sessions_running: sessions_running(shared, workspace),
+        sessions_running: crate::checkpoints::turns_running(shared, workspace),
     })
 }
 
@@ -157,28 +177,7 @@ pub(crate) async fn confirm_discard(
     Ok((plan.tracked_files, count(&plan.untracked)))
 }
 
+/// The length of `items` as the wire counts, capped at `u32::MAX`.
 pub(super) fn count<T>(items: &[T]) -> u32 {
     u32::try_from(items.len()).unwrap_or(u32::MAX)
-}
-
-/// How many of `workspace`'s Sessions have a turn going.
-fn sessions_running(shared: &Shared, workspace: WorkspaceId) -> u32 {
-    let running = shared
-        .live
-        .hub
-        .session_feeds()
-        .iter()
-        .map(|feed| feed.summary())
-        .filter(|summary| {
-            summary.workspace == workspace
-                && matches!(
-                    summary.state,
-                    SessionState::Starting
-                        | SessionState::Running
-                        | SessionState::AwaitingApproval
-                        | SessionState::AwaitingAnswer
-                )
-        })
-        .count();
-    u32::try_from(running).unwrap_or(u32::MAX)
 }

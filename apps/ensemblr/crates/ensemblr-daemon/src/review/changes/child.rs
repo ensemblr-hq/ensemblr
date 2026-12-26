@@ -24,6 +24,7 @@ use ensemblr_protocol::{
 };
 
 use super::lists::{self, Listing};
+use super::requests::diff_of;
 use super::sources::{change_list_of, old_base, resolve};
 use super::{PatchText, WholeFiles, blocking_in, engine};
 use crate::git::WorkspaceGit;
@@ -224,22 +225,7 @@ pub(crate) async fn file_diff(
         child.workspace,
         child.git.clone(),
         move |repo, git, caches| {
-            let entry = known.find(&path);
-            let base = old_base(repo, git, source)?;
-            let resolved = resolve(
-                repo,
-                caches,
-                (source, base),
-                &path,
-                entry.map(|(file, _)| file),
-            )?;
-            engine::file_diff(
-                repo,
-                caches,
-                resolved,
-                entry.map(|(_, computed)| computed),
-                &have,
-            )
+            diff_of(repo, git, caches, source, &path, known.find(&path), &have)
         },
     )
     .await

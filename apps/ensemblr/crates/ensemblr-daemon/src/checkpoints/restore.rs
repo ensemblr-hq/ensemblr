@@ -70,14 +70,14 @@ pub(crate) async fn restore(
 
 /// How many of `workspace`'s Sessions in `shared` run a turn or wait in one.
 /// Returns the count.
-fn turns_running(shared: &Shared, workspace: WorkspaceId) -> u32 {
+pub(crate) fn turns_running(shared: &Shared, workspace: WorkspaceId) -> u32 {
     let running = shared
         .live
         .hub
         .session_feeds()
         .iter()
         .map(|feed| feed.summary())
-        .filter(|summary| summary.workspace == workspace && crate::links::working(summary.state))
+        .filter(|summary| summary.workspace == workspace && summary.state.in_turn())
         .count();
     u32::try_from(running).unwrap_or(u32::MAX)
 }
