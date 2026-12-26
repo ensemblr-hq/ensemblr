@@ -48,6 +48,8 @@ use ensemblr_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::round_trip::round_trip;
+
 fn workspace() -> WorkspaceId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap()
 }
@@ -206,19 +208,6 @@ fn snapshot() -> PrSnapshot {
     }
 }
 
-/// Writes `value`, checks its outer `field` and its `review` tag, and
-/// reads it back.
-fn round_trip<T>(value: &T, field: &str, tag: &str)
-where
-    T: Serialize + DeserializeOwned + PartialEq + Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    assert_eq!(json[field], "review", "{json}");
-    assert_eq!(json["review"], tag, "{json}");
-    let read: T = serde_json::from_value(json).unwrap();
-    assert_eq!(&read, value);
-}
-
 /// Checks every sample, and that no two share a tag.
 fn check_all<T, U>(samples: Vec<U>, wrap: fn(U) -> T, field: &str, tag: fn(&U) -> &'static str)
 where
@@ -228,7 +217,8 @@ where
     for sample in samples {
         let name = tag(&sample);
         assert!(tags.insert(name), "two samples of {name}");
-        round_trip(&wrap(sample), field, name);
+        let json = round_trip(&wrap(sample), field, "review");
+        assert_eq!(json["review"], name, "{json}");
     }
 }
 

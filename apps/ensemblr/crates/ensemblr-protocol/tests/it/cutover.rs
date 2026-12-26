@@ -8,11 +8,12 @@ use ensemblr_protocol::{
     Failure, Request, Response,
 };
 
+/// A verified plan of a source with no Projects, at fixed paths. Returns it.
 #[expect(
     clippy::unwrap_used,
     reason = "fixed test fixtures must be valid cutover facts"
 )]
-fn plan() -> CutoverPlan {
+pub(super) fn plan() -> CutoverPlan {
     let path = |value: &str| CutoverPath::from_path(Path::new(value)).unwrap();
     CutoverPlan::from_facts(CutoverFacts {
         places: CutoverPlaces {

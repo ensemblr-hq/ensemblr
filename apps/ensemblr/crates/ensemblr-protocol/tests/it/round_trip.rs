@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
-use ensemblr_core::cutover::{ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::layers::PersonalSetting;
@@ -54,6 +53,8 @@ use ensemblr_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::cutover::plan as cutover_plan;
+
 fn project() -> ProjectId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap()
 }
@@ -64,28 +65,6 @@ fn workspace() -> WorkspaceId {
 
 fn session() -> SessionId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap()
-}
-
-fn cutover_plan() -> CutoverPlan {
-    let path = |value: &str| CutoverPath::from_path(Path::new(value)).unwrap();
-    CutoverPlan::from_facts(CutoverFacts {
-        places: CutoverPlaces {
-            source_root: path("/home/u/Ensemblr"),
-            source_config: path("/home/u/.config/ensemblr"),
-            destination_root: path("/srv/ensemblr"),
-            destination_config: path("/etc/ensemblr"),
-            destination_data: path("/var/lib/ensemblr"),
-        },
-        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
-        config_digest: ConfigDigest::of(b"{}"),
-        config: ensemblr_core::cutover::CutoverConfig::default(),
-        projects: Vec::new(),
-        workspaces: Vec::new(),
-        sessions: Vec::new(),
-        skips: Vec::new(),
-        not_migrated: Vec::new(),
-    })
-    .unwrap()
 }
 
 fn session_summary(state: SessionState) -> SessionSummary {
@@ -405,14 +384,17 @@ fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
     }
 }
 
-fn round_trip<T>(value: &T, field: &str, tag: &str)
+/// Writes `value`, checks that its `field` says `tag`, and reads it back as
+/// itself. Returns the JSON written.
+pub(super) fn round_trip<T>(value: &T, field: &str, tag: &str) -> serde_json::Value
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
 {
     let json = serde_json::to_value(value).unwrap();
     assert_eq!(json[field], tag, "{json}");
-    let read: T = serde_json::from_value(json).unwrap();
+    let read: T = serde_json::from_value(json.clone()).unwrap();
     assert_eq!(&read, value);
+    json
 }
 
 /// Checks every sample, and that no two share a tag.
