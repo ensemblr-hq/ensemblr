@@ -205,7 +205,6 @@ pub(crate) async fn handle(
         | ReviewRequest::SetTodoDone { .. }
         | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
         request @ (ReviewRequest::RefreshPullRequest { .. }
-        | ReviewRequest::AppFocused { .. }
         | ReviewRequest::SetChecksWant { .. }
         | ReviewRequest::AppVisibility { .. }
         | ReviewRequest::Push { .. }

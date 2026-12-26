@@ -257,13 +257,6 @@ pub enum ReviewRequest {
         /// The Workspace.
         workspace: WorkspaceId,
     },
-    /// The app's window became active, showing `workspace`: a hint to
-    /// refresh it → `done`. Read as [`ReviewRequest::AppVisibility`] with
-    /// `active: true`.
-    AppFocused {
-        /// The Workspace it shows.
-        workspace: Option<WorkspaceId>,
-    },
     /// Which Workspace this connection's window shows and whether the
     /// window is active; the daemon probes the shown one more often and
     /// forgets this when the connection ends (ADR 0241) → `done`.

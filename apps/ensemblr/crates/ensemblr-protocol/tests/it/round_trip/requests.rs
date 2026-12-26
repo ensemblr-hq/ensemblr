@@ -171,7 +171,6 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Unsubscribe {
                 subscription: RequestId(3),
             },
-            Request::Review(ReviewRequest::AppFocused { workspace: None }),
             Request::StartSession(new_session(Some(ThinkingLevel::Low))),
             Request::SendMessage {
                 prompt_id: None,

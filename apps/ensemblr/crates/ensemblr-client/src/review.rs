@@ -500,16 +500,6 @@ impl Client {
             .await
     }
 
-    /// The app's window became active, showing `workspace`.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn app_focused(&self, workspace: Option<WorkspaceId>) -> Result<(), ClientError> {
-        self.review_done(ReviewRequest::AppFocused { workspace })
-            .await
-    }
-
     /// Changes what `workspace`'s followed Checks feed carries.
     ///
     /// # Errors

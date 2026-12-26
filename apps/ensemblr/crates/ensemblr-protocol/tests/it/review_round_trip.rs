@@ -285,7 +285,6 @@ const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
         ReviewRequest::SubscribeChecks { .. } => "subscribe_checks",
         ReviewRequest::SetChecksWant { .. } => "set_checks_want",
         ReviewRequest::RefreshPullRequest { .. } => "refresh_pull_request",
-        ReviewRequest::AppFocused { .. } => "app_focused",
         ReviewRequest::AppVisibility { .. } => "app_visibility",
         ReviewRequest::Push { .. } => "push",
         ReviewRequest::SendAction { .. } => "send_action",
@@ -444,9 +443,6 @@ fn every_late_review_request_reads_back_as_it_was_written() {
                 want: ChecksWant::default(),
             },
             ReviewRequest::RefreshPullRequest { workspace },
-            ReviewRequest::AppFocused {
-                workspace: Some(workspace),
-            },
             ReviewRequest::AppVisibility {
                 workspace: Some(workspace),
                 active: false,
