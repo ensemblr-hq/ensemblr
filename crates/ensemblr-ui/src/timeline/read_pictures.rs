@@ -17,6 +17,7 @@ use gpui::{AppContext as _, Context, DevicePixels, RenderImage, SharedString, Sv
 use image::{Frame, ImageReader, Limits};
 
 use super::model::{ImageShown, Picture};
+use crate::bounded_image::MAX_DECODED;
 use crate::markdown::{Media, Resolver};
 use crate::words::msg;
 
@@ -24,8 +25,6 @@ use crate::words::msg;
 pub const LARGEST: u64 = 32 * 1024 * 1024;
 /// The longest side of a picture read, in pixels.
 pub const LONGEST_SIDE: u32 = 16_384;
-/// The most memory decoding one picture may take, in bytes.
-const DECODING: u64 = 256 * 1024 * 1024;
 /// The size a picture is made down to: twice the preview's room, so it is
 /// sharp on a dense screen.
 const DRAWN: (u32, u32) = (1_440, 640);
@@ -171,6 +170,8 @@ pub fn read(path: &Path, svg: &SvgRenderer) -> ImageShown {
 }
 
 /// The picture at `path` and its own size, or why it can't show.
+///
+/// `svg` draws a vector file. The pixels are swapped to BGRA, which GPUI draws.
 fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), Msg> {
     let metadata = std::fs::metadata(path).map_err(|_| NO_FILE)?;
     if !metadata.is_file() {
@@ -196,7 +197,7 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), Msg> 
         let mut limits = Limits::default();
         limits.max_image_width = Some(LONGEST_SIDE);
         limits.max_image_height = Some(LONGEST_SIDE);
-        limits.max_alloc = Some(DECODING);
+        limits.max_alloc = Some(MAX_DECODED);
         reader.limits(limits);
         Ok::<_, Msg>(reader)
     };
@@ -215,7 +216,6 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), Msg> 
         picture
     };
     let mut pixels = picture.into_rgba8();
-    // GPUI draws BGRA.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }

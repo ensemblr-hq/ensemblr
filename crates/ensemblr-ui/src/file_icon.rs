@@ -64,15 +64,12 @@ impl FileIcon {
         .flex_none()
     }
 
-    /// The SVG drawn for the light theme or the dark one, and whether it is
-    /// the light theme's own. An icon with no light variant draws its one
-    /// SVG in both.
-    fn svg(self, light: bool) -> Option<(&'static [u8], bool)> {
+    /// The SVG drawn for the light theme (`light`) or the dark one, or `None`
+    /// for a name the tables don't hold. An icon with no light variant draws
+    /// its one SVG in both.
+    fn svg(self, light: bool) -> Option<&'static [u8]> {
         let (_, dark, light_svg) = SVGS.iter().find(|(name, _, _)| *name == self.0)?;
-        Some(match light_svg {
-            Some(bytes) if light => (*bytes, true),
-            _ => (*dark, false),
-        })
+        Some(light_svg.filter(|_| light).unwrap_or(*dark))
     }
 }
 
@@ -157,7 +154,7 @@ fn raster(
     if let Some(image) = cx.default_global::<Rasters>().0.get(&key) {
         return Ok(image.clone());
     }
-    let Some((bytes, _)) = icon.svg(light) else {
+    let Some(bytes) = icon.svg(light) else {
         return Err(ImageCacheError::Asset(
             format!("no SVG for the file icon {}", icon.0).into(),
         ));

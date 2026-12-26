@@ -13,6 +13,7 @@ use gpui_component::text::TextView;
 
 use super::plot::{self, Mark};
 use super::{Answers, Media, Resolver, Resolving, Shown, store};
+use crate::markdown::tests::settle;
 use crate::test_support::click;
 
 thread_local! {
@@ -417,6 +418,8 @@ impl Render for Answer {
     }
 }
 
+/// Opens a window showing `markdown`, its pictures through `media`, drawn until
+/// it has settled, and returns its context from `cx`.
 fn open<'a>(
     markdown: &'static str,
     media: Option<Arc<dyn Resolver>>,
@@ -427,12 +430,7 @@ fn open<'a>(
         let view = cx.new(|_| Answer { markdown, media });
         Root::new(view, window, cx)
     });
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    }
+    settle(cx, 3);
     cx
 }
 

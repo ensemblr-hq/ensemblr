@@ -227,7 +227,7 @@ pub fn danger_hover(cx: &App) -> (Hsla, Hsla) {
 /// Delete, which rests neutral among its neighbours: the danger colour's
 /// [`tint`]. Its label keeps its ink.
 #[must_use]
-pub fn danger_tint(cx: &App) -> DangerTint {
+pub fn danger_tint(cx: &App) -> Tint {
     tint(cx.theme().danger)
 }
 
@@ -252,9 +252,6 @@ pub struct Tint {
     /// Held down.
     pub pressed: Hsla,
 }
-
-/// [`danger_tint`]'s two fills.
-pub type DangerTint = Tint;
 
 /// How much of the ink the neutral primary keeps under the pointer, and
 /// pressed (shadcn's `bg-primary/90`).

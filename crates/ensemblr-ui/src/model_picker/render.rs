@@ -22,7 +22,6 @@ use super::{
     no_match, no_models, shortcut_label,
 };
 use crate::parts::keycap;
-use crate::row_fill::RowFill;
 use crate::space::{self, rows};
 use crate::state::Fill;
 use crate::tooltip::Tipped;
@@ -209,9 +208,9 @@ impl ModelPicker {
             .justify_center()
             .size(px(TAB))
             .rounded(cx.theme().radius)
-            .when(shown, |tab| tab.bg(RowFill::Selected.color(cx)))
+            .when(shown, |tab| tab.bg(Fill::Selected.color(cx)))
             .when(!shown, |tab| {
-                tab.hover(|style| style.bg(RowFill::Hover.color(cx)))
+                tab.hover(|style| style.bg(Fill::Hover.color(cx)))
             })
             .when(keyboard, |tab| tab.border_1().border_color(accent))
             .child(
@@ -369,9 +368,9 @@ impl ModelPicker {
             .filter(|_| marked)
             .map(|harness| harness.mark);
         let fill = if self.column == Column::List {
-            RowFill::Selected
+            Fill::Selected
         } else {
-            RowFill::Hover
+            Fill::Hover
         };
         h_flex()
             .id(("model-picker-row", row))

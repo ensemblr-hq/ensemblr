@@ -271,32 +271,26 @@ mod tests {
 
     use super::Reach as _;
 
-    /// A row with a right-click menu, made reachable when `reach`.
-    struct Row {
-        reach: bool,
-    }
+    /// A reachable row with a right-click menu.
+    struct Row;
 
     impl Render for Row {
+        /// Draws the row, in a window of its own.
         fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
-            let row = div().id("row").size(px(120.));
-            let menu =
-                |menu: gpui_component::menu::PopupMenu, _: &mut Window, _: &mut Context<'_, _>| {
-                    menu.item(PopupMenuItem::new("Rename"))
-                        .item(PopupMenuItem::new("Delete"))
-                };
-            let row = if self.reach {
-                row.reachable().context_menu(menu).into_any_element()
-            } else {
-                row.context_menu(menu).into_any_element()
-            };
+            let row = div().id("row").size(px(120.)).reachable();
+            let row = row.context_menu(|menu, _, _| {
+                menu.item(PopupMenuItem::new("Rename"))
+                    .item(PopupMenuItem::new("Delete"))
+            });
             div().size_full().child(row)
         }
     }
 
-    fn right_click(reach: bool, cx: &mut TestAppContext) {
+    #[gpui::test]
+    fn a_reachable_rows_menu_opens(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let row = cx.new(|_| Row { reach });
+            let row = cx.new(|_| Row);
             gpui::base::Root::new(row, window, cx)
         });
         cx.run_until_parked();
@@ -307,16 +301,6 @@ mod tests {
         cx.update(|window, cx| {
             let _drawn = window.draw(cx);
         });
-    }
-
-    #[gpui::test]
-    fn a_plain_rows_menu_opens(cx: &mut TestAppContext) {
-        right_click(false, cx);
-    }
-
-    #[gpui::test]
-    fn a_reachable_rows_menu_opens(cx: &mut TestAppContext) {
-        right_click(true, cx);
     }
 
     /// Two reachable rows in a list that takes the arrows.

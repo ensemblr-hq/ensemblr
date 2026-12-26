@@ -31,7 +31,7 @@ use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextVie
 
 pub(crate) use self::rich::openable;
 pub use self::rich::{
-    Answers, LOAD_IMAGE, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
+    Answers, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
     forget_answers, is_web, name_of,
 };
 use self::table::Surface;

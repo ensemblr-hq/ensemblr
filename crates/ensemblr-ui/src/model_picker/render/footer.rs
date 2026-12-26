@@ -12,8 +12,8 @@ use ensemblr_lang::Msg;
 
 use crate::model_picker::{FAST, ModelPicker, STANDARD};
 use crate::parts::picked_segment;
-use crate::row_fill::RowFill;
 use crate::space::{self, rows};
+use crate::state::Fill;
 use crate::tooltip::Tipped;
 use crate::type_ramp::TypeRamp as _;
 
@@ -90,12 +90,8 @@ impl ModelPicker {
             } else {
                 theme.muted_foreground
             })
-            .when(open, |button| button.bg(RowFill::Selected.color(cx)))
-            .hover(|style| {
-                style
-                    .text_color(theme.foreground)
-                    .bg(RowFill::Hover.color(cx))
-            })
+            .when(open, |button| button.bg(Fill::Selected.color(cx)))
+            .hover(|style| style.text_color(theme.foreground).bg(Fill::Hover.color(cx)))
             .child(Icon::default().path(control.icon.clone()).small())
             .child(control.label.clone())
             .child(Icon::new(IconName::ChevronUp).xsmall())
@@ -127,7 +123,7 @@ impl ModelPicker {
                 .py_1()
                 .rounded(theme.radius)
                 .when(disabled.is_none(), |row| {
-                    row.hover(|style| style.bg(RowFill::Hover.color(cx)))
+                    row.hover(|style| style.bg(Fill::Hover.color(cx)))
                 })
                 .child(
                     div()

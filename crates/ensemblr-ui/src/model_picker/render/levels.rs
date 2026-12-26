@@ -9,8 +9,8 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 
 use super::{HEADER, LEVELS};
 use crate::model_picker::{Column, DEFAULT, ModelPicker, NO_LEVELS, THINKING};
-use crate::row_fill::RowFill;
 use crate::space::rows;
+use crate::state::Fill;
 use crate::type_ramp::TypeRamp as _;
 
 impl ModelPicker {
@@ -91,9 +91,9 @@ impl ModelPicker {
                     .px_2()
                     .gap_2()
                     .rounded(theme.radius)
-                    .when(highlighted, |row| row.bg(RowFill::Selected.color(cx)))
+                    .when(highlighted, |row| row.bg(Fill::Selected.color(cx)))
                     .when(!highlighted && !held, |row| {
-                        row.hover(|style| style.bg(RowFill::Hover.color(cx)))
+                        row.hover(|style| style.bg(Fill::Hover.color(cx)))
                     })
                     .child(
                         div()

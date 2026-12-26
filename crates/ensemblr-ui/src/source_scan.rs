@@ -515,7 +515,8 @@ pub fn glossary_words(glossary: &Path) -> std::io::Result<Vec<String>> {
         .collect())
 }
 
-/// The arguments of every `.label(..)` in the chain that starts at `at`.
+/// The arguments of every `.label(..)` in the chain of `code` that starts at
+/// `at`.
 fn labels(code: &str, at: usize) -> Vec<&str> {
     let bytes = code.as_bytes();
     let mut depth = 0usize;
@@ -552,22 +553,11 @@ fn labels(code: &str, at: usize) -> Vec<&str> {
     found
 }
 
-/// The argument of the call whose `(` is at `open`.
+/// The argument of the call in `code` whose `(` is at `open`, or `None` when
+/// nothing closes it.
 fn argument(code: &str, open: usize) -> Option<&str> {
-    let mut depth = 0usize;
-    for (offset, byte) in code.as_bytes()[open..].iter().enumerate() {
-        match byte {
-            b'(' => depth += 1,
-            b')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(code[open + 1..open + offset].trim());
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    let close = close_of(code, open);
+    (close < code.len()).then(|| code[open + 1..close].trim())
 }
 
 /// What each `crate::strings` module a file names is called in it: the
@@ -745,10 +735,9 @@ const STATE_WORDS: [&str; 6] = ["selected", "active", "picked", "chosen", "curre
 
 /// What a fill from [`crate::state`] is written as, with the theme's two
 /// names for its hover and selected fills.
-const TOKENS: [&str; 5] = [
+const TOKENS: [&str; 4] = [
     "Fill::",
     "state::",
-    "RowFill::",
     "theme::selected_fill(",
     "theme::hover_fill(",
 ];
@@ -758,7 +747,8 @@ const COLOURS: [&str; 8] = [
     "theme", "tokens", "opacity(", "blend(", "hsla(", "Hsla {", "rgb(", "rgba(",
 ];
 
-/// The end of the call whose `(` is at `open`: the index of its `)`.
+/// The end of the call in `code` whose `(` is at `open`: the index of its
+/// `)`, or the length of `code` when nothing closes it.
 fn close_of(code: &str, open: usize) -> usize {
     let mut depth = 0usize;
     for (at, byte) in code.bytes().enumerate().skip(open) {
@@ -877,10 +867,9 @@ pub fn ad_hoc_state_fills(name: &str, source: &str) -> Vec<String> {
 ///
 /// When `dir` or a file in it can't be read.
 pub fn ad_hoc_state_fills_under(dir: &Path) -> std::io::Result<Vec<String>> {
-    const EXEMPT: [&str; 7] = [
+    const EXEMPT: [&str; 6] = [
         "ensemblr-ui/src/state.rs",
         "ensemblr-ui/src/theme.rs",
-        "ensemblr-ui/src/row_fill.rs",
         "ensemblr-ui/src/chrome.rs",
         "ensemblr-app/src/ui/main_window/panels.rs",
         "source_scan.rs",

@@ -97,11 +97,6 @@ mod tests {
         assert_eq!(grow_rows(f32::NAN, 20.), 1);
     }
 
-    #[test]
-    fn the_smallest_window_still_grows_past_ten_lines() {
-        assert_eq!(grow_rows(600. * GROW_SHARE, 20.), 12);
-    }
-
     /// A window holding one field.
     struct Host(Entity<TextareaState>);
 

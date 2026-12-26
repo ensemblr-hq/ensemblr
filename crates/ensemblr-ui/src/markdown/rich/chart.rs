@@ -10,7 +10,8 @@ use ensemblr_chart::{ChartError, ChartSpec, Mark as SpecMark, Marker, to_tsv};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
@@ -219,7 +220,8 @@ fn actions(
         )
 }
 
-/// The chart itself, painted at the column's width.
+/// The chart of `spec` itself, painted at the column's width in the colours
+/// and font of `cx`'s theme.
 fn picture(spec: &ChartSpec, cx: &App) -> impl IntoElement {
     let colors = colors(cx);
     let font = gpui::font(cx.theme().font_family.clone());
@@ -227,28 +229,8 @@ fn picture(spec: &ChartSpec, cx: &App) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
-            let measure_font = font.clone();
-            let system = window.text_system().clone();
-            let measure = move |text: &str| {
-                let run = gpui::TextRun {
-                    len: text.len(),
-                    font: measure_font.clone(),
-                    color: colors.text,
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                f32::from(
-                    system
-                        .shape_line(
-                            SharedString::from(text.to_owned()),
-                            px(crate::type_ramp::SMALL.size),
-                            &[run],
-                            None,
-                        )
-                        .width,
-                )
-            };
+            let measure =
+                |text: &str| f32::from(plot::shape(text, &font, colors.text, window).width);
             let drawing = plot::draw(&spec, plot::frame(bounds), &measure);
             plot::paint(&drawing, &colors, &font, window, cx);
         },
