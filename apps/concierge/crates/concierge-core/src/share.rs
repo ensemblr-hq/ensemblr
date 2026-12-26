@@ -15,6 +15,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use ensemblr_base::trim_link;
 use percent_encoding::percent_decode_str;
 
 /// The most files one Share takes, the same as one message's Attachments.
@@ -289,15 +290,27 @@ impl Share {
 
 /// Whether `text` holds `line` as words of its own, not as part of a longer
 /// word or address: nothing but a space or an opening mark before it, and
-/// after it only closing marks up to a space or the end.
+/// after it only closing marks up to a space or the end. A bracket that
+/// closes one inside `line` is part of the address, not a mark after it.
 fn stands_in(text: &str, line: &str) -> bool {
     text.match_indices(line).any(|(start, _)| {
         let before = text[..start].chars().next_back();
-        let after = text[start + line.len()..]
-            .trim_start_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'']);
+        let after = &text[start + line.len()..];
+        let end = text.len() - after.len() + after.find(char::is_whitespace).unwrap_or(after.len());
         before.is_none_or(|c| c.is_whitespace() || "([{<\"'".contains(c))
-            && after.chars().next().is_none_or(char::is_whitespace)
+            && without_closing_marks(&text[start..end]).len() <= line.len()
     })
+}
+
+/// `word` without the sentence's punctuation, quotes and unopened brackets
+/// at its end ([`trim_link`]).
+fn without_closing_marks(word: &str) -> &str {
+    let shorter = trim_link(word.trim_end_matches(['>', '"']));
+    if shorter.len() == word.len() {
+        word
+    } else {
+        without_closing_marks(shorter)
+    }
 }
 
 /// An argument that can't be shared.
@@ -658,6 +671,13 @@ mod tests {
             .with_text("(see https://example.com).")
             .with_link("https://example.com");
         assert_eq!(in_brackets.draft_text(), "(see https://example.com).");
+        let cut_bracket = Share::new()
+            .with_text("see https://example.com/wiki/Foo_(bar)")
+            .with_link("https://example.com/wiki/Foo_(bar");
+        assert_eq!(
+            cut_bracket.draft_text(),
+            "see https://example.com/wiki/Foo_(bar)\n\nhttps://example.com/wiki/Foo_(bar"
+        );
         assert_eq!(Share::new().with_file("/a").draft_text(), "");
     }
 
