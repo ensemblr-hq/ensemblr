@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use concierge_core::{Harness, TaskId};
+use ensemblr_host::notify::{NOTIFICATIONS, NOTIFICATIONS_PATH};
 use ensemblr_host::test_bus::PrivateBus;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -13,8 +14,8 @@ use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, fdo};
 
 use super::{
-    APP_ID, CONTROL_PATH, DEFAULT_ACTION, DesktopNotifier, NOTIFICATIONS, NOTIFICATIONS_PATH, Open,
-    REMEMBERED, Raised, notify_arguments,
+    APP_ID, CONTROL_PATH, DEFAULT_ACTION, DesktopNotifier, Open, REMEMBERED, Raised,
+    notify_arguments,
 };
 use crate::PATIENCE;
 use crate::notify::{Need, Notice, Notifier as _};

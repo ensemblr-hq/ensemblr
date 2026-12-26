@@ -15,7 +15,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use concierge_core::TaskId;
-use ensemblr_host::notify::{self, NOTIFICATIONS, NOTIFICATIONS_PATH};
+use ensemblr_host::notify;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
