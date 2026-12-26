@@ -525,6 +525,7 @@ fn a_command_inside_arithmetic_is_read() {
         "echo $(( $(codex exec x) ))",
         "echo $((codex exec x) )",
         "echo \"$((1 + $(codex exec x)))\"",
+        "echo $(( $(echo ')))' >/dev/null; codex exec x >&2; echo 1) ))",
     ] {
         assert_eq!(
             refused(&root, command),

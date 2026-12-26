@@ -699,17 +699,51 @@ impl Lexer<'_> {
     /// Where the `))` closing a `$((` whose body starts at `open` is; `None`
     /// when the parentheses close apart, or not at all.
     fn arithmetic_end(&self, open: usize) -> Option<usize> {
-        let mut depth = 0_u32;
-        for (at, &byte) in self.slice(open..).iter().enumerate() {
+        let end = self.closing(open, b')', 0)?;
+        (self.src.get(end + 1) == Some(&b')')).then_some(end)
+    }
+
+    /// Where `close` (`)`, `"` or a backtick) ends what starts at `at`, past
+    /// the parentheses, quoted text and substitutions inside it, so a `)` one
+    /// of them holds closes nothing. It only looks for the end, in one pass:
+    /// lexing here would read each nested level twice.
+    ///
+    /// # Arguments
+    ///
+    /// * `at` - Where the body starts.
+    /// * `close` - The byte that ends it.
+    /// * `depth` - How many quotes and substitutions it is inside.
+    ///
+    /// # Returns
+    ///
+    /// Where `close` is, or `None` when the input ends first or nests past
+    /// `MAX_NESTING`.
+    fn closing(&self, mut at: usize, close: u8, depth: u32) -> Option<usize> {
+        if depth > MAX_NESTING {
+            return None;
+        }
+        let quoted = close == b'"';
+        let mut parens = 0_u32;
+        while let Some(&byte) = self.src.get(at) {
             match byte {
-                b'(' => depth += 1,
-                b')' if depth > 0 => depth -= 1,
-                b')' => {
-                    let end = open + at;
-                    return (self.src.get(end + 1) == Some(&b')')).then_some(end);
+                _ if byte == close && parens == 0 => return Some(at),
+                b'\\' => at += 1,
+                b'$' if self.src.get(at + 1) == Some(&b'(') => {
+                    at = self.closing(at + 2, b')', depth + 1)?;
                 }
+                b'`' => at = self.closing(at + 1, b'`', depth + 1)?,
+                b'"' if !quoted => at = self.closing(at + 1, b'"', depth + 1)?,
+                b'\'' if !quoted => {
+                    at += 1 + self
+                        .slice(at + 1..)
+                        .iter()
+                        .position(|&next| next == b'\'')?;
+                }
+                b'(' if !quoted => parens += 1,
+                b')' if !quoted => parens = parens.saturating_sub(1),
                 _ => {}
             }
+            at += 1;
         }
         None
     }
