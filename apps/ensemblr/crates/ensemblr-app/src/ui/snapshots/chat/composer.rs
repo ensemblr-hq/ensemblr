@@ -429,6 +429,7 @@ fn gitlab_attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
 /// The `#` popup on a GitLab Project: merge requests open, draft, merged and
 /// closed, then an open issue, a closed one and a closed one on a
 /// self-managed host.
+/// In `chrome` and `window`, through `cx`.
 fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let merge = |iid: u64, title: &str, state: PullState| Reference {
         kind: ReferenceKind::MergeRequest(state),
@@ -472,39 +473,28 @@ fn gitlab_references(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
             ..issue(4, "Search forgets its filter", IssueState::Completed)
         },
     ];
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        move |_, composer, window, cx| {
-            let Some(composer) = composer else {
-                return;
+    filled(chrome, window, cx, move |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Look at #", window, cx);
+            let popup = Popup {
+                trigger: Trigger {
+                    sigil: Sigil::Issues,
+                    at: 8,
+                    query: String::new(),
+                },
+                items: rows.into_iter().map(PopupItem::Reference).collect(),
+                selected: 0,
+                index: None,
             };
-            let rows = rows.clone();
-            composer.update(cx, |composer, cx| {
-                composer.fill("Look at #", window, cx);
-                let popup = Popup {
-                    trigger: Trigger {
-                        sigil: Sigil::Issues,
-                        at: 8,
-                        query: String::new(),
-                    },
-                    items: rows.into_iter().map(PopupItem::Reference).collect(),
-                    selected: 0,
-                    index: None,
-                };
-                composer
-                    .state()
-                    .update(cx, |state, cx| state.show_popup(popup, cx));
-            });
-        },
-    )
+            composer
+                .state()
+                .update(cx, |state, cx| state.show_popup(popup, cx));
+        });
+    })
 }
 
 /// C2: the `@` popup with the matched characters in 600.
+/// In `chrome` and `window`, through `cx`.
 fn at_files(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     // The query's characters, matched at the path's last "tabs".
     let found = |path: &str, dir: bool| {
@@ -515,58 +505,48 @@ fn at_files(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             positions: (at..at + 4).collect(),
         })
     };
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, window, cx| {
-            let Some(composer) = composer else {
-                return;
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Why does the strip overflow? Look at @tabs", window, cx);
+            let popup = Popup {
+                trigger: Trigger {
+                    sigil: Sigil::Files,
+                    at: 37,
+                    query: "tabs".to_owned(),
+                },
+                items: vec![
+                    found(
+                        "apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs.rs",
+                        false,
+                    ),
+                    found("apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs", true),
+                    found(
+                        "apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs.rs",
+                        false,
+                    ),
+                    found(
+                        "apps/ensemblr/crates/ensemblr-app/src/state/chat/tabs.rs",
+                        false,
+                    ),
+                    found(
+                        "apps/ensemblr/crates/ensemblr-app/src/strings/chat/tabs.rs",
+                        false,
+                    ),
+                    found("docs/plan/ensemblr/design/tabs.md", false),
+                ],
+                selected: 0,
+                index: Some(IndexState::Ready),
             };
-            composer.update(cx, |composer, cx| {
-                composer.fill("Why does the strip overflow? Look at @tabs", window, cx);
-                let popup = Popup {
-                    trigger: Trigger {
-                        sigil: Sigil::Files,
-                        at: 37,
-                        query: "tabs".to_owned(),
-                    },
-                    items: vec![
-                        found(
-                            "apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs.rs",
-                            false,
-                        ),
-                        found("apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs", true),
-                        found(
-                            "apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs.rs",
-                            false,
-                        ),
-                        found(
-                            "apps/ensemblr/crates/ensemblr-app/src/state/chat/tabs.rs",
-                            false,
-                        ),
-                        found(
-                            "apps/ensemblr/crates/ensemblr-app/src/strings/chat/tabs.rs",
-                            false,
-                        ),
-                        found("docs/plan/ensemblr/design/tabs.md", false),
-                    ],
-                    selected: 0,
-                    index: Some(IndexState::Ready),
-                };
-                composer
-                    .state()
-                    .update(cx, |state, cx| state.show_popup(popup, cx));
-            });
-        },
-    )
+            composer
+                .state()
+                .update(cx, |state, cx| state.show_popup(popup, cx));
+        });
+    })
 }
 
 /// The `@` popup's chats above its files: a chat, a Leaf and a closed
 /// Manager whose names hold "re", then the files that match.
+/// In `chrome` and `window`, through `cx`.
 fn at_chats(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let chat = |n: u128, name: &str, kind: Kind, closed: bool| {
         PopupItem::Chat(ChatRef {
@@ -583,41 +563,30 @@ fn at_chats(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             positions: Vec::new(),
         })
     };
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, window, cx| {
-            let Some(composer) = composer else {
-                return;
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("What did @re", window, cx);
+            let popup = Popup {
+                trigger: Trigger {
+                    sigil: Sigil::Files,
+                    at: 9,
+                    query: "re".to_owned(),
+                },
+                items: vec![
+                    chat(2, "Review the diff", Kind::Chat, false),
+                    chat(4, "Read the renderer", Kind::Leaf, false),
+                    chat(5, "Refactor plan", Kind::Manager, true),
+                    file("apps/ensemblr/crates/ensemblr-app/src/ui/chat/view/render.rs"),
+                    file("README.md"),
+                ],
+                selected: 0,
+                index: Some(IndexState::Ready),
             };
-            composer.update(cx, |composer, cx| {
-                composer.fill("What did @re", window, cx);
-                let popup = Popup {
-                    trigger: Trigger {
-                        sigil: Sigil::Files,
-                        at: 9,
-                        query: "re".to_owned(),
-                    },
-                    items: vec![
-                        chat(2, "Review the diff", Kind::Chat, false),
-                        chat(4, "Read the renderer", Kind::Leaf, false),
-                        chat(5, "Refactor plan", Kind::Manager, true),
-                        file("apps/ensemblr/crates/ensemblr-app/src/ui/chat/view/render.rs"),
-                        file("README.md"),
-                    ],
-                    selected: 0,
-                    index: Some(IndexState::Ready),
-                };
-                composer
-                    .state()
-                    .update(cx, |state, cx| state.show_popup(popup, cx));
-            });
-        },
-    )
+            composer
+                .state()
+                .update(cx, |state, cx| state.show_popup(popup, cx));
+        });
+    })
 }
 
 /// The slash commands a Claude Code Session offers.
@@ -657,6 +626,30 @@ fn slash(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         |_, composer, window, cx| {
             if let Some(composer) = composer {
                 composer.update(cx, |composer, cx| composer.fill("/re", window, cx));
+            }
+        },
+    )
+}
+
+/// Returns the Main window on three tabs, the open one's Session idle with
+/// rows of every kind, in `chrome` and `window` through `cx`, after `then`
+/// ran on its composer.
+pub(in crate::ui::snapshots) fn filled(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<ComposerView>, &mut Window, &mut App),
+) -> AnyView {
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                then(composer, window, cx);
             }
         },
     )
@@ -730,20 +723,11 @@ pub(in crate::ui::snapshots) fn catalogue() -> Catalogue {
 
 /// C4: the model picker open, by provider, Codex's models disabled in a
 /// Claude Code Session that has sent.
+/// In `chrome` and `window`, through `cx`.
 fn model_picker(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, window, cx| {
-            if let Some(composer) = composer {
-                composer.update(cx, |composer, cx| composer.toggle_picker(window, cx));
-            }
-        },
-    )
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| composer.toggle_picker(window, cx));
+    })
 }
 
 /// Two queued messages, held or not.
@@ -796,41 +780,22 @@ fn queue_parked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// C7: files dragged over the composer light its border.
+/// In `chrome` and `window`, through `cx`.
 fn drop(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, window, cx| {
-            if let Some(composer) = composer {
-                composer.update(cx, |composer, cx| {
-                    composer.fill("Here are the logs from last night:", window, cx);
-                    composer.show_drop(cx);
-                });
-            }
-        },
-    )
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Here are the logs from last night:", window, cx);
+            composer.show_drop(cx);
+        });
+    })
 }
 
 /// C8: the gauge's popover: the window's count, bar and share.
+/// In `chrome` and `window`, through `cx`.
 fn gauge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let sessions = three_tabs();
-    let app = app_with(sessions, TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, _, cx| {
-            if let Some(composer) = composer {
-                composer.update(cx, ComposerView::show_gauge);
-            }
-        },
-    )
+    filled(chrome, window, cx, |composer, _, cx| {
+        composer.update(cx, ComposerView::show_gauge);
+    })
 }
 
 /// The `!` (ADR 0188): a shell command in the field with its cue under it,
