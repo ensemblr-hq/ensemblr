@@ -61,7 +61,8 @@ fn unread(failure: &Failure) -> Ready {
     }))
 }
 
-/// The ready issues of `claims`' projects on the accounts `rows`.
+/// The ready issues of `claims`' projects on the accounts `rows`, at most
+/// [`MOST`] of them.
 ///
 /// # Errors
 ///
@@ -82,11 +83,11 @@ async fn found(
             .map(|key| PickupNotice::Ambiguous { tracker, key })
             .collect(),
     };
+    let mut cut = false;
     for (account, project) in claimed {
-        let (tasks, cut) = tasks(shared, account.id, project, marker).await?;
-        if cut {
-            ready.notices.push(PickupNotice::Truncated { tracker });
-        }
+        let left = MOST - ready.issues.len();
+        let (tasks, more) = tasks(shared, account.id, project, marker, left).await?;
+        cut |= more;
         let tables = cache::Tables {
             projects: vec![project.clone()],
             ..cache::Tables::default()
@@ -94,6 +95,9 @@ async fn found(
         for task in tasks {
             ready.issues.push(ready_issue(account, &tables, task)?);
         }
+    }
+    if cut {
+        ready.notices.push(PickupNotice::Truncated { tracker });
     }
     Ok(ready)
 }
@@ -154,8 +158,8 @@ fn claimed<'a>(
 }
 
 /// The tasks of `project` in the status `marker` names, the planned ones when
-/// it names `planned` and never the archived ones; and whether there were more
-/// than [`MOST`].
+/// it names `planned` and never the archived ones, at most `most`; and whether
+/// there may be more.
 ///
 /// # Errors
 ///
@@ -165,6 +169,7 @@ async fn tasks(
     account: KaneoAccountId,
     project: &KaneoProject,
     marker: &str,
+    most: usize,
 ) -> Result<(Vec<BoardTask>, bool), Failure> {
     let mut tasks: BTreeMap<String, BoardTask> = BTreeMap::new();
     let (mut page, mut related) = (1_u32, 1_u32);
@@ -193,17 +198,22 @@ async fn tasks(
         for task in ready {
             tasks.insert(task.id.clone(), task);
         }
-        if tasks.len() >= MOST {
-            return Ok((tasks.into_values().take(MOST).collect(), true));
-        }
-        if !empty && f64::from(related) < board.pagination.related_total_pages {
-            related += 1;
-        } else if !empty && f64::from(page) < board.pagination.total_pages {
-            page += 1;
-            related = 1;
+        let next = if empty {
+            None
+        } else if f64::from(related) < board.pagination.related_total_pages {
+            Some((page, related + 1))
+        } else if f64::from(page) < board.pagination.total_pages {
+            Some((page + 1, 1))
         } else {
-            return Ok((tasks.into_values().collect(), false));
+            None
+        };
+        if tasks.len() > most || (tasks.len() == most && next.is_some()) {
+            return Ok((tasks.into_values().take(most).collect(), true));
         }
+        let Some(next) = next else {
+            return Ok((tasks.into_values().collect(), false));
+        };
+        (page, related) = next;
     }
 }
 

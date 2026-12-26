@@ -20,7 +20,8 @@ use super::source::source;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
 use crate::shared::Shared;
 
-/// The most issues one finder reads before it says the list was cut.
+/// The most issues one tracker is read for, over all its accounts, projects
+/// and labels, before its list is said to be cut.
 pub(crate) const MOST: usize = 1000;
 
 /// What pickup asks a tracker.
@@ -157,15 +158,16 @@ async fn forge(
     }
 }
 
-/// What a forge's list of `tracker` answered, as ready issues.
-fn answered(tracker: IssueSource, read: Result<Vec<GhIssue>, SourceProblem>) -> Ready {
-    let rows = match read {
-        Ok(rows) => rows,
+/// What a forge's list of `tracker` answered, as ready issues: its rows and
+/// whether it was cut.
+fn answered(tracker: IssueSource, read: Result<(Vec<GhIssue>, bool), SourceProblem>) -> Ready {
+    let (rows, cut) = match read {
+        Ok(read) => read,
         Err(problem) => {
             return Ready::unasked(Some(PickupNotice::Unread { tracker, problem }));
         }
     };
-    let cut = (rows.len() >= MOST).then_some(PickupNotice::Truncated { tracker });
+    let cut = cut.then_some(PickupNotice::Truncated { tracker });
     Ready {
         issues: rows
             .into_iter()

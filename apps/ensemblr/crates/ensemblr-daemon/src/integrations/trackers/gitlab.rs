@@ -146,8 +146,9 @@ async fn open_issues(
 
 /// The open issues that carry the label `marker`, assigned or not, of
 /// `target` or, with `upstream`, the project it was forked from, the oldest
-/// update first, at most [`MOST`]. GitLab's label filter minds case, so the
-/// labels `marker` names are looked up first.
+/// update first, of the first [`MOST`] GitLab lists; and whether it may have
+/// more. GitLab's label filter minds case, so the labels `marker` names are
+/// looked up first.
 ///
 /// # Errors
 ///
@@ -157,30 +158,30 @@ pub(super) async fn ready(
     target: &ForgeRepo,
     upstream: bool,
     marker: &str,
-) -> Result<Vec<GhIssue>, SourceProblem> {
+) -> Result<(Vec<GhIssue>, bool), SourceProblem> {
     let host = &target.host;
     let project = source_project(shared, target, upstream).await?;
     if project.issues_enabled == Some(false) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
-    let path = format!(
-        "projects/{}/labels?search={}&per_page={PAGE}",
-        project.id,
-        query(marker.trim())
-    );
-    let labels: Vec<Label> = get(shared, host, &path).await?;
     let mut found: Vec<GhIssue> = Vec::new();
-    for label in labels.iter().filter(|label| marks(marker, &label.name)) {
+    let mut read = 0;
+    for label in labels(shared, host, project.id, marker).await? {
         let base = format!(
             "projects/{}/issues?state=opened&labels={}&order_by=updated_at&sort=asc&per_page={PAGE}",
             project.id,
-            query(&label.name)
+            query(&label)
         );
-        for page in 1..=MOST / PAGE {
+        for page in 1.. {
+            if read >= MOST {
+                return Ok((found, true));
+            }
             let rows: Vec<Issue> = get(shared, host, &format!("{base}&page={page}")).await?;
             let last = rows.len() < PAGE;
+            read += rows.len();
             for row in rows {
-                if found.len() < MOST && found.iter().all(|held| held.number != row.iid) {
+                let ready = row.labels.iter().any(|label| marks(marker, label));
+                if ready && found.iter().all(|held| held.number != row.iid) {
                     found.push(row.into());
                 }
             }
@@ -189,7 +190,35 @@ pub(super) async fn ready(
             }
         }
     }
-    Ok(found)
+    Ok((found, false))
+}
+
+/// The names of the labels of the project `id` on `host` that `marker` names.
+/// The search finds every label that holds the marker's text, so the one meant
+/// can be on any page.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+async fn labels(
+    shared: &Shared,
+    host: &str,
+    id: u64,
+    marker: &str,
+) -> Result<Vec<String>, SourceProblem> {
+    let search = query(marker.trim());
+    let mut named = Vec::new();
+    for page in 1.. {
+        let path = format!("projects/{id}/labels?search={search}&per_page={PAGE}&page={page}");
+        let batch: Vec<Label> = get(shared, host, &path).await?;
+        let last = batch.len() < PAGE;
+        let names = batch.into_iter().map(|label| label.name);
+        named.extend(names.filter(|name| marks(marker, name)));
+        if last {
+            break;
+        }
+    }
+    Ok(named)
 }
 
 /// `text` as one value of a query string.

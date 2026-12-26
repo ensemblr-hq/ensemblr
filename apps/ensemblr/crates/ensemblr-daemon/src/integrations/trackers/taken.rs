@@ -2,17 +2,18 @@
 //! leaves out, and what issue pickup never starts twice (ADR 0271, 0275).
 
 use ensemblr_core::forge::ForgeIssue;
-use ensemblr_core::integrations::TrackerKey;
+use ensemblr_core::integrations::{KaneoIssueRef, LinearIssueId, LinearOrganizationId, TrackerKey};
 use ensemblr_core::{Lifecycle, Source, Tracker, Workspace, WorkspaceId};
 
 use crate::shared::Shared;
 
-/// One issue's identity: Linear's and Kaneo's by their key, a forge's by
-/// [`ForgeIssue`].
+/// One issue's identity.
 #[derive(Debug, Clone, PartialEq)]
 enum IssueId {
-    /// A Linear or Kaneo issue.
-    Key(TrackerKey),
+    /// A Linear issue, by its organization and Linear's own id.
+    Linear(LinearOrganizationId, LinearIssueId),
+    /// A Kaneo issue. Kaneo's own id tells two apart; its key can change.
+    Kaneo(KaneoIssueRef),
     /// A GitHub or GitLab issue.
     Forge(ForgeIssue),
 }
@@ -25,14 +26,10 @@ impl IssueId {
             Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => {
                 ForgeIssue::new(url, id.clone()).map(Self::Forge)
             }
-            Tracker::Linear(issue) => Some(Self::Key(TrackerKey::Linear {
-                organization: issue.organization.clone(),
-                issue: issue.issue.clone(),
-            })),
-            Tracker::Kaneo(issue) => Some(Self::Key(TrackerKey::Kaneo {
-                organization: issue.organization.clone(),
-                key: issue.key.clone(),
-            })),
+            Tracker::Linear(issue) => {
+                Some(Self::Linear(issue.organization.clone(), issue.issue.clone()))
+            }
+            Tracker::Kaneo(issue) => Some(Self::Kaneo((**issue).clone())),
             Tracker::Other => None,
         }
     }
@@ -41,7 +38,27 @@ impl IssueId {
     fn is(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Forge(first), Self::Forge(second)) => first.is(second),
+            (Self::Kaneo(first), Self::Kaneo(second)) => {
+                (&first.organization, &first.issue) == (&second.organization, &second.issue)
+            }
             _ => self == other,
+        }
+    }
+
+    /// Whether this is the Linear or Kaneo issue `key` names.
+    fn has_key(&self, key: &TrackerKey) -> bool {
+        match (self, key) {
+            (
+                Self::Linear(own, id),
+                TrackerKey::Linear {
+                    organization,
+                    issue,
+                },
+            ) => own == organization && id == issue,
+            (Self::Kaneo(own), TrackerKey::Kaneo { organization, key }) => {
+                own.organization == *organization && own.key == *key
+            }
+            _ => false,
         }
     }
 }
@@ -83,7 +100,7 @@ impl Taken {
 
     /// Whether a Workspace holds the Linear or Kaneo issue `key` names.
     pub(super) fn holds_key(&self, key: &TrackerKey) -> bool {
-        self.find(&IssueId::Key(key.clone())).is_some()
+        self.0.iter().any(|(_, held)| held.has_key(key))
     }
 
     /// Whether a Workspace holds the forge issue at `url` with the forge's own

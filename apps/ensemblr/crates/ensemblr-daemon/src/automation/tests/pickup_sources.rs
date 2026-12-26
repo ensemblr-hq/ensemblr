@@ -102,6 +102,33 @@ async fn a_repository_that_cannot_be_named_fails_the_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_full_list_is_cut_though_a_row_of_it_is_left_out() {
+    let fixture = picking(PICKUP).await;
+    let row = |number: u32| {
+        let label = if number == 1 { "other" } else { "ready" };
+        serde_json::json!({
+            "number": number,
+            "title": "One of many",
+            "url": format!("https://github.com/o/r/issues/{number}"),
+            "labels": [{"name": label}],
+            "updatedAt": "2026-10-20T10:00:00Z",
+            "author": {"login": "octocat"},
+        })
+    };
+    std::fs::write(
+        fixture.temp.path().join("gh/issues-o-r.json"),
+        serde_json::Value::from((1..=1000).map(row).collect::<Vec<_>>()).to_string(),
+    )
+    .unwrap();
+
+    let (_, report) = run(&fixture).await;
+
+    let tracker = IssueSource::Github;
+    assert_eq!(report.notices, [PickupNotice::Truncated { tracker }]);
+    assert_eq!(report.started.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_remote_that_cannot_be_read_keeps_the_hold() {
     let fixture = picking_with(PICKUP, |config| Config {
         fake: Some(playing(BUSY)),

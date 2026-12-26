@@ -114,6 +114,37 @@ async fn a_team_key_past_the_first_page_of_teams_is_still_ambiguous() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn two_linear_accounts_share_one_budget_of_issues() {
+    let settings =
+        block("work", "Ready", PROMPT) + "[linear]\nteams = [\"ENG\", \"API\"]\n";
+    let rig = Rig::new("pickup-done", &settings).await;
+    let many = || (1..=700).map(|number| linear_issue(number, "Ready", None));
+    rig.connect_linear(many().collect()).await;
+    let theirs = many().map(|issue| Issue {
+        id: issue.id.replace('a', "b"),
+        identifier: issue.identifier.replace("ENG", "API"),
+        team_id: "team-b".to_owned(),
+        ..issue
+    });
+    rig.connect_organization(other_organization("API", theirs.collect()))
+        .await;
+    rig.enable(rig.project, "work").await;
+
+    let report = rig.pick("work").await;
+
+    assert_eq!(
+        report.notices,
+        [PickupNotice::Truncated {
+            tracker: IssueSource::Linear,
+        }]
+    );
+    let left = usize::try_from(report.more_left_out).unwrap_or(usize::MAX);
+    let read = report.started.len() + report.left_out.len() + left;
+    assert_eq!(read, 1000);
+    rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn linear_projects_that_cannot_be_read_stop_linear_and_no_other_tracker() {
     for malformed in ["\"Website\"", "[\"Website\", 3]", "[3]", "[\"\"]"] {
         let settings = block("work", "Ready", PROMPT)

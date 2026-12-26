@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_client::{Client, NewWorkspace, SessionState, SessionView, SourceRequest};
 use ensemblr_core::timeline::EntryKind;
-use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId};
+use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId, Source, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
@@ -254,6 +254,16 @@ impl Rig {
             .filter(|summary| summary.project == project && summary.lifecycle == Lifecycle::Live)
             .cloned()
             .collect()
+    }
+
+    /// The tracker's own name, as the record keeps it, of the issue
+    /// `workspace` was made from.
+    pub(super) async fn made_from(&self, workspace: WorkspaceId) -> serde_json::Value {
+        let opened = self.client.subscribe_workspace(workspace).await.unwrap();
+        match &opened.detail().source {
+            Source::Issue { tracker, .. } => json!(tracker),
+            other => panic!("made from {other:?}"),
+        }
     }
 
     /// Makes a Workspace of `project` from `source`, as the user does.

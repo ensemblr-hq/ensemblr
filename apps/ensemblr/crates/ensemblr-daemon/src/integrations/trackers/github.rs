@@ -223,7 +223,8 @@ async fn list(shared: &Shared, root: &Path, repo: String) -> Fetched {
 }
 
 /// The open issues of `repo` that carry the label `marker`, assigned or not,
-/// the oldest update first, at most [`MOST`].
+/// the oldest update first, of the first [`MOST`] `gh` lists; and whether it
+/// listed that many, so there may be more.
 ///
 /// # Arguments
 ///
@@ -240,7 +241,7 @@ pub(super) async fn ready(
     root: &Path,
     repo: &str,
     marker: &str,
-) -> Result<Vec<GhIssue>, SourceProblem> {
+) -> Result<(Vec<GhIssue>, bool), SourceProblem> {
     let most = MOST.to_string();
     let args = [
         "issue",
@@ -259,8 +260,9 @@ pub(super) async fn ready(
         FIELDS,
     ];
     let mut issues = issue_list(shared, root, repo, &args).await?;
+    let cut = issues.len() >= MOST;
     issues.retain(|issue| issue.labels.iter().any(|label| marks(marker, label)));
-    Ok(issues)
+    Ok((issues, cut))
 }
 
 /// Runs the `gh issue list` of `args` for `repo` at `root`, through the gh
@@ -414,20 +416,20 @@ mod tests {
 
     use super::{GhIssue, classify_and_log_failure, failure};
 
+    /// What was logged while a subscriber writes to it.
     #[derive(Clone)]
     struct Log(Arc<Mutex<Vec<u8>>>);
-    /// What was logged while a subscriber writes to it.
 
     impl Write for Log {
+        /// Keeps `bytes`, and says that all of them were written.
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             self.0.lock().unwrap().extend_from_slice(bytes);
-        /// Keeps `bytes`, and says that all of them were written.
             Ok(bytes.len())
         }
 
+        /// Does nothing, since nothing is buffered.
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
-        /// Does nothing, since nothing is buffered.
         }
     }
 
