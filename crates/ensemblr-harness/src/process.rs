@@ -370,14 +370,10 @@ pub struct Lines<R> {
 impl<R: AsyncRead + Unpin> Lines<R> {
     /// The lines of `pipe`.
     pub fn new(pipe: R) -> Self {
-        Self::with_max_line(pipe, MAX_LINE)
-    }
-
-    fn with_max_line(pipe: R, max_line: usize) -> Self {
         Self {
             reader: BufReader::new(pipe),
             buffer: Vec::new(),
-            max_line,
+            max_line: MAX_LINE,
         }
     }
 
