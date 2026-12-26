@@ -575,3 +575,38 @@ fn gh_prints_its_token_in_no_spelling_while_reading() {
     }
     assert_eq!(refused(&reading, "gh auth status --active"), None);
 }
+
+#[test]
+fn a_command_env_splits_out_of_a_string_is_read() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for command in [
+        "env -S 'codex exec x'",
+        "env --split-string='codex exec x'",
+        "env --split-string 'codex exec x'",
+        "env -iS'codex exec x'",
+        "env -S 'A=1 codex' exec x",
+    ] {
+        assert_eq!(
+            refused(&root, command),
+            Some(RefuseReason::HarnessLaunch),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&root, "env -S bash <<EOF\ncodex exec x\nEOF"), Some(RefuseReason::HarnessLaunch));
+}
+
+#[test]
+fn the_command_flock_runs_is_read() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for command in [
+        "flock /tmp/l codex exec x",
+        "flock -w 5 /tmp/l -c 'codex exec x'",
+        "flock /tmp/l --command 'codex exec x'",
+    ] {
+        assert_eq!(
+            refused(&root, command),
+            Some(RefuseReason::HarnessLaunch),
+            "{command}"
+        );
+    }
+}

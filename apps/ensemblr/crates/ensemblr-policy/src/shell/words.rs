@@ -2,10 +2,16 @@
 //! share: a segment's words past its assignments and keywords, the
 //! wrappers that run another command, and the shells that run a script.
 
-use super::lex::Segment;
+use super::lex::{LexMode, Segment, lex};
 
 /// How deep `bash -c` and `nix develop -c` are followed.
 pub(super) const MAX_DEPTH: u8 = 4;
+
+/// `env`'s options whose value is the next word.
+const ENV_VALUED: &[&str] = &["-u", "-C", "--unset", "--chdir"];
+
+/// `flock`'s options whose value is the next word.
+const FLOCK_VALUED: &[&str] = &["-w", "-E", "--timeout", "--conflict-exit-code"];
 
 /// Words that come before a segment's command without being it.
 const KEYWORDS: &[&str] = &[
@@ -33,12 +39,16 @@ pub(super) fn basename(word: &str) -> &str {
 
 /// `words` past the wrappers that run the command after them: `env`,
 /// `time`, `nice`, `sudo`, `doas`, `timeout`, `nohup`, `exec`, `command`,
-/// `builtin`, with their options.
+/// `builtin`, with their options, and `flock` with its lock file. An `env`
+/// that splits its command out of a string stays, for [`inner`] to read.
 pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
     while let Some((&head, rest)) = words.split_first() {
         words = match basename(head) {
             "env" => {
-                let rest = options(rest, &["-u", "-C", "--unset", "--chdir"]);
+                if split_string(rest).is_some() {
+                    return words;
+                }
+                let rest = options(rest, ENV_VALUED);
                 let assignments = rest
                     .iter()
                     .take_while(|word| {
@@ -57,6 +67,7 @@ pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
                 let rest = options(rest, &["-s", "-k", "--signal", "--kill-after"]);
                 rest.get(1..).unwrap_or_default()
             }
+            "flock" => options(rest, FLOCK_VALUED).get(1..).unwrap_or_default(),
             "time" | "nohup" | "exec" | "command" | "builtin" => options(rest, &[]),
             _ => return words,
         };
@@ -82,16 +93,54 @@ fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
     words
 }
 
+/// The command line `env`'s `-S` (`--split-string`) holds among the options
+/// in `args`, and the words after it, which `env` appends to it.
+fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])> {
+    let mut args = args;
+    while let Some((&word, rest)) = args.split_first() {
+        if word == "--" || word == "-" || !word.starts_with('-') {
+            return None;
+        }
+        let attached = match word.strip_prefix("--") {
+            Some(long) => {
+                let (name, value) = long.split_once('=').map_or((long, None), |(name, value)| {
+                    (name, Some(value))
+                });
+                long_match(&["--split-string"], name).map(|_| value.unwrap_or_default())
+            }
+            None => word
+                .split_once('S')
+                .filter(|(letters, _)| !letters.contains(['u', 'C']))
+                .map(|(_, value)| value),
+        };
+        match attached {
+            Some("") => return rest.split_first().map(|(&line, rest)| (line, rest)),
+            Some(line) => return Some((line, rest)),
+            None => {}
+        }
+        args = if ENV_VALUED.contains(&word) {
+            rest.get(1..).unwrap_or_default()
+        } else {
+            rest
+        };
+    }
+    None
+}
+
 /// What a shell or a dev shell runs instead of itself.
 pub(super) enum Inner<'a, 'b> {
-    /// `bash -c '<script>'`.
+    /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
     Script(&'a str),
+    /// The command line `env -S '<line>'` splits and runs.
+    Split(String),
     /// `nix develop … -c <command…>`.
     Words(&'b [&'a str]),
 }
 
-/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …) or
-/// a dev shell (`nix develop -c`, `nix shell --command`), if they do.
+/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …), a
+/// dev shell (`nix develop -c`, `nix shell --command`), out of `env -S`'s
+/// string or as `flock`'s `-c` script, which is what [`unwrap`] leaves of
+/// it, if they do.
 pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
     let (&head, rest) = words.split_first()?;
     match basename(head) {
@@ -111,6 +160,11 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             }
             None
         }
+        "env" => split_string(rest).map(|(line, after)| {
+            let words: Vec<&str> = ["env", line].into_iter().chain(after.iter().copied()).collect();
+            Inner::Split(words.join(" "))
+        }),
+        "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
         "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
             let at = rest
                 .iter()
@@ -145,6 +199,7 @@ pub(super) fn dispatch<T>(
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return nested(script, depth + 1),
+            Some(Inner::Split(line)) => return nested(&line, depth + 1),
             Some(Inner::Words(words)) => return dispatch(words, depth + 1, nested, program),
             None => {}
         }
@@ -159,11 +214,21 @@ fn feeds_shell(words: &[&str]) -> bool {
     let words = unwrap(words);
     match inner(words) {
         Some(Inner::Script(_)) => false,
+        Some(Inner::Split(line)) => lex(&line, LexMode::Tolerant).is_ok_and(|segments| {
+            segments
+                .first()
+                .is_some_and(|segment| starts_shell(unwrap(&self::words(segment))))
+        }),
         Some(Inner::Words(words)) => feeds_shell(words),
-        None => words
-            .first()
-            .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh")),
+        None => starts_shell(words),
     }
+}
+
+/// Whether the program `words` start with is a shell.
+fn starts_shell(words: &[&str]) -> bool {
+    words
+        .first()
+        .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh"))
 }
 
 /// Whether `segment` is a line of a heredoc's body that no shell reads: text

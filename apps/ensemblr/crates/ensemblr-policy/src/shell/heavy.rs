@@ -165,6 +165,7 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return within(script, settings, depth + 1),
+            Some(Inner::Split(line)) => return within(&line, settings, depth + 1),
             Some(Inner::Words(words)) => return run(words, settings, depth + 1),
             None => {}
         }
