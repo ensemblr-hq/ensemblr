@@ -419,16 +419,14 @@ impl ScriptsPane {
         off: bool,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
-        let (id, path, (label, description), input) = if key == RepoKey::SetupScript {
-            let id = "scripts-setup-layers";
-            (id, "$.scripts.setup", words::SETUP, &self.setup)
+        let (path, (label, description), input) = if key == RepoKey::SetupScript {
+            ("$.scripts.setup", words::SETUP, &self.setup)
         } else {
-            let id = "scripts-archive-layers";
-            (id, "$.scripts.archive", words::ARCHIVE, &self.archive)
+            ("$.scripts.archive", words::ARCHIVE, &self.archive)
         };
         let shown = row(view, key);
         let open = self.open.contains(&key);
-        let toggle = layers_button(id, &shown, open)
+        let toggle = layers_button(path, &shown, open)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.open.remove(&key) {
                     this.open.insert(key);
