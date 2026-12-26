@@ -32,8 +32,9 @@ impl Streamed {
     }
 
     /// Prepares for a history read again after a reconnect, given `answers`,
-    /// what the daemon says of the one on screen and the one being written: only the entries of the answer on screen are
-    /// matched against it, whatever else was written meanwhile.
+    /// what the daemon says of the one on screen and the one being written: only
+    /// the entries of the answer on screen are matched against it, whatever else
+    /// was written meanwhile.
     pub(super) fn resume(&mut self, answers: &[Answer]) {
         self.entries = answers
             .iter()
@@ -65,15 +66,36 @@ impl Streamed {
         (rest.is_some(), rest.unwrap_or(partial))
     }
 
-    /// Takes `text`, the finished entry `id`. Returns what [`Self::finish`]
-    /// does, or `None` for an entry that a history read again shows is of
-    /// another answer, which leaves what was printed of this one alone.
+    /// Takes `text`, the finished entry `id`. Returns the part of it still to
+    /// print behind what is on screen, or `None` for one printed whole on a line
+    /// of its own.
+    ///
+    /// A history read again shows which answer an entry is of. One of another
+    /// answer leaves what was printed of this one alone, and one behind this
+    /// answer's first goes on where the entry before it ended.
     pub(super) fn finish_entry<'a>(&mut self, id: EntryId, text: &'a str) -> Option<&'a str> {
-        let elsewhere = self
+        let place = self
             .entries
             .as_ref()
-            .is_some_and(|entries| !entries.contains(&id));
-        if elsewhere { None } else { self.finish(text) }
+            .map(|entries| entries.iter().position(|entry| *entry == id));
+        match place {
+            Some(None) => None,
+            Some(Some(1..)) => Some(self.finish(text).unwrap_or(text)),
+            Some(Some(0)) | None => self.finish(text),
+        }
+    }
+
+    /// Returns whether the answer goes on behind its entry `id`, which was just
+    /// finished, so its line isn't over.
+    ///
+    /// A history read again says which entries follow. Otherwise what was
+    /// printed past `id` belongs to a later one.
+    pub(super) fn goes_on_after(&self, id: EntryId) -> bool {
+        self.entries
+            .as_ref()
+            .map_or(!self.text.is_empty(), |entries| {
+                entries.contains(&id) && entries.last() != Some(&id)
+            })
     }
 
     /// Takes `text`, a finished entry of the message, and forgets what was

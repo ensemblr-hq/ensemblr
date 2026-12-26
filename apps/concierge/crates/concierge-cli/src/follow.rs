@@ -418,7 +418,8 @@ impl<'a> Follow<'a> {
     }
 
     /// Prints `text`, the finished message of Claude's in the entry `id`, or
-    /// what of it its deltas didn't.
+    /// what of it its deltas didn't. The line ends with the answer, which can
+    /// have several entries.
     fn show_claude_message(&mut self, id: EntryId, text: &str) {
         if let Some(rest) = self.streamed.finish_entry(id, text) {
             self.print_answer(rest);
@@ -426,7 +427,9 @@ impl<'a> Follow<'a> {
             self.end_line();
             self.print_answer(text);
         }
-        self.end_line();
+        if !self.streamed.goes_on_after(id) {
+            self.end_line();
+        }
     }
 
     /// The entries that say something about the Task rather than the
