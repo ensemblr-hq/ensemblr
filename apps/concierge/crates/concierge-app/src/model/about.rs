@@ -171,7 +171,8 @@ impl VersionInfo {
         lines.join("\n")
     }
 
-    /// The same facts as rows of the report's App section.
+    /// The same facts as rows of the report's App section, under the heading
+    /// `title`.
     pub(crate) fn section(&self, title: &str) -> Section {
         Section::new(title)
             .row(tr("settings-m-about-row-version"), VERSION)

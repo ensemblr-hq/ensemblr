@@ -73,7 +73,8 @@ impl Agent {
         }
     }
 
-    /// [`Agent::start`], but stops a daemon that runs and starts it again.
+    /// [`Agent::start`], but stops a daemon that runs and starts it again, with
+    /// `launchctl` running the commands.
     ///
     /// # Errors
     ///

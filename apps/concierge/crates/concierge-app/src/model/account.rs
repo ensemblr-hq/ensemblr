@@ -179,10 +179,10 @@ pub(crate) fn new_account_line(pending: &PendingSignIn) -> Option<String> {
 /// says under its address (ADR 0097).
 pub(crate) const SIGNED_OUT_ELSEWHERE_LINE: Msg = msg("account-signed-out-elsewhere-line");
 
-/// The line under an Account's address: its server, then when it last
-/// synced and how much waits to be sent, when the daemon said. Why syncing
-/// is stuck shows apart, as a warning. An Account this Machine was signed
-/// out of elsewhere says so instead.
+/// The line under `account`'s address: its server, then when it last synced, as
+/// told at `now`, and how much waits to be sent, when the daemon said. Why
+/// syncing is stuck shows apart, as a warning. An Account this Machine was
+/// signed out of elsewhere says so instead.
 pub(crate) fn card_line(account: &AccountEntry, now: u64) -> String {
     if account.signed_out_elsewhere {
         return tr_with(

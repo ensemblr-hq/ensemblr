@@ -201,7 +201,8 @@ pub(crate) fn picker_label(
     ensemblr_ui::model_trigger::trigger_label(&model, level.as_deref())
 }
 
-/// [`picker_label`]'s two parts: the model, and the level when it shows.
+/// [`picker_label`]'s two parts for the model `current` among `models` at
+/// `level`: the model's name, and the level when it shows.
 fn picker_parts(
     models: &[ModelOption],
     current: Option<&str>,

@@ -101,6 +101,9 @@ enum MachinesCommand {
     },
 }
 
+/// Runs the `concierge-server` command line on the process's arguments, with
+/// logs on stderr as `LOG_VARIABLE` filters them. Returns failure, with the
+/// reason on stderr, when the command fails.
 fn main() -> ExitCode {
     let cli = Cli::parse();
     ensemblr_host::logging::to_stderr(LOG_VARIABLE);

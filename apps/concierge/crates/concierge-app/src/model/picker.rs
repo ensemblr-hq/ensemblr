@@ -143,8 +143,8 @@ fn models_of<'a>(facts: &'a Facts<'_>, harness: Harness) -> &'a [ModelOption] {
     }
 }
 
-/// The level the Task runs at on `model`, by its place in the levels the
-/// model offers: the Task's, fitted to the model, else the model's default.
+/// The level the Task of `facts` runs at on `model`, by its place in the levels
+/// the model offers: the Task's, fitted to the model, else the model's default.
 fn running_level(facts: &Facts<'_>, model: &ModelOption) -> Option<usize> {
     let levels = offered_levels(model);
     let running = ModelOption::fit_level(

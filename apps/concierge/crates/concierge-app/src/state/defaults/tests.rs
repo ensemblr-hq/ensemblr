@@ -25,6 +25,8 @@ fn stored() -> Value {
     })
 }
 
+/// The daemon's answer to a defaults request: `defaults`, two models, and no
+/// installed Harness or star.
 fn answer(defaults: &Value) -> Value {
     json!({"ok": {"type": "new_task_defaults", "defaults": defaults, "models": [
         {"value": "default", "display_name": "Default (recommended)"},

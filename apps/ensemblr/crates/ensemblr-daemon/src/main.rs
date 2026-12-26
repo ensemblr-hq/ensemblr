@@ -356,7 +356,9 @@ fn named_log(product: Product) -> Option<PathBuf> {
     })
 }
 
-/// Logs to `named` if set, else journald or `default`, with stderr as a fallback.
+/// Logs to `named` if set, else journald or `default`, with stderr as a
+/// fallback, as `product`, the build this daemon is, names itself in the
+/// journal.
 fn init_logging(named: Option<&Path>, default: &Path, product: Product) {
     let environment = product.channel.spec().environment;
     let filter = logging::filter(environment.log);

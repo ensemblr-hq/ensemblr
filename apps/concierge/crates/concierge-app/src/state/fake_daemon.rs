@@ -33,9 +33,10 @@ impl FakeDaemon {
         Self::serving(respond, Answering::InTurn)
     }
 
-    /// Starts answering each request on a thread of its own, as the real
-    /// daemon does, so one held answer doesn't hold back the next. A request
-    /// is recorded as it arrives, before it is answered.
+    /// Starts answering each request with `respond` on a thread of its own, as
+    /// the real daemon does, so one held answer doesn't hold back the next. A
+    /// request is recorded as it arrives, before it is answered. Returns the
+    /// running fake.
     pub(crate) fn start_concurrent(
         respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
     ) -> Self {

@@ -243,7 +243,9 @@ async fn answer_claude(registry: &Registry, request: Request) -> Result<Response
 
 /// Answers a request from Settings: the defaults new Tasks start with, the
 /// daemon's diagnostics (ADR 0040), and the hosts sandboxes reach
-/// (ADR 0048).
+/// (ADR 0048). `registry` is the daemon's state and `request` one of those;
+/// any other is answered as `NewTaskDefaults`. Returns the answer, or what
+/// reading or storing it failed with.
 async fn answer_settings(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
         Request::NetworkSettings => Response::NetworkSettings {
@@ -268,7 +270,6 @@ async fn answer_settings(registry: &Registry, request: Request) -> Result<Respon
         Request::Diagnostics => Response::Diagnostics {
             diagnostics: Box::new(diagnostics::gather(registry).await),
         },
-        // `NewTaskDefaults`, the one request from Settings left.
         _ => {
             let defaults = remembered::read(&registry.shared).await?;
             defaults_answer(&registry.shared, defaults).await?

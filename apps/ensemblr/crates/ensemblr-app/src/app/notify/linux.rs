@@ -156,15 +156,15 @@ impl Bus {
     }
 
     /// Raises `notice`, with the sound when `sound`, and remembers what it
-    /// opens.
+    /// opens. Returns why the desktop didn't take it. The hints name the app's
+    /// desktop entry, so the desktop shows its name and icon, and ask for
+    /// normal urgency.
     async fn raise(&mut self, notice: &Notice, sound: bool) -> Result<(), String> {
         let actions = if notice.opens.is_some() {
             vec![DEFAULT_ACTION, crate::strings::tr("tray-notification-open")]
         } else {
             Vec::new()
         };
-        // The hints name the app's desktop entry, so the desktop shows its
-        // name and icon, and ask for normal urgency.
         let mut hints = HashMap::from([
             ("desktop-entry", Value::from(APP_ID)),
             ("urgency", Value::from(1_u8)),

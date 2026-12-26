@@ -81,7 +81,12 @@ fn disk_failed(error: &io::Error, path: &Path) -> BundleError {
     BundleError::Failed(format!("couldn't use {}", path.display()))
 }
 
-/// The staging directory, made private, its stale leftovers swept.
+/// The staging directory of the daemon whose state is `shared`, made private,
+/// its stale leftovers swept.
+///
+/// # Errors
+///
+/// When it can't be made private or swept.
 fn staging(shared: &Shared) -> Result<PathBuf, BundleError> {
     let directory = shared.config.places.data_dir.join(STAGING);
     private_directory(&directory).map_err(|error| disk_failed(&error, &directory))?;
@@ -442,7 +447,6 @@ pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
                     mode: metadata.mode() & 0o777,
                 });
             } else {
-                // A link, a socket or a pipe.
                 walked.skipped.push(named);
             }
         }

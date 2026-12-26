@@ -75,7 +75,8 @@ async fn default_account(client: &Client) -> AccountChoice {
         .unwrap()
 }
 
-/// Makes `account` the Default Account.
+/// Makes `account` the Default Account through `client`, and returns the
+/// defaults or the refusal.
 async fn set_default(
     client: &Client,
     account: AccountChoice,

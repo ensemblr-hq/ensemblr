@@ -149,8 +149,9 @@ fn files_of(dir: &Path) -> Vec<(String, Vec<u8>)> {
     found
 }
 
-/// Writes the bundle of the clone at `from` on `branch`, applies it to the
-/// clone at `to` and checks it out there.
+/// Writes the bundle of `workspace`'s clone at `from` on `branch` under `top`,
+/// applies it to the clone at `to` and checks it out there. Returns the
+/// bundle's record.
 async fn carry(
     top: &Path,
     (from, to): (&Path, &Path),

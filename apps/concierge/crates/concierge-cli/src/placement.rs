@@ -44,7 +44,12 @@ pub(crate) async fn choice(
     )))
 }
 
-/// Shows the Default Account, after making `account` it when given.
+/// Shows the Default Account on `client`'s daemon, after making `account` it
+/// when given.
+///
+/// # Errors
+///
+/// What the daemon refused, or a name no Account answers to.
 pub(crate) async fn default_account(
     client: &Client,
     account: Option<String>,

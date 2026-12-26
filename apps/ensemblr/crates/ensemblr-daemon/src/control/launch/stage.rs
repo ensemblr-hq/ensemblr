@@ -45,8 +45,9 @@ pub(super) fn pi_extension(shared: &Shared) -> Option<PathBuf> {
     logged(directory, "Pi extension").map(|directory| directory.join(EXTENSION))
 }
 
-/// Writes `session`'s tools file: the tools `audience` is listed, as Pi
-/// spells them, the same cut `tools/list` serves.
+/// Writes `session`'s tools file: the tools `audience` is listed, as Pi spells
+/// them, the same cut `tools/list` serves, under the daemon state in `shared`.
+/// Returns its path, or `None` when it couldn't be written.
 pub(super) fn tools_file(
     shared: &Shared,
     session: SessionId,

@@ -185,9 +185,9 @@ impl ComposerView {
     }
 }
 
-/// The files a `text/uri-list` copied as text names (a file manager's copy
-/// on Linux arrives so, `docs/gpui.md` §Clipboard): every line a
-/// `file://` URI, or nothing.
+/// The files `text`, a `text/uri-list` copied as text, names (a file
+/// manager's copy on Linux arrives so, `docs/gpui.md` §Clipboard): every
+/// line a `file://` URI, or nothing.
 // shortcut: plain absolute paths stay text, as they may be meant as text;
 // read the clipboard's `text/uri-list` itself (Concierge's clipboard.rs)
 // if file managers that copy bare paths turn out common.

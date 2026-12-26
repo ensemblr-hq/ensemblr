@@ -162,7 +162,8 @@ impl DiagnosticsModel {
         report(&self.app_facts(cx), daemon, now_ms)
     }
 
-    /// Puts the report on the clipboard and says so for a moment.
+    /// Puts the report, dated `now_ms`, on the clipboard through `cx` and says
+    /// so for a moment.
     pub(crate) fn copy_report(&mut self, now_ms: u64, cx: &mut Context<'_, Self>) {
         let text = self.report(now_ms, cx).to_text();
         self.clearing = Some(copied::copy(self, text, |this| &mut this.copied, cx));

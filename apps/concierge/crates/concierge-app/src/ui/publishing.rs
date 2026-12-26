@@ -170,6 +170,11 @@ fn copy_list(
 
 /// One copy: when it was published, its address, and its buttons, which
 /// wrap when their words outrun the card.
+///
+/// Takes the Task's `model`, the copy's place `index` in the list, the `copy`,
+/// the time `now`, whether a change is `busy`, and the app's `cx`; returns the
+/// row. The address is cut short to fit the panel, so the whole of it is a
+/// hover away.
 fn copy_row(
     model: &Entity<TaskModel>,
     index: usize,
@@ -196,7 +201,6 @@ fn copy_row(
                 .child(published_line(copy, now)),
         )
         .child({
-            // Cut short to fit the panel, so the whole of it is a hover away.
             let whole = SharedString::from(copy.url.clone());
             div()
                 .id(("published-copy-url", index))

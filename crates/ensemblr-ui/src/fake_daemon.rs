@@ -257,14 +257,15 @@ fn serve(mut stream: UnixStream, shared: &Arc<Shared>) {
     }
 }
 
-/// The response frame to the request frame `frame`.
+/// The response frame to the request frame `frame`, with the answer the
+/// responder in `shared` gives.
 fn response(shared: &Shared, frame: &Value) -> Value {
     let outcome = (shared.respond)(&frame["request"]);
     json!({"frame": "response", "id": frame["id"], "outcome": outcome})
 }
 
-/// Writes `frame` to `writer` under the lock the pushing side holds, so
-/// frames never interleave.
+/// Writes `frame` to `writer` under the lock in `shared` that the pushing side
+/// holds, so frames never interleave.
 ///
 /// # Errors
 ///

@@ -650,11 +650,15 @@ fn data_home(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".local").join("share"))
 }
 
-/// Sets up logging and says where it goes.
+/// Sets up logging, filtered by `CONCIERGE_LOG`, and returns where it goes.
+///
+/// The Mac app's launchd agent names a file in `LOG_FILE`, since launchd
+/// expands neither `~` nor variables in a plist's own log paths. systemd sets
+/// `JOURNAL_STREAM` for a unit whose output goes to the journal, which then
+/// gets structured entries instead of plain lines. A file that can't be opened
+/// or a journal that can't be reached is said on stderr, which takes the log.
 fn init_logging() -> LogSink {
     let filter = logging::filter("CONCIERGE_LOG");
-    // The Mac app's launchd agent names the file, since launchd expands
-    // neither `~` nor variables in a plist's own log paths.
     let file = env::var_os(LOG_FILE).and_then(|value| {
         let path = logging::file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
@@ -676,8 +680,6 @@ fn init_logging() -> LogSink {
             ),
         }
     }
-    // systemd sets JOURNAL_STREAM for a unit whose output goes to the
-    // journal; write structured entries there instead of plain lines.
     if env::var_os("JOURNAL_STREAM").is_some() {
         match tracing_journald::layer() {
             Ok(journald) => {

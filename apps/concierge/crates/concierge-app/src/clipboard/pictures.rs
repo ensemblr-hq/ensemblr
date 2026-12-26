@@ -29,8 +29,12 @@ pub(super) fn directory() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join(PASTED))
 }
 
-/// Writes `image` into `directory` as a file of its own, named for when it
-/// was pasted, readable by the user alone, and returns its path.
+/// Writes `image` into `directory` as a file of its own, named for `now`, when
+/// it was pasted, readable by the user alone, and returns its path.
+///
+/// # Errors
+///
+/// What making the folder or writing the file failed with.
 pub(super) fn keep(directory: &Path, image: &Image, now: DateTime<Local>) -> io::Result<PathBuf> {
     DirBuilder::new()
         .recursive(true)

@@ -113,17 +113,16 @@ fn every_padding_gap_and_margin_is_on_the_scale() {
 /// `ensemblr_ui::icon_size`'s. A `.size(px(..))` of its own isn't one.
 const ICON_SIZES: [&str; 4] = ["xsmall", "small", "medium", "large"];
 
-/// Every `Icon::new(` in `views` with no size in its chain, but one a
-/// function hands back for its caller to size (`=> Icon::new(` in a match
-/// arm, or the function's tail).
+/// Every `Icon::new(` in `views`, each a file and its source, with no size in
+/// its chain, as `file:line`. One handed back for the caller to size (`=>
+/// Icon::new(` in a match arm, or the function's tail), or sized by the button
+/// or the menu it goes on, is left out.
 fn unsized_icons(views: &[(PathBuf, String)]) -> Vec<String> {
     let mut found = Vec::new();
     for (file, source) in views {
         let code = code_of(source);
         for (at, _) in code.match_indices("Icon::new(") {
             let before = code[..at].trim_end();
-            // Handed back for the caller to size, or sized by the button
-            // or the menu it goes on.
             let handed_back = before.ends_with("=>")
                 || before.ends_with('{')
                 || before.ends_with(".icon(")

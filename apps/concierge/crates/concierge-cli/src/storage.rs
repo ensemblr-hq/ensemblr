@@ -161,7 +161,8 @@ fn summary(outcome: &TrashOutcome) -> String {
     text
 }
 
-/// The totals, the Tasks, the orphans and the speech model.
+/// The text of `report` as `show` asks for it, with ages told at `now`: the
+/// totals, the Tasks, the orphans and the speech model.
 fn overview(report: &StorageReport, show: &Show, now: u64) -> String {
     let mut text = totals(&report.totals);
     let tasks: Vec<&TaskStorage> = report

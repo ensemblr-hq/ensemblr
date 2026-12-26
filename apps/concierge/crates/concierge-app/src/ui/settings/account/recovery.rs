@@ -37,7 +37,8 @@ const SCREEN_WIDTH: f32 = 560.;
 const GROUPS_PER_LINE: usize = 4;
 
 impl AccountPane {
-    /// The screen, while a Recovery key waits to be shown.
+    /// The screen, while `status` says a Recovery key waits to be shown, drawn
+    /// with the view's `cx`; `None` otherwise.
     pub(super) fn recovery_screen(
         &self,
         status: &AccountsStatus,

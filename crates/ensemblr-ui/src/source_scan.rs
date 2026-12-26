@@ -197,7 +197,9 @@ pub fn rust_files(
     Ok(found)
 }
 
-/// `scan` on every [`rust_files`] file under `dir`, named by its path.
+/// `scan` on every [`rust_files`] file under `dir`, named by its path, leaving
+/// out the folders in `skip_dirs` and the files in `skip_files`. Returns
+/// everything the scans found.
 ///
 /// # Errors
 ///

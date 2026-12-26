@@ -359,7 +359,8 @@ pub(crate) fn move_failed(name: &str) -> String {
 }
 
 /// The strip above the Composer for a message that takes files from other
-/// Accounts' things to the Task's server: "This message takes 2 files from
+/// Accounts' things to the Task's server, from the `warnings` about its files
+/// and the signed-in `accounts`: "This message takes 2 files from
 /// ada@home.example to sync.work.example." `None` when no file does.
 pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts) -> Option<String> {
     let warned: Vec<&ReachWarning> = warnings.iter().flatten().collect();

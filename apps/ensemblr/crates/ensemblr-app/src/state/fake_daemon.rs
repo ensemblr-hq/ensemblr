@@ -110,7 +110,8 @@ pub(crate) fn overview(linear: &[(u128, &str)], kaneo: &[(u128, &str)]) -> Value
     }}})
 }
 
-/// The outcome of a summaries subscription that starts from `workspaces`.
+/// The outcome of a summaries subscription that starts from `projects` and
+/// `workspaces`.
 pub(crate) fn subscribed(projects: &Value, workspaces: &Value) -> Value {
     json!({"ok": {
         "type": "workspaces_subscribed",

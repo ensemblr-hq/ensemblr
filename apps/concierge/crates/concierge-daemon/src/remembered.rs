@@ -261,14 +261,14 @@ pub(crate) async fn set(
     })
 }
 
-/// Makes `choice` the Default Account and leaves every other default as it
-/// is stored, so a change another client made meanwhile stays. Answers the
-/// defaults as they are stored afterwards.
+/// Makes `choice` the Default Account of the daemon whose state is `shared` and
+/// leaves every other default as it is stored, so a change another client made
+/// meanwhile stays. Answers the defaults as they are stored afterwards.
 ///
 /// # Errors
 ///
-/// When `choice` names an Account this Machine isn't signed in to, or the
-/// store fails.
+/// When `choice` names an Account this Machine isn't signed in to, or the store
+/// fails.
 pub(crate) async fn set_default_account(
     shared: &Shared,
     choice: AccountChoice,

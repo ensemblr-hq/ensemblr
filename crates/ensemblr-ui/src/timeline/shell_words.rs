@@ -385,9 +385,9 @@ fn cut(text: &str) -> String {
     crate::parts::ellipsized(text, MOST)
 }
 
-/// A description in the call's tense: "Check the tree" reads "Checking the
-/// tree" while it runs and "Checked the tree" once done. One already in a
-/// tense, or not led by a verb, stays as it is.
+/// `description` in the call's tense: "Check the tree" reads "Checking the
+/// tree" while it is `running` and "Checked the tree" once done. One already in
+/// a tense, or not led by a verb, stays as it is.
 fn tensed(description: &str, running: bool) -> String {
     let (first, rest) = description
         .split_once(' ')

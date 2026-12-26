@@ -16,6 +16,9 @@ use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 use crate::state::loading::Loading as _;
 
+/// A connected Connector as the daemon reports it, called `name`, of `kind`,
+/// with one read-only tool and its default, inherited and effective settings
+/// all `default`.
 fn connector(name: &str, kind: &str, default: &str) -> Value {
     json!({
         "name": name,

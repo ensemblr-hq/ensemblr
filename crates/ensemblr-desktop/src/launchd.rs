@@ -542,7 +542,8 @@ mod tests {
         (outcome, calls)
     }
 
-    /// [`asked_to`] for a start.
+    /// [`asked_to`] for a start of `agent`, with `loaded` as what `launchctl`
+    /// says is loaded.
     fn asked(agent: &Agent, loaded: Option<&str>) -> (Result<(), AgentError>, Vec<String>) {
         asked_to(Agent::start_with, agent, loaded)
     }

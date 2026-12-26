@@ -53,7 +53,11 @@ macro_rules! local_endpoint {
                     .map_err(|error| update_error(&error))
             }
 
-            /// Asks the local daemon to save the preference and reports any refusal.
+            /// Asks the local daemon to install updates by itself when `enabled`.
+            ///
+            /// # Errors
+            ///
+            /// Why the daemon couldn't be reached or refused.
             async fn set_automatic(&self, enabled: bool) -> Result<(), $crate::RequestFailure> {
                 self.client()
                     .await?
@@ -71,7 +75,13 @@ macro_rules! local_endpoint {
                     .map_err(|error| update_error(&error))
             }
 
-            /// Asks the local daemon to install the shown version and returns its disposition.
+            /// Asks the local daemon to install `version`, the one shown, if
+            /// that interrupts at most `approved` running work items, the
+            /// count the user agreed to. Returns what the daemon did with it.
+            ///
+            /// # Errors
+            ///
+            /// Why the daemon couldn't be reached or refused.
             async fn restart(
                 &self,
                 version: String,

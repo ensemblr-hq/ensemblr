@@ -32,8 +32,8 @@ fn taxes(name: &str) -> ProjectInfo {
     }
 }
 
-/// What the fake daemon answers the screen's reads with, and a renamed
-/// Project for a rename.
+/// What the fake daemon answers `request` with: the screen's reads, and a
+/// renamed Project for a rename.
 fn answer(request: &Value) -> Value {
     match request["type"].as_str() {
         Some("project_outputs") => json!({"ok": {"type": "project_outputs", "outputs": [{

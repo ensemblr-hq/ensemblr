@@ -234,6 +234,8 @@ impl FakeApp {
     }
 }
 
+/// The fake server answers as KDE Plasma does: the activation token, then the
+/// click, to the raiser alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn clicking_a_notification_asks_the_running_app_to_open_its_task() {
     let Some(bus) = PrivateBus::start() else {
@@ -275,7 +277,6 @@ async fn clicking_a_notification_asks_the_running_app_to_open_its_task() {
         .await
         .expect("the notification is raised")
         .expect("the server is up");
-    // As KDE Plasma does: the token, then the click, to the raiser alone.
     let emitter = SignalEmitter::new(&server, NOTIFICATIONS_PATH)
         .expect("an emitter")
         .set_destination(BusName::try_from(raise.sender.clone()).expect("a unique name"));

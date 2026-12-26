@@ -404,7 +404,8 @@ impl CutoverView {
         cx.notify();
     }
 
-    /// Wraps the review content in the window's independently scrolling region.
+    /// Wraps the review content of `model`, drawn with `cx`, in the window's
+    /// independently scrolling region.
     fn scrolling_body(&self, model: &CutoverModel, cx: &App) -> gpui::Div {
         div()
             .relative()

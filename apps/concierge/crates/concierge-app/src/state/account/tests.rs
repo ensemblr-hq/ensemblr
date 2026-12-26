@@ -126,8 +126,8 @@ fn daemon(start: Value) -> FakeDaemon {
     })
 }
 
-/// The defaults as the daemon answers with no Default Account picked: the
-/// first Account signed in to, or This Machine only. The starred model
+/// The defaults as the daemon answers with no Default Account picked: the first
+/// Account of the accounts `status`, or This Machine only. The starred model
 /// repeats it, so a test can tell when the app took in a read.
 fn defaults_answer(status: &Value) -> Value {
     let account = status["accounts"][0]["account"]

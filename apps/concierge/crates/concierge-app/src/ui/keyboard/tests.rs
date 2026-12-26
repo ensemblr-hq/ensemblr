@@ -230,7 +230,6 @@ const NOT_CONTROLS: [&str; 6] = [
 
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    // Concierge's views, and the shared parts it draws through.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let files = [
         manifest.join("src/ui"),
