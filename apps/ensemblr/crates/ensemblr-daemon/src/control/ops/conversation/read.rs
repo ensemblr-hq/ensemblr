@@ -169,7 +169,9 @@ fn default_model(shared: &Shared, caller: &Caller, entries: &[&ModelEntry]) -> O
     let standard = |entry: &&&ModelEntry| !is_frontier(&entry.id, Some(&entry.display_name));
     let configured = shared.state.user_config().default_model;
     let home = caller.harness.or_else(|| {
-        let own = entries.iter().find(|entry| Some(&entry.id) == configured.as_ref());
+        let own = entries
+            .iter()
+            .find(|entry| Some(&entry.id) == configured.as_ref());
         own.map(|entry| entry.harness)
     });
     let at_home = |entry: &&&ModelEntry| home.is_none_or(|own| own == entry.harness);

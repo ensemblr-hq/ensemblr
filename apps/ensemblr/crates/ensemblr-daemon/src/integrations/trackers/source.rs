@@ -95,9 +95,7 @@ pub(crate) async fn source(
     } else {
         None
     };
-    Ok(replaced
-        .or(own)
-        .map(|repo| ForgeSource { repo, upstream }))
+    Ok(replaced.or(own).map(|repo| ForgeSource { repo, upstream }))
 }
 
 /// The repository the remote `name` of the checkout at `root` is on.
@@ -115,8 +113,7 @@ async fn named(
         let remote = Remote::read(shared, root, name, setting).await?;
         own_repository(shared, root, &remote).await
     };
-    read.await
-        .map_err(|failure| Unnamed::new(setting, failure))
+    read.await.map_err(|failure| Unnamed::new(setting, failure))
 }
 
 /// The GitHub repository the remote `upstream` is on, else the one
@@ -137,9 +134,7 @@ async fn upstream_on_github(
         return Ok(Some(repo));
     }
     match set_default(shared, root).await {
-        Ok(chosen) => {
-            Ok(chosen.map(|path| ForgeRepo::new(Forge::Github, GITHUB_HOST, &path)))
-        }
+        Ok(chosen) => Ok(chosen.map(|path| ForgeRepo::new(Forge::Github, GITHUB_HOST, &path))),
         Err(failure) if on_github => Err(Unnamed::new(setting, failure)),
         Err(_) => Ok(None),
     }

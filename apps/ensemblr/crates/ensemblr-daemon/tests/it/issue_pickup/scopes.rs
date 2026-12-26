@@ -92,7 +92,10 @@ async fn a_team_key_past_the_first_page_of_teams_is_still_ambiguous() {
         ..linear_issue(number, "Ready", None)
     };
     rig.connect_organization(Organization {
-        teams: keys.iter().map(|key| team(&format!("id-{key}"), key)).collect(),
+        teams: keys
+            .iter()
+            .map(|key| team(&format!("id-{key}"), key))
+            .collect(),
         ..organization(vec![in_team(1, "id-T1"), in_team(60, "id-T60")])
     })
     .await;
@@ -115,8 +118,7 @@ async fn a_team_key_past_the_first_page_of_teams_is_still_ambiguous() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_linear_accounts_share_one_budget_of_issues() {
-    let settings =
-        block("work", "Ready", PROMPT) + "[linear]\nteams = [\"ENG\", \"API\"]\n";
+    let settings = block("work", "Ready", PROMPT) + "[linear]\nteams = [\"ENG\", \"API\"]\n";
     let rig = Rig::new("pickup-done", &settings).await;
     let many = || (1..=700).map(|number| linear_issue(number, "Ready", None));
     rig.connect_linear(many().collect()).await;

@@ -290,7 +290,7 @@ async fn kaneo() -> FakeKaneo {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_kaneo_task_in_the_ready_column_is_picked_up_once_whatever_its_key() {
+async fn a_kaneo_task_in_the_ready_column_is_picked_up() {
     let settings = block("work", "Ready", PROMPT) + "[kaneo]\nprojects = [\"project\"]\n";
     let rig = Rig::new("pickup-done", &settings).await;
     let fake = kaneo().await;

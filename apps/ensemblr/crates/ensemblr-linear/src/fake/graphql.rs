@@ -520,8 +520,7 @@ fn ready(org: &Org, variables: &Value) -> Value {
         .filter(|held| has_id("team", &held.data.team_id))
         .filter(|held| {
             let project = held.data.project.as_ref();
-            filter.get("project").is_none()
-                || project.is_some_and(|(id, _)| has_id("project", id))
+            filter.get("project").is_none() || project.is_some_and(|(id, _)| has_id("project", id))
         })
         .collect();
     matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));

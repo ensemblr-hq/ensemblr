@@ -86,10 +86,7 @@ pub(super) async fn picking(settings: &str) -> Fixture {
 }
 
 /// [`picking`] on a daemon configured as `adjust` leaves it.
-pub(super) async fn picking_with(
-    settings: &str,
-    adjust: impl FnOnce(Config) -> Config,
-) -> Fixture {
+pub(super) async fn picking_with(settings: &str, adjust: impl FnOnce(Config) -> Config) -> Fixture {
     let fixture = Fixture::configured(settings, false, |top, config| {
         write_gh(top);
         adjust(Config {

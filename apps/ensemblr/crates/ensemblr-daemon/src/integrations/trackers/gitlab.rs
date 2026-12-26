@@ -212,8 +212,8 @@ async fn labels(
         let path = format!("projects/{id}/labels?search={search}&per_page={PAGE}&page={page}");
         let batch: Vec<Label> = get(shared, host, &path).await?;
         let last = batch.len() < PAGE;
-        let names = batch.into_iter().map(|label| label.name);
-        named.extend(names.filter(|name| marks(marker, name)));
+        let all = batch.into_iter().map(|label| label.name);
+        named.extend(all.filter(|name| marks(marker, name)));
         if last {
             break;
         }

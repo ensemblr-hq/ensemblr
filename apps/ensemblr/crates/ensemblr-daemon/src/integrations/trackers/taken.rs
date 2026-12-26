@@ -26,9 +26,10 @@ impl IssueId {
             Tracker::Github { id, .. } | Tracker::Gitlab { id, .. } => {
                 ForgeIssue::new(url, id.clone()).map(Self::Forge)
             }
-            Tracker::Linear(issue) => {
-                Some(Self::Linear(issue.organization.clone(), issue.issue.clone()))
-            }
+            Tracker::Linear(issue) => Some(Self::Linear(
+                issue.organization.clone(),
+                issue.issue.clone(),
+            )),
             Tracker::Kaneo(issue) => Some(Self::Kaneo((**issue).clone())),
             Tracker::Other => None,
         }

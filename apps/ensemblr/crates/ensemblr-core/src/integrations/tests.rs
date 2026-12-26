@@ -1,8 +1,9 @@
 use serde_json::json;
 
 use super::{
-    EnvNameProblem, IssueSource, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
-    Person, SecretScope, TeamRef, TrackerIssue, TrackerKey, takers, team_claims, valid_env_name,
+    EnvNameProblem, IssueSource, IssueState, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+    LinearTeamId, Person, SecretScope, TeamRef, TrackerIssue, TrackerKey, takers, team_claims,
+    valid_env_name,
 };
 use crate::{ProjectId, Tracker};
 

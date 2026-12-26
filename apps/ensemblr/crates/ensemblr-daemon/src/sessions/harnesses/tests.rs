@@ -348,7 +348,10 @@ fn a_frontier_default_stays_on_its_harness_with_a_standard_model() {
     let (pro, plain) = (("gpt-6-pro", "GPT-6 Pro"), ("gpt-6", "GPT-6"));
     let on_codex = |model: Option<&str>| Ok((HarnessId::Codex, model.map(str::to_owned)));
 
-    assert_eq!(implicit("gpt-6-pro", &[pro, plain]), on_codex(Some("gpt-6")));
+    assert_eq!(
+        implicit("gpt-6-pro", &[pro, plain]),
+        on_codex(Some("gpt-6"))
+    );
     assert_eq!(implicit("gpt-6-pro", &[plain, pro]), on_codex(None));
     assert_eq!(implicit("gpt-6", &[pro, plain]), on_codex(Some("gpt-6")));
     assert_eq!(

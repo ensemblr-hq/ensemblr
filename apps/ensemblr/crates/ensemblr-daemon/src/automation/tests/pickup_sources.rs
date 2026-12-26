@@ -36,7 +36,10 @@ fn on_an_alias(fixture: &Fixture) {
         ),
     );
     let clone = fixture.users_checkout();
-    git(&clone, &["config", "core.sshCommand", ssh.to_str().unwrap()]);
+    git(
+        &clone,
+        &["config", "core.sshCommand", ssh.to_str().unwrap()],
+    );
     git(&clone, &["remote", "set-url", "origin", "git@work:o/r.git"]);
 }
 
@@ -85,7 +88,10 @@ async fn a_forge_that_is_turned_off_is_not_asked_and_says_nothing() {
 async fn a_repository_that_cannot_be_named_fails_the_run() {
     let fixture = picking(PICKUP).await;
     on_an_alias(&fixture);
-    script(&fixture.temp.path().join("gh/more"), "echo 'HTTP 502' >&2; exit 1");
+    script(
+        &fixture.temp.path().join("gh/more"),
+        "echo 'HTTP 502' >&2; exit 1",
+    );
     ready(&fixture, &[(1, "One")]);
 
     let (run, report) = run(&fixture).await;
@@ -163,9 +169,7 @@ async fn settings_lists_the_labels_of_the_repository_a_run_reads() {
     fixture.enable_declared("build").await;
 
     for (flag, repo, label) in [(false, "o/r", "fork"), (true, "o/upstream", "parent")] {
-        fixture.merge(&format!(
-            "{PICKUP}[git]\nshow_upstream_issues = {flag}\n"
-        ));
+        fixture.merge(&format!("{PICKUP}[git]\nshow_upstream_issues = {flag}\n"));
         fixture.refresh().await;
         std::fs::remove_file(gh.join("log")).unwrap_or_default();
         fixture.run_now("build").await.unwrap();
@@ -173,7 +177,10 @@ async fn settings_lists_the_labels_of_the_repository_a_run_reads() {
 
         assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
         let asked = asked(&fixture);
-        assert!(asked.contains(&format!("issue list --repo {repo} ")), "{asked}");
+        assert!(
+            asked.contains(&format!("issue list --repo {repo} ")),
+            "{asked}"
+        );
         assert_eq!(labels(&fixture).await, [label]);
     }
 }

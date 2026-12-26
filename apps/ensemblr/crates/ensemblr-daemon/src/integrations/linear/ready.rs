@@ -92,8 +92,7 @@ async fn found(
         }
     }
     let (teams, mut doubled) = resolve(claimed_teams, &accounts, |seen| &seen.teams);
-    let (projects, doubled_projects) =
-        resolve(claimed_projects, &accounts, |seen| &seen.projects);
+    let (projects, doubled_projects) = resolve(claimed_projects, &accounts, |seen| &seen.projects);
     doubled.extend(doubled_projects);
 
     let tracker = IssueSource::Linear;
@@ -298,7 +297,9 @@ fn resolve<'a>(
             }
         }
         let organizations: BTreeSet<&str> = named.values().map(|id| id.as_str()).collect();
-        let pinned = named.keys().all(|id| claims.iter().any(|claim| claim == id));
+        let pinned = named
+            .keys()
+            .all(|id| claims.iter().any(|claim| claim == id));
         if organizations.len() > 1 && !pinned {
             doubled.push(claim.clone());
         } else {
@@ -364,7 +365,8 @@ mod tests {
             json!({"or": [{"id": {"in": [id]}}, {"key": {"eqIgnoreCase": "ENG"}}]})
         );
         let (team, project) = (["a".to_owned()], ["p".to_owned()]);
-        let state = json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled"]}});
+        let state =
+            json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled"]}});
         assert_eq!(
             filter(" Ready ", &team, None),
             json!({"state": state, "team": {"id": {"in": ["a"]}}})

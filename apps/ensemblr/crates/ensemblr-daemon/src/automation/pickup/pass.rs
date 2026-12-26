@@ -498,11 +498,17 @@ mod tests {
     fn a_failure_before_a_stop_still_fails_the_run() {
         let unread = || Some("couldn't read GitHub".to_owned());
         let cancelled = || Err(Stop::Cancelled(Some("an update is installing".to_owned())));
-        assert_eq!(outcome(cancelled(), unread()), (RunOutcome::Failed, unread()));
+        assert_eq!(
+            outcome(cancelled(), unread()),
+            (RunOutcome::Failed, unread())
+        );
         assert_eq!(outcome(Ok(()), unread()), (RunOutcome::Failed, unread()));
         assert_eq!(
             outcome(cancelled(), None),
-            (RunOutcome::Cancelled, Some("an update is installing".to_owned()))
+            (
+                RunOutcome::Cancelled,
+                Some("an update is installing".to_owned())
+            )
         );
         assert_eq!(outcome(Ok(()), None), (RunOutcome::Succeeded, None));
         assert_eq!(

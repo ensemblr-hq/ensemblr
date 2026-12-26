@@ -276,10 +276,9 @@ impl Actor {
     /// linked directories and a restore make goes before the prompt.
     ///
     /// A Concierge claim held for `prompt_id` briefs `message` here and is
-    /// committed once the Harness takes it (ADR 0256).
-    ///
-    /// The Continue at reset switch goes only once the turn is open, so a
-    /// Session that continues by itself is at work throughout.
+    /// committed once the Harness takes it (ADR 0256). The Continue at reset
+    /// switch goes only once the turn is open, so a Session that continues by
+    /// itself is at work throughout.
     async fn start_admitted_turn(
         &mut self,
         message: Message,

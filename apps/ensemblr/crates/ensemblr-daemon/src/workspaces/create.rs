@@ -131,7 +131,10 @@ pub(crate) fn adopt(
         branch,
         cut: false,
     };
-    insert(shared, id, &event, &made, settings::read(path), &|_| Ok(None)).map_err(Unmade::failure)?;
+    insert(shared, id, &event, &made, settings::read(path), &|_| {
+        Ok(None)
+    })
+    .map_err(Unmade::failure)?;
     workspaces::publish(shared, id);
     Ok(id)
 }

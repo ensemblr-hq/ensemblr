@@ -326,10 +326,7 @@ async fn an_unmerged_remote_or_base_branch_changes_no_workspace() {
         fixture.temp.path(),
         &["clone", "--quiet", "--bare", "repo", "other.git"],
     );
-    git(
-        &clone,
-        &["remote", "add", "other", other.to_str().unwrap()],
-    );
+    git(&clone, &["remote", "add", "other", other.to_str().unwrap()]);
     git(&clone, &["fetch", "--quiet", "other"]);
     std::fs::write(
         clone.join(".ensemblr/settings.toml"),
