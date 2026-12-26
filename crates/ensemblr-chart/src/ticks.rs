@@ -195,20 +195,21 @@ fn nice_step(raw: f64) -> f64 {
     nice * magnitude
 }
 
-/// How many decimals a tick `step` apart needs.
+/// The most decimals a tick is written with. A smaller cap rounds neighbouring
+/// ticks of a tiny step to one value; past this `10^n` leaves `f64`.
+const MAX_DECIMALS: u8 = 200;
+
+/// How many decimals a tick `step` apart needs, at most [`MAX_DECIMALS`].
 fn decimals(step: f64) -> usize {
     if !step.is_finite() || step <= 0.0 || step >= 1.0 {
         return 0;
     }
     let digits = (-step.log10()).ceil();
-    // At most ten, so the cast is exact.
-    if digits >= 10.0 {
-        10
-    } else if digits <= 0.0 {
-        0
-    } else {
-        whole(digits)
-    }
+    usize::from(
+        (0..MAX_DECIMALS)
+            .find(|places| f64::from(*places) >= digits)
+            .unwrap_or(MAX_DECIMALS),
+    )
 }
 
 fn round_to(value: f64, step: f64) -> f64 {
@@ -303,15 +304,10 @@ fn time_axis(min: f64, max: f64) -> Axis {
 }
 
 /// The time `millis` since the Unix epoch names, in UTC, or `None` when
-/// chrono can't place it.
+/// chrono can't place it: every time it can is well inside `i64`'s range, so
+/// a number outside that names none.
 fn instant(millis: f64) -> Option<DateTime<chrono::Utc>> {
-    let millis = if millis.is_finite() {
-        millis.round()
-    } else {
-        0.0
-    };
-    // Any time chrono can show is well inside i64's range.
-    let whole = format!("{millis:.0}").parse::<i64>().unwrap_or(0);
+    let whole = format!("{:.0}", millis.round()).parse::<i64>().ok()?;
     DateTime::from_timestamp_millis(whole)
 }
 
@@ -346,16 +342,11 @@ pub(crate) fn count(n: usize) -> f64 {
     f64::from(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-/// A float between 0 and 10, both inclusive, as a whole number.
-fn whole(value: f64) -> usize {
-    (0..=10).find(|n| count(*n) >= value).unwrap_or(10)
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{Moment, decimals, format_number, nice_ticks, tick_label};
+    use super::{Moment, TARGET_TICKS, decimals, format_number, nice_ticks, tick_label, time_label};
     use crate::parse;
 
     #[test]
@@ -473,5 +464,17 @@ mod tests {
         let labels: Vec<&str> = axis.ticks.iter().map(|tick| tick.label.as_str()).collect();
         // The axis ends where the data does, not a minute on.
         assert_eq!(labels, ["12:00:00", "12:00:05"]);
+    }
+
+    #[test]
+    fn a_tiny_step_keeps_its_ticks_apart() {
+        let ticks = nice_ticks(0.0, 1e-10, TARGET_TICKS);
+
+        assert!(ticks.windows(2).all(|pair| pair[0] < pair[1]), "{ticks:?}");
+    }
+
+    #[test]
+    fn a_time_no_calendar_holds_has_no_label() {
+        assert_eq!(time_label(1e20, "%Y"), "");
     }
 }
