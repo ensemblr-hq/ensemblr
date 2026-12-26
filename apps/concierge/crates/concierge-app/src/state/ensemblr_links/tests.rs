@@ -315,7 +315,6 @@ fn a_task_shows_its_projects_links_locked_and_sends_only_its_own(cx: &mut TestAp
             row("api", "API", false, false)
         ]
     );
-    model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
 
     model.update(cx, |model, cx| model.toggle(&info("api", "API"), true, cx));
     wait_until(cx, |_| fake.requests("set_ensemblr_projects").len() == 1);
@@ -339,13 +338,18 @@ fn a_task_whose_project_links_none_has_no_links_until_it_links_one(cx: &mut Test
         projects[0].ensemblr_projects.clear();
         app.projects_loaded(projects, cx);
     });
-    model.read_with(cx, |model, cx| assert!(!model.has_links(cx)));
+    model.read_with(cx, |model, cx| {
+        assert_eq!(model.inherited(cx), []);
+        assert_eq!(model.own(cx), []);
+    });
 
     app.update(cx, |app, cx| {
         let linked = task(vec![info("api", "API")]);
         app.receive(ListFeed::Event(TaskListEvent::Changed(linked)), cx);
     });
-    model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
+    model.read_with(cx, |model, cx| {
+        assert_eq!(model.own(cx), [info("api", "API")]);
+    });
 }
 
 #[gpui::test]
