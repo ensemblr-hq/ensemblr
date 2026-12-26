@@ -153,7 +153,7 @@ fn an_issue_without_comments_keeps_their_section_at_reading_width(cx: &mut gpui:
 ///
 /// `account` is the account's id. Returns the integrations info the feed
 /// would carry, with every capability on.
-fn one_connected_account(
+pub(crate) fn one_connected_account(
     account: ensemblr_core::integrations::IssueAccountId,
 ) -> ensemblr_client::integrations::IntegrationsInfo {
     use ensemblr_client::integrations::{

@@ -1,8 +1,7 @@
 use std::time::Duration;
 
 use ensemblr_client::integrations::{
-    AccountFailure, IntegrationsInfo, IssueComment, IssueDetail, KeyringState, LinearAccountInfo,
-    TrackerAccountState, TrackerProblem,
+    AccountFailure, IssueComment, IssueDetail, TrackerAccountState, TrackerProblem,
 };
 use ensemblr_core::integrations::{
     IssueAccountId, IssueState, LinearIssueId, LinearOrganizationId, TrackerIssue, TrackerKey,
@@ -18,6 +17,7 @@ use crate::state::app::AppState;
 use crate::state::app::tests::places;
 use crate::state::fake_daemon::{FakeDaemon, subscribed, wait_until};
 use crate::state::refresh::REFRESH_EVERY;
+use crate::ui::integrations::issues::tests::one_connected_account;
 
 /// The one account these tests read.
 fn account() -> IssueAccountId {
@@ -49,7 +49,7 @@ fn issue(title: &str, updated_at: &str) -> TrackerIssue {
 }
 
 /// Returns issue ENG-1 with the supplied `title` and `description`.
-fn detail(title: &str, description: &str) -> IssueDetail {
+pub(super) fn detail(title: &str, description: &str) -> IssueDetail {
     IssueDetail {
         due_date: None,
         issue: issue(title, "2026-11-07T10:00:00Z"),
@@ -186,34 +186,7 @@ fn harness_answering(
     let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
     wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
     app.update(cx, |app, _| {
-        app.issues.info = Some(IntegrationsInfo {
-            kaneo: Vec::new(),
-            keyring: KeyringState::Memory,
-            linear_client_id: true,
-            linear: vec![LinearAccountInfo {
-                capabilities: ensemblr_core::integrations::IssueCapabilities {
-                    label_filter: true,
-                    assignee_filter: true,
-                    search: true,
-                    create: true,
-                    update_state: true,
-                    container_filter: true,
-                    update_assignee: true,
-                    update_priority: true,
-                    comments: true,
-                    assets: true,
-                },
-                id: account().linear().unwrap(),
-                organization: LinearOrganizationId::new("org-a"),
-                organization_name: "Acme".to_owned(),
-                url_key: "acme".to_owned(),
-                viewer_id: "user-ada".to_owned(),
-                viewer_name: "Ada".to_owned(),
-                state: TrackerAccountState::Connected,
-            }],
-            infisical: Vec::new(),
-            fleet: None,
-        });
+        app.issues.info = Some(one_connected_account(account()));
     });
     Harness {
         fake,
@@ -223,6 +196,18 @@ fn harness_answering(
 }
 
 impl Harness {
+    /// Waits, running `cx`, until the open issue's title reads "Fresh title".
+    fn wait_for_fresh_title(&self, cx: &mut TestAppContext) {
+        wait_until(cx, |cx| {
+            self.app.read_with(cx, |app, _| {
+                app.issues
+                    .detail
+                    .as_ref()
+                    .is_some_and(|shown| shown.issue.title == "Fresh title")
+            })
+        });
+    }
+
     /// Opens `detail` in the pane as a read of it would.
     fn open(&self, detail: IssueDetail, cx: &mut TestAppContext) {
         self.app.update(cx, |app, _| {
@@ -300,7 +285,6 @@ fn a_visible_issues_view_reads_quietly_at_once_then_every_minute_until_hidden(
             .read_with(cx, |app, _| app.issues.issues.len() == 1)
     });
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(app.issues.issues.len(), 1);
         assert!(!app.issues.loading && !app.issues.reads.is_shown());
     });
 
@@ -420,14 +404,7 @@ fn the_push_reads_the_list_and_the_open_issue_only_when_it_was_written(cx: &mut 
         .update(cx, |app, cx| app.linear_cache_changed(&written, cx));
     harness.wait_for("linear_issues_cached", 2, cx);
     harness.wait_for("linear_issue", 1, cx);
-    wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            app.issues
-                .detail
-                .as_ref()
-                .is_some_and(|shown| shown.issue.title == "Fresh title")
-        })
-    });
+    harness.wait_for_fresh_title(cx);
 
     harness.app.update(cx, |app, cx| app.show(View::Board, cx));
     harness
@@ -455,19 +432,8 @@ fn a_quiet_refresh_of_the_open_issue_keeps_the_images_and_the_edit_request(
     });
 
     harness.wait_for("linear_issue", 1, cx);
-    wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            app.issues
-                .detail
-                .as_ref()
-                .is_some_and(|shown| shown.issue.title == "Fresh title")
-        })
-    });
+    harness.wait_for_fresh_title(cx);
     harness.app.read_with(cx, |app, _| {
-        assert_eq!(
-            app.issues.detail.as_ref().unwrap().issue.title,
-            "Fresh title"
-        );
         assert_eq!(app.issues.assets.len(), 1);
         assert_eq!(app.issues.edit_request, 4);
         assert!(!app.issues.loading);
@@ -635,13 +601,11 @@ fn a_cache_push_during_a_quiet_read_waits_for_its_answer_and_then_runs(cx: &mut 
         .read_with(cx, |app, _| assert_eq!(app.issues.issues.len(), 1));
 }
 
-#[gpui::test]
-fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAppContext) {
-    let harness = harness(
-        cx,
-        list_without_account(TrackerProblem::Unreachable),
-        refusal(),
-    );
+/// Shows one row, reads the list quietly with the account failing with
+/// `problem`, and waits, running `cx`, for the failure to be said; returns
+/// the harness.
+fn quiet_read_failing_with(cx: &mut TestAppContext, problem: TrackerProblem) -> Harness {
+    let harness = harness(cx, list_without_account(problem), refusal());
     harness.app.update(cx, |app, cx| {
         app.issues
             .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
@@ -654,6 +618,12 @@ fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAp
             .app
             .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
     });
+    harness
+}
+
+#[gpui::test]
+fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAppContext) {
+    let harness = quiet_read_failing_with(cx, TrackerProblem::Unreachable);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues[0].title, "Shown");
         assert_eq!(app.issues.narrowed.len(), 1, "the failure is still said");
@@ -662,23 +632,7 @@ fn a_quiet_read_keeps_the_rows_of_an_account_that_failed_for_now(cx: &mut TestAp
 
 #[gpui::test]
 fn a_quiet_read_drops_the_rows_of_an_account_that_must_sign_in_again(cx: &mut TestAppContext) {
-    let harness = harness(
-        cx,
-        list_without_account(TrackerProblem::ReconnectRequired),
-        refusal(),
-    );
-    harness.app.update(cx, |app, cx| {
-        app.issues
-            .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_issues_quietly(cx);
-    });
-
-    harness.wait_for("linear_issues", 1, cx);
-    wait_until(cx, |cx| {
-        harness
-            .app
-            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
-    });
+    let harness = quiet_read_failing_with(cx, TrackerProblem::ReconnectRequired);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues, [] as [TrackerIssue; 0]);
     });
@@ -713,14 +667,7 @@ fn a_complete_quiet_answer_shows_a_deleted_comment_gone(cx: &mut TestAppContext)
     harness.app.update(cx, AppState::refresh_open_issue);
 
     harness.wait_for("linear_issue", 1, cx);
-    wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            app.issues
-                .detail
-                .as_ref()
-                .is_some_and(|held| held.issue.title == "Fresh title")
-        })
-    });
+    harness.wait_for_fresh_title(cx);
     harness.app.read_with(cx, |app, _| {
         let held = app.issues.detail.as_ref().unwrap();
         let ids: Vec<_> = held.comments.iter().map(|held| held.id.as_str()).collect();
@@ -740,14 +687,7 @@ fn an_incomplete_quiet_answer_is_merged_with_the_comments_shown_by_id(cx: &mut T
     harness.app.update(cx, AppState::refresh_open_issue);
 
     harness.wait_for("linear_issue", 1, cx);
-    wait_until(cx, |cx| {
-        harness.app.read_with(cx, |app, _| {
-            app.issues
-                .detail
-                .as_ref()
-                .is_some_and(|held| held.issue.title == "Fresh title")
-        })
-    });
+    harness.wait_for_fresh_title(cx);
     harness.app.read_with(cx, |app, _| {
         let held = app.issues.detail.as_ref().unwrap();
         let mut ids: Vec<_> = held.comments.iter().map(|held| held.id.as_str()).collect();
@@ -757,12 +697,14 @@ fn an_incomplete_quiet_answer_is_merged_with_the_comments_shown_by_id(cx: &mut T
     });
 }
 
-#[gpui::test]
-fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppContext) {
+/// Reads the list quietly with the account failing with `problem`, then
+/// pushes a cache change that holds the row "Shown", running `cx` until it is
+/// read; returns the harness.
+fn cache_push_after_quiet_read(cx: &mut TestAppContext, problem: TrackerProblem) -> Harness {
     let cached = list(&[issue("Shown", "2026-11-07T10:00:00Z")]);
     let harness = harness_answering(
         cx,
-        (list_without_account(TrackerProblem::Unreachable), cached),
+        (list_without_account(problem), cached),
         refusal(),
         opened(),
     );
@@ -784,6 +726,12 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
         .update(cx, |app, cx| app.linear_cache_changed(&[], cx));
     harness.wait_for("linear_issues_cached", 1, cx);
     settle(cx);
+    harness
+}
+
+#[gpui::test]
+fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppContext) {
+    let harness = cache_push_after_quiet_read(cx, TrackerProblem::Unreachable);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues[0].title, "Shown");
         assert_eq!(app.issues.narrowed.len(), 1);
@@ -792,34 +740,7 @@ fn a_cache_push_after_a_quiet_read_that_kept_rows_keeps_them(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_cache_push_after_a_quiet_read_that_dropped_rows_keeps_them_dropped(cx: &mut TestAppContext) {
-    let cached = list(&[issue("Shown", "2026-11-07T10:00:00Z")]);
-    let harness = harness_answering(
-        cx,
-        (
-            list_without_account(TrackerProblem::ReconnectRequired),
-            cached,
-        ),
-        refusal(),
-        opened(),
-    );
-    harness.app.update(cx, |app, cx| {
-        app.show(View::Issues, cx);
-        app.issues
-            .set_list(vec![issue("Shown", "2026-11-07T10:00:00Z")], Vec::new());
-        app.refresh_issues_quietly(cx);
-    });
-    harness.wait_for("linear_issues", 1, cx);
-    wait_until(cx, |cx| {
-        harness
-            .app
-            .read_with(cx, |app, _| !app.issues.narrowed.is_empty())
-    });
-
-    harness
-        .app
-        .update(cx, |app, cx| app.linear_cache_changed(&[], cx));
-    harness.wait_for("linear_issues_cached", 1, cx);
-    settle(cx);
+    let harness = cache_push_after_quiet_read(cx, TrackerProblem::ReconnectRequired);
     harness.app.read_with(cx, |app, _| {
         assert_eq!(app.issues.issues, [] as [TrackerIssue; 0]);
     });
@@ -1053,6 +974,27 @@ fn kaneo_colliding_detail_reads_refreshes_and_edits_keep_scope(cx: &mut TestAppC
     }
 }
 
+/// A connected Kaneo account `id` at `kaneo.example` with `capabilities`.
+fn kaneo_account(
+    id: ensemblr_core::integrations::KaneoAccountId,
+    capabilities: ensemblr_core::integrations::IssueCapabilities,
+) -> ensemblr_client::integrations::KaneoAccountInfo {
+    ensemblr_client::integrations::KaneoAccountInfo {
+        instance_name: None,
+        id,
+        address: "https://kaneo.example".into(),
+        api_address: "https://kaneo.example/api".into(),
+        user: ensemblr_core::integrations::Person {
+            id: "user".into(),
+            name: "User".into(),
+        },
+        organizations: vec![],
+        state: ensemblr_client::integrations::KaneoAccountState::Connected,
+        expires_at: None,
+        capabilities,
+    }
+}
+
 /// Verifies Refresh requests choices for a Kaneo account even when it has no rows.
 #[gpui::test]
 fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
@@ -1061,20 +1003,10 @@ fn refresh_loads_empty_kaneo_account_metadata(cx: &mut TestAppContext) {
     harness.app.update(cx, |app, cx| {
         let info = app.issues.info.as_mut().unwrap();
         info.linear.clear();
-        info.kaneo = vec![ensemblr_client::integrations::KaneoAccountInfo {
-            instance_name: None,
+        info.kaneo = vec![kaneo_account(
             id,
-            address: "https://kaneo.example".into(),
-            api_address: "https://kaneo.example/api".into(),
-            user: ensemblr_core::integrations::Person {
-                id: "user".into(),
-                name: "User".into(),
-            },
-            organizations: vec![],
-            state: ensemblr_client::integrations::KaneoAccountState::Connected,
-            expires_at: None,
-            capabilities: ensemblr_core::integrations::IssueCapabilities::default(),
-        }];
+            ensemblr_core::integrations::IssueCapabilities::default(),
+        )];
         app.reload_issues(cx);
     });
     harness.wait_for("linear_metadata", 1, cx);
@@ -1102,25 +1034,13 @@ fn kaneo_images_reach_the_private_display_cache(cx: &mut TestAppContext) {
     image_detail.issue.account = Some(id.into());
     let harness = harness(cx, list(&[]), one(&image_detail));
     harness.app.update(cx, |app, cx| {
-        app.issues.info.as_mut().unwrap().kaneo.push(
-            ensemblr_client::integrations::KaneoAccountInfo {
-                instance_name: None,
-                id,
-                address: "https://kaneo.example".into(),
-                api_address: "https://kaneo.example/api".into(),
-                user: ensemblr_core::integrations::Person {
-                    id: "user".into(),
-                    name: "User".into(),
-                },
-                organizations: vec![],
-                state: ensemblr_client::integrations::KaneoAccountState::Connected,
-                expires_at: None,
-                capabilities: ensemblr_core::integrations::IssueCapabilities {
-                    assets: true,
-                    ..ensemblr_core::integrations::IssueCapabilities::default()
-                },
+        app.issues.info.as_mut().unwrap().kaneo.push(kaneo_account(
+            id,
+            ensemblr_core::integrations::IssueCapabilities {
+                assets: true,
+                ..ensemblr_core::integrations::IssueCapabilities::default()
             },
-        );
+        ));
         app.open_linear_issue(Some(id.into()), "issue".into(), cx);
     });
     harness.wait_for("linear_asset", 1, cx);
