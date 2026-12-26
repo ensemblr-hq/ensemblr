@@ -18,6 +18,7 @@ use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::desktop_entry::TargetKind;
 use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::{IssueLink, LinkKind, file_links};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::paths::Places;
@@ -33,9 +34,10 @@ use ensemblr_core::{
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
     FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, Hit,
-    IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget, OwnerBlock,
-    PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey, RepoKeyView, RepoSettingsView,
-    SettingsFailure, SettingsNotice, SettingsRequest, SettingsResponse, SettingsUpdate,
+    IoKind, IssueLinksView, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget,
+    OwnerBlock, PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey, RepoKeyView,
+    RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest, SettingsResponse,
+    SettingsUpdate, TrackerLinks,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
 use serde::Serialize;
@@ -182,6 +184,20 @@ fn repo_view() -> Box<RepoSettingsView> {
         }],
         scripts: ensemblr_core::settings::Scripts::default(),
         infisical: None,
+        issue_links: IssueLinksView {
+            linear: TrackerLinks {
+                picked: Some(vec![IssueLink {
+                    kind: LinkKind::Project,
+                    id: "p1".to_owned(),
+                    name: "Desktop".to_owned(),
+                }]),
+                file: file_links(&["ENG".to_owned()]),
+            },
+            kaneo: TrackerLinks {
+                picked: Some(Vec::new()),
+                file: Vec::new(),
+            },
+        },
         diagnostics: vec![],
         stranded: true,
     })

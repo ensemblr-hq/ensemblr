@@ -247,6 +247,10 @@ pub struct ContainerChoice {
     pub key: String,
     /// Its name.
     pub name: String,
+    /// The name of the Kaneo organization it is in, when its account knows
+    /// it; `None` for a Linear team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
     /// Its states, by position.
     pub states: Vec<StateChoice>,
 }

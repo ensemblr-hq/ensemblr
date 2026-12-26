@@ -33,8 +33,8 @@ pub use projects::{
     CloneLine, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, OwnerBlock,
 };
 pub use repo::{
-    DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
-    RepoSettingsView,
+    DiffLine, DiffLineKind, IssueLinksView, LayerValue, MergePreview, MergeToken, RepoFile,
+    RepoKey, RepoKeyView, RepoSettingsView, TrackerLinks,
 };
 
 use crate::info::ProjectInfo;

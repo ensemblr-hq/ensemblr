@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -93,6 +94,27 @@ pub enum RepoFile {
     },
 }
 
+/// One tracker's Issue links of a Project (ADR 0276).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerLinks {
+    /// What the user picked; `None` with no pick, when `file` is in effect.
+    /// An empty pick takes every issue.
+    pub picked: Option<Vec<IssueLink>>,
+    /// What the checkout's `settings.toml` names, by key or id and without
+    /// names.
+    pub file: Vec<IssueLink>,
+}
+
+/// A Project's Issue links, read from its checkout whichever file the rest
+/// of the view came from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueLinksView {
+    /// Linear's.
+    pub linear: TrackerLinks,
+    /// Kaneo's.
+    pub kaneo: TrackerLinks,
+}
+
 /// A Project's settings, read from one Workspace's file or its checkout's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoSettingsView {
@@ -110,6 +132,9 @@ pub struct RepoSettingsView {
     pub scripts: Scripts,
     /// `[infisical]`, as committed there.
     pub infisical: Option<Infisical>,
+    /// Which Linear and Kaneo issues belong to the Project.
+    #[serde(default)]
+    pub issue_links: IssueLinksView,
     /// The file's problems, one per key.
     pub diagnostics: Vec<Diagnostic>,
     /// The root checkout's file differs from its `HEAD`: edits stranded

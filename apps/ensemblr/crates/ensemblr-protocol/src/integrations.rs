@@ -29,8 +29,8 @@ use std::path::PathBuf;
 
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, KaneoAccountId, LinearAccountId, LinearIssueId, SecretScope, SignInId,
-    TrackerAccountRef, TrackerIssue, TrackerKey,
+    InfisicalAccountId, IssueLink, KaneoAccountId, LinearAccountId, LinearIssueId, LinkTracker,
+    SecretScope, SignInId, TrackerAccountRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -415,6 +415,18 @@ pub enum IntegrationsRequest {
         scope: SecretScope,
         /// The variable's name.
         name: String,
+    },
+    /// Set which teams and projects of a tracker the Project takes issues
+    /// from, over what its `settings.toml` names, on every Machine of the
+    /// Fleet (ADR 0276) → `Done`.
+    SetIssueLinks {
+        /// The Project.
+        project: ProjectId,
+        /// The tracker.
+        tracker: LinkTracker,
+        /// The whole list, an empty one taking every issue; `None` drops the
+        /// pick, and the file's list is in effect again.
+        links: Option<Vec<IssueLink>>,
     },
     /// Every Tracker issue on the Backlog and where each source stands →
     /// `Integrations(Trackers)`, then [`IntegrationsUpdate::Trackers`]: a
