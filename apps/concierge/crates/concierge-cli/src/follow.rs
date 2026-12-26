@@ -47,20 +47,38 @@ impl Streamed {
         self.0.push_str(delta);
     }
 
-    /// Takes `partial`, the message as far as a snapshot has it. Returns the
-    /// part of it still to print, and counts it as printed.
-    fn catch_up<'a>(&mut self, partial: &'a str) -> &'a str {
+    /// Takes `partial`, the message as far as a snapshot has it, if one is
+    /// being written. Returns the part of it still to print, and counts it as
+    /// printed.
+    ///
+    /// Without one, whatever was printed has its entry or will get none, so
+    /// it is forgotten.
+    fn catch_up<'a>(&mut self, partial: Option<&'a str>) -> &'a str {
+        let Some(partial) = partial else {
+            self.clear();
+            return "";
+        };
         let rest = partial.strip_prefix(self.0.as_str()).unwrap_or(partial);
         partial.clone_into(&mut self.0);
         rest
     }
 
-    /// Takes `text`, the finished message, and forgets what was printed of
-    /// it. Returns `None` when none of it was, or else the part still to
-    /// print.
+    /// Takes `text`, a finished entry of the message, and forgets what was
+    /// printed of it. Returns `None` when none of it was, or else the part
+    /// still to print.
+    ///
+    /// One message can have several entries, so what was printed past `text`
+    /// is kept for the next one.
     fn finish<'a>(&mut self, text: &'a str) -> Option<&'a str> {
         let printed = std::mem::take(&mut self.0);
-        (!printed.is_empty()).then(|| text.strip_prefix(printed.as_str()).unwrap_or_default())
+        if printed.is_empty() {
+            return None;
+        }
+        if let Some(later) = printed.strip_prefix(text) {
+            later.clone_into(&mut self.0);
+            return Some("");
+        }
+        text.strip_prefix(printed.as_str())
     }
 
     /// Forgets a message that will get no entry.
@@ -148,10 +166,8 @@ impl<'a> Follow<'a> {
     /// requests waiting, as of `state`.
     pub(crate) fn show_state(&mut self, state: &TaskState) {
         self.subagents.clone_from(&state.subagents);
-        if let Some(partial) = &state.partial {
-            let rest = self.streamed.catch_up(partial);
-            self.print_answer(rest);
-        }
+        let rest = self.streamed.catch_up(state.partial.as_deref());
+        self.print_answer(rest);
         for prompt in &state.prompts {
             self.prompt_arrived(prompt.clone());
         }
@@ -704,7 +720,8 @@ fn files_note(count: usize) -> String {
 
 /// What a change to one of the Task's settings says, or `None` for an
 /// entry that isn't one. A Grant switched on or off says so, not that the
-/// Access level changed (ADR 0082).
+/// Access level changed (ADR 0082). `harness` names whose default the model
+/// or thinking level is when the change in `kind` cleared it.
 fn setting_line(kind: &EntryKind, harness: Harness) -> Option<String> {
     Some(match kind {
         EntryKind::ApprovalModeChanged { approval_mode } => {

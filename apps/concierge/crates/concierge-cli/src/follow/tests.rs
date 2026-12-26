@@ -164,7 +164,27 @@ fn a_snapshot_after_falling_behind_prints_only_what_is_new() {
     let mut streamed = Streamed::default();
     streamed.push("Hello, ");
 
-    assert_eq!(streamed.catch_up("Hello, world"), "world");
+    assert_eq!(streamed.catch_up(Some("Hello, world")), "world");
     assert_eq!(streamed.finish("Hello, world."), Some("."));
     assert_eq!(streamed.finish("Next"), None);
+}
+
+#[test]
+fn a_message_with_two_entries_prints_neither_twice() {
+    let mut streamed = Streamed::default();
+    streamed.push("Hello, wo");
+
+    assert_eq!(streamed.finish("Hello, "), Some(""));
+    assert_eq!(streamed.finish("world"), Some("rld"));
+}
+
+#[test]
+fn an_answer_after_a_missed_cancellation_is_printed_whole() {
+    let mut streamed = Streamed::default();
+    streamed.push("Interrupted ha");
+    assert_eq!(streamed.finish("Another answer"), None);
+
+    streamed.push("Interrupted ha");
+    assert_eq!(streamed.catch_up(None), "");
+    assert_eq!(streamed.finish("Int"), None);
 }
