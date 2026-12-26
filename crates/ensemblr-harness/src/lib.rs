@@ -14,10 +14,10 @@
 //!   [`TurnResult::context_window`] and [`SystemMessage::compaction`] say
 //!   how full a session's context window is.
 //! - [`Backend`] starts a [`Session`]. A session reads [`Event`]s, answers
-//!   [`PermissionRequest`]s and [`QuestionRequest`]s, switches
-//!   [`PermissionMode`]s and models, interrupts and stops, and says which
-//!   models and slash commands it offers ([`SessionOptions`]) and which MCP
-//!   servers it loaded ([`McpServerStatus`]). [`SessionError`] and
+//!   [`PermissionRequest`]s and [`QuestionRequest`]s, switches models,
+//!   interrupts and stops, and says which models and slash commands it offers
+//!   ([`SessionOptions`]) and which MCP servers it loaded
+//!   ([`McpServerStatus`]). [`SessionError`] and
 //!   [`StartError`] say what went wrong.
 //! - [`SpawnSettings`] and [`SessionStart`] say what a process starts with,
 //!   and a [`Wrapper`] such as an OS sandbox can start it; nothing in them

@@ -19,7 +19,7 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess, McpServerStatus,
     Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    PermissionRequestId, Session, SessionCapabilities, SessionError,
     SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment,
 };
 use serde_json::{Value, json};
@@ -854,11 +854,6 @@ impl Session for CodexSession {
     /// Reports the activity support still available on this Session.
     fn capabilities(&self) -> SessionCapabilities {
         self.activity.capabilities
-    }
-
-    /// Codex has no permission modes: every command and edit asks.
-    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
-        Ok(())
     }
 
     /// Takes effect from the next turn, which names the model.

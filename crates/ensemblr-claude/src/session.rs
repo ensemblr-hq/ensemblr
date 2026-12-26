@@ -14,7 +14,7 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
     LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    PermissionRequestId, Session, SessionCapabilities, SessionError,
     SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
 };
 use serde_json::Value;
@@ -590,13 +590,6 @@ impl Session for CliSession {
             },
             ..self.support
         }
-    }
-
-    /// Applies `mode` to subsequent operations, or returns the control failure.
-    async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {
-        self.control(Request::SetPermissionMode(mode), CONTROL_TIMEOUT)
-            .await
-            .map(drop)
     }
 
     /// Applies `model` to subsequent turns, or returns an invalid-model or control failure.

@@ -14,7 +14,7 @@ use crate::event::{BackgroundOutput, Event, GoalChange};
 use crate::mcp::McpServerStatus;
 use crate::options::{SessionCapabilities, SessionOptions};
 use crate::permission::{PermissionDecision, PermissionRequestId};
-use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
+use crate::settings::{SessionStart, SpawnSettings};
 
 /// Starts sessions.
 pub trait Backend: Send + Sync {
@@ -163,9 +163,6 @@ pub trait Session: std::fmt::Debug + Send {
 
     /// Returns whether the driver has given its process up, so no new turn may start.
     fn retired(&self) -> bool;
-
-    /// Switches the permission mode for the rest of the session.
-    async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError>;
 
     /// Switches the model from the next turn on. `None` goes back to
     /// Claude Code's default.

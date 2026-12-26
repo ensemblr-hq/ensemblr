@@ -15,7 +15,7 @@ use std::time::Duration;
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
+    PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions,
     SessionStart, SpawnSettings, StartError, Turns, apply_environment,
 };
 use serde_json::{Value, json};
@@ -604,12 +604,6 @@ impl Session for PiSession {
         Err(SessionError::Refused(
             "Pi has no Subagents; interrupt the turn instead".to_owned(),
         ))
-    }
-
-    /// Pi has no permission modes: Concierge's extension asks about every
-    /// call, and the daemon decides by the Task's Approval mode.
-    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
-        Ok(())
     }
 
     /// Switches to `model`, a `<provider>/<id>` from
