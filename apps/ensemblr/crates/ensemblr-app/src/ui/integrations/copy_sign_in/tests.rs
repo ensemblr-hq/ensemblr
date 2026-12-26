@@ -190,3 +190,74 @@ fn a_fleet_member_isnt_offered_linear_kaneo_or_infisical_and_an_ssh_target_is() 
     assert_eq!(to(there.environment), vec![What::Gh]);
     assert_eq!(to(EnvironmentId::from_uuid(uuid::Uuid::from_u128(9))), held);
 }
+
+/// Copying a Kaneo account skips the targets in the source's Fleet, which
+/// would offer no sign-in; `cx` is the test app.
+#[gpui::test]
+fn copying_a_kaneo_account_starts_on_a_target_outside_the_fleet(cx: &mut TestAppContext) {
+    use ensemblr_client::{FleetMember, FleetView, ListenSetting};
+    use ensemblr_core::EnvironmentId;
+    use ensemblr_core::fleet::{FleetList, MachineKey};
+
+    use crate::model::workspaces::Everything;
+
+    cx.update(|cx| {
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
+    let env = |n: u128| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+    let member = |n: u8| FleetMember {
+        key: MachineKey([n; 32]),
+        environment: env(u128::from(n)),
+        name: format!("machine-{n}"),
+        added_by: MachineKey([1; 32]),
+        revision: 1,
+        addresses: Vec::new(),
+        hostnames: Vec::new(),
+        port: 1,
+    };
+    let view = FleetView {
+        me: Some(member(1)),
+        list: FleetList {
+            members: [member(1), member(2)]
+                .into_iter()
+                .map(|member| (member.key, member))
+                .collect(),
+            removed: std::collections::BTreeMap::new(),
+        },
+        listening: Vec::new(),
+        setting: ListenSetting::default(),
+        listen_problem: None,
+    };
+    let app = cx.new(|_| {
+        AppState::offline()
+            .with_own_environment(env(1))
+            .with_ready_environment(env(2), "Peer", Everything::default())
+            .with_ready_environment(env(3), "Server", Everything::default())
+            .with_fleet(view)
+    });
+    let route = cx.read(|cx| {
+        let shown = app.read(cx);
+        let from = shown
+            .environment_choices()
+            .into_iter()
+            .find(|choice| choice.id == env(1))
+            .expect("this computer is listed");
+        Route::new(app.clone(), from, shown.copy_targets(env(1)))
+    });
+    assert_eq!(route.selected, Some(env(2)));
+    let (view, cx) = cx.add_window_view(|window, cx| SignInView::new(route, window, cx));
+
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            let account =
+                ensemblr_core::integrations::KaneoAccountId::from_uuid(uuid::Uuid::from_u128(1));
+            view.prefer_kaneo(account, "Kaneo".to_owned(), None, cx);
+        });
+    });
+
+    cx.update(|_, cx| {
+        let route = &view.read(cx).route;
+        assert_eq!(route.selected, Some(env(3)));
+        assert_eq!(route.targets.len(), 1);
+    });
+}
