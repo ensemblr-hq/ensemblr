@@ -239,14 +239,11 @@ fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> V
 /// The Install a Harness has on macOS, and who it comes from.
 fn install_plan(harness: HarnessId) -> Option<(&'static InstallPlan, &'static str)> {
     match harness {
-        HarnessId::ClaudeCode => Some((&CLAUDE_PLAN, "Anthropic's installer")),
-        HarnessId::Codex => Some((&CODEX_PLAN, "OpenAI's installer")),
+        HarnessId::ClaudeCode => Some((&ensemblr_claude::INSTALL_PLAN, "Anthropic's installer")),
+        HarnessId::Codex => Some((&ensemblr_codex::INSTALL_PLAN, "OpenAI's installer")),
         HarnessId::Pi | HarnessId::Fake => None,
     }
 }
-
-const CLAUDE_PLAN: InstallPlan = ensemblr_claude::INSTALL_PLAN;
-const CODEX_PLAN: InstallPlan = ensemblr_codex::INSTALL_PLAN;
 
 /// The fix for a Harness that isn't signed in: the Sign-in the daemon runs
 /// for Claude Code and Codex, or Pi's provider documentation.
