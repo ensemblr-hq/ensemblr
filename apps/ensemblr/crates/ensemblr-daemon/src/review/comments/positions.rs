@@ -227,7 +227,9 @@ pub(super) async fn relocate(
 }
 
 /// Where each of `comments` sits in `text` (`None`: the file is gone), for
-/// those whose content changed.
+/// those whose content changed. In the very text a comment was written in it
+/// goes back where it was written, whatever its stored position says: a
+/// search could not tell two identical lines apart.
 async fn place(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -254,6 +256,13 @@ async fn place(
             ));
             continue;
         };
+        if text.hash == comment.anchor.content {
+            let written = Position::written(text.hash, comment.anchor.line);
+            if last != Some(written) {
+                moved.push((comment.id, written));
+            }
+            continue;
+        }
         if last.is_some_and(|last| last.content == text.hash) {
             continue;
         }

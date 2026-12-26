@@ -201,6 +201,51 @@ async fn a_comment_comes_back_with_its_file_restored_byte_for_byte() {
 }
 
 #[tokio::test]
+async fn a_comment_on_one_of_two_identical_lines_comes_back_in_identical_bytes() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    let twins = world.worktree.join("twins.txt");
+    std::fs::write(&twins, "same\nsame\n").unwrap();
+    let mut comment = new(Some(1), "here");
+    comment.path = RepoPath::parse("twins.txt").unwrap();
+    let id = add(shared, workspace, CommentAuthor::User, vec![comment])
+        .await
+        .unwrap()[0];
+    std::fs::remove_file(&twins).unwrap();
+    super::positions::relocate(shared, workspace, |_| true).await;
+    std::fs::write(&twins, "same\nsame\n").unwrap();
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    let comment = shared
+        .review
+        .records
+        .read(workspace, |state| state.comments[&id].clone());
+    let at_one = ensemblr_core::review::anchor::Placement::At { line: 1 };
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        at_one
+    );
+
+    let stale = super::positions::Position {
+        content: comment.anchor.content,
+        line: None,
+        placement: ensemblr_core::review::anchor::Placement::Outdated,
+    };
+    crate::state::lock(&shared.review.comments.positions)
+        .entry(workspace)
+        .or_default()
+        .insert(id, stale);
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        at_one
+    );
+}
+
+#[tokio::test]
 async fn without_the_old_text_a_repeated_line_goes_where_its_context_matches() {
     let world = World::new().await;
     let (shared, workspace) = (&world.shared, world.workspace);
