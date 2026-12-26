@@ -151,6 +151,7 @@ fn account_row(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> 
 }
 
 /// Returns the copy button for `account` on `app`; the existing dialog chooses the Environment.
+/// `cx` reads the account list, which tells apart accounts with the same name in the label.
 fn copy_button(app: &Entity<AppState>, account: &KaneoAccountInfo, cx: &App) -> Button {
     let action = app.clone();
     let id = account.id;

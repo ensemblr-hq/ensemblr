@@ -153,7 +153,10 @@ impl TrackerAccounts for Implementation {
             })
             .collect()
     }
-    /// Reads `filter` in `shared`, optionally refreshing and preserving omitted account notices.
+    /// Reads the issues `filter` selects from the Kaneo accounts in `shared`, returning the merged
+    /// rows and a notice for each account that failed. When `refresh` is `Some`, each account is
+    /// refreshed first, its value saying whether to force it. `quiet` suppresses the
+    /// `KaneoNarrowed` notice, while newly omitted accounts are still recorded.
     /// # Errors
     /// Returns selector, cache or interpretation failures.
     fn issues<'a>(
