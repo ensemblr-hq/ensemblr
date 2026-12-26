@@ -29,11 +29,11 @@ use crate::sessions::{self, Opened};
 use crate::workspaces::pause::{Pause, PauseAt};
 
 /// A pickup block, `build`, of the label `Ready`.
-const PICKUP: &str =
+pub(super) const PICKUP: &str =
     "[automations.build]\nevery = \"1m\"\nissues = \"Ready\"\nprompt = \"/build\"\n";
 
 /// The only script: a Session that answers and is idle.
-const DONE: &str = r#"{"step":"text","literal":"Done."}"#;
+pub(super) const DONE: &str = r#"{"step":"text","literal":"Done."}"#;
 
 /// The title no log and no record may hold.
 const TITLE: &str = "Rotate the leaked token";
@@ -45,7 +45,7 @@ const PATIENCE: Duration = Duration::from_secs(120);
 const FAKE_GH: &str = include_str!("../../../tests/it/support/fake-gh");
 
 /// Writes the fake `gh` into `top` and the folder it keeps its state in.
-fn write_gh(top: &Path) {
+pub(super) fn write_gh(top: &Path) {
     std::fs::create_dir_all(top.join("bin")).unwrap();
     std::fs::create_dir_all(top.join("gh")).unwrap();
     let program = top.join("bin/gh");
@@ -55,7 +55,7 @@ fn write_gh(top: &Path) {
 }
 
 /// A fake Harness whose Sessions answer and end their turn.
-fn fake() -> FakeConfig {
+pub(super) fn fake() -> FakeConfig {
     let script = Script::parse(Path::new("done.jsonl"), DONE).unwrap();
     FakeConfig {
         rate: 50.0,
@@ -65,7 +65,7 @@ fn fake() -> FakeConfig {
 
 /// Makes the clone `tag` names read as `github.com/o/r`, still fetching from
 /// its own fake remote.
-fn on_github(fixture: &Fixture, tag: &str) {
+pub(super) fn on_github(fixture: &Fixture, tag: &str) {
     let clone = fixture.temp.path().join(format!("repo{tag}"));
     let remote = fixture.temp.path().join(format!("remote{tag}.git"));
     let url = "https://github.com/o/r.git";
@@ -91,7 +91,7 @@ async fn picking(settings: &str) -> Fixture {
 }
 
 /// Lists `issues`, each a number and a title, as `o/r`'s ready issues.
-fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
+pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
     let rows: Vec<_> = issues
         .iter()
         .map(|(number, title)| {
@@ -128,7 +128,7 @@ async fn ended(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
 }
 
 /// The live Workspaces made from an issue.
-fn from_issues(fixture: &Fixture) -> Vec<WorkspaceId> {
+pub(super) fn from_issues(fixture: &Fixture) -> Vec<WorkspaceId> {
     fixture
         .shared
         .state
@@ -351,7 +351,7 @@ fn stored(fixture: &Fixture, id: AutomationRunId) -> AutomationRunView {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_off_in_the_middle_of_a_start_stops_it_before_its_session() {
+async fn a_turn_off_in_the_middle_of_a_creation_records_nothing() {
     let fixture = picking(PICKUP).await;
     ready(&fixture, &[(1, "One"), (2, "Two")]);
     fixture.enable_declared("build").await;
@@ -370,23 +370,8 @@ async fn a_turn_off_in_the_middle_of_a_start_stops_it_before_its_session() {
 
     let run = stored(&fixture, fixture.latest("build").unwrap().id);
     assert_eq!(run.outcome, RunOutcome::Cancelled);
-    let report = run.pickup.unwrap();
-    assert_eq!(report.started.len(), 1);
-    assert_eq!(
-        report.started[0].state,
-        PickedUpState::NotStarted {
-            why: StartProblem::Interrupted
-        }
-    );
-    assert_eq!(from_issues(&fixture), [report.started[0].workspace]);
-    assert!(
-        fixture
-            .shared
-            .state
-            .records()
-            .session(report.started[0].session)
-            .is_none()
-    );
+    assert_eq!(run.pickup.unwrap().started, []);
+    assert_eq!(from_issues(&fixture), []);
 }
 
 #[tokio::test(flavor = "multi_thread")]
