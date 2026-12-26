@@ -9,6 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::{DecidedBy, LoginItems, OpenAtLogin};
+use crate::files::write_atomically;
 
 /// The user's autostart folder: `$XDG_CONFIG_HOME/autostart`, or
 /// `~/.config/autostart`.
@@ -131,27 +132,14 @@ impl LoginItems for XdgAutostart {
     fn set(&self, on: bool) -> Result<OpenAtLogin, String> {
         let failed = |error: std::io::Error| format!("{}: {error}", self.path.display());
         match (self.read()?.on, on) {
-            (false, true) => write(&self.path, &self.contents).map_err(failed)?,
+            (false, true) => {
+                write_atomically(&self.path, self.contents.as_bytes()).map_err(failed)?;
+            }
             (true, false) => fs::remove_file(&self.path).map_err(failed)?,
             (true, true) | (false, false) => {}
         }
         self.read()
     }
-}
-
-/// Writes `contents` to `path` whole: to a file beside it first, then
-/// renamed over it.
-fn write(path: &Path, contents: &str) -> std::io::Result<()> {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(ErrorKind::InvalidInput.into());
-    };
-    fs::create_dir_all(parent)?;
-    let mut temporary = std::ffi::OsString::from(".");
-    temporary.push(name);
-    temporary.push(".new");
-    let temporary = parent.join(temporary);
-    fs::write(&temporary, contents)?;
-    fs::rename(&temporary, path)
 }
 
 #[cfg(test)]

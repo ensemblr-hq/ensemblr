@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_core::{EnvironmentId, WorkspaceId};
+use ensemblr_desktop::files::write_atomically;
 use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
@@ -261,7 +262,7 @@ impl Layout {
                 Ok(text) => {
                     let target = file.clone();
                     cx.background_executor()
-                        .spawn(async move { write(&target, &text) })
+                        .spawn(async move { write_atomically(&target, text.as_bytes()) })
                         .await
                 }
                 Err(error) => Err(io::Error::other(error)),
@@ -301,18 +302,6 @@ impl Layout {
             cx,
         );
     }
-}
-
-/// Replaces `file` with `text`: written beside it first, then renamed over
-/// it.
-fn write(file: &Path, text: &str) -> io::Result<()> {
-    if let Some(directory) = file.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    let mut partial = file.as_os_str().to_owned();
-    partial.push(".partial");
-    fs::write(&partial, text)?;
-    fs::rename(&partial, file)
 }
 
 #[cfg(test)]
@@ -370,7 +359,7 @@ mod tests {
         let saved = layout.read_with(cx, |layout, _| layout.saved().clone());
         let again = Layout::load(dir.path().join("app/layout.json"));
         assert_eq!(again.saved(), &saved);
-        assert!(!dir.path().join("app/layout.json.partial").exists());
+        assert_eq!(std::fs::read_dir(dir.path().join("app")).unwrap().count(), 1);
     }
 
     #[test]
