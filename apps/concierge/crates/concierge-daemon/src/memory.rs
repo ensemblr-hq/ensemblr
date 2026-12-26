@@ -8,6 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use concierge_core::{
@@ -36,6 +37,10 @@ pub(crate) const MAX_TEXT: usize = 256 * 1024;
 /// How many lines of the index Codex and Pi are told, as Claude Code
 /// loads it.
 const INDEX_LINES: usize = 200;
+
+/// Held while a Memory directory is imported or made, so a launch and a sync
+/// pass that look at the same time don't take each other's staged files.
+static IMPORTING: Mutex<()> = Mutex::new(());
 
 /// The Memory in `directory`. A directory that isn't there, or can't be
 /// read, holds nothing: it is made before a Task first runs.
@@ -134,6 +139,7 @@ pub(crate) async fn ensure(
     let project = project.clone();
     let first = looked.is_none();
     let (directory, imported) = tokio::task::spawn_blocking(move || -> io::Result<_> {
+        let _importing = IMPORTING.lock().unwrap_or_else(PoisonError::into_inner);
         let directory = layout.memory_directory(project.id());
         unlink_impostor(&directory)?;
         let imported = first
@@ -177,17 +183,25 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 
 /// Copies the plain files of the Memory Claude Code kept for `project`
 /// into the daemon's Memory directory, when that isn't there yet or a Task's
-/// launch made it empty after an import that failed. The files go to a
-/// staging directory first, so a sync pass never sees half a file. Claude
-/// Code's directory is left as it was, and nothing is made when it has no
-/// Memory. A failure once another import has filled the directory is none.
+/// launch made it empty after an import that failed. Claude Code's directory
+/// is left as it was, and nothing is made when it has no Memory.
+///
+/// The files go to a staging directory first, so a sync pass never sees half
+/// a file. Once all are there it becomes the Project's pending import, which
+/// stays until each file is in the Memory: an import that stops halfway goes
+/// on with the files left, whatever the Memory holds by then.
 ///
 /// # Errors
 ///
-/// Claude Code's Memory can't be looked at or copied, so the import is
-/// tried again later rather than noted as done.
+/// Claude Code's Memory can't be looked at or copied, or a file can't be put
+/// in the Memory, so the import is tried again later rather than noted as
+/// done.
 fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     let directory = layout.memory_directory(project.id());
+    let pending = layout.pending_memory_import(project.id());
+    if fs::exists(&pending)? {
+        return put_in_place(&pending, &directory);
+    }
     let old = layout.claude_memory_directory(&layout.project_directory(project));
     if !is_vacant(&directory) {
         return Ok(());
@@ -209,12 +223,12 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     private_directory(&parent)?;
     let staging = parent.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
     private_directory(&staging)?;
-    let imported = copy_files(&old, &staging).and_then(|()| put_in_place(&staging, &directory));
-    let _ = fs::remove_dir_all(&staging);
-    match imported {
-        Err(_) if !is_vacant(&directory) => Ok(()),
-        other => other,
-    }
+    copy_files(&old, &staging)
+        .and_then(|()| fs::rename(&staging, &pending))
+        .inspect_err(|_| {
+            let _ = fs::remove_dir_all(&staging);
+        })?;
+    put_in_place(&pending, &directory)
 }
 
 /// Whether nothing is at `directory`, or an empty directory is. One that
@@ -226,23 +240,41 @@ fn is_vacant(directory: &Path) -> bool {
     }
 }
 
-/// Puts the files of `staging` at `directory`: the whole directory at once
+/// Moves the files of `staging` to `directory`: the whole directory at once
 /// when nothing is there, else each file. A `directory` that is there is never
 /// replaced: a running Task's sandbox shows that very one, and would go on
-/// writing to what was removed.
+/// writing to what was removed. Nor is a file in it, which a Task may have
+/// written meanwhile. `staging` is gone afterwards.
 ///
 /// # Errors
 ///
-/// When the staging can't be listed or a rename fails.
+/// When the staging can't be listed or removed, or a file can't be moved. The
+/// other files are moved all the same, and `staging` keeps those that weren't.
 fn put_in_place(staging: &Path, directory: &Path) -> io::Result<()> {
     if fs::symlink_metadata(directory).is_err() {
         return fs::rename(staging, directory);
     }
-    for entry in fs::read_dir(staging)? {
-        let entry = entry?;
-        fs::rename(entry.path(), directory.join(entry.file_name()))?;
+    let staged = fs::read_dir(staging)?.collect::<io::Result<Vec<_>>>()?;
+    let mut moved = Ok(());
+    for entry in staged {
+        moved = moved.and(move_new(&entry.path(), &directory.join(entry.file_name())));
     }
-    Ok(())
+    moved?;
+    fs::remove_dir(staging)
+}
+
+/// Moves the file at `from` to `to` on the same file system. When `to` is
+/// taken, what is there stays and `from` is removed. It is a hard link
+/// because a rename would replace a file made at `to` meanwhile.
+///
+/// # Errors
+///
+/// When the file can't be linked at `to`, or `from` can't be removed.
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::hard_link(from, to) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => fs::remove_file(from),
+    }
 }
 
 /// Copies the plain files at the top of `from` into `to`. A `from` that
@@ -785,6 +817,58 @@ mod tests {
             shown,
             "a sandbox that shows the directory still does"
         );
+    }
+
+    #[test]
+    fn a_file_a_task_wrote_while_the_import_was_staged_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let (staging, directory) = (root.path().join("staging"), root.path().join("memory"));
+        fs::create_dir(&staging).unwrap();
+        fs::create_dir(&directory).unwrap();
+        fs::write(staging.join("tone.md"), "old").unwrap();
+        fs::write(staging.join("taxes.md"), "old").unwrap();
+        fs::write(directory.join("tone.md"), "the Task's").unwrap();
+
+        put_in_place(&staging, &directory).unwrap();
+
+        let read = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(read("tone.md"), "the Task's");
+        assert_eq!(read("taxes.md"), "old");
+        assert!(!staging.exists());
+    }
+
+    /// A directory can't be hard-linked, so one among the staged files stands
+    /// for the file that couldn't be moved.
+    #[tokio::test]
+    async fn an_import_that_stopped_halfway_goes_on_with_the_files_left() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let directory = layout.memory_directory(project.id());
+        let pending = layout.pending_memory_import(project.id());
+        fs::create_dir_all(&directory).unwrap();
+        fs::create_dir_all(pending.join("taxes.md")).unwrap();
+        fs::write(pending.join("tone.md"), "old").unwrap();
+        let database = root.path().join("data").join("concierge.db");
+        let (store, _thread) = crate::store::StoreHandle::open(&database).unwrap();
+        let sockets = root.path().to_owned();
+        let shared = Shared::for_tests(store, layout, sockets, "none in this test", 47831);
+        let key = imported_key(project.id());
+
+        ensure(&shared, &project, true).await.unwrap();
+
+        let read = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(read("tone.md"), "old");
+        assert_eq!(shared.store.meta(&key).await.unwrap(), None);
+
+        fs::write(directory.join("tone.md"), "the Task's").unwrap();
+        fs::remove_dir(pending.join("taxes.md")).unwrap();
+        fs::write(pending.join("taxes.md"), "old").unwrap();
+        ensure(&shared, &project, false).await.unwrap();
+
+        assert_eq!(read("tone.md"), "the Task's");
+        assert_eq!(read("taxes.md"), "old");
+        assert!(!pending.exists());
+        assert!(shared.store.meta(&key).await.unwrap().is_some());
     }
 
     #[test]

@@ -468,10 +468,16 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
         "{refused}"
     );
     client.delete_automation(automation.id).await.unwrap();
+    let unfinished_import = harness
+        .data()
+        .join("memory")
+        .join(format!(".import-{}", project.id));
+    fs::create_dir_all(&unfinished_import).unwrap();
     client.delete_project(project.id).await.unwrap();
 
     assert_eq!(client.list_projects().await.unwrap(), [kept]);
     assert!(!harness.project_directory(project.id).exists());
+    assert!(!unfinished_import.exists());
     for gone in [task, archived] {
         let info = client
             .list_tasks(true)
@@ -626,10 +632,10 @@ async fn an_old_memory_that_cant_be_looked_at_is_imported_once_it_can() {
     fs::set_permissions(&entry, fs::Permissions::from_mode(0o000)).unwrap();
     let reachable = fs::metadata(&old).is_ok();
 
-    let closed = client.project_memory(project.id).await;
+    let closed = client.project_memory(project.id).await.unwrap();
 
     fs::set_permissions(&entry, fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(closed.is_err(), !reachable, "{closed:?}");
+    assert_eq!(closed.files.is_empty(), !reachable, "{closed:?}");
     let imported = client.project_memory(project.id).await.unwrap();
     assert_eq!(imported.files.len(), 1, "{imported:?}");
 }

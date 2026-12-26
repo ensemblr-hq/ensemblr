@@ -315,6 +315,7 @@ impl Registry {
         for directory in [
             layout.project_directory(&current),
             layout.memory_directory(project),
+            layout.pending_memory_import(project),
         ] {
             match tokio::fs::remove_dir_all(&directory).await {
                 Ok(()) => {}
