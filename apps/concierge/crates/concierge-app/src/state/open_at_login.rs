@@ -52,10 +52,14 @@ impl OpenAtLoginModel {
         self.problem.as_deref()
     }
 
-    /// Reads the system's list again, forgetting what failed before.
+    /// Reads the system's list again, forgetting what failed before. A change
+    /// on its way answers with the list itself, so it isn't read past it: a
+    /// read would overtake the change and drop its refusal.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
         self.problem = None;
-        self.read(cx);
+        if !self.changing {
+            self.read(cx);
+        }
     }
 
     fn read(&mut self, cx: &mut Context<'_, Self>) {
@@ -219,6 +223,27 @@ mod tests {
                 )
             );
             assert!(!model.changing());
+        });
+    }
+
+    #[gpui::test]
+    fn showing_the_pane_again_while_a_change_runs_keeps_its_refusal(cx: &mut TestAppContext) {
+        let items = Arc::new(Fake {
+            refuse: true,
+            ..Fake::default()
+        });
+        let model = cx.new(|cx| OpenAtLoginModel::new(items, cx));
+        cx.run_until_parked();
+
+        model.update(cx, |model, cx| {
+            model.set(true, cx);
+            model.load(cx);
+        });
+        cx.run_until_parked();
+
+        model.read_with(cx, |model, _| {
+            assert_eq!(model.shown(), Some(OFF));
+            assert!(model.problem().is_some());
         });
     }
 
