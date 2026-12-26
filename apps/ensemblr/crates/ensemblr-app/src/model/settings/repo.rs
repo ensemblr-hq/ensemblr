@@ -4,6 +4,7 @@
 //! Builder A). Plain data: no GPUI, no I/O.
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_client::settings::{LayerValue, RepoKey, RepoKeyView, RepoSettingsView};
@@ -220,6 +221,14 @@ pub(crate) fn variables_text(view: &RepoSettingsView) -> String {
                 .collect()
         })
         .unwrap_or_default();
+    variable_lines(names)
+}
+
+/// `names`, each with its value, as the field shows them: `NAME=value`, one a
+/// line. Returns that text.
+pub(crate) fn variable_lines<N: Display, V: Display>(
+    names: impl IntoIterator<Item = (N, V)>,
+) -> String {
     names
         .into_iter()
         .map(|(name, value)| format!("{name}={value}"))

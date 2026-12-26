@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{InfisicalAccountId, SecretScope};
 use ensemblr_core::settings::Infisical;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{Context, Entity, EventEmitter, SharedString, Task};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
@@ -185,6 +185,12 @@ impl SecretsAccounts {
         cx.notify();
     }
 }
+
+/// The daemon wrote the row [`RepoSecrets::set_row`] sent.
+#[derive(Debug)]
+pub(crate) struct RowWritten;
+
+impl EventEmitter<RowWritten> for RepoSecrets {}
 
 /// Repository → Secrets' answers and write-only add fields.
 #[derive(Debug)]
@@ -449,6 +455,9 @@ impl RepoSecrets {
         cx.notify();
     }
 
+    /// Writes `value` as the row `name` of the shown scope through `cx`, says
+    /// [`RowWritten`] once it is written, and shows the rows the daemon answers
+    /// with.
     pub(crate) fn set_row(&mut self, name: String, value: String, cx: &mut Context<'_, Self>) {
         let Some(scope) = self.selected_scope() else {
             return;
@@ -461,10 +470,13 @@ impl RepoSecrets {
                     .await
             },
             row_scope,
+            |cx| cx.emit(RowWritten),
             cx,
         );
     }
 
+    /// Deletes the row `name` of the shown scope through `cx`, then shows the
+    /// rows the daemon answers with.
     pub(crate) fn delete_row(&mut self, name: String, cx: &mut Context<'_, Self>) {
         let Some(scope) = self.selected_scope() else {
             return;
@@ -473,6 +485,7 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move { client.delete_secret_row(scope, name).await },
             row_scope,
+            |_| {},
             cx,
         );
     }
@@ -488,6 +501,7 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move { client.share_secret_row(scope, name, only_here).await },
             row_scope,
+            |_| {},
             cx,
         );
     }
@@ -534,10 +548,12 @@ impl RepoSecrets {
     /// with, then reads them all again through `cx`: a read that ran beside the
     /// change may have come from before it. An answer about a Workspace no
     /// longer picked is dropped, and the pane stays busy with that one's load.
+    /// `written` runs once the change is made, whichever is picked by then.
     fn rows_request<F>(
         &mut self,
         work: impl FnOnce(ensemblr_client::Client) -> F,
         scope: RowScope,
+        written: impl FnOnce(&mut Context<'_, Self>) + 'static,
         cx: &mut Context<'_, Self>,
     ) where
         F: Future<Output = Result<Vec<SecretRow>, ensemblr_client::ClientError>> + Send + 'static,
@@ -554,6 +570,9 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
+                    if answer.is_ok() {
+                        written(cx);
+                    }
                     if !state.answers_for(scope, workspace) {
                         return;
                     }

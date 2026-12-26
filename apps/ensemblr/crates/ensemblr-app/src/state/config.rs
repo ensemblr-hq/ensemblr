@@ -416,6 +416,20 @@ impl ConfigModel {
         Some(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
     }
 
+    /// Settles `id`'s change on its way with `answer`, as the daemon would, for
+    /// the tests that have none. `cx` is the model's.
+    #[cfg(test)]
+    pub(crate) fn answer_change(
+        &mut self,
+        id: SettingId,
+        answer: Result<u64, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(seq) = self.changes.get(&id).map(|change| change.seq) {
+            self.answered(id, seq, answer, cx);
+        }
+    }
+
     /// The daemon answered change `seq` of `id`.
     fn answered(
         &mut self,

@@ -33,7 +33,7 @@ const ROWS: (usize, usize) = (3, 10);
 /// doesn't hold yet. Such a field is never refilled: its write may still be
 /// refused, and an earlier write's read may arrive after the newer typing.
 #[derive(Debug)]
-pub(super) struct Drafts<K>(BTreeSet<K>);
+pub(in super::super) struct Drafts<K>(BTreeSet<K>);
 
 impl<K> Default for Drafts<K> {
     /// No drafts.
@@ -44,14 +44,14 @@ impl<K> Default for Drafts<K> {
 
 impl<K: Ord> Drafts<K> {
     /// Marks the field at `key` as typed in.
-    pub(super) fn typed(&mut self, key: K) {
+    pub(in super::super) fn typed(&mut self, key: K) {
         self.0.insert(key);
     }
 
     /// Whether the field at `key` still holds unsaved text. `landed`, that no
     /// request is on its way and the saved value says what the field does,
     /// ends the draft: its write is confirmed, or the user took the edit back.
-    pub(super) fn unsaved(&mut self, key: &K, landed: bool) -> bool {
+    pub(in super::super) fn unsaved(&mut self, key: &K, landed: bool) -> bool {
         if landed {
             self.0.remove(key);
         }
@@ -285,7 +285,7 @@ pub(super) mod harness {
 
     /// The answer to a `request` that reads: the Workspaces, or the settings
     /// holding `keys` and `scripts`. `None` for any other request.
-    pub(super) fn read_answer(
+    pub(in super::super) fn read_answer(
         request: &Value,
         keys: Vec<RepoKeyView>,
         scripts: &Scripts,

@@ -26,7 +26,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use super::super::pane::PaneContext;
 use crate::model::secrets::{RowScope, masked};
-use crate::state::secrets::RepoSecrets;
+use crate::state::secrets::{RepoSecrets, RowWritten};
 use crate::strings::integrations::secrets as words;
 
 const FIELD: f32 = 260.;
@@ -46,10 +46,13 @@ struct SecretsPane {
     path_shown: Option<String>,
     name: Entity<InputState>,
     value: Entity<InputState>,
-    _state: Subscription,
+    /// The name and value Add sent last, until the daemon wrote them.
+    adding: Option<(String, String)>,
+    _state: [Subscription; 2],
 }
 
 impl SecretsPane {
+    /// The pane of `context`'s Project, in `window` of `cx`.
     fn new(context: &PaneContext, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let state = cx.new(|cx| RepoSecrets::new(context.app.clone(), context.project, cx));
         let path = cx.new(|cx| InputState::new(window, cx).placeholder("/"));
@@ -65,6 +68,9 @@ impl SecretsPane {
             this.sync_path(window, cx);
             cx.notify();
         });
+        let written = cx.subscribe_in(&state, window, |this, _, _: &RowWritten, window, cx| {
+            this.clear_added(window, cx);
+        });
         let mut pane = Self {
             app: context.app.clone(),
             state,
@@ -74,7 +80,8 @@ impl SecretsPane {
             path_shown: None,
             name,
             value,
-            _state: followed,
+            adding: None,
+            _state: [followed, written],
         };
         pane.sync_path(window, cx);
         pane
@@ -197,21 +204,37 @@ impl SecretsPane {
         self.state.update(cx, |state, cx| state.save_link(link, cx));
     }
 
-    /// Writes the typed Secret row into the shown scope, then clears both
-    /// fields of `window`. They keep their text when a field is blank or the
-    /// pane has nothing to write the scope into. `cx` sends the request.
-    fn add_row(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let name = self.name.read(cx).value().trim().to_owned();
-        let value = self.value.read(cx).value().to_string();
+    /// The new row's name and value as typed, read in `cx`.
+    fn typed(&self, cx: &App) -> (String, String) {
+        (
+            self.name.read(cx).value().trim().to_owned(),
+            self.value.read(cx).value().to_string(),
+        )
+    }
+
+    /// Writes the typed Secret row into the shown scope, unless a field is
+    /// blank or the pane has nothing to write the scope into. The fields keep
+    /// their text until the daemon wrote it. `cx` sends the request.
+    fn add_row(&mut self, cx: &mut Context<'_, Self>) {
+        let (name, value) = self.typed(cx);
         if name.is_empty() || value.is_empty() || self.state.read(cx).selected_scope().is_none() {
             return;
         }
+        self.adding = Some((name.clone(), value.clone()));
         self.state
             .update(cx, |state, cx| state.set_row(name, value, cx));
-        self.name
-            .update(cx, |field, cx| field.set_value("", window, cx));
-        self.value
-            .update(cx, |field, cx| field.set_value("", window, cx));
+    }
+
+    /// Empties the new row's fields in `window` of `cx`, now that the daemon
+    /// wrote what Add sent, unless they hold something else by then.
+    fn clear_added(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let added = self.adding.take();
+        if added != Some(self.typed(cx)) {
+            return;
+        }
+        for field in [&self.name, &self.value] {
+            field.update(cx, |field, cx| field.set_value("", window, cx));
+        }
     }
 }
 
@@ -566,7 +589,7 @@ impl SecretsPane {
                         .dense()
                         .label(words::ADD)
                         .disabled(busy || !writable)
-                        .on_click(cx.listener(|this, _, window, cx| this.add_row(window, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.add_row(cx))),
                 )
                 .into_any_element(),
             None,
