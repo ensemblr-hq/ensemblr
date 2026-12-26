@@ -8,12 +8,14 @@ use std::time::Duration;
 use ensemblr_ui::timeline::{
     Answer, Answered, Approval, ApprovalCard, ApprovalOutcome, Asked, Attachment, CallInput,
     CallState, Changes, Choice, ChoiceStyle, DiffLine, DiffSide, Entry, Failure, FileDiff,
-    FileLines, FileTile, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions,
+    FileLines, Id, Line, Notice, Picture, Printed, Prompt, PromptState, Questions,
     Recovery, RichResult, Stored, SubAgent, SubAgentResult, TaskItem, TaskList, TaskState, TestRun,
-    Thinking, TileChange, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
+    Thinking, TileKind, ToolCall, ToolKind, Why, WhyTone, WorkLine, Working,
 };
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
+
+use super::files::tile;
 
 /// A line keyed `key`.
 pub(super) fn line(key: &str, entry: Entry) -> Line {
@@ -511,20 +513,10 @@ pub(super) fn chart([red, green, blue]: [u8; 3], bars: &[u32]) -> Picture {
 }
 
 /// A turn's Outputs as tiles: two pictures, a text file opened to its first
-/// lines, and a file found gone.
+/// lines, and a file found gone. The gallery shows
+/// them all, since the folded grid has scenes of its own (`files`). Returns
+/// their line.
 pub(super) fn tiles() -> Line {
-    let tile = |name: &str, detail: &str, kind| FileTile {
-        path: format!("/home/ada/Taxes/{name}").into(),
-        name: name.to_owned().into(),
-        detail: detail.to_owned().into(),
-        kind,
-        openable: true,
-        faded: false,
-        tooltip: format!("/home/ada/Taxes/{name}").into(),
-        marker: None,
-        change: TileChange::Created,
-        missing: false,
-    };
     let lines = [
         "vendor,invoices,total",
         "ACME GmbH,6,8240.00",
@@ -532,6 +524,7 @@ pub(super) fn tiles() -> Line {
         "Papeterie Roux,3,1600.00",
     ];
     let mut gone = tile(
+        "Taxes",
         "draft.pdf",
         "Missing",
         TileKind::File {
@@ -548,16 +541,19 @@ pub(super) fn tiles() -> Line {
             tally: "3 files created, 1 changed".into(),
             tiles: vec![
                 tile(
+                    "Taxes",
                     "revenue.png",
                     "Created",
                     TileKind::Picture(Some(chart([232, 128, 52], &[35, 48, 62, 58, 74, 88]))),
                 ),
                 tile(
+                    "Taxes",
                     "costs.png",
                     "Created",
                     TileKind::Picture(Some(chart([64, 120, 220], &[70, 64, 58, 61, 52, 47]))),
                 ),
                 tile(
+                    "Taxes",
                     "totals.csv",
                     "Created · CSV · 96 bytes",
                     TileKind::File {
@@ -569,8 +565,6 @@ pub(super) fn tiles() -> Line {
                 ),
                 gone,
             ],
-            // The gallery's tiles, whole: the folded grid has scenes of
-            // its own (`files`).
             all: true,
         }),
     )

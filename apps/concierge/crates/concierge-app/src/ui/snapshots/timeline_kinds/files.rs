@@ -15,7 +15,7 @@ const COLOURS: [[u8; 3]; 4] = [
     [180, 84, 160],
 ];
 
-/// A picture the turn created.
+/// The picture the turn created as its `n`th, named `name`. Returns its tile.
 fn picture(n: usize, name: &str) -> FileTile {
     let colour = COLOURS[n % COLOURS.len()];
     let bars = [
@@ -31,27 +31,31 @@ fn picture(n: usize, name: &str) -> FileTile {
         .map(|bar| u32::try_from(*bar).unwrap_or(50))
         .collect();
     tile(
+        "Brand",
         name,
         "Created",
         TileKind::Picture(Some(chart(colour, &bars))),
     )
 }
 
-/// A file that isn't a picture, with its type's icon.
+/// The file `name`, which isn't a picture, saying `detail`. Returns its tile,
+/// with its type's icon.
 fn file(name: &str, detail: &str) -> FileTile {
     let icon = ensemblr_ui::file_icon::file(name);
-    tile(name, detail, TileKind::File { icon, lines: None })
+    tile("Brand", name, detail, TileKind::File { icon, lines: None })
 }
 
-fn tile(name: &str, detail: &str, kind: TileKind) -> FileTile {
+/// A tile for the file `name` in Ada's `folder`, saying `detail`
+/// and drawn as `kind`. Returns a created file's tile that opens.
+pub(super) fn tile(folder: &str, name: &str, detail: &str, kind: TileKind) -> FileTile {
     FileTile {
-        path: format!("/home/ada/Brand/{name}").into(),
+        path: format!("/home/ada/{folder}/{name}").into(),
         name: name.to_owned().into(),
         detail: detail.to_owned().into(),
         kind,
         openable: true,
         faded: false,
-        tooltip: format!("/home/ada/Brand/{name}").into(),
+        tooltip: format!("/home/ada/{folder}/{name}").into(),
         marker: None,
         change: TileChange::Created,
         missing: false,

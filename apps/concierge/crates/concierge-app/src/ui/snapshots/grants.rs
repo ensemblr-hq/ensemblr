@@ -109,13 +109,14 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
     let window = cx
         .open_window(size(px(780.), px(420.)), |window, cx| {
             let access = PopupMenu::build(window, cx, |menu, window, cx| {
+                let items = access_items(AccessLevel::HomeAccess, &held);
                 access_menu(
                     menu,
                     SUBMENU_WIDTH,
                     if during_session {
-                        hold_back_levels(access_items(AccessLevel::HomeAccess, &held))
+                        hold_back_levels(items)
                     } else {
-                        access_items(AccessLevel::HomeAccess, &held)
+                        items
                     },
                     Some(access_change_note(Harness::ClaudeCode).into()),
                     false,
@@ -125,23 +126,19 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                 )
             });
             let grants = PopupMenu::build(window, cx, |menu, window, cx| {
+                let items = grant_items(
+                    AccessLevel::HomeAccess,
+                    &held,
+                    &statuses,
+                    Harness::ClaudeCode,
+                );
                 grant_menu(
                     menu,
                     SUBMENU_WIDTH,
                     if during_session {
-                        hold_back_grants(grant_items(
-                            AccessLevel::HomeAccess,
-                            &held,
-                            &statuses,
-                            Harness::ClaudeCode,
-                        ))
+                        hold_back_grants(items)
                     } else {
-                        grant_items(
-                            AccessLevel::HomeAccess,
-                            &held,
-                            &statuses,
-                            Harness::ClaudeCode,
-                        )
+                        items
                     },
                     Some(grant_change_note(Harness::ClaudeCode).into()),
                     |_| false,
