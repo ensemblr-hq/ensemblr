@@ -211,8 +211,13 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
     let root_setup = start(None).await.unwrap();
     let child_setup = start(Some(parser)).await.unwrap();
 
-    super::super::stop_running_setup(&fixture.shared, fixture.workspace, Some(parser))
-        .await
+    super::super::stop_running_setup(
+        &fixture.shared,
+        fixture.workspace,
+        Some(parser),
+        ensemblr_policy::Spelling::Bare,
+    )
+    .await
         .unwrap();
 
     let Ok(Response::Terminal(TerminalResponse::List { terminals: all })) = terminals::handle(
@@ -230,4 +235,57 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
     assert_eq!(root_now.kind, TerminalKind::Setup);
     assert_eq!(root_now.state, TerminalState::Running);
     assert_ne!(child_now.state, TerminalState::Running);
+}
+
+#[tokio::test]
+async fn a_childs_setup_kind_names_the_childs_setup_and_not_the_roots() {
+    use ensemblr_control::tools::ScriptKind;
+    use ensemblr_core::settings::Scripts;
+    use ensemblr_protocol::StartTerminal;
+
+    let fixture = Fixture::new().await;
+    let parser = fixture.child("parser");
+    let folder = children::path(&fixture.shared, fixture.workspace, parser).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let scripts = Scripts {
+        setup: Some("sleep 60".to_owned()),
+        ..Scripts::default()
+    };
+    crate::settings::write_scripts(&fixture.shared, fixture.workspace, &scripts)
+        .await
+        .unwrap();
+    let start = |worktree| {
+        terminals::start_as(
+            &fixture.shared,
+            fixture.workspace,
+            worktree,
+            StartTerminal::Setup,
+            true,
+            None,
+        )
+    };
+    let root_setup = start(None).await.unwrap();
+    let child_setup = start(Some(parser)).await.unwrap();
+    let manager = fixture.session(Lineage::ROOT, SessionModes::default());
+    let leaf = Lineage {
+        parent: Some(manager),
+        root: Some(manager),
+        depth: 2,
+        ..Lineage::ROOT
+    };
+    let session = fixture.session_in(leaf, SessionModes::default(), Some(parser));
+    let origin = fixture.origin(session, leaf);
+
+    let (_, found) = super::super::find(
+        &fixture.shared,
+        &origin,
+        None,
+        Some(ScriptKind::Setup),
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(found.id, child_setup.id);
+    assert_ne!(found.id, root_setup.id);
 }

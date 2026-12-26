@@ -130,7 +130,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
                 if shared.updates.admit().is_none() {
                     return Err(refused(&Failure::Unsupported, origin.spelling));
                 }
-                stop_running_setup(shared, workspace, worktree).await?;
+                stop_running_setup(shared, workspace, worktree, origin.spelling).await?;
             }
             Start::Setup
         }
@@ -149,12 +149,14 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     Ok(json!({"terminalId": info.id}))
 }
 
-/// Stops the setup script that runs in `worktree` of `workspace`, if one
-/// does, and waits for it. A sibling worktree's Setup is left alone.
+/// Stops the setup script that runs in `worktree` of `workspace`, through
+/// `shared`'s terminals, if one does, and waits for it. A sibling worktree's
+/// Setup is left alone. A refusal names tools as `spelling` has them.
 async fn stop_running_setup(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
+    spelling: Spelling,
 ) -> Result<(), Envelope> {
     let running = listed(shared, workspace).await.into_iter().find(|info| {
         info.kind == TerminalKind::Setup
@@ -170,7 +172,7 @@ async fn stop_running_setup(
     };
     terminals::handle(shared, stop)
         .await
-        .map_err(|failure| refused(&failure, Spelling::Bare))?;
+        .map_err(|failure| refused(&failure, spelling))?;
     if tokio::time::timeout(RESTART_WAIT, terminals::exit_code(shared, running.id))
         .await
         .is_err()
@@ -472,10 +474,12 @@ async fn listed(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInf
     }
 }
 
-/// The terminal a call names, by its id or as the setup or run script of
-/// the caller's Workspace (or the one `named` names), and its Workspace.
-/// Another Workspace's terminal is `denied-scope`; the Concierge may name
-/// any of its linked Projects'.
+/// The terminal a call by `origin` names, by its `id` or as the setup or run
+/// script (`kind`) of its Workspace (or the one `named` names), and its
+/// Workspace, as `shared`'s terminals list them. A setup is the one of the
+/// caller's own worktree, since each has its own. Another Workspace's
+/// terminal is `denied-scope`; the Concierge may name any of its linked
+/// Projects'.
 async fn find(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -485,8 +489,9 @@ async fn find(
 ) -> Result<(WorkspaceId, TerminalInfo), Envelope> {
     if let Some(kind) = kind {
         let workspace = acting(shared, origin, named)?;
+        let worktree = super::worktree::callers_worktree(shared, origin);
         let wanted = |info: &TerminalInfo| match kind {
-            ScriptKind::Setup => info.kind == TerminalKind::Setup,
+            ScriptKind::Setup => info.kind == TerminalKind::Setup && info.worktree == worktree,
             ScriptKind::Run => matches!(info.kind, TerminalKind::Run { .. }),
         };
         return listed(shared, workspace)
