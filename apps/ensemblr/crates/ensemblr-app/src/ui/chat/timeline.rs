@@ -32,6 +32,7 @@ mod resets;
 pub(crate) mod row;
 mod text;
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -206,7 +207,7 @@ impl TimelineView {
             return;
         }
         let state = row::state(timeline, cx);
-        let root = row::root(timeline, cx);
+        let root = row::child_root(timeline, cx).or_else(|| row::root(timeline, cx));
         let facts = Facts {
             store,
             running: row::running_turn(timeline, state),
@@ -248,20 +249,27 @@ impl TimelineView {
     }
 
     /// Asks which files the calls edit git leaves out, once the timeline
-    /// changed and its worktree is known.
+    /// changed and its worktree is known. A Session in a Child worktree has its
+    /// files there, outside the Workspace's worktree. `cx` reads the timeline
+    /// and runs the question.
     fn ask_ignored(&mut self, cx: &mut Context<'_, Self>) {
         let timeline = self.timeline.read(cx);
         let revision = timeline.revision();
         if self.ignored.seen == Some(revision) {
             return;
         }
-        let (Some(workspace), Some(root)) = (row::workspace(timeline, cx), row::root(timeline, cx))
-        else {
+        let root = row::root(timeline, cx);
+        let whole = root.is_some();
+        let roots: Vec<PathBuf> = row::child_root(timeline, cx)
+            .into_iter()
+            .chain(root)
+            .collect();
+        let Some(workspace) = row::workspace(timeline, cx).filter(|_| !roots.is_empty()) else {
             return;
         };
         let edited = lines::edited(timeline.rows());
-        self.ignored.seen = Some(revision);
-        self.ignored.ask(edited, (workspace, &root), cx);
+        self.ignored.seen = whole.then_some(revision);
+        self.ignored.ask(edited, (workspace, &roots), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.

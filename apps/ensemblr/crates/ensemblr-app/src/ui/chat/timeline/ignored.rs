@@ -34,17 +34,23 @@ impl Ignored {
     }
 
     /// Asks the daemon about the files of `edited` not asked about yet,
-    /// `workspace`'s worktree at `root`.
+    /// `workspace`'s worktrees at `roots`, the Session's Child one first; a
+    /// file outside them all is left to be asked about later. A Child worktree's
+    /// path is asked about as the same path of the Workspace's, whose ignore
+    /// rules they share.
     pub(super) fn ask(
         &mut self,
         edited: Vec<PathBuf>,
-        (workspace, root): (WorkspaceId, &Path),
+        (workspace, roots): (WorkspaceId, &[PathBuf]),
         cx: &mut Context<'_, TimelineView>,
     ) {
         let fresh: Vec<(PathBuf, RepoPath)> = edited
             .into_iter()
-            .filter(|file| self.asked.insert(file.clone()))
-            .filter_map(|file| repo_path(&file, root).map(|path| (file, path)))
+            .filter_map(|file| {
+                let path = roots.iter().find_map(|root| repo_path(&file, root))?;
+                Some((file, path))
+            })
+            .filter(|(file, _)| self.asked.insert(file.clone()))
             .collect();
         if fresh.is_empty() {
             return;

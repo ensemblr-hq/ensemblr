@@ -14,11 +14,16 @@ use gpui::{
 };
 
 use ensemblr_client::{SessionChange, TimelinePage};
+use ensemblr_core::paths::Places;
 
 use super::TimelineView;
 use crate::model::chat::timeline::Row;
-use crate::state::chat::timeline::tests::{feed, text, timeline, view};
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::chat::timeline::tests::{feed, session, text, timeline, view};
 use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
+use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
 thread_local! {
     /// Rows drawn since the test last looked.
@@ -567,5 +572,136 @@ fn show_fewer_leaves_a_followed_timeline_following(cx: &mut TestAppContext) {
     state.read_with(&cx, |timeline, _| {
         assert!(timeline.following());
         assert!(timeline.shown_changes().is_empty());
+    });
+}
+
+/// A timeline in a window whose Session runs in a live Child worktree at
+/// `/work/child` and wrote `/work/child/src/a.rs`, the app connected to a fake
+/// daemon that answers everything. Returns the fake, the runtime its client
+/// runs on, the view and its window in `cx`.
+fn child_write(
+    cx: &mut TestAppContext,
+) -> (
+    FakeDaemon,
+    tokio::runtime::Runtime,
+    Entity<TimelineView>,
+    VisualTestContext,
+) {
+    use ensemblr_client::WorktreeSummary;
+    use ensemblr_client::{SessionDetail, SessionState, SessionSummary, SessionView};
+    use ensemblr_core::timeline::EntryKind;
+    use ensemblr_core::{BranchName, HarnessId, WorktreeId, WorktreeName, WorktreeState};
+
+    FakeDaemon::allow(cx);
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let child = WorktreeSummary {
+        id: WorktreeId::from_uuid(uuid::Uuid::from_u128(7)),
+        name: WorktreeName::new("parser").expect("a name"),
+        branch: BranchName::new("you/alpha--parser").expect("a branch"),
+        state: WorktreeState::Live,
+        ahead: None,
+        behind: None,
+        dirty: None,
+        sessions: 1,
+        working: 0,
+        path: Some("/work/child".into()),
+    };
+    let mut parent = workspace(1, 1, "Review the diff");
+    parent.children = vec![child.clone()];
+    let mut summary = SessionSummary::new(
+        session(),
+        workspace_id(1),
+        HarnessId::ClaudeCode,
+        None,
+        SessionState::Idle,
+    );
+    summary.worktree = Some(child.id);
+    let started = serde_json::json!({"ok": {
+        "type": "workspaces_subscribed",
+        "projects": [serde_json::to_value(project(1, "ensemblr")).expect("a project")],
+        "workspaces": [serde_json::to_value(&parent).expect("a workspace")],
+        "sessions": [serde_json::to_value(&summary).expect("a session")],
+        "harnesses": [],
+    }});
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => started.clone(),
+        _ => done(),
+    });
+    let runtime = runtime::start().expect("a runtime");
+    let io = Io::new(runtime.handle().clone());
+    let dir = std::env::temp_dir().join("ensemblr-app-test-child-timeline");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| !app.store().sessions.is_empty())
+    });
+    cx.update(|cx| crate::ui::chat::timeline::row::reach(&app, cx));
+    let shown = timeline(cx);
+    let write = ensemblr_core::timeline::TimelineEntry {
+        kind: EntryKind::ToolCall {
+            call: "call-1".to_owned(),
+            tool: "Write".to_owned(),
+            input: serde_json::json!({"file_path": "/work/child/src/a.rs", "content": "text"}),
+        },
+        ..text(1, "")
+    };
+    feed(
+        &shown,
+        TimelineFeed::View(Box::new(SessionView {
+            summary,
+            detail: SessionDetail::default(),
+            entries: vec![write],
+            live: Vec::new(),
+            earlier: false,
+        })),
+        cx,
+    );
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view = made.borrow().clone().expect("the view");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    (fake, runtime, view, cx)
+}
+
+#[gpui::test]
+fn a_childs_edit_is_listed_as_a_path_of_the_child(cx: &mut TestAppContext) {
+    use ensemblr_ui::timeline::{Changes, Entry};
+
+    let (_fake, _runtime, view, cx) = child_write(cx);
+    let listed = view.read_with(&cx, |view, _| {
+        view.built.lines.iter().find_map(|line| match &line.entry {
+            Entry::Changes(Changes::Diff { files, .. }) => Some(
+                files
+                    .iter()
+                    .map(|file| file.path.to_string())
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+    });
+    assert_eq!(listed, Some(vec!["src/a.rs".to_owned()]));
+}
+
+#[gpui::test]
+fn a_childs_written_file_is_asked_whether_git_leaves_it_out(cx: &mut TestAppContext) {
+    let (fake, _runtime, _view, mut cx) = child_write(cx);
+    wait_until(&mut cx, |_| {
+        fake.requests("review").iter().any(|request| {
+            request["review"] == "ignored_paths"
+                && request["paths"] == serde_json::json!(["src/a.rs"])
+        })
     });
 }
