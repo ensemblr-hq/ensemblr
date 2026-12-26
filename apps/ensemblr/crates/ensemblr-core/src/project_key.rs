@@ -73,21 +73,28 @@ pub fn takes_ssh_user(address: &str) -> bool {
         .split_once('/')
         .map_or(rest, |(authority, _)| authority);
     !scheme.eq_ignore_ascii_case("ssh")
-        || authority.rsplit_once('@').is_none_or(|(user, _)| {
-            !user.is_empty()
-                && !user.starts_with('-')
-                && user
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        })
+        || authority
+            .rsplit_once('@')
+            .is_none_or(|(user, _)| is_plain_user(user))
+}
+
+/// Whether `user` is made of ASCII letters, digits, `.`, `_` and `-`, isn't
+/// empty and isn't led by a `-`.
+fn is_plain_user(user: &str) -> bool {
+    !user.is_empty()
+        && !user.starts_with('-')
+        && user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// The host and the path of `origin`, a URL or an scp-like address, the path
 /// without outer slashes or a trailing `.git`. `None` for a local path, a
 /// `file://` URL, and anything with no host or no path, or whitespace in it.
 ///
-/// An scp-like address is `[user@]host:path`. Anything starting with `.`, `/`
-/// or `~` is a local path, and so is a `/` before the first `:`.
+/// An scp-like address is `[user@]host:path`. Anything starting with `/` or `~`
+/// is a local path, and so is a `/` before the first `:`. So is anything
+/// starting with `.`, unless that leads a plain user, as in `.bot@host:path`.
 fn split(origin: &str) -> Option<(String, &str)> {
     let (authority, path) = if let Some((scheme, rest)) = origin.split_once("://") {
         if scheme.eq_ignore_ascii_case("file") {
@@ -95,12 +102,16 @@ fn split(origin: &str) -> Option<(String, &str)> {
         }
         rest.split_once('/')?
     } else {
-        if origin.starts_with(['/', '.', '~']) {
+        if origin.starts_with(['/', '~']) {
             return None;
         }
-        origin
-            .split_once(':')
-            .filter(|(authority, _)| !authority.contains('/'))?
+        origin.split_once(':').filter(|(authority, _)| {
+            !authority.contains('/')
+                && (!authority.starts_with('.')
+                    || authority
+                        .rsplit_once('@')
+                        .is_some_and(|(user, _)| is_plain_user(user)))
+        })?
     };
     let path = path
         .trim_matches('/')
@@ -139,6 +150,8 @@ mod tests {
             "org-123@github.com:org/repo.git",
             "git@github.com:org/repo.git",
             "ssh://a.b_c-9@git.example.test:2222/team/app",
+            ".bot@github.com:org/repo.git",
+            "ssh://.bot@github.com/org/repo",
             "ssh://git.example.test/team/app",
             "github.com:org/repo.git",
             "https://user:token@github.com/org/repo",
@@ -174,6 +187,10 @@ mod tests {
         assert_eq!(
             super::host_and_path("https://github.com/o/r.git?token=x"),
             None
+        );
+        assert_eq!(
+            super::host_and_path(".bot@github.com:Org/Repo.git"),
+            Some(("github.com".to_owned(), "Org/Repo".to_owned()))
         );
         assert_eq!(super::host_and_path("/srv/git/hello.git"), None);
     }
@@ -236,6 +253,12 @@ mod tests {
             "/srv/git/repo.git",
             "./repo",
             "../repo",
+            "./repo:x",
+            "./bot@github.com:org/repo.git",
+            "../bot@github.com:org/repo.git",
+            ".repo:x",
+            ".@:org/repo.git",
+            ".a$b@github.com:org/repo.git",
             "~/repo",
             "repo",
             "file:///srv/git/repo.git",

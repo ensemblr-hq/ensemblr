@@ -248,9 +248,11 @@ fn page_free(path: &str) -> String {
         .to_owned()
 }
 
-/// Whether `host` is a host name, with an optional port.
+/// Whether `host` is a host name, with an optional port. The `.` or `..` that
+/// starts a local path is none.
 fn fine_host(host: &str) -> bool {
     !host.is_empty()
+        && !host.starts_with('.')
         && host
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
@@ -351,6 +353,7 @@ mod tests {
             "git@gitlab.com:acme/platform/api.git",
             "ssh://git@gitlab.com/acme/platform/api",
             "org-123@gitlab.com:acme/platform/api.git",
+            ".bot@gitlab.com:acme/platform/api.git",
             "ssh://a.b_c@gitlab.com/acme/platform/api",
         ] {
             let got = typed(ssh, &[], false).expect("a repository");
@@ -359,6 +362,7 @@ mod tests {
         for hub in [
             "https://github.com/octocat/hello",
             "org-123@github.com:octocat/hello.git",
+            ".bot@github.com:octocat/hello.git",
         ] {
             let got = typed(hub, &[], false).expect("a repository");
             assert_eq!((got.forge, got.target.as_str()), (Some(Forge::Github), hub));
@@ -403,6 +407,11 @@ mod tests {
             "ssh://-oProxyCommand=x@github.com/acme/api",
             "a$b@github.com:acme/api",
             "org-123@github.com/acme/api",
+            ".bot@github.com/acme/api",
+            "./repo",
+            "../repo",
+            "./bot@github.com:acme/api",
+            "../bot@github.com:acme/api",
         ] {
             assert_eq!(typed(bad, &[], true), None, "{bad:?}");
         }

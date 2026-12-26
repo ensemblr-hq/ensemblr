@@ -538,8 +538,8 @@ fn clone_remote(target: &ensemblr_core::forge::ForgeRepo, repository: &str) -> O
 /// Works out how to clone `input`, a whole address or a forge shorthand, using
 /// `shared`'s known hosts. Refuses an option-like value, credentials, a query
 /// or fragment, a scheme other than `https` and `ssh`, an SSH user that isn't
-/// plain, an empty or dash-led host and a path with an unsafe segment. A host
-/// no forge owns is allowed.
+/// plain, an empty, dash-led or dot-led host and a path with an unsafe
+/// segment. A host no forge owns is allowed.
 fn clone_source(shared: &Shared, input: &str) -> Option<CloneSource> {
     use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
     if input.starts_with('-') || input.contains(['?', '#', '%', '\\']) {
@@ -603,7 +603,7 @@ fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
         }
     }
     let (host, path) = ensemblr_core::project_key::host_and_path(input)?;
-    if host.starts_with('-')
+    if host.starts_with(['-', '.'])
         || !ensemblr_core::project_key::takes_ssh_user(input)
         || !path.split('/').all(is_safe_segment)
     {
@@ -932,6 +932,9 @@ mod tests {
         for address in [
             "org-123@github.com:org/repo.git",
             "a.b_c@git.example.test:team/sub/app.git",
+            ".bot@github.com:org/repo.git",
+            ".bot@git.example.test:team/sub/app.git",
+            "ssh://.bot@github.com/org/repo.git",
             "ssh://org-123@github.com/org/repo.git",
             "git@github.com:org/repo.git",
         ] {
@@ -948,6 +951,12 @@ mod tests {
             "a$b@github.com:org/sub/repo.git",
             "a@b@github.com:org/repo.git",
             "git@-oProxyCommand:org/repo.git",
+            ".bot@-oProxyCommand:org/repo.git",
+            ".bot@github.com/org/repo",
+            "./bot@github.com:org/repo.git",
+            "../bot@github.com:org/repo.git",
+            "./repo",
+            "../repo",
             "org-123@github.com/org/repo",
         ] {
             assert!(
@@ -962,6 +971,7 @@ mod tests {
         for url in [
             "git@github.com:octocat/hello.git",
             "org-123@github.com:octocat/hello.git",
+            ".bot@github.com:octocat/hello.git",
             "https://github.com/octocat/hello",
             "https://github.com/octocat/hello.git/",
             "ssh://git@github.com/octocat/hello.git",
