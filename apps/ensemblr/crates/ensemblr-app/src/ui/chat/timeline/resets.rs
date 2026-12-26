@@ -128,16 +128,17 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
     use std::sync::Arc;
 
-    /// One failed-turn row (seq 7, turn 1), the newest entry of a window.
+    /// One row of a turn failed by `failure` (seq 7, turn 1), the newest entry
+    /// of a window.
     ///
     /// Returns the rows a `SessionTimeline::with_rows` window holds.
-    fn failure_rows() -> Vec<Row> {
+    fn failure_rows(failure: TurnFailure) -> Vec<Row> {
         vec![Row::Entry(Arc::new(EntryRow {
             entry: entry(
                 7,
                 1,
                 EntryKind::Failure {
-                    failure: TurnFailure::Other,
+                    failure,
                     detail: None,
                 },
             ),
@@ -151,7 +152,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let timeline =
-            cx.new(|_| SessionTimeline::with_rows(session(), failure_rows(), Vec::new(), None));
+            cx.new(|_| {
+                let rows = failure_rows(TurnFailure::Other);
+                SessionTimeline::with_rows(session(), rows, Vec::new(), None)
+            });
         timeline.read_with(cx, |timeline, _| {
             assert!(timeline.holds_newest());
             assert_eq!(latest_failure(timeline), Some(TimelineSeq(7)));
@@ -168,18 +172,7 @@ mod tests {
 
     #[gpui::test]
     fn a_detached_window_with_a_rate_limit_row_gives_no_row_the_switch(cx: &mut TestAppContext) {
-        let rows = vec![Row::Entry(Arc::new(EntryRow {
-            entry: entry(
-                7,
-                1,
-                EntryKind::Failure {
-                    failure: TurnFailure::RateLimit { resets_at: Some(1) },
-                    detail: None,
-                },
-            ),
-            followers: Vec::new(),
-            steps: Vec::new(),
-        }))];
+        let rows = failure_rows(TurnFailure::RateLimit { resets_at: Some(1) });
         let timeline = cx.new(|cx| {
             let mut timeline = SessionTimeline::offline(session(), cx);
             timeline.show_detached_rows(rows);
