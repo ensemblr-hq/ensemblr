@@ -642,8 +642,8 @@ fn trade_everything(writers: &mut [Writer]) {
     }
 }
 
-/// Each Machine's own events, in the order it wrote them, and the forged
-/// ones as one more Machine's.
+/// The events of each of `writers`, its own in the order it wrote them, and the
+/// `forged` ones as one more Machine's. Returns one list per Machine.
 fn logs(writers: &[Writer], forged: &[Replicated]) -> Vec<Vec<Replicated>> {
     writers
         .iter()

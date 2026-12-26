@@ -282,11 +282,12 @@ fn refused(what: &str) -> StoreError {
     StoreError::Encode(format!("state.json: {what}"))
 }
 
-/// Puts `state` in the target's log and store inside `write`'s transaction:
-/// the events as another Machine's (they reach this log with gaps, since a
-/// Move sends one Subject), the rows in place of the target's own for these
-/// Sessions, then `arrived` as the target's own, so it sorts after
-/// everything and the fold takes its Project.
+/// Puts `state` in the target's log and store inside `write`'s transaction: the
+/// events as another Machine's (they reach this log with gaps, since a Move sends
+/// one Subject), the rows in place of the target's own for these Sessions, then
+/// `arrived` as the target's own, so it sorts after everything and the fold takes
+/// its Project. `workspace` names the Subject the events are written under and
+/// scopes the rows.
 ///
 /// # Errors
 ///

@@ -212,7 +212,8 @@ fn folder(failure: FolderFailure) -> &'static str {
     }
 }
 
-/// Why the one-time Release cutover was refused.
+/// Why the one-time Release cutover was refused, as `failure` says. Returns the
+/// sentence.
 fn cutover(failure: &CutoverFailure) -> &'static str {
     match failure {
         CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
@@ -477,10 +478,10 @@ fn session(failure: &Failure) -> String {
     }
 }
 
-/// What the composer's strip says when the Harness refused a change to one
-/// of the Session's settings: "Codex didn't take the model gpt-x." `value`
-/// is what was asked for, when the caller knows it; the Harness's own words
-/// ride along as the strip's tooltip.
+/// What the composer's strip says when the Harness `which` refused a change to
+/// `setting`, one of the Session's settings: "Codex didn't take the model
+/// gpt-x." `value` is what was asked for, when the caller knows it; the Harness's
+/// own words ride along as the strip's tooltip. Returns the sentence.
 pub(crate) fn change_refused(
     which: ensemblr_core::HarnessId,
     setting: SessionSetting,

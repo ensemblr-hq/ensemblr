@@ -173,6 +173,7 @@ pub(crate) fn check_row_in_step(check: &Check, dimmed: bool, own: bool, cx: &App
 /// couldn't be read still starts with a known model, so its pill and grey
 /// mark are quiet, as the footer shows it. `own` is whether the row is for
 /// this computer's Environment. Returns the row.
+/// `cx` gives the theme.
 fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
     let unreadable = models_unreadable(check);
     let (tone, state) = if unreadable {
@@ -265,6 +266,7 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> Any
 /// its failure reads "Optional" in place of what the missing CLI breaks, and
 /// its fixes stay. `own` is whether the check is for this computer's
 /// Environment.
+/// Returns them, drawn in `cx`'s theme.
 fn what_next(
     check: &Check,
     heading: Option<&str>,

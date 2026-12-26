@@ -89,8 +89,8 @@ pub(crate) fn store_at(millis: u64) -> (TempDir, Store, TestClock) {
     (directory, store, clock)
 }
 
-/// Hands `to` the events of `from` it doesn't hold yet, as the Sync server
-/// would.
+/// Hands `to` the events of `from` it doesn't hold yet, as the Sync server would.
+/// Returns what `to` took in.
 pub(crate) fn deliver(from: &Store, to: &mut Store) -> concierge_store::Ingested {
     let held = to
         .holds()

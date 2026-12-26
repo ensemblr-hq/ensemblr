@@ -231,8 +231,8 @@ impl ChildRun {
         Ok(Self::watch(command.spawn()?, options))
     }
 
-    /// Waits on `child`, started with every pipe and killed on drop, and
-    /// with a group of its own when `options` ask for one.
+    /// Waits on `child`, started with every pipe and killed on drop, and with a group
+    /// of its own when `options` ask for one. Returns the run.
     pub(crate) fn watch(child: Child, options: RunOptions) -> Self {
         let printed = Arc::new(Printed {
             tail: Mutex::new(VecDeque::new()),

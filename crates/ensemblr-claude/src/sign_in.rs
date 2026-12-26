@@ -107,9 +107,9 @@ impl SignIn {
     }
 }
 
-/// What a finished `claude auth login` run says, in words a person can act
-/// on: for a caller that holds the [`ChildRun`] itself, as Ensemblr's daemon
-/// does to hear its lines.
+/// What a finished `claude auth login` run that ended as `end` says, in words a
+/// person can act on: for a caller that holds the [`ChildRun`] itself, as
+/// Ensemblr's daemon does to hear its lines. Returns how the sign-in went.
 #[must_use]
 pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
     match &end.kind {

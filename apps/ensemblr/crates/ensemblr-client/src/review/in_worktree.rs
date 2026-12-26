@@ -99,8 +99,8 @@ impl Client {
     }
 
     /// Follows the files and folders appearing, going and being renamed in
-    /// `worktree`, a Child worktree of `workspace`, or in its root worktree
-    /// for `None`; hold it only while All files shows.
+    /// `worktree`, a Child worktree of `workspace`, or in its root worktree for
+    /// `None`; hold it only while All files shows. Returns the feed.
     ///
     /// # Errors
     ///

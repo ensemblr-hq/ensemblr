@@ -494,9 +494,9 @@ impl Harnesses {
         shared.live.hub.put_harnesses(self.infos());
     }
 
-    /// The backend that runs `program`, its process groups on the daemon's
-    /// ledger (ADR 0203). Claude Code's context meter reads against the window it
-    /// compacts at (ADR 0176); `home` is where Pi looks for its own folder.
+    /// The backend that runs `program`, its process groups on the ledger of the
+    /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
+    /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
     /// Returns `None` when Pi's extension can't be written.
     async fn backend_for(
         &self,

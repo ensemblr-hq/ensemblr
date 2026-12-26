@@ -35,8 +35,9 @@ fn email(n: u128) -> EmailAddress {
     .unwrap()
 }
 
-/// What one Machine wrote, as another Account's Machine receives it: the
-/// events another store recorded, passed on with that store's Account.
+/// What one Machine wrote, as another Account's Machine receives it: the events
+/// `from` recorded after the sequence number `after`, passed on as the Account
+/// `owner`'s. Returns them.
 fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
     own_after(from, after, usize::MAX, usize::MAX)
         .unwrap()

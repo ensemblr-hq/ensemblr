@@ -335,7 +335,12 @@ fn set_permission_mode(
     workspaces::answer(shared, workspace, Vec::new())
 }
 
-/// The requests about one Session.
+/// Dispatches `request`, one about a single Session, to its handler with the
+/// daemon's `shared` state. Returns the handler's response.
+///
+/// # Errors
+///
+/// The handler's [`Failure`].
 async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::StartSession(new) => open::start(shared, new).await,

@@ -245,15 +245,22 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
     Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
 }
 
-/// `EditQueue`: `queue` replaces the Session's, held as it was, but only
-/// with what is still queued. A message the client names by `prompt_ids`
-/// and the timeline already records is refused. One it names and the queue has is an edit, which keeps the
-/// id. A message with no id is new, or the first one equal to it in order
-/// keeps its own, so a reordered queue still pairs with the prompts its
-/// client shows. `base` holds the ids of the queue the client edited: a
-/// message queued since under another id stays, after the client's. It
-/// reads and replaces in one transaction, so a turn that ends meanwhile
-/// can't take a message the edit then puts back.
+/// `EditQueue`: `queue` replaces the queue of `session`, held as it was, but only
+/// with what is still queued. A message the client names by `prompt_ids` and the
+/// timeline already records is refused. One it names and the queue has is an
+/// edit, which keeps the id. A message with no id is new, or the first one equal
+/// to it in order keeps its own, so a reordered queue still pairs with the
+/// prompts its client shows. `base` holds the ids of the queue the client edited:
+/// a message queued since under another id stays, after the client's. It reads
+/// and replaces in one transaction, so a turn that ends meanwhile can't take a
+/// message the edit then puts back. Publishes the new queue to the Session's
+/// feed, found through `shared`, and returns [`Response::Done`].
+///
+/// # Errors
+///
+/// A message that doesn't pass the check, `prompt_ids` of another length than
+/// `queue` or naming a recorded message, [`Failure::TurnRunning`] while a turn
+/// has claimed the queue, a Session with no open feed, or a store failure.
 pub(super) fn edit(
     shared: &Arc<Shared>,
     session: SessionId,

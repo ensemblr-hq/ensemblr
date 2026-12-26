@@ -15,7 +15,8 @@ use crate::model::status::Connection;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
 
-/// What the fake says `claude` is: a `ClaudeCheck` as the wire carries it.
+/// What the fake says `claude` is in the state named `state`: a `ClaudeCheck` as
+/// the wire carries it. Returns it.
 fn claude(state: &str) -> Value {
     let found = state != "missing";
     json!({

@@ -106,8 +106,9 @@ pub(crate) fn answered_as_main_was(answers: &[(&'static str, Value)]) {
     assert_eq!(payloads(&pulled["events"]), payloads(&pushed["events"]));
 }
 
-/// The events Machine 1 pushes: a Task started, its message and transcript,
-/// a Project, and an event of a kind no Concierge knows yet.
+/// The events Machine 1 pushes: a Task started, its message and transcript, a
+/// Project, and an event of a kind no Concierge knows yet. Returns the batch and
+/// the hash of the transcript's blob.
 fn batch() -> (EventBatch, BlobHash) {
     let task = TaskId::from_uuid(Uuid::from_u128(9));
     let transcript = BlobHash::of(b"transcript");

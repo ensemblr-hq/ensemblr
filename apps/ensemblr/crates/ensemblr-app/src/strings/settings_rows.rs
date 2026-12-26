@@ -158,7 +158,8 @@ pub(crate) fn badge(badge: Badge) -> &'static str {
     }
 }
 
-/// Why a row's control is off, in its tooltip.
+/// Why a row's control is off, as `off` says, for its tooltip. Returns the
+/// words.
 pub(crate) fn off(off: Off) -> &'static str {
     match off {
         Off::Unparseable => tr("settings-rows-off-unparseable"),

@@ -123,8 +123,9 @@ fn with_copied(built: &Built, seq: TimelineSeq) -> Vec<Line> {
         .collect()
 }
 
-/// The live row's lines: the blocks still being written, then the working
-/// row while the turn runs.
+/// The live row's lines: the blocks `timeline` is still writing, read through
+/// `cx`, then the working row while the turn runs, naming the running call from
+/// `built`. Returns the lines.
 pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
     let read = timeline.read(cx);
     let blocks: Vec<LiveBlock<'_>> = read
@@ -233,8 +234,9 @@ pub(super) fn summary_of<T>(
     })
 }
 
-/// The turn that runs now, if one does: the last one, while the Session
-/// in `state` works or waits for the user.
+/// The turn that runs now, if one does: the last one of `timeline`, while the
+/// Session in `state` works or waits for the user, or, with no `state`, while
+/// `timeline` has live blocks. Returns its number.
 pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
     let running = state.map_or_else(|| !timeline.live().is_empty(), |state| state.in_turn());
     running

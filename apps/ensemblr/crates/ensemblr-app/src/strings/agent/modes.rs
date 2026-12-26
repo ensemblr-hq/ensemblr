@@ -224,8 +224,8 @@ pub(crate) fn runs_in(worktree: Option<&str>, folder: Option<&str>) -> Option<St
     }
 }
 
-/// How the latest earlier run ended, after `duration`, and how long ago
-/// that was at `now` (milliseconds since the Unix epoch).
+/// How `run`, the latest earlier one, ended, after how long, and how long ago
+/// that was at `now` (milliseconds since the Unix epoch). Returns the line.
 pub(crate) fn last_run(run: &PastRun, now: i64) -> String {
     let args = [
         ("duration", span(run.duration_ms).into()),

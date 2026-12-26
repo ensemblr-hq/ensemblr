@@ -479,8 +479,9 @@ mod tests {
         stream.write_all(&body)
     }
 
-    /// Accepts a client, welcomes it and answers its Subscribe with no
-    /// confirmations waiting.
+    /// Accepts a client on `listener`, welcomes it and answers its Subscribe with no
+    /// confirmations waiting. Returns the connected stream, or `None` when a step of
+    /// the exchange fails.
     fn serve_subscribe(listener: &UnixListener) -> Option<UnixStream> {
         let (mut stream, _addr) = listener.accept().ok()?;
         read_frame(&mut stream)?;

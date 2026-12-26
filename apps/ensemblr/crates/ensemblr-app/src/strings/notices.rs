@@ -43,7 +43,7 @@ fn forked_because(reason: ForkedBecause) -> &'static str {
     }
 }
 
-/// Why the base branch wasn't refreshed.
+/// Why the base branch wasn't refreshed, as `reason` says. Returns the words.
 fn refresh_skip(reason: RefreshSkip) -> &'static str {
     match reason {
         RefreshSkip::Offline => tr("notices-refresh-skip-offline"),

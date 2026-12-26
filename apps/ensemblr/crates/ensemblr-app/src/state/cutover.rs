@@ -784,7 +784,8 @@ fn problem(error: &ClientError) -> CutoverProblem {
     }
 }
 
-/// Preserves partial-progress recovery unless `error` identifies a refusal before any write.
+/// Preserves partial-progress recovery unless `error` identifies a refusal before
+/// any write. Returns the problem to show.
 fn apply_problem(error: &ClientError) -> CutoverProblem {
     match error {
         ClientError::Daemon(Failure::Cutover(

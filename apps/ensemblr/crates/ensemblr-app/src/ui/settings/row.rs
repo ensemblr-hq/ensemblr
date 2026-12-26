@@ -181,10 +181,11 @@ pub(crate) fn heading(
         .into_any_element()
 }
 
-/// What went wrong with a row: the failed mark and one sentence, in the
-/// failed colour, with Open config.json for a value this computer's file
-/// got wrong. The mark stays with its sentence; only the button drops to a
-/// line of its own when the sentence runs long.
+/// What went wrong with a row: the failed mark and `problem`, one sentence, in
+/// the failed colour, with Open config.json unless `elsewhere`, a value this
+/// computer's file didn't get wrong. The mark stays with its sentence; only the
+/// button drops to a line of its own when the sentence runs long. Returns the
+/// line, drawn in `cx`'s theme.
 fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement {
     let failed = ensemblr_ui::theme::hues(cx).failed_text;
     h_flex()

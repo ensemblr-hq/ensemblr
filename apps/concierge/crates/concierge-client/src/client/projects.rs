@@ -125,7 +125,7 @@ impl Client {
         }
     }
 
-    /// Makes a Project called `name` with `folders` attached.
+    /// Makes a Project called `name` with `folders` attached. Returns it.
     ///
     /// # Errors
     ///
@@ -140,10 +140,10 @@ impl Client {
             .await
     }
 
-    /// Makes a Project like [`Client::create_project`], with `read_only`,
-    /// some of `folders`, read only for its Tasks (ADR 0093), in `account`:
-    /// This Machine only or one of the Machine's Accounts, or the Default
-    /// Account with `None` (ADR 0097). Returns it.
+    /// Makes a Project called `name` with `folders` attached, like
+    /// [`Client::create_project`], with `read_only`, some of `folders`, read only for
+    /// its Tasks (ADR 0093), in `account`: This Machine only or one of the Machine's
+    /// Accounts, or the Default Account with `None` (ADR 0097). Returns it.
     ///
     /// # Errors
     ///

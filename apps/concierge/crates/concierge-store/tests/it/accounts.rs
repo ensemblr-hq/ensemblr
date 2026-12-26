@@ -97,7 +97,7 @@ fn skill(name: &str) -> Skill {
     .unwrap()
 }
 
-/// Every event of `stream`, in sequence order.
+/// Every event of `stream` that `store` holds, in sequence order. Returns them.
 fn events_of(store: &Store, stream: MachineId) -> Vec<concierge_event::Replicated> {
     stream_after(store, stream, 0, usize::MAX, usize::MAX).unwrap()
 }
@@ -114,8 +114,8 @@ fn live(store: &Store, stream: MachineId) -> Vec<String> {
         .collect()
 }
 
-/// Hands `to` what `from` wrote in its stream of `account` and `to` doesn't
-/// hold yet, as that Account's server would.
+/// Hands `to` what `from` wrote in its stream of `account` and `to` doesn't hold
+/// yet, as that Account's server would. Returns what `to` took in.
 fn deliver_via(from: &Store, to: &mut Store, account: AccountId) -> concierge_store::Ingested {
     let stream = stream(from, AccountChoice::Account(account));
     let held = to

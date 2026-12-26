@@ -38,7 +38,8 @@ pub(super) fn stats_of(child: WorktreeId) -> Option<Stats> {
     lock(&KNOWN).get(&child).copied()
 }
 
-/// How many of `child`'s Sessions run a turn now.
+/// Counts the open Sessions of `workspace` assigned to `child` whose live feeds
+/// in `shared` report a turn under way. Returns the count.
 pub(super) fn working(shared: &Shared, workspace: &Workspace, child: WorktreeId) -> u32 {
     let count = workspace
         .sessions

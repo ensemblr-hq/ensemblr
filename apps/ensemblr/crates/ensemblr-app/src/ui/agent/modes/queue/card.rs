@@ -191,7 +191,7 @@ fn history(card: &Card) -> Vec<Fact> {
     vec![Fact::new(words::CARD_LAST_RUN.get(), value)]
 }
 
-/// What a run's ending says, as a dot.
+/// The dot for how a run ended, `outcome`. Returns its tone.
 fn tone_of(outcome: Outcome) -> Tone {
     match outcome {
         Outcome::Exited { code: Some(0) } => Tone::Passed,
