@@ -263,9 +263,8 @@ impl SignInView {
             let _gone = this.update(cx, |this, cx| {
                 this.loaded = true;
                 if let Some(Ok(found)) = found {
-                    let gone =
-                        select_sign_ins(found.what.clone(), this.preferred.as_ref()).is_empty();
-                    this.held = found.what;
+                    let gone = select_sign_ins(found.clone(), this.preferred.as_ref()).is_empty();
+                    this.held = found;
                     this.chosen = 0;
                     this.offer(cx);
                     this.nothing_to_copy = this.preferred.is_some() && gone;

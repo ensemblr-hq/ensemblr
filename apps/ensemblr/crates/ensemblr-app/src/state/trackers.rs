@@ -21,7 +21,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
 use crate::model::chat::TabKey;
-use crate::model::chat::draft::Draft;
 use crate::model::environment::ProjectAt;
 use crate::model::environment_picker::environment_name;
 use crate::model::trackers::{Backlog, Standing, seed_message};
@@ -532,11 +531,6 @@ pub(crate) fn restore(
     .detach();
 }
 
-/// Opens `issue`'s page in the browser.
-pub(crate) fn open(issue: &TrackerIssue, cx: &App) {
-    cx.open_url(&issue.url);
-}
-
 /// Creates a Workspace of `project` from `issue`: the card waits as a
 /// pending one; once made, its first draft holds the seed and it opens.
 /// A refusal is said in a toast of `window`.
@@ -694,13 +688,11 @@ fn fold_created(
     }
 }
 
-/// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
-/// place of the blank draft the tab strip may have opened already: the
+/// Puts `seed` in a new draft tab of `workspace` in `app`, the one it opens
+/// on, in place of the blank draft the tab strip may have opened already: the
 /// daemon tells every client of a new Workspace before it answers, and the
 /// Workspace opens on an empty tab by then.
 pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
-    let message = seed_message(&seed.prompt, &seed.attachments);
-    let key = crate::state::chat::tabs::next_draft();
     let chat = app.chat_mut();
     let tabs = chat.workspaces.entry(workspace).or_default();
     let (opening, branching) = (&tabs.opening, &tabs.branching);
@@ -718,15 +710,10 @@ pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &Issu
         chat.drafts.remove(&TabKey::Draft(number));
         chat.echoes.remove(&TabKey::Draft(number));
     }
-    tabs.drafts.push(key);
-    tabs.active = Some(TabKey::Draft(key));
-    chat.drafts.insert(
-        TabKey::Draft(key),
-        Draft {
-            cursor: message.text.len(),
-            message,
-            ..Draft::default()
-        },
+    app.open_new_session_draft(
+        workspace,
+        seed_message(&seed.prompt, &seed.attachments),
+        (None, None),
     );
 }
 

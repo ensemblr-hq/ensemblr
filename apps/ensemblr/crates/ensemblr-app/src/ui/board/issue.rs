@@ -315,7 +315,7 @@ fn issue_menu(
                 .icon(IconName::ExternalLink)
                 .on_click(move |_, _, cx| {
                     if let Some(issue) = open_app.read(cx).trackers.backlog.issue(&open_key) {
-                        crate::state::trackers::open(issue, cx);
+                        cx.open_url(&issue.url);
                     }
                 })
         }))

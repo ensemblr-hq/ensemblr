@@ -111,18 +111,15 @@ impl ComposerState {
         }
     }
 
-    /// Asks for the models the picker offers.
+    /// Asks for the models the picker offers, keeping the answer and
+    /// redrawing through `cx` when it comes.
     pub(super) fn load_catalogue(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (
-            app.client_of_workspace(self.workspace).cloned(),
-            app.io().cloned(),
-        ) else {
+        let Some(listing) = self.client_run(cx, |client| async move { client.list_models().await })
+        else {
             return;
         };
-        let listing = io.run(async move { client.list_models().await });
         cx.spawn(async move |this, cx| {
-            if let Some(Ok(catalogue)) = listing.await {
+            if let Ok(catalogue) = listing.await {
                 let _closed = this.update(cx, |this, cx| {
                     this.catalogue = Some(catalogue);
                     cx.notify();

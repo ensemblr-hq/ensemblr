@@ -13,7 +13,7 @@ use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::integrations::InfisicalAccountId;
 
 /// The host the GitLab row starts with.
-pub(crate) const DEFAULT_GITLAB_HOST: &str = "gitlab.com";
+pub(crate) use ensemblr_core::forge::GITLAB_HOST as DEFAULT_GITLAB_HOST;
 
 /// What "Copy settings to…" would do: how many values it writes, and which
 /// it leaves because they belong to one computer.
@@ -134,20 +134,13 @@ pub(crate) fn offered(held: &[What], same_fleet: bool) -> Vec<What> {
         .collect()
 }
 
-/// What `from` has to copy, and how `to` keeps secrets.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SignIns {
-    /// Every sign-in `from` holds.
-    pub(crate) what: Vec<What>,
-}
-
-/// The sign-ins `from` holds: `gh`, `glab` and Linear always offer themselves, each
+/// Returns the sign-ins `from` holds: `gh`, `glab` and Linear always offer themselves, each
 /// Machine Identity by its label.
 ///
 /// # Errors
 ///
 /// When `from` can't be reached or refuses.
-pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
+pub(crate) async fn sign_ins(from: &Client) -> Result<Vec<What>, ClientError> {
     let info = from.integrations_overview().await?;
     let mut what = vec![
         What::Gh,
@@ -165,7 +158,7 @@ pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
         label: crate::strings::integrations::kaneo::account_name(account, &info.kaneo),
         expires_at: account.expires_at,
     }));
-    Ok(SignIns { what })
+    Ok(what)
 }
 
 /// Whether `to` keeps secrets in the weaker file store: the dialog repeats

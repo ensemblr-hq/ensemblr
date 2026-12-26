@@ -11,15 +11,14 @@ use crate::state::app::AppState;
 
 impl AppState {
     /// Opens a draft tab in `workspace`, active, whose draft holds `message`
-    /// and picks `model` at `thinking` (`None`: the defaults), and returns
-    /// its key. The model carries the Harness, so the Session that opens
-    /// runs on the same one.
+    /// and picks `model` at `thinking` (`None`: the defaults). The model
+    /// carries the Harness, so the Session that opens runs on the same one.
     pub(crate) fn open_new_session_draft(
         &mut self,
         workspace: WorkspaceId,
         message: Message,
         (model, thinking): (Option<String>, Option<ThinkingLevel>),
-    ) -> TabKey {
+    ) {
         let number = crate::state::chat::tabs::next_draft();
         let key = TabKey::Draft(number);
         let chat = self.chat_mut();
@@ -36,6 +35,5 @@ impl AppState {
                 ..Draft::default()
             },
         );
-        key
     }
 }

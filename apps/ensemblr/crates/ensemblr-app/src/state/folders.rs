@@ -274,7 +274,6 @@ pub(crate) struct FolderBrowser {
     pub(crate) chosen: Vec<PathBuf>,
     /// Whether names starting with a dot are listed.
     pub(crate) hidden: bool,
-    asks: u32,
     load: Option<Task<()>>,
     answer: Option<oneshot::Sender<Option<Picked>>>,
 }
@@ -299,6 +298,8 @@ impl FolderBrowser {
         this
     }
 
+    /// Returns a browser of `env` among `envs` asking for `what`, with no
+    /// link to `app`'s daemon yet and nothing listed.
     fn bare(
         app: Option<Entity<AppState>>,
         env: EnvironmentId,
@@ -316,7 +317,6 @@ impl FolderBrowser {
             anchor: None,
             chosen: Vec::new(),
             hidden: false,
-            asks: 0,
             load: None,
             answer: None,
         }
@@ -342,10 +342,7 @@ impl FolderBrowser {
 
     /// Takes the client of the Environment browsed.
     fn attach(&mut self, cx: &Context<'_, Self>) {
-        self.link = self.app.as_ref().and_then(|app| {
-            let app = app.read(cx);
-            Some((app.client_for(self.env)?.clone(), app.io()?.clone()))
-        });
+        self.link = self.app.as_ref().and_then(|app| link(app, self.env, cx));
     }
 
     /// The folder shown, once it has been listed.
@@ -356,19 +353,21 @@ impl FolderBrowser {
         }
     }
 
-    /// Lists `path`, the home folder when it is `None`.
+    /// Lists `path`, the home folder when it is `None`, redrawing through
+    /// `cx`.
+    ///
+    /// The choice is cleared before the link is checked, so one made on
+    /// another Environment is never answered under this one's id. Replacing
+    /// `load` cancels the listing still on its way.
     pub(crate) fn go(&mut self, path: Option<PathBuf>, cx: &mut Context<'_, Self>) {
-        // Before the link check: a choice made on another Environment must
-        // not be answered under this one's id.
         self.chosen.clear();
         let Some((client, io)) = self.link.clone() else {
+            self.load = None;
             self.listing =
                 Listing::Failed(failures::of(&ensemblr_client::ClientError::Disconnected));
             cx.notify();
             return;
         };
-        self.asks += 1;
-        let ask = self.asks;
         self.listing = Listing::Loading;
         let files = self.what.files;
         let is_home = path.is_none();
@@ -376,9 +375,6 @@ impl FolderBrowser {
         self.load = Some(cx.spawn(async move |this, cx| {
             let listed = listed.await;
             let _closed = this.update(cx, |this, cx| {
-                if this.asks != ask {
-                    return;
-                }
                 this.listing = match listed {
                     Some(Ok(listing)) => {
                         if is_home {
@@ -406,7 +402,6 @@ impl FolderBrowser {
         self.env = env;
         self.home = PathBuf::from("/");
         self.anchor = None;
-        self.asks = 0;
         self.attach(cx);
         self.go(None, cx);
     }

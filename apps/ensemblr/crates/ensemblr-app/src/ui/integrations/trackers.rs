@@ -26,7 +26,7 @@ pub(crate) fn run(
         C::NewWorkspaceFromIssue => choose(app, None, window, cx),
         C::OpenIssue => {
             if let Some(issue) = app.read(cx).trackers.backlog.selected_issue() {
-                crate::state::trackers::open(issue, cx);
+                cx.open_url(&issue.url);
             }
         }
         C::CreateWorkspaceFromIssue => {
@@ -207,15 +207,18 @@ fn connected<'a>(
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let places = ensemblr_core::paths::Places {
-        root: fake.socket().with_file_name("root"),
-        config_dir: fake.socket().with_file_name("config"),
-        data_dir: fake.socket().with_file_name("data"),
-        socket: fake.socket().to_path_buf(),
-    };
     let runtime = crate::runtime::start().expect("the runtime starts");
     let io = crate::runtime::Io::new(runtime.handle().clone());
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in(
+                fake.socket().parent().expect("the socket has a folder"),
+                fake.socket(),
+            ),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
     });
