@@ -54,16 +54,25 @@ pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid"
 /// apart from the others of `all`.
 ///
 /// Another account at the same address adds the person, whatever it is called;
-/// an instance of the same name at another address adds the host and port. An
-/// account with both adds both. Returns the localized name.
+/// an instance of the same name at another address adds the host and port, or
+/// the whole address when the two differ only in its path. An account with both
+/// adds both. Returns the localized name.
 pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo]) -> String {
     let others = || all.iter().filter(|other| other.id != account.id);
     let person = others()
         .any(|other| other.address == account.address)
         .then(|| account.user.name.clone());
-    let host = others()
-        .any(|other| other.address != account.address && other.label() == account.label())
-        .then(|| account.authority());
+    let namesakes = || {
+        others()
+            .filter(|other| other.address != account.address && other.label() == account.label())
+    };
+    let host = namesakes().next().map(|_| {
+        if namesakes().any(|other| other.authority() == account.authority()) {
+            account.address.clone()
+        } else {
+            account.authority()
+        }
+    });
     let name = ("name", account.label().into());
     match (host, person) {
         (Some(host), Some(person)) => tr_with(
@@ -229,6 +238,21 @@ mod tests {
             at("other.example", "Ada", "Team"),
         ];
         assert_eq!(account_name(&all[0], &all), "Team · example.org");
+    }
+    #[test]
+    fn two_instances_under_paths_of_one_host_show_their_addresses() {
+        let all = [
+            at("example.org/a", "Ada", "Team"),
+            at("example.org/b", "Ada", "Team"),
+        ];
+        let names: Vec<_> = all.iter().map(|one| account_name(one, &all)).collect();
+        assert_eq!(
+            names,
+            [
+                "Team · https://example.org/a",
+                "Team · https://example.org/b",
+            ]
+        );
     }
     /// Verifies expiry names its local day in the system's date format.
     #[test]
