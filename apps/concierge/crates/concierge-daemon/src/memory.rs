@@ -173,7 +173,8 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 /// into the daemon's Memory directory, when that isn't there yet. The
 /// files go to a staging directory that is renamed into place, so a sync
 /// pass sees all of them or none. Claude Code's directory is left as it
-/// was, and nothing is made when it has no Memory.
+/// was, and nothing is made when it has no Memory. A rename that fails
+/// because another import made the directory meanwhile is no failure.
 ///
 /// # Errors
 ///
@@ -204,11 +205,9 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     private_directory(&staging)?;
     let staged = copy_files(&old, &staging).and_then(|()| fs::rename(&staging, &directory));
     if staged.is_err() {
-        // Nothing to do if it is already gone.
         let _ = fs::remove_dir_all(&staging);
     }
     match staged {
-        // Another look made it meanwhile.
         Err(_) if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) => Ok(()),
         other => other,
     }
