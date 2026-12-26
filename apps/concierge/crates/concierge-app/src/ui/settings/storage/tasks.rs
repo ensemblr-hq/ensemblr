@@ -23,7 +23,7 @@ use super::super::parts::{group, note, section};
 use super::items::{ItemRow, NESTED_INDENT, item_row};
 use super::selection::{CHECKBOX_ROOM, selection_row, task_checkbox};
 use crate::model::storage::{
-    ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, offers_removal, project_label,
+    ProjectFilter, Shown, Sort, TASKS_LINE, hidden_line, project_label,
     remove_from_server_question, task_facts, title,
 };
 use crate::state::storage::StorageModel;
@@ -253,7 +253,7 @@ fn removal_button(
     cx: &App,
 ) -> Option<AnyElement> {
     let server = model.read(cx).report()?.sync_server.clone();
-    if !offers_removal(task) {
+    if !task.removable_from_server {
         return None;
     }
     let server = server?;

@@ -232,12 +232,6 @@ pub(crate) fn remove_from_server_question(task: &TaskStorage, server: &str) -> (
     )
 }
 
-/// Whether `task`'s row offers "Remove from the server": the daemon says
-/// so only for a deleted Task this Account started, while signed in.
-pub(crate) const fn offers_removal(task: &TaskStorage) -> bool {
-    task.removable_from_server
-}
-
 /// A Task's title, or "Untitled Task" where it has none, for a question.
 fn title_or_untitled(task: &TaskStorage) -> &str {
     task.title
