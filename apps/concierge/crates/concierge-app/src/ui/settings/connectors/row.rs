@@ -8,6 +8,7 @@
 use crate::words::{msg, tr_with};
 use concierge_client::{ConnectorInfo, ConnectorTool};
 use ensemblr_lang::Msg;
+use ensemblr_ui::connectors::title_line;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -97,27 +98,12 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_body()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(row.title.clone()),
-                            )
-                            // Where it comes from is a detail of the open
-                            // row.
-                            .children(
-                                row.origin
-                                    .clone()
-                                    .filter(|_| expanded)
-                                    .map(|origin| note(origin, cx).flex_none()),
-                            ),
-                    )
+                    // Where it comes from is a detail of the open row.
+                    .child(title_line(
+                        row.title.clone().into(),
+                        row.origin.clone().filter(|_| expanded).map(Into::into),
+                        cx,
+                    ))
                     .child(status_line(&row, info, expanded, cx)),
             ),
     )

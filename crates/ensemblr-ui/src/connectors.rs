@@ -130,7 +130,7 @@ pub fn row(row: Row, cx: &App) -> AnyElement {
 }
 
 /// The title, and where it comes from after it in a quieter line.
-fn title_line(title: SharedString, origin: Option<SharedString>, cx: &App) -> impl IntoElement {
+pub fn title_line(title: SharedString, origin: Option<SharedString>, cx: &App) -> impl IntoElement {
     h_flex()
         .min_w_0()
         .gap_2()
