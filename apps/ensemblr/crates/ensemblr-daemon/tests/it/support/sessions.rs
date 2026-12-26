@@ -89,10 +89,19 @@ pub(crate) fn fake(rate: f64) -> FakeConfig {
     }
 }
 
+/// A daemon on the fake, a client, and a live Workspace, as [`start`] made
+/// them.
+pub(crate) struct Started {
+    pub(crate) fixture: Fixture,
+    pub(crate) daemon: Daemon,
+    pub(crate) client: Client,
+    pub(crate) workspace: WorkspaceId,
+}
+
 /// Starts a daemon with `config` on `fixture`'s places, connects a client,
 /// and adds the fixture's Project with one Workspace on its default branch.
-/// Returns the daemon, the client and the Workspace.
-pub(crate) async fn start(fixture: &Fixture, config: Config) -> (Daemon, Client, WorkspaceId) {
+/// Returns them with `fixture`.
+pub(crate) async fn start(fixture: Fixture, config: Config) -> Started {
     let daemon = Daemon::start(config).await.unwrap();
     let client = Client::connect(daemon.socket(), "session test")
         .await
@@ -111,7 +120,12 @@ pub(crate) async fn start(fixture: &Fixture, config: Config) -> (Daemon, Client,
         .unwrap()
         .summary
         .id;
-    (daemon, client, workspace)
+    Started {
+        fixture,
+        daemon,
+        client,
+        workspace,
+    }
 }
 
 /// `session`'s rows in the `timeline` table of `fixture`'s places, in order,
@@ -159,12 +173,13 @@ impl World {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
-        let (daemon, client, workspace) = start(&fixture, config(&fixture, &fake, tweak)).await;
+        let config = config(&fixture, &fake, tweak);
+        let started = start(fixture, config).await;
         Self {
-            fixture,
-            daemon: Some(daemon),
-            client,
-            workspace,
+            fixture: started.fixture,
+            daemon: Some(started.daemon),
+            client: started.client,
+            workspace: started.workspace,
             fake,
             tweak,
         }

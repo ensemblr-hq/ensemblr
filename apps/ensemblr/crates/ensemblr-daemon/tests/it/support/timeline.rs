@@ -10,23 +10,16 @@
 use super::PATIENCE;
 use std::path::Path;
 
-use ensemblr_client::{
-    Client, SessionState, SessionSummary, WorkspacesEvent, WorkspacesSubscription,
-};
-use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_daemon::{Config, Daemon};
+use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent, WorkspacesSubscription};
+use ensemblr_core::SessionId;
+use ensemblr_daemon::Config;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
 use super::{Fixture, sessions};
 
-/// A daemon on the fake, a client, and a live Workspace.
-pub(crate) struct World {
-    pub(crate) fixture: Fixture,
-    pub(crate) daemon: Daemon,
-    pub(crate) client: Client,
-    pub(crate) workspace: WorkspaceId,
-}
+/// The timeline tests' World: the daemon as [`sessions::start`] made it.
+pub(crate) use sessions::Started as World;
 
 /// A daemon whose fake plays at `rate` the bench's scripts and `scripts`,
 /// each a name and its JSON Lines.
@@ -47,13 +40,7 @@ pub(crate) async fn world(rate: f64, scripts: &[(&str, &str)]) -> World {
         }),
         ..fixture.config()
     };
-    let (daemon, client, workspace) = sessions::start(&fixture, config).await;
-    World {
-        fixture,
-        daemon,
-        client,
-        workspace,
-    }
+    sessions::start(fixture, config).await
 }
 
 /// Whether a turn in `state` has ended.
