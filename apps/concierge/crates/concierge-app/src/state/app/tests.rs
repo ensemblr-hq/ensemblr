@@ -226,7 +226,7 @@ fn a_detached_chat_needs_the_daemon_and_leaves_the_main_window_alone(cx: &mut Te
         Some(Err(NOT_CONNECTED.to_string()))
     );
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached());
+        assert!(!app.creating_detached);
         assert_eq!(app.selected(), None);
         assert_eq!(app.error(), None);
     });
@@ -246,7 +246,7 @@ fn a_chat_made_after_the_panel_closed_still_clears_the_flag_and_lists_the_chat(
     cx.run_until_parked();
 
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached(), "the flag stayed set");
+        assert!(!app.creating_detached, "the flag stayed set");
         assert_eq!(app.selected(), None);
     });
     assert_eq!(sidebar(&app, cx), [Some("Task 1".to_owned())]);
@@ -270,7 +270,7 @@ fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut Te
     });
     cx.run_until_parked();
 
-    app.read_with(cx, |app, _| assert!(!app.is_creating_detached()));
+    app.read_with(cx, |app, _| assert!(!app.creating_detached));
     let told = delivered.borrow().clone().unwrap().unwrap_err();
     assert!(told.starts_with("Couldn't start a Chat"), "{told}");
 }
@@ -340,7 +340,7 @@ fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_f
     cx.run_until_parked();
 
     // The first Chat is still being made; its own finish clears the flag.
-    app.read_with(cx, |app, _| assert!(app.is_creating_detached()));
+    app.read_with(cx, |app, _| assert!(app.creating_detached));
 }
 
 #[gpui::test]
@@ -534,7 +534,7 @@ fn while_a_session_runs_the_quick_panel_gets_no_new_chat_and_the_notice_stays_cl
 
     assert_eq!(delivered.borrow().clone(), Some(Err(HELD_BACK.to_string())));
     app.read_with(cx, |app, _| {
-        assert!(!app.is_creating_detached());
+        assert!(!app.creating_detached);
         assert_eq!(app.error(), None);
     });
     assert_eq!(fake.requests("create_task").len(), 0);
@@ -705,7 +705,7 @@ fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &m
             app.create_chat_detached(harness, None, "Hi".to_owned(), Vec::new(), |_, _| true, cx);
         });
         wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| !app.is_creating_detached())
+            app.read_with(cx, |app, _| !app.creating_detached)
         });
     }
 
