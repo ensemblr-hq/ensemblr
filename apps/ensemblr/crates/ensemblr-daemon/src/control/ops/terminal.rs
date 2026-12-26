@@ -128,7 +128,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         StartKind::Setup => {
             if restart {
                 if shared.updates.admit().is_none() {
-                    return Err(refused(&Failure::Unsupported, origin.spelling));
+                    return Err(refused(&Failure::UpdateInProgress, origin.spelling));
                 }
                 stop_running_setup_as(shared, workspace, worktree, origin.spelling).await?;
             }
@@ -639,6 +639,11 @@ fn refused(failure: &Failure, spelling: Spelling) -> Envelope {
         Failure::WorkspaceBusy { .. } => (
             Code::Conflict,
             "The Workspace is being archived or deleted. Wait, then check it.".to_owned(),
+        ),
+        Failure::UpdateInProgress => (
+            Code::Conflict,
+            "Ensemblr is installing an update, so nothing new starts. Retry once it has restarted."
+                .to_owned(),
         ),
         Failure::WorktreeNotFound => (
             Code::NotFound,
