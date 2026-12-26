@@ -10,7 +10,7 @@
 use concierge_core::TaskId;
 use concierge_protocol::{
     AccountKeyRequest, Failure, FailureKind, FixAction, HarnessFix, MediaRequest, MediaSettings,
-    Request,
+    Request, SkillRequest,
 };
 
 use super::Broker;
@@ -122,8 +122,9 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         Request::SetNewTaskDefaults { .. } | Request::SetDefaultAccount { .. } => NO_NEW_DEFAULTS,
         Request::SetNetworkSettings { .. } => NO_NEW_HOSTS,
         Request::SetConnectors(_) | Request::SetEnsemblrTask { .. } => NO_NEW_CONNECTORS,
-        Request::SaveSkill { .. }
-        | Request::SetSkillEnabled { enabled: true, .. }
+        Request::Skill(
+            SkillRequest::Save { .. } | SkillRequest::SetEnabled { enabled: true, .. },
+        )
         | Request::WriteMemoryFile { .. } => NO_NEW_KNOWLEDGE,
         Request::TrashFiles { .. } => NO_TRASH,
         Request::DeleteTask { trash, .. } if !trash.is_empty() => NO_TRASH,
@@ -168,14 +169,13 @@ fn reaches_the_web(request: &Request) -> bool {
 }
 
 /// Whether `request` goes through while a session runs, once [`refusal`]
-/// has not refused it.
+/// has not refused it: the session's own Task works as before, the Task
+/// refuses by itself what widens or answers for another Task, and stopping or
+/// lowering work is always safe.
 fn passes(request: &Request) -> bool {
     matches!(
         request,
-        // The session's own Task works as before.
         Request::SendMessage { .. }
-            // The Task refuses these itself when they widen or answer for
-            // another Task.
             | Request::SetAccessLevel { .. }
             | Request::SetApprovalMode { .. }
             | Request::SetGrant { .. }
@@ -183,7 +183,6 @@ fn passes(request: &Request) -> bool {
             | Request::PlaceTask { .. }
             | Request::AnswerPermission { .. }
             | Request::AnswerQuestion { .. }
-            // Stopping or lowering work is always safe.
             | Request::Interrupt { .. }
             | Request::StopComputerUse { .. }
             | Request::Archive { .. }
@@ -191,13 +190,15 @@ fn passes(request: &Request) -> bool {
             | Request::DetachFolder { .. }
             | Request::DetachProjectFolder { .. }
             | Request::SetFolderMode {
-                read_only: true, ..
+                read_only: true,
+                ..
             }
             | Request::DeleteProject { .. }
             | Request::SetAutomationEnabled { enabled: false, .. }
             | Request::DeleteAutomation { .. }
-            | Request::SetSkillEnabled { enabled: false, .. }
-            | Request::DeleteSkill { .. }
+            | Request::Skill(
+                SkillRequest::SetEnabled { enabled: false, .. } | SkillRequest::Delete { .. }
+            )
             | Request::DeleteMemoryFile { .. }
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
@@ -216,12 +217,11 @@ fn passes(request: &Request) -> bool {
 }
 
 /// Whether `request` only files or names, or only reads, subscribes and
-/// hosts the overlay.
+/// hosts the overlay. Filing and naming change no work: a Task that isn't
+/// sent a message doesn't start one, whatever its model.
 fn files_and_reads(request: &Request) -> bool {
     matches!(
         request,
-        // Filing and naming change no work: a Task that isn't sent a
-        // message doesn't start one, whatever its model.
         Request::RenameTask { .. }
             | Request::PinTask { .. }
             | Request::UnpinTask { .. }
@@ -238,15 +238,13 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::OpenInstructions { .. }
             | Request::TaskDirectories { .. }
             | Request::SetTyping { .. }
-            // Reading, subscribing and hosting the overlay.
             | Request::ListTasks { .. }
             | Request::Outputs { .. }
             | Request::ProjectOutputs { .. }
             | Request::PreviewInstructions { .. }
             | Request::ProjectMemory { .. }
             | Request::ReadMemoryFile { .. }
-            | Request::ListSkills
-            | Request::ReadSkill { .. }
+            | Request::Skill(SkillRequest::List | SkillRequest::Read { .. })
             | Request::ListProjects
             | Request::ListAutomations
             | Request::AutomationRuns { .. }
@@ -270,7 +268,11 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::PublishedCopies { .. }
             | Request::CollaboratorKeys(_)
             | Request::Unpublish { .. }
-            | Request::Updates(concierge_protocol::UpdateRequest::Watch { .. } | concierge_protocol::UpdateRequest::Check | concierge_protocol::UpdateRequest::SetAutomatic { enabled: false })
+            | Request::Updates(
+                concierge_protocol::UpdateRequest::Watch { .. }
+                    | concierge_protocol::UpdateRequest::Check
+                    | concierge_protocol::UpdateRequest::SetAutomatic { enabled: false }
+            )
             | Request::RestartStatus
             | Request::SubscribeComputerUse
             | Request::AnswerComputerUseConsent { .. }
