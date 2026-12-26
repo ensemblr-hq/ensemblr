@@ -351,10 +351,6 @@ fn every_source_of_a_new_workspace_reads_back() {
             repo: Some("octocat/demo".to_owned()),
             number: 12,
         },
-        SourceRequest::IssueLink {
-            title: "Crash".to_owned(),
-            url: "https://linear.app/x".to_owned(),
-        },
     ] {
         let json = serde_json::to_value(&source).unwrap();
         assert_eq!(

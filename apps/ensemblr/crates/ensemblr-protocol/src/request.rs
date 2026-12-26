@@ -654,11 +654,4 @@ pub enum SourceRequest {
         /// Its id.
         issue: LinearIssueId,
     },
-    /// Cut a branch for an issue elsewhere.
-    IssueLink {
-        /// Its title.
-        title: String,
-        /// Its link.
-        url: String,
-    },
 }

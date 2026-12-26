@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ensemblr_core::{BranchName, ProjectId, Source, Tracker};
+use ensemblr_core::{BranchName, ProjectId, Source};
 use ensemblr_protocol::{Failure, SourceRequest};
 
 use crate::settings;
@@ -109,14 +109,6 @@ pub(super) async fn resolve(
                 ..resolved(linked.source)
             }
         }
-        SourceRequest::IssueLink { title, url } => Resolved {
-            prompt: Some(title.clone()),
-            ..resolved(Source::Issue {
-                title,
-                url,
-                tracker: Tracker::Other,
-            })
-        },
     })
 }
 
