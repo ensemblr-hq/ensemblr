@@ -23,7 +23,7 @@ use crate::model::workspaces::testing::project_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::environments::Slot;
 use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, wait_closed, wait_until};
 
 /// Turns motion on in `window`, so a closing dialog stays for its exit fade.
 fn with_motion(window: &mut VisualTestContext) {
@@ -133,11 +133,7 @@ fn a_finished_create_closes_its_own_dialog_and_not_one_above_it(cx: &mut TestApp
     assert_eq!(fake.requests("create_workspace").len(), 1, "made once");
 
     window.update(ensemblr_ui::dialog::dismiss);
-    settle(window);
-    assert!(
-        !window.update(WindowExt::has_active_dialog),
-        "its own dialog closes once it is on top again"
-    );
+    wait_closed(window);
 }
 
 #[gpui::test]

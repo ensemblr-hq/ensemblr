@@ -33,7 +33,7 @@ use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::tabs::{TabsEvent, TabsModel};
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, gate, wait_until};
 use crate::state::layout::Layout;
 use crate::state::review::{KeepPreview, Preview, ReviewState};
 use crate::strings::chat::tabs as words;
@@ -320,13 +320,16 @@ fn last_pending(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Opti
     })
 }
 
+/// The prompt shows, on its way, while the daemon hasn't answered, and goes
+/// under the echo's id, which the recorded prompt carries back.
 #[gpui::test]
 fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let sessions = vec![session(5, SessionState::Idle, 0)];
-    let fake = fake(sessions, |request| {
+    let (_release, hold) = gate();
+    let fake = fake(sessions, move |request| {
         (request["type"] == "send_message").then(|| {
-            std::thread::sleep(Duration::from_millis(300));
+            hold();
             json!({"ok": {"type": "sent", "disposition": "start"}})
         })
     });
@@ -334,14 +337,12 @@ fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContex
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("fix the band");
     cx.simulate_keystrokes("enter");
-    // The daemon hasn't answered: the prompt shows, on its way.
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("fix the band"));
     assert_eq!(
         echoes(&app, &chat, cx),
         [("fix the band".to_owned(), EchoState::Sending)]
     );
     settle(cx, |_| fake.requests("send_message").len() == 1);
-    // Sent under the echo's id, which the recorded prompt carries back.
     let tabs = tabs(&chat, cx);
     let sent_as = cx.update(|_, cx| {
         let open = tabs.read(cx).active().unwrap();
@@ -353,12 +354,15 @@ fn a_sent_prompt_shows_in_the_timeline_in_the_same_update(cx: &mut TestAppContex
     );
 }
 
+/// A draft tab's first prompt shows before its Session exists, and Edit
+/// prompt puts a refused one back in the draft, its row gone.
 #[gpui::test]
 fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
-    let fake = fake(Vec::new(), |request| {
+    let (release, hold) = gate();
+    let fake = fake(Vec::new(), move |request| {
         (request["type"] == "start_session").then(|| {
-            std::thread::sleep(Duration::from_millis(300));
+            hold();
             json!({"err": {"code": "no_live_workspace"}})
         })
     });
@@ -366,8 +370,8 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("keep me");
     cx.simulate_keystrokes("enter");
-    // A draft tab's first prompt shows before its Session exists.
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
+    drop(release);
 
     settle(cx, |cx| {
         matches!(
@@ -386,7 +390,6 @@ fn a_first_prompt_shows_at_once_and_a_refused_one_says_why_with_edit(cx: &mut Te
     assert_eq!(field(&chat, cx), "", "the timeline holds it, not the field");
     assert_eq!(last_pending(&chat, cx).as_deref(), Some("keep me"));
 
-    // Edit prompt puts it back in the draft, and the row goes.
     let echo = cx.update(|_, cx| app.read(cx).chat().next_echo);
     let composer = cx.update(|_, cx| chat.read(cx).composer().unwrap().read(cx).state().clone());
     cx.update(|_, cx| {
@@ -762,13 +765,13 @@ fn tab_state(
 type Named = Arc<std::sync::Mutex<Option<SessionId>>>;
 
 /// A fake daemon that opens the Session a draft tab's first message
-/// names, `delay` after the request reaches it.
-fn opens_named(delay: Duration, named: Named) -> FakeDaemon {
+/// names, once `hold` returns, having written its id to `named`.
+fn opens_named(named: Named, hold: impl Fn() + Send + Sync + 'static) -> FakeDaemon {
     fake(Vec::new(), move |request| {
         (request["type"] == "start_session").then(|| {
             let id: SessionId = serde_json::from_value(request["id"].clone()).unwrap();
             *named.lock().unwrap() = Some(id);
-            std::thread::sleep(delay);
+            hold();
             let summary = SessionSummary {
                 id,
                 ..session(7, SessionState::Running, 0)
@@ -784,7 +787,7 @@ fn the_first_message_from_an_empty_tab_makes_it_the_sessions_and_keeps_focus(
 ) {
     FakeDaemon::allow(cx);
     let named = Named::default();
-    let fake = opens_named(Duration::ZERO, Arc::clone(&named));
+    let fake = opens_named(Arc::clone(&named), || {});
     let (app, _runtime) = connected(&fake, 0, cx);
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("hello");
@@ -797,18 +800,19 @@ fn the_first_message_from_an_empty_tab_makes_it_the_sessions_and_keeps_focus(
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }
 
+/// The daemon tells every client of the new Session before it answers.
 #[gpui::test]
 fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
-    let fake = opens_named(Duration::from_millis(500), Arc::clone(&named));
+    let (release, hold) = gate();
+    let fake = opens_named(Arc::clone(&named), hold);
     let (app, _runtime) = connected(&fake, 0, cx);
     let (chat, cx) = window(&app, cx);
     cx.simulate_input("hello");
     cx.simulate_keystrokes("enter");
     settle(cx, |_| named.lock().unwrap().is_some());
     let id = named.lock().unwrap().unwrap();
-    // The daemon tells every client of the new Session before it answers.
     let summary = SessionSummary {
         id,
         ..session(7, SessionState::Starting, 0)
@@ -821,6 +825,7 @@ fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppCo
 
     let opened = TabKey::Session(id);
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
+    drop(release);
     settle(cx, |cx| {
         cx.update(|_, cx| {
             !chat
@@ -836,16 +841,18 @@ fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppCo
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }
 
+/// The Session is recorded, then its Harness fails to start.
 #[gpui::test]
 fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
     let kept = Arc::clone(&named);
+    let (release, hold) = gate();
     let fake = fake(Vec::new(), move |request| {
         (request["type"] == "start_session").then(|| {
             let id: SessionId = serde_json::from_value(request["id"].clone()).unwrap();
             *kept.lock().unwrap() = Some(id);
-            std::thread::sleep(Duration::from_millis(500));
+            hold();
             json!({"err": {"code": "no_live_workspace"}})
         })
     });
@@ -855,7 +862,6 @@ fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut Tes
     cx.simulate_keystrokes("enter");
     settle(cx, |_| named.lock().unwrap().is_some());
     let id = named.lock().unwrap().unwrap();
-    // Recorded, then its Harness failed to start.
     let summary = SessionSummary {
         id,
         ..session(7, SessionState::Starting, 0)
@@ -865,6 +871,7 @@ fn a_session_whose_start_failed_keeps_the_tab_and_its_failed_prompt(cx: &mut Tes
         Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
         cx,
     );
+    drop(release);
 
     settle(
         cx,

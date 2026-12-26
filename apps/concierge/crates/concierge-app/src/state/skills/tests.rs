@@ -454,15 +454,14 @@ fn a_refused_save_leaves_its_editor_and_the_draft_still_waiting(cx: &mut TestApp
     );
 }
 
-/// A daemon that answers each request on a thread of its own and makes the
-/// switch that turns "tax-prep" off wait until the one that turns it on has
-/// been answered, so the daemon handles that one last and its answer
-/// reaches the app last too.
-fn daemon_answering_out_of_order() -> FakeDaemon {
+/// A daemon that answers each request on a thread of its own and holds the
+/// switch that turns "tax-prep" off until the sender returned with it is
+/// dropped, so a test can have the daemon handle that one last, after the
+/// app has the answer to the one that turns it on.
+fn daemon_answering_out_of_order() -> (FakeDaemon, std::sync::mpsc::Sender<()>) {
     let on = Arc::new(Mutex::new(true));
-    let (turned_on, waiting) = std::sync::mpsc::channel::<()>();
-    let (turned_on, waiting) = (Mutex::new(turned_on), Mutex::new(waiting));
-    FakeDaemon::start_concurrent(move |request| {
+    let (release, hold) = crate::state::fake_daemon::gate();
+    let fake = FakeDaemon::start_concurrent(move |request| {
         let answer = |on: &Mutex<bool>| {
             let on = *on.lock().unwrap_or_else(PoisonError::into_inner);
             skills(&list(&[skill("tax-prep", "Prepares taxes.", on)]))
@@ -474,48 +473,43 @@ fn daemon_answering_out_of_order() -> FakeDaemon {
             (Some("list_skills"), _) => answer(&on),
             (Some("set_skill_enabled"), true) => {
                 *on.lock().unwrap_or_else(PoisonError::into_inner) = true;
-                let answered = answer(&on);
-                let _sent = turned_on
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .send(());
-                answered
+                answer(&on)
             }
             (Some("set_skill_enabled"), false) => {
-                let _waited = waiting
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .recv_timeout(crate::state::fake_daemon::PATIENCE);
-                // Long enough for the other answer to reach the app first.
-                std::thread::sleep(std::time::Duration::from_millis(300));
+                hold();
                 *on.lock().unwrap_or_else(PoisonError::into_inner) = false;
                 answer(&on)
             }
             _ => refused("unsupported", "not in this test"),
         }
-    })
+    });
+    (fake, release)
 }
 
+/// Off, then on again, handled by the daemon the other way round, so the
+/// older request's list arrives after the newer one's. Without the reload the
+/// app would show "on", from the newer answer.
 #[gpui::test]
 fn a_list_dropped_as_older_is_read_again_so_the_switch_shows_the_daemons_last_word(
     cx: &mut TestAppContext,
 ) {
-    let fake = daemon_answering_out_of_order();
+    let (fake, release) = daemon_answering_out_of_order();
     let (_app, model, _runtime) = loaded(&fake, cx);
 
-    // Off, then on again; the daemon handles them the other way round, so
-    // the older request's list arrives after the newer one's.
     model.update(cx, |model, cx| {
         model.set_enabled("tax-prep", false, cx);
         model.set_enabled("tax-prep", true, cx);
     });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.requests.outstanding == 1)
+    });
+    drop(release);
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| {
             model.requests.outstanding == 0 && !model.requests.stale
         }) && fake.requests("list_skills").len() == 2
     });
 
-    // Without the reload the app would show "on", from the newer answer.
     assert_eq!(fake.requests("list_skills").len(), 2);
     model.read_with(cx, |model, _| {
         let shown = &model.list().unwrap().concierge[0];

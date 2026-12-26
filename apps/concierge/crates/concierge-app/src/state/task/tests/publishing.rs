@@ -6,7 +6,7 @@ use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use super::connected;
-use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, gate, refused, wait_until};
 use crate::state::task::TaskModel;
 
 fn copy(id: &str, published: u64) -> Value {
@@ -155,13 +155,14 @@ fn a_good_read_clears_an_error_an_earlier_request_left(cx: &mut TestAppContext) 
     });
 }
 
+/// The read's answer is held until the publish's has been applied.
 #[gpui::test]
 fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
-    let fake = FakeDaemon::start_concurrent(|request| match request["type"].as_str() {
+    let (release, hold) = gate();
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
         Some("accounts") => account(true),
         Some("published_copies") => {
-            // Answers after the publish has.
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            hold();
             copies(&[copy("old", 1)])
         }
         Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
@@ -173,9 +174,9 @@ fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     settle(&model, cx);
     assert_eq!(ids(&model, cx), ["new", "old"]);
 
-    let published = std::time::Instant::now();
-    wait_until(cx, |_| {
-        published.elapsed() > std::time::Duration::from_millis(600)
+    drop(release);
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.publishing.signed_in.is_some())
     });
     assert_eq!(ids(&model, cx), ["new", "old"]);
 }

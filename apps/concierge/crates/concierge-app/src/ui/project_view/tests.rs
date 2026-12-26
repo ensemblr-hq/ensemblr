@@ -518,9 +518,12 @@ fn the_memory_tab_offers_delete_on_every_file_but_the_index(cx: &mut TestAppCont
 }
 
 /// A daemon that answers each request on a thread of its own. Its Memory
-/// holds two notes; while `slow` is set, a read of it is answered late, with
-/// the Memory as it was when the read arrived.
-fn slow_memory_daemon(slow: std::sync::Arc<std::sync::atomic::AtomicBool>) -> FakeDaemon {
+/// holds two notes; while `slow` is set, a read of it is answered once `hold`
+/// returns, with the Memory as it was when the read arrived.
+fn slow_memory_daemon(
+    slow: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    hold: impl Fn() + Send + Sync + 'static,
+) -> FakeDaemon {
     use std::sync::atomic::Ordering;
     let kept = std::sync::Arc::new(Mutex::new(vec![
         "feedback_tests.md",
@@ -539,7 +542,7 @@ fn slow_memory_daemon(slow: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Fa
             Some("project_memory") => {
                 let seen = memory(&kept.lock().unwrap_or_else(PoisonError::into_inner));
                 if slow.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(400));
+                    hold();
                 }
                 seen
             }
@@ -554,10 +557,13 @@ fn slow_memory_daemon(slow: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Fa
     })
 }
 
+/// The read is held while the delete goes out and lands, then answers with
+/// the list from before it.
 #[gpui::test]
 fn a_memory_read_on_its_way_cant_bring_a_deleted_file_back(cx: &mut TestAppContext) {
     let slow = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let fake = slow_memory_daemon(std::sync::Arc::clone(&slow));
+    let (release, hold) = crate::state::fake_daemon::gate();
+    let fake = slow_memory_daemon(std::sync::Arc::clone(&slow), hold);
     let (view, _app, cx, _runtime) = screen(&fake, cx);
     let model = view.read_with(cx, |view, _| view.model.clone());
     wait_until(cx, |cx| {
@@ -565,7 +571,6 @@ fn a_memory_read_on_its_way_cant_bring_a_deleted_file_back(cx: &mut TestAppConte
     });
     assert_eq!(memory_files(&model, cx).len(), 2);
 
-    // A read goes out and is held up, then the delete goes out and lands.
     slow.store(true, std::sync::atomic::Ordering::SeqCst);
     model.update(cx, crate::state::project::ProjectModel::refresh);
     wait_until(cx, |_| fake.requests("project_memory").len() == 2);
@@ -579,8 +584,8 @@ fn a_memory_read_on_its_way_cant_bring_a_deleted_file_back(cx: &mut TestAppConte
     });
     assert_eq!(memory_files(&model, cx), ["user_prefers_german.md"]);
 
-    // The held-up read answers now, with the list from before the delete.
-    std::thread::sleep(Duration::from_millis(700));
+    drop(release);
+    std::thread::sleep(Duration::from_millis(300));
     cx.run_until_parked();
 
     assert_eq!(memory_files(&model, cx), ["user_prefers_german.md"]);

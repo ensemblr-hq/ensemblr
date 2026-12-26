@@ -552,7 +552,7 @@ fn draw(window: &mut VisualTestContext) {
 /// Cancel during the clone never creates, while the dialog is still fading.
 #[gpui::test]
 fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{big_tasty, held_clone};
+    use crate::state::fake_daemon::cloning::{big_tasty, big_tasty_env, held_clone};
     use crate::state::fake_daemon::wait_until;
 
     let (release, clones) = held_clone();
@@ -563,10 +563,16 @@ fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppCo
     draw(window);
     let cancel = window.debug_bounds("dialog-cancel").expect("Cancel");
 
+    let app = picker.read_with(window, |picker, _| picker.app.clone());
     window.simulate_click(cancel.center(), gpui::Modifiers::none());
     drop(picker);
     release.send(()).expect("the clone waits");
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    wait_until(window, |cx| {
+        app.read_with(cx, |app, _| {
+            app.clone_on(project_id(1), big_tasty_env()) == Some(project_id(301))
+        })
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
     draw(window);
 
     assert_eq!(

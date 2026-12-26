@@ -14,6 +14,7 @@ use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -191,6 +192,24 @@ pub(crate) fn wait_closed(window: &mut gpui::VisualTestContext) {
         !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
             .expect("the window stays")
     });
+}
+
+/// Holds a fake daemon's answer until the test lets it go.
+///
+/// Returns the test's end and the handler's: a call of the second waits
+/// until the test sends on the first, which lets one call through, or drops
+/// it, which lets every call through, so a failing test doesn't hang. A call
+/// gives up after [`PATIENCE`].
+pub(crate) fn gate() -> (Sender<()>, impl Fn() + Send + Sync + 'static) {
+    let (release, receiver) = mpsc::channel();
+    let receiver = Mutex::new(receiver);
+    let hold = move || {
+        let _released = receiver
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv_timeout(PATIENCE);
+    };
+    (release, hold)
 }
 
 /// The outcome of a request that did what it asked.

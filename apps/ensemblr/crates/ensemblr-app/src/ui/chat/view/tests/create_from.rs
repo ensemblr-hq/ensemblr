@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ensemblr_client::integrations::IssueSeed;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
@@ -34,7 +33,7 @@ fn seed() -> IssueSeed {
 fn sending_the_seeded_draft_leaves_exactly_the_sessions_tab(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
-    let fake = opens_named(Duration::ZERO, Arc::clone(&named));
+    let fake = opens_named(Arc::clone(&named), || {});
     let (app, _runtime) = connected(&fake, 0, cx);
     app.update(cx, |app, _| seed_draft(app, workspace_id(1), &seed()));
     let (chat, cx) = window(&app, cx);
@@ -59,7 +58,7 @@ fn sending_the_seeded_draft_leaves_exactly_the_sessions_tab(cx: &mut TestAppCont
 fn a_seed_landing_on_the_blank_draft_leaves_one_tab_after_sending(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let named = Named::default();
-    let fake = opens_named(Duration::ZERO, Arc::clone(&named));
+    let fake = opens_named(Arc::clone(&named), || {});
     let (app, _runtime) = connected(&fake, 0, cx);
     let (chat, cx) = window(&app, cx);
     assert_eq!(tab_state(&chat, cx).0.len(), 1, "the blank draft is open");
