@@ -43,16 +43,6 @@ const ROW_INSET: f32 = 32.;
 /// The hover group a row's restore icon shows under.
 const ROW_GROUP: &str = "chat-tabs-closed-row";
 
-/// The history icon: a clock with a counter-clockwise arrow.
-fn history_icon() -> Icon {
-    Icon::default().path("icons/history.svg")
-}
-
-/// The restore icon at a row's end.
-fn restore_icon() -> Icon {
-    Icon::default().path("icons/rotate-ccw.svg")
-}
-
 impl TabStrip {
     /// The Closed tabs button, a strip control as + and "N more" are, its
     /// list dropping under it below the strip, right-aligned.
@@ -66,7 +56,7 @@ impl TabStrip {
             .trigger(
                 Inner::icon(
                     "chat-tabs-closed-button",
-                    history_icon(),
+                    Icon::default().path("icons/history.svg"),
                     tab_strip::CONTROL,
                 )
                 .selector("chat-tabs-closed-button")
@@ -175,7 +165,12 @@ fn row(kind: Kind, label: SharedString, when: Option<SharedString>, cx: &App) ->
                 .flex_none()
                 .invisible()
                 .group_hover(ROW_GROUP, gpui::Styled::visible)
-                .child(restore_icon().size(px(icon_size::META)).text_color(muted)),
+                .child(
+                    Icon::default()
+                        .path("icons/rotate-ccw.svg")
+                        .size(px(icon_size::META))
+                        .text_color(muted),
+                ),
         )
 }
 
