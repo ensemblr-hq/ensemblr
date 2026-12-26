@@ -191,7 +191,9 @@ fn ends_blank(head: &str) -> bool {
 /// `text` without its leading blank lines.
 fn trim_blank_start(text: &str) -> &str {
     let indented = text.len() - text.trim_start().len();
-    &text[text[..indented].rfind('\n').map_or(0, |newline| newline + 1)..]
+    &text[text[..indented]
+        .rfind('\n')
+        .map_or(0, |newline| newline + 1)..]
 }
 
 /// `text` without its trailing blank lines.

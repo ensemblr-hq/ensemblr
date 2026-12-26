@@ -11,8 +11,8 @@ use ensemblr_core::workspace::{Source, Tracker};
 use serde_json::{Value, json};
 
 use super::linked_issue;
-use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::control::ops::workspace::linear::double::Double;
+use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::tracker::TrackerAccounts;
 
 #[tokio::test]

@@ -34,7 +34,7 @@ pub(super) fn write(original: Option<&str>, next: &PickupSettings) -> Result<Str
     let text = append_new(&text, &before, next, crlf)?;
     let mut document = open(Some(&text))?;
     let root = document.as_table_mut();
-    write_blocks(root, &before.pickups, &next.pickups, crlf)?;
+    write_blocks(root, &before.pickups, &next.pickups, crlf);
     write_scope(root, &before.scope, &next.scope)?;
     let written = render(original, &document);
     Ok(if crlf {
@@ -204,18 +204,14 @@ fn append_new(
 
 /// Makes the `[automations.<name>]` tables of `root` that were pickups
 /// (`before`) say `next`, and adds any the text couldn't take.
-///
-/// # Errors
-///
-/// [`EditRefused::Unwritable`] when `automations` can't hold a block.
 fn write_blocks(
     root: &mut Table,
     before: &BTreeMap<AutomationName, Automation>,
     next: &BTreeMap<AutomationName, Automation>,
     crlf: bool,
-) -> Result<(), EditRefused> {
+) {
     if before == next {
-        return Ok(());
+        return;
     }
     if !root.contains_key("automations") {
         let mut tables = Table::new();
@@ -223,7 +219,7 @@ fn write_blocks(
         root.insert("automations", Item::Table(tables));
     }
     let Some(blocks) = block(root, "automations") else {
-        return Ok(());
+        return;
     };
     for name in before.keys().filter(|name| !next.contains_key(name)) {
         blocks.remove(&name.to_string());
@@ -236,7 +232,6 @@ fn write_blocks(
             write_block(table, old, automation, crlf);
         }
     }
-    Ok(())
 }
 
 /// Writes the keys of the pickup `next` whose values differ from `old`, the

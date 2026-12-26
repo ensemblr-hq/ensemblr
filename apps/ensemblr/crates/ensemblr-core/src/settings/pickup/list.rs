@@ -164,7 +164,9 @@ fn new_line(lead: &str) -> String {
 /// Whether `lead` holds a comment line with a blank line below it.
 fn set_apart(lead: &str) -> bool {
     let lines: Vec<&str> = lead.split('\n').collect();
-    let own = lines.get(1..lines.len().saturating_sub(1)).unwrap_or_default();
+    let own = lines
+        .get(1..lines.len().saturating_sub(1))
+        .unwrap_or_default();
     let comment = own.iter().position(|line| line.contains('#'));
     let blank = own.iter().rposition(|line| line.trim().is_empty());
     matches!((comment, blank), (Some(comment), Some(blank)) if comment < blank)

@@ -138,7 +138,8 @@ fn a_note_closing_a_block_stays_under_it() {
         &without(NOTED, "a"),
         "# max_active = 5\n\n# The scripts.\n[scripts]\nsetup = \"s\"\n",
     );
-    let last = "[automations.a]\nissues = \"R\"\nprompt = \"p\"\nevery = \"1h\"\n# max_active = 5\n";
+    let last =
+        "[automations.a]\nissues = \"R\"\nprompt = \"p\"\nevery = \"1h\"\n# max_active = 5\n";
     golden(
         last,
         &adding(last, "b"),
@@ -276,6 +277,7 @@ fn a_cleared_list_leaves_the_notes_around_its_key() {
 
 #[test]
 fn a_pickup_written_as_a_value_is_removed_and_added_in_place() {
-    let before = "[automations]\n# About a.\na = { issues = \"R\", prompt = \"p\", every = \"1h\" }\n";
+    let before =
+        "[automations]\n# About a.\na = { issues = \"R\", prompt = \"p\", every = \"1h\" }\n";
     golden(before, &without(before, "a"), "[automations]\n");
 }
