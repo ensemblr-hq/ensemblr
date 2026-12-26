@@ -28,7 +28,7 @@ use ensemblr_protocol::{AutomationFailure, Failure};
 use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
-pub(crate) use host::{answer, refusal};
+pub(crate) use host::{answer, reason, refusal};
 pub(super) use settle::run;
 
 use super::{gossip, items, requests};

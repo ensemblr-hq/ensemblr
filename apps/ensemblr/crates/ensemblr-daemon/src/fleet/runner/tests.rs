@@ -22,7 +22,7 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::Instant;
 
-use super::{allowed, answer, ask, hear, membership, settle, sleep, still, turn, up_for};
+use super::{allowed, answer, ask, hear, membership, reason, settle, sleep, still, turn, up_for};
 use crate::config::Config;
 use crate::fleet::{key, requests};
 use crate::hub::tests::{subscriber, updates};
@@ -438,5 +438,37 @@ async fn a_selected_machine_with_nothing_on_asks_once_by_itself() {
         .collect();
     assert_eq!(told, [None], "it is told of the one ask");
     settling.abort();
+    shared.close();
+}
+
+#[tokio::test]
+async fn every_reason_reads_as_a_sentence_that_names_machines_and_no_key() {
+    let top = tempfile::tempdir().unwrap();
+    let (shared, other) = selected_beside_another(top.path());
+    let unknown = MachineKey([5; 32]);
+    let says = |held: Held| reason(&shared, &held);
+
+    for (held, expected) in [
+        (Held::Elsewhere { machine: other }, "run on far away now"),
+        (
+            Held::Elsewhere { machine: unknown },
+            "run on another Machine now",
+        ),
+        (
+            Held::WaitingFor {
+                machines: vec![other, unknown],
+            },
+            "waiting for far away, another Machine to stop",
+        ),
+        (Held::Unasked, "waiting to hear from its Fleet"),
+        (Held::NoSelection, "no Machine is chosen"),
+        (Held::Leaving, "leaving its Fleet"),
+    ] {
+        let text = says(held);
+        assert!(text.contains(expected), "{text}");
+        for leaked in ["Held", "MachineKey", "{", "0909", "Unasked", "WaitingFor"] {
+            assert!(!text.contains(leaked), "{text}");
+        }
+    }
     shared.close();
 }

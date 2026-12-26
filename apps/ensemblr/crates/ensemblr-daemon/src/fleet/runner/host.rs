@@ -11,7 +11,7 @@ use ensemblr_protocol::{
 };
 
 use super::{allowed, changed, hear, moved_on, settle, still};
-use crate::automation::{limit, store};
+use crate::automation::{limit, store, view};
 use crate::fleet::requests;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -88,6 +88,29 @@ pub(crate) fn refusal(shared: &Shared, held: Held) -> AutomationFailure {
     }
 }
 
+/// Why `held` cancelled a run that had no process yet, as the run's record says
+/// it: English, with the Machines' names.
+pub(crate) fn reason(shared: &Shared, held: &Held) -> String {
+    let list = shared.fleet.list();
+    let name = |key: &MachineKey| {
+        machine_of(&list, *key).map_or_else(|| "another Machine".to_owned(), |known| known.name)
+    };
+    match held {
+        Held::Elsewhere { machine } => {
+            format!("automations run on {} now", name(machine))
+        }
+        Held::WaitingFor { machines } => {
+            let names: Vec<String> = machines.iter().map(name).collect();
+            format!("this Machine is waiting for {} to stop", names.join(", "))
+        }
+        Held::Unasked => {
+            "this Machine is waiting to hear from its Fleet since it started or woke".to_owned()
+        }
+        Held::NoSelection => "no Machine is chosen to run automations".to_owned(),
+        Held::Leaving => "this Machine is leaving its Fleet".to_owned(),
+    }
+}
+
 /// Answers `Host`, `SetLimit`, `SelectMachine` and `GiveUpMachine`.
 ///
 /// # Errors
@@ -103,6 +126,7 @@ pub(crate) async fn answer(
         AutomationRequest::SetLimit { limit } => {
             limit::set_limit(&mut shared.state.store(), limit).map_err(store_failed)?;
             changed(shared);
+            view::push_all(shared);
         }
         AutomationRequest::SelectMachine { key } => select_machine(shared, key).await?,
         AutomationRequest::GiveUpMachine { key, pick } => give_up(shared, key, pick).await?,

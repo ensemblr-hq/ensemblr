@@ -1,6 +1,7 @@
 //! Two daemons of one Fleet, each with its own Project and an automation on,
 //! and which of them runs it (ADR 0276).
 
+use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::pin::pin;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_client::Client;
+use ensemblr_core::ProjectId;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::fleet::automations::{Held, Pick};
 use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
@@ -16,23 +18,24 @@ use ensemblr_protocol::{
     RunOutcome, Update,
 };
 
-use super::fixture::{Fixture, MINUTE, T0, settings};
+use super::fixture::{Fixture, MINUTE, T0, name, pair, settings};
+use super::pickup::PICKUP;
 use crate::PATIENCE;
 use crate::daemon::Daemon;
 use crate::fleet::runner;
 use crate::hub::tests::{subscriber, updates};
 
 /// A daemon that listens on loopback, and its Project.
-struct Machine {
-    daemon: Daemon,
-    client: Client,
-    fixture: Fixture,
+pub(super) struct Machine {
+    pub(super) daemon: Daemon,
+    pub(super) client: Client,
+    pub(super) fixture: Fixture,
 }
 
 impl Machine {
     /// A daemon outside any Fleet whose Project declares `nightly`, every
     /// minute, running `command`, turned on.
-    async fn new(command: &str) -> Self {
+    pub(super) async fn new(command: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let daemon = Daemon::start(Fixture::config(temp.path(), false))
             .await
@@ -56,17 +59,17 @@ impl Machine {
     }
 
     /// This Machine's key.
-    async fn key(&self) -> MachineKey {
+    pub(super) async fn key(&self) -> MachineKey {
         self.client.fleet_view().await.unwrap().me.unwrap().key
     }
 
     /// What it knows of who runs automations.
-    async fn host(&self) -> AutomationHost {
+    pub(super) async fn host(&self) -> AutomationHost {
         self.client.automation_host().await.unwrap()
     }
 
     /// Waits until it may start automations.
-    async fn may_start(&self) {
+    pub(super) async fn may_start(&self) {
         until("it never might start", async || {
             runner::ask(self.daemon.shared()).await;
             self.host().await.held.is_none()
@@ -75,7 +78,7 @@ impl Machine {
     }
 
     /// Waits until it says it isn't the selected one.
-    async fn knows_it_isnt_selected(&self) {
+    pub(super) async fn knows_it_isnt_selected(&self) {
         until("it never heard of the move", async || {
             matches!(self.host().await.held, Some(Held::Elsewhere { .. }))
         })
@@ -83,28 +86,18 @@ impl Machine {
     }
 
     /// How many runs it has recorded.
-    fn runs(&self) -> i64 {
+    pub(super) fn runs(&self) -> i64 {
         self.fixture.runs("nightly")
     }
 }
 
 /// Polls `check` until it holds, for [`PATIENCE`]; panics naming `what`.
-async fn until(what: &str, check: impl AsyncFn() -> bool) {
+pub(super) async fn until(what: &str, check: impl AsyncFn() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !check().await {
         assert!(Instant::now() < deadline, "{what}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-}
-
-/// Both join and each takes the other's list, as an app does.
-async fn pair(a: &Machine, b: &Machine) {
-    a.client.fleet_join().await.unwrap();
-    b.client.fleet_join().await.unwrap();
-    let from_a = a.client.fleet_view().await.unwrap().list;
-    let from_b = b.client.fleet_view().await.unwrap().list;
-    a.client.fleet_merge(from_b).await.unwrap();
-    b.client.fleet_merge(from_a).await.unwrap();
 }
 
 /// The pick `host` says `key` has to stop for.
@@ -117,7 +110,7 @@ fn owed(host: &AutomationHost, key: MachineKey) -> Pick {
 }
 
 /// A command that runs until `path` exists.
-fn until_file(path: &Path) -> String {
+pub(super) fn until_file(path: &Path) -> String {
     format!("while [ ! -e {} ]; do sleep 0.05; done", path.display())
 }
 
@@ -160,7 +153,7 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
         Machine::new(&until_file(&flag)).await,
         Machine::new("true").await,
     );
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
     a.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
@@ -205,7 +198,7 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_cancels_a_run_that_has_no_process_yet() {
     let (a, b) = (Machine::new("touch ran").await, Machine::new("true").await);
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
     a.client
         .select_automation_machine(a.key().await)
         .await
@@ -231,7 +224,7 @@ async fn a_move_cancels_a_run_that_has_no_process_yet() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
     let (a, b) = (Machine::new("true").await, Machine::new("true").await);
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
     let (key_a, key_b) = (a.key().await, b.key().await);
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
@@ -255,6 +248,7 @@ async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
         .await
         .unwrap();
     assert_eq!(host.stopping, []);
+    runner::up_for(b.daemon.shared(), Duration::from_secs(60));
     b.may_start().await;
     b.fixture.tick(T0 + MINUTE).await;
     assert_eq!(b.runs(), 1);
@@ -272,7 +266,7 @@ async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_learns_it_was_removed_fires_again_only_once_turned_on_there() {
     let (a, b) = (Machine::new("true").await, Machine::new("true").await);
-    pair(&a, &b).await;
+    pair(&a.client, &b.client).await;
     let key_a = a.key().await;
     a.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
@@ -291,9 +285,52 @@ async fn a_machine_that_learns_it_was_removed_fires_again_only_once_turned_on_th
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_turn_on_that_outlasts_a_leave_is_refused() {
+async fn a_turn_on_that_outlasts_a_join_or_a_leave_is_refused_for_what_it_was() {
     let machine = Machine::new("true").await;
-    machine.client.fleet_join().await.unwrap();
+    machine
+        .fixture
+        .request(AutomationRequest::Disable {
+            project: machine.fixture.project,
+            automation: name("nightly"),
+        })
+        .await
+        .unwrap();
+    for leaves in [false, true] {
+        let refused = turn_on_meanwhile(&machine, async || {
+            if leaves {
+                let key = machine.key().await;
+                machine.client.fleet_remove(key).await.unwrap();
+            } else {
+                machine.client.fleet_join().await.unwrap();
+            }
+        })
+        .await;
+
+        if leaves {
+            assert!(
+                matches!(
+                    refused,
+                    AutomationFailure::Held {
+                        held: Held::Leaving,
+                        ..
+                    }
+                ),
+                "{refused:?}"
+            );
+        } else {
+            assert_eq!(refused, AutomationFailure::SelectionChanged);
+        }
+        assert_eq!(machine.fixture.rows("automation_enabled"), 0);
+    }
+}
+
+/// Turns `nightly` on at `machine` and lets `change` happen before it is
+/// written.
+///
+/// # Returns
+///
+/// Why it was refused.
+async fn turn_on_meanwhile(machine: &Machine, change: impl AsyncFn()) -> AutomationFailure {
     let gate = machine
         .daemon
         .shared()
@@ -307,23 +344,22 @@ async fn a_turn_on_that_outlasts_a_leave_is_refused() {
         () = std::future::ready(()) => {}
     }
 
-    machine
-        .client
-        .fleet_remove(machine.key().await)
-        .await
-        .unwrap();
+    change().await;
     drop(held);
 
-    assert!(matches!(
-        enabling.await.unwrap_err(),
-        AutomationFailure::Held { .. }
-    ));
-    assert_eq!(machine.fixture.rows("automation_enabled"), 0);
+    enabling.await.unwrap_err()
 }
 
 #[tokio::test]
 async fn the_limit_is_kept_answered_and_pushed() {
-    let fixture = Fixture::new("").await;
+    let fixture = Fixture::new(PICKUP).await;
+    let second = fixture.add_project("2", PICKUP).await;
+    for project in [fixture.project, second] {
+        fixture
+            .request(AutomationRequest::Refresh { project })
+            .await
+            .unwrap();
+    }
     let (subscription, mut received) = subscriber(1, 1, 16);
     fixture.shared.live.hub.subscribe_summaries(subscription);
     let limit = PickupLimit::new(3);
@@ -339,7 +375,31 @@ async fn the_limit_is_kept_answered_and_pushed() {
     };
     assert_eq!(host.limit, limit);
     assert!(!host.fleet && host.held.is_none() && !host.needs_selection);
-    assert!(updates(&mut received).into_iter().any(
-        |update| matches!(update, Update::Automation(AutomationUpdate::Host(told)) if told == host)
+    let told = updates(&mut received);
+    assert!(told.iter().any(
+        |update| matches!(update, Update::Automation(AutomationUpdate::Host(told)) if *told == host)
     ));
+    let both = |limit| BTreeMap::from([(fixture.project, limit), (second, limit)]);
+    assert_eq!(in_force(told), both(limit.unwrap()));
+
+    fixture
+        .request(AutomationRequest::SetLimit { limit: None })
+        .await
+        .unwrap();
+    fixture.shared.live.hub.flush();
+    assert_eq!(in_force(updates(&mut received)), both(PickupLimit::DEFAULT));
+}
+
+/// The limit each Project's pickup works by, as `updates` told it last.
+fn in_force(updates: Vec<Update>) -> BTreeMap<ProjectId, PickupLimit> {
+    updates
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Changed(list)) => {
+                let limit = list.automations.first()?.pickup.as_ref()?.limit;
+                Some((list.project, limit))
+            }
+            _ => None,
+        })
+        .collect()
 }
