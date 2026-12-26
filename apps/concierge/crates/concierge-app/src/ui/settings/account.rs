@@ -45,7 +45,7 @@ use crate::model::account::{
     SIGNED_OUT_LINE, asks_for_key, card_line, code_sent_line, new_account_line, sync_lines,
 };
 use crate::model::keys::{KEY_PLACEHOLDER, SIGN_IN_KEY_LINE};
-use crate::state::account::AccountModel;
+use crate::state::account::{AccountModel, SignedIn};
 use crate::ui::parts::now_ms;
 use crate::ui::placement::open_sign_out;
 use crate::words::{msg, tr, tr_with};
@@ -102,6 +102,10 @@ pub(crate) struct AccountPane {
 const CLOCK: Duration = Duration::from_secs(60);
 
 impl AccountPane {
+    /// The pane over `model`, in `window`, built through `cx`.
+    ///
+    /// Its fields follow the model, so a code that was spent leaves its field
+    /// empty, and the form that adds an Account closes once it is signed in.
     pub(crate) fn new(
         model: Entity<AccountModel>,
         window: &mut Window,
@@ -116,14 +120,16 @@ impl AccountPane {
         let email = field(EMAIL_PLACEHOLDER, window, cx);
         let code = field(CODE_PLACEHOLDER, window, cx);
         let recovery_key = field(KEY_PLACEHOLDER, window, cx);
-        // The fields follow the model, so a code that was spent leaves its
-        // field empty.
         let mut subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
             this.follow_locked(window, cx);
             this.follow_aliases(window, cx);
             this.show_drafts(window, cx);
             cx.notify();
         })];
+        subscriptions.push(cx.subscribe(&model, |this, _, _: &SignedIn, cx| {
+            this.adding = false;
+            cx.notify();
+        }));
         subscriptions.push(Self::follow(
             &server,
             AccountModel::set_server,
