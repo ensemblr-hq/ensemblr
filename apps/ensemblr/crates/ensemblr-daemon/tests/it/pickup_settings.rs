@@ -1,5 +1,9 @@
 //! What Settings asks for issue pickup: `WritePickup` into a live Workspace's
 //! file, and the labels of the repository's forge.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 use std::fs;
 
@@ -111,7 +115,11 @@ async fn forge_labels_come_from_gh_and_say_when_there_are_more() {
     let many: Vec<_> = (0..251)
         .map(|at| format!(r#"{{"name":"l{at}"}}"#))
         .collect();
-    fs::write(fixture.gh.join("labels.json"), format!("[{}]", many.join(","))).unwrap();
+    fs::write(
+        fixture.gh.join("labels.json"),
+        format!("[{}]", many.join(",")),
+    )
+    .unwrap();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await.id;
 
