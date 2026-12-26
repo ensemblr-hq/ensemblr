@@ -117,11 +117,11 @@ impl Dirs {
         config: Option<OsString>,
         data: Option<OsString>,
     ) -> Result<Self, InstallError> {
-        let base =
-            |xdg, fallback| xdg_base(home.clone(), xdg, fallback).ok_or(InstallError::NoHome);
+        let config = xdg_base(home.clone(), config, ".config");
+        let data = xdg_base(home, data, ".local/share");
         Ok(Self {
-            config: base(config, ".config")?,
-            data: base(data, ".local/share")?,
+            config: config.ok_or(InstallError::NoHome)?,
+            data: data.ok_or(InstallError::NoHome)?,
         })
     }
 
