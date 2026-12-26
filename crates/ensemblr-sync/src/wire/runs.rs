@@ -31,12 +31,6 @@ impl RunRequestId {
     pub const fn from_uuid(uuid: Uuid) -> Self {
         Self(uuid)
     }
-
-    /// The UUID inside.
-    #[must_use]
-    pub const fn uuid(self) -> Uuid {
-        self.0
-    }
 }
 
 /// The UUID in its hyphenated, lowercase form.
