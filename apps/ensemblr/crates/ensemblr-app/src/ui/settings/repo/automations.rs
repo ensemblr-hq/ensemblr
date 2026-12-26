@@ -58,31 +58,45 @@ impl AutomationsSection {
     }
 }
 
+/// What the page says once over its automation sections, of both kinds: the
+/// automation that changed under the user, what the daemon refused and why the
+/// checkout couldn't be fetched. `None` while there is nothing to say.
+pub(super) fn notices(state: &Automations, cx: &App) -> Option<AnyElement> {
+    let mut alerts = Vec::new();
+    if let Some(changed) = state.changed() {
+        alerts.push(alert(
+            IconName::TriangleAlert,
+            cx.theme().warning,
+            words::command_changed_notice(changed.as_str()),
+            cx,
+        ));
+    }
+    if let Some(failure) = state.failure() {
+        alerts.push(refused(failure, cx));
+    }
+    if let Some(reason) = state.list().and_then(|list| list.fetch_error.as_deref()) {
+        alerts.push(alert(
+            IconName::TriangleAlert,
+            cx.theme().warning,
+            words::fetch_error(reason),
+            cx,
+        ));
+    }
+    (!alerts.is_empty()).then(|| {
+        v_flex()
+            .gap_3()
+            .children(alerts)
+            .probe("automation-notices")
+            .into_any_element()
+    })
+}
+
 impl Render for AutomationsSection {
-    /// The section: its notices and refusals, then a row per automation,
-    /// then the log panel when one is open.
+    /// The section: a row per command automation, then the log panel when a
+    /// command's is open.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let mut body = v_flex().gap_3();
-        if let Some(changed) = state.changed() {
-            body = body.child(alert(
-                IconName::TriangleAlert,
-                cx.theme().warning,
-                words::command_changed_notice(changed.as_str()),
-                cx,
-            ));
-        }
-        if let Some(failure) = state.failure() {
-            body = body.child(refused(failure, cx));
-        }
-        if let Some(reason) = state.list().and_then(|list| list.fetch_error.as_deref()) {
-            body = body.child(alert(
-                IconName::TriangleAlert,
-                cx.theme().warning,
-                words::fetch_error(reason),
-                cx,
-            ));
-        }
         let commands: Vec<&AutomationView> = state
             .list()
             .iter()
@@ -98,14 +112,16 @@ impl Render for AutomationsSection {
             (Some(_), Some(_)) => (!only_pickups).then(|| quiet_card(words::EMPTY.get(), cx)),
             _ => Some(quiet_card(words::LOADING.get(), cx)),
         });
-        let shown = state
+        // A pickup's run is its record, which the Issue pickup section shows.
+        let log = state
             .log()
-            .is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
+            .filter(|open| commands.iter().any(|view| view.name == open.automation));
+        let shown = log.is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
         if shown && !self.log_pinned {
             self.log_scroll.scroll_to_bottom();
         }
         self.log_pinned = shown;
-        if let Some(open) = state.log() {
+        if let Some(open) = log {
             body = body.child(Self::log_panel(open, &self.log_scroll, cx));
         }
         let whole = if only_pickups {
@@ -233,16 +249,7 @@ impl AutomationsSection {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let name = automation.name;
-        let state = self.state.read(cx);
-        let availability = state.list().map(|list| run_now(list, automation));
-        let refused = state.runner().and_then(|runner| {
-            held_off(runner).or_else(|| {
-                let held = runner.held.as_ref()?;
-                Some(words::held(held, &runner.name, &runner.stopping))
-            })
-        });
-        let enabled = refused.is_none() && availability.is_some_and(RunNow::enabled);
-        let tip = refused.or_else(|| availability.map(|now| words::run_now_tip(now).to_owned()));
+        let (enabled, tip) = run_availability(self.state.read(cx), automation);
         let show = automation.latest.is_some().then(|| {
             Button::new(("automation-log", index))
                 .dense()
@@ -268,7 +275,7 @@ impl AutomationsSection {
             .child(
                 div()
                     .id(("automation-run-tip", index))
-                    .tip(tip.unwrap_or_default())
+                    .tip(tip)
                     .probe(format!("automation-run-{index}"))
                     .child(run),
             )
@@ -318,8 +325,25 @@ impl AutomationsSection {
     }
 }
 
+/// Whether Run now may be pressed for `automation`, and what its tooltip says:
+/// what the runner lacks or holds it for, else what the automation's state is.
+pub(super) fn run_availability(state: &Automations, automation: &AutomationView) -> (bool, String) {
+    let availability = state.list().map(|list| run_now(list, automation));
+    let refused = state.runner().and_then(|runner| {
+        held_off(runner).or_else(|| {
+            let held = runner.held.as_ref()?;
+            Some(words::held(held, &runner.name, &runner.stopping))
+        })
+    });
+    let enabled = refused.is_none() && availability.is_some_and(RunNow::enabled);
+    let tip = refused
+        .or_else(|| availability.map(|now| words::run_now_tip(now).to_owned()))
+        .unwrap_or_default();
+    (enabled, tip)
+}
+
 /// Why nothing can be turned on at `runner`, in words.
-fn held_off(runner: &Runner) -> Option<String> {
+pub(super) fn held_off(runner: &Runner) -> Option<String> {
     runner.off.map(|off| off_words(off, &runner.name))
 }
 

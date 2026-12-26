@@ -39,6 +39,7 @@ pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;
 pub(crate) mod picker;
+pub(crate) mod pickup;
 pub(crate) mod repo_settings;
 pub(crate) mod review;
 pub(crate) mod settings;
@@ -103,6 +104,7 @@ ensemblr_lang::catalogue!(
         "open_in",
         "palette",
         "picker",
+        "pickup",
         "repo_settings",
         "review",
         "review-agents",

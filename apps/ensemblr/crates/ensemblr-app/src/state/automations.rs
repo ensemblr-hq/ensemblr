@@ -201,7 +201,6 @@ impl Automations {
 
     /// How many of the shown Project's picked-up Sessions are at work, the
     /// count a pickup row shows.
-    #[expect(dead_code, reason = "the Issue pickup rows, built next, show it")]
     pub(crate) const fn active_pickups(&self) -> usize {
         self.at_work
     }

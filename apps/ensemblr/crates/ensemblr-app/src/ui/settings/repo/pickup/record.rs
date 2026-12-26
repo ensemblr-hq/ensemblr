@@ -1,0 +1,227 @@
+//! The latest run of one pickup: what it started, what it left out and why,
+//! and what it couldn't read. The record holds identifiers, never titles.
+
+use ensemblr_client::{
+    AutomationRunView, PickedUp, PickedUpState, PickupIssue, PickupReport, RunOutcome, StartProblem,
+};
+use ensemblr_core::{AutomationName, WorkspaceId};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::{group, note};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::{
+    AnyElement, App, Context, FontWeight, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::link::Link;
+use gpui_component::{h_flex, v_flex};
+
+use super::{Page, PickupSection};
+use crate::model::pickup::{LeftGroup, Why, left_groups};
+use crate::state::automations::Automations;
+use crate::strings::automations as automation_words;
+use crate::strings::failures;
+use crate::strings::pickup as words;
+
+impl PickupSection {
+    /// The open run's panel; `None` when none is open or its pickup is gone.
+    pub(super) fn record(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let name = self.automations.read(cx).log()?.automation;
+        let run = page
+            .list
+            .automations
+            .iter()
+            .find(|view| view.name == name && view.pickup.is_some())?
+            .latest
+            .as_ref()?;
+        Some(
+            v_flex()
+                .gap_2()
+                .child(heading(name, cx))
+                .child(group(vec![self.lines(run, cx)], cx))
+                .into_any_element(),
+        )
+    }
+
+    /// The record's lines, in one card.
+    fn lines(&self, run: &AutomationRunView, cx: &Context<'_, Self>) -> AnyElement {
+        let body = v_flex().gap_3().px_4().py_3();
+        let Some(report) = &run.pickup else {
+            return body.child(without_report(run, cx)).into_any_element();
+        };
+        let nothing = report.started.is_empty()
+            && report.left_out.is_empty()
+            && report.more_left_out == 0
+            && report.notices.is_empty();
+        if nothing {
+            return body.child(without_report(run, cx)).into_any_element();
+        }
+        body.children(self.started(report, cx))
+            .children(left_out(report, cx))
+            .children(
+                report
+                    .notices
+                    .iter()
+                    .map(|notice| note(words::run_notice(notice), cx)),
+            )
+            .into_any_element()
+    }
+
+    /// The issues a Workspace was made for, with its name and how its agent
+    /// fared.
+    fn started(&self, report: &PickupReport, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        (!report.started.is_empty()).then(|| {
+            v_flex()
+                .gap_1()
+                .child(subheading(words::STARTED.get()))
+                .children(
+                    report
+                        .started
+                        .iter()
+                        .enumerate()
+                        .map(|(at, picked)| self.started_line(at, picked, cx)),
+                )
+                .into_any_element()
+        })
+    }
+
+    /// One started issue.
+    fn started_line(&self, at: usize, picked: &PickedUp, cx: &Context<'_, Self>) -> AnyElement {
+        let fared = match &picked.state {
+            PickedUpState::Started => None,
+            PickedUpState::Starting => Some(words::STARTING.get().to_owned()),
+            PickedUpState::NotStarted {
+                why: StartProblem::Failed { failure },
+            } => Some(words::not_started(&failures::refused(failure))),
+            PickedUpState::NotStarted {
+                why: StartProblem::Interrupted,
+            } => Some(words::INTERRUPTED.get().to_owned()),
+        };
+        h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x_3()
+            .child(identifier("pickup-started", at, &picked.issue))
+            .child(self.workspace(at, picked.workspace, cx))
+            .children(fared.map(|fared| note(fared, cx)))
+            .into_any_element()
+    }
+
+    /// The Workspace's name, which opens it, or that it is gone.
+    fn workspace(&self, at: usize, id: WorkspaceId, cx: &Context<'_, Self>) -> AnyElement {
+        let app = self.settings.read(cx).app().clone();
+        let name = app
+            .read(cx)
+            .store()
+            .workspace(id)
+            .map(|summary| summary.name.as_str().to_owned());
+        match name {
+            Some(name) => Button::new(("pickup-workspace", at))
+                .dense()
+                .ghost()
+                .label(SharedString::from(name))
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| app.select(id, cx));
+                })
+                .into_any_element(),
+            None => note(words::GONE.get(), cx).into_any_element(),
+        }
+    }
+}
+
+/// The panel's title and Close.
+fn heading(name: AutomationName, cx: &Context<'_, PickupSection>) -> AnyElement {
+    h_flex()
+        .justify_between()
+        .items_center()
+        .px(gpui::px(ensemblr_ui::space::CARD))
+        .child(div().text_body().child(words::run_title(name.as_str())))
+        .child(
+            Button::new("pickup-run-close")
+                .dense()
+                .outline()
+                .probe("pickup-run-close")
+                .label(automation_words::LOG_CLOSE)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.automations.update(cx, Automations::close_log);
+                })),
+        )
+        .into_any_element()
+}
+
+/// What a run with nothing to list says: still looking, the fetch that failed,
+/// or that no issue was ready.
+fn without_report(run: &AutomationRunView, cx: &App) -> AnyElement {
+    let line = match run.outcome {
+        RunOutcome::Queued | RunOutcome::Running => words::LOOKING.get().to_owned(),
+        RunOutcome::Succeeded => words::NONE_READY.get().to_owned(),
+        outcome => {
+            let outcome = automation_words::outcome(outcome);
+            return v_flex()
+                .gap_1()
+                .child(note(outcome, cx))
+                .children(run.reason.clone().map(|reason| note(reason, cx)))
+                .into_any_element();
+        }
+    };
+    note(line, cx).into_any_element()
+}
+
+/// A part's heading inside the card.
+fn subheading(text: &'static str) -> gpui::Div {
+    div()
+        .text_small()
+        .font_weight(FontWeight::MEDIUM)
+        .child(text)
+}
+
+/// An issue's identifier, which opens its page.
+fn identifier(prefix: &'static str, at: usize, issue: &PickupIssue) -> Link {
+    Link::new((prefix, at))
+        .href(issue.url.clone())
+        .child(issue.identifier.clone())
+}
+
+/// The issues left out, a line per reason.
+fn left_out(report: &PickupReport, cx: &App) -> Option<AnyElement> {
+    let groups = left_groups(&report.left_out);
+    let more = report.more_left_out;
+    (!groups.is_empty() || more > 0).then(|| {
+        v_flex()
+            .gap_1()
+            .child(subheading(words::LEFT_OUT.get()))
+            .children(
+                groups
+                    .iter()
+                    .enumerate()
+                    .map(|(at, group)| reason_line(at, group, cx)),
+            )
+            .children((more > 0).then(|| note(words::more_left_out(more), cx)))
+            .into_any_element()
+    })
+}
+
+/// A reason, then the identifiers it took.
+fn reason_line(group_at: usize, group: &LeftGroup<'_>, cx: &App) -> AnyElement {
+    let reason = match &group.why {
+        Why::Taken => words::TAKEN.get().to_owned(),
+        Why::OverLimit => words::OVER_LIMIT.get().to_owned(),
+        Why::NotCreated(failure) => words::not_created(&failures::refused(failure)),
+        Why::Interrupted => words::INTERRUPTED.get().to_owned(),
+    };
+    h_flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_2()
+        .child(note(reason, cx))
+        .children(
+            group
+                .issues
+                .iter()
+                .enumerate()
+                .map(|(at, issue)| identifier("pickup-left-out", group_at * 1000 + at, issue)),
+        )
+        .children((group.more > 0).then(|| note(words::more(group.more), cx)))
+        .into_any_element()
+}
