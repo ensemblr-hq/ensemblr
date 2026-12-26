@@ -493,8 +493,8 @@ async fn message_concierge_is_a_notification_with_nobody_polling_and_delivered_t
             ops::answer::<Taken>(&answer.body).unwrap()
         }
     };
+    listening(&file).await;
     let open = tokio::spawn(poll(Vec::new()));
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let sending = {
         let agent = agent.clone();
         let message = message.clone();
@@ -672,9 +672,23 @@ async fn assert_scripts_only(file: &ControlFile, token: &str, workspace: &Value)
     assert!(error && refused["code"] == "denied-permission", "{refused}");
 }
 
+/// Has the daemon reached by `file` treat Concierge as listening, by one
+/// short empty poll: a message sent within the grace that follows is kept for
+/// the next poll, however late that one arrives.
+async fn listening(file: &ControlFile) {
+    let args = json!(TakeConciergeMessages {
+        wait_ms: Some(1_000),
+        acks: Vec::new()
+    });
+    let answer = invoke(file, &file.token, ops::TAKE, &args).await;
+    let taken = ops::answer::<Taken>(&answer.body).unwrap();
+    assert!(taken.messages.is_empty(), "{taken:?}");
+}
+
 /// The one message `sender` writes with `message_concierge` while the
 /// test polls.
 async fn written_by(file: &ControlFile, sender: control::Endpoint) -> ops::ConciergeMessage {
+    listening(file).await;
     let open = {
         let file = file.clone();
         tokio::spawn(async move {
@@ -686,7 +700,6 @@ async fn written_by(file: &ControlFile, sender: control::Endpoint) -> ops::Conci
             ops::answer::<Taken>(&answer.body).unwrap()
         })
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let message = json!({"reason": "done", "message": "Linked work is done."});
     let sending =
         tokio::spawn(async move { control::invoke(&sender, "messageConcierge", &message).await });
