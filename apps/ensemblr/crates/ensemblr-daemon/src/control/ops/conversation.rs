@@ -35,12 +35,15 @@ use std::sync::{Arc, Mutex};
 
 use ensemblr_control::args::conversation::{Args, NotifyReason};
 use ensemblr_control::{Origin, Reply};
-use ensemblr_core::SessionId;
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::Failure;
 use tokio::sync::watch;
 
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::store::StoreError;
+use crate::workspaces;
 
 /// What the conversation ops keep while the daemon runs: each Session's
 /// turns, the signals sub-agents raised, the user's steers, and the
@@ -65,6 +68,9 @@ struct Inner {
     steers: HashMap<SessionId, Steers>,
     /// What `set_summary` captured last, per Session.
     summaries: HashMap<SessionId, Summary>,
+    /// Names the daemon gave tabs that the store wouldn't keep, for as long
+    /// as this run lasts.
+    unkept_names: HashMap<SessionId, String>,
 }
 
 /// A Session's turns as its actor reported them.
@@ -151,7 +157,7 @@ async fn records(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         Args::GetLastMessage(args) => read::last_message(shared, origin, &args).await,
         Args::ReadConversation(args) => read::conversation(shared, origin, &args).await,
         Args::CloseTab(args) => record::close_tab(shared, origin, &args).await,
-        Args::SetName(args) => record::set_name(shared, origin, &args).await,
+        Args::SetName(args) => record::set_name(shared, origin, &args),
         Args::SetBranchName(args) => record::set_branch_name(shared, origin, &args).await,
         args => asks(shared, origin, args).await,
     }
@@ -280,29 +286,70 @@ pub(crate) fn delivered(shared: &Shared, session: SessionId) {
     }
 }
 
-/// The daemon named `session`'s tab `name` (not the user): an agent's
-/// `set_name` may replace it. Kept in `shared`'s store, so a restart doesn't
-/// take the name for the user's; a failed write is logged.
+/// Names `session` of `workspace` `name` and keeps in `shared`'s store that
+/// the daemon did, in one transaction, so an agent's `set_name` may replace it.
+///
+/// # Errors
+///
+/// A failed write; the tab keeps the name it had.
+fn rename_tab(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    name: &str,
+) -> Result<(), Failure> {
+    let key = given_name_key(session);
+    let event = WorkspaceEvent::SessionRenamed {
+        session,
+        name: name.to_owned(),
+    };
+    workspaces::record(shared, workspace, &event, |sql| {
+        crate::store::put_local_setting(sql, &key, Some(name))
+    })?;
+    lock(&shared.control.conversations.inner)
+        .unkept_names
+        .remove(&session);
+    Ok(())
+}
+
+/// The daemon named `session`'s tab `name` (not the user) in a write of its
+/// own: an agent's `set_name` may replace it. Kept in `shared`'s store, so a
+/// restart doesn't take the name for the user's. A failed write is logged, and
+/// the name is remembered for this run instead.
 pub(crate) fn named(shared: &Shared, session: SessionId, name: &str) {
     let key = given_name_key(session);
     let kept = shared
         .state
         .store()
         .local(|sql| crate::store::put_local_setting(sql, &key, Some(name)));
-    if let Err(error) = kept {
-        tracing::warn!(%session, %error, "couldn't keep a tab's given name");
+    let mut inner = lock(&shared.control.conversations.inner);
+    match kept {
+        Ok(()) => {
+            inner.unkept_names.remove(&session);
+        }
+        Err(error) => {
+            tracing::warn!(%session, %error, "couldn't keep a tab's given name");
+            inner.unkept_names.insert(session, name.to_owned());
+        }
     }
 }
 
-/// The name `named` last kept for `session` in `shared`'s store: a tab called
-/// otherwise was named by the user, which outranks `set_name`. `None` for
-/// none.
+/// The name the daemon last gave `session`'s tab, from this run's memory or
+/// `shared`'s store: a tab called otherwise was named by the user, which
+/// outranks `set_name`. `None` for none.
 ///
 /// # Errors
 ///
 /// What reading the store failed with. `None` says the user named the tab, so
 /// a read that failed must never answer it.
 fn given_name(shared: &Shared, session: SessionId) -> Result<Option<String>, StoreError> {
+    let unkept = lock(&shared.control.conversations.inner)
+        .unkept_names
+        .get(&session)
+        .cloned();
+    if unkept.is_some() {
+        return Ok(unkept);
+    }
     let key = given_name_key(session);
     shared
         .state

@@ -1235,3 +1235,63 @@ async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
     );
     world.close();
 }
+
+/// Makes `world`'s store refuse to keep who named a tab, or lets it again
+/// when `refuse` is false.
+fn refuse_given_names(world: &World, refuse: bool) {
+    let statement = if refuse {
+        "CREATE TRIGGER no_given_names BEFORE INSERT ON local_settings \
+         WHEN NEW.key LIKE 'tab_name/%' BEGIN SELECT RAISE(ABORT, 'no'); END"
+    } else {
+        "DROP TRIGGER no_given_names"
+    };
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(statement, [])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn set_name_renames_nothing_when_it_cannot_keep_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let title = json!({"title": "Parser fix"});
+    refuse_given_names(&world, true);
+
+    let refused = world.call(&me, Op::SetName, title.clone()).await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+    let retried = world.call(&me, Op::SetName, title).await.unwrap();
+    assert_eq!(retried["applied"], true, "{retried}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_a_first_message_name_the_store_could_not_keep() {
+    let world = world().await;
+    refuse_given_names(&world, true);
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    assert!(world.record(root).name.is_some());
+    refuse_given_names(&world, false);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
