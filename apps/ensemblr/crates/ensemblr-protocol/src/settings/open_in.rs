@@ -18,7 +18,6 @@ pub struct OpenTarget {
     pub icon: Option<PathBuf>,
     /// It has an SSH mode, so it can open a folder on another Machine: VS
     /// Code, VS Code Insiders, Cursor and Zed (ADR 0193).
-    #[serde(default)]
     pub ssh: bool,
 }
 

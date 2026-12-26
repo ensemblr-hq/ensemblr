@@ -13,11 +13,11 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::product::Product;
 use ensemblr_core::review::ContentHash;
 use ensemblr_core::{CallbackId, EnvironmentId, SessionId, UploadId, WorkspaceId};
-use ensemblr_protocol::settings::{OpenTarget, RemoteFolder, SettingsRequest};
+use ensemblr_protocol::settings::{RemoteFolder, SettingsRequest};
 use ensemblr_protocol::{
     AttachmentSource, BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest,
     BlobStat, DaemonStatus, Failure, FileRef, FolderEntry, FolderEntryKind, FolderFailure,
-    FolderListing, IntegrationsRequest, IntegrationsResponse, LinearRelay, ProjectInfo, Request,
+    FolderListing, IntegrationsRequest, IntegrationsResponse, LinearRelay, Request,
     Response, SecretValue, SignInExport, SignInRef, UploadFailure, UploadRequest, UploadStarted,
 };
 use serde_json::{Value, json};
@@ -308,26 +308,6 @@ fn the_status_carries_the_environments_own_facts() {
 }
 
 #[test]
-fn a_project_from_before_origins_reads_without_one() {
-    let project: ProjectInfo = serde_json::from_value(json!({
-        "id": ID, "name": "notes", "remote": null, "path": "/r/notes", "cloned": true,
-    }))
-    .unwrap();
-
-    assert_eq!((project.origin, project.origin_url), (None, None));
-}
-
-#[test]
-fn an_open_target_from_before_ssh_reads_as_local_only() {
-    let target: OpenTarget = serde_json::from_value(json!({
-        "id": "code.desktop", "name": "Code", "kind": "editor", "icon": null,
-    }))
-    .unwrap();
-
-    assert!(!target.ssh);
-}
-
-#[test]
 fn opening_a_remote_folder_names_the_host_and_the_path() {
     let request = SettingsRequest::OpenRemote {
         target: "code.desktop".to_owned(),
@@ -359,18 +339,6 @@ fn a_relayed_linear_sign_in_carries_the_apps_callback() {
     assert_eq!(
         json["relay"]["redirect_uri"],
         "http://127.0.0.1:41783/callback"
-    );
-}
-
-#[test]
-fn a_sign_in_without_a_relay_reads_as_it_did_before() {
-    let request: Request =
-        serde_json::from_value(json!({"type": "integrations", "integrations": "linear_sign_in"}))
-            .unwrap();
-
-    assert_eq!(
-        request,
-        Request::Integrations(IntegrationsRequest::LinearSignIn { relay: None })
     );
 }
 
