@@ -15,6 +15,7 @@ use concierge_protocol::{
 use super::schedule::parse_cron;
 use super::state::{TriggerState, trigger_state};
 use crate::folder;
+pub(super) use crate::folder::invalid;
 use crate::grants;
 use crate::registry::Registry;
 use crate::task::record::folder_paths;
@@ -256,10 +257,6 @@ pub(super) fn new_secret() -> Result<WebhookSecret, Failure> {
             format!("Made a webhook secret that isn't one: {error}"),
         )
     })
-}
-
-pub(super) fn invalid(message: String) -> Failure {
-    Failure::new(FailureKind::InvalidRequest, message)
 }
 
 #[cfg(test)]

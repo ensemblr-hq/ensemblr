@@ -277,14 +277,6 @@ impl Registry {
         self.run_now(automation).await.map(RunNow::Started)
     }
 
-    /// Starts a Run of `automation` from the terminal command.
-    pub(crate) async fn trigger_automation(
-        &self,
-        automation: AutomationId,
-    ) -> Result<RunInfo, Failure> {
-        self.run_from_terminal(automation).await
-    }
-
     /// `automation` with the slug it is saved under: `current`'s while its
     /// name makes the same one and no other Automation has it, otherwise
     /// the first free one its name makes (ADR 0045). The caller holds
