@@ -280,18 +280,7 @@ impl TrackerAccounts for Implementation {
     }
     /// Returns the implementation's supported operations and controls.
     fn capabilities(&self) -> IssueCapabilities {
-        IssueCapabilities {
-            label_filter: true,
-            assignee_filter: true,
-            search: true,
-            create: true,
-            update_state: true,
-            container_filter: true,
-            update_assignee: true,
-            update_priority: true,
-            comments: true,
-            assets: true,
-        }
+        IssueCapabilities::LINEAR
     }
 }
 

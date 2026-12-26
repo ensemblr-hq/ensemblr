@@ -363,18 +363,7 @@ mod tests {
 
     fn account(id: u128, name: &str, key: &str) -> LinearAccountInfo {
         LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
             id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(id)),
             organization: LinearOrganizationId::new(key),
             organization_name: name.to_owned(),

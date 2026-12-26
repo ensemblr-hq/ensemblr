@@ -139,6 +139,22 @@ pub struct IssueCapabilities {
     pub assets: bool,
 }
 
+impl IssueCapabilities {
+    /// What Linear supports: every control and operation.
+    pub const LINEAR: Self = Self {
+        label_filter: true,
+        assignee_filter: true,
+        search: true,
+        create: true,
+        update_state: true,
+        container_filter: true,
+        update_assignee: true,
+        update_priority: true,
+        comments: true,
+        assets: true,
+    };
+}
+
 /// An id Linear gave: opaque text, compared exactly.
 macro_rules! tracker_id {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {$(
