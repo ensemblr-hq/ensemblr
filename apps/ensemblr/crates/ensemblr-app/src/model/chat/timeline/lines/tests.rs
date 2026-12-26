@@ -776,6 +776,30 @@ fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
     assert_eq!(super::turns::waited(&[(0, &open)]), 0);
 }
 
+/// A turn whose last row is a call lasts until that call's result.
+#[test]
+fn worked_for_runs_to_the_result_of_the_turns_last_call() {
+    let mut rows = [prompt(1, 1, false), call(2, 1, "Bash", json!({}), Some(false))];
+    if let Row::Entry(last) = &mut rows[1] {
+        let last = Arc::make_mut(last);
+        last.entry.at = last.entry.at.max(1);
+        last.followers[0].at = 600_000;
+    }
+    let Row::Entry(first) = &rows[0] else {
+        unreachable!();
+    };
+    let expected = 600_000 - first.entry.at;
+
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+
+    let worked = built.lines.iter().find_map(|line| match &line.entry {
+        Entry::Work(work) => work.worked,
+        _ => None,
+    });
+    assert_eq!(worked, Some(super::turns::millis(expected)));
+}
+
+/// `text` as a prompt with a file chip on its `notes.md`.
 fn tokened(text: &str) -> Message {
     let start = u32::try_from(text.find("notes.md").unwrap_or_default()).unwrap_or_default();
     Message {

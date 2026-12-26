@@ -42,11 +42,24 @@ impl Times {
     pub(super) fn before(&self, seq: TimelineSeq) -> Option<i64> {
         self.0.range(..seq).next_back().map(|(_, at)| *at)
     }
+}
 
-    /// When the last entry from `first` to `last` was recorded.
-    fn last_in(&self, first: TimelineSeq, last: TimelineSeq) -> Option<i64> {
-        self.0.range(first..=last).map(|(_, at)| *at).max()
-    }
+/// When the last entry of the turn `group` was recorded: of its rows, and of
+/// their followers from that turn, so a call's late result counts and one a
+/// later turn brought doesn't.
+fn ended(group: &[(usize, &EntryRow)]) -> Option<i64> {
+    group
+        .iter()
+        .flat_map(|(_, row)| {
+            let turn = row.entry.turn;
+            std::iter::once(&row.entry).chain(
+                row.followers
+                    .iter()
+                    .filter(move |follower| follower.turn == turn),
+            )
+        })
+        .map(|entry| entry.at)
+        .max()
 }
 
 /// How long, in ms, the turn `group` waited for the user: from each
@@ -160,12 +173,8 @@ fn settled(
     if !folded.work.is_empty() {
         let open = facts.calls_open != facts.turns_flipped.contains(&turn);
         let at = body.first().map_or(first_at, |(at, _)| *at);
-        let last = group
-            .last()
-            .map_or(first.entry.seq, |(_, row)| row.entry.seq);
-        let worked = times
-            .last_in(first.entry.seq, last)
-            .map(|end| millis(end - first.entry.at - waited(group)));
+        let worked =
+            ended(group).map(|end| millis(end - first.entry.at - waited(group)));
         let failure = folded
             .failed_last
             .and_then(row_of)
