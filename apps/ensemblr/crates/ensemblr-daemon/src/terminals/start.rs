@@ -80,7 +80,7 @@ pub(crate) async fn start_as(
     mark: Option<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
     if shared.updates.admit().is_none() {
-        return Err(Failure::Unsupported);
+        return Err(Failure::UpdateInProgress);
     }
     shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
@@ -106,7 +106,7 @@ pub(crate) async fn start_as(
     };
     if nonconcurrent {
         if shared.updates.admit().is_none() {
-            return Err(Failure::Unsupported);
+            return Err(Failure::UpdateInProgress);
         }
         let stopped = stop_siblings(shared, workspace);
         let settle = tokio::task::spawn_blocking(move || {
@@ -200,7 +200,7 @@ async fn run(
     let (chosen, command) = choose(&scripts, name)?;
     if restart && let Some(running) = registry::running_run(shared, workspace) {
         if shared.updates.admit().is_none() {
-            return Err(Failure::Unsupported);
+            return Err(Failure::UpdateInProgress);
         }
         running.stop(StopHow::Term);
         settle(vec![running]).await;
@@ -331,7 +331,7 @@ fn spawn(
         history: plan.history,
         redactor: Redactor::with(crate::integrations::secrets::pairs(shared, Some(workspace))),
     };
-    let admitted = shared.updates.admit().ok_or(Failure::Unsupported)?;
+    let admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
     let terminal =
         Terminal::spawn(spec, registry::on_status(shared, workspace)).map_err(|error| {
             tracing::warn!(%error, %workspace, "a terminal didn't start");

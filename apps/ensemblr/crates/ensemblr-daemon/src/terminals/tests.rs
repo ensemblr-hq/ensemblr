@@ -79,6 +79,36 @@ async fn setup_and_run_count_towards_restart() {
     shared.close();
 }
 
+/// A start refused because an update is installing says so.
+#[tokio::test]
+async fn a_start_while_an_update_installs_names_the_update() {
+    use ensemblr_protocol::{Failure, StartTerminal};
+    use ensemblr_update::{InstallAction, UpdateState};
+
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    shared.updates.set_enabled(true);
+    shared.updates.set_state_for_test(UpdateState::Ready {
+        version: "0.3.1".into(),
+    });
+    let restart = InstallAction::Restart {
+        approved: 0,
+        desktop: None,
+    };
+    assert_eq!(
+        shared.updates.reserve_for_test("0.3.1", restart, || 0),
+        Ok(true)
+    );
+
+    let refused = super::start(shared, fixture.workspace, StartTerminal::Shell).await;
+
+    assert!(
+        matches!(refused, Err(Failure::UpdateInProgress)),
+        "{refused:?}"
+    );
+    shared.close();
+}
+
 /// Dock work counts after Return even while the shell still owns the foreground.
 #[tokio::test]
 async fn a_submitted_dock_line_counts_before_it_runs() {
