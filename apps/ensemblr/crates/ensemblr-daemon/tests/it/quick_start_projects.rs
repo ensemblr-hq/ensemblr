@@ -242,6 +242,35 @@ async fn quick_start_makes_a_project_and_publishes_it() {
 }
 
 #[tokio::test]
+async fn quick_start_without_a_parent_uses_the_root_chosen_since_the_start() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, _) = daemon(directory.path());
+    let root = directory.path().join("chosen");
+    settings(&daemon, SettingsRequest::SetRoot { path: root.clone() })
+        .await
+        .unwrap();
+
+    let answer = settings(
+        &daemon,
+        SettingsRequest::CreateProject {
+            name: "moved".to_owned(),
+            parent: None,
+            owner: None,
+            forge: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        matches!(answer, SettingsResponse::ProjectCreated { .. }),
+        "{answer:?}"
+    );
+    assert!(root.join("repos/moved/.git").is_dir());
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_failed_publish_keeps_the_local_project_with_a_notice() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, bin) = daemon(directory.path());

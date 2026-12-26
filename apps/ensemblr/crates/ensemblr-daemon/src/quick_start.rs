@@ -337,7 +337,7 @@ pub(crate) async fn create(
     target: Option<ensemblr_protocol::settings::ForgeTarget>,
 ) -> Result<Response, Failure> {
     let name = repository_name(&name)?;
-    let parent = parent.unwrap_or_else(|| shared.config.places.repos());
+    let parent = parent.unwrap_or_else(|| crate::root::places(shared).repos());
     if !parent.is_absolute() {
         return Err(Failure::InvalidRequest {
             field: "parent".to_owned(),
@@ -506,7 +506,13 @@ pub(crate) fn is_bare_host(host: &str) -> bool {
     })
 }
 
-/// Reads JSON from `host` and `path`, returning a typed API failure on rejection.
+/// Reads JSON as `T` from `path` of `host`'s API, with `shared`'s `glab`.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a host that isn't bare; the sign-in or rate-limit
+/// repair when that is what `host` answered; `GlabFailed` for any other
+/// refusal and for a body of another shape.
 pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
     shared: &Shared,
     host: &str,
@@ -518,6 +524,9 @@ pub(crate) async fn gitlab_json<T: serde::de::DeserializeOwned>(
         });
     }
     let answer = crate::glab::api(&shared.config, host, "GET", path, &[], None).await?;
+    if let Some(failure) = crate::integrations::trackers::glab_repair(&answer, host) {
+        return Err(failure);
+    }
     if !answer.ok() {
         return Err(Failure::GlabFailed {
             command: ensemblr_protocol::GlabCommand::Api,

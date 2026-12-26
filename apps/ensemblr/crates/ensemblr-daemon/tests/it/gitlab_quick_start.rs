@@ -37,6 +37,36 @@ async fn the_user_namespace_is_available_without_groups() {
     daemon.close();
 }
 
+/// A signed-out host is answered with the sign-in repair, not a bare failure.
+#[tokio::test]
+async fn a_signed_out_host_asks_for_a_sign_in() {
+    let fixture = Fixture::new();
+    fixture.write_api(
+        Forge::Gitlab,
+        "GET",
+        "user",
+        401,
+        None,
+        r#"{"message":"401 Unauthorized"}"#,
+    );
+    let daemon = fixture.open();
+
+    let answer = daemon
+        .request(Request::Settings(SettingsRequest::ListForgeOwners {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+        }))
+        .await;
+
+    assert_eq!(
+        answer,
+        Err(Failure::Review(ReviewFailure::GlabNotAuthenticated {
+            host: "gitlab.com".to_owned()
+        }))
+    );
+    daemon.close();
+}
+
 /// Group permissions control the picker and a private project publishes into the allowed namespace.
 #[tokio::test]
 async fn a_group_owner_can_publish_privately_while_a_developer_is_blocked() {
