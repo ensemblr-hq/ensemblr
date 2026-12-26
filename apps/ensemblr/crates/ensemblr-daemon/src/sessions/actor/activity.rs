@@ -258,7 +258,9 @@ impl Activity {
         self.foreground.remove(index)
     }
 
-    /// Applies a Harness patch for `id` and publishes live membership or status changes.
+    /// Applies a Harness patch for `id`'s `run`: its new `status`, whether it
+    /// `is_backgrounded` and whether that is an `error`. Publishes live
+    /// membership or status changes and returns what changed.
     fn update_task(
         &mut self,
         id: &str,
@@ -279,13 +281,11 @@ impl Activity {
         if self.known_task_mut(id, run).is_none() {
             return replaced;
         }
-        let uncertain = self.uncertain_stops.get_mut(id);
-        if let Some((_, before_stop)) = uncertain
-            && let Some(status) = status
-        {
-            *before_stop = status;
-        }
-        let uncertain = self.uncertain_stops.contains_key(id);
+        let uncertain = self
+            .uncertain_stops
+            .get_mut(id)
+            .map(|(_, before_stop)| *before_stop = status.unwrap_or(*before_stop))
+            .is_some();
         let Some((row, live)) = self.known_task_mut(id, run) else {
             return Update::None;
         };
