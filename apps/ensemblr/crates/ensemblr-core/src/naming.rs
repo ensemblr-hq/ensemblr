@@ -217,7 +217,7 @@ fn slug_words(label: &str, words: &[&str]) -> String {
 
 /// Joins `words` with spaces and capitalises the first character if it is
 /// a letter, of any script: "über cool" is "Über cool".
-fn capitalised_words(words: &[&str]) -> String {
+pub(crate) fn capitalised_words(words: &[&str]) -> String {
     capitalised(&words.join(" "))
 }
 
