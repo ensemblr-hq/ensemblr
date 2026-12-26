@@ -515,7 +515,8 @@ impl Actor {
     }
 }
 
-/// What a Task says when `agent`'s process ended by itself.
+/// What a Task says when `agent`'s process ended by itself, as `exit` reports
+/// it.
 fn describe_exit(exit: &Exit, agent: &str) -> String {
     let detail = record::sanitize(&exit_summary(exit.code, &exit.stderr));
     format!("{agent} stopped. Send a message to start it again. ({detail})")

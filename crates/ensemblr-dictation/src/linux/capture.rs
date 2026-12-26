@@ -177,13 +177,16 @@ impl fmt::Debug for Capture {
 
 impl Capture {
     /// Starts recording, keeping at most `limit` of audio, and returns once
-    /// audio flows.
+    /// audio flows. `app` names the stream to `PipeWire`.
+    ///
+    /// Once the thread runs, dropping the capture stops it, so every early
+    /// return does.
     ///
     /// # Errors
     ///
-    /// [`DictationError::AudioServer`] when `PipeWire` can't be reached or
-    /// the thread can't start, [`DictationError::NoMicrophone`] when the
-    /// stream doesn't start within [`START`].
+    /// [`DictationError::AudioServer`] when `PipeWire` can't be reached or the
+    /// thread can't start, [`DictationError::NoMicrophone`] when the stream
+    /// doesn't start within [`START`].
     pub(crate) fn start(app: &'static str, limit: Duration) -> Result<Self, DictationError> {
         let shared = Arc::new(Shared {
             recorded: Mutex::new(Recorded::new(limit)),
@@ -196,7 +199,6 @@ impl Capture {
             .name("dictation-capture".to_owned())
             .spawn(move || run(&for_thread, app, receiver, &ready))
             .map_err(|error| DictationError::AudioServer(error.to_string()))?;
-        // From here on dropping it stops the thread.
         let capture = Self {
             commands,
             thread: Some(thread),
@@ -256,7 +258,12 @@ impl Drop for Capture {
 /// it won't.
 type Ready = SyncSender<Result<(), DictationError>>;
 
-/// The thread's body: connects, then runs the loop until [`Command::Stop`].
+/// The thread's body: connects a stream named for `app` that records into
+/// `shared`, tells `ready` how that went, then runs the loop until `receiver`
+/// brings [`Command::Stop`].
+///
+/// The stop is recorded before the stream disconnects, whose state change it
+/// expects.
 fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<Command>, ready: &Ready) {
     pw::init();
     let connected = pw::main_loop::MainLoopRc::new(None).and_then(|main_loop| {
@@ -282,7 +289,6 @@ fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<Command>
     let on_stop = Arc::clone(shared);
     let _commands = receiver.attach(main_loop.loop_(), move |command| match command {
         Command::Stop => {
-            // Before the disconnect below, whose state change is expected.
             on_stop.recorded().stop();
             if let Some(main_loop) = quit.upgrade() {
                 main_loop.quit();
@@ -311,8 +317,16 @@ fn stream_properties(app: &str) -> pw::properties::PropertiesBox {
     }
 }
 
-/// Connects a capture stream to the default source that keeps what it
-/// hears in `shared`, and tells `ready` once it streams.
+/// Connects a capture stream on `core`, named for `app`, to the default
+/// source. It keeps what it hears in `shared` and tells `ready` once it
+/// streams.
+///
+/// Winding the stream down on a stop reports `Unconnected` (and may report an
+/// error) from inside `disconnect`, so state changes after a stop are ignored.
+///
+/// # Errors
+///
+/// The reason `PipeWire` gave when the stream can't be made or connected.
 fn connect(
     core: &pw::core::CoreRc,
     app: &str,
@@ -328,8 +342,6 @@ fn connect(
     let listener = stream
         .add_local_listener_with_user_data(())
         .state_changed(move |_, (), _, new| match new {
-            // Winding the stream down on a stop reports `Unconnected` (and
-            // may report an error) from inside `disconnect`.
             _ if on_state.recorded().stopping => {}
             StreamState::Streaming => {
                 if let Some(ready) = ready.take() {

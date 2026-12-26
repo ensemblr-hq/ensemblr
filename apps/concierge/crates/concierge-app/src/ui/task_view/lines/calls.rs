@@ -19,8 +19,9 @@ use crate::ui::parts::now_ms;
 use crate::ui::task_view::{TaskView, elsewhere_label};
 use crate::words::tr;
 
-/// The tool call at `item`, the history's row `index`: `open` when the user
-/// opened it, `cut_off` when its turn or its Subagent ended first.
+/// The line `view` draws for the tool call at `item`, the history's row
+/// `index`: `open` when the user opened it, `cut_off` when its turn or its
+/// Subagent ended first. `cx` is the app's context.
 pub(super) fn tool(
     view: &Entity<TaskView>,
     (index, item): (usize, usize),

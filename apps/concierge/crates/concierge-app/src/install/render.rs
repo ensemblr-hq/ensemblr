@@ -242,7 +242,12 @@ fn without_field_codes(line: &str) -> String {
     format!("Exec={}", kept.join(" "))
 }
 
-/// `line` with its `Exec` pointed at the AppImage; any other line as it is.
+/// `line` with its `Exec` pointed at `target`'s AppImage; any other line as it
+/// is.
+///
+/// # Errors
+///
+/// [`UnknownProgram`] when `Exec` names a program the AppImage doesn't hold.
 fn exec_line(line: &str, target: Target<'_>) -> Result<String, UnknownProgram> {
     let Some(command) = line.strip_prefix("Exec=") else {
         return Ok(line.to_owned());

@@ -895,6 +895,8 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
     rig.client.attach_folder(other.id, &wider).await.unwrap();
 }
 
+/// A running session refuses changes to what Tasks get; reading the Connectors
+/// is always fine.
 #[tokio::test(flavor = "multi_thread")]
 async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
     let rig = rig(Options::default()).await;
@@ -937,7 +939,6 @@ async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
         .await
         .unwrap_err();
     assert!(refusal(created).contains("no work can start or change outside its Task"));
-    // Reading them is always fine.
     rig.client
         .connectors(ConnectorScope::Defaults)
         .await

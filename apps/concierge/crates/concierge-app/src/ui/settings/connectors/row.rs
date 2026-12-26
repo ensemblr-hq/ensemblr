@@ -51,7 +51,11 @@ pub(super) struct RowState<'a> {
     pub(super) pointed: bool,
 }
 
-/// `info`'s row, and its tools under it while they show.
+/// `info`'s row, and its tools under it while they show. `state` says what the
+/// row needs besides its Connector, and `cx` gives the theme and whether the
+/// row is open.
+///
+/// Where the Connector comes from is a detail of the open row.
 pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let row = ConnectorRow::of(info);
@@ -98,7 +102,6 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
                     .flex_1()
                     .min_w_0()
                     .gap_1()
-                    // Where it comes from is a detail of the open row.
                     .child(title_line(
                         row.title.clone().into(),
                         row.origin.clone().filter(|_| expanded).map(Into::into),

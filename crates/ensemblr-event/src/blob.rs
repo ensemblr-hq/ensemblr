@@ -47,6 +47,11 @@ impl fmt::Display for BlobHash {
 impl FromStr for BlobHash {
     type Err = InvalidBlobHash;
 
+    /// The hash `text` spells.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidBlobHash`] unless `text` is 64 lowercase hex characters.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         hex::decode(text).map(Self).ok_or(InvalidBlobHash)
     }

@@ -237,8 +237,8 @@ impl RenderOnce for TitleBar {
     }
 }
 
-/// What a double click on the band does: on macOS what the system
-/// setting says, elsewhere maximize.
+/// What a double click on `window`'s band does, by its `chrome`: on macOS what
+/// the system setting says, elsewhere maximize.
 pub fn double_click(chrome: Chrome, window: &Window) {
     match chrome {
         Chrome::Mac { .. } => window.titlebar_double_click(),
@@ -315,9 +315,9 @@ fn window_controls(controls: WindowControls, window: &Window, cx: &App) -> impl 
         ))
 }
 
-/// A window control that runs `press`, square with the corners the app's
-/// buttons have. Close turns red under the pointer; the others only light
-/// up.
+/// The window control `id`, drawn as `icon` with `cx`'s theme, that runs
+/// `press`: square with the corners the app's buttons have. A `close` control
+/// turns red under the pointer; the others only light up.
 fn control(
     id: &'static str,
     icon: IconName,

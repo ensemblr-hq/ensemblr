@@ -361,6 +361,9 @@ mod tests {
         assert_eq!(super::mac_bundle(Path::new("/bin/ensemblr")), None);
     }
 
+    /// A connected Linear account for the tests: `id` makes its account id,
+    /// `name` is its organization's name and `key` both its organization id
+    /// and URL key.
     fn account(id: u128, name: &str, key: &str) -> LinearAccountInfo {
         LinearAccountInfo {
             capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,

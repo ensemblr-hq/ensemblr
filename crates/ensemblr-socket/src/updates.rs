@@ -80,11 +80,13 @@ macro_rules! update_operations {
                     .await
             }
 
-            /// Saves the local preference and applies it immediately.
+            /// Saves `enabled`, the local preference, and applies it
+            /// immediately.
             ///
             /// # Errors
             ///
-            /// The daemon refused the request or could not save the preference.
+            /// The daemon refused the request or could not save the
+            /// preference.
             pub async fn set_automatic_updates(&self, enabled: bool) -> Result<(), ClientError> {
                 match self
                     .request(Request::Updates(UpdateRequest::SetAutomatic { enabled }))
@@ -122,7 +124,12 @@ macro_rules! update_operations {
                 }
             }
 
-            /// Sends an install operation and returns its disposition.
+            /// Sends `request`, an install operation, and returns its
+            /// disposition.
+            ///
+            /// # Errors
+            ///
+            /// The daemon can't be reached, refuses or answers something else.
             async fn update_disposition(
                 &self,
                 request: UpdateRequest,

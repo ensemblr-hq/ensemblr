@@ -59,19 +59,22 @@ impl Client {
 
     /// All of `place`, read in chunks of [`BLOB_CHUNK_MAX`], with its stat.
     ///
+    /// A daemon refuses anything over [`STORE_MAX`], so a bigger size is a lie
+    /// that would have this read grow without end. The app caches by the
+    /// stat's hash, so bytes that don't match it, from a file rewritten that
+    /// the daemon's hash memory didn't notice, must not land there.
+    ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses, and
-    /// [`ClientError::Unexpected`] when it sends fewer bytes than it said
-    /// the file holds, says it holds more than a daemon serves, or sends
-    /// bytes whose SHA-256 isn't the stat's hash.
+    /// [`ClientError::Unexpected`] when it sends fewer bytes than it said the
+    /// file holds, says it holds more than a daemon serves, or sends bytes
+    /// whose SHA-256 isn't the stat's hash.
     pub async fn read_blob_all(
         &self,
         place: BlobPlace,
     ) -> Result<(BlobStat, Vec<u8>), ClientError> {
         let stat = self.stat_blob(place.clone()).await?;
-        // A daemon refuses anything larger, so a bigger size is a lie that
-        // would have this read grow without end.
         if stat.size > STORE_MAX {
             return Err(ClientError::Unexpected);
         }
@@ -87,8 +90,6 @@ impl Client {
             }
             bytes.extend_from_slice(&chunk);
         }
-        // The app caches by this hash: bytes that don't match it, from a file
-        // rewritten the daemon's hash memory didn't notice, must not land there.
         if BlobHash::of(&bytes) != stat.hash {
             return Err(ClientError::Unexpected);
         }

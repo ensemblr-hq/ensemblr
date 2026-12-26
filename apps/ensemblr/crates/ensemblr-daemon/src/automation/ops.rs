@@ -354,8 +354,12 @@ fn one(
         .ok_or(AutomationFailure::Unknown { automation })
 }
 
-/// `RunNow`: queues a run of an enabled, unchanged automation while no run
-/// holds the Project.
+/// `RunNow`: queues in `shared` a run of `project`'s `automation`, if it is
+/// enabled and unchanged and no run holds the Project.
+///
+/// # Errors
+///
+/// [`Denied`] when the run can't be queued.
 async fn run_now(
     shared: &Arc<Shared>,
     project: ProjectId,

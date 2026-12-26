@@ -180,7 +180,12 @@ impl Blobs {
     }
 }
 
-/// Reads `place` into `dir` unless its hash is there already.
+/// Reads `place` through `client` into `dir` unless its hash is there already,
+/// and answers the file's path.
+///
+/// # Errors
+///
+/// A [`BlobError`] when the read or the write fails.
 async fn fetch(client: &Client, dir: &Path, place: BlobPlace) -> Result<PathBuf, BlobError> {
     let stat = client.stat_blob(place.clone()).await?;
     let target = dir.join(file_name(&stat));

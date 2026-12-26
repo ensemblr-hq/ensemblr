@@ -41,13 +41,14 @@ impl DiscoveryItem for Transcript {
     }
 }
 
-/// Indexes every Claude Code transcript by its canonical recorded CWD in
-/// one bounded store walk.
+/// Indexes every Claude Code transcript under `claude_home`, Claude Code's
+/// config folder, by its canonical recorded CWD in one store walk bounded by
+/// `budget`.
 ///
 /// # Errors
 ///
-/// [`DiscoveryError`] when a directory cannot be read or the aggregate
-/// limits are exceeded.
+/// [`DiscoveryError`] when a directory cannot be read or the aggregate limits
+/// are exceeded.
 pub fn transcripts_by_cwd(
     claude_home: &Path,
     budget: &mut DiscoveryBudget,

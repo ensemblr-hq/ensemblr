@@ -109,7 +109,8 @@ fn save(config: &Entity<ConfigModel>, variables: Map<String, Value>, cx: &mut Ap
     });
 }
 
-/// Why Add refuses `name` beside the `existing` variables, if it does.
+/// Why Add refuses `name` beside the `existing` variables, if it does. Add
+/// never replaces: a variable's own row changes its value.
 fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
     if !is_variable_name(name) {
         Some(words::BAD_NAME.get())
@@ -118,7 +119,6 @@ fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
     } else if RESERVED.contains(&name) {
         Some(words::RESERVED_NAME.get())
     } else if existing.contains_key(name) {
-        // Add never replaces: the variable's own row changes its value.
         Some(words::ALREADY_SET.get())
     } else {
         None

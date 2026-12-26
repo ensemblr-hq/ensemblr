@@ -373,6 +373,7 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
     );
 }
 
+/// Codex's retries along the way are no failure of their own.
 #[test]
 fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
     let run = run(
@@ -405,7 +406,6 @@ fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
         "{:?}",
         result.errors
     );
-    // Codex's retries along the way are no failure of their own.
     let results = run
         .events
         .iter()

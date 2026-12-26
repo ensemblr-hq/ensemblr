@@ -356,8 +356,8 @@ fn sweep_sandbox_sessions(socket_directory: &Path) {
     }
 }
 
-/// Accepts clients until shutdown, then waits for their connections to
-/// close.
+/// Accepts clients on `listening` and serves them from `registry` until
+/// `stopping` says shutdown, then waits for their connections to close.
 async fn accept(listening: Listening, registry: Arc<Registry>, stopping: watch::Receiver<bool>) {
     let serving = stopping.clone();
     let mut next = 0;

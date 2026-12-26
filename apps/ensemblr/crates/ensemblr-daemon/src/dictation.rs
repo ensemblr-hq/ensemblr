@@ -166,7 +166,8 @@ const fn kept(state: ModelState) -> u64 {
     }
 }
 
-/// `error` as the code the app words.
+/// `error` as the code the app words. The network, and anything new, can pass,
+/// so both are worded as a network problem to try again.
 fn problem(error: &DictationError) -> DictationProblem {
     match error {
         DictationError::NoDataDirectory => DictationProblem::Unsupported,
@@ -177,7 +178,6 @@ fn problem(error: &DictationError) -> DictationProblem {
         DictationError::Storage { .. } => DictationProblem::Storage,
         DictationError::NothingHeard => DictationProblem::NothingHeard,
         DictationError::Transcription(_) => DictationProblem::Transcription,
-        // The network, and anything new, can pass: try again.
         _ => DictationProblem::Network,
     }
 }

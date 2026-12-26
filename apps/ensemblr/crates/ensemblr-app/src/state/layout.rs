@@ -224,9 +224,12 @@ impl Layout {
         &self.saved
     }
 
-    /// Changes it as `change` says, redraws, and saves it once changes
-    /// pause, replacing the file whole, so a crash leaves the old layout or
-    /// the new one.
+    /// Changes it as `change` says, redraws through `cx`, and saves it once
+    /// changes pause, replacing the file whole, so a crash leaves the old
+    /// layout or the new one.
+    ///
+    /// A change to the window's own size and place alone changes no view, so
+    /// it doesn't redraw: a window drag would redraw the window on every move.
     pub(crate) fn update(
         &mut self,
         change: impl FnOnce(&mut SavedLayout),
@@ -237,8 +240,6 @@ impl Layout {
         if self.saved == before {
             return;
         }
-        // The window's own size and place change no view: a window drag
-        // doesn't redraw the window on every move.
         let only_window = SavedLayout {
             window: before.window,
             ..self.saved.clone()
@@ -246,8 +247,7 @@ impl Layout {
         if !only_window {
             cx.notify();
         }
-        // shortcut: a change in the last half second before quitting isn't
-        // written; add a flush to the quit path if that ever matters.
+        // shortcut: quitting drops the last half second's changes; flush on quit if that matters.
         let Some(file) = self.file.clone() else {
             return;
         };

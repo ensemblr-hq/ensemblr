@@ -647,23 +647,30 @@ pub enum HeadError {
     Io(io::Error),
 }
 
-/// Reads up to the blank line that ends the head. Returns the head, blank line
-/// included, and whatever followed it in the same reads.
+/// Reads `client` up to the blank line that ends the head. Returns the head,
+/// blank line included, and whatever followed it in the same reads.
+///
+/// # Errors
+///
+/// A [`HeadError`] when the head is too large or late, or the client can't be
+/// read.
 async fn read_head(client: &mut impl Client) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
     timeout(HEAD_TIMEOUT, read_head_bytes(client, MAX_HEAD))
         .await
         .map_err(|_elapsed| HeadError::Timeout)?
 }
 
-/// Reads `reader` up to the blank line that ends an HTTP request head.
-/// Returns the head, blank line included, and whatever followed it in the
-/// same reads.
+/// Reads `reader` up to the blank line that ends an HTTP request head. Returns
+/// the head, blank line included, and whatever followed it in the same reads.
+///
+/// Each read is searched from three bytes before it, as the terminator may
+/// straddle the previous one.
 ///
 /// # Errors
 ///
 /// [`HeadError::TooLarge`] when the head is over `limit` bytes,
-/// [`HeadError::Closed`] when the client ends first and [`HeadError::Io`]
-/// when reading fails; never [`HeadError::Timeout`].
+/// [`HeadError::Closed`] when the client ends first and [`HeadError::Io`] when
+/// reading fails; never [`HeadError::Timeout`].
 pub async fn read_head_bytes(
     reader: &mut (impl AsyncRead + Unpin),
     limit: usize,
@@ -675,7 +682,6 @@ pub async fn read_head_bytes(
         if read == 0 {
             return Err(HeadError::Closed);
         }
-        // The terminator may straddle the previous read.
         let from = buffer.len().saturating_sub(3);
         buffer.extend_from_slice(chunk.get(..read).unwrap_or_default());
         if let Some(offset) = find(buffer.get(from..).unwrap_or_default(), b"\r\n\r\n") {

@@ -242,9 +242,10 @@ async fn the_diagnostics_leave_out_who_the_account_is() {
     );
 }
 
+/// The fake `claude` signs in a moment after it starts, as Claude Code does
+/// once the user is done in the browser.
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_in_runs_claude_auth_login_until_claude_code_is_signed_in() {
-    // Claude Code signs in once the user is done in the browser.
     let setup = Setup::with_claude("2.1.296", "sleep 0.3; touch \"$dir/signed-in\"").await;
     assert_eq!(setup.check().await.status, ClaudeStatus::LoggedOut);
 
@@ -353,7 +354,6 @@ async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way
     setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let pid = setup.login_pid().await;
 
-    // The user signed in from a terminal instead.
     fs::write(setup.path("signed-in"), "").unwrap();
     let check = setup.check().await;
     gone(&pid).await;

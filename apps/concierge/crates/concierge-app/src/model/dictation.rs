@@ -23,6 +23,9 @@ pub(crate) enum Recovery {
 }
 
 /// What follows `error`.
+///
+/// Microphone, `PipeWire`, network, checksum, disk and `whisper.cpp` failures
+/// can all pass, so they, and anything new, are worth another try.
 pub(crate) const fn recovery(error: &DictationError) -> Recovery {
     match error {
         DictationError::ModelMissing => Recovery::Download,
@@ -31,8 +34,6 @@ pub(crate) const fn recovery(error: &DictationError) -> Recovery {
         DictationError::AlreadyDownloading => Recovery::Wait,
         DictationError::DownloadCancelled => Recovery::Quiet,
         DictationError::UnsupportedProcessor | DictationError::NoDataDirectory => Recovery::Hide,
-        // Microphone, PipeWire, network, checksum, disk and whisper.cpp
-        // failures can all pass; anything new is treated the same.
         _ => Recovery::Retry,
     }
 }

@@ -19,7 +19,8 @@ pub(crate) struct RootRow {
     pub(crate) off: Option<Off>,
 }
 
-/// The root's row: an environment variable locks it.
+/// `root`'s row, its path written against `home`: an environment variable
+/// locks it, and without `connected` to the daemon it is off.
 pub(crate) fn row(root: &RootInfo, home: Option<&Path>, connected: bool) -> RootRow {
     let environment = root.source == RootSource::Environment;
     RootRow {
@@ -48,7 +49,7 @@ pub(crate) struct Confirm {
 }
 
 impl Confirm {
-    /// `path`, as `verdict` judges it.
+    /// `path`, as `verdict` judges it, shown with `home` written `~`.
     pub(crate) fn of(path: PathBuf, verdict: RootVerdict, home: Option<&Path>) -> Self {
         Self {
             shown: shown_path(&path, home),

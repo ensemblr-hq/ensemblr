@@ -331,9 +331,13 @@ async fn dispatch(request: Request, hits: &mpsc::Sender<Hit>) -> Response {
     answered.await.unwrap_or(Answer::Stopping).into()
 }
 
-/// Reads up to the end of the request head. Answers the head and how many
-/// bytes of body came with it, or `None` when the head is larger than
+/// Reads `stream` up to the end of the request head. Answers the head and how
+/// many bytes of body came with it, or `None` when the head is larger than
 /// [`MAX_HEAD`].
+///
+/// # Errors
+///
+/// When reading `stream` fails.
 async fn read_head(stream: &mut TcpStream) -> io::Result<Option<(Vec<u8>, usize)>> {
     match read_head_bytes(stream, MAX_HEAD).await {
         Ok((head, body)) => Ok(Some((head, body.len()))),

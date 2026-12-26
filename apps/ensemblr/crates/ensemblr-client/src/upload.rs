@@ -43,6 +43,13 @@ impl Client {
         }
     }
 
+    /// Sends `bytes` to `upload` in parts of the daemon's `chunk` size, held
+    /// to [`BLOB_CHUNK_MAX`], then finishes it with their hash.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses a part or
+    /// the finish.
     async fn send_chunks(
         &self,
         upload: UploadId,

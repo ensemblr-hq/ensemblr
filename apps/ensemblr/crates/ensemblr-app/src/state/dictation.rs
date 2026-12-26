@@ -455,6 +455,9 @@ impl DictationModel {
         }));
     }
 
+    /// Starts a new recording, named `Ensemblr`: enters the starting phase,
+    /// redraws through `cx` and opens the microphone off the UI thread.
+    /// `started` takes what it answers.
     fn start_recording(&mut self, cx: &mut Context<'_, Self>) {
         self.starts += 1;
         let start = self.starts;

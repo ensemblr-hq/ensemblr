@@ -363,8 +363,8 @@ impl AutomationDraft {
         self.project = project;
     }
 
-    /// Makes `folder`, one of the draft's or its Project's, read only or
-    /// read and write for each Run.
+    /// Sets `folder`, one of the draft's or its Project's, to `mode`, read
+    /// only or read and write, for each Run.
     pub(crate) fn set_folder_mode(&mut self, folder: &Path, mode: FolderMode) {
         self.read_only = marked_paths(&self.read_only, folder, mode);
     }

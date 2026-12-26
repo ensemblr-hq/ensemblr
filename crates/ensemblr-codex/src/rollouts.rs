@@ -48,13 +48,13 @@ impl DiscoveryItem for Rollout {
     }
 }
 
-/// Indexes every Codex rollout by its canonical recorded CWD in one bounded
-/// store walk.
+/// Indexes every Codex rollout under `codex_home`, Codex's home folder, by its
+/// canonical recorded CWD in one store walk bounded by `budget`.
 ///
 /// # Errors
 ///
-/// [`DiscoveryError`] when a directory cannot be read or the aggregate
-/// limits are exceeded.
+/// [`DiscoveryError`] when a directory cannot be read or the aggregate limits
+/// are exceeded.
 pub fn rollouts_by_cwd(
     codex_home: &Path,
     budget: &mut DiscoveryBudget,

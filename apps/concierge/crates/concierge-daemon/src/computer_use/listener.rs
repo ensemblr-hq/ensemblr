@@ -29,7 +29,8 @@ const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 /// What a wrong or stale token is told.
 const REFUSED: &str = "Computer use stopped this request. Start the Task again.";
 
-/// Serves MCP servers until shutdown, then waits for their connections to
+/// Serves the MCP servers that connect to `listening`, as `registry` knows
+/// them, until `stopping` says shutdown, then waits for their connections to
 /// close.
 pub(crate) async fn accept(
     listening: Listening,

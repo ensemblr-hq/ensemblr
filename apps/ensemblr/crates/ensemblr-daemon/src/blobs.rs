@@ -359,6 +359,8 @@ mod tests {
         assert!(matches!(refused, Err(Failure::Blob(BlobFailure::Changed))));
     }
 
+    /// The sleep passes a coarse clock's tick, so the rewrite's change time
+    /// differs.
     #[test]
     fn a_file_rewritten_at_its_size_and_time_is_hashed_again() {
         let dir = tempfile::tempdir().unwrap();
@@ -366,7 +368,6 @@ mod tests {
         std::fs::write(&path, b"one").unwrap();
         let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         let (before, _) = hash_file(&path).unwrap();
-        // Past a coarse clock's tick, so the rewrite's change time differs.
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&path, b"two").unwrap();
         std::fs::File::options()

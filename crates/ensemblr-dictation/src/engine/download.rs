@@ -107,8 +107,19 @@ fn fill(
     receive(body.reader, file, hasher, have, expected, progress, partial)
 }
 
-/// Checks the whole `file` against `expected`, then renames it to `path`. A
-/// file with the wrong checksum is deleted.
+/// Checks the whole `file`, whose hash `hasher` holds, against `expected`,
+/// then renames it from `partial` to `path`. A file with the wrong checksum is
+/// deleted.
+///
+/// It is deleted while `file` still holds the lock, so no second download can
+/// take the bad part up between the unlock and the delete. The directory is
+/// synced to make the rename itself durable; a failure there leaves the model
+/// in place all the same.
+///
+/// # Errors
+///
+/// [`DictationError::ChecksumMismatch`] for a wrong checksum, or a storage
+/// error when the file can't be deleted or renamed.
 fn place(
     file: File,
     hasher: Sha256,
@@ -117,8 +128,6 @@ fn place(
     path: &Path,
 ) -> Result<(), DictationError> {
     if hex::encode(&hasher.finalize()) != expected.sha256 {
-        // Deleted while `file` still holds the lock, so no second download
-        // can take the bad part up between the unlock and the delete.
         fs::remove_file(partial).map_err(DictationError::storage(partial))?;
         drop(file);
         return Err(DictationError::ChecksumMismatch);
@@ -126,8 +135,6 @@ fn place(
     file.sync_all().map_err(DictationError::storage(partial))?;
     fs::rename(partial, path).map_err(DictationError::storage(path))?;
     if let Some(directory) = path.parent() {
-        // Makes the rename itself durable; a failure here leaves the model
-        // in place all the same.
         let _ = File::open(directory).and_then(|directory| directory.sync_all());
     }
     Ok(())
@@ -303,6 +310,7 @@ mod tests {
 
     const MODEL: &[u8] = b"a whisper model, or near enough for a test";
 
+    /// The SHA-256 of `bytes` in lowercase hex.
     fn sha256(bytes: &[u8]) -> String {
         hex::encode(&Sha256::digest(bytes))
     }

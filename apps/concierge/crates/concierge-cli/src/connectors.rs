@@ -521,8 +521,13 @@ fn listing(report: &ConnectorsReport, scope: ConnectorScope, tools: bool) -> Str
     text
 }
 
-/// One Connector's lines: title, what it is and whether it works, and the
-/// settings.
+/// Appends one Connector's lines to `text`: title, what it is and whether it
+/// works, and the settings. `info` is the Connector, `report` what each layer
+/// says, `scope` the layer asked about, and `tools` adds a line per tool.
+///
+/// Below the defaults it also says what the layers below give: the defaults,
+/// or for a Task its Automation's or its Project's say over them. Writing to a
+/// `String` can't fail, so each write's result is dropped.
 fn block(
     text: &mut String,
     info: &ConnectorInfo,
@@ -530,7 +535,6 @@ fn block(
     scope: ConnectorScope,
     tools: bool,
 ) {
-    // Writing to a String can't fail.
     let title = ConnectorName::title_of(&info.name);
     if title == info.name {
         let _infallible = writeln!(text, "{}", render::visible(title));
@@ -550,8 +554,6 @@ fn block(
         tool_count(info.tools.len())
     );
     if let Some(noun) = scope_noun(scope) {
-        // What the layers below give: the defaults, or for a Task its
-        // Automation's or its Project's say over them.
         let _infallible = writeln!(text, "  Without a choice here: {}", info.inherited);
         let said = match says(report, &info.name) {
             Says::Named(setting) => setting.to_string(),

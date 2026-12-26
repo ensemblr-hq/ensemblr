@@ -167,6 +167,14 @@ impl HostedPrograms {
         Self::start_with(programs, environment, working_directory, Some(on_started)).await
     }
 
+    /// What [`Self::start`] and [`Self::start_recorded`] share: listens for
+    /// `programs`, giving each a token, to run each with `environment` in
+    /// `working_directory` when its pipe connects. `on_started`, when set,
+    /// hears the process group of each one started.
+    ///
+    /// # Errors
+    ///
+    /// As [`HostedPrograms::start`].
     async fn start_with(
         programs: Vec<HostedProgram>,
         environment: Vec<(OsString, OsString)>,

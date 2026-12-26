@@ -129,6 +129,12 @@ impl LoginItems for XdgAutostart {
         })
     }
 
+    /// Writes or removes the autostart entry so it matches `on`, and answers
+    /// what it then reads.
+    ///
+    /// # Errors
+    ///
+    /// The entry's path and why, when it can't be read, written or removed.
     fn set(&self, on: bool) -> Result<OpenAtLogin, String> {
         let failed = |error: std::io::Error| format!("{}: {error}", self.path.display());
         match (self.read()?.on, on) {

@@ -47,13 +47,13 @@ impl DiscoveryItem for DiscoveredSession {
     }
 }
 
-/// Indexes every Pi session by its canonical recorded CWD in one bounded
-/// store walk.
+/// Indexes every Pi session under `pi_home`, Pi's home folder, by its
+/// canonical recorded CWD in one store walk bounded by `budget`.
 ///
 /// # Errors
 ///
-/// [`DiscoveryError`] when a directory cannot be read or the aggregate
-/// limits are exceeded.
+/// [`DiscoveryError`] when a directory cannot be read or the aggregate limits
+/// are exceeded.
 pub fn sessions_by_cwd(
     pi_home: &Path,
     budget: &mut DiscoveryBudget,

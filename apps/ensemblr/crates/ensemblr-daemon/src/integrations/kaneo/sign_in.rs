@@ -183,10 +183,12 @@ fn relayable(uri: &str) -> bool {
         .is_some_and(|port| port != 0)
 }
 
-/// `FinishKaneoSignIn` → `KaneoSignedIn`: the code the app's callback
-/// caught, for a relayed attempt. The `state` is compared in constant time;
-/// the attempt is used up whatever the answer.
+/// `FinishKaneoSignIn` → `KaneoSignedIn`: the `code` the app's callback
+/// caught, for the relayed `attempt`, finished in `shared`. The `state` is
+/// compared in constant time; the attempt is used up whatever the answer.
+///
 /// # Errors
+///
 /// Returns typed sign-in, callback or service failures.
 pub(super) async fn finish_relayed(
     shared: &Arc<Shared>,
