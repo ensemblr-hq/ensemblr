@@ -109,19 +109,29 @@ fn settings<'a>(app: &Entity<AppState>, cx: &'a mut TestAppContext) -> &'a mut V
     .1
 }
 
-/// Verifies key connect then feed reconnect required.
-/// Test context inputs drive the view; returns nothing.
-#[gpui::test]
-fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
-    let fake = daemon();
-    let runtime = runtime::start().expect("runtime starts");
+/// Returns an app connected to `fake` once its integrations are in, through
+/// `cx`, and the runtime its client runs on, which the test keeps alive.
+fn informed(
+    fake: &FakeDaemon,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, tokio::runtime::Runtime) {
+    let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
     let app =
         cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.issues().info.is_some())
     });
+    (app, runtime)
+}
+
+/// Verifies key connect then feed reconnect required.
+/// Test context inputs drive the view; returns nothing.
+#[gpui::test]
+fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = daemon();
+    let (app, _runtime) = informed(&fake, cx);
     let window = settings(&app, cx);
     accounts(window);
     let connect = ensemblr_ui::probe::bounds("kaneo-connect").expect("Connect Kaneo is rendered");
@@ -231,13 +241,7 @@ fn late_browser_reply(after_fade: bool, cx: &mut TestAppContext) {
             _ => done(),
         }
     });
-    let runtime = runtime::start().expect("runtime");
-    let io = Io::new(runtime.handle().clone());
-    let app =
-        cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
-    wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.issues().info.is_some())
-    });
+    let (app, _runtime) = informed(&fake, cx);
     let window = settings(&app, cx);
     window.update(|window, cx| {
         cx.set_reduce_motion(!after_fade);
@@ -313,13 +317,7 @@ fn leaving_an_opened_browser_attempt_is_expected_cancellation(cx: &mut TestAppCo
             _ => done(),
         }
     });
-    let runtime = runtime::start().expect("runtime");
-    let io = Io::new(runtime.handle().clone());
-    let app =
-        cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
-    wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.issues().info.is_some())
-    });
+    let (app, _runtime) = informed(&fake, cx);
     let window = settings(&app, cx);
     let form = window.update(|window, cx| {
         cx.set_reduce_motion(true);

@@ -66,12 +66,7 @@ pub(crate) fn session(n: u128, state: SessionState, unread: u32) -> SessionSumma
 pub(crate) fn offline(sessions: Vec<SessionSummary>, cx: &mut TestAppContext) -> Entity<AppState> {
     cx.update(ensemblr_ui::theme::init);
     let mut app = AppState::offline();
-    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
-        projects: vec![project(1, "ensemblr")],
-        workspaces: vec![workspace(1, 1, "One"), workspace(2, 1, "Two")],
-        sessions,
-        harnesses: Vec::new(),
-    }));
+    app.fold(resubscribed(sessions));
     cx.new(|_| app.selecting(workspace_id(1)))
 }
 
@@ -543,11 +538,7 @@ fn two_kept_previews_of_one_path_are_told_apart_by_the_childs_name(cx: &mut Test
         app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)), cx);
     });
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let review = review_beside(&app, &chat, cx);
     for worktree in [None, Some(children[0].id)] {
         let preview = Preview::Diff {
             worktree,
@@ -588,24 +579,39 @@ fn two_kept_previews_of_one_path_are_told_apart_by_the_childs_name(cx: &mut Test
     );
 }
 
+/// Returns a review state over `app` that `chat` follows, made through `cx`.
+fn review_beside(
+    app: &Entity<AppState>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> Entity<ReviewState> {
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    review
+}
+
+/// Returns the preview of `path`'s diff over Workspace 1's changes.
+fn diff(path: &str) -> Preview {
+    Preview::Diff {
+        worktree: None,
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse(path).unwrap(),
+    }
+}
+
 #[gpui::test]
 fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_back(
     cx: &mut TestAppContext,
 ) {
     let app = offline(Vec::new(), cx);
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let review = review_beside(&app, &chat, cx);
     let open = |path: &str, cx: &mut VisualTestContext| {
-        let preview = Preview::Diff {
-            worktree: None,
-            workspace: workspace_id(1),
-            source: ensemblr_core::review::DiffSource::AllChanges,
-            path: ensemblr_core::RepoPath::parse(path).unwrap(),
-        };
+        let preview = diff(path);
         cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
         cx.run_until_parked();
     };
@@ -628,18 +634,15 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
     let tabs = tabs(&chat, cx);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).previews().tabs().len()), 1);
 
-    // Kept, it stays beside the next one.
     cx.update(|_, cx| review.update(cx, |_, cx| cx.emit(KeepPreview)));
     open("src/c.rs", cx);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).previews().tabs().len()), 2);
     assert_eq!(surface_title(&chat, cx).as_deref(), Some("src/c.rs"));
 
-    // Close Tab closes the preview in front, and the chat comes back.
     run(&chat, ChatTabCommand::CloseTab, cx);
     assert_eq!(surface_title(&chat, cx), None);
     assert_eq!(cx.update(|_, cx| tabs.read(cx).previews().tabs().len()), 1);
 
-    // A chat tab in front hides the preview tab without closing it.
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_preview(0, cx)));
     assert_eq!(surface_title(&chat, cx).as_deref(), Some("src/b.rs"));
     run(&chat, ChatTabCommand::GoToTab(1), cx);
@@ -651,17 +654,7 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
 fn the_panels_selected_file_follows_the_preview_tab_in_front(cx: &mut TestAppContext) {
     let app = offline(Vec::new(), cx);
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
-    let diff = |path: &str| Preview::Diff {
-        worktree: None,
-        workspace: workspace_id(1),
-        source: ensemblr_core::review::DiffSource::AllChanges,
-        path: ensemblr_core::RepoPath::parse(path).unwrap(),
-    };
+    let review = review_beside(&app, &chat, cx);
     let front = |cx: &mut VisualTestContext| cx.update(|_, cx| review.read(cx).front().cloned());
 
     cx.update(|_, cx| review.update(cx, |review, cx| review.open(diff("src/a.rs"), cx)));
@@ -672,17 +665,14 @@ fn the_panels_selected_file_follows_the_preview_tab_in_front(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(front(cx), Some(diff("src/b.rs")));
 
-    // Another preview tab in front takes the selection with it.
     let tabs = tabs(&chat, cx);
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_preview(0, cx)));
     cx.run_until_parked();
     assert_eq!(front(cx), Some(diff("src/a.rs")));
 
-    // Behind a chat tab, no file is selected.
     run(&chat, ChatTabCommand::GoToTab(1), cx);
     assert_eq!(front(cx), None);
 
-    // Closing the preview tab in front lets the selection go.
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_preview(1, cx)));
     cx.run_until_parked();
     assert_eq!(front(cx), Some(diff("src/b.rs")));
@@ -695,17 +685,8 @@ fn the_panels_selected_file_follows_the_preview_tab_in_front(cx: &mut TestAppCon
 fn a_preview_tab_that_goes_drops_its_surface_and_document(cx: &mut TestAppContext) {
     let app = offline(Vec::new(), cx);
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
-    let preview = Preview::Diff {
-        worktree: None,
-        workspace: workspace_id(1),
-        source: ensemblr_core::review::DiffSource::AllChanges,
-        path: ensemblr_core::RepoPath::parse("src/a.rs").unwrap(),
-    };
+    let review = review_beside(&app, &chat, cx);
+    let preview = diff("src/a.rs");
     cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
     cx.run_until_parked();
     let (surface, doc) = cx.update(|window, cx| {
@@ -1108,17 +1089,8 @@ fn the_strip_keeps_a_gap_before_n_more_and_new_tab_on_the_labels_line(cx: &mut T
 fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut TestAppContext) {
     let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
-    let preview = Preview::Diff {
-        worktree: None,
-        workspace: workspace_id(1),
-        source: ensemblr_core::review::DiffSource::AllChanges,
-        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
-    };
+    let review = review_beside(&app, &chat, cx);
+    let preview = diff("deny.toml");
     cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
     cx.run_until_parked();
     let chat_tab = bounds_of("chat-tab-0", cx);
@@ -1142,17 +1114,8 @@ type ReadPref = fn(crate::state::review::Prefs) -> bool;
 fn the_code_surfaces_icon_toggles_turn_on_and_off(cx: &mut TestAppContext) {
     let app = offline(Vec::new(), cx);
     let (chat, cx) = window(&app, cx);
-    let review = cx.update(|_, cx| {
-        let layout = cx.new(|_| Layout::in_memory());
-        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
-    });
-    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
-    let preview = Preview::Diff {
-        worktree: None,
-        workspace: workspace_id(1),
-        source: ensemblr_core::review::DiffSource::AllChanges,
-        path: ensemblr_core::RepoPath::parse("deny.toml").unwrap(),
-    };
+    let review = review_beside(&app, &chat, cx);
+    let preview = diff("deny.toml");
     cx.update(|_, cx| review.update(cx, |review, cx| review.open(preview, cx)));
     cx.run_until_parked();
     cx.update(|window, cx| chat.update(cx, |chat, cx| chat.build_views(window, cx)));

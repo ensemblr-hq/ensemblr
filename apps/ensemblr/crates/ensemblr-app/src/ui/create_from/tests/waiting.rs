@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use ensemblr_client::{Client, WorkspacesEvent};
+use ensemblr_client::Client;
 use ensemblr_core::ProjectId;
 use ensemblr_core::integrations::TrackerIssue;
 use ensemblr_ui::dialog::Question;
@@ -17,11 +17,10 @@ use super::super::filters::IssueFilter;
 use super::super::testing::{linear_issue, reconnect_studio, relist};
 use super::super::{CreateFrom, RowKey};
 use super::cloning::{create_on, on_branches};
-use super::elsewhere::{dialog_over, env, here, there, two_machines};
+use super::elsewhere::{dialog_over, disconnect_studio, env, here, there, two_machines};
 use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
 use crate::model::workspaces::testing::project_id;
-use crate::state::app::{AppState, Feed};
-use crate::state::environments::Slot;
+use crate::state::app::AppState;
 use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_closed, wait_until};
 
@@ -180,16 +179,7 @@ fn a_listing_machine_that_drops_out_lists_a_connected_copy(cx: &mut TestAppConte
     let fake = big_tasty(Clones::default());
     let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
+    disconnect_studio(&app, window);
 
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx));
@@ -218,20 +208,6 @@ fn an_issue_the_destination_is_not_signed_in_for_clones_nothing(cx: &mut TestApp
     assert_eq!(fake.requests("clone_project"), Vec::<Value>::new());
     assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
     assert!(window.update(WindowExt::has_active_dialog));
-}
-
-/// Takes Studio off the network in `app`, through `window`.
-fn disconnect_studio(app: &Entity<AppState>, window: &mut VisualTestContext) {
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
 }
 
 #[gpui::test]

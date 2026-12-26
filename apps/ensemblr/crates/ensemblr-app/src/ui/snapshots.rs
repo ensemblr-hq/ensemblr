@@ -10,7 +10,7 @@ mod automations;
 mod board;
 pub(crate) mod chat;
 mod control;
-mod cutover;
+pub(crate) mod cutover;
 mod dictation;
 mod environments;
 mod fix_scenes;

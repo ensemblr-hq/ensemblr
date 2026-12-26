@@ -131,15 +131,7 @@ fn crowded_app_window(
     layout.update(cx, |layout, cx| {
         layout.update(|saved| saved.open.sidebar = true, cx);
     });
-    let chrome = ensemblr_ui::title_bar::Chrome::Linux {
-        controls: gpui::WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
+    let chrome = crate::ui::cutover::tests::linux();
     let (_, window) = cx.add_window_view(|window, cx| {
         let main =
             cx.new(|cx| crate::ui::main_window::MainWindow::new(app, layout, chrome, window, cx));

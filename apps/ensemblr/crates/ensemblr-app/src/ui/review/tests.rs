@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::commands::on_file;
 use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep, show_merge};
+use super::fixtures::diff_content;
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::testing::check;
 use crate::model::review::diff_rows::DiffRow;
@@ -54,11 +55,6 @@ fn diff_preview() -> Preview {
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("src/state/review.rs").unwrap(),
     }
-}
-
-/// The diff fixture the snapshots draw.
-fn diff_content() -> Content {
-    super::fixtures::diff_content()
 }
 
 /// A preview of the worktree file at `path`.
@@ -748,16 +744,8 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
         front_path(Some(diff_preview()), cx).as_deref(),
         Some("src/state/review.rs")
     );
-    let file = Preview::File {
-        worktree: None,
-        workspace: workspace_id(1),
-        file: ensemblr_client::FileRef::Workspace {
-            path: ensemblr_core::RepoPath::parse("README.md").unwrap(),
-        },
-    };
+    let file = file_preview("README.md");
     assert_eq!(front_path(Some(file), cx).as_deref(), Some("README.md"));
-    // A chat tab in front, another Workspace's preview, a file outside the
-    // worktree: no row is selected.
     assert_eq!(front_path(None, cx), None);
     let elsewhere = Preview::Conflict {
         workspace: workspace_id(2),

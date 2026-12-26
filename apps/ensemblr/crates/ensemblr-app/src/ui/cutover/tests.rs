@@ -9,6 +9,7 @@ use crate::state::app::AppState;
 use crate::state::fake_daemon::wait_until_window;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
+use crate::ui::snapshots::cutover::{empty_plan, scanned};
 
 #[gpui::test]
 fn the_footer_and_its_actions_stay_inside_the_overlay(cx: &mut TestAppContext) {
@@ -17,17 +18,7 @@ fn the_footer_and_its_actions_stay_inside_the_overlay(cx: &mut TestAppContext) {
     let mut model = CutoverModel::default();
     model.begin_scan("/home/p/Ensemblr".into());
     app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
-    let chrome = Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
-    let layout = cx.new(|_| Layout::in_memory());
-    let (_, cx) = cx.add_window_view(|window, cx| MainWindow::new(app, layout, chrome, window, cx));
+    let cx = open_window(app, cx);
     cx.run_until_parked();
 
     let root = cx.debug_bounds("cutover-root").expect("the overlay");
@@ -51,49 +42,14 @@ fn opened(model: CutoverModel, cx: &mut TestAppContext) -> &mut gpui::VisualTest
     cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
-    let chrome = Chrome::Linux {
-        controls: WindowControls::default(),
-        decorated: true,
-    };
-    let layout = cx.new(|_| Layout::in_memory());
-    let (_, cx) = cx.add_window_view(|window, cx| MainWindow::new(app, layout, chrome, window, cx));
+    let cx = open_window(app, cx);
     cx.run_until_parked();
     cx
 }
 
-/// A review whose plan, of nothing to move, is on screen and may run.
-fn reviewed_nothing() -> CutoverModel {
-    use ensemblr_core::cutover::{
-        ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan,
-    };
-    let path = |path: &str| CutoverPath::from_path(std::path::Path::new(path)).unwrap();
-    let plan = CutoverPlan::from_facts(CutoverFacts {
-        places: CutoverPlaces {
-            source_root: path("/home/p/Ensemblr"),
-            source_config: path("/home/p/.config/ensemblr"),
-            destination_root: path("/home/p/Ensemblr"),
-            destination_config: path("/home/p/.config/ensemblr"),
-            destination_data: path("/home/p/.local/share/dev.ensemblr.app"),
-        },
-        root_identity: ensemblr_core::cutover::CutoverRootIdentity::default(),
-        config_digest: ConfigDigest::of(b"nothing to move"),
-        config: ensemblr_core::cutover::CutoverConfig::default(),
-        projects: Vec::new(),
-        workspaces: Vec::new(),
-        sessions: Vec::new(),
-        skips: Vec::new(),
-        not_migrated: Vec::new(),
-    })
-    .unwrap();
-    let mut model = CutoverModel::default();
-    let request = model.begin_scan("/home/p/Ensemblr".into());
-    assert!(model.finish_scan(request, Ok(plan)));
-    model
-}
-
 #[gpui::test]
 fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
-    let cx = opened(reviewed_nothing(), cx);
+    let cx = opened(scanned(Ok(empty_plan())), cx);
     assert!(
         cx.debug_bounds("cutover-close").is_some(),
         "Close shows in every state"
@@ -104,7 +60,7 @@ fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reopening_while_an_apply_runs_keeps_that_apply(cx: &mut TestAppContext) {
     use crate::model::{View, cutover::CutoverStage};
-    let mut model = reviewed_nothing();
+    let mut model = scanned(Ok(empty_plan()));
     let (request, _, _) = model.begin_apply().unwrap();
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
@@ -127,7 +83,7 @@ fn reopening_while_an_apply_runs_keeps_that_apply(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reopening_while_a_decline_runs_keeps_that_decline(cx: &mut TestAppContext) {
     use crate::model::View;
-    let mut model = reviewed_nothing();
+    let mut model = scanned(Ok(empty_plan()));
     model.confirm_decline(true);
     let request = model.begin_decline().unwrap();
     let app = cx.new(|_| AppState::offline());
@@ -146,7 +102,7 @@ fn reopening_while_a_decline_runs_keeps_that_decline(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_apply_offers_check_again_beside_its_plan(cx: &mut TestAppContext) {
     use crate::model::cutover::CutoverProblem;
-    let mut model = reviewed_nothing();
+    let mut model = scanned(Ok(empty_plan()));
     let (request, _, _) = model.begin_apply().unwrap();
     let stale = CutoverProblem::Message("The plan changed.".to_owned());
     assert!(model.finish_apply(request, Err(stale)));
@@ -205,7 +161,7 @@ fn first_launch_opens_before_acknowledging_and_can_apply_an_empty_plan(cx: &mut 
     assert_eq!(requests[3]["confirmed_root"], "/home/p/Ensemblr");
     assert_eq!(
         requests[3]["fingerprint"],
-        reviewed_nothing()
+        scanned(Ok(empty_plan()))
             .reviewed_fingerprint()
             .unwrap()
             .to_string()
@@ -503,7 +459,7 @@ fn connected_with(
 
     FakeDaemon::allow(cx);
     cx.update(|cx| theme::init_with(Look::Ensemblr, cx));
-    let empty = reviewed_nothing();
+    let empty = scanned(Ok(empty_plan()));
     let plan = empty.plan().unwrap().clone();
     let fake = FakeDaemon::start_with_offer(true, move |request| {
         answer(request, &plan).unwrap_or_else(|| match request["type"].as_str() {
@@ -564,13 +520,19 @@ pub(crate) fn open_window(
     app: gpui::Entity<AppState>,
     cx: &mut TestAppContext,
 ) -> &mut gpui::VisualTestContext {
-    let chrome = Chrome::Linux {
-        controls: WindowControls::default(),
-        decorated: true,
-    };
+    let chrome = linux();
     let layout = cx.new(|_| Layout::in_memory());
     cx.add_window_view(|window, cx| MainWindow::new(app, layout, chrome, window, cx))
         .1
+}
+
+/// Returns the Chrome of a decorated Linux window with every window control,
+/// for tests.
+pub(crate) fn linux() -> Chrome {
+    Chrome::Linux {
+        controls: WindowControls::default(),
+        decorated: true,
+    }
 }
 
 /// Runs the window of `cx`, drawing a frame after each look, until the daemon

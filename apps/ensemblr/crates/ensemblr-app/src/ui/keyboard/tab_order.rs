@@ -10,10 +10,7 @@ use std::collections::BTreeSet;
 use ensemblr_client::SessionState;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_ui::theme::{self, Look};
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{
-    AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext, WindowControls,
-};
+use gpui::{AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext};
 
 use crate::model::View;
 use crate::model::dock::DockTab;
@@ -23,6 +20,7 @@ use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
+use crate::ui::cutover::tests::linux;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::fixtures as review_data;
 use crate::ui::snapshots::chat::timeline;
@@ -32,18 +30,6 @@ const PRESSES: usize = 200;
 
 /// The crowded fixtures' selected Workspace.
 const SELECTED: u128 = 1;
-
-fn linux() -> Chrome {
-    Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    }
-}
 
 /// The Main window on the selected Workspace with every region open: its
 /// chat tabs and a Session's transcript, the right panel on Changes and

@@ -2,8 +2,7 @@
 //! stays over it.
 
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{AppContext as _, Entity, TestAppContext, WindowControls};
+use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::json;
 
 use crate::model::View;
@@ -13,10 +12,8 @@ use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
-use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
-use crate::ui::main_window::MainWindow;
 
 /// The wizard's and the config's entities, offline, the config fed
 /// `completed_at`.
@@ -138,19 +135,7 @@ fn rerun_doesnt_clear_completed_at(cx: &mut TestAppContext) {
 fn the_title_band_stays_over_the_wizard(cx: &mut TestAppContext) {
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
     let (app, _, onboarding) = offline(None, cx);
-    let chrome = Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
-    let layout = cx.new(|_| Layout::in_memory());
-    let shown = app.clone();
-    let (_, cx) =
-        cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
+    let cx = crate::ui::cutover::tests::open_window(app.clone(), cx);
     onboarding.update(cx, Onboarding::first_run);
     cx.run_until_parked();
 

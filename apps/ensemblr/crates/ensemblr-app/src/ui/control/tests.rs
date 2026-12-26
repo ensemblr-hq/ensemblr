@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use ensemblr_client::{
     ConfirmationKind, ControlEvent, FocusPanel, FocusTarget, PendingConfirmation, SessionState,
@@ -25,20 +24,8 @@ use crate::state::control::Confirmations;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 use crate::state::layout::Layout;
 use crate::ui::chat::view::ChatTabsView;
+use crate::ui::chat::view::tests::settle;
 use crate::ui::main_window::MainWindow;
-
-/// Runs the window until `done` holds, as the fake answers in real time.
-fn settle(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let started = std::time::Instant::now();
-    while !done(cx) {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the window never got there"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-        cx.run_until_parked();
-    }
-}
 
 #[gpui::test]
 fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {

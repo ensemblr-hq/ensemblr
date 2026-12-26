@@ -1,7 +1,6 @@
 //! The Issues view's New Workspace picker: what it lists, on which Machine,
 //! and what creating from it asks for.
 
-use ensemblr_client::integrations::TrackersEvent;
 use ensemblr_core::integrations::{LinearAccountId, TrackerIssue};
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use serde_json::json;
@@ -35,26 +34,15 @@ fn opened<'a>(
     tokio::runtime::Runtime,
 ) {
     let (app, runtime, window) = super::super::connected(fake, cx);
-    let picker = window.update(|window, cx| {
-        let issues = crate::ui::create_from::testing::long_backlog()
-            .into_iter()
-            .map(|issue| TrackerIssue {
-                account: Some(account.into()),
-                ..issue
-            })
-            .collect();
-        app.update(cx, |app, cx| {
-            crate::state::trackers::receive(
-                &mut app.trackers.backlog,
-                TrackersEvent::Resubscribed {
-                    issues,
-                    freshness: Vec::new(),
-                },
-            );
-            cx.notify();
-        });
-        super::show(&app, None, window, cx)
-    });
+    let issues = crate::ui::create_from::testing::long_backlog()
+        .into_iter()
+        .map(|issue| TrackerIssue {
+            account: Some(account.into()),
+            ..issue
+        })
+        .collect();
+    crate::ui::create_from::testing::relist(&app, issues, window);
+    let picker = window.update(|window, cx| super::show(&app, None, window, cx));
     window.run_until_parked();
     window.update(|window, cx| window.draw(cx).clear(cx));
     window.update(|window, cx| window.draw(cx).clear(cx));
@@ -249,11 +237,9 @@ fn a_picker_keeps_its_repository_when_an_earlier_clone_connects(cx: &mut TestApp
 /// picker on the button row.
 #[gpui::test]
 fn a_picker_whose_machine_drops_out_keeps_its_repository_name(cx: &mut TestAppContext) {
-    use ensemblr_client::WorkspacesEvent;
     use gpui::AppContext as _;
 
-    use crate::state::app::{AppState, Feed};
-    use crate::state::environments::Slot;
+    use crate::state::app::AppState;
 
     cx.update(|cx| {
         gpui_component::init(cx);
@@ -263,16 +249,7 @@ fn a_picker_whose_machine_drops_out_keeps_its_repository_name(cx: &mut TestAppCo
     let (picker, cx) =
         cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
     cx.update(|_, cx| picker.update(cx, |picker, cx| picker.retarget(project_id(101), cx)));
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    cx.run_until_parked();
+    selection::drop_studio(&app, cx);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     picker.read_with(cx, |picker, cx| {
         let app = picker.app.read(cx);
@@ -609,17 +586,13 @@ fn the_issue_picker_holds_still_while_it_creates(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
     use crate::state::fake_daemon::cloning::{Clones, big_tasty};
-    use crate::state::fake_daemon::wait_until;
 
     let fake = big_tasty(Clones {
         refused: 1,
         ..Clones::default()
     });
     let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
-    wait_until(window, |cx| {
-        cx.run_until_parked();
-        picker.read_with(cx, |picker, _| picker.making.is_none())
-    });
+    selection::wait_for_refusal(&picker, window);
     draw(window);
     assert!(window.debug_bounds("issue-failed").is_some());
 
@@ -638,10 +611,8 @@ fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
 /// connected copy, the destination as picked.
 #[gpui::test]
 fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut TestAppContext) {
-    use crate::state::app::{AppState, Feed};
-    use crate::state::environments::Slot;
+    use crate::state::app::AppState;
     use crate::state::fake_daemon::cloning::{Clones, big_tasty, big_tasty_env, with_big_tasty};
-    use ensemblr_client::WorkspacesEvent;
     use gpui::AppContext as _;
 
     cx.update(|cx| {
@@ -660,16 +631,7 @@ fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut Tes
         });
     });
 
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    cx.run_until_parked();
+    selection::drop_studio(&app, cx);
 
     picker.read_with(cx, |picker, _| {
         assert_eq!(picker.project, Some(project_id(1)));
@@ -703,10 +665,7 @@ fn a_failure_whose_issue_left_the_picker_is_said_in_a_toast(cx: &mut TestAppCont
         .expect("one of the two isn't selected");
     relist(&app, vec![left], window);
     release.send(()).expect("the clone waits");
-    wait_until(window, |cx| {
-        cx.run_until_parked();
-        picker.read_with(cx, |picker, _| picker.making.is_none())
-    });
+    selection::wait_for_refusal(&picker, window);
     draw(window);
 
     picker.read_with(window, |picker, _| assert_eq!(picker.failed, None));
