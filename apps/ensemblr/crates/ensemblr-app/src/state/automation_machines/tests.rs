@@ -139,8 +139,12 @@ fn two(cx: &mut TestAppContext) -> Two {
 
 /// [`two`] with `studio` as Studio's daemon.
 fn two_with(studio: FakeDaemon, cx: &mut TestAppContext) -> Two {
+    two_of(daemon(1), studio, cx)
+}
+
+/// [`two`] with `own` as this Machine's daemon and `studio` as Studio's.
+fn two_of(own: FakeDaemon, studio: FakeDaemon, cx: &mut TestAppContext) -> Two {
     FakeDaemon::allow(cx);
-    let own = daemon(1);
     let runtime = runtime::start().expect("a runtime");
     let io = Io::new(runtime.handle().clone());
     let dir = std::env::temp_dir().join(format!(
@@ -247,12 +251,7 @@ fn select_this_machine(two: &Two, cx: &mut TestAppContext) {
         ..here
     };
 
-    two.app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::AutomationHostChanged(Box::new(here))),
-            cx,
-        );
-    });
+    say(two, here, cx);
 }
 
 /// Studio's late `answer` to the page's first read arrives after the page
@@ -368,7 +367,7 @@ fn stopped(limit: u8) -> ensemblr_client::AutomationHost {
 }
 
 /// Gives `app` this Machine's word `said`.
-fn say(two: &Two, said: ensemblr_client::AutomationHost, cx: &mut VisualTestContext) {
+fn say(two: &Two, said: ensemblr_client::AutomationHost, cx: &mut TestAppContext) {
     two.app.update(cx, |app, cx| {
         let event = WorkspacesEvent::AutomationHostChanged(Box::new(said));
         app.receive(Feed::Event(event), cx);
@@ -499,4 +498,73 @@ fn changes_from_a_sleeping_machines_pane_go_to_the_newly_selected_one(cx: &mut T
     for op in ["enable", "disable", "run_now"] {
         assert_eq!(asked(&two.studio, op), Vec::<Value>::new(), "{op}");
     }
+}
+
+/// Pushes this Machine's own word that Studio was selected.
+fn select_studio(two: &Two, cx: &mut TestAppContext) {
+    say(two, host(1, Some(named(STUDIO, "Studio")), Vec::new()), cx);
+}
+
+/// A daemon of Studio's that doesn't hold the repository.
+fn studio_without_the_repository() -> FakeDaemon {
+    let words = answered(
+        "host",
+        &to_json(host(STUDIO, Some(named(STUDIO, "Studio")), Vec::new())),
+    );
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        Some("automation") => words.clone(),
+        _ => done(),
+    })
+}
+
+#[gpui::test]
+fn a_move_to_a_runner_without_the_repository_reads_the_panes_list_again(cx: &mut TestAppContext) {
+    let (release, held) = mpsc::channel();
+    let two = two_of(
+        holding(1, Some(Mutex::new(held))),
+        studio_without_the_repository(),
+        cx,
+    );
+    select_this_machine(&two, cx);
+    let automations = page(&two, project_id(1), cx);
+    wait_until(cx, |_| asked(&two.own, "refresh").len() == 1);
+
+    select_studio(&two, cx);
+    let mut late = nightly(1);
+    late.busy = true;
+    for list in [late, nightly(1)] {
+        release
+            .send(answered("listed", &to_json(list)))
+            .expect("this Machine is holding the read");
+    }
+
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.settled() && this.list().is_some())
+    });
+    assert_eq!(asked(&two.own, "refresh").len(), 2);
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.project(), Some(project_id(1)));
+        assert_eq!(this.list(), Some(&nightly(1)));
+    });
+}
+
+#[gpui::test]
+fn a_move_to_a_runner_with_a_pushed_list_still_takes_the_read(cx: &mut TestAppContext) {
+    let two = two(cx);
+    let automations = page(&two, project_id(1), cx);
+    let mut pushed = nightly(1);
+    pushed.busy = true;
+    two.app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(pushed)), cx);
+    });
+
+    select_this_machine(&two, cx);
+
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| {
+            this.project() == Some(project_id(1)) && this.settled()
+        })
+    });
+    automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&nightly(1))));
 }
