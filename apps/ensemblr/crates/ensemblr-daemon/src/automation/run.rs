@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
-use ensemblr_core::automation::state::Approval;
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
@@ -18,6 +18,7 @@ use tokio::sync::watch::Receiver;
 
 use super::checkout::CheckoutError;
 use super::job::{self, AutomationSubmit};
+use super::permit::permit;
 use super::store::{self, Ended};
 use super::{fetch, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
@@ -82,6 +83,12 @@ pub(crate) enum Refused {
     /// It is an issue pickup, which nothing runs until the pickup engine
     /// lands.
     PickupNotBuilt,
+    /// This Environment starts no automation now (ADR 0276).
+    #[expect(
+        dead_code,
+        reason = "`permit` constructs it once it asks the automations Machine"
+    )]
+    Held(Held),
 }
 
 /// Starts a run of `automation` of `project` if everything allows it:
@@ -159,18 +166,13 @@ fn admitted(
     mode: Mode,
     now: i64,
 ) -> Result<i64, Refused> {
-    if !shared.state.records().projects.contains_key(&project) {
-        return Err(Refused::Unknown);
+    let active = store::active(&shared.state.store(), project).map_err(logged)?;
+    if let Some((running, _)) = active {
+        return Err(Refused::Busy { running });
     }
-    let since = {
-        let store = shared.state.store();
-        if let Some((running, _)) = store::active(&store, project).map_err(logged)? {
-            return Err(Refused::Busy { running });
-        }
-        let approved = approval(&store, project, automation)?;
-        let fired = store::last_fired(&store, project).map_err(logged)?;
-        approved.since(fired.get(&automation).copied())
-    };
+    let approved = permit(shared, project, automation, None)?;
+    let fired = store::last_fired(&shared.state.store(), project).map_err(logged)?;
+    let since = approved.since(fired.get(&automation).copied());
     let known = shared.automations.cached(shared, project).declared;
     if matches!(mode, Mode::Interval { .. })
         && let Some(known) = known.as_deref().and_then(|known| known.get(&automation))
@@ -209,16 +211,14 @@ fn verified(
     since: i64,
     now: i64,
 ) -> Result<(Command, Cause), Refused> {
-    let approved = approval(&shared.state.store(), project, automation)?;
     let declared = shared
         .automations
         .cached(shared, project)
         .declared
-        .and_then(|declared| declared.get(&automation).cloned())
-        .ok_or(Refused::Unknown)?;
-    if !approved.approves(declared.fingerprint()) {
-        return Err(Refused::Changed);
-    }
+        .and_then(|declared| declared.get(&automation).cloned());
+    let fingerprint = declared.as_ref().map(Automation::fingerprint);
+    permit(shared, project, automation, fingerprint)?;
+    let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {
         Mode::RunNow => Cause::RunNow,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
@@ -292,28 +292,6 @@ fn queue(
             Err(Refused::Queue(reason))
         }
     }
-}
-
-/// What the user approved for `automation`, or [`Refused::Off`].
-///
-/// # Arguments
-///
-/// * `store` - the store to read.
-/// * `project` - the Project.
-/// * `automation` - the automation.
-///
-/// # Errors
-///
-/// [`Refused::Off`] when it isn't on, [`Refused::Store`] when the store fails.
-fn approval(
-    store: &crate::store::Store,
-    project: ProjectId,
-    automation: AutomationName,
-) -> Result<Approval, Refused> {
-    store::enabled(store, project)
-        .map_err(logged)?
-        .remove(&automation)
-        .ok_or(Refused::Off)
 }
 
 /// Why an interval of `every` that last fired at `since` fires at `now`, if
@@ -413,7 +391,7 @@ pub(super) fn record(
 /// # Returns
 ///
 /// The refusal.
-fn logged(error: crate::store::StoreError) -> Refused {
+pub(super) fn logged(error: crate::store::StoreError) -> Refused {
     tracing::warn!(%error, "the automation store failed");
     Refused::Store
 }

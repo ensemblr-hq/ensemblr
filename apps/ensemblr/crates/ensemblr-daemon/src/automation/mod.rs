@@ -40,6 +40,7 @@ pub(crate) mod engine;
 pub(crate) mod fetch;
 pub(crate) mod job;
 pub(crate) mod ops;
+mod permit;
 pub(crate) mod places;
 pub(crate) mod run;
 pub(crate) mod store;
