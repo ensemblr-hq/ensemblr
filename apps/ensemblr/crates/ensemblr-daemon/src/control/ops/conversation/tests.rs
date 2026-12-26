@@ -1122,3 +1122,67 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
     assert!(!page.to_string().contains("Hello."), "{page}");
     world.close();
 }
+
+#[tokio::test]
+async fn a_conversation_started_in_an_empty_tab_takes_the_modes_the_concierge_asks_for() {
+    let world = world().await;
+    let terminal = Origin {
+        kind: OriginKind::Terminal {
+            tree: format!("ws:{}:test", world.workspace),
+        },
+        workspace: Some(world.workspace),
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+    let concierge = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+
+    for (asked, modes) in [
+        (
+            "planMode",
+            SessionModes {
+                plan: true,
+                afk: false,
+            },
+        ),
+        (
+            "afkMode",
+            SessionModes {
+                plan: false,
+                afk: true,
+            },
+        ),
+    ] {
+        let tab = world
+            .call(&terminal, Op::SpawnChatTab, json!({}))
+            .await
+            .unwrap();
+        let tab = id(&tab["chatTabId"]);
+        let mut args = json!({
+            "prompt": "Work.",
+            "model": "fake/hello",
+            "workspaceId": world.workspace.to_string(),
+            "chatTabId": tab.to_string(),
+        });
+        args[asked] = json!(true);
+
+        world
+            .call(&concierge, Op::StartConversation, args)
+            .await
+            .unwrap();
+
+        assert_eq!(world.record(tab).modes, modes, "{asked}");
+    }
+    world.close();
+}

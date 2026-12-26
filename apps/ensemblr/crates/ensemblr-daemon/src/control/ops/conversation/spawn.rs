@@ -19,11 +19,11 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
-use ensemblr_core::modes::SessionModes;
+use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
-use ensemblr_protocol::{Failure, Request, ReviewRequest};
+use ensemblr_protocol::{AgentRequest, Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, denied, failed, invalid, tool};
@@ -103,6 +103,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             workspace,
             picked: &picked,
             title: title.clone(),
+            modes,
         };
         let claim = started_by.map(|by| bridge::Claim { by, brief });
         into_tab(shared, origin, tab, into, prompt, claim).await?
@@ -616,15 +617,18 @@ struct Tab<'a> {
     workspace: WorkspaceId,
     picked: &'a Picked,
     title: Option<String>,
+    modes: SessionModes,
 }
 
 /// The changes that put an empty tab on what a spawn asked for: each of the
-/// model and thinking level in `picked` that differs from `record`'s, and
-/// the name in `title`, as requests on `tab`.
+/// model and thinking level in `picked` that differs from `record`'s, the
+/// mode of `modes` that `record` doesn't have on, and the name in `title`,
+/// as requests on `tab`. A mode the tab already has stays on.
 fn asked_changes(
     tab: SessionId,
     record: &SessionRecord,
     picked: &Picked,
+    modes: SessionModes,
     title: Option<String>,
 ) -> Vec<Request> {
     let mut changes = Vec::new();
@@ -640,6 +644,19 @@ fn asked_changes(
             thinking: picked.thinking,
         });
     }
+    let mode = if modes.plan && !record.modes.plan {
+        Some(ModeChange::Plan(true))
+    } else if modes.afk && !record.modes.afk {
+        Some(ModeChange::Afk(true))
+    } else {
+        None
+    };
+    if let Some(change) = mode {
+        changes.push(Request::Agent(AgentRequest::SetSessionModes {
+            session: tab,
+            change,
+        }));
+    }
     if let Some(name) = title {
         changes.push(Request::RenameSession { session: tab, name });
     }
@@ -647,8 +664,8 @@ fn asked_changes(
 }
 
 /// Starts a conversation in an empty tab the caller opened with
-/// `spawn_chat_tab`: on the model and level asked for, named as asked. A
-/// Concierge Task's `claim` goes with the message, and a tab another Task
+/// `spawn_chat_tab`: on the model, level and modes asked for, named as asked.
+/// A Concierge Task's `claim` goes with the message, and a tab another Task
 /// holds is refused before anything about it changes.
 async fn into_tab(
     shared: &Arc<Shared>,
@@ -679,9 +696,9 @@ async fn into_tab(
             "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
         )));
     }
-    let changes = asked_changes(tab, &record, into.picked, into.title);
+    let changes = asked_changes(tab, &record, into.picked, into.modes, into.title);
     for change in changes {
-        sessions::handle(shared, change)
+        crate::ops::answer(shared, change)
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
