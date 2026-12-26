@@ -97,7 +97,9 @@ pub mod worktree;
 pub use automation::{AutomationName, AutomationNameProblem, AutomationRef};
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::child as diagnostic_child_path;
-pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
+pub use diagnostics::{
+    Diagnostic, DiagnosticCode, Format, Severity, ValueKind, is_variable_name,
+};
 pub use ensemblr_base::harness_activity;
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
 pub use failure::{
