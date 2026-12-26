@@ -17,26 +17,25 @@ pub(super) fn cut(text: &str, paths: &[Vec<String>]) -> String {
         return text.to_owned();
     };
     let root = document.as_table();
+    let mut lines = split(text);
     let mut ranges: Vec<Range<usize>> = paths
         .iter()
         .flat_map(|path| parts(root, path))
-        .map(|run| owned(text, root, &run))
+        .map(|run| owned(&lines, text, root, &run))
         .collect();
     ranges.sort_by_key(|range| std::cmp::Reverse(range.start));
-    ranges.iter().fold(text.to_owned(), |text, range| {
-        let head = &text[..range.start.min(text.len())];
-        let tail = &text[range.end.min(text.len())..];
-        if !head.is_empty() && !ends_blank(head) {
-            return format!("{head}{tail}");
+    for range in ranges {
+        let mut tail = lines.split_off(range.end.min(lines.len()));
+        lines.truncate(range.start);
+        if lines.is_empty() || (lines.len() > 1 && lines.last().is_some_and(|line| blank(line))) {
+            tail.drain(..leading_blanks(&tail));
+            if tail.is_empty() {
+                lines.truncate(without_trailing_blanks(&lines));
+            }
         }
-        let tail = trim_blank_start(tail);
-        let head = if tail.is_empty() {
-            trim_blank_end(head)
-        } else {
-            head
-        };
-        format!("{head}{tail}")
-    })
+        lines.append(&mut tail);
+    }
+    lines.concat()
 }
 
 /// Whether the key at `path`, or the comments it owns, hold a comment.
@@ -45,22 +44,27 @@ pub(super) fn annotated(text: &str, path: &[String]) -> bool {
         return false;
     };
     let root = document.as_table();
-    parts(root, path)
-        .iter()
-        .any(|run| text[owned(text, root, run)].contains('#'))
+    let lines = split(text);
+    parts(root, path).iter().any(|run| {
+        lines
+            .get(owned(&lines, text, root, run))
+            .is_some_and(|own| own.iter().any(|line| line.contains('#')))
+    })
 }
 
 /// `text` with the table `block` after the last table under the root key
 /// `after`, below the notes that close it, or at the end of the file.
 pub(super) fn insert(text: &str, block: &str, after: Option<&str>) -> String {
+    let mut head = split(text);
     let at = after
-        .and_then(|key| place_after(text, key))
-        .unwrap_or(text.len());
-    let head = trim_blank_end(&text[..at]);
-    let tail = trim_blank_start(&text[at..]);
-    let mut out = head.to_owned();
-    if !head.is_empty() {
-        if !head.ends_with('\n') {
+        .and_then(|key| place_after(&head, text, key))
+        .unwrap_or(head.len());
+    let mut tail = head.split_off(at.min(head.len()));
+    head.truncate(without_trailing_blanks(&head));
+    tail.drain(..leading_blanks(&tail));
+    let mut out = head.concat();
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
             out.push('\n');
         }
         out.push('\n');
@@ -68,14 +72,14 @@ pub(super) fn insert(text: &str, block: &str, after: Option<&str>) -> String {
     out.push_str(block);
     if !tail.is_empty() {
         out.push('\n');
-        out.push_str(tail);
+        out.extend(tail);
     }
     out
 }
 
-/// Where the first thing below the tables of the root key `key` starts, its
-/// comments included.
-fn place_after(text: &str, key: &str) -> Option<usize> {
+/// The line of `text`, split into `lines`, where the first thing below the
+/// tables of the root key `key` starts, its comments included.
+fn place_after(lines: &[&str], text: &str, key: &str) -> Option<usize> {
     let document = Document::parse(text).ok()?;
     let root = document.as_table();
     let mut own = Vec::new();
@@ -86,7 +90,7 @@ fn place_after(text: &str, key: &str) -> Option<usize> {
     all.into_iter()
         .filter(|run| run.start >= end)
         .min_by_key(|run| run.start)
-        .map(|run| owned(text, root, &run).start)
+        .map(|run| owned(lines, text, root, &run).start)
 }
 
 /// The runs of bytes that make up the table or key at `path` under `root`;
@@ -136,19 +140,18 @@ fn values(item: &Item, out: &mut Vec<Range<usize>>) {
     match item {
         Item::Value(value) => out.extend(Value::span(value)),
         Item::Table(table) => table.iter().for_each(|(_, item)| values(item, out)),
-        Item::ArrayOfTables(tables) => {
-            for table in tables {
-                table.iter().for_each(|(_, item)| values(item, out));
-            }
-        }
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .flat_map(Table::iter)
+            .for_each(|(_, item)| values(item, out)),
         Item::None => {}
     }
 }
 
-/// The whole lines of `run`, and of the comment lines right above it. A line
-/// of an earlier multi-line value is never taken for one, nor is the schema
-/// directive on the first line.
-fn owned(text: &str, root: &Table, run: &Range<usize>) -> Range<usize> {
+/// The indices of the lines the bytes `run` are on, and of the comment lines
+/// right above them. A line of an earlier multi-line value is never taken for
+/// one, nor is the schema directive on the first line.
+fn owned(lines: &[&str], text: &str, root: &Table, run: &Range<usize>) -> Range<usize> {
     let mut earlier = Vec::new();
     for (_, item) in root {
         values(item, &mut earlier);
@@ -158,51 +161,45 @@ fn owned(text: &str, root: &Table, run: &Range<usize>) -> Range<usize> {
         .map(|value| value.end)
         .filter(|end| *end <= run.start)
         .max()
-        .map_or(0, |end| line_end(text, end));
-    let mut start = line_start(text, run.start);
+        .map_or(0, |end| line_of(text, end) + 1);
+    let mut start = line_of(text, run.start);
     while start > floor {
-        let previous = line_start(text, start - 1);
-        let line = text[previous..start].trim();
-        if !line.starts_with('#') || (previous == 0 && line.starts_with("#:schema")) {
+        let line = lines.get(start - 1).map_or("", |line| line.trim());
+        if !line.starts_with('#') || (start == 1 && line.starts_with("#:schema")) {
             break;
         }
-        start = previous;
+        start -= 1;
     }
-    start..line_end(text, run.end)
+    start..(line_of(text, run.end) + 1).min(lines.len())
 }
 
-/// Where the line holding byte `at` starts.
-fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |newline| newline + 1)
+/// The lines of `text`, each with its line break.
+fn split(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
 }
 
-/// Where the line after the one holding byte `at` starts.
-fn line_end(text: &str, at: usize) -> usize {
-    text[at..]
-        .find('\n')
-        .map_or(text.len(), |newline| at + newline + 1)
+/// The index of the line holding byte `at` of `text`.
+fn line_of(text: &str, at: usize) -> usize {
+    text.bytes().take(at).filter(|byte| *byte == b'\n').count()
 }
 
-/// Whether the last line of `head` is a blank one.
-fn ends_blank(head: &str) -> bool {
-    head[head.trim_end().len()..].matches('\n').count() >= 2
+/// Whether `line` holds nothing but white space.
+fn blank(line: &str) -> bool {
+    line.trim().is_empty()
 }
 
-/// `text` without its leading blank lines.
-fn trim_blank_start(text: &str) -> &str {
-    let indented = text.len() - text.trim_start().len();
-    &text[text[..indented]
-        .rfind('\n')
-        .map_or(0, |newline| newline + 1)..]
+/// How many blank lines `lines` starts with.
+fn leading_blanks(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .take_while(|line| blank(line) && line.ends_with('\n'))
+        .count()
 }
 
-/// `text` without its trailing blank lines.
-fn trim_blank_end(text: &str) -> &str {
-    let end = text.trim_end().len();
-    if end == 0 {
-        return "";
-    }
-    text[end..]
-        .find('\n')
-        .map_or(text, |newline| &text[..=end + newline])
+/// How many of `lines` are left without the blank ones at the end.
+fn without_trailing_blanks(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .rposition(|line| !blank(line))
+        .map_or(0, |last| last + 1)
 }
