@@ -196,6 +196,13 @@ async fn a_restore_leaves_a_repository_made_since_the_checkpoint() {
         git(&nested, &["add", "."]);
         git(&nested, &["commit", "--quiet", "-m", "nested"]);
     }
+    let staged = worktree.join("staged");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("own.txt"), "own\n").unwrap();
+    git(&worktree, &["add", "staged/own.txt"]);
+    git(&worktree, &["init", "--quiet", "staged"]);
+    git(&staged, &["add", "."]);
+    git(&staged, &["commit", "--quiet", "-m", "nested"]);
 
     let restored = world
         .client
@@ -203,6 +210,7 @@ async fn a_restore_leaves_a_repository_made_since_the_checkpoint() {
         .await;
 
     restored.unwrap();
+    assert!(staged.join("own.txt").is_file());
     assert_eq!(
         fs::read_to_string(worktree.join("README.md")).unwrap(),
         readme

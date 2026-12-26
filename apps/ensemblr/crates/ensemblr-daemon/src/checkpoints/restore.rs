@@ -162,6 +162,10 @@ async fn put_back(
         .iter()
         .map(|(_, path)| repo.path(path))
         .partition(|path| is_folder(path));
+    let added: Vec<PathBuf> = added
+        .into_iter()
+        .filter(|path| !in_nested_repository(&worktree, path))
+        .collect();
     let rest: Vec<Vec<u8>> = rest
         .into_iter()
         .map(|(_, path)| path)
