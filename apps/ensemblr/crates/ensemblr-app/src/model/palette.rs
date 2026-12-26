@@ -244,8 +244,9 @@ impl Default for Scorer {
 }
 
 impl Scorer {
-    /// `text`'s score against `pattern`, and its matched characters.
-    fn score(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<u32>)> {
+    /// Returns `text`'s score against `pattern` and its matched characters,
+    /// or `None` when it doesn't match.
+    pub(crate) fn score(&mut self, pattern: &Pattern, text: &str) -> Option<(u32, Vec<u32>)> {
         self.hits.clear();
         let haystack = Utf32Str::new(text, &mut self.chars);
         let score = pattern.indices(haystack, &mut self.matcher, &mut self.hits)?;
@@ -433,6 +434,8 @@ fn group<T>(
     )
 }
 
+/// Returns the row of the Workspace `hit` names in `store`, its matched
+/// characters on the name or the branch; `None` once it is gone.
 fn workspace_row(hit: &Hit<WorkspaceId>, store: &Store) -> Option<Row> {
     let workspace = store.workspace(hit.id)?;
     let (label_hits, detail_hits) = match hit.on {
@@ -501,7 +504,8 @@ fn file_row(workspace: WorkspaceId, path: &str, positions: &[u32]) -> Row {
     }
 }
 
-/// `item`'s row with no matched characters: Recent's and Opened's.
+/// Returns the row of `item` as `sources` have it now, with no matched
+/// characters; `None` once it is gone.
 fn row_of(item: Item, sources: &Sources<'_>) -> Option<Row> {
     let store = sources.store;
     match item {
@@ -513,18 +517,15 @@ fn row_of(item: Item, sources: &Sources<'_>) -> Option<Row> {
                 label_hits: Vec::new(),
                 ..row.clone()
             }),
-        Item::Workspace(id) => {
-            let workspace = store.workspace(id)?;
-            Some(Row {
-                detail: Some(workspace.branch.to_string()),
-                mark: Some(workspace_mark(
-                    workspace.activity.mark,
-                    workspace.pr,
-                    workspace.lifecycle,
-                )),
-                ..Row::plain(item, workspace.name.to_string())
-            })
-        }
+        Item::Workspace(id) => workspace_row(
+            &Hit {
+                id,
+                score: 0,
+                positions: Vec::new(),
+                on: MatchedOn::Name,
+            },
+            store,
+        ),
         Item::Project(id) => Some(Row::plain(item, store.project(id)?.name.to_string())),
         Item::Chat { workspace, session } => {
             let name = store.sessions.get(&session)?.name.clone()?;
