@@ -305,6 +305,7 @@ fn the_product_reads_only_its_own_variables() {
         ("HOME", "/h"),
         ("XDG_RUNTIME_DIR", "/run"),
         ("ENSEMBLR_ROOT", "/owned"),
+        ("ENSEMBLR_NEXT_ROOT", "/old-dev-only"),
     ];
     let places = resolve(&env(&vars), Platform::Linux, Channel::Release).unwrap();
     assert_eq!(places.root, Path::new("/owned"));
