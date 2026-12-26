@@ -19,6 +19,7 @@ use gpui_component::{h_flex, v_flex};
 
 use super::{Page, PickupSection};
 use crate::model::pickup::{LeftGroup, Why, left_groups};
+use crate::state::automations::Automations;
 use crate::strings::automations as automation_words;
 use crate::strings::failures;
 use crate::strings::pickup as words;
@@ -26,12 +27,12 @@ use crate::strings::pickup as words;
 impl PickupSection {
     /// The open run's panel; `None` when none is open or its pickup is gone.
     pub(super) fn record(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let name = self.open_run?;
+        let name = self.automations.read(cx).log()?.automation;
         let run = page
             .list
             .automations
             .iter()
-            .find(|view| view.name == name)?
+            .find(|view| view.name == name && view.pickup.is_some())?
             .latest
             .as_ref()?;
         Some(
@@ -143,8 +144,7 @@ fn heading(name: AutomationName, cx: &Context<'_, PickupSection>) -> AnyElement 
                 .probe("pickup-run-close")
                 .label(automation_words::LOG_CLOSE)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.open_run = None;
-                    cx.notify();
+                    this.automations.update(cx, Automations::close_log);
                 })),
         )
         .into_any_element()

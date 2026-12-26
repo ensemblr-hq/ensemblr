@@ -15,7 +15,7 @@ automations-loading = Reading the automations…
 # An automation that has no run to show yet.
 automations-never-ran = Hasn't run yet
 
-# What an automation runs changed while the section was open. $name is the automation.
+# What an automation does changed while the section was open. $name is the automation.
 automations-notice-changed = { $name } changed while you were looking. What it runs now is shown; check it before you turn it on.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
@@ -87,8 +87,8 @@ automations-run-now-go = Run it now
 # Run now's tooltip while the automation is off.
 automations-run-now-off = Turn it on first.
 
-# Run now's tooltip while the command changed.
-automations-run-now-changed = Its command changed. Turn it on again first.
+# Run now's tooltip while what it does changed.
+automations-run-now-changed = What it does changed. Turn it on again first.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = A run holds this Project. Wait until it ends.
@@ -123,14 +123,14 @@ automations-failure-unknown = No automation { $name } is declared.
 # The daemon refused: the automation checkout isn't ready. $reason.
 automations-failure-no-checkout = The Project's automation checkout isn't ready: { $reason }
 
-# The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = What { $name } does changed since it was shown.
+# The daemon refused: what it does changed since it was shown. $name.
+automations-failure-command-changed = { $name } changed since it was shown.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } is off. Turn it on first.
 
-# The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = { $name }'s command changed since you turned it on. Turn it on again.
+# The daemon refused: what it does changed since it was turned on. $name.
+automations-failure-changed = What { $name } does changed since you turned it on. Turn it on again.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = A run of { $running } holds this Project. Wait until it ends.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = That run no longer exists.
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr couldn't read or write the automations' state.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = It runs on { $machine } only.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = Choose which Machine runs automations first.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = Waiting for { $stopping } to stop.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = It asks the Fleet first. Try again in a moment.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = This Machine is leaving its Fleet.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = The choice changed meanwhile, so nothing was done.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = That Machine isn't in your Fleet any more.

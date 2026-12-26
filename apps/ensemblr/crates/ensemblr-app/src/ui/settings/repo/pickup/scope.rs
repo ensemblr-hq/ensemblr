@@ -115,8 +115,8 @@ impl PickupSection {
             .collect();
         let (id, label) = match list {
             List::LinearTeams => ("pickup-add-team", words::ADD_TEAM),
-            List::LinearProjects => ("pickup-add-project", words::ADD_PROJECT),
-            List::KaneoProjects => ("pickup-add-kaneo", words::ADD_PROJECT),
+            List::LinearProjects => ("pickup-add-project", words::ADD_LINEAR_PROJECT),
+            List::KaneoProjects => ("pickup-add-kaneo", words::ADD_KANEO_PROJECT),
         };
         let section = cx.entity().downgrade();
         picker(id, label.get(), pending, picks, move |index, _, cx| {

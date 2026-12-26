@@ -245,6 +245,26 @@ pub(super) fn framed_with(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let (main, _) = opened(log, pane, app, view, merge, chrome, window, cx);
+    main
+}
+
+/// [`framed_with`] handing back the app's state too, for a scene that shows
+/// another Project's pane than [`PROJECT`]'s.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "framed_with's eight, which it hands on"
+)]
+pub(super) fn opened(
+    log: Option<OpenLog>,
+    pane: Pane,
+    app: AppState,
+    view: RepoSettingsView,
+    merge: Merge,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> (AnyView, gpui::Entity<AppState>) {
     cx.set_global(Fixture { view, merge });
     cx.set_global(AutomationsFixture { log });
     let app = cx.new(|_| app);
@@ -259,7 +279,7 @@ pub(super) fn framed_with(
         project: Some(project_id(PROJECT)),
     };
     app.update(cx, |app, cx| app.show(View::Settings(route), cx));
-    main.into()
+    (main.into(), app)
 }
 
 fn layer(provenance: Provenance, value: Value) -> LayerValue {

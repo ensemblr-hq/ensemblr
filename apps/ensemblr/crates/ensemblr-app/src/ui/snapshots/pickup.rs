@@ -25,8 +25,9 @@ use gpui::{AnyView, App, Window};
 
 use super::Chromes;
 use super::chat::fixtures::NOW;
-use super::repo_settings::{PROJECT, framed, on_workspace};
+use super::repo_settings::{PROJECT, framed_with, on_workspace};
 use super::surface::{Act, Surface};
+use crate::model::automations::{LogState, OpenLog};
 use crate::model::pickup::testing::{name, pickup, view as merged_view};
 use crate::model::pickup_choices::testing::{container, read, table};
 use crate::model::pickup_choices::{Labels, Sources};
@@ -72,12 +73,12 @@ pub(super) fn surfaces() -> Vec<Surface> {
         scene("pickup-no-scope", no_scope, scrolled),
         scene("pickup-ambiguous", ambiguous, scrolled),
         scene("pickup-broken-block", broken_block, scrolled),
-        scene("pickup-run-record", run_record, Some(open_run)),
-        scene("pickup-run-empty", run_empty, Some(open_run)),
+        scene("pickup-run-record", run_record, Some(to_run)),
+        scene("pickup-run-empty", run_empty, Some(to_run)),
         scene(
             "pickup-run-tracker-failed",
             run_tracker_failed,
-            Some(open_run),
+            Some(to_run),
         ),
         scene("pickup-long", long, scrolled),
         scene(
@@ -90,7 +91,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
                 d.expect_dialog();
             }),
         ),
-        scene("pickup-run-long", run_long, Some(open_run)),
+        scene("pickup-run-long", run_long, Some(to_run)),
     ];
     surfaces.extend(dialogs());
     surfaces
@@ -154,11 +155,9 @@ fn dialogs() -> Vec<Surface> {
     ]
 }
 
-/// Opens the first row's latest run and scrolls to the section.
-fn open_run(d: &mut super::surface::Driver<'_>) {
+/// Scrolls to the open run's panel.
+fn to_run(d: &mut super::surface::Driver<'_>) {
     d.scroll_to_top(SECTION, PANE);
-    d.scroll_into_view("pickup-run-show-0", PANE);
-    d.focus_by_click("pickup-run-show-0");
     d.scroll_into_view("pickup-run-close", PANE);
 }
 
@@ -168,6 +167,8 @@ struct Shown {
     file: RepoSettingsView,
     sources: Sources,
     workspaces: bool,
+    /// The pickup whose latest run is open.
+    open: Option<&'static str>,
 }
 
 /// The Scripts page of the concierge Project showing `shown`.
@@ -200,7 +201,15 @@ fn scene(shown: Shown, chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
         app.fold(Feed::Event(WorkspacesEvent::AutomationsChanged(list)));
     }
     cx.set_global(Choices(shown.sources));
-    framed(
+    let log = shown.open.map(|automation| OpenLog {
+        automation: name(automation),
+        state: LogState::Shown {
+            text: String::new(),
+            truncated: false,
+        },
+    });
+    framed_with(
+        log,
         Pane::RepoScripts,
         app,
         shown.file,
@@ -430,6 +439,7 @@ fn usual(list: Option<AutomationList>, file: RepoSettingsView) -> Shown {
         file,
         sources: sources(),
         workspaces: true,
+        open: None,
     }
 }
 
@@ -609,7 +619,10 @@ fn broken_block(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn ran(latest: AutomationRunView) -> Shown {
     let held = blocks();
     let list = listed(vec![on(held[0].0, &held[0].1, scope(), latest)]);
-    usual(Some(list), file(&held[..1], scope()))
+    Shown {
+        open: Some("implement"),
+        ..usual(Some(list), file(&held[..1], scope()))
+    }
 }
 
 /// A run with every kind of line.
@@ -708,5 +721,9 @@ fn run_long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         more_left_out: 12,
         ..full()
     };
-    scene(long_shown(Some(report)), chrome, window, cx)
+    let shown = Shown {
+        open: Some("implement-the-ready-issues-of-every-team-we-have"),
+        ..long_shown(Some(report))
+    };
+    scene(shown, chrome, window, cx)
 }

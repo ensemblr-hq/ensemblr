@@ -1,7 +1,7 @@
-//! One Project's automations in the app (ADR 0250): the list the daemon
-//! last gave, read when the Automations section opens and kept current by
-//! the summaries subscription's pushes ([`AppState`]'s store), the
-//! requests the section makes (turn on with the command as shown, turn
+//! One Project's automations in the app (ADR 0250), as the Machine that
+//! would run them has them (ADR 0276): the list the daemon last gave, read
+//! when the page opens and kept current by the summaries subscription's
+//! pushes ([`AppState`]'s stores), the requests the page makes (turn on with the command as shown, turn
 //! off, Run now, the latest run's log) and what they were refused for.
 //! It decides nothing: the daemon owns the state, the fingerprint check and
 //! every refusal, and the entity shows the reason it gives.
@@ -13,8 +13,9 @@ use ensemblr_client::{
 };
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
-use gpui::{Context, Entity, Subscription};
+use gpui::{App, Context, Entity, Subscription};
 
+use crate::model::automation_machines::Runner;
 use crate::model::automations::{LogState, OpenLog, with_view};
 use crate::state::app::AppState;
 use crate::strings::failures;
@@ -34,11 +35,20 @@ impl gpui::Global for Fixture {}
 /// One Project's automations, while a section shows them.
 pub(crate) struct Automations {
     app: Entity<AppState>,
+    /// The Project the pane shows.
+    pane: Option<ProjectId>,
+    /// The Machine that would run its automations.
+    runner: Option<Runner>,
+    /// The Project whose automations are shown and asked about: the
+    /// runner's clone while it can be read or was heard from, else the
+    /// pane's own.
     project: Option<ProjectId>,
     list: Option<AutomationList>,
     /// The store's list as last adopted, so a later push is the only thing
     /// that replaces what a request's own answer put in `list`.
     adopted: Option<AutomationList>,
+    /// The shown Project's active pickups on its Environment.
+    at_work: usize,
     /// Requests on their way.
     pending: u32,
     /// What the last request was refused for, in words.
@@ -75,12 +85,19 @@ impl Automations {
         project: Option<ProjectId>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let store = cx.observe(&app, |this, _, cx| this.adopt_pushed(cx));
+        let store = cx.observe(&app, |this, _, cx| {
+            this.follow_runner(cx);
+            this.adopt_pushed(cx);
+            this.count_pickups(cx);
+        });
         let mut automations = Self {
             app,
+            pane: project,
+            runner: None,
             project,
             list: None,
             adopted: None,
+            at_work: 0,
             pending: 0,
             failure: None,
             changed: None,
@@ -91,7 +108,9 @@ impl Automations {
             _store: store,
         };
         automations.resubscriptions = automations.app.read(cx).store().resubscriptions();
+        automations.aim(cx);
         automations.adopt_pushed(cx);
+        automations.count_pickups(cx);
         #[cfg(any(test, feature = "ui-snapshots"))]
         if let Some(fixture) = cx.try_global::<Fixture>() {
             automations.log.clone_from(&fixture.log);
@@ -101,14 +120,103 @@ impl Automations {
         automations
     }
 
-    /// The Project.
+    /// The Project whose automations are shown.
     pub(crate) const fn project(&self) -> Option<ProjectId> {
         self.project
+    }
+
+    /// The Project the pane shows, a clone on its own Environment.
+    pub(crate) const fn pane(&self) -> Option<ProjectId> {
+        self.pane
+    }
+
+    /// The Machine that would run these automations.
+    pub(crate) const fn runner(&self) -> Option<&Runner> {
+        self.runner.as_ref()
+    }
+
+    /// Whether what is shown is the runner's own, not the pane's clone
+    /// standing in for it.
+    pub(crate) fn of_runner(&self, cx: &App) -> bool {
+        self.project
+            .zip(self.runner.as_ref())
+            .is_some_and(|(shown, runner)| {
+                runner.project == Some(shown)
+                    || self.app.read(cx).project_key(shown).env == runner.env
+            })
+    }
+
+    /// Finds the runner and the Project to show.
+    fn aim(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let runner = self.pane.map(|pane| app.automation_runner(pane));
+        let there = runner.as_ref().and_then(|runner| {
+            let project = runner.project?;
+            let heard = app
+                .store_for(runner.env)
+                .is_some_and(|store| store.automations(project).is_some());
+            (runner.off.is_none() || heard).then_some(project)
+        });
+        self.project = there.or(self.pane);
+        self.runner = runner;
+    }
+
+    /// Follows the runner when the selection or a connection changes: another
+    /// Project's list is shown from the start, and one that can be asked
+    /// again is read.
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The entity's context.
+    fn follow_runner(&mut self, cx: &mut Context<'_, Self>) {
+        let (project, runner) = (self.project, self.runner.clone());
+        self.aim(cx);
+        if self.project != project {
+            self.list = None;
+            self.adopted = None;
+            self.failure = None;
+            self.changed = None;
+            self.close_log(cx);
+            self.open(cx);
+            cx.notify();
+            return;
+        }
+        if self.runner != runner {
+            let came_back = self
+                .runner
+                .as_ref()
+                .is_some_and(|runner| runner.off.is_none())
+                && runner.is_some_and(|runner| runner.off.is_some());
+            if came_back {
+                self.open(cx);
+            }
+            cx.notify();
+        }
     }
 
     /// The automations as last heard.
     pub(crate) const fn list(&self) -> Option<&AutomationList> {
         self.list.as_ref()
+    }
+
+    /// How many of the shown Project's picked-up Sessions are at work, the
+    /// count a pickup row shows.
+    pub(crate) const fn active_pickups(&self) -> usize {
+        self.at_work
+    }
+
+    /// Takes the count from the Environment's Sessions, which change without
+    /// a new list.
+    fn count_pickups(&mut self, cx: &mut Context<'_, Self>) {
+        let app = self.app.read(cx);
+        let at_work = self.project.map_or(0, |project| {
+            app.store_for(app.project_key(project).env)
+                .map_or(0, |store| store.active_pickups(project))
+        });
+        if at_work != self.at_work {
+            self.at_work = at_work;
+            cx.notify();
+        }
     }
 
     /// A request is on its way.
@@ -143,9 +251,12 @@ impl Automations {
         let Some(project) = self.project else {
             return;
         };
-        let store = self.app.read(cx).store();
-        let pushed = store.automations(project).cloned();
-        let resubscriptions = store.resubscriptions();
+        let app = self.app.read(cx);
+        let pushed = app
+            .store_for(app.project_key(project).env)
+            .and_then(|store| store.automations(project))
+            .cloned();
+        let resubscriptions = app.store().resubscriptions();
         if pushed.is_some() && pushed != self.adopted {
             self.list.clone_from(&pushed);
             self.adopted = pushed;
@@ -183,7 +294,8 @@ impl Automations {
     }
 
     /// Brings the Project's automation checkout up to date and reads the
-    /// list. A run holding the Project makes the daemon refuse the fetch:
+    /// list. Another Machine that can't be asked is left alone: its last list
+    /// is shown, and the page says where it stands. A run holding the Project makes the daemon refuse the fetch:
     /// the list is then read as it stands.
     ///
     /// # Arguments
@@ -193,6 +305,9 @@ impl Automations {
         let Some(project) = self.project else {
             return;
         };
+        if self.project != self.pane && self.client(cx).is_none() {
+            return;
+        }
         self.run(
             move |client| async move {
                 match client.refresh_automations(project).await {

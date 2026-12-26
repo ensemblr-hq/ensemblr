@@ -11,8 +11,8 @@ pickup-intro-no-workspace = 準備ができた課題ごとにエージェント�
 pickup-empty = このプロジェクトでは課題に自動着手しません。
 pickup-loading = 自動着手の設定を読み込み中…
 # Button that opens the dialog for a new pickup.
-pickup-add = 自動着手を追加…
-pickup-edit = 編集…
+pickup-add = 自動着手を追加
+pickup-edit = 編集
 # Menu item of a row.
 pickup-remove = 削除…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -34,7 +34,8 @@ pickup-scope-kaneo-projects = Kaneo のプロジェクト
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = なし：{ $tracker } の課題には自動着手しません
 pickup-scope-add-team = チームを追加
-pickup-scope-add-project = プロジェクトを追加
+pickup-scope-add-linear-project = Linear プロジェクトを追加
+pickup-scope-add-kaneo-project = Kaneo プロジェクトを追加
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = { $name } を削除
 # Under a list that the Workspace changes. $entries is the list on the base branch.

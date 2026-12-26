@@ -88,7 +88,7 @@ automations-run-now-go = Ejecutarla ahora
 automations-run-now-off = Actívala primero.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Su comando cambió. Actívala de nuevo primero.
+automations-run-now-changed = Lo que ejecuta cambió. Actívala de nuevo primero.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Hay una ejecución en este proyecto. Espera a que termine.
@@ -124,13 +124,13 @@ automations-failure-unknown = No hay ninguna automatización { $name } declarada
 automations-failure-no-checkout = La copia de automatizaciones del proyecto no está lista: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Lo que hace { $name } cambió desde que se mostró.
+automations-failure-command-changed = { $name } cambió desde que se mostró.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } está desactivada. Actívala primero.
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = El comando de { $name } cambió desde que la activaste. Actívala de nuevo.
+automations-failure-changed = Lo que ejecuta { $name } cambió desde que la activaste. Actívala de nuevo.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = Una ejecución de { $running } ocupa este proyecto. Espera a que termine.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = Esa ejecución ya no existe.
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr no pudo leer ni escribir el estado de las automatizaciones.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = Solo se ejecuta en { $machine }.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = Elige antes qué equipo ejecuta las automatizaciones.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = Esperando a que se detenga { $stopping }.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = Primero consulta a la flota. Inténtalo de nuevo en un momento.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = Este equipo está saliendo de su flota.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = La elección cambió entretanto, así que no se hizo nada.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = Ese equipo ya no está en tu flota.

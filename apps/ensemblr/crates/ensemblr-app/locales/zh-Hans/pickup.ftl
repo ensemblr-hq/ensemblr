@@ -11,8 +11,8 @@ pickup-intro-no-workspace = 为每个已就绪的事项启动智能体。请在�
 pickup-empty = 此项目不自动接手事项。
 pickup-loading = 正在读取自动接手设置…
 # Button that opens the dialog for a new pickup.
-pickup-add = 添加自动接手…
-pickup-edit = 编辑…
+pickup-add = 添加自动接手
+pickup-edit = 编辑
 # Menu item of a row.
 pickup-remove = 移除…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -34,7 +34,8 @@ pickup-scope-kaneo-projects = Kaneo 项目
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = 无：不自动接手 { $tracker } 事项
 pickup-scope-add-team = 添加团队
-pickup-scope-add-project = 添加项目
+pickup-scope-add-linear-project = 添加 Linear 项目
+pickup-scope-add-kaneo-project = 添加 Kaneo 项目
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = 移除 { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.

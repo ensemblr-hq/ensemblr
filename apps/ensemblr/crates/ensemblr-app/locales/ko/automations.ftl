@@ -16,7 +16,7 @@ automations-loading = 자동화를 읽는 중…
 automations-never-ran = 아직 실행되지 않았습니다
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 보는 동안 { $name }이(가) 바뀌었습니다. 현재 실행 내용을 표시했습니다. 켜기 전에 확인하세요.
+automations-notice-changed = 보는 동안 { $name }이(가) 바뀌었습니다. 지금 실행하는 내용을 표시했습니다. 켜기 전에 확인하세요.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = 프로젝트의 자동화 체크아웃을 업데이트하지 못했습니다: { $reason }
@@ -88,7 +88,7 @@ automations-run-now-go = 지금 실행하기
 automations-run-now-off = 먼저 켜세요.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = 명령이 바뀌었습니다. 먼저 다시 켜세요.
+automations-run-now-changed = 실행하는 내용이 바뀌었습니다. 먼저 다시 켜세요.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = 실행 중인 작업이 이 프로젝트를 쓰고 있습니다. 끝날 때까지 기다리세요.
@@ -124,13 +124,13 @@ automations-failure-unknown = 선언된 자동화 { $name }이(가) 없습니다
 automations-failure-no-checkout = 프로젝트의 자동화 체크아웃이 준비되지 않았습니다: { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name }의 동작이 표시된 뒤에 바뀌었습니다.
+automations-failure-command-changed = { $name }이(가) 표시된 뒤에 바뀌었습니다.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name }이(가) 꺼져 있습니다. 먼저 켜세요.
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = { $name }의 명령이 켠 뒤에 바뀌었습니다. 다시 켜세요.
+automations-failure-changed = { $name }의 실행 내용이 켠 뒤에 바뀌었습니다. 다시 켜세요.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = { $running }의 실행이 이 프로젝트를 쓰고 있습니다. 끝날 때까지 기다리세요.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = 그 실행은 더 이상 없습니다.
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr가 자동화 상태를 읽거나 쓰지 못했습니다.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = { $machine }에서만 실행돼요.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = 먼저 자동화를 실행할 기기를 선택하세요.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = { $stopping }의 실행이 멈추기를 기다려요.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = 먼저 플릿에 확인해요. 잠시 뒤에 다시 시도하세요.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = 이 기기는 플릿에서 나가는 중이에요.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = 그사이 선택이 바뀌어서 아무것도 하지 않았어요.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = 그 기기는 더 이상 플릿에 없어요.

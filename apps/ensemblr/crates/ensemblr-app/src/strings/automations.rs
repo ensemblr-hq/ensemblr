@@ -7,6 +7,7 @@
 
 use ensemblr_client::{AutomationFailure, Failure, RunOutcome};
 use ensemblr_core::automation::state::AutomationState;
+use ensemblr_core::fleet::automations::Held;
 use ensemblr_lang::Msg;
 
 use crate::model::automations::RunNow;
@@ -124,6 +125,23 @@ pub(crate) fn run_now_tip(availability: RunNow) -> &'static str {
 }
 
 /// The log panel's title, for `name`'s latest run.
+/// Why nothing may start: Run now's tooltip and its refusal share it.
+/// `machine` is the selected one, `stopping` the ones that haven't stopped.
+pub(crate) fn held(held: &Held, machine: &str, stopping: &[String]) -> String {
+    match held {
+        Held::Elsewhere { .. } => {
+            tr_with("automations-held-elsewhere", &[("machine", machine.into())])
+        }
+        Held::NoSelection => tr("automations-held-none").to_owned(),
+        Held::WaitingFor { .. } => tr_with(
+            "automations-held-waiting",
+            &[("stopping", stopping.join(", ").into())],
+        ),
+        Held::Unasked => tr("automations-held-asking").to_owned(),
+        Held::Leaving => tr("automations-held-leaving").to_owned(),
+    }
+}
+
 pub(crate) fn log_title(name: &str) -> String {
     tr_with("automations-log-title", &[("name", name.into())])
 }
@@ -197,8 +215,21 @@ pub(crate) fn failure(failure: &AutomationFailure) -> String {
         AutomationFailure::Updating => {
             crate::strings::failures::refused(&Failure::UpdateInProgress)
         }
-        AutomationFailure::Held { .. }
-        | AutomationFailure::SelectionChanged
-        | AutomationFailure::NotAMember => crate::strings::failures::refused(&Failure::Unsupported),
+        AutomationFailure::Held {
+            held: why,
+            selected,
+            stopping,
+        } => {
+            let selected = selected.as_ref().map(|machine| machine.name.as_str());
+            let stopping: Vec<String> = stopping
+                .iter()
+                .map(|machine| machine.name.clone())
+                .collect();
+            held(why, selected.unwrap_or_default(), &stopping)
+        }
+        AutomationFailure::SelectionChanged => {
+            tr("automations-failure-selection-changed").to_owned()
+        }
+        AutomationFailure::NotAMember => tr("automations-failure-not-a-member").to_owned(),
     }
 }

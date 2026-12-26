@@ -53,7 +53,11 @@ pub(super) fn surfaces() -> Vec<Surface> {
         scene("automations-loading", loading, scrolled),
         scene("automations-list", list, scrolled),
         scene("automations-changed", changed, scrolled),
-        scene("automations-failing", failing, scrolled),
+        scene(
+            "automations-failing",
+            failing,
+            Some(|d| d.scroll_to_top("automation-notices", PANE)),
+        ),
         scene(
             "automations-run-now-busy",
             busy,

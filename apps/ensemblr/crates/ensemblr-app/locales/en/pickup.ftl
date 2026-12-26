@@ -11,8 +11,8 @@ pickup-intro-no-workspace = Starts an agent on each issue that is ready. Create 
 pickup-empty = This Project picks up no issues.
 pickup-loading = Reading the pickups…
 # Button that opens the dialog for a new pickup.
-pickup-add = Add pickup…
-pickup-edit = Edit…
+pickup-add = Add pickup
+pickup-edit = Edit
 # Menu item of a row.
 pickup-remove = Remove…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -29,12 +29,13 @@ pickup-scope-title = Issues from
 pickup-scope-linear-teams = Linear teams
 pickup-scope-linear-teams-hint = Also decides which Linear issues the Backlog shows here.
 pickup-scope-linear-projects = Linear projects
-pickup-scope-linear-projects-all = All projects of these teams
+pickup-scope-linear-projects-all = Every Linear project of these teams
 pickup-scope-kaneo-projects = Kaneo projects
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = None: { $tracker } issues aren't picked up
 pickup-scope-add-team = Add team
-pickup-scope-add-project = Add project
+pickup-scope-add-linear-project = Add Linear project
+pickup-scope-add-kaneo-project = Add Kaneo project
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = Remove { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
@@ -63,11 +64,11 @@ pickup-row-removed = { $branch } removes it. It runs until that is merged.
 pickup-row-switch-not-merged = Merge it first: only what is on the base branch runs.
 
 pickup-skip-linear = Linear issues aren't picked up: name at least one team.
-pickup-skip-kaneo = Kaneo issues aren't picked up: name at least one project.
+pickup-skip-kaneo = Kaneo issues aren't picked up: name at least one Kaneo project.
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = { $key } is a team in more than one Linear organization, so it is skipped. Pick the team from the list to name the right one.
 # $key is a Kaneo project's key.
-pickup-skip-project-ambiguous = { $key } is a project in more than one Kaneo organization, so it is skipped. Pick the project from the list to name the right one.
+pickup-skip-project-ambiguous = More than one Kaneo organization has a Kaneo project { $key }, so it is skipped. Pick the Kaneo project from the list to name the right one.
 
 pickup-form-add-title = Add an issue pickup
 # $name is the pickup.
@@ -105,7 +106,7 @@ pickup-choices-reading = Reading the statuses…
 # $tracker is Linear, Kaneo, GitHub or GitLab.
 pickup-choices-failed = { $tracker } can't be read now. You can still type the name.
 pickup-choices-no-team = Name a team first.
-pickup-choices-no-project = Name a project first.
+pickup-choices-no-project = Name a Kaneo project first.
 pickup-choices-no-status = { $tracker } has no status with this name.
 pickup-choices-no-label = { $tracker } has no label with this name.
 # $teams is a list of team or project keys.

@@ -30,7 +30,6 @@ use crate::model::pickup::{self, merged_blocks};
 use crate::state::automations::Automations;
 use crate::state::pickup_choices::PickupChoices;
 use crate::state::repo_settings::RepoSettings;
-use crate::strings::automations as automation_words;
 use crate::strings::pickup as words;
 
 #[cfg(test)]
@@ -51,7 +50,10 @@ struct Page<'a> {
     writes: Option<Writes>,
     /// A write or a switch is on its way.
     pending: bool,
-    /// The Project's pickups at work now.
+    /// The runner's own list is shown, not the pane's clone standing in for
+    /// it: states and runs are its to say.
+    known: bool,
+    /// The Project's pickups at work on the runner.
     at_work: u32,
 }
 
@@ -67,13 +69,8 @@ pub(super) struct PickupSection {
     settings: Entity<RepoSettings>,
     automations: Entity<Automations>,
     choices: Entity<PickupChoices>,
-    /// Why no switch may be turned, said in each one's tooltip: what the
-    /// Machine that runs automations lacks.
-    held: Option<SharedString>,
     /// Why the last write was refused.
     refused: Option<SharedString>,
-    /// The pickup whose latest run is open.
-    open_run: Option<AutomationName>,
 }
 
 impl PickupSection {
@@ -97,17 +94,8 @@ impl PickupSection {
             settings,
             automations,
             choices,
-            held: None,
             refused: None,
-            open_run: None,
         }
-    }
-
-    /// Holds every switch off with `why`, or lets them be turned (`None`).
-    #[expect(dead_code, reason = "the Machine panes say what the runner lacks")]
-    pub(super) fn hold(&mut self, why: Option<SharedString>, cx: &mut Context<'_, Self>) {
-        self.held = why;
-        cx.notify();
     }
 
     /// The Workspace changes go to: the one picked in Writes to, once its file
@@ -230,34 +218,17 @@ impl PickupSection {
         );
     }
 
-    /// The refusals and what the trackers skip, over the rows.
+    /// The refused write and what the trackers skip, over the rows. What the
+    /// runner refused is the page's to say.
     fn alerts(&self, page: &Page<'_>, cx: &Context<'_, Self>) -> Vec<AnyElement> {
-        let mut alerts = Vec::new();
-        let automations = self.automations.read(cx);
-        let changed = automations.changed().filter(|name| {
-            page.list
-                .automations
-                .iter()
-                .any(|view| view.name == *name && view.pickup.is_some())
-        });
-        if let Some(name) = changed {
-            alerts.push(alert(
-                IconName::TriangleAlert,
-                cx.theme().warning,
-                automation_words::command_changed_notice(name.as_str()),
-                cx,
-            ));
-        }
-        let refused = self.refused.clone().or_else(|| {
-            automations
-                .failure()
-                .map(|failure| SharedString::from(failure.to_owned()))
-        });
-        if let Some(refused) = refused {
-            alerts.push(alert(IconName::CircleX, cx.theme().danger, refused, cx));
-        }
-        alerts.extend(skipped_alert(page.list, cx));
-        alerts
+        let refused = self
+            .refused
+            .clone()
+            .map(|refused| alert(IconName::CircleX, cx.theme().danger, refused, cx));
+        refused
+            .into_iter()
+            .chain(skipped_alert(page.list, cx))
+            .collect()
     }
 
     /// The blocks the parser skipped, under the rows: each path and why.
@@ -360,9 +331,8 @@ impl Render for PickupSection {
         let pending = settings.pending() || automations.pending();
         let writes = Self::writes(settings, cx);
         let list = automations.list().cloned();
-        let at_work = list.as_ref().map_or(0, |list| {
-            pickup::at_work(settings.app().read(cx).store(), list.project)
-        });
+        let known = automations.of_runner(cx);
+        let at_work = u32::try_from(automations.active_pickups()).unwrap_or(u32::MAX);
         let Some(list) = list else {
             let body = quiet_card(words::LOADING.get(), cx);
             return div()
@@ -374,6 +344,7 @@ impl Render for PickupSection {
             view: view.as_ref(),
             writes,
             pending,
+            known,
             at_work,
         };
         let body = self.body(&page, cx);

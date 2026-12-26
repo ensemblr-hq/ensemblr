@@ -16,7 +16,7 @@ automations-loading = 正在读取自动化…
 automations-never-ran = 尚未运行
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = 查看期间，{ $name } 发生了变化。现显示当前执行内容；开启前请先检查。
+automations-notice-changed = 查看期间，{ $name } 发生了变化。现显示它当前运行的内容；开启前请先检查。
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = 无法更新项目的自动化检出：{ $reason }
@@ -88,7 +88,7 @@ automations-run-now-go = 立即运行它
 automations-run-now-off = 请先开启。
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = 它的命令已变化。请先再次开启。
+automations-run-now-changed = 它运行的内容已变化。请先再次开启。
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = 有运行占用着此项目。请等它结束。
@@ -124,13 +124,13 @@ automations-failure-unknown = 未声明自动化 { $name }。
 automations-failure-no-checkout = 项目的自动化检出尚未就绪：{ $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = { $name } 的执行内容在显示之后发生了变化。
+automations-failure-command-changed = { $name } 在显示之后发生了变化。
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } 已关闭。请先开启。
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = { $name } 的命令在开启之后发生了变化。请再次开启。
+automations-failure-changed = { $name } 运行的内容在开启之后发生了变化。请再次开启。
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = { $running } 的运行占用着此项目。请等它结束。
@@ -140,3 +140,24 @@ automations-failure-unknown-run = 该运行已不存在。
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr 无法读取或写入自动化的状态。
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = 仅在 { $machine } 上运行。
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = 请先选择运行自动化的计算机。
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = 正在等待 { $stopping } 停止。
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = 它会先询问设备群。请稍后再试。
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = 此计算机正在退出它的设备群。
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = 选择在此期间已改变，因此未做任何操作。
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = 那台计算机已不在你的设备群中。

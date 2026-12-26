@@ -16,7 +16,7 @@ automations-loading = Lecture des automatisations…
 automations-never-ran = Pas encore exécutée
 
 # An automation's command changed while the section was open. $name is the automation.
-automations-notice-changed = { $name } a changé pendant que vous regardiez. Ce qui est exécuté maintenant est affiché ; vérifiez-le avant de l’activer.
+automations-notice-changed = { $name } a changé pendant que vous regardiez. Ce qu'elle exécute maintenant est affiché ; vérifiez avant d'activer.
 
 # The Project's automation checkout couldn't be updated. $reason is the daemon's reason.
 automations-fetch-error = La copie d'automatisation du projet n'a pas pu être mise à jour : { $reason }
@@ -88,7 +88,7 @@ automations-run-now-go = L'exécuter maintenant
 automations-run-now-off = Activez-la d'abord.
 
 # Run now's tooltip while the command changed.
-automations-run-now-changed = Sa commande a changé. Activez-la de nouveau d'abord.
+automations-run-now-changed = Ce qu'elle exécute a changé. Activez-la de nouveau d'abord.
 
 # Run now's tooltip while a run holds the Project.
 automations-run-now-busy = Une exécution occupe ce projet. Attendez qu'elle se termine.
@@ -124,13 +124,13 @@ automations-failure-unknown = Aucune automatisation { $name } n'est déclarée.
 automations-failure-no-checkout = La copie d'automatisation du projet n'est pas prête : { $reason }
 
 # The daemon refused: the command changed since it was shown. $name.
-automations-failure-command-changed = Ce que fait { $name } a changé depuis son affichage.
+automations-failure-command-changed = { $name } a changé depuis son affichage.
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } est désactivée. Activez-la d'abord.
 
 # The daemon refused: the command changed since it was turned on. $name.
-automations-failure-changed = La commande de { $name } a changé depuis son activation. Activez-la de nouveau.
+automations-failure-changed = Ce qu'exécute { $name } a changé depuis son activation. Activez-la de nouveau.
 
 # The daemon refused: a run holds the Project. $running is the automation that runs.
 automations-failure-busy = Une exécution de { $running } occupe ce projet. Attendez qu'elle se termine.
@@ -140,3 +140,24 @@ automations-failure-unknown-run = Cette exécution n'existe plus.
 
 # The daemon refused: its store of automations failed.
 automations-failure-store-failed = Ensemblr n'a pas pu lire ni écrire l'état des automatisations.
+
+# Run now's tooltip and refusal: another Machine runs automations. $machine is it.
+automations-held-elsewhere = S'exécute uniquement sur { $machine }.
+
+# The same, and a switch's tooltip: no Machine is chosen.
+automations-held-none = Choisissez d'abord la machine qui exécute les automatisations.
+
+# Run now's tooltip and refusal: the selected Machine waits. $stopping are the names.
+automations-held-waiting = En attente de l'arrêt de { $stopping }.
+
+# Run now's tooltip and refusal: the Machine hasn't asked its Fleet yet.
+automations-held-asking = Elle interroge d'abord la flotte. Réessayez dans un instant.
+
+# Run now's tooltip and refusal: the Machine is leaving its Fleet.
+automations-held-leaving = Cette machine est en train de quitter sa flotte.
+
+# The daemon refused: the selection changed while the question was open.
+automations-failure-selection-changed = Le choix a changé entre-temps, rien n'a donc été fait.
+
+# The daemon refused: the key names no member.
+automations-failure-not-a-member = Cette machine n'est plus dans votre flotte.

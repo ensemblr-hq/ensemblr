@@ -77,6 +77,7 @@ fn menu_labels() -> Vec<String> {
             text(super::child_worktrees::ROW_TERMINAL),
             text(super::child_worktrees::ROW_REVEAL),
             text(super::agent::files::RESTORE_ITEM),
+            text(super::pickup::REMOVE),
             text(super::agent::modes::SAME_MODEL),
             text(super::open_in::COPY_PATH),
             text(super::open_in::REFRESH),

@@ -1,14 +1,14 @@
-//! Repository → Scripts' Automations section (ADR 0250): the automations
-//! the Project's `.ensemblr/settings.toml` declares on its Base branch, one
-//! row each. A row has the switch that turns it on with the command as
+//! Repository → Scripts' Automations section (ADR 0250): the command
+//! automations the Project's `.ensemblr/settings.toml` declares on its Base
+//! branch, one row each, as the Machine that would run them has them
+//! (ADR 0276). A row has the switch that turns it on with the command as
 //! shown, the whole command in its command box, how often and how long, the
 //! state, when it is next due and how its latest run ended, Show log and
 //! Run now. The row is also the Project's automation list: there is no
 //! second view of it. The daemon decides what may run; Run now is off, with
 //! the reason in its tooltip, only so the user sees the refusal coming.
 
-use ensemblr_client::{AutomationList, AutomationRunView, AutomationView};
-use ensemblr_core::ProjectId;
+use ensemblr_client::{AutomationRunView, AutomationView};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::{command_chip, output_box_tracking};
@@ -19,17 +19,18 @@ use ensemblr_ui::settings_parts::{alert, group, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollHandle, Styled as _, Window, div,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, Styled as _, Window, div,
 };
 use gpui_component::button::Button;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::refused;
-use crate::model::automations::{LogState, OpenLog, compact_span, run_now};
-use crate::state::app::AppState;
+use crate::model::automation_machines::Runner;
+use crate::model::automations::{LogState, OpenLog, RunNow, compact_span, run_now};
 use crate::state::automations::Automations;
+use crate::strings::automation_machines::off as off_words;
 use crate::strings::automations as words;
 use crate::ui::settings::row::{RowState, setting_row_over};
 
@@ -46,13 +47,8 @@ pub(in super::super) struct AutomationsSection {
 }
 
 impl AutomationsSection {
-    /// The section for `project`, reading its automations at once.
-    pub(in super::super) fn new(
-        app: Entity<AppState>,
-        project: Option<ProjectId>,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let state = cx.new(|cx| Automations::new(app, project, cx));
+    /// The section over the page's `state`.
+    pub(in super::super) fn new(state: Entity<Automations>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         Self {
             state,
@@ -62,56 +58,83 @@ impl AutomationsSection {
     }
 }
 
+/// What the page says once over its automation sections, of both kinds: the
+/// automation that changed under the user, what the daemon refused and why the
+/// checkout couldn't be fetched. `None` while there is nothing to say.
+pub(super) fn notices(state: &Automations, cx: &App) -> Option<AnyElement> {
+    let mut alerts = Vec::new();
+    if let Some(changed) = state.changed() {
+        alerts.push(alert(
+            IconName::TriangleAlert,
+            cx.theme().warning,
+            words::command_changed_notice(changed.as_str()),
+            cx,
+        ));
+    }
+    if let Some(failure) = state.failure() {
+        alerts.push(refused(failure, cx));
+    }
+    if let Some(reason) = state.list().and_then(|list| list.fetch_error.as_deref()) {
+        alerts.push(alert(
+            IconName::TriangleAlert,
+            cx.theme().warning,
+            words::fetch_error(reason),
+            cx,
+        ));
+    }
+    (!alerts.is_empty()).then(|| {
+        v_flex()
+            .gap_3()
+            .children(alerts)
+            .probe("automation-notices")
+            .into_any_element()
+    })
+}
+
 impl Render for AutomationsSection {
-    /// The section: its notices and refusals, then a row per automation,
-    /// then the log panel when one is open.
+    /// The section: a row per command automation, then the log panel when a
+    /// command's is open.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let mut body = v_flex().gap_3();
-        if let Some(changed) = state.changed() {
-            body = body.child(alert(
-                IconName::TriangleAlert,
-                cx.theme().warning,
-                words::command_changed_notice(changed.as_str()),
-                cx,
-            ));
-        }
-        if let Some(failure) = state.failure() {
-            body = body.child(refused(failure, cx));
-        }
-        if let Some(reason) = state.list().and_then(|list| list.fetch_error.as_deref()) {
-            body = body.child(alert(
-                IconName::TriangleAlert,
-                cx.theme().warning,
-                words::fetch_error(reason),
-                cx,
-            ));
-        }
-        body = body.child(match (state.project(), state.list()) {
-            (Some(_), Some(list)) if !list.automations.is_empty() => {
-                self.rows(list, state.pending(), cx)
-            }
-            (Some(_), Some(_)) => quiet_card(words::EMPTY.get(), cx),
-            _ => quiet_card(words::LOADING.get(), cx),
+        let commands: Vec<&AutomationView> = state
+            .list()
+            .iter()
+            .flat_map(|list| &list.automations)
+            .filter(|view| matches!(view.action, Action::Command { .. }))
+            .collect();
+        let only_pickups = commands.is_empty()
+            && state
+                .list()
+                .is_some_and(|list| !list.automations.is_empty());
+        body = body.children(match (state.project(), state.list()) {
+            (Some(_), Some(_)) if !commands.is_empty() => Some(self.rows(&commands, cx)),
+            (Some(_), Some(_)) => (!only_pickups).then(|| quiet_card(words::EMPTY.get(), cx)),
+            _ => Some(quiet_card(words::LOADING.get(), cx)),
         });
-        let shown = state
+        // A pickup's run is its record, which the Issue pickup section shows.
+        let log = state
             .log()
-            .is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
+            .filter(|open| commands.iter().any(|view| view.name == open.automation));
+        let shown = log.is_some_and(|open| matches!(open.state, LogState::Shown { .. }));
         if shown && !self.log_pinned {
             self.log_scroll.scroll_to_bottom();
         }
         self.log_pinned = shown;
-        if let Some(open) = state.log() {
+        if let Some(open) = log {
             body = body.child(Self::log_panel(open, &self.log_scroll, cx));
         }
-        div()
-            .child(section(
+        let whole = if only_pickups {
+            div().child(body)
+        } else {
+            div().child(section(
                 words::TITLE.get(),
                 Some(words::INTRO.get()),
                 body,
                 cx,
             ))
-            .probe("automations-section")
+        };
+        whole.probe("automations-section")
     }
 }
 
@@ -123,41 +146,43 @@ fn quiet_card(text: &'static str, cx: &App) -> AnyElement {
 }
 
 impl AutomationsSection {
-    /// The rows of `list`, in one group.
-    fn rows(&self, list: &AutomationList, pending: bool, cx: &Context<'_, Self>) -> AnyElement {
+    /// The rows of `commands`, in one group.
+    fn rows(&self, commands: &[&AutomationView], cx: &Context<'_, Self>) -> AnyElement {
         let now = ensemblr_ui::clock::now_ms(cx);
         let now = i64::try_from(now).unwrap_or(i64::MAX);
-        let rows = list
-            .automations
+        let rows = commands
             .iter()
             .enumerate()
-            .map(|(index, automation)| self.row(index, list, automation, pending, now, cx))
+            .map(|(index, automation)| self.row(index, automation, now, cx))
             .collect();
         group(rows, cx).into_any_element()
     }
 
-    /// One automation's row.
+    /// One automation's row. While the runner's own list isn't known, the
+    /// row shows the texts alone: no state, no run, and its switch off.
     fn row(
         &self,
         index: usize,
-        list: &AutomationList,
         automation: &AutomationView,
-        pending: bool,
         now: i64,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let name = automation.name;
-        let switch = self.switch(index, automation, pending);
+        let state = self.state.read(cx);
+        let known = state.of_runner(cx);
+        let switch = self.switch(index, automation, known, cx);
         let mut extra = v_flex()
             .gap_2()
             .child(shown(index, automation, cx))
-            .child(facts(automation, cx));
-        if automation.state == AutomationState::Changed {
+            .child(facts(automation, known, cx));
+        if known && automation.state == AutomationState::Changed {
             extra = extra.child(note(words::CHANGED_REASON.get(), cx));
         }
-        extra = extra
-            .children(runs(automation, now, cx))
-            .child(Self::buttons(index, list, automation, cx));
+        if known {
+            extra = extra
+                .children(runs(automation, now, cx))
+                .child(self.buttons(index, automation, cx));
+        }
         let state = RowState {
             pending: false,
             ..RowState::default()
@@ -173,21 +198,33 @@ impl AutomationsSection {
     }
 
     /// The row's switch: on while the automation runs, turning it on with
-    /// what the row shows of it.
-    fn switch(&self, index: usize, automation: &AutomationView, pending: bool) -> AnyElement {
+    /// what the row shows of it. Held off, with why in its tooltip, while
+    /// nothing can be turned on at the runner.
+    fn switch(
+        &self,
+        index: usize,
+        automation: &AutomationView,
+        known: bool,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let (name, shown) = (automation.name, automation.action.shown());
-        let on = matches!(
-            automation.state,
-            AutomationState::On | AutomationState::Failing
-        );
+        let on = known
+            && matches!(
+                automation.state,
+                AutomationState::On | AutomationState::Failing
+            );
+        let state = self.state.read(cx);
+        let off = state.runner().and_then(held_off);
+        let disabled = state.pending() || off.is_some();
+        let tip = off.unwrap_or_else(|| words::switch_label(name.as_str()));
         let state = self.state.clone();
         div()
             .id(("automation-switch-tip", index))
-            .tip(words::switch_label(name.as_str()))
+            .tip(tip)
             .child(
                 Switch::new(("automation-switch", index))
                     .checked(on)
-                    .disabled(pending)
+                    .disabled(disabled)
                     .on_click(move |checked: &bool, _, cx| {
                         let shown = shown.clone();
                         state.update(cx, |state, cx| {
@@ -202,16 +239,17 @@ impl AutomationsSection {
             .into_any_element()
     }
 
-    /// Show log and Run now. Run now is off while the automation is off or
-    /// changed or the Project has a run going; its tooltip says which.
+    /// Show log and Run now. Run now is off while nothing may start on the
+    /// runner, or the automation is off or changed, or the Project has a run
+    /// going; its tooltip says which.
     fn buttons(
+        &self,
         index: usize,
-        list: &AutomationList,
         automation: &AutomationView,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let name = automation.name;
-        let availability = run_now(list, automation);
+        let (enabled, tip) = run_availability(self.state.read(cx), automation);
         let show = automation.latest.is_some().then(|| {
             Button::new(("automation-log", index))
                 .dense()
@@ -227,7 +265,7 @@ impl AutomationsSection {
             .outline()
             .icon(IconName::Play)
             .label(words::RUN_NOW)
-            .disabled(!availability.enabled())
+            .disabled(!enabled)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.state.update(cx, |state, cx| state.run_now(name, cx));
             }));
@@ -237,7 +275,7 @@ impl AutomationsSection {
             .child(
                 div()
                     .id(("automation-run-tip", index))
-                    .tip(words::run_now_tip(availability))
+                    .tip(tip)
                     .probe(format!("automation-run-{index}"))
                     .child(run),
             )
@@ -287,6 +325,28 @@ impl AutomationsSection {
     }
 }
 
+/// Whether Run now may be pressed for `automation`, and what its tooltip says:
+/// what the runner lacks or holds it for, else what the automation's state is.
+pub(super) fn run_availability(state: &Automations, automation: &AutomationView) -> (bool, String) {
+    let availability = state.list().map(|list| run_now(list, automation));
+    let refused = state.runner().and_then(|runner| {
+        held_off(runner).or_else(|| {
+            let held = runner.held.as_ref()?;
+            Some(words::held(held, &runner.name, &runner.stopping))
+        })
+    });
+    let enabled = refused.is_none() && availability.is_some_and(RunNow::enabled);
+    let tip = refused
+        .or_else(|| availability.map(|now| words::run_now_tip(now).to_owned()))
+        .unwrap_or_default();
+    (enabled, tip)
+}
+
+/// Why nothing can be turned on at `runner`, in words.
+pub(super) fn held_off(runner: &Runner) -> Option<String> {
+    runner.off.map(|off| off_words(off, &runner.name))
+}
+
 /// What the switch approves, in full: a command in its box, or a pickup's
 /// ready marker and prompt.
 fn shown(index: usize, automation: &AutomationView, cx: &App) -> AnyElement {
@@ -302,18 +362,14 @@ fn shown(index: usize, automation: &AutomationView, cx: &App) -> AnyElement {
     }
 }
 
-/// An automation's state chip, how often it fires and how long a command's
-/// run may take.
-fn facts(automation: &AutomationView, cx: &App) -> AnyElement {
+/// An automation's state chip, while the runner's state is `known`, how often
+/// it fires and how long a command's run may take.
+fn facts(automation: &AutomationView, known: bool, cx: &App) -> AnyElement {
     h_flex()
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(pill(
-            tone(automation.state),
-            words::state(automation.state),
-            cx,
-        ))
+        .children(known.then(|| pill(tone(automation.state), words::state(automation.state), cx)))
         .child(note(words::every(&automation.every.to_string()), cx))
         .children(match &automation.action {
             Action::Command { timeout, .. } => Some(note(words::timeout(&timeout.to_string()), cx)),

@@ -1,6 +1,7 @@
 //! One pickup's row: its name and switch, the ready marker and the prompt in
 //! full, what the picked file changes, how it stands, and its buttons.
 
+use ensemblr_client::AutomationView;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::command_chip;
 use ensemblr_ui::parts::Dense as _;
@@ -19,10 +20,11 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::{Page, PickupSection};
-use crate::model::automations::{compact_span, run_now};
+use crate::model::automations::compact_span;
 use crate::model::pickup::{Changes, Edit, Pickup, Row};
 use crate::strings::automations as automation_words;
 use crate::strings::pickup as words;
+use crate::ui::settings::repo::automations::{held_off, run_availability};
 use crate::ui::settings::row::{RowState, setting_row_over};
 
 impl PickupSection {
@@ -39,19 +41,17 @@ impl PickupSection {
             extra = extra.child(diff);
         }
         extra = extra.child(facts(row, page, cx));
-        if row
-            .view
-            .is_some_and(|view| view.state == AutomationState::Changed)
-        {
+        let view = row.view.filter(|_| page.known);
+        if view.is_some_and(|view| view.state == AutomationState::Changed) {
             extra = extra.child(note(words::CHANGED.get(), cx));
         }
         extra = extra
-            .children(runs(row, cx))
-            .child(Self::buttons(index, row, page, cx));
+            .children(view.map(|view| runs(view, cx)))
+            .child(self.buttons(index, row, page, cx));
         setting_row_over(
             row.name.to_string(),
             None,
-            self.switch(index, row, page),
+            self.switch(index, row, page, cx),
             &RowState::default(),
             Some(extra.into_any_element()),
             cx,
@@ -60,15 +60,20 @@ impl PickupSection {
 
     /// The switch, on while the pickup runs. Turning it on approves what the
     /// row shows of the merged block; one that isn't merged can't be turned on.
-    fn switch(&self, index: usize, row: &Row<'_>, page: &Page<'_>) -> AnyElement {
+    fn switch(&self, index: usize, row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
         let name = row.name;
-        let on = row.view.is_some_and(|view| {
-            matches!(view.state, AutomationState::On | AutomationState::Failing)
-        });
+        let on = page.known
+            && row.view.is_some_and(|view| {
+                matches!(view.state, AutomationState::On | AutomationState::Failing)
+            });
         let why: Option<SharedString> = if row.view.is_none() {
             Some(words::SWITCH_NOT_MERGED.get().into())
         } else {
-            self.held.clone()
+            self.automations
+                .read(cx)
+                .runner()
+                .and_then(held_off)
+                .map(SharedString::from)
         };
         let shown = row.view.map(|view| view.action.shown());
         let automations = self.automations.clone();
@@ -96,10 +101,16 @@ impl PickupSection {
     }
 
     /// Show run and Run now, then Edit and the ⋯ menu.
-    fn buttons(index: usize, row: &Row<'_>, page: &Page<'_>, cx: &Context<'_, Self>) -> AnyElement {
+    fn buttons(
+        &self,
+        index: usize,
+        row: &Row<'_>,
+        page: &Page<'_>,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let name = row.name;
-        let runs = row.view.map(|view| {
-            let availability = run_now(page.list, view);
+        let runs = row.view.filter(|_| page.known).map(|view| {
+            let (enabled, tip) = run_availability(self.automations.read(cx), view);
             let show = view.latest.is_some().then(|| {
                 Button::new(("pickup-run-show", index))
                     .probe(format!("pickup-run-show-{index}"))
@@ -108,8 +119,8 @@ impl PickupSection {
                     .icon(IconName::FileText)
                     .label(words::SHOW_RUN)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_run = Some(name);
-                        cx.notify();
+                        this.automations
+                            .update(cx, |state, cx| state.show_log(name, cx));
                     }))
             });
             let run = Button::new(("pickup-run-now", index))
@@ -117,7 +128,7 @@ impl PickupSection {
                 .outline()
                 .icon(IconName::Play)
                 .label(automation_words::RUN_NOW)
-                .disabled(!availability.enabled() || page.pending)
+                .disabled(!enabled || page.pending)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.automations
                         .update(cx, |state, cx| state.run_now(name, cx));
@@ -125,7 +136,7 @@ impl PickupSection {
             h_flex().gap_2().children(show).child(
                 div()
                     .id(("pickup-run-tip", index))
-                    .tip(automation_words::run_now_tip(availability))
+                    .tip(tip)
                     .probe(format!("pickup-run-now-{index}"))
                     .child(run),
             )
@@ -272,20 +283,24 @@ fn changed_keys(index: usize, branch: &str, changes: &Changes, cx: &App) -> AnyE
 /// The state chip, how often the merged block runs and how many are at work.
 fn facts(row: &Row<'_>, page: &Page<'_>, cx: &App) -> AnyElement {
     let chip = match row.view {
-        Some(view) => pill(tone(view.state), automation_words::state(view.state), cx),
-        None => pill(Tone::Needs, words::NOT_MERGED.get(), cx),
+        Some(view) => page
+            .known
+            .then(|| pill(tone(view.state), automation_words::state(view.state), cx)),
+        None => Some(pill(Tone::Needs, words::NOT_MERGED.get(), cx)),
     };
     let every = automation_words::every(&row.shown.every.to_string());
     let at_work = row
         .view
-        .filter(|view| matches!(view.state, AutomationState::On | AutomationState::Failing))
+        .filter(|view| {
+            page.known && matches!(view.state, AutomationState::On | AutomationState::Failing)
+        })
         .and_then(|view| view.pickup.as_ref())
         .map(|status| note(words::at_work(page.at_work, status.limit.get()), cx));
     h_flex()
         .flex_wrap()
         .items_center()
         .gap_2()
-        .child(chip)
+        .children(chip)
         .child(note(every, cx))
         .children(at_work)
         .into_any_element()
@@ -302,8 +317,7 @@ const fn tone(state: AutomationState) -> Tone {
 }
 
 /// When the next run is due and how the latest one went.
-fn runs(row: &Row<'_>, cx: &App) -> Option<AnyElement> {
-    let view = row.view?;
+fn runs(view: &AutomationView, cx: &App) -> AnyElement {
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     let next = view
         .next_due_at
@@ -325,12 +339,10 @@ fn runs(row: &Row<'_>, cx: &App) -> Option<AnyElement> {
         }
         None => note(automation_words::NEVER_RAN.get(), cx),
     };
-    Some(
-        h_flex()
-            .flex_wrap()
-            .gap_x_3()
-            .children(next)
-            .child(latest)
-            .into_any_element(),
-    )
+    h_flex()
+        .flex_wrap()
+        .gap_x_3()
+        .children(next)
+        .child(latest)
+        .into_any_element()
 }

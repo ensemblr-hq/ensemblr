@@ -11,8 +11,8 @@ pickup-intro-no-workspace = Avvia un agente per ogni issue pronta. Crea uno spaz
 pickup-empty = Questo progetto non prende in carico issue.
 pickup-loading = Lettura delle prese in carico…
 # Button that opens the dialog for a new pickup.
-pickup-add = Aggiungi presa in carico…
-pickup-edit = Modifica…
+pickup-add = Aggiungi presa in carico
+pickup-edit = Modifica
 # Menu item of a row.
 pickup-remove = Rimuovi…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -34,7 +34,8 @@ pickup-scope-kaneo-projects = Progetti Kaneo
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = Nessuno: le issue di { $tracker } non vengono prese in carico
 pickup-scope-add-team = Aggiungi team
-pickup-scope-add-project = Aggiungi progetto
+pickup-scope-add-linear-project = Aggiungi progetto Linear
+pickup-scope-add-kaneo-project = Aggiungi progetto Kaneo
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = Rimuovi { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.

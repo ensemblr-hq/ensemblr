@@ -11,8 +11,8 @@ pickup-intro-no-workspace = 준비된 이슈마다 에이전트를 시작합니�
 pickup-empty = 이 프로젝트는 이슈에 자동 착수하지 않습니다.
 pickup-loading = 자동 착수 설정을 읽는 중…
 # Button that opens the dialog for a new pickup.
-pickup-add = 자동 착수 추가…
-pickup-edit = 편집…
+pickup-add = 자동 착수 추가
+pickup-edit = 편집
 # Menu item of a row.
 pickup-remove = 제거…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -34,7 +34,8 @@ pickup-scope-kaneo-projects = Kaneo 프로젝트
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = 없음: { $tracker } 이슈에 자동 착수하지 않음
 pickup-scope-add-team = 팀 추가
-pickup-scope-add-project = 프로젝트 추가
+pickup-scope-add-linear-project = Linear 프로젝트 추가
+pickup-scope-add-kaneo-project = Kaneo 프로젝트 추가
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = { $name } 제거
 # Under a list that the Workspace changes. $entries is the list on the base branch.

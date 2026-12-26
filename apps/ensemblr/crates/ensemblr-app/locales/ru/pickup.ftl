@@ -11,8 +11,8 @@ pickup-intro-no-workspace = Запускает агента для каждой 
 pickup-empty = Этот проект не подхватывает задачи.
 pickup-loading = Чтение правил подхвата…
 # Button that opens the dialog for a new pickup.
-pickup-add = Добавить подхват…
-pickup-edit = Изменить…
+pickup-add = Добавить подхват
+pickup-edit = Изменить
 # Menu item of a row.
 pickup-remove = Удалить…
 # Menu item on a pickup the Workspace removes: puts the block back.
@@ -34,7 +34,8 @@ pickup-scope-kaneo-projects = Проекты Kaneo
 # A list of teams or projects with nothing in it. $tracker is Linear or Kaneo.
 pickup-scope-none = Нет: задачи из { $tracker } не подхватываются
 pickup-scope-add-team = Добавить команду
-pickup-scope-add-project = Добавить проект
+pickup-scope-add-linear-project = Добавить проект Linear
+pickup-scope-add-kaneo-project = Добавить проект Kaneo
 # Tooltip of a chip's × button. $name is the team or project.
 pickup-scope-remove-tip = Удалить { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
