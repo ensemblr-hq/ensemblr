@@ -417,7 +417,7 @@ fn code_spans(chars: &[char]) -> Vec<Code> {
 
 /// Where the `*`s of emphasis are in `chars`, outside the code `code` marks:
 /// each run that opens before a word and the run of its length that closes it
-/// after one. A glob such as `*.log` has no partner. Returns their places.
+/// after one, or one run that closes several nested ones at once. A glob such as `*.log` has no partner. Returns their places.
 fn emphasis_marks(chars: &[char], code: &[Code]) -> std::collections::HashSet<usize> {
     let mut marks = std::collections::HashSet::new();
     let mut open: Vec<(usize, usize)> = Vec::new();
@@ -433,17 +433,39 @@ fn emphasis_marks(chars: &[char], code: &[Code]) -> std::collections::HashSet<us
             at += 1;
             continue;
         }
-        let partner = solid(at.checked_sub(1))
-            .then(|| open.iter().rposition(|&(_, opened)| opened == len))
-            .flatten();
-        if let Some((start, _)) = partner.and_then(|index| open.drain(index..).next()) {
-            marks.extend((start..start + len).chain(at..at + len));
+        let closed = if solid(at.checked_sub(1)) {
+            close_runs(&mut open, len)
+        } else {
+            Vec::new()
+        };
+        if !closed.is_empty() {
+            marks.extend(closed.iter().flat_map(|&(start, len)| start..start + len));
+            marks.extend(at..at + len);
         } else if solid(Some(at + len)) {
             open.push((at, len));
         }
         at += len;
     }
     marks
+}
+
+/// Takes from `open`, the runs of `*` not yet closed as place and length,
+/// those a run of `len` closes: the latest of that length, dropping the ones
+/// opened after it, else the latest ones whose lengths add up to it. Returns
+/// the closed runs, none when the run closes nothing.
+fn close_runs(open: &mut Vec<(usize, usize)>, len: usize) -> Vec<(usize, usize)> {
+    if let Some(index) = open.iter().rposition(|&(_, opened)| opened == len) {
+        return open.drain(index..).take(1).collect();
+    }
+    let mut sum = 0;
+    let first = open.iter().rposition(|&(_, opened)| {
+        sum += opened;
+        sum >= len
+    });
+    match first {
+        Some(index) if sum == len => open.split_off(index),
+        _ => Vec::new(),
+    }
 }
 
 /// Where the brackets of links are in `chars`, outside the code `code`

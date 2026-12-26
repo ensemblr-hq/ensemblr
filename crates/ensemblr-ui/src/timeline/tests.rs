@@ -134,6 +134,7 @@ fn plain_text_keeps_the_marks_that_mark_nothing() {
         ("2 * 3 ** 4", "2 * 3 ** 4"),
         ("a lone ` tick", "a lone ` tick"),
         ("**run `x`** ![shot](a.png)", "run x shot"),
+        ("**bold *inner***", "bold inner"),
     ] {
         assert_eq!(words::plain_text(markdown), plain);
     }
