@@ -140,7 +140,7 @@
 		},
 		"automations": {
 			"type": "object",
-			"description": "Commands Ensemblr runs on an interval, one block per automation, keyed by its name. An automation does nothing until you turn it on for an Environment; a changed `command` turns it off again until you do. Only the file merged on the Base branch counts.",
+			"description": "What Ensemblr does on an interval, one block per automation, keyed by its name: a block with `command` runs that command, and a block with `issues` and `prompt` is issue pickup, which starts a Session for each ready issue. An automation does nothing until you turn it on for an Environment; a changed `command`, `issues` or `prompt` turns it off again until you do. Only the file merged on the Base branch counts.",
 			"propertyNames": { "pattern": "^[A-Za-z0-9-]{1,64}$" },
 			"additionalProperties": { "$ref": "#/$defs/automation" }
 		},
@@ -186,6 +186,14 @@
 			"description": "Which Linear teams this repository's work is filed under. Linear issues are not tied to a repository by themselves, so without this block every connected account's issues show next to every repository.",
 			"additionalProperties": false,
 			"properties": {
+				"projects": {
+					"type": "array",
+					"description": "Linear projects that narrow `teams` for issue pickup, each named by its name (matched without regard to case) or its id. Omitted, or an empty list, narrows nothing.",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
 				"teams": {
 					"type": "array",
 					"description": "Linear teams whose issues belong to this repository, each named by its key (`THE`, matched case-insensitively) or its id. The create-from picker's Issues tab lists only these teams' issues for this repository. On the Board, a repository filter keeps only the Linear issues of the repositories it picks, and an issue whose team no repository on the Board takes is left off the Backlog. Omitted, or an empty list, scopes nothing: every team's issues show. A team id pins one organization's team when two connected organizations use the same key.",
@@ -325,28 +333,63 @@
 			"type": "string"
 		},
 		"automation": {
-			"type": "object",
-			"description": "One automation: a command Ensemblr runs every `every` while it is on. It runs on the Base branch's merged copy of this file and never starts while another automation run of the same Project is queued or running.",
-			"required": ["every", "command"],
-			"additionalProperties": false,
-			"properties": {
-				"every": {
-					"type": "string",
-					"pattern": "^[0-9]+[smh]$",
-					"description": "How often it runs: a whole number and s, m or h, such as `15m` or `2h`. At least 1m. Required — the block is ignored without it."
+			"description": "One automation: either a command or issue pickup, never both. It runs on the Base branch's merged copy of this file and never starts while another automation run of the same Project is queued or running.",
+			"oneOf": [
+				{
+					"type": "object",
+					"description": "A command Ensemblr runs every `every` while it is on.",
+					"required": ["every", "command"],
+					"additionalProperties": false,
+					"properties": {
+						"every": {
+							"type": "string",
+							"pattern": "^[0-9]+[smh]$",
+							"description": "How often it runs: a whole number and s, m or h, such as `15m` or `2h`. At least 1m. Required — the block is ignored without it."
+						},
+						"command": {
+							"type": "string",
+							"minLength": 1,
+							"description": "The shell command to run. Changing it turns the automation off until you turn it on again. Required — the block is ignored without it."
+						},
+						"timeout": {
+							"type": "string",
+							"pattern": "^[0-9]+[smh]$",
+							"default": "10m",
+							"description": "How long a run may last before Ensemblr stops it. 10m when unset."
+						}
+					}
 				},
-				"command": {
-					"type": "string",
-					"minLength": 1,
-					"description": "The shell command to run. Changing it turns the automation off until you turn it on again. Required — the block is ignored without it."
-				},
-				"timeout": {
-					"type": "string",
-					"pattern": "^[0-9]+[smh]$",
-					"default": "10m",
-					"description": "How long a run may last before Ensemblr stops it. 10m when unset."
+				{
+					"type": "object",
+					"description": "Issue pickup: every `every`, Ensemblr creates a Workspace for each ready issue and starts a Session in it.",
+					"required": ["every", "issues", "prompt"],
+					"additionalProperties": false,
+					"properties": {
+						"every": {
+							"type": "string",
+							"pattern": "^[0-9]+[smh]$",
+							"description": "How often it looks for ready issues: a whole number and s, m or h, such as `15m` or `2h`. At least 1m. Required — the block is ignored without it."
+						},
+						"issues": {
+							"type": "string",
+							"minLength": 1,
+							"description": "The ready marker: the name of a workflow status on Linear and Kaneo, the name of a label on GitHub and GitLab, matched without regard to case. Changing it turns the automation off until you turn it on again. Required with `prompt` — the block is ignored without it."
+						},
+						"prompt": {
+							"type": "string",
+							"minLength": 1,
+							"description": "What the Session is told, before the issue's page. Changing it turns the automation off until you turn it on again. Required with `issues` — the block is ignored without it."
+						},
+						"max_active": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 10,
+							"default": 2,
+							"description": "The most picked-up Sessions of the repository at work at once. 2 when unset; an Environment's own limit replaces it there. A number outside 1 to 10 drops the block."
+						}
+					}
 				}
-			}
+			]
 		},
 		"runScript": {
 			"type": "object",

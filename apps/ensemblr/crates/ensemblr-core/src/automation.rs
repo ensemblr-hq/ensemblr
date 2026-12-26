@@ -1,11 +1,11 @@
-//! Project automations (ADR 0250): a command a repository's committed
-//! `.ensemblr/settings.toml` declares, which the daemon runs on an
-//! interval once the user turns it on. This module holds the pure half:
-//! what an automation is called ([`AutomationName`]), which run of which
+//! Project automations (ADR 0250, 0275): a command or an issue pickup a
+//! repository's committed `.ensemblr/settings.toml` declares, which the daemon
+//! runs on an interval once the user turns it on. This module holds the pure
+//! half: what an automation is called ([`AutomationName`]), which run of which
 //! automation a Session was started by ([`AutomationRef`]), the declaration
-//! ([`declaration`]), the interval rule ([`interval`]) and what a row shows
-//! ([`state`]). The daemon fires
-//! them; nothing here reads a clock or a file.
+//! ([`declaration`]), pickup's rules ([`pickup`]), the interval rule
+//! ([`interval`]) and what a row shows ([`state`]). The daemon fires them;
+//! nothing here reads a clock or a file.
 
 use std::fmt;
 
@@ -15,6 +15,7 @@ use crate::{AutomationRunId, ProjectId};
 
 pub mod declaration;
 pub mod interval;
+pub mod pickup;
 pub mod state;
 
 /// The most characters an automation's name has.

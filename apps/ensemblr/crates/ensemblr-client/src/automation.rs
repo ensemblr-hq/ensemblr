@@ -2,6 +2,7 @@
 //! each [`AutomationRequest`]. The Control layer has no such calls; these
 //! reach the daemon over its socket only.
 
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
     AutomationList, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
@@ -80,9 +81,9 @@ impl Client {
         }
     }
 
-    /// Turns `automation` on. `command` is the command the user was shown;
-    /// the daemon refuses with `automation` `command_changed` when the
-    /// checkout declares another now.
+    /// Turns `automation` on. `shown` is what the user was shown; the daemon
+    /// refuses with `automation` `command_changed` when the checkout declares
+    /// something else now.
     ///
     /// # Errors
     ///
@@ -91,13 +92,13 @@ impl Client {
         &self,
         project: ProjectId,
         automation: AutomationName,
-        command: String,
+        shown: Shown,
     ) -> Result<AutomationView, ClientError> {
         match self
             .automation_answer(AutomationRequest::Enable {
                 project,
                 automation,
-                command,
+                shown,
             })
             .await?
         {

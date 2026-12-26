@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
 use ensemblr_core::automation::state::Approval;
 use ensemblr_core::queue::JobId;
@@ -48,6 +48,14 @@ impl Mode {
     }
 }
 
+/// A command automation's action, as the gate verified it.
+struct Command {
+    /// The shell command.
+    command: String,
+    /// How long a run may last.
+    timeout: Span,
+}
+
 /// Why no run was started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refused {
@@ -71,6 +79,9 @@ pub(crate) enum Refused {
     Store,
     /// The compute queue refused the job.
     Queue(String),
+    /// It is an issue pickup, which nothing runs until the pickup engine
+    /// lands.
+    PickupNotBuilt,
 }
 
 /// Starts a run of `automation` of `project` if everything allows it:
@@ -105,7 +116,7 @@ pub(crate) async fn start(
     if let Err(error) = fetch::refresh(shared, project).await {
         return Err(fetch_failed(shared, project, automation, mode, now, &error));
     }
-    let (declared, cause) = verified(shared, project, automation, mode, since, now)?;
+    let (command, cause) = verified(shared, project, automation, mode, since, now)?;
     let run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation,
@@ -118,7 +129,7 @@ pub(crate) async fn start(
         reason: None,
     };
     record(shared, project, &run, now)?;
-    queue(shared, project, &run, declared, now)
+    queue(shared, project, &run, command, now)
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -184,7 +195,7 @@ fn admitted(
 ///
 /// # Returns
 ///
-/// The declaration to run and why the run fires.
+/// The command to run and why the run fires.
 ///
 /// # Errors
 ///
@@ -196,7 +207,7 @@ fn verified(
     mode: Mode,
     since: i64,
     now: i64,
-) -> Result<(Automation, Cause), Refused> {
+) -> Result<(Command, Cause), Refused> {
     let approved = approval(&shared.state.store(), project, automation)?;
     let declared = shared
         .automations
@@ -211,7 +222,10 @@ fn verified(
         Mode::RunNow => Cause::RunNow,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
-    Ok((declared, cause))
+    let Action::Command { command, timeout } = declared.action else {
+        return Err(Refused::PickupNotBuilt);
+    };
+    Ok((Command { command, timeout }, cause))
 }
 
 /// Hands a recorded run to the compute queue and starts watching its job. A
@@ -222,7 +236,7 @@ fn verified(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `run` - the run, recorded as queued.
-/// * `declared` - what it runs.
+/// * `declared` - the command it runs.
 /// * `now` - the time, in milliseconds since the Unix epoch.
 ///
 /// # Returns
@@ -236,7 +250,7 @@ fn queue(
     shared: &Arc<Shared>,
     project: ProjectId,
     run: &AutomationRunView,
-    declared: Automation,
+    declared: Command,
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
     let settings = shared

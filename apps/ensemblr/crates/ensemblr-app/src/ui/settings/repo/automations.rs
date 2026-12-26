@@ -9,6 +9,7 @@
 
 use ensemblr_client::{AutomationList, AutomationRunView, AutomationView};
 use ensemblr_core::ProjectId;
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::{command_chip, output_box_tracking};
 use ensemblr_ui::parts::Dense as _;
@@ -149,11 +150,7 @@ impl AutomationsSection {
         let switch = self.switch(index, automation, pending);
         let mut extra = v_flex()
             .gap_2()
-            .child(command_chip(
-                ("automation-command", index),
-                automation.command.clone(),
-                cx,
-            ))
+            .child(shown(index, automation, cx))
             .child(facts(automation, cx));
         if automation.state == AutomationState::Changed {
             extra = extra.child(note(words::CHANGED_REASON.get(), cx));
@@ -176,9 +173,9 @@ impl AutomationsSection {
     }
 
     /// The row's switch: on while the automation runs, turning it on with
-    /// the command as the row shows it.
+    /// what the row shows of it.
     fn switch(&self, index: usize, automation: &AutomationView, pending: bool) -> AnyElement {
-        let (name, command) = (automation.name, automation.command.clone());
+        let (name, shown) = (automation.name, automation.action.shown());
         let on = matches!(
             automation.state,
             AutomationState::On | AutomationState::Failing
@@ -192,10 +189,10 @@ impl AutomationsSection {
                     .checked(on)
                     .disabled(pending)
                     .on_click(move |checked: &bool, _, cx| {
-                        let command = command.clone();
+                        let shown = shown.clone();
                         state.update(cx, |state, cx| {
                             if *checked {
-                                state.enable(name, command, cx);
+                                state.enable(name, shown, cx);
                             } else {
                                 state.disable(name, cx);
                             }
@@ -290,8 +287,23 @@ impl AutomationsSection {
     }
 }
 
-/// An automation's state chip, how often it fires and how long a run may
-/// take.
+/// What the switch approves, in full: a command in its box, or a pickup's
+/// ready marker and prompt.
+fn shown(index: usize, automation: &AutomationView, cx: &App) -> AnyElement {
+    match &automation.action {
+        Action::Command { command, .. } => {
+            command_chip(("automation-command", index), command.clone(), cx).into_any_element()
+        }
+        Action::Pickup { issues, prompt, .. } => v_flex()
+            .gap_1()
+            .child(note(issues.clone(), cx))
+            .child(note(prompt.clone(), cx))
+            .into_any_element(),
+    }
+}
+
+/// An automation's state chip, how often it fires and how long a command's
+/// run may take.
 fn facts(automation: &AutomationView, cx: &App) -> AnyElement {
     h_flex()
         .flex_wrap()
@@ -303,7 +315,10 @@ fn facts(automation: &AutomationView, cx: &App) -> AnyElement {
             cx,
         ))
         .child(note(words::every(&automation.every.to_string()), cx))
-        .child(note(words::timeout(&automation.timeout.to_string()), cx))
+        .children(match &automation.action {
+            Action::Command { timeout, .. } => Some(note(words::timeout(&timeout.to_string()), cx)),
+            Action::Pickup { .. } => None,
+        })
         .into_any_element()
 }
 

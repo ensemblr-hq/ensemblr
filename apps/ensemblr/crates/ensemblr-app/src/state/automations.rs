@@ -11,6 +11,7 @@ use std::future::Future;
 use ensemblr_client::{
     AutomationFailure, AutomationList, AutomationView, Client, ClientError, Failure, RunOutcome,
 };
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use gpui::{Context, Entity, Subscription};
 
@@ -206,20 +207,20 @@ impl Automations {
         );
     }
 
-    /// Turns `automation` on with `command`, the command as the row shows
-    /// it. When the declared command has changed since, the daemon refuses
-    /// and the list is read again: the row then shows the new command with
-    /// a notice, and the user decides again.
+    /// Turns `automation` on with `shown`, what the row shows of it. When the
+    /// declaration has changed since, the daemon refuses and the list is read
+    /// again: the row then shows the new one with a notice, and the user
+    /// decides again.
     ///
     /// # Arguments
     ///
     /// * `automation` - The automation to turn on.
-    /// * `command` - Its command as the row shows it.
+    /// * `shown` - Its command, or marker and prompt, as the row shows it.
     /// * `cx` - The entity's context.
     pub(crate) fn enable(
         &mut self,
         automation: AutomationName,
-        command: String,
+        shown: Shown,
         cx: &mut Context<'_, Self>,
     ) {
         let Some(project) = self.project else {
@@ -228,7 +229,7 @@ impl Automations {
         self.changed = None;
         self.run(
             move |client| async move {
-                match client.enable_automation(project, automation, command).await {
+                match client.enable_automation(project, automation, shown).await {
                     Err(ClientError::Daemon(Failure::Automation(
                         AutomationFailure::CommandChanged { .. },
                     ))) => Ok(match client.list_automations(project).await {

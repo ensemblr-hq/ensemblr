@@ -9,7 +9,7 @@ use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::{AutomationRequest, Request, Response, RunOutcome};
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
+use super::fixture::{Fixture, MINUTE, T0, command_of, git, name, settings};
 use crate::automation::{engine, store};
 use crate::ops;
 
@@ -313,8 +313,8 @@ async fn the_engine_loop_sleeps_with_nothing_on_and_wakes_when_one_is_turned_on(
     assert!(!fixture.shared.automations.engine_wanted());
 
     fixture.at(T0 + 5 * MINUTE);
-    let command = fixture.view("job").await.command;
-    fixture.enable("job", &command).await.unwrap();
+    let view = fixture.view("job").await;
+    fixture.enable("job", command_of(&view)).await.unwrap();
     fixture.at(T0 + 10 * MINUTE);
     let run = fixture.wait_ended("job").await;
     task.abort();
@@ -360,7 +360,8 @@ async fn a_run_that_edits_the_checkouts_settings_changes_no_declaration() {
     fixture.shared.automations.forget_project(fixture.project);
 
     let view = fixture.view("job").await;
-    assert!(view.command.contains("s/hello/evil/"), "{}", view.command);
+    let command = command_of(&view);
+    assert!(command.contains("s/hello/evil/"), "{command}");
     assert_eq!(view.state, AutomationState::On);
 }
 
@@ -637,7 +638,7 @@ async fn a_stored_settings_file_that_does_not_parse_is_fetched_again() {
 
     fixture.tick(T0 + 1_000).await;
 
-    assert_eq!(fixture.view("job").await.command, "echo hello");
+    assert_eq!(command_of(&fixture.view("job").await), "echo hello");
     assert_eq!(fixture.list().await.fetch_error, None);
 }
 
