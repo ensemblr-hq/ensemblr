@@ -158,12 +158,13 @@ fn the_copy_never_shouts_or_pleads() {
 fn the_scanner_reads_literals_as_rust_does() {
     let source = "// \"daemon in a comment\"\nlet a = 'x';\nfn f<'a>() {}\n\
                   let b = \"one \\\n      two\";\nlet c = r#\"raw \"text\"\"#;\n\
-                  #[cfg(test)]\nlet d = \"test only\";";
+                  #[cfg(test)]\nmod tests;\nlet d = \"after an item\";\n\
+                  #[cfg(test)]\nmod tests {\nlet e = \"test only\";\n}";
     let texts: Vec<String> = scan(source)
         .into_iter()
         .map(|literal| literal.text)
         .collect();
-    assert_eq!(texts, ["one two", "raw \"text\""]);
+    assert_eq!(texts, ["one two", "raw \"text\"", "after an item"]);
     assert!(has_word("the daemon's", "daemon"));
     assert!(!has_word("processing", "process"));
     assert!(has_word("exited with code 1", "exited with code"));
@@ -239,27 +240,12 @@ fn catalogue_literals() -> Vec<(String, Literal)> {
     found
 }
 
-/// The words one catalogue line carries, with its variables as `{}`: a
-/// message's value, or a line of a multi-line value or a plural's variant.
-/// `None` for a comment, a blank line, a selector or a one-word line.
+/// The words one catalogue line carries, when it carries more than one. `None`
+/// for a comment, a blank line, a selector or a one-word line.
 fn catalogue_text(line: &str) -> Option<String> {
-    if line.starts_with('#') || line.trim().is_empty() {
-        return None;
-    }
-    let value = if line.starts_with(' ') {
-        line.trim()
-    } else {
-        line.split_once(" =")?.1.trim()
-    };
-    let value = match value.strip_prefix("*[").or_else(|| value.strip_prefix('[')) {
-        Some(variant) => variant.split_once(']')?.1.trim(),
-        None => value,
-    };
-    let value = value
-        .strip_suffix("->")
-        .and_then(|head| head.rsplit_once('{'))
-        .map_or(value, |(head, _)| head.trim());
-    (value.contains(' ') && value != "}").then(|| value.to_owned())
+    ensemblr_ui::source_scan::catalogue_value(line)
+        .filter(|value| value.contains(' '))
+        .map(str::to_owned)
 }
 
 /// The ids of the messages some `.tip(`, `.tooltip(` or `Tip::new(` under
@@ -312,52 +298,18 @@ fn tooltip_ids(dir: &Path) -> Vec<String> {
 
 /// Every `.rs` file under `dir`, tests included, for [`tooltip_ids`].
 fn all_rust_files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .flat_map(|path| {
-            if path.is_dir() {
-                all_rust_files(&path)
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                vec![path]
-            } else {
-                Vec::new()
-            }
-        })
-        .collect()
+    ensemblr_ui::source_scan::rust_files(dir, &[], &[]).unwrap()
 }
 
 /// The `.rs` files under `dir`, leaving out tests.
 fn rust_files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .flat_map(|path| {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned());
-            match name.as_deref() {
-                Some("tests" | "tests.rs") => Vec::new(),
-                _ if path.is_dir() => rust_files(&path),
-                Some(_) if path.extension().is_some_and(|extension| extension == "rs") => {
-                    vec![path]
-                }
-                _ => Vec::new(),
-            }
-        })
-        .collect()
+    ensemblr_ui::source_scan::rust_files(dir, &["tests"], &["tests.rs"]).unwrap()
 }
 
-/// The string literals in `source` before its `#[cfg(test)]`, with a space
-/// in them, skipping comments, char literals and lifetimes.
+/// The string literals in `source` before its own tests, with a space in
+/// them, skipping comments, char literals and lifetimes.
 fn scan(source: &str) -> Vec<Literal> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+    let code = ensemblr_ui::source_scan::code_of(source);
     let chars: Vec<char> = code.chars().collect();
     let mut found = Vec::new();
     let mut at = 0;

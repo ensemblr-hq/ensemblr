@@ -7,6 +7,7 @@ use std::path::Path;
 use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
+use ensemblr_ui::source_scan::{rust_files, small_controls};
 use gpui::{AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
@@ -222,21 +223,8 @@ fn a_row_the_keyboard_is_on_wears_the_ring(cx: &mut TestAppContext) {
 /// The dense size is the hit target floor.
 const _: () = assert!(DENSE_CONTROL >= 28.);
 
-/// The controls that take a size, and the sizes under the 28 px floor.
-const CONTROLS: [&str; 9] = [
-    "Button::new",
-    "Input::new",
-    "Switch::new",
-    "Checkbox::new",
-    "Select::new",
-    "ButtonGroup",
-    "Clipboard",
-    "DropdownButton",
-    "Toggle",
-];
-const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
-/// What else takes those sizes: the nearest of these before a size means
-/// the size is the icon's, the tag's or the spinner's, not a control's.
+/// What else takes a control's sizes: the nearest of these before a size
+/// means the size is the icon's, the tag's or the spinner's, not a control's.
 const NOT_CONTROLS: [&str; 6] = [
     "Icon::new",
     "Tag::",
@@ -246,50 +234,28 @@ const NOT_CONTROLS: [&str; 6] = [
     "Kbd",
 ];
 
-/// Every place in `source` where a control is set under the floor.
-fn small_controls(source: &str) -> Vec<usize> {
-    let mut found = Vec::new();
-    for size in UNDER_THE_FLOOR {
-        for (at, _) in source.match_indices(size) {
-            let before = &source[at.saturating_sub(600)..at];
-            let nearest = |names: &[&str]| names.iter().filter_map(|name| before.rfind(name)).max();
-            let control = nearest(&CONTROLS);
-            let other = nearest(&NOT_CONTROLS);
-            if control.is_some() && control > other {
-                found.push(source[..at].lines().count());
-            }
-        }
-    }
-    found
-}
-
-fn sources(dir: &Path, into: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                sources(&path, into);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
-            into.push(path);
-        }
-    }
-}
-
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
     // Concierge's views, and the shared parts it draws through.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&manifest.join("src/ui"), &mut files);
-    sources(
-        &manifest.join("../../../../crates/ensemblr-ui/src"),
-        &mut files,
-    );
+    let files = [
+        manifest.join("src/ui"),
+        manifest.join("../../../../crates/ensemblr-ui/src"),
+    ]
+    .iter()
+    .flat_map(|dir| {
+        rust_files(
+            dir,
+            &["snapshots", "tests"],
+            &["tests.rs", "source_scan.rs"],
+        )
+        .unwrap()
+    })
+    .collect::<Vec<_>>();
     let mut misses = Vec::new();
     for file in files {
         let source = std::fs::read_to_string(&file).unwrap();
-        for line in small_controls(&source) {
+        for line in small_controls(&source, &NOT_CONTROLS, None) {
             misses.push(format!("{}:{line}", file.display()));
         }
     }

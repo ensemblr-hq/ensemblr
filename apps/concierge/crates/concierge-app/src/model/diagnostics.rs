@@ -223,7 +223,7 @@ mod tests {
     };
 
     use super::{AppFacts, data_directory, path_entries, report};
-    use ensemblr_base::Install;
+    use concierge_core::Install;
 
     use crate::model::about::{Build, VersionInfo};
 

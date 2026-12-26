@@ -77,7 +77,7 @@ pub use ensemblr::{
 };
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
-    GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, InvalidEmailAddress,
+    GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install, InvalidEmailAddress,
     InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
     ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, lexical,
 };

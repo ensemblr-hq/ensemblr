@@ -3,7 +3,7 @@
 //! (ADR 0040).
 
 use concierge_client::report::Section;
-use ensemblr_base::Install;
+use concierge_core::Install;
 
 use crate::words::{tr, tr_with};
 
@@ -186,7 +186,7 @@ impl VersionInfo {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_base::Install;
+    use concierge_core::Install;
 
     use super::{Build, CRATE_LICENSES, VERSION, VersionInfo};
 
