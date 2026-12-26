@@ -156,7 +156,7 @@ pub(super) fn entry_argv(
                 .collect(),
         );
     }
-    let flagged = argv[at - 1] == "--folder-uri";
+    let flagged = argv.get(at - 1).is_some_and(|word| word == "--folder-uri");
     argv.splice(
         at..=at,
         words(editor, address)
