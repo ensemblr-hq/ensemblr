@@ -160,7 +160,10 @@ async fn prepare(
     let refused = |refused| {
         Unstarted::Cancelled(match refused {
             Refused::Held(held) => runner::reason(&shared, &held),
-            _ => "turned off, or its command changed, before it started".to_owned(),
+            Refused::Off | Refused::Changed | Refused::Unknown => {
+                "turned off, or its command changed, before it started".to_owned()
+            }
+            _ => "couldn't check whether it may still start".to_owned(),
         })
     };
     let turn = runner::turn(&shared)

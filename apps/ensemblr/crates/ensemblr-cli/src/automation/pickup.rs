@@ -89,9 +89,14 @@ fn ending(picked: &PickedUp) -> String {
     }
 }
 
-/// A tracker and why `notice` says it wasn't read whole.
+/// What `notice` says wasn't read whole, and why.
 fn skipped(notice: &PickupNotice) -> String {
     let (tracker, why) = match notice {
+        PickupNotice::ForgeUnknown => {
+            return "Couldn't identify the repository's forge. If you only use Linear or Kaneo, \
+                    set git.forge = \"none\"."
+                .to_owned();
+        }
         PickupNotice::NoScope { tracker } => (tracker, "no scope".to_owned()),
         PickupNotice::NotConnected { tracker } => (tracker, "not connected".to_owned()),
         PickupNotice::Ambiguous { tracker, key } => (

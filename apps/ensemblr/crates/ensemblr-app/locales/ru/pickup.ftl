@@ -70,6 +70,7 @@ pickup-skip-kaneo = Задачи Kaneo не подхватываются: ука
 pickup-skip-team-ambiguous = Ключ { $key } используется командами в нескольких организациях Linear, поэтому пропущен. Выберите нужную команду из списка.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = Ключ { $key } используется проектами в нескольких организациях Kaneo, поэтому пропущен. Выберите нужный проект из списка.
+pickup-forge-unknown = Не удалось определить forge репозитория. Если вы используете только Linear или Kaneo, задайте git.forge = "none".
 
 pickup-form-add-title = Добавить подхват задач
 # $name is the pickup.

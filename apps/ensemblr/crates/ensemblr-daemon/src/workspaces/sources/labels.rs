@@ -36,10 +36,11 @@ pub(crate) async fn forge_labels(shared: &Shared, project: ProjectId) -> Result<
         |settings| settings.as_ref().clone(),
     );
     shared.review.hosts.lookups.retry(&root);
+    let unverified = Failure::Review(ReviewFailure::NotGithub);
     let source = source(shared, project, &root, &committed)
         .await
-        .map_err(|unnamed| unnamed.failure)?
-        .ok_or(Failure::Review(ReviewFailure::NotGithub))?;
+        .map_err(|unnamed| unnamed.failure.unwrap_or_else(|| unverified.clone()))?
+        .ok_or(unverified)?;
     let mut names = match source.repo.forge {
         Forge::Gitlab => gitlab_labels(shared, &source).await?,
         Forge::Github => {

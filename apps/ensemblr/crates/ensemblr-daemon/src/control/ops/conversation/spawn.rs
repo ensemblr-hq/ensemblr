@@ -484,8 +484,9 @@ impl Picked {
 
 /// The model and level a spawn asked for, else the caller's (the
 /// Concierge's or an automation run's, which have none: the Workspace's
-/// default, never a frontier one, ADR 0124); a named model must run on the caller's Harness unless delegating across Harnesses is
-/// on, and a named level must be on the model's ladder.
+/// default, never a frontier one, ADR 0124); a named model must run on the
+/// caller's Harness unless delegating across Harnesses is on, and a named
+/// level must be on the model's ladder.
 fn pick(
     shared: &Shared,
     origin: &Origin,

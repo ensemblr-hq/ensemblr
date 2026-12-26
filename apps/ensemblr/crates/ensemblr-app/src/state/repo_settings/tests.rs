@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::paths::Places;
-use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+use ensemblr_core::settings::{Infisical, RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use crate::model::workspaces::testing::{project, project_id, workspace, workspac
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::secrets::RepoSecrets;
 
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
@@ -52,11 +53,18 @@ fn view(scripts: Scripts) -> RepoSettingsView {
     }
 }
 
+/// The daemon's refusal of a write whose file was saved in between.
+fn saved_meanwhile() -> Value {
+    json!({"err": {"code": "settings_changed"}})
+}
+
 /// An app and a `RepoSettings` for Workspace 1 of Project 1 (showing
-/// `shown`), on a daemon whose file holds `on_disk`.
+/// `shown`), on a daemon whose file holds `on_disk`, refuses every Infisical
+/// write as saved in between and every scripts write too when `refused`.
 fn connected(
     on_disk: Scripts,
     shown: Scripts,
+    refused: bool,
     cx: &mut TestAppContext,
 ) -> (tokio::runtime::Runtime, FakeDaemon, Entity<RepoSettings>) {
     FakeDaemon::allow(cx);
@@ -69,6 +77,8 @@ fn connected(
         Some("read_repo_settings") => {
             json!({"ok": {"type": "repo_settings", "view": on_disk}})
         }
+        Some("write_infisical") => saved_meanwhile(),
+        Some("write_scripts") if refused => saved_meanwhile(),
         // A write answers with the Workspace as it is now, as the daemon's does.
         Some("write_scripts") => json!({"ok": {
             "type": "workspace",
@@ -98,7 +108,8 @@ fn connected(
 fn an_edit_from_a_stale_read_writes_nothing_and_reads_again(cx: &mut TestAppContext) {
     let base = scripts(&["check"]);
     // An agent added `test` after the pane read the file.
-    let (_runtime, fake, settings) = connected(scripts(&["check", "test"]), base.clone(), cx);
+    let on_disk = scripts(&["check", "test"]);
+    let (_runtime, fake, settings) = connected(on_disk, base.clone(), false, cx);
 
     settings.update(cx, |settings, cx| {
         settings.write_scripts(base, scripts(&["check", "lint"]), cx);
@@ -123,7 +134,7 @@ fn an_edit_from_a_stale_read_writes_nothing_and_reads_again(cx: &mut TestAppCont
 fn an_edit_of_an_unchanged_file_is_written(cx: &mut TestAppContext) {
     let base = scripts(&["check"]);
     let edited = scripts(&["check", "lint"]);
-    let (_runtime, fake, settings) = connected(base.clone(), base.clone(), cx);
+    let (_runtime, fake, settings) = connected(base.clone(), base.clone(), false, cx);
 
     settings.update(cx, |settings, cx| {
         settings.write_scripts(base, edited.clone(), cx);
@@ -134,6 +145,43 @@ fn an_edit_of_an_unchanged_file_is_written(cx: &mut TestAppContext) {
     assert_eq!(write["workspace"], to_json(workspace_id(1)));
     assert_eq!(write["scripts"], to_json(edited));
     settings.read_with(cx, |settings, _| assert_eq!(settings.failure(), None));
+}
+
+#[gpui::test]
+fn a_write_refused_for_a_save_in_between_says_to_make_the_change_again(cx: &mut TestAppContext) {
+    let base = scripts(&["check"]);
+    let (_runtime, fake, settings) = connected(base.clone(), base.clone(), true, cx);
+    let changed = crate::strings::repo_settings::SCRIPTS_CHANGED.get();
+
+    settings.update(cx, |settings, cx| {
+        settings.write_scripts(base, scripts(&["check", "lint"]), cx);
+    });
+    wait_until(cx, |cx| {
+        settings.read_with(cx, |settings, _| settings.failure().is_some())
+    });
+    settings.read_with(cx, |settings, _| {
+        assert_eq!(settings.failure(), Some(changed));
+    });
+
+    let app = settings.read_with(cx, |settings, _| settings.app.clone());
+    let secrets = cx.new(|cx| RepoSecrets::new(app, Some(project_id(1)), cx));
+    secrets.update(cx, |secrets, cx| {
+        let link = Infisical {
+            project_id: "p".to_owned(),
+            environment: "dev".to_owned(),
+            path: None,
+            recursive: None,
+            site_url: None,
+            project_name: None,
+        };
+        secrets.save_link(link, cx);
+    });
+    wait_until(cx, |_| fake.requests("write_infisical").len() == 1);
+    wait_until(cx, |cx| {
+        secrets.read_with(cx, |secrets, _| {
+            secrets.shown_failure().map(AsRef::as_ref) == Some(changed)
+        })
+    });
 }
 
 #[gpui::test]

@@ -289,6 +289,14 @@ fn a_harnesss_own_default_opens_on_that_harness_with_no_model_named() {
 }
 
 impl Harnesses {
+    /// Marks no model of `harness` as its default.
+    pub(crate) fn unmark(&self, harness: HarnessId) {
+        let mut listed = super::lock(&self.models);
+        for model in listed.get_mut(&harness).into_iter().flatten() {
+            model.is_default = false;
+        }
+    }
+
     /// Has the two real Harnesses `ready` run here, each offering the models
     /// with it, an id and a name, the first its default; no other does.
     pub(crate) fn pretend(&self, ready: &[(HarnessId, &[(&str, &str)])]) {

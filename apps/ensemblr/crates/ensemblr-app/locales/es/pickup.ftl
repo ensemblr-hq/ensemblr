@@ -70,6 +70,7 @@ pickup-skip-kaneo = No se recogen incidencias de Kaneo: indica al menos un proye
 pickup-skip-team-ambiguous = { $key } identifica equipos en varias organizaciones de Linear, así que se omite. Elige el equipo de la lista para indicar el correcto.
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } identifica proyectos en varias organizaciones de Kaneo, así que se omite. Elige el proyecto de la lista para indicar el correcto.
+pickup-forge-unknown = No se pudo identificar la forja del repositorio. Si solo usas Linear o Kaneo, define git.forge = "none".
 
 pickup-form-add-title = Añadir recogida de incidencias
 # $name is the pickup.

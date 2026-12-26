@@ -147,6 +147,7 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
             "pickup-skip-team-ambiguous",
             &[("key", key.as_str().into())],
         ),
+        PickupNotice::ForgeUnknown => tr("pickup-forge-unknown").to_owned(),
         PickupNotice::NotConnected { .. }
         | PickupNotice::Unread { .. }
         | PickupNotice::Truncated { .. } => return None,
@@ -156,9 +157,9 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
 /// A run's notice, in its record.
 pub(crate) fn run_notice(notice: &PickupNotice) -> String {
     match notice {
-        PickupNotice::NoScope { .. } | PickupNotice::Ambiguous { .. } => {
-            skip(notice).unwrap_or_default()
-        }
+        PickupNotice::NoScope { .. }
+        | PickupNotice::Ambiguous { .. }
+        | PickupNotice::ForgeUnknown => skip(notice).unwrap_or_default(),
         PickupNotice::NotConnected { tracker: source } => tr_with(
             "pickup-run-not-connected",
             &[("tracker", source.name().into())],
