@@ -148,7 +148,11 @@ fn the_list_holds_still_while_a_workspace_is_being_made(cx: &mut TestAppContext)
     let shown = |window: &VisualTestContext| {
         dialog.read_with(window, |dialog, _| {
             let titles: Vec<String> = dialog.rows.iter().map(|r| r.title.to_string()).collect();
-            (dialog.tab, titles, format!("{:?}", dialog.selected_key()))
+            (
+                dialog.tab,
+                titles,
+                format!("{:?}", dialog.selected.as_ref()),
+            )
         })
     };
     let before = shown(window);
@@ -447,7 +451,7 @@ fn picked(
 ) -> (Option<RowKey>, usize, bool) {
     dialog.read_with(window, |dialog, _| {
         (
-            dialog.selected_key().cloned(),
+            dialog.selected.clone(),
             dialog.rows.len(),
             dialog.failed.is_some(),
         )

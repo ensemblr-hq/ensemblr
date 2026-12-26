@@ -3,12 +3,12 @@
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 
+use crate::ui::create_from::step_through;
 use ensemblr_client::settings::CloneLine;
 use ensemblr_client::{ClientError, ProjectInfo};
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollHandle, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
-    UniformListScrollHandle, div, px,
+    ScrollHandle, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
@@ -73,7 +73,7 @@ impl CloneLog {
 }
 
 /// Moves `selected` by `by` rows through `count` rows, wrapping, and scrolls
-/// it into view. Answers whether it moved: not while `cloning` or with no
+/// it into view in `scroll`. Answers whether it moved: not while `cloning` or with no
 /// rows.
 pub(super) fn step_row(
     selected: &mut usize,
@@ -85,10 +85,7 @@ pub(super) fn step_row(
     if count == 0 || cloning {
         return false;
     }
-    *selected = ((*selected).cast_signed() + by)
-        .rem_euclid(count.cast_signed())
-        .cast_unsigned();
-    scroll.scroll_to_item(*selected, ScrollStrategy::Nearest);
+    step_through(selected, by, count, scroll);
     true
 }
 

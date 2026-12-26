@@ -431,7 +431,7 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
             assert_ne!(dialog.rows[0].key, key);
-            assert_eq!(dialog.selected_key(), Some(&key));
+            assert_eq!(dialog.selected.as_ref(), Some(&key));
             assert_eq!(dialog.failed.as_ref().map(|(key, _)| key), Some(&key));
         });
 
@@ -439,7 +439,7 @@ fn refreshed_issues_keep_selection_and_feedback_by_tracker_key(cx: &mut TestAppC
         dialog.update(cx, |dialog, cx| {
             dialog.refilter(false, cx);
             assert_eq!(
-                dialog.selected_key(),
+                dialog.selected.as_ref(),
                 Some(&key),
                 "no other row is picked in the vanished one's place"
             );
@@ -597,7 +597,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
         })
     };
     let (window, dialog) = issues_open(cx, 960., 600.);
-    let first = window.update(|_, cx| dialog.read(cx).selected_key().cloned());
+    let first = window.update(|_, cx| dialog.read(cx).selected.clone());
     let typed = if first == Some(key(205)) { 206 } else { 205 };
     window.simulate_input(&format!("AA-{typed}"));
     window.run_until_parked();
@@ -605,7 +605,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
         let dialog = dialog.read(cx);
         assert_eq!(dialog.rows.len(), 1);
         assert_eq!(dialog.rows[0].key, key(typed));
-        assert_eq!(dialog.selected_key(), Some(&key(typed)));
+        assert_eq!(dialog.selected.as_ref(), Some(&key(typed)));
     });
 }
 
