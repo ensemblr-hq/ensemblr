@@ -281,24 +281,40 @@ async fn dropping_the_programs_kills_every_program_and_what_it_started() {
     assert!(ends(&mut connection).await);
 }
 
+/// What `path` holds once it is there. The program that writes it renames it
+/// into place, so it is never read half written.
+///
+/// # Panics
+///
+/// When it isn't there within `WAIT`.
+async fn published(path: &Path) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Ok(text) = tokio::fs::read_to_string(path).await {
+            return text;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "nothing wrote {}",
+            path.display()
+        );
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn dropping_the_programs_while_a_group_is_recorded_kills_what_it_started() {
     let directory = TempDir::new().unwrap();
     let report = directory.path().join("started");
-    assert!(
-        Command::new("mkfifo")
-            .arg(&report)
-            .status()
-            .await
-            .unwrap()
-            .success()
-    );
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(released);
     let hosted = HostedPrograms::start_recorded(
         vec![program(
             "mail",
-            &format!("sleep 1000 & echo $! > '{}'; wait", report.display()),
+            &format!(
+                "sleep 1000 & echo $! > '{0}.part'; mv '{0}.part' '{0}'; wait",
+                report.display()
+            ),
         )],
         Vec::new(),
         directory.path().to_owned(),
@@ -310,10 +326,7 @@ async fn dropping_the_programs_while_a_group_is_recorded_kills_what_it_started()
     .await
     .unwrap();
     let connection = connect(&hosted, &token(&hosted, "mail")).await;
-    let started = timeout(WAIT, tokio::fs::read_to_string(&report))
-        .await
-        .unwrap()
-        .unwrap();
+    let started = published(&report).await;
 
     drop(hosted);
 
