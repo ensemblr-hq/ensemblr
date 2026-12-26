@@ -248,3 +248,51 @@ fn an_escaped_blank_keeps_the_rest_of_a_secret_hidden() {
     );
     assert_eq!(mask(r"API_KEY=alpha\ bravo run"), "API_KEY=••• run");
 }
+
+#[test]
+fn a_scheme_after_a_header_field_or_an_auth_word_hides_any_token() {
+    assert_eq!(
+        mask("curl -H 'X-Auth: Bearer abc' x"),
+        "curl -H 'X-Auth: Bearer •••' x"
+    );
+    assert_eq!(
+        mask("curl -H \"X-Key: Basic abc\" x"),
+        "curl -H \"X-Key: Basic •••\" x"
+    );
+    assert_eq!(mask("tool --auth bearer abc"), "tool --auth bearer •••");
+    assert_eq!(mask("Add basic error-handling"), "Add basic error-handling");
+}
+
+#[test]
+fn a_secret_that_opens_a_quote_midway_is_masked_to_its_end() {
+    assert_eq!(
+        mask("tool --password alpha' bravo' x"),
+        "tool --password •••'' x"
+    );
+    assert_eq!(
+        mask("tool --password=alpha\" bravo\" x"),
+        "tool --password=•••\"\" x"
+    );
+    assert_eq!(mask("tool -H 'X: token=abc' x"), "tool -H 'X: token=•••' x");
+}
+
+#[test]
+fn every_accepted_verb_is_spelt_right_in_both_tenses() {
+    for (said, running, done) in [
+        ("Debug", "Debugging", "Debugged"),
+        ("Dig", "Digging", "Dug"),
+        ("Begin", "Beginning", "Began"),
+        ("Split", "Splitting", "Split"),
+        ("Shut", "Shutting", "Shut"),
+        ("Grab", "Grabbing", "Grabbed"),
+        ("Cat", "Catting", "Catted"),
+        ("Format", "Formatting", "Formatted"),
+        ("Output", "Outputting", "Output"),
+        ("Sleep", "Sleeping", "Slept"),
+    ] {
+        let description = format!("{said} it");
+        let tensed = |running| line("x", Some(&description), running).0;
+        assert_eq!(tensed(true), format!("{running} it"));
+        assert_eq!(tensed(false), format!("{done} it"));
+    }
+}

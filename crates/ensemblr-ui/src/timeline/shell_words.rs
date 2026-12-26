@@ -137,7 +137,10 @@ pub fn mask(command: &str) -> String {
     let mut before = "";
     let mut earlier = "";
     let mut in_secret: Option<Quoting> = None;
+    let mut read = 0;
     for piece in command.split_inclusive(char::is_whitespace) {
+        let start = read;
+        read += piece.len();
         if let Some(mut quoting) = in_secret {
             if let Some(at) = quoting.end(piece) {
                 let (last, after) = piece.split_at(at);
@@ -182,9 +185,11 @@ pub fn mask(command: &str) -> String {
         masked.push_str(&hidden);
         masked.push_str(trail);
         in_secret = value_at
-            .and_then(|at| piece.get(at..))
-            .filter(|value| value.starts_with(QUOTES) || escapes_its_blank(value))
-            .and_then(|value| {
+            .and_then(|at| Some((command.get(..start + at)?, piece.get(at..)?)))
+            .filter(|(prefix, value)| {
+                value.starts_with(QUOTES) || escapes_its_blank(value) || !inside_quotes(prefix)
+            })
+            .and_then(|(_, value)| {
                 let mut quoting = Quoting::default();
                 quoting.end(value).is_none().then_some(quoting)
             });
@@ -196,9 +201,27 @@ pub fn mask(command: &str) -> String {
     masked
 }
 
+/// Whether `text`, a command from its start, ends inside a quote. A value
+/// there is followed by the quote that closes around it, not one it opens.
+/// Returns it.
+fn inside_quotes(text: &str) -> bool {
+    let mut quoting = Quoting::default();
+    let mut rest = text;
+    while let Some(at) = quoting.end(rest) {
+        rest = rest
+            .get(at..)
+            .map(|blank| {
+                let mut chars = blank.chars();
+                chars.next();
+                chars.as_str()
+            })
+            .unwrap_or_default();
+    }
+    quoting.quote.is_some()
+}
+
 /// Whether an unquoted `value` ends in a backslash that escapes the blank
-/// after it, so its argument runs on. A quote elsewhere in it may close one
-/// opened before the value, so it isn't read as opening one. Returns it.
+/// after it, so its argument runs on, inside an outer quote too. Returns it.
 fn escapes_its_blank(value: &str) -> bool {
     let word = value.trim_end();
     word.len() < value.len() && (word.len() - word.trim_end_matches('\\').len()) % 2 == 1
@@ -360,21 +383,24 @@ pub(crate) fn is_path(token: &str) -> bool {
 
 /// Whether `before`, the word before `value`, says `value` is a secret: a
 /// secret's flag, or an authorization scheme. "Bearer" and "Basic" are also
-/// plain words, so they count only after an `Authorization` header named by
-/// `earlier`, or before a `value` that isn't a plain word. Returns it.
+/// plain words, so they count only where `earlier`, the word before them, is
+/// a header field (it ends in a colon) or speaks of auth, or before a `value`
+/// that isn't a plain word. Returns it.
 fn follows_secret_flag(earlier: &str, before: &str, value: &str) -> bool {
     let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
     if before == "bearer" || before == "basic" {
-        return earlier.to_ascii_lowercase().contains("authorization") || !is_plain_word(value);
+        let earlier = earlier.trim_matches(QUOTES).to_ascii_lowercase();
+        return earlier.ends_with(':') || earlier.contains("auth") || !is_plain_word(value);
     }
     before.starts_with('-') && SECRET_FLAGS.contains(&before.trim_start_matches('-'))
 }
 
-/// Whether `value` reads as an ordinary word, such as "error" or "App":
-/// short, only letters, and no capital after its first. Returns it.
+/// Whether `value` reads as an ordinary word, such as "App" or
+/// "error-handling": short, only letters and hyphens, and no capital after
+/// its first. Returns it.
 fn is_plain_word(value: &str) -> bool {
     value.len() < PLAIN_WORD
-        && value.chars().all(char::is_alphabetic)
+        && value.chars().all(|c| c.is_alphabetic() || c == '-')
         && !value.chars().skip(1).any(char::is_uppercase)
 }
 
@@ -470,14 +496,15 @@ const VERBS: &str = "add analyze append apply archive ask assert begin bisect bu
     unpack unzip update upgrade upload use validate verify view wait walk watch wipe wrap write zip";
 
 /// Verbs whose last letter doubles before -ing and -ed.
-const DOUBLED: [&str; 29] = [
+const DOUBLED: [&str; 37] = [
     "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship", "scan", "log", "skip",
     "grep", "tag", "trim", "zip", "unzip", "pin", "map", "strip", "wrap", "rerun", "reset", "cut",
-    "let", "swap", "chop", "dig", "spot",
+    "let", "swap", "chop", "dig", "spot", "debug", "begin", "split", "shut", "grab", "cat",
+    "format", "output",
 ];
 
 /// Verbs whose past isn't -ed.
-const IRREGULAR: [(&str, &str); 25] = [
+const IRREGULAR: [(&str, &str); 28] = [
     ("run", "ran"),
     ("get", "got"),
     ("set", "set"),
@@ -503,6 +530,9 @@ const IRREGULAR: [(&str, &str); 25] = [
     ("reset", "reset"),
     ("rewrite", "rewrote"),
     ("shut", "shut"),
+    ("dig", "dug"),
+    ("sleep", "slept"),
+    ("output", "output"),
 ];
 
 /// `verb`, in its base form, in the past: "run" is "ran". Returns it.
