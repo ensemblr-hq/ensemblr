@@ -23,7 +23,7 @@ use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
-use ensemblr_protocol::{AgentRequest, Failure, Request, ReviewRequest};
+use ensemblr_protocol::{Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, denied, failed, invalid, tool};
@@ -627,14 +627,12 @@ struct Tab<'a> {
 }
 
 /// The changes that put an empty tab on what a spawn asked for: each of the
-/// model and thinking level in `picked` that differs from `record`'s, the
-/// mode of `modes` that `record` doesn't have on, and the name in `title`,
-/// as requests on `tab`. A mode the tab already has stays on.
+/// model and thinking level in `picked` that differs from `record`'s, and
+/// the name in `title`, as requests on `tab`.
 fn asked_changes(
     tab: SessionId,
     record: &SessionRecord,
     picked: &Picked,
-    modes: SessionModes,
     title: Option<String>,
 ) -> Vec<Request> {
     let mut changes = Vec::new();
@@ -650,23 +648,22 @@ fn asked_changes(
             thinking: picked.thinking,
         });
     }
-    let mode = if modes.plan && !record.modes.plan {
-        Some(ModeChange::Plan(true))
-    } else if modes.afk && !record.modes.afk {
-        Some(ModeChange::Afk(true))
-    } else {
-        None
-    };
-    if let Some(change) = mode {
-        changes.push(Request::Agent(AgentRequest::SetSessionModes {
-            session: tab,
-            change,
-        }));
-    }
     if let Some(name) = title {
         changes.push(Request::RenameSession { session: tab, name });
     }
     changes
+}
+
+/// The change that turns on the mode of `asked` that `now` doesn't have on;
+/// `None` for none. A mode the tab already has stays on.
+fn asked_mode(now: SessionModes, asked: SessionModes) -> Option<ModeChange> {
+    if asked.plan && !now.plan {
+        Some(ModeChange::Plan(true))
+    } else if asked.afk && !now.afk {
+        Some(ModeChange::Afk(true))
+    } else {
+        None
+    }
 }
 
 /// Starts a conversation in an empty tab the caller opened with
@@ -702,9 +699,14 @@ async fn into_tab(
             "`{tab}` belongs to another Concierge Task. Leave out `chatTabId` to open a new one."
         )));
     }
-    let changes = asked_changes(tab, &record, into.picked, into.modes, into.title);
+    let changes = asked_changes(tab, &record, into.picked, into.title);
     for change in changes {
-        crate::ops::answer(shared, change)
+        sessions::handle(shared, change)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
+    }
+    if let Some(change) = asked_mode(record.modes, into.modes) {
+        sessions::modes::set(shared, tab, change)
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
