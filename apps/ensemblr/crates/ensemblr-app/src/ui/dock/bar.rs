@@ -172,13 +172,12 @@ fn open_port(port: u16, address: String) -> impl IntoElement {
         )
 }
 
-/// What a tab's icon shows at rest.
+/// Returns what `icon`'s tab shows at rest. The Run tab keeps the play
+/// triangle whatever the script's own icon: the run button carries that.
 fn identity(icon: TabIcon) -> Icon {
     let path: SharedString = match icon {
         TabIcon::Setup => "icons/wrench.svg".into(),
-        // The Run tab keeps the play triangle whatever the script's own
-        // icon: the run button carries that.
-        TabIcon::Run(_) => run_icon(ensemblr_core::settings::RunIcon::Play),
+        TabIcon::Run => run_icon(ensemblr_core::settings::RunIcon::Play),
         TabIcon::Shell => "icons/terminal.svg".into(),
     };
     Icon::default().path(path)

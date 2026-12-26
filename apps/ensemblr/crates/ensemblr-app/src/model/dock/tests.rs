@@ -43,8 +43,7 @@ fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
     let dock = facts(workspace_id(1), Vec::new());
     let shown: Vec<Shown> = tabs(&dock).iter().map(|tab| tab.shown).collect();
     assert_eq!(shown, [Shown::Setup, Shown::Run, Shown::NewShell]);
-    // The Run tab wears the default script's icon.
-    assert_eq!(tabs(&dock)[1].icon, TabIcon::Run(RunIcon::Globe));
+    assert_eq!(tabs(&dock)[1].icon, TabIcon::Run);
     assert_eq!(super::shown(&dock, None), Shown::NewShell);
 }
 
@@ -80,12 +79,7 @@ fn shells_follow_setup_and_run_named_for_what_runs_in_front_and_close() {
     let icons: Vec<TabIcon> = all.iter().map(|tab| tab.icon).collect();
     assert_eq!(
         icons,
-        [
-            TabIcon::Setup,
-            TabIcon::Run(RunIcon::Globe),
-            TabIcon::Shell,
-            TabIcon::Shell,
-        ]
+        [TabIcon::Setup, TabIcon::Run, TabIcon::Shell, TabIcon::Shell,]
     );
     // Setup or a run script that runs works; a shell that runs is idle.
     assert_eq!(all[0].mark, Mark::Working);
@@ -253,12 +247,9 @@ fn the_run_pane_runs_the_default_and_stops_the_one_running() {
             port: Some(6006)
         }
     );
-    // The Run tab follows the script that ran last, with its icon.
+    // The Run tab follows the script that ran last.
     let ended = facts(workspace_id(1), vec![exited(run(2, "storybook"), 0)]);
-    assert_eq!(tabs(&ended)[1].icon, TabIcon::Run(RunIcon::BookOpen));
     assert_eq!(tabs(&ended)[1].mark, Mark::Finished);
-    // With no run scripts the Run tab wears play.
-    assert_eq!(tabs(&none)[1].icon, TabIcon::Run(RunIcon::Play));
 }
 
 #[test]
