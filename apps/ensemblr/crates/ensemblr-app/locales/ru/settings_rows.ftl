@@ -633,3 +633,8 @@ settings-rows-forges-optional = Необязательно. Настройте, 
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr не удалось отправить пароль.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } и { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

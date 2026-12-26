@@ -23,8 +23,3 @@ integrations-reason-no-linked-issue = Dieser Workspace wurde nicht aus einem Iss
 integrations-reason-no-issue-selected = Wählen Sie zuerst ein Issue im Board.
 
 integrations-fleet-shared = Diese Konten werden mit jedem Rechner Ihrer Flotte geteilt.
-
-# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
-integrations-list-and = { $rest } und { $last }
-# Between the leading names of such a phrase.
-integrations-list-comma = {", "}

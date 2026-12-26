@@ -628,3 +628,8 @@ settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το γ
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Το Ensemblr δεν μπόρεσε να στείλει τον κωδικό πρόσβασης.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } και { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

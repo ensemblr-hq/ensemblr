@@ -24,8 +24,3 @@ integrations-reason-no-linked-issue = このワークスペースは課題から
 integrations-reason-no-issue-selected = 先にボードで課題を選択してください。
 
 integrations-fleet-shared = これらのアカウントは、フリート内のすべてのマシンで共有されます。
-
-# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
-integrations-list-and = { $rest }と{ $last }
-# Between the leading names of such a phrase.
-integrations-list-comma = {"、"}

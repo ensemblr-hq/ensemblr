@@ -612,3 +612,8 @@ settings-rows-forges-optional = 선택 사항이에요. { $forge } 프로젝트�
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr에서 비밀번호를 보내지 못했어요.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 및 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

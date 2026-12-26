@@ -623,3 +623,8 @@ settings-rows-forges-optional = Optional. Set it up to work with { $forge } Proj
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr couldn't send the password.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } and { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

@@ -24,8 +24,3 @@ integrations-reason-no-linked-issue = Cet espace de travail n'a pas été créé
 integrations-reason-no-issue-selected = Sélectionnez d'abord un ticket sur le tableau.
 
 integrations-fleet-shared = Ces comptes sont partagés avec toutes les machines de votre flotte.
-
-# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
-integrations-list-and = { $rest } et { $last }
-# Between the leading names of such a phrase.
-integrations-list-comma = {", "}

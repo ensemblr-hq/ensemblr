@@ -626,3 +626,8 @@ settings-rows-forges-optional = Opcional. Configúralo para trabajar con proyect
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr no pudo enviar la contraseña.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } y { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

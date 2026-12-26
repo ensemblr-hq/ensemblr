@@ -24,8 +24,3 @@ integrations-reason-no-linked-issue = 此工作區並非從議題建立。
 integrations-reason-no-issue-selected = 請先在看板上選取議題。
 
 integrations-fleet-shared = 這些帳號會與群組中的每部裝置共用。
-
-# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
-integrations-list-and = { $rest } 和 { $last }
-# Between the leading names of such a phrase.
-integrations-list-comma = {"、"}

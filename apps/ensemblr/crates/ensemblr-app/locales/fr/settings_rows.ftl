@@ -638,3 +638,8 @@ settings-rows-forges-optional = Facultatif. Configurez-la pour travailler avec d
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr n'a pas pu envoyer le mot de passe.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } et { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

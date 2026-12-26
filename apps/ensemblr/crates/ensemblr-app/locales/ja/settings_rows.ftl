@@ -620,3 +620,8 @@ settings-rows-forges-optional = 任意です。{ $forge } のプロジェクト�
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr はパスワードを送信できませんでした。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest }と{ $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}

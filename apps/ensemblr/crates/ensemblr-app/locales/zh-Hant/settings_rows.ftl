@@ -612,3 +612,8 @@ settings-rows-forges-optional = 選用。設定後即可使用 { $forge } 專案
 
 # Under a script's password field: the answer never reached Ensemblr's daemon.
 settings-rows-prompt-unsent = Ensemblr 無法傳送密碼。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 和 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}
