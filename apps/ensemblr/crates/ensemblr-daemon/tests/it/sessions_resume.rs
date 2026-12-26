@@ -9,8 +9,8 @@ use crate::support::sessions::{World, fake, prompts};
 use ensemblr_client::{ClientError, Failure, ResumeProblem, SessionState};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::{HarnessId, SessionId};
-use ensemblr_fake_harness::harness::SessionStart;
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
+use ensemblr_harness::SessionStart;
 
 /// The Harness's id for `session`'s conversation when the daemon picks it.
 fn own(session: SessionId) -> ensemblr_base::SessionId {
