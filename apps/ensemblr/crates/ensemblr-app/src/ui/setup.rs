@@ -15,7 +15,10 @@ use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane, SetupReport};
+use ensemblr_core::setup::{
+    Check, CheckId, CheckProblem, CheckState, Fix, FixRun, HarnessProblem, SettingsPane,
+    SetupReport,
+};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::probe::Probe as _;
@@ -91,22 +94,21 @@ pub(crate) fn newer_mark(harness: HarnessId, cx: &App) -> AnyElement {
 }
 
 /// Whether `check` is a Harness's probe that failed because its models
-/// couldn't be read, which the daemon words as a timeout.
-pub(crate) fn models_unreadable(check: &Check, cx: &App) -> bool {
-    let (CheckId::Harness(harness), CheckState::Failed(_) | CheckState::Warning(_)) =
-        (check.id, &check.state)
-    else {
-        return false;
-    };
-    Prefs::get(cx).is_some_and(|prefs| prefs.setup.read(cx).models_unreadable(harness, cx))
+/// couldn't be read. Returns the answer.
+pub(crate) fn models_unreadable(check: &Check) -> bool {
+    matches!(
+        check.state,
+        CheckState::Failed(CheckProblem::Harness {
+            problem: HarnessProblem::ModelsUnreadable
+        }) | CheckState::Warning(CheckProblem::Harness {
+            problem: HarnessProblem::ModelsUnreadable
+        })
+    )
 }
 
-/// What the line under a check's name says: the problem, else its facts,
-/// else what passing means.
-fn line(check: &Check, cx: &App) -> String {
-    if models_unreadable(check, cx) {
-        return words::MODELS_UNREADABLE.get().to_owned();
-    }
+/// What the line under `check`'s name says: the problem, else its facts,
+/// else what passing means. Returns the line.
+fn line(check: &Check) -> String {
     match &check.state {
         CheckState::Warning(problem) | CheckState::Failed(problem) => words::problem(problem),
         CheckState::Pending => words::pending(check.id).to_owned(),
@@ -172,7 +174,7 @@ pub(crate) fn check_row_in_step(check: &Check, dimmed: bool, own: bool, cx: &App
 /// mark are quiet, as the footer shows it. `own` is whether the row is for
 /// this computer's Environment. Returns the row.
 fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
-    let unreadable = models_unreadable(check, cx);
+    let unreadable = models_unreadable(check);
     let (tone, state) = if unreadable {
         (PillTone::Neutral, words::MODELS_UNREADABLE_STATE.get())
     } else if dimmed {
@@ -276,7 +278,7 @@ fn what_next(
     let (id, key) = (check.id, format!("{:?}", check.id));
     let line = match quiet {
         Some(forge) if failing => forge_words::optional(forge.name()),
-        _ => line(check, cx),
+        _ => line(check),
     };
     let repeats = heading.is_some_and(|heading| line.trim_end_matches('.') == heading);
     let beside = matches!(plan, Plan::Offer { .. });
@@ -350,10 +352,10 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
 }
 
 /// A Harness whose models couldn't be read: the line on what Check again
-/// does, for a row that has the refresh icon at its right. None for any
-/// other check.
+/// does, for a row that has the refresh icon at its right. Returns the line
+/// about `check` in `cx`'s theme, or None for any other check.
 pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyElement> {
-    models_unreadable(check, cx).then(|| {
+    models_unreadable(check).then(|| {
         div()
             .text_small()
             .text_color(cx.theme().muted_foreground)
@@ -364,7 +366,7 @@ pub(crate) fn models_unreadable_hint(check: &Check, cx: &App) -> Option<AnyEleme
 
 /// A Harness whose models couldn't be read: the line on what Check again
 /// does and its labelled button, for a card with no refresh icon of its own.
-/// None for any other check.
+/// Returns both for `check` in `cx`'s theme, or None for any other check.
 pub(crate) fn models_unreadable_recovery(check: &Check, cx: &App) -> Option<AnyElement> {
     let hint = models_unreadable_hint(check, cx)?;
     let id = check.id;

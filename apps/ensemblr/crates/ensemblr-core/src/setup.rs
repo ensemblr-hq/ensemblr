@@ -121,6 +121,8 @@ pub enum HarnessProblem {
     NoModels,
     /// It didn't answer in time.
     ProbeTimedOut,
+    /// It answered, but its models couldn't be read.
+    ModelsUnreadable,
     /// It runs, at a version older than any its driver was tested with: a
     /// warning. A newer one passes ([`Fact::NewerVersion`]).
     Untested {

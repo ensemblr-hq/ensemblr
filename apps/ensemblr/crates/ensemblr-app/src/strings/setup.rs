@@ -122,7 +122,7 @@ fn kaneo_problem_word(problem: &CheckProblem) -> &'static str {
     }
 }
 
-/// A Harness check's problem in a pill's few words.
+/// A Harness check's `problem` in a pill's few words. Returns the words.
 fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-word-not-installed"),
@@ -131,13 +131,13 @@ fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
         HarnessProblem::NotSignedIn => tr("setup-word-not-signed-in"),
         HarnessProblem::NoModels => tr("setup-word-harness-no-models"),
         HarnessProblem::ProbeTimedOut => tr("setup-word-timed-out"),
+        HarnessProblem::ModelsUnreadable => MODELS_UNREADABLE_STATE.get(),
         HarnessProblem::Untested { .. } => UNTESTED.get(),
     }
 }
 
 /// A Harness that answered but whose models couldn't be read, under its
-/// name in Setup and on the onboarding card. The daemon words this check
-/// as a timeout; the app words it from the Harness's readiness.
+/// name in Setup and on the onboarding card.
 pub(crate) const MODELS_UNREADABLE: Msg = msg("setup-models-unreadable");
 /// The pill of that Harness: quiet, as the footer says it.
 pub(crate) const MODELS_UNREADABLE_STATE: Msg = msg("setup-models-unreadable-state");
@@ -300,7 +300,7 @@ fn service_problem(problem: &CheckProblem) -> Option<String> {
     })
 }
 
-/// A Harness check's problem as a sentence.
+/// A Harness check's `problem` as a sentence. Returns the sentence.
 fn harness_problem(problem: &HarnessProblem) -> String {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-harness-problem-not-installed").to_owned(),
@@ -314,6 +314,7 @@ fn harness_problem(problem: &HarnessProblem) -> String {
         HarnessProblem::NotSignedIn => tr("setup-harness-problem-not-signed-in").to_owned(),
         HarnessProblem::NoModels => tr("setup-harness-problem-no-models").to_owned(),
         HarnessProblem::ProbeTimedOut => tr("setup-harness-problem-probe-timed-out").to_owned(),
+        HarnessProblem::ModelsUnreadable => MODELS_UNREADABLE.get().to_owned(),
         HarnessProblem::Untested { version } => tr_with(
             "setup-harness-problem-untested",
             &[("version", version.clone().into())],
