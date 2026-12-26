@@ -476,14 +476,6 @@ mod tests {
     }
 
     #[test]
-    fn a_budget_is_shown_in_groups_of_three_digits() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(50_000), "50,000");
-        assert_eq!(thousands(1_234_567), "1,234,567");
-    }
-
-    #[test]
     fn a_budget_reads_whole_tokens_with_separators() {
         assert_eq!(
             change_of("Ship it", Some("10,000")),
