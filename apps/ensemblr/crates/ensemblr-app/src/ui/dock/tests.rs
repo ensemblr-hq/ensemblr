@@ -111,6 +111,15 @@ fn the_password_field_never_takes_the_keyboard_by_itself(cx: &mut TestAppContext
     let focused = window.update(|window, cx| input.read(cx).focus_handle(cx).is_focused(window));
     assert!(!focused, "the field took the keyboard");
 
+    // No link to a daemon: the answer can't arrive, and the field says so.
+    window.update(|window, cx| {
+        input.update(cx, |input, cx| input.set_value("hunter2", window, cx));
+        dock.update(cx, |dock, cx| dock.send(window, cx));
+    });
+    window.run_until_parked();
+    let failed = window.update(|_, cx| dock.read(cx).prompt.as_ref().and_then(|f| f.failed));
+    assert_eq!(failed, Some(crate::strings::terminals::PROMPT_UNSENT));
+
     // The prompt goes: so does the field, and what it held.
     state.update(window, |state, cx| {
         state.show_offline(

@@ -35,7 +35,8 @@ pub(super) struct Field {
     terminal: TerminalId,
     prompt: String,
     input: Entity<InputState>,
-    failed: bool,
+    /// Why the last answer didn't reach the script, if it didn't.
+    pub(super) failed: Option<ensemblr_lang::Msg>,
     _enter: Subscription,
 }
 
@@ -80,7 +81,7 @@ pub(super) fn follow(
         terminal,
         prompt,
         input,
-        failed: false,
+        failed: None,
         _enter: enter,
     });
 }
@@ -88,7 +89,7 @@ pub(super) fn follow(
 impl DockView {
     /// Answers the prompt with the field's text, unless it is empty, and
     /// clears the field.
-    fn send(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(field) = &self.prompt else {
             return;
         };
@@ -110,14 +111,18 @@ impl DockView {
         };
         let answered = model.read(cx).answer(Secret::new(value));
         cx.spawn(async move |this, cx| {
-            let late = answered.await == Some(false);
+            let failed = match answered.await {
+                Some(true) => None,
+                Some(false) => Some(words::PROMPT_CLOSED),
+                None => Some(words::PROMPT_UNSENT),
+            };
             let _gone = this.update(cx, |this, cx| {
                 if let Some(field) = this
                     .prompt
                     .as_mut()
                     .filter(|field| field.terminal == terminal && field.prompt == prompt)
                 {
-                    field.failed = late;
+                    field.failed = failed;
                     cx.notify();
                 }
             });
@@ -186,13 +191,13 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                         })
                         .child(send),
                 )
-                .when(field.failed, |card| {
+                .when_some(field.failed, |card, why| {
                     card.child(
                         div()
                             .pl(px(20.))
                             .text_small()
                             .text_color(failed(cx))
-                            .child(words::PROMPT_CLOSED),
+                            .child(why),
                     )
                 }),
         )
