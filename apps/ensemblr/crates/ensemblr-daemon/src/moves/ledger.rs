@@ -138,9 +138,9 @@ pub(crate) fn out_started(
 ///
 /// # Errors
 ///
-/// `MoveFailure::Failed` when the store can't be read. A target discards
-/// its arrival on `Unknown`, so a read that failed must never answer it.
-pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> Result<MoveState, MoveFailure> {
+/// What reading the store failed with. A target discards its arrival on
+/// `Unknown`, so a read that failed must never answer it.
+pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> Result<MoveState, StoreError> {
     let read = shared.state.store().read(|connection| {
         Ok(connection
             .query_row(
@@ -150,8 +150,7 @@ pub(crate) fn out_state(shared: &Shared, mv: MoveId) -> Result<MoveState, MoveFa
             )
             .optional()?)
     });
-    let kept = read.map_err(|error| store_failed(&error))?;
-    Ok(kept.map_or(MoveState::Unknown, |text| out_parse(&text)))
+    Ok(read?.map_or(MoveState::Unknown, |text| out_parse(&text)))
 }
 
 /// Sets `mv`'s state inside `tx`, so it commits with the event that goes

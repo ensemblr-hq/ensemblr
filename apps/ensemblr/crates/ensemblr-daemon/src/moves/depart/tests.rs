@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use ensemblr_core::{EnvironmentId, Lifecycle, MoveId};
-use ensemblr_protocol::{Failure, MoveBusy, MoveFailure, MoveRequest, MoveState, WorkState};
+use ensemblr_protocol::{MoveBusy, MoveFailure, MoveState, WorkState};
 use sha2::{Digest as _, Sha256};
 
 use super::{abandon, check, finish, package, prepare, read, status, sweep_leftovers};
@@ -146,7 +146,7 @@ async fn a_move_unknown_here_has_no_state_and_nothing_to_read_finish_or_abandon(
     let fixture = Fixture::new();
     let mv = MoveId::from_uuid(uuid::Uuid::from_u128(5));
 
-    assert_eq!(status(&fixture.shared, mv), Ok(MoveState::Unknown));
+    assert_eq!(status(&fixture.shared, mv), MoveState::Unknown);
     assert_eq!(
         read(&fixture.shared, mv, 0, 10).await.unwrap_err(),
         MoveFailure::Unknown
@@ -195,10 +195,7 @@ async fn a_prepared_package_reads_back_whole_with_its_hash_and_what_it_holds() {
     assert_eq!(manifest.branch.as_str(), "dune");
     assert_eq!(manifest.sessions, 1);
     assert_eq!(fixture.work(), WorkState::Moving);
-    assert_eq!(
-        status(&fixture.shared, manifest.mv),
-        Ok(MoveState::Prepared)
-    );
+    assert_eq!(status(&fixture.shared, manifest.mv), MoveState::Prepared);
     let mut reader = Reader::new(package.as_slice()).unwrap();
     let mut seen = Vec::new();
     while let Some(record) = reader.next_record().unwrap() {
@@ -258,7 +255,7 @@ async fn abandon_leaves_the_source_exactly_as_it_was() {
 
     live_and_unheld(&fixture);
     assert!(!package.exists(), "the package is deleted");
-    assert_eq!(status(&fixture.shared, mv), Ok(MoveState::Abandoned));
+    assert_eq!(status(&fixture.shared, mv), MoveState::Abandoned);
     assert_eq!(git(&fixture.worktree, &["rev-parse", "HEAD"]), head);
     assert_eq!(
         std::fs::read_to_string(fixture.worktree.join("README.md")).unwrap(),
@@ -299,7 +296,7 @@ async fn finish_archives_the_source_copy_and_marks_where_it_went_and_is_idempote
     assert_eq!((moved.environment, moved.mv), (elsewhere(), mv));
     assert_eq!(work, WorkState::Ready);
     assert_eq!(hold::holding(&fixture.shared, fixture.workspace), None);
-    assert_eq!(status(&fixture.shared, mv), Ok(MoveState::Finished));
+    assert_eq!(status(&fixture.shared, mv), MoveState::Finished);
     assert!(!fixture.worktree.exists());
     assert_eq!(
         git(&fixture.root, &["rev-parse", "--verify", "refs/heads/dune"]).len(),
@@ -349,7 +346,7 @@ async fn a_hold_that_ran_out_is_expired_for_read_finish_and_status_and_the_sourc
     tokio::task::yield_now().await;
 
     live_and_unheld(&fixture);
-    assert_eq!(status(&fixture.shared, mv), Ok(MoveState::Expired));
+    assert_eq!(status(&fixture.shared, mv), MoveState::Expired);
     assert_eq!(
         read(&fixture.shared, mv, 0, 10).await.unwrap_err(),
         MoveFailure::Expired
@@ -376,7 +373,7 @@ async fn the_start_sweeps_packages_a_stopped_daemon_left_and_nothing_else() {
 }
 
 #[tokio::test]
-async fn a_status_the_ledger_cannot_read_is_a_failure_not_an_unknown_move() {
+async fn a_status_the_ledger_cannot_read_leaves_the_arrival_to_be_asked_again() {
     let fixture = Fixture::new();
     fixture
         .shared
@@ -389,10 +386,5 @@ async fn a_status_the_ledger_cannot_read_is_a_failure_not_an_unknown_move() {
         .unwrap();
     let mv = MoveId::from_uuid(uuid::Uuid::from_u128(1));
 
-    let answered = crate::moves::handle(&fixture.shared, MoveRequest::Status { mv }).await;
-
-    assert!(
-        matches!(answered, Err(Failure::Move(MoveFailure::Failed { .. }))),
-        "{answered:?}"
-    );
+    assert_eq!(status(&fixture.shared, mv), MoveState::Prepared);
 }
