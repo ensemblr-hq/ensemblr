@@ -51,7 +51,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use error::DictationError;
-pub use model::{BASE_EN, Model, ModelState};
+pub use model::{BASE_EN, Model, ModelState, partial_path};
 
 /// The longest a recording runs. Capture stops keeping audio past it, which
 /// bounds the memory a forgotten recording takes to a few tens of

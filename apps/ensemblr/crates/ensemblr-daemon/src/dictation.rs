@@ -7,11 +7,10 @@
 //! subscription open; the last failure stays until the next attempt.
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_dictation::{Dictation, DictationError, ModelState};
+use ensemblr_dictation::{Dictation, DictationError, ModelState, partial_path as partial};
 use ensemblr_protocol::{
     DictationProblem, DictationRequest, DictationStatus, Failure, Response, SpeechModel,
     decode_audio,
@@ -157,14 +156,6 @@ impl Dictations {
         }
         Ok(())
     }
-}
-
-/// The part a download writes beside the model, as `ensemblr-dictation`
-/// names it.
-fn partial(model: &std::path::Path) -> PathBuf {
-    let mut name = model.as_os_str().to_owned();
-    name.push(".part");
-    PathBuf::from(name)
 }
 
 /// The bytes a download would resume from.
