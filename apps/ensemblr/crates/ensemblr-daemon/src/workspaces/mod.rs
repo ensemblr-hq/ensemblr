@@ -40,7 +40,6 @@ pub(crate) use archive::{
     archive, archive_for_move, delete, delete_unlocked, delete_untouched, set_locked,
 };
 pub(crate) use board::set_column;
-pub(crate) use copy_files::worktree_include;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};

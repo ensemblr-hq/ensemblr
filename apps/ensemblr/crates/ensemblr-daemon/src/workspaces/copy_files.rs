@@ -20,9 +20,8 @@ const SET_ASIDE: &str = "kept-at-archive";
 /// The legacy list of patterns, which outranks every layer.
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 
-/// The `.worktreeinclude` in use for the worktree at `worktree`: its own,
-/// else that of the checkout at `root`.
-pub(crate) fn worktree_include(worktree: &Path, root: &Path) -> Option<String> {
+/// The `.worktreeinclude` in use: the worktree's, else the checkout's.
+fn worktree_include(worktree: &Path, root: &Path) -> Option<String> {
     [worktree, root]
         .into_iter()
         .find_map(|dir| files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX))

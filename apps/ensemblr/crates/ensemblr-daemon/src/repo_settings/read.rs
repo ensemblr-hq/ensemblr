@@ -27,8 +27,7 @@ use serde_json::{Value, json};
 pub(super) struct Inputs<'a> {
     /// The Project's layers, the file read as the committed one.
     pub(super) layers: Layers<'a>,
-    /// The `.worktreeinclude` in use: the one beside that file, else the
-    /// checkout's.
+    /// The `.worktreeinclude` beside that file, if there is one.
     pub(super) include: Option<&'a str>,
     /// `gh`'s login, for the branch prefix it makes.
     pub(super) gh_login: Option<&'a str>,
