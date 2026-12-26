@@ -49,6 +49,25 @@ pub struct Organization {
     pub issues: Vec<Issue>,
 }
 
+/// The organization `id` called `name`, whose one team `team` has the key
+/// `ENG`, holding `issues`. Its viewer and URL key come from `id` and `name`.
+/// Returns it.
+#[must_use]
+pub fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
+    Organization {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        url_key: name.to_lowercase(),
+        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
+        teams: vec![Team {
+            id: team.to_owned(),
+            key: "ENG".to_owned(),
+            name: "Engineering".to_owned(),
+        }],
+        issues,
+    }
+}
+
 /// A team, with Linear's usual six states.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Team {

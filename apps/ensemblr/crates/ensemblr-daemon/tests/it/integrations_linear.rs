@@ -21,7 +21,7 @@ use ensemblr_client::integrations::{
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
 use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
-use ensemblr_linear::fake::{Failure, FakeLinear, Issue, Organization, Team};
+use ensemblr_linear::fake::{Failure, FakeLinear, Issue, org};
 use ensemblr_protocol::Failure as DaemonFailure;
 use tokio::time::timeout;
 
@@ -34,21 +34,6 @@ fn issue(id: &str, identifier: &str, team: &str, state: &str) -> Issue {
         state_type: state.to_owned(),
         priority: 1,
         updated_at: "2026-10-20T00:00:00.000Z".to_owned(),
-    }
-}
-
-fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
-    Organization {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        url_key: name.to_lowercase(),
-        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
-        teams: vec![Team {
-            id: team.to_owned(),
-            key: "ENG".to_owned(),
-            name: "Engineering".to_owned(),
-        }],
-        issues,
     }
 }
 
