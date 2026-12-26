@@ -358,7 +358,9 @@ impl TabStrip {
         )
     }
 
-    /// Edits `session`'s name in place.
+    /// Edits `session`'s name in place, in `window` of `cx`: the field holds
+    /// the name it has, empty for a Session never named, so its stand-in label
+    /// is never saved as its name.
     pub(crate) fn start_rename(
         &mut self,
         session: SessionId,
@@ -366,10 +368,12 @@ impl TabStrip {
         cx: &mut Context<'_, Self>,
     ) {
         let name = self
-            .facts
-            .iter()
-            .find(|facts| facts.key == TabKey::Session(session))
-            .map(|facts| facts.label.clone())
+            .app
+            .read(cx)
+            .store()
+            .sessions
+            .get(&session)
+            .and_then(|summary| summary.name.clone())
             .unwrap_or_default();
         let input = cx.new(|cx| {
             InputState::new(window, cx)

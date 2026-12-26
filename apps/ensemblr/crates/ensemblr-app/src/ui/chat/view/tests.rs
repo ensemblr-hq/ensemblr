@@ -467,6 +467,32 @@ fn a_workspace_first_shown_in_the_active_window_clears_its_unread(cx: &mut TestA
 }
 
 #[gpui::test]
+fn renaming_an_unnamed_tab_and_leaving_it_saves_no_name(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let mut unnamed = session(5, SessionState::Idle, 0);
+    unnamed.name = None;
+    let fake = fake(vec![unnamed], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let strip = cx.update(|_, cx| chat.read(cx).strip().cloned()).unwrap();
+    cx.update(|window, cx| {
+        strip.update(cx, |strip, cx| {
+            strip.start_rename(session_id(5), window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("enter");
+    let tabs = tabs(&chat, cx);
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.rename(session_id(5), "Parser", cx)));
+
+    settle(cx, |_| !fake.requests("rename_session").is_empty());
+    let renames = fake.requests("rename_session");
+    assert_eq!(renames.len(), 1, "{renames:?}");
+    assert_eq!(renames[0]["name"], json!("Parser"));
+}
+
+#[gpui::test]
 fn a_tab_left_lets_its_timeline_go(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let sessions = vec![
