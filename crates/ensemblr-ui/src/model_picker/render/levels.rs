@@ -55,7 +55,8 @@ impl ModelPicker {
     }
 
     /// The highlighted model's levels as rows, or the note that it has
-    /// none.
+    /// none; empty while no model is highlighted. `cx` supplies the theme and
+    /// the rows' listeners.
     pub(super) fn level_rows(&self, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
         let Some((model, entry)) = self
             .highlighted()

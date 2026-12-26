@@ -224,8 +224,8 @@ pub fn danger_hover(cx: &App) -> (Hsla, Hsla) {
 }
 
 /// The fills of a quiet control that destroys, such as a list row's
-/// Delete, which rests neutral among its neighbours: the danger colour's
-/// [`tint`]. Its label keeps its ink.
+/// Delete, which rests neutral among its neighbours: the [`tint`] of the
+/// danger colour of `cx`'s theme. Its label keeps its ink.
 #[must_use]
 pub fn danger_tint(cx: &App) -> Tint {
     tint(cx.theme().danger)

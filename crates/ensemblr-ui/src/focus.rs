@@ -275,7 +275,8 @@ mod tests {
     struct Row;
 
     impl Render for Row {
-        /// Draws the row, in a window of its own.
+        /// Returns the reachable row with its menu, in a window of its own.
+        /// Uses neither the window nor the context.
         fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
             let row = div().id("row").size(px(120.)).reachable();
             let row = row.context_menu(|menu, _, _| {

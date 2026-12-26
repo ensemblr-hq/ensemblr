@@ -27,7 +27,8 @@ const DARK_MENU_BOOST: f32 = 1.6;
 /// 4.5:1, so rounding never lands it under.
 const FLOOR: f64 = 4.6;
 
-/// Sets one theme's `colors`' state fills, neutral grey when `neutral`.
+/// Sets one theme's `colors`' state fills, neutral grey when `neutral`. A
+/// `dark` theme starts the menu highlight stronger.
 pub(super) fn paint(colors: &mut Map<String, Value>, dark: bool, neutral: bool) {
     let color = |key: &str| colors.get(key).and_then(Value::as_str).and_then(parse);
     let (Some(fill), Some(surface), Some(secondary)) = (

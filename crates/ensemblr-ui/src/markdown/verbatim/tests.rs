@@ -73,7 +73,8 @@ impl Render for Shown {
 }
 
 /// Opens a window showing `markdown`, drawn until its code blocks know how
-/// wide they are.
+/// wide they are. Draws it as an answer of Claude's when `claude`, else as a
+/// plain message, and returns the context of the window `cx` makes.
 fn open(markdown: String, claude: bool, cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(gpui_component::init);
     let (_, cx) = cx.add_window_view(|window, cx| {

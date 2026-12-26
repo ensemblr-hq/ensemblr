@@ -143,7 +143,8 @@ fn device_side(side: Pixels, scale: f32) -> DevicePixels {
 }
 
 /// `icon` rasterized `side` wide and tall for the light theme or the dark
-/// one: the one kept from before, else a new one, kept.
+/// one: the one `cx` kept from before, else a new one, kept there. Fails
+/// when the icon has no SVG or it can't be rendered.
 fn raster(
     icon: FileIcon,
     side: DevicePixels,

@@ -65,7 +65,8 @@ impl Render for Drawn {
 }
 
 /// Opens a window drawing `markdown` through a state, with `paths` as the
-/// confirmed set and its generation, and returns its view.
+/// confirmed set and its generation and `open` called with a clicked chip's
+/// path. Returns the view and the window's context, which `cx` makes.
 fn open<'a>(
     markdown: &'static str,
     paths: Option<(Confirmed, u64)>,

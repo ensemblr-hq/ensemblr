@@ -22,7 +22,7 @@ impl Render for Answer {
 }
 
 /// Opens a window showing `markdown`, drawn until its tables know their
-/// width.
+/// width, and returns the context of the window `cx` makes.
 fn open<'a>(markdown: &'static str, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
     cx.update(gpui_component::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -50,7 +50,7 @@ pub(super) fn draw(cx: &mut VisualTestContext) {
 
 /// Drags from `from` to `to` and returns what the window has selected. The
 /// pointer gets to `from` first, as a mouse's does, so the window knows what
-/// is under it when it presses.
+/// is under it when it presses. The mouse events go to `cx`'s window.
 pub(super) fn drag(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) -> String {
     cx.simulate_mouse_move(from, None, Modifiers::default());
     draw(cx);

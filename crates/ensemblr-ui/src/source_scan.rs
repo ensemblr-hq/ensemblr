@@ -42,7 +42,8 @@ pub fn chain(code: &str, at: usize) -> Vec<&str> {
     chain_to(code, at).0
 }
 
-/// [`chain`], and where the chain ends in `code`.
+/// [`chain`] of the chain that starts at byte `at` of `code`: its methods,
+/// and the offset where it ends.
 fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
     let bytes = code.as_bytes();
     let mut depth = 0usize;

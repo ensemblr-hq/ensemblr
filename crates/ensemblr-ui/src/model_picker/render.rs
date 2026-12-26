@@ -183,7 +183,8 @@ impl ModelPicker {
     }
 
     /// One rail tab: its icon on a fill when shown, with the accent edge;
-    /// a held Harness's icon faded.
+    /// a `held` Harness's `icon` faded. `tip` is its tooltip; `cx` supplies
+    /// the theme, says whether `tab` is the one shown and takes the click.
     fn rail_tab(
         &self,
         tab: Tab,
@@ -345,7 +346,8 @@ impl ModelPicker {
     }
 
     /// One model's row: its mark, name and detail, a check when current,
-    /// its star and its shortcut.
+    /// its star and its shortcut. `row` indexes the visible rows; `cx`
+    /// supplies the theme and the row's listeners.
     fn row_view(&self, row: usize, cx: &mut Context<'_, Self>) -> AnyElement {
         let Some((model, entry)) = self
             .rows

@@ -99,7 +99,8 @@ fn undrawn(source: &str, key: usize, wrong: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The chart of `spec`, or its data while *View data* is on.
+/// The chart of `spec`, or its data while *View data* is on. `window` keeps
+/// that choice and the copied mark under `key`, read and watched through `cx`.
 fn drawn(spec: &ChartSpec, key: usize, window: &mut Window, cx: &mut App) -> AnyElement {
     let state = window.use_keyed_state(
         SharedString::from(format!("chart-state-{key}")),
@@ -158,7 +159,10 @@ fn drawn(spec: &ChartSpec, key: usize, window: &mut Window, cx: &mut App) -> Any
         .into_any_element()
 }
 
-/// *View data* and *Copy*, both in the tab order and with tooltips.
+/// *View data* and *Copy*, both in the tab order and with tooltips. `data`
+/// and `copied` say which each one shows, their clicks change `state`,
+/// `copy` puts `spec`'s rows on the clipboard, and `key` tells this chart's
+/// controls from another's.
 fn actions(
     spec: &ChartSpec,
     key: usize,

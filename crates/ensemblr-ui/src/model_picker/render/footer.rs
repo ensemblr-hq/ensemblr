@@ -72,6 +72,7 @@ impl ModelPicker {
     }
 
     /// A footer control: its icon, the choice in effect and a caret up.
+    /// `menu` picks the control; `cx` supplies the theme and the listeners.
     pub(super) fn footer_button(&self, menu: usize, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let Some(control) = self.data.footer.get(menu) else {
@@ -106,7 +107,9 @@ impl ModelPicker {
     /// The open footer control's list, over the picker's bottom right, as
     /// tall as the picker above the footer, so every option stays inside the
     /// popover a click must land in. Longer text scrolls; the padding sits on
-    /// the scrolled content, so the last option ends clear of the edge.
+    /// the scrolled content, so the last option ends clear of the edge. `cx`
+    /// supplies the theme and the listeners; `None` while no control's list is
+    /// open.
     pub(super) fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let menu = self.footer_open?;
         let control = self.data.footer.get(menu)?;
