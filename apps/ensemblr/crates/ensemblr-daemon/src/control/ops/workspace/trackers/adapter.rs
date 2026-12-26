@@ -79,6 +79,8 @@ impl Backend {
             .map(|a| a.local_id)
     }
     /// Lists `account`'s control rows in `shared`, with optional `query`, `team` and `refresh`.
+    /// A sync failure that keeps cached rows, as a paced account does, answers
+    /// those rows; one that keeps none answers its own refusal.
     ///
     /// # Errors
     /// Returns the account or implementation\'s typed refusal.
@@ -102,8 +104,12 @@ impl Backend {
         };
         result
             .and_then(|r| {
-                if !r.notices.is_empty() {
-                    return Err(Failure::Unsupported);
+                if let Some(notice) = r.notices.first()
+                    && r.control_rows.is_empty()
+                {
+                    return Err(Failure::Integrations(IntegrationsFailure::Tracker {
+                        tracker: notice.problem,
+                    }));
                 }
                 let projects = self
                     .projects(shared, account)
@@ -345,6 +351,9 @@ fn trouble(failure: &Failure) -> Trouble {
             ensemblr_protocol::TrackerProblem::ReconnectRequired => Trouble::NotConnected,
             ensemblr_protocol::TrackerProblem::PermissionDenied => Trouble::PermissionDenied,
             ensemblr_protocol::TrackerProblem::InvalidRequest => Trouble::InvalidRequest,
+            ensemblr_protocol::TrackerProblem::SyncPaused => Trouble::RateLimited {
+                retry_after_s: Some(60),
+            },
             ensemblr_protocol::TrackerProblem::RateLimited { reset_at_ms } => {
                 Trouble::RateLimited {
                     retry_after_s: reset_at_ms.and_then(|reset| {
