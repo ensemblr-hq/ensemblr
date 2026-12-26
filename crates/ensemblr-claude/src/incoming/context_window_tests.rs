@@ -223,7 +223,6 @@ fn a_compact_boundary_says_how_much_the_compaction_left() {
     assert_eq!(
         boundary.compaction(),
         Some(Compaction {
-            before: Some(48_396),
             after: Some(19_848),
         })
     );
@@ -238,7 +237,6 @@ fn a_compact_boundary_without_metadata_is_still_a_compaction() {
     assert_eq!(
         boundary.compaction(),
         Some(Compaction {
-            before: None,
             after: None,
         })
     );

@@ -124,7 +124,6 @@ mod tests {
         meter.answered("claude-haiku-4-5-20251001", 48_396);
 
         meter.compacted(Compaction {
-            before: Some(48_396),
             after: Some(19_848),
         });
 
@@ -143,7 +142,6 @@ mod tests {
         meter.answered("claude-haiku-4-5-20251001", 48_396);
 
         meter.compacted(Compaction {
-            before: None,
             after: None,
         });
         assert_eq!(meter.usage(), None);

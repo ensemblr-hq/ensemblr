@@ -155,11 +155,9 @@ mod tests {
         };
 
         let said = usage.compacted(Compaction {
-            before: Some(48_396),
             after: Some(19_848),
         });
         let silent = usage.compacted(Compaction {
-            before: None,
             after: None,
         });
 
