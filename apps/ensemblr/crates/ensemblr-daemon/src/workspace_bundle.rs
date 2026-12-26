@@ -1,7 +1,7 @@
 //! The Workspace bundle: a Workspace's git state (a WIP commit through a
 //! temporary index, the commits origin doesn't have, the checkpoint and
 //! archive refs) written to a file and applied on another clone, with the
-//! places each Harness keeps a transcript and `.context/`'s ignore file.
+//! places each Harness keeps a transcript.
 //! Phase 19's Move builds and restores a Workspace from it. Every git
 //! command goes through `git::cli`, one at a time per Project's clone (its
 //! git lock), off the async threads.
@@ -10,10 +10,8 @@
 //! - `files`: the safe file helpers the rest uses: private temporary files,
 //!   placing a file inside a root, and refusing links.
 //! - `transcripts`: where each Harness keeps a transcript here.
-//! - `context`: `.context/` and its ignore file.
 
 mod bundle;
-mod context;
 mod files;
 mod git;
 #[cfg(test)]

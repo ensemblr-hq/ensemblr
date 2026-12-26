@@ -8,11 +8,11 @@
 
 use std::collections::HashMap;
 use std::fs::{self, DirBuilder};
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
 
-use ensemblr_host::files::{create_private, private_directory};
+use ensemblr_host::files::private_directory;
 
 /// Fails when `path` is a link.
 ///
@@ -52,34 +52,10 @@ pub(super) fn refuse_links(root: &Path, entry: &Path) -> io::Result<()> {
 
 /// A name in `directory` for a file that is written whole and then renamed
 /// into place, starting with `prefix`. Its digits are random, so nothing can
-/// be planted at it ahead of time, and [`create_private`] refuses a file
+/// be planted at it ahead of time, and [`ensemblr_host::files::create_private`] refuses a file
 /// that is there anyway.
 pub(super) fn temporary_in(directory: &Path, prefix: &str) -> PathBuf {
     directory.join(format!("{prefix}{}.part", uuid::Uuid::now_v7().simple()))
-}
-
-/// Writes `bytes` to `path` through a temporary file beside it, named with
-/// `prefix`, that is renamed into place, so a reader never sees half of
-/// them. The file is readable by the user alone.
-///
-/// # Errors
-///
-/// What writing or renaming failed with; no temporary file stays.
-pub(super) fn write_whole(path: &Path, bytes: &[u8], prefix: &str) -> io::Result<()> {
-    let directory = path.parent().unwrap_or_else(|| Path::new("."));
-    let temporary = temporary_in(directory, prefix);
-    let written = create_private(&temporary).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.flush()
-    });
-    match written.and_then(|()| fs::rename(&temporary, path)) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            // Nothing to do if it isn't there.
-            let _ = fs::remove_file(&temporary);
-            Err(error)
-        }
-    }
 }
 
 /// Whether `path` is a path a file may have: relative, not empty, and made
