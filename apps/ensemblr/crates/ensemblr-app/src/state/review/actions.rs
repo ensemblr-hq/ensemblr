@@ -10,6 +10,7 @@ use ensemblr_client::{
     SessionState,
 };
 use ensemblr_core::followup::Disposition;
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, TodoId};
@@ -18,6 +19,7 @@ use gpui::{AnyWindowHandle, App, Context, Task};
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
+use crate::model::review::checks::forge_of;
 use crate::runtime::Io;
 use crate::state::toast::push as toast;
 use crate::strings::review::said;
@@ -27,6 +29,27 @@ use crate::strings::review::said;
 type Claimed = (WorkspaceId, u32, SessionId);
 
 impl ReviewState {
+    /// The forge `workspace` is on, which words a refusal about it: its
+    /// Project's, else what the shown checks say while they are its own.
+    ///
+    /// `workspace` is the one a request is about, `None` for a fixture's,
+    /// which takes the shown checks; `cx` reads the app's state. Returns
+    /// `None` while neither says.
+    pub(crate) fn forge_on(&self, workspace: Option<WorkspaceId>, cx: &App) -> Option<Forge> {
+        let app = self.app.read(cx);
+        workspace
+            .and_then(|workspace| {
+                let project = app.store().workspace(workspace)?.project;
+                let info = app.retained_project(project)?.forge.as_ref()?;
+                Some(info.forge)
+            })
+            .or_else(|| {
+                (workspace.is_none() || workspace == self.shown.workspace)
+                    .then(|| forge_of(self.shown.checks.as_deref()))
+                    .flatten()
+            })
+    }
+
     /// Runs `work` on the client for the shown Workspace and hands back its
     /// answer; `Err(Disconnected)` with no client or no Workspace.
     pub(crate) fn call<T, F>(
@@ -67,6 +90,9 @@ impl ReviewState {
     /// Runs `work` for the shown Workspace, then `done` with its answer
     /// while that Workspace still shows; a refusal is said in `window`.
     /// Unlike [`Self::run`], the panel isn't busy meanwhile.
+    ///
+    /// `work` makes the request with the client and the Workspace it is
+    /// given; `cx` is the review's context.
     pub(crate) fn run_while_shown<T, F>(
         &self,
         work: impl FnOnce(Client, WorkspaceId) -> F,
@@ -78,13 +104,14 @@ impl ReviewState {
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         let asked = self.shown.workspace;
+        let forge = self.forge_on(asked, cx);
         let answer = self.call(work, cx);
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
             let _gone = this.update(cx, |state, cx| match answer {
                 Ok(value) if state.shown.workspace == asked => done(state, value, window, cx),
                 Ok(_) => {}
-                Err(error) => refused(&error, window, cx),
+                Err(error) => refused(&error, forge, window, cx),
             });
         })
         .detach();
@@ -92,6 +119,9 @@ impl ReviewState {
 
     /// Runs `work` as [`Self::call`] does, then `done` with its answer; a
     /// refusal is said in `window`.
+    ///
+    /// `work` makes the request with the client and the shown Workspace;
+    /// `cx` is the review's context.
     pub(crate) fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client, WorkspaceId) -> F,
@@ -102,10 +132,16 @@ impl ReviewState {
         T: Send + 'static,
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
-        self.run_settled(work, window, cx, |state, answer, window, cx| match answer {
-            Ok(value) => done(state, value, window, cx),
-            Err(error) => refused(&error, window, cx),
-        });
+        let forge = self.forge_on(self.shown.workspace, cx);
+        self.run_settled(
+            work,
+            window,
+            cx,
+            move |state, answer, window, cx| match answer {
+                Ok(value) => done(state, value, window, cx),
+                Err(error) => refused(&error, forge, window, cx),
+            },
+        );
     }
 
     /// Runs `work` as [`Self::call`] does, then `settled` with its answer,
@@ -206,6 +242,11 @@ impl ReviewState {
     /// Sends the chat in front `action`'s prompt, else the Workspace's last
     /// visited while it is open, else a new Session, which the draft tab in
     /// front becomes as its first message would make it.
+    ///
+    /// A claimed draft is settled as not opened whatever the answer, which
+    /// may beat the Session's summary that the draft tab waits for. `action`
+    /// is what to ask for, `window` hears how it went and `cx` is the
+    /// review's context.
     pub(crate) fn send_action(
         &mut self,
         action: PromptAction,
@@ -214,10 +255,8 @@ impl ReviewState {
     ) {
         let (session, claimed) = self.action_target(cx);
         let new_id = claimed.map(|(_, _, id)| id);
-        let asked = said::asked(
-            &action,
-            crate::model::review::checks::forge_of(self.shown.checks.as_deref()),
-        );
+        let forge = self.forge_on(self.shown.workspace, cx);
+        let asked = said::asked(&action, forge);
         self.run_settled(
             move |client, workspace| async move {
                 client.send_action(workspace, session, new_id, action).await
@@ -225,8 +264,6 @@ impl ReviewState {
             window,
             cx,
             move |state, answer, window, cx| {
-                // Settled as not opened either way: the answer may beat the
-                // Session's summary, which the draft tab waits for.
                 if let Some((workspace, draft, _)) = claimed {
                     state.app.update(cx, |app, _| {
                         app.chat_mut().settle(workspace, draft, false);
@@ -242,7 +279,7 @@ impl ReviewState {
                         };
                         toast(window, note, cx);
                     }
-                    Err(error) => refused(&error, window, cx),
+                    Err(error) => refused(&error, forge, window, cx),
                 }
             },
         );
@@ -307,6 +344,8 @@ impl ReviewState {
 
     /// Asks GitHub about the pull request now. Refresh spins until the
     /// daemon answers, and asking again meanwhile sends nothing.
+    ///
+    /// `window` hears a refusal; `cx` is the review's context.
     pub(crate) fn refresh(&mut self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
         let Some(shown) = self.shown.workspace else {
             return;
@@ -314,6 +353,7 @@ impl ReviewState {
         if !self.refreshing.insert(shown) {
             return;
         }
+        let forge = self.forge_on(Some(shown), cx);
         self.run_settled(
             |client, workspace| async move { client.refresh_pull_request(workspace).await },
             window,
@@ -321,7 +361,7 @@ impl ReviewState {
             move |state, answer, window, cx| {
                 state.refreshing.remove(&shown);
                 if let Err(error) = answer {
-                    refused(&error, window, cx);
+                    refused(&error, forge, window, cx);
                 }
             },
         );
@@ -565,10 +605,15 @@ fn tell_visibility(io: &Io, client: Client, workspace: Option<WorkspaceId>, acti
 }
 
 /// Logs the refusal `error` and says it in `window`, if there is one, with
-/// `cx`.
-fn refused(error: &ClientError, window: Option<AnyWindowHandle>, cx: &mut App) {
+/// `cx`, in the words of `forge`, the forge of the Workspace it was about.
+fn refused(
+    error: &ClientError,
+    forge: Option<Forge>,
+    window: Option<AnyWindowHandle>,
+    cx: &mut App,
+) {
     tracing::warn!(%error, "the daemon refused a review request");
     if let Some(window) = window {
-        toast(window, crate::state::toast::refusal(error), cx);
+        toast(window, crate::state::toast::refusal_on(error, forge), cx);
     }
 }

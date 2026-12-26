@@ -46,6 +46,17 @@ pub(crate) fn of(error: &ClientError) -> String {
     }
 }
 
+/// [`of`], with a review failure in the words of `forge`, the forge of the
+/// Project the request was about, where the caller knows it.
+///
+/// `error` is the request's failure. Returns its sentence.
+pub(crate) fn of_on(error: &ClientError, forge: Option<Forge>) -> String {
+    match error {
+        ClientError::Daemon(Failure::Review(failure)) => super::review::failure_on(failure, forge),
+        _ => of(error),
+    }
+}
+
 /// The command a refusal asks the user to run, for the command chip under
 /// its words: gh's sign-in, or glab's for the host the refusal names.
 pub(crate) fn command(error: &ClientError) -> Option<gpui::SharedString> {
