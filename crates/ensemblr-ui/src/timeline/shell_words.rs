@@ -24,6 +24,9 @@ const SUBCOMMANDS: usize = 2;
 /// The longest a word can be and still read as a subcommand.
 const WORD: usize = 24;
 
+/// The length from which a word after "Bearer" or "Basic" reads as a token.
+const PLAIN_WORD: usize = 16;
+
 /// The shortest run of key-like characters taken for a secret.
 const SECRET: usize = 32;
 
@@ -130,6 +133,7 @@ pub fn summary(command: &str) -> Option<String> {
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
+    let mut earlier = "";
     // A masked value's quoting, while its argument runs on: `--password "a b"`.
     let mut in_secret: Option<Quoting> = None;
     for piece in command.split_inclusive(char::is_whitespace) {
@@ -160,7 +164,7 @@ pub fn mask(command: &str) -> String {
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
         // Where in `piece` a masked value starts, as a flag's or a setting's.
-        let (hidden, value_at) = if follows_secret_flag(before) {
+        let (hidden, value_at) = if follows_secret_flag(earlier, before, core) {
             (MASKED.to_owned(), Some(0))
         } else if let Some((name, _)) = core
             .split_once('=')
@@ -191,7 +195,7 @@ pub fn mask(command: &str) -> String {
             masked.push_str(space);
         }
         if !word.is_empty() {
-            before = word;
+            (earlier, before) = (before, word);
         }
     }
     masked
@@ -351,14 +355,24 @@ pub(crate) fn is_path(token: &str) -> bool {
     token.contains('/') || extension
 }
 
-/// Whether `before`, the word before, says the next one is a secret: a
-/// secret's flag, or Bearer.
-fn follows_secret_flag(before: &str) -> bool {
+/// Whether `before`, the word before `value`, says `value` is a secret: a
+/// secret's flag, or an authorization scheme. "Bearer" and "Basic" are also
+/// plain words, so they count only after an `Authorization` header named by
+/// `earlier`, or before a `value` that isn't a plain word. Returns it.
+fn follows_secret_flag(earlier: &str, before: &str, value: &str) -> bool {
     let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
     if before == "bearer" || before == "basic" {
-        return true;
+        return earlier.to_ascii_lowercase().contains("authorization") || !is_plain_word(value);
     }
     before.starts_with('-') && SECRET_FLAGS.contains(&before.trim_start_matches('-'))
+}
+
+/// Whether `value` reads as an ordinary word, such as "error" or "App":
+/// short, only letters, and no capital after its first. Returns it.
+fn is_plain_word(value: &str) -> bool {
+    value.len() < PLAIN_WORD
+        && value.chars().all(char::is_alphabetic)
+        && !value.chars().skip(1).any(char::is_uppercase)
 }
 
 /// Whether a setting or flag called `name` holds a secret.

@@ -211,3 +211,17 @@ fn nothing_usable_reads_as_a_command() {
     }
     assert_eq!(line("", None, true), ("Running a command".to_owned(), None));
 }
+
+#[test]
+fn basic_and_bearer_as_plain_words_mask_nothing() {
+    assert_eq!(
+        line("make", Some("Add basic error handling"), false).0,
+        "Added basic error handling"
+    );
+    assert_eq!(mask("ng new basic app"), "ng new basic app");
+    assert_eq!(
+        mask("curl -H 'authorization: basic abc' x"),
+        "curl -H 'authorization: basic •••' x"
+    );
+    assert_eq!(mask("auth Bearer eyJhbGciOi"), "auth Bearer •••");
+}
