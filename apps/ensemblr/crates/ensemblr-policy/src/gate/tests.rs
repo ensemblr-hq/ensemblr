@@ -565,6 +565,11 @@ fn symbolic_ref_deletes_only_outside_reading() {
         );
     }
     assert_eq!(refused(&reading, "git symbolic-ref -q --short HEAD"), None);
+    assert_eq!(refused(&reading, "git symbolic-ref -- HEAD"), None);
+    assert_eq!(
+        refused(&reading, "git symbolic-ref -- HEAD refs/heads/x"),
+        Some(RefuseReason::ReadOnly)
+    );
 }
 
 #[test]

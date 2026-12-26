@@ -482,13 +482,15 @@ fn config_changes<T>(what: &str) -> Result<T, Denial> {
 
 /// `symbolic-ref` with one operand, reading it: `args` may hold only the
 /// flags of its reading form, one to a word, so no cluster or abbreviation
-/// of one that deletes passes.
+/// of one that deletes passes. Every word after `--` is an operand.
 fn symbolic_ref(args: &[Word]) -> Result<(), Denial> {
     let mut operands = 0;
+    let mut options = true;
     for word in args {
         match word.text.as_str() {
-            "-q" | "--quiet" | "--short" | "--recurse" | "--no-recurse" => {}
-            text if text.starts_with('-') => {
+            "--" if options => options = false,
+            "-q" | "--quiet" | "--short" | "--recurse" | "--no-recurse" if options => {}
+            text if options && text.starts_with('-') => {
                 return deny(format!("`git symbolic-ref {text}` changes a reference."));
             }
             _ => operands += 1,
