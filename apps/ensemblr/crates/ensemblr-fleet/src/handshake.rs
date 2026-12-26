@@ -69,6 +69,10 @@ where
 /// # Errors
 ///
 /// As [`connect`].
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unreachable_pub, reason = "exported only with `test-support`")
+)]
 pub async fn connect_with_version<S>(
     mut stream: S,
     ours: &MachineSecret,
@@ -151,6 +155,10 @@ where
 /// # Errors
 ///
 /// As [`accept`].
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unreachable_pub, reason = "exported only with `test-support`")
+)]
 pub async fn accept_with_version<S>(
     stream: S,
     ours: &MachineSecret,
