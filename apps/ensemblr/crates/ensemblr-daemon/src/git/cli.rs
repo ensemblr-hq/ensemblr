@@ -225,7 +225,8 @@ pub(crate) async fn branch_delete(
 /// transaction, so a commit made after the caller looked is never lost. A
 /// symbolic `branch` goes itself, never the branch it points at. A branch a
 /// worktree has checked out, rebases or bisects stays, as `git branch -D`
-/// keeps it. `config` names the `git` to run.
+/// keeps it, and so does one of a repository that can't be discovered.
+/// `config` names the `git` to run.
 ///
 /// # Errors
 ///
@@ -246,9 +247,9 @@ pub(crate) async fn branch_delete_at(
     .await?;
     let busy = discover(config, repo)
         .await?
-        .is_some_and(|found| rebased_or_bisected(&found.common_dir, branch));
+        .is_none_or(|found| rebased_or_bisected(&found.common_dir, branch));
     if busy || !checked_out.trim_ascii().is_empty() {
-        tracing::warn!(%branch, "a worktree uses the branch; it stays");
+        tracing::warn!(%branch, "a worktree may use the branch; it stays");
         return Ok(());
     }
     run(
@@ -735,6 +736,8 @@ pub(crate) async fn restore_snapshot(
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use ensemblr_core::BranchName;
     use ensemblr_core::paths::Places;
 
@@ -808,6 +811,22 @@ mod tests {
                 .await
                 .unwrap();
         }
+
+        assert_eq!(branches(repo), "bisected\nmain\nrebased");
+
+        let wrapper = dir.path().join("git-without-discovery");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\ncase \" $* \" in *\" --git-common-dir \"*) exit 128 ;; esac\nexec git \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut blind = Config::new(Places::under(dir.path()));
+        blind.git = wrapper;
+        let rebased = BranchName::new("rebased").unwrap();
+        branch_delete_at(&blind, repo, &rebased, &tip)
+            .await
+            .unwrap();
 
         assert_eq!(branches(repo), "bisected\nmain\nrebased");
     }
