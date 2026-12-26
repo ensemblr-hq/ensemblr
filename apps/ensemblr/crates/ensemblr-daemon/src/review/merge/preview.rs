@@ -15,13 +15,15 @@ use crate::review::changes;
 use crate::review::forge::{self, facts};
 use crate::shared::Shared;
 
-/// Returns the merge preview for `workspace` from the daemon's `shared` state.
+/// The merge dialog's summary for `workspace`, from a fresh refresh in the
+/// daemon's `shared` state. Open comments are counted as the Checks tab counts
+/// them: Ensemblr's comments and GitHub's threads.
 ///
 /// # Errors
 ///
 /// [`ReviewFailure::NoPullRequest`], [`ReviewFailure::NotGithub`], or what
 /// the refresh fails with.
-pub(super) async fn preview(
+pub(crate) async fn preview(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<MergePreview, Failure> {
@@ -51,7 +53,6 @@ pub(super) async fn preview(
             state.todos.iter().filter(|todo| !todo.done).count(),
         )
     });
-    // As the Checks tab counts them: Ensemblr's comments and GitHub's threads.
     let unresolved_comments = unresolved_comments
         + forge::threads(shared, workspace)
             .await

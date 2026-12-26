@@ -231,7 +231,6 @@ fn remember(world: &World, value: &str) {
         .shared
         .integrations
         .secrets
-        .redaction
         .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
 }
 
@@ -1012,13 +1011,11 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
             spelling: Spelling::Mcp,
         })
         .unwrap();
-    // `fake/hello` answers "Hello.", a secret of another Workspace here.
     let secret = ensemblr_secrets::Secret::from("Hello.".to_owned());
     world
         .shared
         .integrations
         .secrets
-        .redaction
         .remember(elsewhere, &[("API_KEY".to_owned(), secret)]);
     let prompt = format!("env says ENSEMBLR_CONTROL_TOKEN={}", token.hex());
     let root = world.root("fake/hello", None, Some(&prompt)).await;

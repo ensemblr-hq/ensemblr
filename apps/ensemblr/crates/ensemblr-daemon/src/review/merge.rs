@@ -14,6 +14,8 @@ mod base_sync;
 mod close_out;
 mod gitlab;
 mod preview;
+
+pub(crate) use preview::preview;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +30,6 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
-    MergePreview,
 };
 use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
 use ensemblr_core::{Tracker, WorkspaceId};
@@ -190,14 +191,6 @@ impl Merges {
     ) {
         *lock(&self.doubles) = Some((github, linear));
     }
-}
-
-/// The merge dialog's summary, from a fresh refresh.
-pub(crate) async fn preview(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-) -> Result<MergePreview, Failure> {
-    preview::preview(shared, workspace).await
 }
 
 /// Uses `method` to merge `workspace`'s pull request in `shared`, as `origin`,

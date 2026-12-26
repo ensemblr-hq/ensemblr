@@ -114,14 +114,13 @@ fn forget(sql: &rusqlite::Transaction<'_>, record: &Record) -> Result<(), StoreE
 /// stays for the next start (`Record::verdict`). Groups get `SIGTERM`, a
 /// few seconds, then `SIGKILL`; the wait is shared, however many there are.
 ///
+/// The rows go only after the processes do, so a daemon that dies in the
+/// middle of a sweep leaves them for the next one. `shared` holds the list.
+///
 /// Call it once the daemon holds the socket and before anything starts a
 /// group: until then another daemon's groups may be on the list, and after
 /// it this one's are.
 pub(crate) fn sweep(shared: &Shared) {
-    sweep_with(shared, Graces::SWEEP, &Probe::SYSTEM);
-}
-
-fn sweep_with(shared: &Shared, graces: Graces, probe: &Probe) {
     let records = match shared.state.store().read(rows) {
         Ok(records) => records,
         Err(error) => {
@@ -132,13 +131,11 @@ fn sweep_with(shared: &Shared, graces: Graces, probe: &Probe) {
     let judged: Vec<(Record, Verdict)> = records
         .into_iter()
         .map(|record| {
-            let verdict = record.verdict(probe);
+            let verdict = record.verdict(&Probe::SYSTEM);
             (record, verdict)
         })
         .collect();
-    stop_judged(&judged, graces);
-    // Only now: a daemon that dies in the middle of this sweep leaves the
-    // rows for the next one.
+    stop_judged(&judged, Graces::SWEEP);
     let removed = shared.state.store().local(|sql| {
         for (record, _) in judged
             .iter()

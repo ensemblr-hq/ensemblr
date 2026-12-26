@@ -218,7 +218,7 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
         ensemblr_policy::Spelling::Bare,
     )
     .await
-        .unwrap();
+    .unwrap();
 
     let Ok(Response::Terminal(TerminalResponse::List { terminals: all })) = terminals::handle(
         &fixture.shared,
@@ -239,7 +239,7 @@ async fn a_restart_from_a_child_stops_only_the_childs_setup() {
 
 #[tokio::test]
 async fn a_childs_setup_kind_names_the_childs_setup_and_not_the_roots() {
-    use ensemblr_control::tools::ScriptKind;
+    use ensemblr_control::args::terminal::ScriptKind;
     use ensemblr_core::settings::Scripts;
     use ensemblr_protocol::StartTerminal;
 

@@ -42,7 +42,7 @@ use crate::watch::Batch;
 use tree::Tree;
 
 /// The most paths one Workspace's index holds.
-pub(crate) const CAP: u32 = 200_000;
+pub(crate) const CAP: usize = 200_000;
 
 /// How many paths a walk puts in at a time, so a search meanwhile sees
 /// what it found so far.
@@ -83,17 +83,12 @@ impl Indexes {
         {
             return Arc::clone(index);
         }
-        let index = Arc::new(Index::new(root.to_owned(), cap()));
+        let index = Arc::new(Index::new(root.to_owned(), CAP));
         open.insert(workspace, Arc::clone(&index));
         drop(open);
         index.start_walk();
         index
     }
-}
-
-/// [`CAP`] as a length.
-fn cap() -> usize {
-    usize::try_from(CAP).unwrap_or(usize::MAX)
 }
 
 /// One Workspace's index.
@@ -142,7 +137,7 @@ impl Index {
         let mut inner = lock(&self.inner);
         inner.walk += 1;
         inner.walking = true;
-        inner.tree = Tree::new(cap());
+        inner.tree = Tree::new(CAP);
         inner.waiting.clear();
         inner.walk
     }
@@ -311,7 +306,7 @@ pub(crate) async fn search(
     let index = kept.then(|| shared.files.open(workspace, &root));
     tokio::task::spawn_blocking(move || {
         let index = index.unwrap_or_else(|| {
-            let walked = Index::new(root, cap());
+            let walked = Index::new(root, CAP);
             walked.fill(0);
             Arc::new(walked)
         });
@@ -414,11 +409,11 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().to_owned();
         fs::create_dir_all(root.join(".git")).unwrap();
-        fs::write(root.join("a.log"), "").unwrap();
+        fs::write(root.join("a.skipped-by-test"), "").unwrap();
         let index = Index::new(root.clone(), 100);
         index.fill(0);
 
-        fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        fs::write(root.join(".gitignore"), "*.skipped-by-test\n").unwrap();
         index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
         assert_eq!(names(&index), [PathBuf::from(".gitignore")]);
 
@@ -426,7 +421,10 @@ mod tests {
         index.apply(BTreeSet::from([PathBuf::from(".gitignore")]));
         assert_eq!(
             names(&index),
-            [PathBuf::from(".gitignore"), PathBuf::from("a.log")]
+            [
+                PathBuf::from(".gitignore"),
+                PathBuf::from("a.skipped-by-test")
+            ]
         );
     }
 

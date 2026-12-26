@@ -50,12 +50,8 @@ use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
 pub(crate) use env::{ProjectEnvironment, environment_in, project_environment};
+pub(crate) use registry::worktree_of;
 pub(crate) use start::{start, start_as};
-
-/// The Child worktree `terminal` runs in; `None` for the root's.
-pub(crate) fn worktree_of(shared: &Shared, terminal: TerminalId) -> Option<WorktreeId> {
-    registry::worktree_of(shared, terminal)
-}
 
 /// Stops the terminals that run in `worktree`, a Child worktree of
 /// `workspace`, takes their tabs away and waits for them to end: a merge

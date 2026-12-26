@@ -50,7 +50,6 @@ pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(crate) use refresh::current;
 pub(in crate::review) use refresh::{forget_repo, refresh, refresh_in, repo};
 
-use crate::config::Config;
 use crate::git::RequestCommits;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::review::feeds::Topic;
@@ -76,7 +75,7 @@ pub(crate) struct Monitor {
 
 impl Monitor {
     /// Nothing scheduled.
-    pub(crate) fn new(_config: &Config) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(monitor::Inner::new()),
         }

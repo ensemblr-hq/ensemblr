@@ -245,7 +245,7 @@ fn ssh_agent(environment: &[(OsString, OsString)]) -> EnvChanges {
 
 /// A command that runs `script`, a repository's own setup or archive
 /// command, through the shell, in a process group of its own so that
-/// [`kill_group`] ends everything it started. It gets no forge variable of
+/// [`signal_group`] reaches everything it started. It gets no forge variable of
 /// the login shell ([`base_command`]).
 pub(crate) fn script(config: &Config, script: &str) -> Command {
     let mut command = base_command(config, SHELL);
@@ -254,12 +254,6 @@ pub(crate) fn script(config: &Config, script: &str) -> Command {
         .arg(script)
         .process_group(0);
     command
-}
-
-/// Ends the process group `leader` leads, which [`script`] made. A group
-/// that has gone already is no error.
-pub(crate) fn kill_group(leader: u32) {
-    signal_group(leader, rustix::process::Signal::TERM);
 }
 
 /// Sends `signal` to the process group `leader` leads. A group that has

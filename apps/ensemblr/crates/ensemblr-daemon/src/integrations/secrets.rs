@@ -33,15 +33,8 @@ use super::feed;
 use crate::shared::Shared;
 
 pub(crate) use layers::{Layers, for_process, for_project_process, remember_rows};
-pub(crate) use redaction::{
-    LiveTokens, pairs, project_redactor, redact_text, redact_with, redactor,
-};
-
-/// The redaction set.
-#[derive(Debug, Default)]
-pub(crate) struct Secrets {
-    pub(crate) redaction: redaction::Set,
-}
+pub(crate) use redaction::Set as Secrets;
+pub(crate) use redaction::{pairs, project_redactor, redact_text, redact_with, redactor};
 
 /// The answer to a Secret row's request, or to accepting the weaker file
 /// store.

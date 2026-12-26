@@ -22,7 +22,6 @@ fn setup_runs(fixture: &Fixture) {
     fixture.shared.state.setups().insert(
         fixture.workspace,
         Running {
-            leader: None,
             task: task.abort_handle(),
         },
     );

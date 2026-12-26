@@ -11,13 +11,16 @@ use serde_json::{Value, json};
 
 use crate::control::launch::TOKEN;
 use crate::control::server;
-use crate::integrations::secrets::{self, LiveTokens};
+use crate::integrations::secrets;
 use crate::shared::Shared;
 
 /// The control layer's half of the redaction set: its live tokens, which
 /// only it can see.
-impl LiveTokens for Shared {
-    fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
+impl Shared {
+    /// Phase 12's live control tokens, `ENSEMBLR_CONTROL_TOKEN` and its
+    /// value: `workspace`'s, or for `None` every Workspace's and the
+    /// Concierge's.
+    pub(crate) fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
         server::registry(self)
             .tokens(workspace)
             .iter()

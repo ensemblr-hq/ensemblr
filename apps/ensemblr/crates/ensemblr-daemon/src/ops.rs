@@ -269,7 +269,7 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
         Request::Move(request) => crate::moves::handle(shared, request).await,
         Request::Fleet(request) => crate::fleet::handle(shared, request).await,
         Request::Automation(request) => crate::automation::handle(shared, request).await,
-        Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
+        Request::ListFolder { path, files } => crate::folders::handle(path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
     }

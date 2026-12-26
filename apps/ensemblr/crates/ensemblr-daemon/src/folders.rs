@@ -9,13 +9,10 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use ensemblr_protocol::{
     Failure, FolderEntry, FolderEntryKind, FolderFailure, FolderListing, Response,
 };
-
-use crate::shared::Shared;
 
 /// The most entries one listing carries; a folder with more is cut, since
 /// the browser has no paging.
@@ -23,11 +20,12 @@ const ENTRIES_MAX: usize = 5_000;
 
 /// `Request::ListFolder`: `path` (`None`: the home folder), with its files
 /// when `files`, else only its folders and links.
-pub(crate) async fn handle(
-    _shared: &Arc<Shared>,
-    path: Option<PathBuf>,
-    files: bool,
-) -> Result<Response, Failure> {
+///
+/// # Errors
+///
+/// `InvalidRequest` for a relative path, what reading the folder refused, and
+/// `Internal` when the listing couldn't run.
+pub(crate) async fn handle(path: Option<PathBuf>, files: bool) -> Result<Response, Failure> {
     let path = match path {
         Some(path) if path.is_absolute() => path,
         Some(_) => {
