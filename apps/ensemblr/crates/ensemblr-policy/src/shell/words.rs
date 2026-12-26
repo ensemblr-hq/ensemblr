@@ -2,7 +2,7 @@
 //! share: a segment's words past its assignments and keywords, the
 //! wrappers that run another command, and the shells that run a script.
 
-use super::lex::{LexMode, Segment, lex};
+use super::lex::Segment;
 
 /// How deep `bash -c` and `nix develop -c` are followed.
 pub(super) const MAX_DEPTH: u8 = 4;
@@ -144,6 +144,60 @@ fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])>
     None
 }
 
+/// The words GNU `env -S` makes of `line`, by its own rules rather than a
+/// shell's. Blanks and an unquoted `\_` separate words, and `\_` inside
+/// double quotes is a space. Single quotes keep every backslash but the one
+/// before `'` or `\`. A `#` starting a word, or an unquoted `\c`, ends the
+/// line.
+///
+/// `${NAME}` stays as written, since its value isn't known here, and a line
+/// `env` would refuse is still read as far as it goes.
+fn env_split(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = line.chars().peekable();
+    while let Some(next) = chars.next() {
+        let kept = match next {
+            '\'' | '"' if quote.is_none() => {
+                quote = Some(next);
+                word.get_or_insert_default();
+                continue;
+            }
+            _ if quote == Some(next) => {
+                quote = None;
+                continue;
+            }
+            ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r' if quote.is_none() => {
+                words.extend(word.take());
+                continue;
+            }
+            '#' if word.is_none() => break,
+            '\\' if quote != Some('\'') || matches!(chars.peek(), Some('\'' | '\\')) => {
+                match chars.next() {
+                    Some('_') if quote.is_none() => {
+                        words.extend(word.take());
+                        continue;
+                    }
+                    Some('_') => ' ',
+                    Some('c') if quote.is_none() => break,
+                    Some('f') => '\x0c',
+                    Some('n') => '\n',
+                    Some('r') => '\r',
+                    Some('t') => '\t',
+                    Some('v') => '\x0b',
+                    Some(escaped) => escaped,
+                    None => break,
+                }
+            }
+            other => other,
+        };
+        word.get_or_insert_default().push(kept);
+    }
+    words.extend(word);
+    words
+}
+
 /// What a shell or a dev shell runs instead of itself.
 pub(super) enum Inner<'a, 'b> {
     /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
@@ -179,14 +233,9 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             None
         }
         "env" => split_string(rest).map(|(line, after)| {
-            let split = lex(line, LexMode::Tolerant)
-                .unwrap_or_default()
-                .into_iter()
-                .flat_map(|segment| segment.words)
-                .map(|word| word.text);
             Inner::Split(
                 std::iter::once("env".to_owned())
-                    .chain(split)
+                    .chain(env_split(line))
                     .chain(after.iter().map(|&word| word.to_owned()))
                     .collect(),
             )
@@ -284,7 +333,7 @@ pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Inner, inner, long_match, unwrap};
+    use super::{Inner, env_split, inner, long_match, unwrap};
 
     #[test]
     fn wrappers_come_off_and_shells_open() {
@@ -301,6 +350,25 @@ mod tests {
             Some(Inner::Words(["cargo", "test"]))
         ));
         assert!(inner(&["bash", "script.sh"]).is_none());
+    }
+
+    #[test]
+    fn env_splits_its_string_by_its_own_rules() {
+        assert_eq!(env_split(r"cargo\_test"), ["cargo", "test"]);
+        assert_eq!(env_split("\t cargo \n test "), ["cargo", "test"]);
+        assert_eq!(
+            env_split(r#"sh -c "cargo\_test""#),
+            ["sh", "-c", "cargo test"]
+        );
+        assert_eq!(env_split(r#"a'b c'd "" e\tf"#), ["ab cd", "", "e\tf"]);
+        assert_eq!(env_split(r"'a\_b\'c\\d'"), [r"a\_b'c\d"]);
+        assert_eq!(
+            env_split("a;b $(c) ${D} e#f"),
+            ["a;b", "$(c)", "${D}", "e#f"]
+        );
+        assert_eq!(env_split(r"a\_#b c"), ["a"]);
+        assert_eq!(env_split(r"a\cb c"), ["a"]);
+        assert_eq!(env_split(r"\#a\"), ["#a"]);
     }
 
     #[test]

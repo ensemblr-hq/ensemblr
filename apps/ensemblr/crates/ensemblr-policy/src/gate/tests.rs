@@ -596,6 +596,8 @@ fn a_command_env_splits_out_of_a_string_is_read() {
         "env -S 'A=1 codex' exec x",
         "env -S 'sh -c' 'codex exec x'",
         "env -iu HOME -S 'codex exec x'",
+        r"env -S 'codex\_exec x'",
+        r#"env -S 'sh -c "codex\_exec\_x"'"#,
     ] {
         assert_eq!(
             refused(&root, command),
