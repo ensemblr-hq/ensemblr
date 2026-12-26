@@ -28,7 +28,7 @@ const NUMBER: u64 = 7;
 
 /// Cuts a Workspace from `source`, commits `login.rs` in it and pushes it.
 /// Returns the Workspace and the commit's id.
-pub(crate) async fn pushed(
+async fn pushed(
     fixture: &Fixture,
     daemon: &ensemblr_daemon::testing::InProcess,
     source: SourceRequest,
@@ -431,7 +431,7 @@ async fn an_unreadable_repository_refuses_refreshes_without_a_default_lookup() {
 
 /// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
 /// or the daemon's refusal.
-pub(crate) async fn set_base(
+async fn set_base(
     daemon: &ensemblr_daemon::testing::InProcess,
     workspace: ensemblr_core::WorkspaceId,
     base: &str,

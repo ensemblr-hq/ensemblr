@@ -5,8 +5,6 @@
 
 use std::fs;
 
-use crate::review_pr::set_base;
-
 use crate::support::{
     Fixture, add_project, create, git, git_dated, git_ok, git_out, new_workspace,
 };
@@ -243,6 +241,27 @@ async fn a_branch_only_the_remote_has_is_duplicated_or_adopted_tracking_it() {
         "origin/feature"
     );
     daemon.close();
+}
+
+/// `SetBase` of `workspace` to `base`: the Workspace's Base branch after it,
+/// or the daemon's refusal.
+async fn set_base(
+    daemon: &InProcess,
+    workspace: ensemblr_core::WorkspaceId,
+    base: &str,
+) -> Result<Option<String>, Failure> {
+    match daemon
+        .request(Request::SetBase {
+            workspace,
+            base: base.to_owned(),
+        })
+        .await?
+    {
+        Response::Workspace { summary, .. } => {
+            Ok(summary.base.map(|base| base.as_str().to_owned()))
+        }
+        other => panic!("SetBase answered {other:?}"),
+    }
 }
 
 #[tokio::test]
