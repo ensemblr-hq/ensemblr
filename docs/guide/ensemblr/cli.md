@@ -382,7 +382,7 @@ Joining a Fleet happens in an app that reaches both Machines (see [Environments]
 | `ensemblr fleet addresses` | Show where this Environment listens and what it reports to the Fleet. `--json` prints the Fleet's view. |
 | `ensemblr fleet listen <TO>...` | Set where this Environment listens: `all`, `off`, or one or more IP addresses. `--port <PORT>` sets the TCP port; without it the channel's default port stays. |
 | `ensemblr fleet hostname add <HOST>` | Add a hostname other members may use to reach this Machine. |
-| `ensemblr fleet hostname remove <HOST>` | Remove one. |
+| `ensemblr fleet hostname remove <HOST>` | Remove one. Fails if this Machine doesn't have that hostname. |
 
 The hostname commands need this Machine to be in a Fleet.
 
