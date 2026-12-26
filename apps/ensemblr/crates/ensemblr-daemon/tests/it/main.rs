@@ -46,6 +46,7 @@ mod integrations_linear;
 mod integrations_redaction;
 mod integrations_secrets;
 mod integrations_trackers;
+mod issue_pickup;
 mod legacy_root_fixture;
 mod lifecycle;
 mod lifecycle_archive;
