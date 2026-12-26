@@ -838,7 +838,7 @@ async fn publish_gitlab(
     let project: serde_json::Value =
         serde_json::from_slice(&answer.body).map_err(|_| PublishProblem::GlabFailed)?;
     let mut command = spawn::command(&shared.config, &shared.config.glab);
-    crate::glab::scope_tokens(&shared.config, &mut command, Some(host));
+    crate::glab::scope_tokens(&mut command, Some(host));
     command.args(["config", "get", "git_protocol", "--host", host]);
     let https = tokio::time::timeout(std::time::Duration::from_secs(45), command.output())
         .await

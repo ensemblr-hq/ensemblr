@@ -28,15 +28,11 @@ const GITLAB_TOKEN_VARIABLES: [&str; 3] = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN"
 const GITLAB_HOST_VARIABLES: [&str; 4] = ["GITLAB_HOST", "GITLAB_URI", "GITLAB_URL", "GL_HOST"];
 
 /// Restricts `command`'s environment tokens to `target` using its frozen snapshot.
-/// `config` is retained for callers, never reread. Conflicting aliases, API
+/// Conflicting aliases, API
 /// authorities or insecure protocols remove tokens. Allowed tokens pin the API
 /// authority and HTTPS so stored `api_host` aliases cannot redirect them. No
 /// cross-authority API alias is implicitly trusted; stored credentials stay glab's.
-pub(crate) fn scope_tokens(
-    _config: &Config,
-    command: &mut tokio::process::Command,
-    target: Option<&str>,
-) {
+pub(crate) fn scope_tokens(command: &mut tokio::process::Command, target: Option<&str>) {
     let authority = environment_authority(command);
     let target = target.and_then(spawn::forge_authority);
     if authority.is_none() || target.is_none() || authority != target {
@@ -114,7 +110,7 @@ pub(crate) async fn scope_api_tokens(
             }
         }
     }
-    scope_tokens(config, command, target);
+    scope_tokens(command, target);
 }
 
 /// Reads per-`host` `key` with `config`'s glab, cloning only `snapshot`'s frozen

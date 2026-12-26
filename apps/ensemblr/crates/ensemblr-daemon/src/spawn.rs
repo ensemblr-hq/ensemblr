@@ -329,7 +329,7 @@ mod tests {
             ("GITLAB_HOST", "new.example"),
             ("GITLAB_TOKEN", "fake-new"),
         ]));
-        crate::glab::scope_tokens(&config, &mut child, Some("new.example"));
+        crate::glab::scope_tokens(&mut child, Some("new.example"));
         assert!(
             child
                 .as_std()
@@ -340,7 +340,7 @@ mod tests {
             &login_config(&[("GITLAB_HOST", "old.example"), ("GITLAB_TOKEN", "fake-old")]),
             "glab",
         );
-        crate::glab::scope_tokens(&config, &mut original, Some("old.example"));
+        crate::glab::scope_tokens(&mut original, Some("old.example"));
         assert!(
             original.as_std().get_envs().any(
                 |(name, value)| name == "GITLAB_TOKEN" && value == Some(OsStr::new("fake-old"))

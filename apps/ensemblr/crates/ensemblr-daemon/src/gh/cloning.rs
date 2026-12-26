@@ -50,7 +50,7 @@ pub(crate) async fn repo_clone(
     ));
     let mut command = spawn::command(config, &config.gh);
     command.env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS);
-    crate::glab::scope_tokens(config, &mut command, None);
+    crate::glab::scope_tokens(&mut command, None);
     if let Some((host, _)) = &normalized {
         command.env("GH_HOST", host);
     }
@@ -257,7 +257,7 @@ pub(crate) async fn git_clone_with(
             command.env_remove(name);
         }
         command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
-        crate::glab::scope_tokens(config, &mut command, None);
+        crate::glab::scope_tokens(&mut command, None);
     }
     if let Some((helper, arguments)) = &helper_args {
         let (selected, other) = match helper.forge {
