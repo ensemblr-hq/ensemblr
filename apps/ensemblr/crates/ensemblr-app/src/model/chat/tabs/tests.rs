@@ -207,7 +207,6 @@ fn a_draft_tab_becomes_its_sessions_once_however_often_the_summary_lands() {
     let named = SessionId::from_uuid(uuid::Uuid::from_u128(9));
     tabs.opening(workspace, 5, named);
     tabs.drafts.entry(TabKey::Draft(5)).or_default().message = Message::text("typed meanwhile");
-    tabs.keep_unstored(TabKey::Draft(5), Message::text("pasted"), "full".to_owned());
     let mut store = Store::default();
 
     tabs.adopt(&store);
@@ -227,12 +226,6 @@ fn a_draft_tab_becomes_its_sessions_once_however_often_the_summary_lands() {
     assert_eq!(tabs.workspaces[&workspace].active, Some(key(9)));
     assert_eq!(tabs.drafts[&key(9)].message.text, "typed meanwhile");
     assert!(!tabs.drafts.contains_key(&TabKey::Draft(5)));
-    tabs.keep_unstored(TabKey::Draft(5), Message::default(), "gone".to_owned());
-    assert_eq!(
-        tabs.unstored[&key(9)],
-        (Message::text("pasted"), "gone".to_owned())
-    );
-    assert!(!tabs.unstored.contains_key(&TabKey::Draft(5)));
     assert_eq!(tabs.settle(workspace, 5, false), key(9));
     assert_eq!(tabs.workspaces[&workspace].opening.len(), 0);
 }

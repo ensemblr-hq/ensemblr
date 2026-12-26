@@ -22,7 +22,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
 
-use super::composer::appended;
 use super::draft::Draft;
 use super::sub_agent::{Kind, ancestors, in_trees, kind};
 use super::{ChatTabs, TabKey};
@@ -109,22 +108,6 @@ impl ChatTabs {
         }
     }
 
-    /// Drops what `tab` holds unsent, as closing it does: its draft, its
-    /// echoes, and what waits for its composer to take back.
-    pub(crate) fn discard(&mut self, tab: TabKey) {
-        self.drafts.remove(&tab);
-        self.echoes.remove(&tab);
-        self.given_back.remove(&tab);
-        self.unstored.remove(&tab);
-        *self.discards.entry(tab).or_default() += 1;
-    }
-
-    /// How often `tab`'s holder was discarded ([`Self::discard`]). Returns
-    /// that count.
-    pub(crate) fn discards(&self, tab: TabKey) -> u32 {
-        self.discards.get(&self.holder(tab)).copied().unwrap_or(0)
-    }
-
     /// `workspace`'s draft tab `draft` is opening `session`.
     pub(crate) fn opening(&mut self, workspace: WorkspaceId, draft: u32, session: SessionId) {
         let tabs = self.workspaces.entry(workspace).or_default();
@@ -189,10 +172,6 @@ impl ChatTabs {
             }
         }
         for (from, to) in moved {
-            self.became.insert(from, to);
-            if let Some((typed, why)) = self.unstored.remove(&from) {
-                self.keep_unstored(to, typed, why);
-            }
             self.move_echoes(from, to);
             let Some(typed) = self.drafts.remove(&from) else {
                 continue;
@@ -206,25 +185,6 @@ impl ChatTabs {
                 self.drafts.insert(to, draft);
             }
         }
-    }
-
-    /// The tab that was `tab` when something was asked for it: its
-    /// Session's once a draft tab became it, else `tab`.
-    pub(crate) fn holder(&self, tab: TabKey) -> TabKey {
-        self.became.get(&tab).copied().unwrap_or(tab)
-    }
-
-    /// Keeps `typed`, which couldn't be stored for `why`, for the composer of
-    /// `tab`'s holder. What an earlier failure left stays, in front, and a
-    /// blank `typed` adds nothing to it.
-    pub(crate) fn keep_unstored(&mut self, tab: TabKey, typed: Message, why: String) {
-        let tab = self.holder(tab);
-        let message = match self.unstored.remove(&tab) {
-            Some((earlier, _)) if typed.is_blank() => earlier,
-            Some((earlier, _)) => appended(earlier, typed),
-            None => typed,
-        };
-        self.unstored.insert(tab, (message, why));
     }
 
     /// The daemon answered draft tab `draft`'s first message, which
