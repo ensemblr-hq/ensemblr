@@ -273,6 +273,34 @@ mod tests {
     use super::lost_rows;
 
     #[test]
+    fn removing_the_selected_or_a_stopping_machine_says_what_the_automations_do() {
+        use crate::model::automation_machines::card::card;
+        use crate::model::automation_machines::testing::{all_say, fleet, key, named};
+
+        let stopping = [named(3, "build-box")];
+        let shown = card(&all_say(fleet(), Some(&named(2, "Studio")), &stopping));
+
+        let selected = super::automations(&shown, key(2), "Studio");
+        let waited = super::automations(&shown, key(3), "build-box");
+        let other = super::automations(&shown, key(1), "This Mac");
+
+        assert_eq!(
+            selected,
+            [crate::strings::automation_machines::remove_selected(
+                "Studio"
+            )]
+        );
+        assert_eq!(
+            waited,
+            [crate::strings::automation_machines::give_up_body(
+                "Studio",
+                "build-box"
+            )]
+        );
+        assert_eq!(other.len(), 0);
+    }
+
+    #[test]
     fn the_removal_dialog_has_a_row_for_each_service_and_the_shared_rows() {
         let account = InfisicalAccountInfo {
             id: InfisicalAccountId::from_uuid(uuid::Uuid::from_u128(1)),
