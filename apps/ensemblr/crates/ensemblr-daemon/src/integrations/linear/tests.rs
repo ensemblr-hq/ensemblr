@@ -504,6 +504,32 @@ async fn the_agent_window_excludes_search_only_rows() {
     assert!(listed.iter().all(|issue| issue.identifier != "ENG-42"));
 }
 
+/// A cache the agent's list can't read is a refusal, not an empty list.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_cache_refuses_the_agents_list() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, IssueScope::Window)
+        .await
+        .unwrap();
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "ALTER TABLE linear_issues RENAME COLUMN branch_name TO gone",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let listed = super::port::list(shared, &account.to_string(), None, None, false).await;
+
+    assert!(listed.is_err(), "{listed:?}");
+}
+
 /// A replacement viewer starts with only the cached rows and tables they can read.
 #[tokio::test(flavor = "multi_thread")]
 async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
@@ -523,7 +549,7 @@ async fn replacing_a_viewer_forgets_the_previous_viewers_cache() {
         [] as [ensemblr_core::integrations::TrackerIssue; 0]
     );
     assert_eq!(
-        super::cache::found(shared, account, None),
+        super::cache::found(shared, account, None).unwrap(),
         [] as [ensemblr_linear::model::Issue; 0]
     );
     assert!(!sync::fresh(shared, account, IssueScope::Window));

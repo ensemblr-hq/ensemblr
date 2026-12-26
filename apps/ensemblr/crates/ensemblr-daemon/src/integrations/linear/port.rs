@@ -186,7 +186,11 @@ pub(super) async fn list(
     if let Some((_, Err(problem))) = outcomes.first() {
         return Err(problem.trouble());
     }
-    Ok(cache::found(shared, account, team)
+    let found = cache::found(shared, account, team).map_err(|error| {
+        tracing::warn!(%error, "couldn't read the Linear cache");
+        Trouble::Network
+    })?;
+    Ok(found
         .iter()
         .map(|found| issue(shared, id, found, names.as_ref()))
         .collect())

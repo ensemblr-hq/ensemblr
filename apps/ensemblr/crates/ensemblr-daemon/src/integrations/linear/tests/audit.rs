@@ -805,15 +805,20 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
             .iter()
             .any(|issue| issue.identifier == "ENG-9")
     );
-    assert_eq!(cache::found(shared, account, Some("team-alt")).len(), 1);
+    assert_eq!(
+        cache::found(shared, account, Some("team-alt"))
+            .unwrap()
+            .len(),
+        1
+    );
 
     let mut newest = issue("fresh", "ENG-10", "team-a", "unstarted", 0);
     newest.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     fake.seed(org("org-a", "Acme", "team-a", vec![newest]));
     sync::each(shared, &[account], IssueScope::Window, false).await;
-    assert_eq!(cache::found(shared, account, None).len(), 250);
+    assert_eq!(cache::found(shared, account, None).unwrap().len(), 250);
     assert_eq!(
-        cache::found(shared, account, Some("team-alt")),
+        cache::found(shared, account, Some("team-alt")).unwrap(),
         [] as [ensemblr_linear::model::Issue; 0]
     );
     let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = handle(
