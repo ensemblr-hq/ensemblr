@@ -6,7 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 use crate::control_conversations::control as step;
-use crate::support::control;
+use crate::control_terminals::shows;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use ensemblr_protocol::StartTerminal;
 use serde_json::json;
 
 use crate::support::control::{control_fake, endpoint, ok};
-use crate::support::sessions::{World, eventually};
+use crate::support::sessions::World;
 
 /// The control fake with a root that starts a manager that starts a leaf
 /// that starts a shell.
@@ -46,23 +46,6 @@ fn tree() -> ensemblr_fake_harness::FakeConfig {
         scripts.insert(name.to_owned(), script);
     }
     config
-}
-
-/// Waits until `terminal`'s output holds `text`.
-async fn shows(found: &control::Endpoint, terminal: &str, text: &str) {
-    eventually(async || {
-        let read = ok(
-            found,
-            "readTerminalOutput",
-            &json!({"terminalId": terminal}),
-        )
-        .await;
-        read["output"]
-            .as_str()
-            .is_some_and(|output| output.contains(text))
-            .then_some(())
-    })
-    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

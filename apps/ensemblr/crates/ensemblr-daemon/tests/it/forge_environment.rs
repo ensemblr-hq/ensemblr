@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::fs;
 
 use crate::support::integrations::capture;
-use crate::support::{Fixture, add_project, create, new_workspace};
+use crate::support::{Fixture, add_project, create, facts, new_workspace};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{AppFacts, SettingsRequest, SettingsResponse};
 use ensemblr_protocol::{Request, Response, SourceRequest};
@@ -63,15 +63,8 @@ async fn bundle(daemon: &InProcess) -> String {
     let answer = daemon
         .request(Request::Settings(SettingsRequest::DiagnosticsBundle {
             app: AppFacts {
-                version: "ensemblr-app 0.0.0".to_owned(),
                 display: None,
-                chrome: "linux-csd".to_owned(),
-                scale_percent: 100,
-                window_width: 1280,
-                window_height: 800,
-                reduce_motion: false,
-                increase_contrast: false,
-                palette: "default".to_owned(),
+                ..facts()
             },
         }))
         .await

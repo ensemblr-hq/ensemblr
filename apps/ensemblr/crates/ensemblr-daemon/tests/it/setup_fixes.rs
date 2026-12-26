@@ -10,6 +10,7 @@
 )]
 
 use crate::support::PATIENCE;
+use crate::support::facts;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -572,15 +573,8 @@ async fn claude_and_codex_sign_in_by_the_fixes_alone_and_the_bundle_keeps_the_em
     );
     let bundle = client
         .diagnostics_bundle(AppFacts {
-            version: "0.1.0".to_owned(),
             display: None,
-            chrome: "linux-csd".to_owned(),
-            scale_percent: 100,
-            window_width: 1280,
-            window_height: 800,
-            reduce_motion: false,
-            increase_contrast: false,
-            palette: "default".to_owned(),
+            ..facts()
         })
         .await
         .unwrap();

@@ -15,9 +15,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::support::Fixture;
-use ensemblr_client::{
-    Client, NewSession, NewWorkspace, SessionChange, SessionEvent, SessionState, SourceRequest,
-};
+use crate::support::live::workspace;
+use ensemblr_client::{Client, NewSession, SessionChange, SessionEvent, SessionState};
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
@@ -48,20 +47,7 @@ async fn start(fixture: &Fixture) -> (Daemon, Client, ensemblr_core::WorkspaceId
     .unwrap();
     let client = Client::connect(daemon.socket(), "live test").await.unwrap();
     client.probe_harnesses().await.unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let workspace = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary
-        .id;
+    let workspace = workspace(&client, fixture).await;
     (daemon, client, workspace)
 }
 
