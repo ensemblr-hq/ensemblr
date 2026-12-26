@@ -22,6 +22,8 @@ pub enum Failure {
     Unauthorized,
     Unreachable,
     RateLimited,
+    /// As `RateLimited`, asking for a wait of this many seconds.
+    RateLimitedFor(u64),
     /// A single short backoff, then normal replies.
     RateLimitedOnce,
 }
@@ -336,10 +338,12 @@ fn rate_headers(d: &Data, headers: &mut axum::http::HeaderMap) {
         }
     }
 }
-/// Returns the `Retry-After` seconds of a refusal: what is left of `d`'s
-/// spent window, else a whole window.
+/// Returns the `Retry-After` seconds of a refusal: what its injected failure
+/// names, what is left of `d`'s spent window, else a whole window.
 fn backoff(d: &Data) -> u64 {
-    if d.count >= d.limit.unwrap_or(LIMIT) {
+    if let Some(Failure::RateLimitedFor(seconds)) = d.failure {
+        seconds
+    } else if d.count >= d.limit.unwrap_or(LIMIT) {
         (d.window + WINDOW).saturating_sub(d.now).max(1)
     } else {
         WINDOW
@@ -429,7 +433,12 @@ fn refusal(d: &mut Data, session: bool) -> Option<(StatusCode, Value)> {
         return Some(response);
     }
     let spent = !session && d.count >= d.limit.unwrap_or(LIMIT);
-    if spent || matches!(d.failure, Some(Failure::RateLimited)) {
+    if spent
+        || matches!(
+            d.failure,
+            Some(Failure::RateLimited | Failure::RateLimitedFor(_))
+        )
+    {
         return Some((
             StatusCode::TOO_MANY_REQUESTS,
             json!({"message":"slow down","code":"RATE_LIMITED"}),
