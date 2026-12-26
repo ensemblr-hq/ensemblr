@@ -30,9 +30,6 @@ use crate::theme::code_look;
 use crate::type_ramp::TypeRamp as _;
 use crate::words::msg;
 
-/// The fewest backticks a Markdown code fence takes.
-const FENCE: usize = 3;
-
 /// The name of a code block's state.
 const NAME: &str = "concierge-code";
 /// "Copy code", a dense icon button, at the controls' 28 px floor.
@@ -63,20 +60,6 @@ const CODE_INSET: f32 = 12.;
 #[must_use]
 pub fn verbatim(text: &str) -> String {
     linked(text, &super::links::find(text))
-}
-
-/// `text` as one code block in `lang` (`""` for none), links and all, its
-/// fence longer than any run of backticks in it: what a tool's input or
-/// output shows, selectable. A language gets the block highlighted.
-#[must_use]
-pub fn fenced(text: &str, lang: &str) -> String {
-    let longest = text
-        .split(|c| c != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or_default();
-    let fence = "`".repeat(FENCE.max(longest + 1));
-    format!("{fence}{lang}\n{text}\n{fence}")
 }
 
 /// `text` as one Markdown paragraph that reads as typed, its `found`

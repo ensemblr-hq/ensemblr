@@ -36,7 +36,8 @@ pub use self::rich::{
 };
 use self::table::Surface;
 pub use self::target::{LinkTarget, link_target, open_address, opens_link};
-pub use self::verbatim::{fenced, verbatim};
+pub use ensemblr_base::fenced;
+pub use self::verbatim::verbatim;
 use crate::theme::{Density, code_features, code_look};
 use crate::type_ramp::{BODY, READING, SECTION, Step};
 

@@ -6,6 +6,8 @@
 
 use std::ops::Range;
 
+use ensemblr_base::trim_link;
+
 /// A link found in a text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
@@ -65,7 +67,7 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
     if !may_hold(text, at, scheme.copied()) {
         return None;
     }
-    let end = at + trimmed(part(rest, 0..run(rest)));
+    let end = at + trim_link(part(rest, 0..run(rest))).len();
     let link = part(text, at..end);
     if let Some(scheme) = scheme {
         let body = from(link, scheme.len());
@@ -199,37 +201,6 @@ fn run(rest: &str) -> usize {
 /// typed.
 fn ends_run(c: char) -> bool {
     c.is_whitespace() || "<>\"`".contains(c)
-}
-
-/// How many bytes of `link` are the link, without the punctuation of the
-/// sentence around it or a closing bracket it doesn't open.
-fn trimmed(link: &str) -> usize {
-    // Counted once and kept as characters drop: recounting at each one
-    // makes a long run of closing brackets quadratic.
-    let count = |c: char| link.matches(c).count();
-    let mut parens = (count('('), count(')'));
-    let mut brackets = (count('['), count(']'));
-    let mut braces = (count('{'), count('}'));
-    let mut shown = link;
-    while let Some(last) = shown.chars().next_back() {
-        let drops = match last {
-            ')' => parens.1 > parens.0,
-            ']' => brackets.1 > brackets.0,
-            '}' => braces.1 > braces.0,
-            _ => ".,;:!?'".contains(last),
-        };
-        if !drops {
-            break;
-        }
-        match last {
-            ')' => parens.1 -= 1,
-            ']' => brackets.1 -= 1,
-            '}' => braces.1 -= 1,
-            _ => {}
-        }
-        shown = part(shown, 0..shown.len() - last.len_utf8());
-    }
-    shown.len()
 }
 
 /// Whether `host` reads as a domain: labels of letters, digits and
