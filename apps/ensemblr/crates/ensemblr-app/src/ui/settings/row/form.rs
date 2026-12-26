@@ -264,7 +264,7 @@ impl Form {
         v_flex()
             .gap_3()
             .child(head)
-            .child(self.radio_list(row, window, cx))
+            .child(self.choices(row, radios, window, cx))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -458,7 +458,7 @@ impl Form {
         v_flex()
             .gap_2()
             .child(head)
-            .child(self.radio_list(row, window, cx))
+            .child(self.choices(row, radios, window, cx))
             .when_some(state.problem, |block, problem| {
                 block.child(problem_note(problem, cx))
             })
@@ -476,11 +476,6 @@ impl Form {
             None,
             cx,
         )
-    }
-
-    /// `row`'s radios in their box.
-    fn radio_list(&self, row: &RowModel, window: &Window, cx: &App) -> AnyElement {
-        self.choices(row, radios, window, cx)
     }
 
     /// `row`'s choices drawn by `draw`: radios, or segments.
