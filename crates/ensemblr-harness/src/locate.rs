@@ -306,7 +306,9 @@ async fn run_login_shell(
 /// ends, once `child` has exited.
 ///
 /// The end of the output can't be waited for: a process a startup file left
-/// running holds the pipe open long after the shell is gone.
+/// running holds the pipe open long after the shell is gone. What comes after
+/// the markers is still drained until the shell exits, so a logout script
+/// that writes more than the pipe holds can't block it.
 ///
 /// # Arguments
 ///
@@ -322,14 +324,20 @@ async fn run_login_shell(
 /// When the output can't be read or the shell can't be waited for.
 async fn printed_between(child: &mut Child, (start, end): (&str, &str)) -> io::Result<Vec<u8>> {
     let mut printed = Vec::new();
-    if let Some(stdout) = child.stdout.as_mut() {
-        while between_markers(&printed, start, end).is_none() {
-            if stdout.read_buf(&mut printed).await? == 0 {
-                break;
-            }
+    let Some(mut stdout) = child.stdout.take() else {
+        child.wait().await?;
+        return Ok(printed);
+    };
+    while between_markers(&printed, start, end).is_none() {
+        if stdout.read_buf(&mut printed).await? == 0 {
+            break;
         }
     }
-    child.wait().await?;
+    let mut rest = tokio::io::sink();
+    tokio::select! {
+        status = child.wait() => status?,
+        _drained = tokio::io::copy(&mut stdout, &mut rest) => child.wait().await?,
+    };
     Ok(printed)
 }
 
@@ -831,6 +839,20 @@ mod tests {
             .and_then(rustix::process::Pid::from_raw)
             .unwrap();
         let _gone = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn a_logout_script_that_writes_a_lot_does_not_lose_the_environment() {
+        let root = tempfile::tempdir().unwrap();
+        let shell = root.path().join("shell");
+        write_script(
+            &shell,
+            "trap 'head -c 1000000 /dev/zero' EXIT\neval \"$4\"\n",
+        );
+
+        let environment = login_environment(&shell, SHELL_TIMEOUT).await;
+
         assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
     }
 
