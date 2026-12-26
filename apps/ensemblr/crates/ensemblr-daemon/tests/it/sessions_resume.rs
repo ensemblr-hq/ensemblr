@@ -8,6 +8,7 @@ use crate::support;
 use crate::support::sessions::{World, fake, prompts};
 use ensemblr_client::{ClientError, Failure, ResumeProblem, SessionState};
 use ensemblr_core::followup::Disposition;
+use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_harness::SessionStart;
@@ -237,6 +238,41 @@ async fn a_reopen_that_cant_record_the_picked_id_does_not_stay_starting() {
     let state =
         support::sessions::session_in(summaries.sessions(), session).map(|summary| summary.state);
     assert_eq!(state, Some(SessionState::Idle));
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_branch_that_cant_record_its_id_or_its_close_does_not_stay_starting() {
+    let config = FakeConfig {
+        branches: true,
+        picks_id: true,
+        ..fake(50.0)
+    };
+    let world = World::new(config, None).await;
+    let parent = world.open("hello", "go").await.id;
+    world.follow(parent).await.until_idle().await;
+    rusqlite::Connection::open(world.fixture.config().places.database())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON events
+             WHEN NEW.payload LIKE '%session_harness_started%'
+                 OR NEW.payload LIKE '%session_closed%'
+             BEGIN SELECT RAISE(ABORT, 'test'); END;",
+        )
+        .unwrap();
+
+    let refused = world.client.branch_session(parent, TimelineSeq(1)).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+
+    assert!(refused.is_err(), "{refused:?}");
+    let states: Vec<_> = summaries
+        .sessions()
+        .iter()
+        .filter(|summary| summary.id != parent)
+        .map(|summary| summary.state)
+        .collect();
+    assert_eq!(states, [SessionState::Idle]);
     drop(summaries);
     world.shutdown().await;
 }
