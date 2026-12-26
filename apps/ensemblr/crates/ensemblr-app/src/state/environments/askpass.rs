@@ -18,6 +18,7 @@ use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::product::Product;
 use ensemblr_secrets::{Key, Secret, Store};
+use subtle::ConstantTimeEq as _;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::askpass::{LINE_MAX, Reply, Request, variable};
@@ -234,7 +235,9 @@ impl Broker {
     pub(crate) fn is_live(&self, token: &str) -> bool {
         self.tokens
             .lock()
-            .is_ok_and(|tokens| tokens.keys().any(|live| same(live, token)))
+            .is_ok_and(|tokens| tokens
+                .keys()
+                .any(|live| live.as_bytes().ct_eq(token.as_bytes()).into()))
     }
 
     /// Lets `env`'s questions reach the user again. A refused question
@@ -266,16 +269,6 @@ fn token() -> Option<String> {
         .and_then(|mut file| file.read_exact(&mut bytes))
         .ok()?;
     Some(hex::encode(&bytes))
-}
-
-/// Compares in time that doesn't depend on where the strings differ.
-pub(crate) fn same(left: &str, right: &str) -> bool {
-    let (left, right) = (left.as_bytes(), right.as_bytes());
-    let mut diff = left.len() ^ right.len();
-    for (at, byte) in left.iter().enumerate() {
-        diff |= usize::from(*byte ^ right.get(at).copied().unwrap_or(0));
-    }
-    diff == 0
 }
 
 fn accept(
@@ -315,7 +308,7 @@ fn serve(
     let context = tokens.lock().ok().and_then(|tokens| {
         tokens
             .iter()
-            .find(|(token, _)| same(token, &request.token))
+            .find(|(token, _)| token.as_bytes().ct_eq(request.token.as_bytes()).into())
             .map(|(token, context)| (token.clone(), context.clone()))
     });
     let answer = match context {
@@ -593,14 +586,6 @@ mod tests {
         assert!(broker.is_live(&token));
         broker.revoke(&askpass);
         assert!(!broker.is_live(&token));
-    }
-
-    #[test]
-    fn tokens_compare_whole() {
-        assert!(same("abc", "abc"));
-        assert!(!same("abc", "abd"));
-        assert!(!same("abc", "abcd"));
-        assert!(!same("", "a"));
     }
 
     #[test]
