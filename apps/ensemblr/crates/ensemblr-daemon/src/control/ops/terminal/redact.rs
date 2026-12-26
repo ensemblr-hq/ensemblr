@@ -26,18 +26,10 @@ impl LiveTokens for Shared {
     }
 }
 
-/// `redactText`'s answer: `{text, redacted}`.
+/// `redactText`'s answer, `{text, redacted}`: `text` with every live token and
+/// secret of `origin`'s Workspace (of every Workspace for none) replaced, as
+/// `shared` knows them, and whether anything was.
 pub(super) fn redact_text(shared: &Shared, origin: &Origin, text: &str) -> Value {
-    let (text, redacted) = redact(shared, origin.workspace, text);
+    let (text, redacted) = secrets::redact_text(shared, origin.workspace, text);
     json!({"text": text, "redacted": redacted})
-}
-
-/// `text` with every live token and secret of `workspace` (of every
-/// Workspace for `None`) replaced, and whether anything was.
-pub(crate) fn redact(
-    shared: &Shared,
-    workspace: Option<WorkspaceId>,
-    text: &str,
-) -> (String, bool) {
-    secrets::redact_text(shared, workspace, text)
 }

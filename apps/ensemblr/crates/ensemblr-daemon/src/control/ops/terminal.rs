@@ -16,10 +16,7 @@ mod redact;
 mod tests;
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use ensemblr_control::args::terminal::{
@@ -36,12 +33,13 @@ use ensemblr_protocol::{
     Failure, Response, StartTerminal as Start, TerminalFailure, TerminalInfo, TerminalOp,
     TerminalRequest, TerminalResponse,
 };
+use futures_util::FutureExt as _;
 use serde_json::{Value, json};
 
-pub(crate) use self::redact::redact;
 use crate::control::dispatch::look;
 use crate::control::dispatch::scope::target;
 use crate::control::server;
+use crate::integrations::secrets::redact_text as redact;
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::terminals;
@@ -86,9 +84,11 @@ pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
     let mut open = 0;
     let mut gone = Vec::new();
     for (id, workspace) in started {
-        let dock = docks
-            .entry(workspace)
-            .or_insert_with(|| listed_now(&daemon, workspace));
+        let dock = docks.entry(workspace).or_insert_with(|| {
+            listed(&daemon, workspace)
+                .now_or_never()
+                .unwrap_or_default()
+        });
         match dock.iter().find(|info| info.id == id) {
             Some(info) if info.kind.is_kept() || info.state == TerminalState::Running => open += 1,
             Some(_) => {}
@@ -100,33 +100,6 @@ pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
         started.remove(&id);
     }
     open
-}
-
-/// How many of `tree`'s compute-queue jobs haven't finished, for B's
-/// queue guardrail.
-pub(crate) fn unfinished_jobs(shared: &Shared, tree: &Tree) -> usize {
-    crate::compute_queue::unfinished(shared, tree)
-}
-
-/// `workspace`'s terminals, read without waiting: the terminal service's
-/// list answers at once.
-fn listed_now(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInfo> {
-    let listing = pin!(terminals::handle(
-        shared,
-        TerminalRequest::List { workspace }
-    ));
-    match poll_once(listing) {
-        Some(Ok(Response::Terminal(TerminalResponse::List { terminals }))) => terminals,
-        _ => Vec::new(),
-    }
-}
-
-/// `future`'s output if it is ready on its first poll.
-fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
-    match future.poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => Some(output),
-        Poll::Pending => None,
-    }
 }
 
 /// Starts the setup script, a run script or a shell for `origin` using `args`.
@@ -488,7 +461,8 @@ async fn list_terminals(shared: &Arc<Shared>, origin: &Origin, args: &ListTermin
     Ok(json!({"terminals": terminals}))
 }
 
-/// `workspace`'s terminals.
+/// `workspace`'s terminals, as `shared`'s terminal service lists them, which
+/// it does at once; empty when it can't.
 async fn listed(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInfo> {
     match terminals::handle(shared, TerminalRequest::List { workspace }).await {
         Ok(Response::Terminal(TerminalResponse::List { terminals })) => terminals,
