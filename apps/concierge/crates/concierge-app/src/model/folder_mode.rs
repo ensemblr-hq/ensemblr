@@ -139,9 +139,7 @@ mod tests {
     use concierge_core::FolderMode::{ReadAndWrite, ReadOnly};
     use concierge_core::ProjectId;
 
-    use super::{
-        FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, mode_in,
-    };
+    use super::{FolderModes, PROJECT_KEEPS_READ_ONLY, READ_ONLY_DETAIL, attach_choices, mode_in};
     use crate::model::grants::HELD_BACK;
 
     fn paths(paths: &[&str]) -> Vec<PathBuf> {

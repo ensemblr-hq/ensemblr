@@ -257,12 +257,7 @@ impl Drop for Capture {
 type Ready = SyncSender<Result<(), DictationError>>;
 
 /// The thread's body: connects, then runs the loop until [`Command::Stop`].
-fn run(
-    shared: &Arc<Shared>,
-    app: &str,
-    receiver: pw::channel::Receiver<Command>,
-    ready: &Ready,
-) {
+fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<Command>, ready: &Ready) {
     pw::init();
     let connected = pw::main_loop::MainLoopRc::new(None).and_then(|main_loop| {
         let context = pw::context::ContextRc::new(&main_loop, None)?;

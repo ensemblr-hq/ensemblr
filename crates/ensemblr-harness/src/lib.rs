@@ -70,8 +70,8 @@ pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, R
 pub use context_window::{Compaction, context_window};
 pub use discovery::{
     DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
-    bounded_directories, directory_entries,
-    index_directory, discover_for_cwd, first_json_record, sort_newest_first,
+    bounded_directories, directory_entries, discover_for_cwd, first_json_record, index_directory,
+    sort_newest_first,
 };
 pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
 pub use event::{
@@ -103,8 +103,7 @@ pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId}
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};
 pub use question::{
-    Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply,
-    ReplyError,
+    Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
 pub use settings::{
     PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,

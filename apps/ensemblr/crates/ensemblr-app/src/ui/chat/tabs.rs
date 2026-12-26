@@ -17,12 +17,12 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
-use ensemblr_ui::measure::advance_width;
 use ensemblr_client::{SessionSummary, WorktreeSummary};
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::measure::advance_width;
 use ensemblr_ui::nested::Inner;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;

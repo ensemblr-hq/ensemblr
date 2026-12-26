@@ -233,11 +233,11 @@ impl Broker {
     /// Whether `token`'s dial still asks: a revoked one (an Add stopped or
     /// finished) keeps nothing the user answers late.
     pub(crate) fn is_live(&self, token: &str) -> bool {
-        self.tokens
-            .lock()
-            .is_ok_and(|tokens| tokens
+        self.tokens.lock().is_ok_and(|tokens| {
+            tokens
                 .keys()
-                .any(|live| live.as_bytes().ct_eq(token.as_bytes()).into()))
+                .any(|live| live.as_bytes().ct_eq(token.as_bytes()).into())
+        })
     }
 
     /// Lets `env`'s questions reach the user again. A refused question

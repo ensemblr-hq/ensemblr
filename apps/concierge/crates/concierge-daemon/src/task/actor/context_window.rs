@@ -141,9 +141,7 @@ mod tests {
         let mut meter = ContextWindowMeter::default();
         meter.answered("claude-haiku-4-5-20251001", 48_396);
 
-        meter.compacted(Compaction {
-            after: None,
-        });
+        meter.compacted(Compaction { after: None });
         assert_eq!(meter.usage(), None);
 
         meter.answered("claude-haiku-4-5-20251001", 21_000);

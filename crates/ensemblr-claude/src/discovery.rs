@@ -128,7 +128,8 @@ mod tests {
 
         let found = discover_for_cwd(&cwd, |budget| {
             transcripts_by_cwd(&fixture.path().join("claude"), budget)
-        }).unwrap();
+        })
+        .unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id.to_string(), HERE);
@@ -143,8 +144,9 @@ mod tests {
 
         assert_eq!(
             discover_for_cwd(&cwd, |budget| {
-            transcripts_by_cwd(&fixture.path().join("claude"), budget)
-        }).unwrap(),
+                transcripts_by_cwd(&fixture.path().join("claude"), budget)
+            })
+            .unwrap(),
             Vec::<super::Transcript>::new()
         );
     }

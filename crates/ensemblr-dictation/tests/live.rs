@@ -85,7 +85,9 @@ fn records_the_microphone_and_transcribes_it_on_this_machine() {
         return;
     }
     let dictation = ready();
-    let recording = dictation.start("Concierge").expect("the microphone records");
+    let recording = dictation
+        .start("Concierge")
+        .expect("the microphone records");
     eprintln!("speak now, for {} seconds", RECORD.as_secs());
     let deadline = Instant::now() + RECORD + RECORD_GRACE;
     let mut loudest: f32 = 0.0;

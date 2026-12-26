@@ -197,8 +197,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use crate::strings::integrations::{linear as words, trackers};
 
     cx.update(ensemblr_ui::theme::init);
-    let account: IssueAccountId =
-        LinearAccountId::from_uuid(uuid::Uuid::from_u128(42)).into();
+    let account: IssueAccountId = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42)).into();
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(

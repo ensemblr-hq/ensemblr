@@ -157,9 +157,7 @@ mod tests {
         let said = usage.compacted(Compaction {
             after: Some(19_848),
         });
-        let silent = usage.compacted(Compaction {
-            after: None,
-        });
+        let silent = usage.compacted(Compaction { after: None });
 
         assert_eq!(said.map(|context| context.used), Some(19_848));
         assert_eq!(silent, None);

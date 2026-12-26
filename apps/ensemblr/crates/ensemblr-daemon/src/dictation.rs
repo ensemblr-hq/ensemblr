@@ -169,9 +169,7 @@ const fn kept(state: ModelState) -> u64 {
 /// `error` as the code the app words.
 fn problem(error: &DictationError) -> DictationProblem {
     match error {
-        DictationError::NoDataDirectory => {
-            DictationProblem::Unsupported
-        }
+        DictationError::NoDataDirectory => DictationProblem::Unsupported,
         DictationError::UnsupportedProcessor => DictationProblem::UnsupportedProcessor,
         DictationError::ModelMissing => DictationProblem::ModelMissing,
         DictationError::ModelUnreadable { .. } => DictationProblem::ModelUnreadable,

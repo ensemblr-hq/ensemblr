@@ -319,7 +319,8 @@ mod tests {
 
         let found = discover_for_cwd(&cwd, |budget| {
             rollouts_by_cwd(&fixture.path().join("codex"), budget)
-        }).unwrap();
+        })
+        .unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(

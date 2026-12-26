@@ -1,9 +1,7 @@
 //! The daemon itself, and what it keeps rather than one Task: its build,
 //! restarting it, its diagnostics, search and the state of `claude`.
 
-use concierge_protocol::{
-    Diagnostics, HarnessFix, Request, Response, SearchHit, SetupCheck,
-};
+use concierge_protocol::{Diagnostics, HarnessFix, Request, Response, SearchHit, SetupCheck};
 
 use super::Client;
 use crate::error::ClientError;

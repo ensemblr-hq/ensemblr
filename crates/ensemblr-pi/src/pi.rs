@@ -5,9 +5,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use ensemblr_harness::{
-    CliError, CliVersion, LocateError, Located, Wrapper, ask, wrapped_command,
-};
+use ensemblr_harness::{CliError, CliVersion, LocateError, Located, Wrapper, ask, wrapped_command};
 use tokio::process::Command;
 
 /// The binary's name.

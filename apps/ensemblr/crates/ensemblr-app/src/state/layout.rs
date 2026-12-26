@@ -359,7 +359,10 @@ mod tests {
         let saved = layout.read_with(cx, |layout, _| layout.saved().clone());
         let again = Layout::load(dir.path().join("app/layout.json"));
         assert_eq!(again.saved(), &saved);
-        assert_eq!(std::fs::read_dir(dir.path().join("app")).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("app")).unwrap().count(),
+            1
+        );
     }
 
     #[test]

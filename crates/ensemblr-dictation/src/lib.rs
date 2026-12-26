@@ -36,7 +36,6 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as microphone;
 
-
 use std::env;
 use std::fmt;
 use std::ops::ControlFlow;

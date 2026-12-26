@@ -234,12 +234,7 @@ fn a_compact_boundary_without_metadata_is_still_a_compaction() {
         "type": "system", "subtype": "compact_boundary", "session_id": "s",
     }));
 
-    assert_eq!(
-        boundary.compaction(),
-        Some(Compaction {
-            after: None,
-        })
-    );
+    assert_eq!(boundary.compaction(), Some(Compaction { after: None }));
 }
 
 #[test]

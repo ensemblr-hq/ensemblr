@@ -31,7 +31,6 @@ impl Target {
     }
 }
 
-
 /// Whether `target` stays inside `scratch`, the Scratch's canonical path.
 /// The Scratch itself is not inside it; what is below it is.
 pub(super) fn inside(target: &Target, scratch: &Path) -> bool {

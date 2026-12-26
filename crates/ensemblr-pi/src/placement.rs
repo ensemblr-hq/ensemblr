@@ -228,7 +228,8 @@ mod tests {
 
         let found = discover_for_cwd(&cwd, |budget| {
             sessions_by_cwd(&home.path().join("pi"), budget)
-        }).unwrap();
+        })
+        .unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id.to_string(), ID);

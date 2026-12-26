@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, Background, BackgroundOutcome, CommandOutput, ContentBlock, Delta, Event,
-    ResultSubtype, StreamEvent, starts_subagent,
+    AssistantError, AssistantMessage, Background, BackgroundOutcome, CommandOutput, ContentBlock,
+    Delta, Event, ResultSubtype, StreamEvent, starts_subagent,
 };
 use serde_json::{Map, Value, json};
 

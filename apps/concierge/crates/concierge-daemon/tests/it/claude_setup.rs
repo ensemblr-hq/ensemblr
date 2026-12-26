@@ -252,9 +252,7 @@ async fn signing_in_runs_claude_auth_login_until_claude_code_is_signed_in() {
     let setup = Setup::with_claude("2.1.296", "sleep 0.3; touch \"$dir/signed-in\"").await;
     assert_eq!(setup.check().await.status, ClaudeStatus::LoggedOut);
 
-    setup.sign_in(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let waiting = setup.check().await;
     let signed_in = setup
         .check_until(|check| check.status == ClaudeStatus::Ready && check.sign_in.is_none())
@@ -281,9 +279,7 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
     let setup =
         Setup::with_claude("2.1.296", "echo 'OAuth error: access denied' >&2; exit 1").await;
 
-    setup.sign_in(SignInMethod::Console)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Console).await.unwrap();
     let failed = setup
         .check_until(|check| matches!(check.sign_in, Some(SignInProgress::Failed { .. })))
         .await;
@@ -313,9 +309,7 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
 async fn cancelling_a_sign_in_stops_claude_auth_login() {
     let setup = Setup::with_claude("2.1.296", WAITS).await;
 
-    setup.sign_in(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let pid = setup.login_pid().await;
     setup.cancel_sign_in().await.unwrap();
     gone(&pid).await;
@@ -329,8 +323,7 @@ async fn cancelling_a_sign_in_stops_claude_auth_login() {
 async fn signing_in_without_a_claude_is_refused() {
     let setup = Setup::start(tempfile::tempdir().unwrap(), None, ClaudeSearch::Off).await;
 
-    let refused = setup.sign_in(SignInMethod::Subscription)
-        .await;
+    let refused = setup.sign_in(SignInMethod::Subscription).await;
 
     assert!(refused.is_err());
     assert_eq!(setup.check().await.status, ClaudeStatus::Missing);
@@ -361,9 +354,7 @@ async fn a_daemon_without_claude_finds_one_installed_later_and_restarts_to_use_i
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way() {
     let setup = Setup::with_claude("2.1.296", WAITS).await;
-    setup.sign_in(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let pid = setup.login_pid().await;
 
     // The user signed in from a terminal instead.
