@@ -15,13 +15,12 @@ use ensemblr_core::plan::{PlanDecision, PlanRecord, PlanState};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{HarnessId, ThinkingLevel};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::super::chat::{fixtures, timeline};
 use super::super::fixtures::SELECTED;
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::model::workspaces::testing::workspace_id;
@@ -68,12 +67,6 @@ user who signs in from a deep link lands on the dashboard instead.
 
 /// Every scene of the modes, the plan's review and the queue.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("modes-plan-on", plan_on),
         scene("modes-afk-tabs", afk_tabs),

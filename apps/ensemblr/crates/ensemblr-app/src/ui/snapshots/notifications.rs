@@ -4,12 +4,11 @@
 //! different Workspace. With nothing unread the bell is not drawn, so there
 //! is no empty state to show.
 
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::crowded;
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::notifications::{Notification, NotificationId};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::layout::Layout;
@@ -18,12 +17,6 @@ use crate::ui::sidebar::OpenPopover;
 
 /// Every notifications scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("notifications-bell", bell),
         scene("notifications-popover", popover),

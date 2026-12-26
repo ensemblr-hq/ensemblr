@@ -2,12 +2,11 @@
 //! the empty wells, a card mid-drag over In review, and the card menu.
 
 use ensemblr_core::BoardColumn;
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::{crowded, empty, in_progress};
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::View;
 use crate::state::app::{AppState, Ask};
 use crate::state::layout::Layout;
@@ -15,12 +14,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Every board scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("board", board),
         scene("board-empty", board_empty),

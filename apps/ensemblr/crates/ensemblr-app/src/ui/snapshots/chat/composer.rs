@@ -23,11 +23,10 @@ use ensemblr_core::integrations::IssueState;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
-use super::super::{Chromes, Scene, fixtures};
+use super::super::{Scene, fixtures, scene};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::{ChatRef, PullState, Reference, ReferenceKind, Sigil, Trigger};
 use crate::model::chat::draft::Draft;
@@ -43,12 +42,6 @@ use crate::ui::main_window::MainWindow;
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("composer-kaneo", kaneo_attachments),
         scene("composer-attachments", attachments),

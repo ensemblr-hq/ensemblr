@@ -11,12 +11,11 @@ use std::sync::{Arc, OnceLock};
 use ensemblr_client::{BlockReason, SessionState};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Media, Resolver, Resolving};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, SharedString, Window};
 use image::{Rgba, RgbaImage};
 
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use super::composer::{MakeTimeline, timeline_window};
 use super::fixtures;
 use super::timeline::app;
@@ -66,12 +65,6 @@ const CONFIRMED: [(&str, &str); 2] = [
 
 /// Ensemblr's rich answers' scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("timeline-rich-code", code),
         scene("timeline-rich-chart", chart),

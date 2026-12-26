@@ -14,12 +14,11 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
 };
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::crowded;
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::View;
 use crate::model::issues::reads::ListRead;
 use crate::model::issues::{IssuesModel, IssuesSaved, KnownTeam, LinkedIssue, OpenIssue};
@@ -31,12 +30,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Returns the Issues snapshot scenes; takes no inputs.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("issues-view", issues_view),
         scene("issues-view-kaneo", |c, w, x| {

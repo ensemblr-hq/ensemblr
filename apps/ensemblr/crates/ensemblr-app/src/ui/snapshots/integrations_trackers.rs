@@ -11,11 +11,10 @@ use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, Person, TeamRef, TrackerIssue,
     TrackerKey,
 };
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::View;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::{AppState, Feed};
@@ -23,13 +22,8 @@ use crate::state::layout::Layout;
 use crate::ui::create_from::testing::github_issue;
 use crate::ui::main_window::MainWindow;
 
+/// Returns the tracker integration scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("backlog-issues", backlog),
         scene("board-kaneo", |c, w, x| kaneo(false, c, w, x)),

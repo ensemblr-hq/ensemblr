@@ -80,6 +80,17 @@ pub(super) struct Scene {
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
 }
 
+/// Returns the scene `name` that `build` builds, at every size in both
+/// chromes.
+fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
+    Scene {
+        name,
+        sizes: &ensemblr_ui::snapshots::SIZES,
+        chromes: Chromes::Both,
+        build,
+    }
+}
+
 /// Every scene, the surfaces' with what a person does to open each.
 fn all() -> Vec<surface::Surface> {
     scenes()

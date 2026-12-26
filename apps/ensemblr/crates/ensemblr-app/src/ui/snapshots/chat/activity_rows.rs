@@ -7,11 +7,10 @@ use std::sync::Arc;
 use ensemblr_client::{ActivityBrief, GoalStatus, SessionDetail, SessionState, SessionSummary};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use super::activity_strip::{CLAUDE, tasks, with_goal};
 use super::composer::{app_with, chat_window, open_session, session};
 use super::fixtures::{self, prompt, text};
@@ -20,32 +19,13 @@ use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 
-/// A scene rendered at every size in both chromes.
-///
-/// # Arguments
-/// `name` is the scene's name; `build` builds its view.
-///
-/// # Returns
-/// The scene.
-fn both_sizes_scene(
-    name: &'static str,
-    build: fn(Chrome, &mut Window, &mut App) -> AnyView,
-) -> Scene {
-    Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    }
-}
-
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
     let mut scenes = vec![
-        both_sizes_scene("activity-timeline-background", background),
-        both_sizes_scene("activity-timeline-goal", goal),
-        both_sizes_scene("activity-timeline-command-output", command_output),
-        both_sizes_scene("activity-marks-tabs", tabs),
+        scene("activity-timeline-background", background),
+        scene("activity-timeline-goal", goal),
+        scene("activity-timeline-command-output", command_output),
+        scene("activity-marks-tabs", tabs),
     ];
     scenes.extend(super::super::review::activity::scenes());
     scenes
