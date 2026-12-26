@@ -51,6 +51,9 @@ enum Use {
 pub fn catalogue(manifest_dir: &str, languages: &[&str], files: &[&str]) -> Vec<String> {
     let root = Path::new(manifest_dir);
     let mut problems = Vec::new();
+    if files.is_empty() {
+        problems.push("the catalogue lists no files: is the crate's folder right?".to_owned());
+    }
     for language in Language::ALL {
         if !languages.contains(&language.code()) {
             problems.push(format!("the catalogue doesn't ship `{}`", language.code()));
@@ -75,9 +78,10 @@ pub fn catalogue(manifest_dir: &str, languages: &[&str], files: &[&str]) -> Vec<
     problems
 }
 
-/// What is wrong with `folder`'s files: one missing or one not listed.
-fn listed_files(folder: &Path, files: &[&str]) -> Vec<String> {
-    let on_disk: BTreeSet<String> = fs::read_dir(folder)
+/// The stems of the `.ftl` files in `folder`, in no order: none when it
+/// can't be read.
+pub fn file_stems(folder: &Path) -> impl Iterator<Item = String> {
+    fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
@@ -87,7 +91,11 @@ fn listed_files(folder: &Path, files: &[&str]) -> Vec<String> {
             path.file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
         })
-        .collect();
+}
+
+/// What is wrong with `folder`'s files: one missing or one not listed.
+fn listed_files(folder: &Path, files: &[&str]) -> Vec<String> {
+    let on_disk: BTreeSet<String> = file_stems(folder).collect();
     let listed: BTreeSet<String> = files.iter().map(|file| (*file).to_owned()).collect();
     let shown = folder.display();
     let missing = listed
@@ -329,7 +337,20 @@ fn uses(source: &str) -> Vec<(Option<&str>, Use)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Use, uses};
+    use super::{Use, catalogue, uses};
+    use crate::Language;
+
+    #[test]
+    fn a_crate_folder_that_is_not_there_is_a_problem() {
+        let languages: Vec<&str> = Language::ALL
+            .iter()
+            .map(|language| language.code())
+            .collect();
+
+        let problems = catalogue("/nonexistent/crate", &languages, &[]);
+
+        assert!(!problems.is_empty());
+    }
 
     #[test]
     fn the_code_names_a_message_by_a_literal_id_through_the_three_calls() {

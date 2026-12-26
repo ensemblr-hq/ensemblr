@@ -6,9 +6,9 @@
 //! `cargo run -p ensemblr-lang --example check_catalogue -- <crate dir>...`
 //! prints each problem on a line of its own and exits 1 when there is any.
 
+use std::env;
 use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
 
 use ensemblr_lang::Language;
 
@@ -43,19 +43,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// The stems of the `.ftl` files in `dir`'s English folder, sorted.
+/// The stems of the `.ftl` files in the English folder of the crate at
+/// `dir`, sorted.
 fn english_files(dir: &Path) -> Vec<String> {
-    let mut files: Vec<String> = fs::read_dir(dir.join("locales").join("en"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "ftl"))
-        .filter_map(|path| {
-            path.file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        })
-        .collect();
+    let mut files: Vec<String> =
+        ensemblr_lang::check::file_stems(&dir.join("locales").join("en")).collect();
     files.sort();
     files
 }
