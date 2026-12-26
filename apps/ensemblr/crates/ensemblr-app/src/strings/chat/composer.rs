@@ -344,6 +344,7 @@ mod tests {
 
     #[test]
     fn german_groups_digits_with_a_dot_and_reads_it_back() {
+        let _language = ensemblr_lang::serial();
         ensemblr_lang::set(ensemblr_lang::Language::German);
         assert!(tokens(92_431, 200_000).contains("92.431"));
         assert_eq!(ungrouped("50.000"), "50000");
