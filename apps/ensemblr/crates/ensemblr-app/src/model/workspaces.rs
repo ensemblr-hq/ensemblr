@@ -394,12 +394,8 @@ fn same_place(one: &WorkspaceSummary, two: &WorkspaceSummary) -> bool {
 pub(crate) mod testing {
     use std::path::PathBuf;
 
-    use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
-    use ensemblr_core::activity::Activity;
-    use ensemblr_core::{
-        BoardColumn, BranchName, Lifecycle, NameState, Ownership, PermissionMode, ProjectId,
-        ProjectName, WorkspaceId, WorkspaceName,
-    };
+    use ensemblr_client::{ProjectInfo, WorkspaceSummary};
+    use ensemblr_core::{BranchName, ProjectId, ProjectName, WorkspaceId, WorkspaceName};
 
     /// The Project numbered `n`.
     pub(crate) fn project_id(n: u128) -> ProjectId {
@@ -430,7 +426,7 @@ pub(crate) mod testing {
     }
 
     /// Workspace `n` of Project `project`, called `name`, idle, In
-    /// progress, never moved.
+    /// progress, never moved. Returns its summary.
     pub(crate) fn workspace(n: u128, project: u128, name: &str) -> WorkspaceSummary {
         let slug: String = name
             .chars()
@@ -442,32 +438,12 @@ pub(crate) mod testing {
                 }
             })
             .collect();
-        WorkspaceSummary {
-            id: workspace_id(n),
-            project: project_id(project),
-            name: WorkspaceName::new(name).unwrap(),
-            naming: NameState::default(),
-            branch: BranchName::new(format!("you/{slug}")).unwrap(),
-            ownership: Ownership::Cut,
-            base: None,
-            column: BoardColumn::InProgress,
-            rank: String::new(),
-            pinned: false,
-            locked: false,
-            lifecycle: Lifecycle::Live,
-            state: WorkState::Ready,
-            setup: SetupState::NotRun,
-            changes: None,
-            permission_mode: PermissionMode::default(),
-            activity: Activity::default(),
-            pr: None,
-            pr_number: None,
-            moved_to: None,
-            children: Vec::new(),
-            asked_from_another_machine: false,
-            running: Vec::new(),
-            linear_issue: None,
-        }
+        ensemblr_client::testing::workspace_summary(
+            workspace_id(n),
+            project_id(project),
+            WorkspaceName::new(name).unwrap(),
+            BranchName::new(format!("you/{slug}")).unwrap(),
+        )
     }
 }
 

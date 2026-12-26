@@ -8,6 +8,11 @@ rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[features]
+# `ensemblr_protocol::testing`, for crates that reach the daemon through
+# this one.
+test-support = ["ensemblr-protocol/test-support"]
+
 [dependencies]
 ensemblr-core.workspace = true
 ensemblr-protocol.workspace = true
@@ -26,6 +31,7 @@ ensemblr-desktop.workspace = true
 objc2-foundation = { workspace = true, features = ["NSPathUtilities"] }
 
 [dev-dependencies]
+ensemblr-protocol = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

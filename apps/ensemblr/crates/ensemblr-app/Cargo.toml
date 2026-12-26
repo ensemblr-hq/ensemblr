@@ -17,6 +17,7 @@ bench = ["gpui/profiler", "dep:rustix"]
 # test worker cannot do. Normal builds leave all fixtures and test support out.
 ui-snapshots = [
     "dep:image",
+    "ensemblr-client/test-support",
     "ensemblr-ui/test-support",
     "gpui/test-support",
 ]
@@ -86,6 +87,7 @@ objc2-foundation = { workspace = true, features = ["NSError", "NSObject", "NSStr
 objc2-user-notifications.workspace = true
 
 [dev-dependencies]
+ensemblr-client = { workspace = true, features = ["test-support"] }
 ensemblr-control.workspace = true
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
 chrono.workspace = true
