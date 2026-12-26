@@ -111,8 +111,24 @@ impl Fixture {
     /// When the fake remote, the wrapper, the daemon or the Project can't be
     /// made.
     pub(super) async fn with_git(settings: &str, slow_lookups: bool) -> Self {
+        Self::configured(settings, slow_lookups, |_, config| config).await
+    }
+
+    /// [`Self::with_git`], with the daemon's configuration as `adjust` leaves
+    /// it, given the test's folder.
+    ///
+    /// # Panics
+    ///
+    /// When the fake remote, the wrapper, the daemon or the Project can't be
+    /// made.
+    pub(super) async fn configured(
+        settings: &str,
+        slow_lookups: bool,
+        adjust: impl FnOnce(&Path, Config) -> Config,
+    ) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let shared = Shared::open(Self::config(temp.path(), slow_lookups)).unwrap();
+        let config = adjust(temp.path(), Self::config(temp.path(), slow_lookups));
+        let shared = Shared::open(config).unwrap();
         Self::on(temp, shared, settings).await
     }
 
@@ -333,8 +349,14 @@ impl Fixture {
     /// Turns `automation` on with the command the checkout declares.
     pub(super) async fn enable_declared(&self, automation: &str) {
         self.refresh().await;
-        let view = self.view(automation).await;
-        self.enable(automation, command_of(&view)).await.unwrap();
+        let shown = self.view(automation).await.action.shown();
+        self.request(AutomationRequest::Enable {
+            project: self.project,
+            automation: name(automation),
+            shown,
+        })
+        .await
+        .unwrap();
     }
 
     /// Asks for a run of `automation` now.

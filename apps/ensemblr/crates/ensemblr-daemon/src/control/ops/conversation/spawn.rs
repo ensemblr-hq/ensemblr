@@ -8,6 +8,9 @@
 
 use std::sync::Arc;
 
+mod unattended;
+pub(crate) use unattended::{UnattendedRoot, start_unattended, unattended_model};
+
 use ensemblr_base::ThinkingLevel;
 use ensemblr_control::args::conversation::{
     NEW_WORKTREE, SpawnChatTab, StartConversation, StartReview,
@@ -115,8 +118,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         let opened = Opened {
             id: None,
             workspace,
+            harness: picked.harness_alone(),
             model: picked.model,
-            harness: None,
             thinking: picked.thinking,
             modes,
             linked: Vec::new(),
@@ -467,10 +470,18 @@ fn peer_brief(origin: &Origin, spawner: Option<SessionId>) -> String {
 
 /// The model and level a spawn opens on.
 #[derive(Debug, Clone)]
-struct Picked {
+pub(crate) struct Picked {
     harness: HarnessId,
     model: Option<String>,
     thinking: Option<ThinkingLevel>,
+}
+
+impl Picked {
+    /// The Harness to open on when no model is named, so the open takes that
+    /// Harness's standard default and never config.json's frontier one.
+    fn harness_alone(&self) -> Option<HarnessId> {
+        self.model.is_none().then_some(self.harness)
+    }
 }
 
 /// The model and level a spawn asked for, else the caller's (the

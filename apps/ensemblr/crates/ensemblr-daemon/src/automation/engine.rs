@@ -28,7 +28,7 @@ use tokio::time::MissedTickBehavior;
 
 use super::run::{self, Mode, Refused};
 use super::store;
-use super::{fetch, view};
+use super::{fetch, pickup, view};
 use crate::fleet::runner;
 use crate::shared::Shared;
 
@@ -66,6 +66,7 @@ pub(super) fn start(shared: &Arc<Shared>) {
 /// they must not hold their Projects.
 pub(super) fn sweep(shared: &Shared) {
     let now = shared.automations.now();
+    pickup::report::recover(shared, now);
     match store::cancel_stale(&mut shared.state.store(), now) {
         Ok(projects) => {
             for project in projects {
@@ -257,9 +258,9 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
     }
 }
 
-/// One Project's tick: decides each turned-on automation in name order. A
-/// run holds the whole Project, so the ones decided after a firing one are
-/// skipped. Each is decided from the store and the declarations as they are
+/// One Project's tick: decides each turned-on automation in the order of
+/// [`in_turn`]. A run holds the whole Project, so the ones decided after a
+/// firing one are skipped. Each is decided from the store and the declarations as they are
 /// when its turn comes, since the one before may have fetched or fired. On a
 /// Machine that may start nothing now it fetches, fires and consumes nothing,
 /// so what is overdue fires once when it may (ADR 0276).
@@ -284,9 +285,7 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
     {
         recover(shared, project).await;
     }
-    let mut names: Vec<AutomationName> = first.enabled.keys().copied().collect();
-    names.sort_by(|first, second| first.as_str().cmp(second.as_str()));
-    for name in names {
+    for name in in_turn(shared, project, first.enabled.keys().copied().collect()) {
         let Some(facts) = facts(shared, project) else {
             return;
         };
@@ -316,6 +315,27 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
             }
         }
     }
+}
+
+/// `names` in the order a tick decides them: the one whose newest run is the
+/// oldest first, ones that never ran before any, ties by name. By name alone,
+/// two automations of one interval would leave the second skipped for good.
+fn in_turn(
+    shared: &Shared,
+    project: ProjectId,
+    mut names: Vec<AutomationName>,
+) -> Vec<AutomationName> {
+    let latest = store::latest(&shared.state.store(), project).unwrap_or_else(|error| {
+        tracing::warn!(%project, %error, "couldn't read the newest runs; deciding by name");
+        BTreeMap::default()
+    });
+    let ran = |name: &AutomationName| latest.get(name).map(|run| run.queued_at);
+    names.sort_by(|first, second| {
+        ran(first)
+            .cmp(&ran(second))
+            .then_with(|| first.as_str().cmp(second.as_str()))
+    });
+    names
 }
 
 /// Moves `automation`'s last-fired time to the time now without a run, under

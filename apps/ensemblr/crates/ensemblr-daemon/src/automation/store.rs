@@ -519,6 +519,9 @@ pub(crate) fn record_run(
             ],
         )?;
         upsert_last_fired(sql, project, run.automation, fired_at)?;
+        if let Some(report) = &run.pickup {
+            super::pickup::report::insert(sql, project, run.id, report)?;
+        }
         if run.outcome == RunOutcome::FetchFailed {
             sql.execute(
                 "UPDATE automation_state SET failing = 1 WHERE project = ?1 AND automation = ?2",

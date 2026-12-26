@@ -243,6 +243,22 @@ pub struct IssuesPage {
     pub issues: Page,
 }
 
+/// `ReadyIssues`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadyIssues {
+    /// The claimed teams this account sees.
+    pub teams: Teams,
+    /// A page of the ready issues.
+    pub issues: Page,
+}
+
+/// The teams of a [`ReadyIssues`] answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Teams {
+    /// Them.
+    pub nodes: Vec<TeamKey>,
+}
+
 /// `SearchIssues`' answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

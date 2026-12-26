@@ -19,6 +19,7 @@ use tokio::sync::watch::Receiver;
 use super::checkout::CheckoutError;
 use super::job::{self, AutomationSubmit};
 use super::permit::permit;
+use super::pickup::{self, Declared};
 use super::store::{self, Ended};
 use super::{fetch, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
@@ -50,12 +51,17 @@ impl Mode {
     }
 }
 
-/// A command automation's action, as the gate verified it.
-struct Command {
-    /// The shell command.
-    command: String,
-    /// How long a run may last.
-    timeout: Span,
+/// What a run does, as the gate verified it.
+enum Verified {
+    /// A command automation's action.
+    Command {
+        /// The shell command.
+        command: String,
+        /// How long a run may last.
+        timeout: Span,
+    },
+    /// A pickup block.
+    Pickup(Declared),
 }
 
 /// Why no run was started.
@@ -81,9 +87,6 @@ pub(crate) enum Refused {
     Store,
     /// The compute queue refused the job.
     Queue(String),
-    /// It is an issue pickup, which nothing runs until the pickup engine
-    /// lands.
-    PickupNotBuilt,
     /// This Environment starts no automation now (ADR 0276).
     Held(Held),
 }
@@ -124,8 +127,8 @@ pub(crate) async fn start(
     if let Err(error) = fetched {
         return Err(fetch_failed(shared, project, automation, mode, now, &error));
     }
-    let (command, cause) = verified(shared, project, automation, mode, since, now)?;
-    let run = AutomationRunView {
+    let (verified, cause) = verified(shared, project, automation, mode, since, now)?;
+    let mut run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation,
         cause,
@@ -137,8 +140,21 @@ pub(crate) async fn start(
         reason: None,
         pickup: None,
     };
-    record(shared, project, &run, now)?;
-    queue(shared, project, &run, command, now)
+    match verified {
+        Verified::Command { command, timeout } => {
+            record(shared, project, &run, now)?;
+            queue(shared, project, &run, (command, timeout), now)
+        }
+        Verified::Pickup(declared) => {
+            run.outcome = RunOutcome::Running;
+            run.started_at = Some(now);
+            run.pickup = Some(pickup::report::empty(&declared.issues));
+            record(shared, project, &run, now)?;
+            pickup::begin(shared, project, &run, declared);
+            view::push(shared, project);
+            Ok(run)
+        }
+    }
 }
 
 /// The checks that come before the fetch: the Project is still there, none of
@@ -199,7 +215,7 @@ fn admitted(
 ///
 /// # Returns
 ///
-/// The command to run and why the run fires.
+/// What to run and why the run fires.
 ///
 /// # Errors
 ///
@@ -211,7 +227,7 @@ fn verified(
     mode: Mode,
     since: i64,
     now: i64,
-) -> Result<(Command, Cause), Refused> {
+) -> Result<(Verified, Cause), Refused> {
     let declared = shared
         .automations
         .cached(shared, project)
@@ -224,10 +240,25 @@ fn verified(
         Mode::RunNow => Cause::RunNow,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
-    let Action::Command { command, timeout } = declared.action else {
-        return Err(Refused::PickupNotBuilt);
+    let verified = match declared.action {
+        Action::Command { command, timeout } => Verified::Command { command, timeout },
+        Action::Pickup {
+            issues,
+            prompt,
+            max_active,
+        } => Verified::Pickup(Declared {
+            issues,
+            prompt,
+            max_active,
+            fingerprint: fingerprint.ok_or(Refused::Unknown)?,
+            settings: shared
+                .automations
+                .cached(shared, project)
+                .settings
+                .ok_or(Refused::Unknown)?,
+        }),
     };
-    Ok((Command { command, timeout }, cause))
+    Ok((verified, cause))
 }
 
 /// Hands a recorded run to the compute queue and starts watching its job. A
@@ -238,7 +269,7 @@ fn verified(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `run` - the run, recorded as queued.
-/// * `declared` - the command it runs.
+/// * `(command, timeout)` - the command it runs and how long it may.
 /// * `now` - the time, in milliseconds since the Unix epoch.
 ///
 /// # Returns
@@ -252,7 +283,7 @@ fn queue(
     shared: &Arc<Shared>,
     project: ProjectId,
     run: &AutomationRunView,
-    declared: Command,
+    (command, timeout): (String, Span),
     now: i64,
 ) -> Result<AutomationRunView, Refused> {
     let settings = shared
@@ -264,10 +295,10 @@ fn queue(
         project,
         automation: run.automation,
         run: run.id,
-        command: declared.command,
+        command,
         settings,
         checkout: places::checkout_dir(&shared.config.places, project),
-        timeout: declared.timeout,
+        timeout,
         log: places::run_log(&shared.config.places, project, run.id),
     };
     if let Some(runs) = submit.log.parent()

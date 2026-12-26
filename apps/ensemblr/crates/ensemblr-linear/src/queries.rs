@@ -160,8 +160,23 @@ pub const ISSUE_CREATE: Operation = Operation {
     ),
 };
 
+/// The open issues issue pickup starts, oldest update first, with the teams
+/// it scopes them to: `$teams: TeamFilter, $filter: IssueFilter,
+/// $after: String`.
+pub const READY_ISSUES: Operation = Operation {
+    name: "ReadyIssues",
+    document: concat!(
+        "query ReadyIssues($teams: TeamFilter, $filter: IssueFilter, $after: String) { \
+         teams(filter: $teams, first: 50) { nodes { id key } } \
+         issues(filter: $filter, after: $after, first: 100, \
+         sort: [{updatedAt: {order: Ascending}}]) { nodes { ",
+        issue_fields!(),
+        " } pageInfo { hasNextPage endCursor } } }"
+    ),
+};
+
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 11] = [
+pub const ALL: [Operation; 12] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
@@ -173,6 +188,7 @@ pub const ALL: [Operation; 11] = [
     ISSUE_UPDATE,
     COMMENT_CREATE,
     ISSUE_CREATE,
+    READY_ISSUES,
 ];
 
 #[cfg(test)]

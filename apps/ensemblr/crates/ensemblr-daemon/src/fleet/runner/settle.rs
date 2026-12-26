@@ -8,6 +8,7 @@ use std::time::Duration;
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Pick, stopped, stopping};
 
+use crate::automation::pickup::holds_an_issue;
 use crate::automation::store;
 use crate::fleet::requests;
 use crate::shared::Shared;
@@ -112,14 +113,4 @@ async fn cancel_waiting(shared: &Arc<Shared>, owed: (MachineKey, Pick)) {
             compute_queue::cancel_unspawned(shared, job);
         }
     }
-}
-
-/// Whether a pickup of this Environment still has its Session at work on an
-/// issue that is ready. No pickup can run yet, so none does.
-#[expect(
-    clippy::unused_async,
-    reason = "the pickup engine's `holds_an_issue` reads the trackers"
-)]
-async fn holds_an_issue(_shared: &Arc<Shared>) -> bool {
-    false
 }

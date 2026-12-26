@@ -8,6 +8,7 @@ use super::{
     reads, sync,
 };
 use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::trackers::ready::{Ask, Ready};
 use ensemblr_core::{
     SessionId, Tracker,
     integrations::{IssueCapabilities, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef},
@@ -381,6 +382,10 @@ impl TrackerAccounts for Implementation {
         preamble: Option<String>,
     ) -> Option<String> {
         directive::directive(shared, session, facts, preamble)
+    }
+    /// Asks every account for the ready tasks of the projects `ask` claims.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
+        Box::pin(super::ready::ready(shared, ask))
     }
     /// Returns advisory Setup problems from `shared`.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {

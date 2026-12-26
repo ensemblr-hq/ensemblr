@@ -65,6 +65,8 @@ fn organization() -> Organization {
             team_id: "team-a".to_owned(),
             title: "Work on ENG-1".to_owned(),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: 1,
             updated_at: "2026-10-20T00:00:00.000Z".to_owned(),
         }],
