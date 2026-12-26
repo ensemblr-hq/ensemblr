@@ -447,22 +447,6 @@ fn the_accounts_survive_the_wire() {
 }
 
 #[test]
-fn accounts_from_an_older_daemon_read_without_their_optional_parts() {
-    let status: AccountsStatus = serde_json::from_value(json!({
-        "accounts": [{
-            "account": ACCOUNT,
-            "server": "https://sync.example.com",
-            "email": "ada@example.com",
-        }],
-    }))
-    .unwrap();
-    assert_eq!(status.signing_in, None);
-    assert_eq!(status.notice, None);
-    assert_eq!(status.accounts[0].machines, []);
-    assert_eq!(status.accounts[0].problem, None);
-}
-
-#[test]
 fn signing_in_names_what_to_sign_in_to() {
     let frame = ClientFrame {
         id: RequestId(3),

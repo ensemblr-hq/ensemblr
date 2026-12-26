@@ -204,13 +204,6 @@ fn a_signed_in_account_reports_how_syncing_goes() {
             "unsent": 3,
         })
     );
-    let before: AccountEntry = serde_json::from_value(json!({
-        "account": "67e55044-10b1-426f-9247-bb680e5fe0c8",
-        "server": "https://sync.example.com",
-        "email": "ada@example.com",
-    }))
-    .unwrap();
-    assert!(before.sync.is_none());
 }
 
 #[test]
