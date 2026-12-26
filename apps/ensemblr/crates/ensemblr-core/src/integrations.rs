@@ -102,13 +102,6 @@ impl From<String> for IssueOwner {
     }
 }
 
-impl From<IssueOwner> for String {
-    /// Returns `owner`'s display name in the legacy wire shape.
-    fn from(owner: IssueOwner) -> Self {
-        owner.name
-    }
-}
-
 /// Controls and operations a Tracker account supports.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -337,7 +330,12 @@ pub struct TeamRef {
 
 /// A Tracker issue as the Backlog, the picker and the Issues view list
 /// it: no description, no comments.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// The derives write their code as inherent methods (`remote = "Self"`), so
+/// [`wire`]'s trait impls can fill in the owner's id after decoding: the
+/// wire carries the organization's name alone (ADR 0255).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct TrackerIssue {
     /// What names it.
     pub key: TrackerKey,
@@ -368,7 +366,12 @@ pub struct TrackerIssue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer: Option<String>,
     /// Its owner, encoded as the legacy Linear organization name.
-    #[serde(rename = "organization_name", serialize_with = "wire::owner")]
+    #[serde(
+        rename = "organization_name",
+        default,
+        serialize_with = "wire::owner",
+        deserialize_with = "wire::read_owner"
+    )]
     pub owner: Option<IssueOwner>,
     /// The Linear account on this Machine it came through.
     pub account: Option<TrackerAccountRef>,
@@ -397,51 +400,13 @@ impl TrackerIssue {
     }
 }
 
-/// A numbering container whose key or exact id can be claimed by a repository.
-pub trait ClaimedContainer {
-    /// Returns this container's opaque id as text.
-    fn claim_id(&self) -> &str;
-    /// Returns this container's numbering key.
-    fn claim_key(&self) -> &str;
-}
-
-impl ClaimedContainer for TeamRef {
-    /// Returns the Linear team's exact id.
-    fn claim_id(&self) -> &str {
-        self.id.as_str()
-    }
-    /// Returns the Linear team's numbering key.
-    fn claim_key(&self) -> &str {
-        &self.key
-    }
-}
-
-/// The Kaneo project that numbers an issue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KaneoProjectRef {
-    /// Its exact id.
-    pub id: KaneoProjectId,
-    /// Its numbering key.
-    pub key: String,
-}
-impl ClaimedContainer for KaneoProjectRef {
-    /// Returns the Kaneo project's exact id.
-    fn claim_id(&self) -> &str {
-        self.id.as_str()
-    }
-    /// Returns the Kaneo project's numbering key.
-    fn claim_key(&self) -> &str {
-        &self.key
-    }
-}
-
 /// Whether `teams`, a repository's `[linear] teams`, claims `team`: a key
 /// matches case-insensitively, an id exactly.
 #[must_use]
-pub fn team_claims(teams: &[String], team: &impl ClaimedContainer) -> bool {
+pub fn team_claims(teams: &[String], team: &TeamRef) -> bool {
     teams
         .iter()
-        .any(|named| *named == team.claim_id() || named.eq_ignore_ascii_case(team.claim_key()))
+        .any(|named| *named == team.id.as_str() || named.eq_ignore_ascii_case(&team.key))
 }
 
 /// The Projects that take an issue of `team`, from each Project's
@@ -450,7 +415,7 @@ pub fn team_claims(teams: &[String], team: &impl ClaimedContainer) -> bool {
 #[must_use]
 pub fn takers<'a>(
     repos: impl IntoIterator<Item = (ProjectId, Option<&'a [String]>)>,
-    team: &impl ClaimedContainer,
+    team: &TeamRef,
 ) -> Vec<ProjectId> {
     repos
         .into_iter()

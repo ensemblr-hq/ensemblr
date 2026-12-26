@@ -220,20 +220,3 @@ fn kaneo_projects_are_read_and_the_schema_recognizes_the_block() {
         "array"
     );
 }
-
-/// Verifies kaneo claims match keys case insensitively and ids exactly; takes no inputs and returns nothing.
-#[test]
-fn kaneo_claims_match_keys_case_insensitively_and_ids_exactly() {
-    let team = super::KaneoProjectRef {
-        id: super::KaneoProjectId::new("project-id"),
-        key: "KAN".into(),
-    };
-    assert!(team_claims(&["kan".into()], &team));
-    assert!(team_claims(&["project-id".into()], &team));
-    assert!(!team_claims(&["PROJECT-ID".into()], &team));
-    let claims = ["kan".into()];
-    assert_eq!(
-        takers([(project(1), Some(&claims[..])), (project(2), None)], &team),
-        [project(1), project(2)]
-    );
-}
