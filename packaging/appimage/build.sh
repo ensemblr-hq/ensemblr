@@ -58,14 +58,8 @@ ensemblr)
     name=Ensemblr
     packages=(ensemblr-daemon ensemblr-cli ensemblr-app)
     binaries=(ensemblr-daemon ensemblr ensemblr-app)
-    # The entry the Nix package installs, whatever its id is called; the
-    # icon's name is the entry's `Icon=`.
-    desktop_file=$(grep -l '^Exec=ensemblr-app$' "$root"/packaging/linux/*.desktop)
-    if [ ! -f "$desktop_file" ]; then
-        echo "appimage: no desktop entry in packaging/linux starts ensemblr-app" >&2
-        exit 1
-    fi
-    app_id=$(sed -n 's/^Icon=//p' "$desktop_file")
+    app_id=dev.ensemblr.app
+    desktop_file="$root/packaging/linux/$app_id.desktop"
     icon_file="$root/packaging/linux/ensemblr-icons/512.png"
     apprun="$here/AppRun.ensemblr"
     ;;
@@ -112,6 +106,8 @@ fetch() {
     mv "$file.part" "$file"
 }
 
+# Builds the app's release binaries, stamped with the commit and date the
+# environment passes in or the checkout has.
 build_binaries() {
     local arguments=()
     for package in "${packages[@]}"; do
@@ -122,8 +118,8 @@ build_binaries() {
     # bare container, About says "development build".
     local commit=${CONCIERGE_GIT_COMMIT:-${ENSEMBLR_GIT_COMMIT:-}}
     local date=${CONCIERGE_BUILD_DATE:-${ENSEMBLR_BUILD_DATE:-}}
-    [ -n "$commit" ] || commit=$(git_head --short=12 2>/dev/null || true)
-    [ -n "$date" ] || date=$(git_show --format=%cs 2>/dev/null || true)
+    [ -n "$commit" ] || commit=$(checkout_git rev-parse --short=12 HEAD 2>/dev/null || true)
+    [ -n "$date" ] || date=$(checkout_git show -s --format=%cs HEAD 2>/dev/null || true)
     # A target directory of its own: these binaries link Ubuntu's libraries
     # and the dev shell's link Nix's, so neither should overwrite the other.
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \
@@ -131,15 +127,11 @@ build_binaries() {
         CARGO_TARGET_DIR="$out/cargo" cargo build --release --locked "${arguments[@]}"
 }
 
-# git on the checkout, which in a container belongs to someone else.
-git_head() {
+# Runs git with "$@" on the checkout, which in a container belongs to someone
+# else. Fails when there is no git.
+checkout_git() {
     command -v git >/dev/null || return 1
-    git -c safe.directory="$root" -C "$root" rev-parse "$@" HEAD
-}
-
-git_show() {
-    command -v git >/dev/null || return 1
-    git -c safe.directory="$root" -C "$root" show -s "$@" HEAD
+    git -c safe.directory="$root" -C "$root" "$@"
 }
 
 # Stages the packaged binaries, libraries and entry point in AppDir $1.
