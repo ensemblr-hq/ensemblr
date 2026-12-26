@@ -239,7 +239,7 @@ impl RenderOnce for TitleBar {
 
 /// What a double click on the band does: on macOS what the system
 /// setting says, elsewhere maximize.
-fn double_click(chrome: Chrome, window: &Window) {
+pub fn double_click(chrome: Chrome, window: &Window) {
     match chrome {
         Chrome::Mac { .. } => window.titlebar_double_click(),
         Chrome::Linux { .. } => window.zoom_window(),
@@ -325,16 +325,28 @@ fn control(
     press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
+    control_surface(div().id(id), close, press, cx)
+        .size(px(CONTROL_SIZE))
+        .child(Icon::new(icon).xsmall())
+}
+
+/// Makes `control` a title bar control that runs `press`: centred, with the
+/// corners the app's buttons have, and the press kept from the band's move.
+/// The `close` button turns red under the pointer; the others only light up,
+/// as far as a selected row. The caller sizes it and adds its glyph.
+pub fn control_surface(
+    control: Stateful<Div>,
+    close: bool,
+    press: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Stateful<Div> {
     let theme = cx.theme();
-    // A window control lights up as far as a selected row.
     let (hover, hover_text): (Hsla, Hsla) = if close {
         state::danger_hover(cx)
     } else {
         (Fill::Selected.color(cx), theme.foreground)
     };
-    div()
-        .id(id)
-        .size(px(CONTROL_SIZE))
+    control
         .flex()
         .items_center()
         .justify_center()
@@ -342,7 +354,6 @@ fn control(
         .text_color(theme.muted_foreground)
         .hover(move |style| style.bg(hover).text_color(hover_text))
         .active(|style| style.opacity(0.8))
-        // The press belongs to the control, not to the band's move.
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
@@ -351,7 +362,6 @@ fn control(
             cx.stop_propagation();
             press(window, cx);
         })
-        .child(Icon::new(icon).xsmall())
 }
 
 #[cfg(test)]
