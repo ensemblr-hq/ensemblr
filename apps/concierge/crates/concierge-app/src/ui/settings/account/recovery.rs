@@ -20,6 +20,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_fle
 
 use super::super::parts::{alert, note_with_code};
 use super::AccountPane;
+use super::failure_alert;
 use crate::model::account::Action;
 use crate::model::keys::{
     KEPT_LABEL, LOSS_WARNING, OLD_KEY_GONE, SAVE_LINE, SAVE_NEW_TITLE, SAVE_TITLE, for_line,
@@ -75,14 +76,9 @@ impl AccountPane {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, AccountModel::finish_key);
             }));
-        let failure = model.key_failure(account).map(|failed| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                failed.message.clone(),
-                cx,
-            )
-        });
+        let failure = model
+            .key_failure(account)
+            .map(|failed| failure_alert(failed, cx));
         Some(
             v_flex()
                 .debug_selector(|| "recovery-key-screen".to_owned())

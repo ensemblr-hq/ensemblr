@@ -24,6 +24,7 @@ use crate::model::storage::{Batch, kind_label};
 use crate::state::storage::StorageModel;
 use crate::words::{msg, tr_with};
 use concierge_client::readable_size as size;
+use ensemblr_ui::parts::file_name;
 
 /// How tall the list of paths gets before it scrolls.
 const LIST_HEIGHT: f32 = 240.;
@@ -104,10 +105,7 @@ fn body(
     // What each item is leads, in words, with its size; where it is
     // follows on one quiet line, cut short, for whoever wants to check.
     let rows = question.items.iter().map(|item| {
-        let name = item.path.file_name().map_or_else(
-            || item.path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+        let name = file_name(&item.path);
         v_flex()
             .gap_1()
             .px_3()

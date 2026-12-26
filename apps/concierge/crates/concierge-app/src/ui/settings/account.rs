@@ -28,10 +28,10 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
@@ -49,6 +49,7 @@ use crate::state::account::{AccountModel, SignedIn};
 use crate::ui::parts::now_ms;
 use crate::ui::placement::open_sign_out;
 use crate::words::{msg, tr, tr_with};
+use ensemblr_ui::settings_parts::disclosure;
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
@@ -256,14 +257,7 @@ impl AccountPane {
         shown: impl Fn(Action) -> bool,
     ) -> Option<AnyElement> {
         let failed = self.model.read(cx).failure()?;
-        shown(failed.action).then(|| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                failed.message.clone(),
-                cx,
-            )
-        })
+        shown(failed.action).then(|| failure_alert(failed, cx))
     }
 
     /// The step before there is a code: the server and the address.
@@ -306,12 +300,7 @@ impl AccountPane {
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |action| {
-                matches!(
-                    action,
-                    Action::SendCode | Action::SignIn | Action::UseAnotherAddress | Action::CancelSignIn
-                )
-            }))
+            .children(self.failure(cx, is_sign_in_step))
             // A button in a stretched box centres itself, so it sits in a row.
             .child(h_flex().gap_2().child(send).children(has_accounts.then(|| {
                 Button::new("cancel-add-account")
@@ -400,15 +389,7 @@ impl AccountPane {
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |action| {
-                matches!(
-                    action,
-                    Action::SendCode
-                        | Action::SignIn
-                        | Action::UseAnotherAddress
-                        | Action::CancelSignIn
-                )
-            }))
+            .children(self.failure(cx, is_sign_in_step))
             .child(h_flex().gap_2().child(sign_in).child(another).child(cancel));
         sections()
             .text_color(cx.theme().foreground)
@@ -494,11 +475,7 @@ impl AccountPane {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
         let id = account.account;
-        let signing_out = matches!(
-            model.busy(),
-            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
-                if busy_id == id
-        );
+        let signing_out = model.busy().is_some_and(|action| removes(action, id));
         let sign_out = Button::new(SharedString::from(format!("sign-out-this-machine-{id}")))
             .dense()
             .outline()
@@ -518,12 +495,7 @@ impl AccountPane {
                     open_sign_out(app.clone(), model.clone(), &entry, window, cx);
                 }
             });
-        let failure = self.failure(cx, |action| {
-            matches!(
-                action,
-                Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
-            )
-        });
+        let failure = self.failure(cx, |action| removes(action, id));
         let lines = sync_lines(account, now_ms(cx));
         // A wrong Recovery key says why under its field, which tells the rest.
         let key_refused = self.model.read(cx).key_failure(id).is_some();
@@ -577,24 +549,22 @@ impl AccountPane {
 }
 
 impl AccountPane {
-    /// "Details", which shows or hides `id`'s Alias, Machines and key.
+    /// "Details", which shows or hides `id`'s Alias, Machines and key, drawn
+    /// as `open` says through `cx`.
     fn details_toggle(id: AccountId, open: bool, cx: &Context<'_, Self>) -> Button {
-        Button::new(SharedString::from(format!("account-details-{id}")))
-            .probe(format!("account-details-{id}"))
-            .dense()
-            .ghost()
-            .icon(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(tr("account-details"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.open.remove(&id) {
-                    this.open.insert(id);
-                }
-                cx.notify();
-            }))
+        disclosure(
+            SharedString::from(format!("account-details-{id}")),
+            open,
+            tr("account-details"),
+            cx,
+        )
+        .probe(format!("account-details-{id}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.open.remove(&id) {
+                this.open.insert(id);
+            }
+            cx.notify();
+        }))
     }
 }
 
@@ -603,11 +573,8 @@ impl AccountPane {
     /// signed this Machine out of (ADR 0097): "Sign in again", which takes
     /// its things up where they stopped, and "Remove from this Machine",
     /// which the daemon refuses, saying what would be lost, while changes
-    /// never reached the server; "Remove anyway" then asks first.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one card: its buttons and their wording belong together"
-    )]
+    /// never reached the server; "Remove anyway" then asks first. `account`
+    /// is the Account, drawn through `cx`.
     fn signed_out_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
@@ -626,11 +593,7 @@ impl AccountPane {
                         .update(cx, |model, cx| model.sign_in_again(server, email, cx));
                 })
             });
-        let removing = matches!(
-            model.busy(),
-            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
-                if busy_id == id
-        );
+        let removing = model.busy().is_some_and(|action| removes(action, id));
         let remove = Button::new(SharedString::from(format!("remove-account-{id}")))
             .dense()
             .outline()
@@ -666,12 +629,7 @@ impl AccountPane {
         // now would lose.
         let refused = model
             .failure()
-            .filter(|failed| {
-                matches!(
-                    failed.action,
-                    Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
-                )
-            })
+            .filter(|failed| removes(failed.action, id))
             .map(|failed| failed.message.clone());
         let unsent = sync_lines(account, now_ms(cx)).unsent;
         let actions = h_flex()
@@ -789,6 +747,35 @@ impl Render for AccountPane {
             .child(add)
             .into_any_element()
     }
+}
+
+/// The alert that says why the request behind `failed` was refused, read
+/// through `cx`.
+fn failure_alert(failed: &Failed, cx: &App) -> AnyElement {
+    alert(
+        IconName::CircleAlert,
+        cx.theme().danger,
+        failed.message.clone(),
+        cx,
+    )
+    .into_any_element()
+}
+
+/// Whether `action` signs this Machine out of the Account `id`, or forgets it.
+fn removes(action: Action, id: AccountId) -> bool {
+    matches!(
+        action,
+        Action::SignOutThisMachine(removed) | Action::ForgetAccount(removed) if removed == id
+    )
+}
+
+/// Whether `action` is a step of signing in, whose failure the sign-in form
+/// shows.
+const fn is_sign_in_step(action: Action) -> bool {
+    matches!(
+        action,
+        Action::SendCode | Action::SignIn | Action::UseAnotherAddress | Action::CancelSignIn
+    )
 }
 
 #[cfg(test)]

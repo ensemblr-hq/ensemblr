@@ -11,6 +11,7 @@ use ensemblr_lang::Msg;
 use ensemblr_ui::connectors::title_line;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::settings_parts::disclosure;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -228,7 +229,7 @@ fn details(
             .when_some(raw, |line, raw| line.tip(raw.clone()))
     });
     let warning = warning(info, info.default).map(|text| warning_line(text, cx));
-    let toggle = expanded.then(|| tools_toggle(info, expanded, state));
+    let toggle = expanded.then(|| tools_toggle(info, state, cx));
     let tools = expanded.then(|| tools(row, info, state, cx));
     if reason.is_none() && warning.is_none() && toggle.is_none() {
         return None;
@@ -314,29 +315,27 @@ fn technical_toggle(info: &ConnectorInfo, open: bool, state: &RowState<'_>) -> A
         .into_any_element()
 }
 
-/// "Tools · N", which shows where the Connector is and the tools it offers
-/// under it, or hides them: the row's settings stay in view either way.
-fn tools_toggle(info: &ConnectorInfo, expanded: bool, state: &RowState<'_>) -> AnyElement {
+/// "Tools · N" for the Connector `info`, which the row shows while it is
+/// expanded: a click hides the tools again through `state`'s model, and the
+/// row's settings stay in view either way. Drawn through `cx`.
+fn tools_toggle(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let model = state.model.downgrade();
     let name = info.name.clone();
     h_flex()
         .child(
-            Button::new(SharedString::from(format!("connector-tools-{}", info.name)))
-                .dense()
-                .ghost()
-                .icon(if expanded {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .label(tr_with(
+            disclosure(
+                SharedString::from(format!("connector-tools-{}", info.name)),
+                true,
+                tr_with(
                     "settings-connectors-tools-count",
                     &[("count", info.tools.len().into())],
-                ))
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));
-                }),
+                ),
+                cx,
+            )
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let _gone = model.update(cx, |model, cx| model.toggle(&name, cx));
+            }),
         )
         .into_any_element()
 }
