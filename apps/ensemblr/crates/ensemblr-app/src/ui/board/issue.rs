@@ -14,9 +14,9 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, Div, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
@@ -78,7 +78,12 @@ fn lead(issue: &TrackerIssue, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn surface(face: &Face, cx: &App) -> gpui::Div {
+/// Returns the full card's surface for `face`, drawn in `cx`'s theme: the
+/// tracker's icon and the number above the title, where the issue comes from
+/// at the line's end, then the footer. Priority and assignee each keep a slot
+/// of their own there: the assignee takes what's left and is the one cut,
+/// never dropped for the other.
+fn surface(face: &Face, cx: &App) -> Div {
     let muted = ensemblr_ui::ink::meta(cx);
     let assignee = face
         .issue
@@ -86,8 +91,6 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .as_ref()
         .map_or(words::UNASSIGNED.get(), |person| person.name.as_str());
     let quiet = || div().text_small().text_color(muted);
-    // Priority and assignee each keep a slot of their own: the assignee
-    // takes what's left and is the one cut, never dropped for the other.
     let footer = if face.pending {
         h_flex().child(quiet().child(words::CREATING))
     } else {
@@ -118,8 +121,6 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
         .text_color(cx.theme().foreground)
-        // The tracker's icon and the number above the title; where the
-        // issue comes from at the line's end.
         .child(
             h_flex()
                 .min_w_0()
@@ -147,7 +148,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                 .flex_none()
                 .min_w_0()
                 .line_clamp(2)
-.text_ellipsis()
+                .text_ellipsis()
                 .text_body()
                 .font_weight(FontWeight::MEDIUM)
                 .child(face.issue.title.clone()),
@@ -161,38 +162,21 @@ pub(super) fn card(view: &BoardView, index: u32, cx: &Context<'_, BoardView>) ->
         return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
     };
     let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&face.issue.key);
-    let key = face.issue.key.clone();
     let dragged = DraggedIssue {
-        key: key.clone(),
+        key: face.issue.key.clone(),
         title: face.issue.title.clone().into(),
     };
-    let focus = view.focus.clone();
-    let menu_app = view.app.clone();
-    let issue_source = face.issue.key.source();
+    let area = surface(&face, cx)
+        .id(SharedString::from(format!("issue-{:?}", dragged.key)))
+        .probe(format!("issue-{}", face.issue.identifier))
+        .cursor_pointer()
+        .hover(|style| style.border_color(cx.theme().input))
+        .when(selected, |card| {
+            card.bg(Fill::Hover.on(cx.theme().background, cx))
+                .shadow(super::card::selected_edge(cx))
+        });
     div()
-        .child(
-            surface(&face, cx)
-                .id(SharedString::from(format!("issue-{key:?}")))
-                .probe(format!("issue-{}", face.issue.identifier))
-                .cursor_pointer()
-                .hover(|style| style.border_color(cx.theme().input))
-                .when(selected, |card| {
-                    card.bg(Fill::Hover.on(cx.theme().background, cx))
-                        .shadow(super::card::selected_edge(cx))
-                })
-                .tip(words::ISSUE_CARD_TIP)
-                .on_click(activate(&key, cx))
-                .on_action(create_on_enter(&key, cx))
-                .on_drag(dragged, move |dragged, _, window, cx| {
-                    window.focus(&focus, cx);
-                    cx.new(|_| dragged.clone())
-                })
-                .reachable()
-                .taking_focus()
-                .context_menu(move |menu, window, cx| {
-                    issue_menu(menu, &menu_app, &key, issue_source, window, cx)
-                }),
-        )
+        .child(bound(area, dragged, view, cx))
         .into_any_element()
 }
 
@@ -202,62 +186,76 @@ pub(super) fn compact(view: &BoardView, index: u32, cx: &Context<'_, BoardView>)
     let Some(face) = face(view, index, cx) else {
         return div().h(px(COMPACT_PITCH)).into_any_element();
     };
-    let key = face.issue.key.clone();
     let dragged = DraggedIssue {
-        key: key.clone(),
+        key: face.issue.key.clone(),
         title: face.issue.title.clone().into(),
     };
-    let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&key);
-    let focus = view.focus.clone();
-    let menu_app = view.app.clone();
-    let issue_source = face.issue.key.source();
+    let selected = view.app.read(cx).trackers.backlog.selected.as_ref() == Some(&dragged.key);
+    let area = h_flex()
+        .id(SharedString::from(format!(
+            "compact-issue-{:?}",
+            dragged.key
+        )))
+        .h(px(COMPACT_PITCH))
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .cursor_pointer()
+        .when(!selected, |row| {
+            row.hover(|style| style.bg(Fill::Hover.color(cx)))
+        })
+        .when(selected, |row| {
+            row.bg(Fill::Selected.color(cx))
+                .shadow(super::card::selected_edge(cx))
+        })
+        .child(lead(&face.issue, cx))
+        .child(
+            div()
+                .flex_none()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_small()
+                .text_color(cx.theme().link)
+                .child(face.issue.identifier),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .text_body()
+                .child(face.issue.title),
+        );
     div()
         .h(px(COMPACT_PITCH))
-        .child(
-            h_flex()
-                .id(SharedString::from(format!("compact-issue-{key:?}")))
-                .h(px(COMPACT_PITCH))
-                .gap_2()
-                .px_2()
-                .rounded_md()
-                .cursor_pointer()
-                .when(!selected, |row| {
-                    row.hover(|style| style.bg(Fill::Hover.color(cx)))
-                })
-                .when(selected, |row| {
-                    row.bg(Fill::Selected.color(cx))
-                        .shadow(super::card::selected_edge(cx))
-                })
-                .child(lead(&face.issue, cx))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_small()
-                        .text_color(cx.theme().link)
-                        .child(face.issue.identifier),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .text_body()
-                        .child(face.issue.title),
-                )
-                .tip(words::ISSUE_CARD_TIP)
-                .on_click(activate(&key, cx))
-                .on_action(create_on_enter(&key, cx))
-                .on_drag(dragged, move |dragged, _, window, cx| {
-                    window.focus(&focus, cx);
-                    cx.new(|_| dragged.clone())
-                })
-                .reachable()
-                .taking_focus()
-                .context_menu(move |menu, window, cx| {
-                    issue_menu(menu, &menu_app, &key, issue_source, window, cx)
-                }),
-        )
+        .child(bound(area, dragged, view, cx))
+        .into_any_element()
+}
+
+/// Returns `area`, a card's or a row's hit area, bound to the issue
+/// `dragged` carries, as `view` routes it through `cx`: its tooltip, its
+/// selection and creation, the drag and the menu.
+fn bound(
+    area: Stateful<Div>,
+    dragged: DraggedIssue,
+    view: &BoardView,
+    cx: &Context<'_, BoardView>,
+) -> AnyElement {
+    let key = dragged.key.clone();
+    let focus = view.focus.clone();
+    let menu_app = view.app.clone();
+    let issue_source = key.source();
+    area.tip(words::ISSUE_CARD_TIP)
+        .on_click(activate(&key, cx))
+        .on_action(create_on_enter(&key, cx))
+        .on_drag(dragged, move |dragged, _, window, cx| {
+            window.focus(&focus, cx);
+            cx.new(|_| dragged.clone())
+        })
+        .reachable()
+        .taking_focus()
+        .context_menu(move |menu, window, cx| {
+            issue_menu(menu, &menu_app, &key, issue_source, window, cx)
+        })
         .into_any_element()
 }
 
