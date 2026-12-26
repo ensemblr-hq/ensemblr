@@ -7,6 +7,7 @@ mod archive_recovery;
 mod attachments;
 mod attachments_restart;
 mod automation_end_to_end;
+mod automation_machine;
 mod autostart;
 mod bench_gate;
 mod board;

@@ -22,6 +22,7 @@ use super::permit::permit;
 use super::store::{self, Ended};
 use super::{fetch, places, view};
 use crate::compute_queue::{Finished, Progress, finished};
+use crate::fleet::runner;
 use crate::shared::Shared;
 
 /// What starts a run, and what it may assume.
@@ -84,10 +85,6 @@ pub(crate) enum Refused {
     /// lands.
     PickupNotBuilt,
     /// This Environment starts no automation now (ADR 0276).
-    #[expect(
-        dead_code,
-        reason = "`permit` constructs it once it asks the automations Machine"
-    )]
     Held(Held),
 }
 
@@ -97,7 +94,9 @@ pub(crate) enum Refused {
 /// interval firing, it is still due with the interval the fetch found. Every
 /// check reads the store under the Project's gate, which the engine's tick
 /// does not hold while it decides, so a run recorded, an automation turned
-/// off or its clock moved meanwhile is seen.
+/// off or its clock moved meanwhile is seen. What comes after the fetch, the
+/// record of a failed one included, is done under [`runner::turn`], so no run
+/// is recorded once the Fleet's automations moved to another Machine.
 ///
 /// # Arguments
 ///
@@ -120,7 +119,9 @@ pub(crate) async fn start(
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
     let since = admitted(shared, project, automation, mode, now)?;
-    if let Err(error) = fetch::refresh(shared, project).await {
+    let fetched = fetch::refresh(shared, project).await;
+    let _turn = runner::turn(shared).await.map_err(Refused::Held)?;
+    if let Err(error) = fetched {
         return Err(fetch_failed(shared, project, automation, mode, now, &error));
     }
     let (command, cause) = verified(shared, project, automation, mode, since, now)?;
@@ -505,10 +506,11 @@ pub(super) fn ended_of(end: Option<Finished>, now: i64) -> Ended {
     }
 }
 
-/// Writes how `run` ended and tells the subscribers.
+/// Writes how `run` ended, tells the subscribers and lets an owed stop go on.
 fn end(shared: &Arc<Shared>, project: ProjectId, run: AutomationRunId, ended: &Ended) {
     if let Err(error) = store::finish_run(&mut shared.state.store(), run, ended) {
         tracing::warn!(%project, %run, %error, "couldn't record how an automation run ended");
     }
+    runner::ended(shared);
     view::push(shared, project);
 }

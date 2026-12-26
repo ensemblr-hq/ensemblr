@@ -10,7 +10,7 @@ use ensemblr_protocol::Failure;
 use rusqlite::Transaction;
 
 use super::{accounts, commit, kaneo_family, stamps};
-use crate::fleet::store::insert_list;
+use crate::fleet::store::{insert_list, mark_leaving};
 use crate::integrations::keyring::Keyring;
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
@@ -20,7 +20,10 @@ use crate::store::StoreError;
 
 /// The first step of leaving, in one transaction: the list that removes this
 /// Machine is stored, and every shared account, its caches and every shared
-/// row leave the tables. From then on nothing finds a shared token. The
+/// row leave the tables, and with them every automation's approval, so nothing
+/// runs here until the user turns it on again (ADR 0276). It notes that this
+/// Machine is leaving, which a daemon that stops before the list is cleared
+/// finishes from. From then on nothing finds a shared token. The
 /// stamps of what has a value in the keyring stay, to name what
 /// [`leftovers`] deletes. Returns the lock on items, which the caller holds
 /// until this Machine no longer reads as a member, so nothing is shared here
@@ -38,6 +41,8 @@ pub(in crate::fleet) async fn forget<'a>(
     let me = super::me(shared);
     shared.state.store().local(|sql| {
         insert_list(sql, list)?;
+        mark_leaving(sql)?;
+        crate::automation::store::disable_all(sql)?;
         for (key, (stamp, account)) in &stamps {
             if (!key.is_row() && stamp.deleted) || (stamp.revision == 0 && me == Some(stamp.by)) {
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;

@@ -105,6 +105,46 @@ pub(super) async fn quiet(daemons: &[&Daemon]) {
     .await;
 }
 
+/// The next daemon finishes a leave the last one was killed in, though the key
+/// is gone, and nothing it had turned on is on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_killed_while_leaving_finishes_at_its_next_start() {
+    let top = tempfile::tempdir().unwrap();
+    let config = || Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
+    };
+    let first = Daemon::start(config()).await.unwrap();
+    let client = Client::connect(first.socket(), "fleet-test").await.unwrap();
+    let me = client.fleet_join().await.unwrap().key;
+    let shared = first.shared();
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "INSERT INTO automation_enabled (project, automation, fingerprint, enabled_at)
+                 VALUES ('p', 'nightly', x'00', 1)",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let removed = ensemblr_fleet::remove(&shared.fleet.list(), me, me);
+    drop(super::items::forget(shared, &removed).await.unwrap());
+    first.shutdown().await;
+
+    let next = Daemon::start(config()).await.unwrap();
+
+    let client = Client::connect(next.socket(), "fleet-test").await.unwrap();
+    let host = client.automation_host().await.unwrap();
+    assert!(!host.fleet && host.held.is_none(), "{host:?}");
+    assert!(!crate::automation::store::any_enabled(&next.shared().state.store()).unwrap());
+    client.fleet_join().await.unwrap();
+    assert!(client.automation_host().await.unwrap().fleet);
+    next.shutdown().await;
+}
+
 /// A Fleet task blocked in a synchronous store operation cannot delay shutdown indefinitely.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fleet_stop_bounds_its_task_joins() {

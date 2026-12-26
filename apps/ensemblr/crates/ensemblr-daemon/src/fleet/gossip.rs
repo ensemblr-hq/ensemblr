@@ -24,14 +24,15 @@ use ensemblr_core::fleet::refresh::Asked;
 use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
 use ensemblr_core::product::Channel;
-use ensemblr_fleet::MachineSecret;
+use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, FleetRequest, FleetResponse, Outcome, PROTOCOL_VERSION, Request, RequestId,
     Response, ServerFrame,
 };
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep, timeout};
@@ -298,6 +299,37 @@ pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     Heard { members, completed }
 }
 
+/// Asks every other member at once for its list, and gives it this one, within
+/// [`EACH`] for all of them (ADR 0276).
+///
+/// # Returns
+///
+/// The list of each that answered in time; the caller merges them.
+pub(super) async fn ask_lists(shared: &Arc<Shared>) -> Vec<FleetList> {
+    let Some(secret) = shared.fleet.secret() else {
+        return Vec::new();
+    };
+    let list = shared.fleet.list();
+    let me = secret.public();
+    let channel = shared.config.product.channel;
+    let mut asked = JoinSet::new();
+    for member in list.members.values().filter(|member| member.key != me) {
+        let (secret, member, list) = (Arc::clone(&secret), member.clone(), list.clone());
+        asked.spawn(async move { meet(&secret, channel, &member, list).await });
+    }
+    let deadline = Instant::now() + EACH;
+    let mut lists = Vec::new();
+    while let Ok(Some(met)) = tokio::time::timeout_at(deadline, asked.join_next()).await {
+        match met {
+            Ok(Ok((_, _, FleetResponse::View(view)))) => lists.push(view.list),
+            Ok(Ok(_)) => tracing::debug!("a member answered the list with something else"),
+            Ok(Err(reason)) => tracing::debug!(%reason, "couldn't ask a member for its list"),
+            Err(error) => tracing::debug!(%error, "asking a member for its list stopped"),
+        }
+    }
+    lists
+}
+
 /// Sends `request` over `reader` and `writer` under `id` → its answer about
 /// the Fleet.
 ///
@@ -376,8 +408,41 @@ async fn greet(
     }
 }
 
-/// Dials `member`, says hello, sends it one `Merge` of `list` and takes in the
-/// list it answers with; then, with `exchange` and while each still has the
+/// A connection to a member that was sent this Machine's list, and its answer.
+type Met = (
+    FleetReader<ReadHalf<TcpStream>>,
+    FleetWriter<WriteHalf<TcpStream>>,
+    FleetResponse,
+);
+
+/// Dials `member`, says hello and sends it one `Merge` of `list`.
+///
+/// # Returns
+///
+/// The connection and what it answered, which nothing has taken in yet.
+///
+/// # Errors
+///
+/// Why the member wasn't told.
+async fn meet(
+    secret: &Arc<MachineSecret>,
+    channel: Channel,
+    member: &FleetMember,
+    list: FleetList,
+) -> Result<Met, String> {
+    let request = tunnel::request_for(member);
+    let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
+        .await
+        .map_err(|_| "dialing it took too long".to_owned())?
+        .map_err(|failure| failure.to_string())?;
+    let (mut reader, mut writer) = stream.into_split();
+    greet(&mut reader, &mut writer).await?;
+    let merge = FleetRequest::Merge { list };
+    let answer = ask(&mut reader, &mut writer, 1, merge).await?;
+    Ok((reader, writer, answer))
+}
+
+/// [`meet`]s `member` and takes in the list it answers with; then, with `exchange` and while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
 /// tells it so, and nothing else. Answers the items the member left out or this
 /// Machine couldn't take in, which hold up no other.
@@ -393,17 +458,9 @@ async fn tell(
     list: FleetList,
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
-    let request = tunnel::request_for(member);
-    let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
-        .await
-        .map_err(|_| "dialing it took too long".to_owned())?
-        .map_err(|failure| failure.to_string())?;
-    let (mut reader, mut writer) = stream.into_split();
-    greet(&mut reader, &mut writer).await?;
+    let (mut reader, mut writer, answer) = meet(secret, channel, member, list).await?;
     #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
-    let merge = FleetRequest::Merge { list };
-    let answer = ask(&mut reader, &mut writer, 1, merge).await?;
     if !exchange {
         return Ok(BTreeSet::new());
     }

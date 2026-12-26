@@ -59,6 +59,7 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
         [
             "automation_checkout",
             "automation_enabled",
+            "automation_groups",
             "automation_pickup_runs",
             "automation_runs",
             "automation_state"
