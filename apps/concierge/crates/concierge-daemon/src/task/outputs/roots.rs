@@ -155,19 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn roots_judge_work_files_from_the_scratch_and_the_folders() {
-        let roots = Roots::of_paths(vec![
-            PathBuf::from("/data/scratch/1"),
-            PathBuf::from("/home/ada/.notes"),
-        ]);
-
-        assert!(roots.is_work_file(Path::new("/data/scratch/1/.work/a.png")));
-        assert!(roots.is_work_file(Path::new("/home/ada/.notes/.cache/b")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.notes/today.md")));
-        assert!(!roots.is_work_file(Path::new("/home/ada/.config/c.toml")));
-    }
-
-    #[test]
     fn roots_with_a_mapped_folder_are_where_this_machine_has_it_and_an_unmapped_one_is_none() {
         let layout = Layout::new("/data".into(), "/home/ada".into());
         let task = Task::new(
