@@ -10,7 +10,7 @@ use ensemblr_chart::{ChartError, ChartSpec, Mark as SpecMark, Marker, to_tsv};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, canvas, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
@@ -136,7 +136,19 @@ fn drawn(spec: &ChartSpec, key: usize, window: &mut Window, cx: &mut App) -> Any
             .children(legend(spec, cx))
             .into_any_element()
     };
+    let leaving = state.clone();
     v_flex()
+        .id(SharedString::from(format!("chart-{key}")))
+        .on_hover(move |hovered, _, cx| {
+            if !hovered {
+                leaving.update(cx, |state, cx| {
+                    if state.copied {
+                        state.copied = false;
+                        cx.notify();
+                    }
+                });
+            }
+        })
         .debug_selector(move || format!("chart-{key}"))
         .w_full()
         .gap_2()
@@ -182,7 +194,10 @@ fn actions(
         )
         .child(
             div()
-                .debug_selector(move || format!("chart-copy-{key}"))
+                .debug_selector(move || {
+                    let verb = if copied { "copied" } else { "copy" };
+                    format!("chart-{verb}-{key}")
+                })
                 .child(
                     Button::new(SharedString::from(format!("chart-copy-{key}")))
                         .ghost()

@@ -461,6 +461,22 @@ fn copy_puts_the_charts_data_on_the_clipboard_as_tsv(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("m\ts\nJan\t1\nFeb\t2\n"));
 }
 
+#[gpui::test]
+fn a_charts_copied_mark_goes_when_the_pointer_leaves(cx: &mut TestAppContext) {
+    let cx = open(CHART, None, cx);
+    click("chart-copy-0", cx);
+    assert!(cx.debug_bounds("chart-copied-0").is_some());
+    cx.simulate_mouse_move(
+        gpui::point(gpui::px(900.), gpui::px(900.)),
+        None,
+        gpui::Modifiers::default(),
+    );
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    assert!(cx.debug_bounds("chart-copied-0").is_none());
+}
+
 #[test]
 fn a_chart_cut_short_is_unfinished_only_until_its_fence_closes() {
     assert!(!super::chart::closed("```chart\n{\"mark\": "));
