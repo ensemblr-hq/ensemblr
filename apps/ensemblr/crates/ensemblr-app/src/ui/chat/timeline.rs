@@ -158,11 +158,6 @@ impl TimelineView {
         self
     }
 
-    /// The chat tabs showing this view, when it has any.
-    fn chat(&self) -> Option<&WeakEntity<ChatTabs>> {
-        self.chat.as_ref()
-    }
-
     /// The view drawing each row with `render_row`, for the tests that
     /// need rows of a known height.
     #[cfg(test)]
