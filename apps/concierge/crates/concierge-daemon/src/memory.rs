@@ -7,7 +7,6 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -18,7 +17,9 @@ use concierge_protocol::{Failure, FailureKind, MemoryFile, ProjectMemory};
 use rustix::fs::{Mode, OFlags};
 
 use crate::layout::Layout;
-use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
+use crate::projects::blocking as on_disk;
+use crate::registry::{Registry, Shared};
+use ensemblr_host::files::private_directory;
 use ensemblr_host::replace::write_replacing_from;
 
 /// How many files a listing carries.
@@ -226,14 +227,6 @@ fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Makes `directory`, private to the user, if it isn't there.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
-}
-
 /// What the file `name` in `directory` holds, as UTF-8 with anything else
 /// replaced. A link or anything but a plain file is refused, so a Task
 /// can't point the user's reading elsewhere.
@@ -378,7 +371,7 @@ impl Registry {
     ) -> Result<ProjectMemory, Failure> {
         let directory = self.memory_directory(project, false).await?;
         on_disk("The Project's Memory didn't answer in time.", move || {
-            Ok(read(&directory))
+            read(&directory)
         })
         .await
     }
@@ -394,7 +387,7 @@ impl Registry {
         on_disk("The Memory file didn't answer in time.", move || {
             read_file(&directory, &name).map_err(|error| failed("read", &name, &error))
         })
-        .await
+        .await?
     }
 
     /// Writes the file `name` of `project`'s Memory, and returns the
@@ -412,7 +405,7 @@ impl Registry {
             write_file(&directory, &name, &text).map_err(|error| failed("write", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// Deletes the file `name` of `project`'s Memory, and the index lines
@@ -428,7 +421,7 @@ impl Registry {
             delete_file(&directory, &name).map_err(|error| failed("delete", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// `project`'s Memory directory, with Claude Code's earlier Memory
@@ -464,19 +457,6 @@ fn failed(done: &str, name: &MemoryFileName, error: &io::Error) -> Failure {
     )
 }
 
-/// Runs `work` off the async threads, failing with `late` when the disk
-/// doesn't answer in time.
-async fn on_disk<T: Send + 'static>(
-    late: &'static str,
-    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Result<T, Failure> {
-    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
-        Ok(Ok(done)) => done,
-        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
-        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -485,6 +465,7 @@ mod tests {
         MemoryFileName::new(name).unwrap()
     }
 
+    /// Root lists it all the same.
     #[test]
     fn an_old_memory_that_cant_be_listed_fails_the_import() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -493,7 +474,6 @@ mod tests {
         fs::create_dir(&old).unwrap();
         fs::create_dir(&new).unwrap();
         fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
-        // Root lists it all the same.
         let listable = fs::read_dir(&old).is_ok();
 
         let copied = copy_files(&old, &new);
