@@ -60,7 +60,8 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ChooseMachine> {
-    let view = cx.new(|cx| ChooseMachine::new(app.clone(), env, cx));
+    let app = app.clone();
+    let view = cx.new(|cx| ChooseMachine::new(app, env, cx));
     dialog::open(Size::Medium, &view, window, cx);
     view
 }
@@ -238,10 +239,12 @@ impl Render for ChooseMachine {
 }
 
 impl Dialog for ChooseMachine {
+    /// The question, naming the Machine.
     fn title(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
         Some(words::choose_title(&self.names(cx).0).into())
     }
 
+    /// "Run on" the Machine, or that the switches are being turned.
     fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
         let label = if dialog::working(cx.entity_id()) {
             words::WORKING.get().to_owned()
@@ -251,10 +254,12 @@ impl Dialog for ChooseMachine {
         Some(label.into())
     }
 
+    /// Only once what the Machine can run was read.
     fn ready(&self, _cx: &Context<'_, Self>) -> bool {
         matches!(self.loaded, Loaded::Read(_))
     }
 
+    /// Turns the switches as ticked, then selects the Machine.
     fn submit(
         &mut self,
         _window: &mut Window,

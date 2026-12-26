@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use ensemblr_ui::probe;
+use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, HeadlessAppContext, InputEvent, Keystroke, Modifiers,
@@ -21,6 +22,9 @@ use super::{Chromes, Scene};
 /// How a surface scene drives its window once it has drawn.
 pub(super) type Act = fn(&mut Driver<'_>);
 
+/// How a surface scene builds its view from fixtures.
+pub(super) type Build = fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView;
+
 /// A scene that opens a surface by input after it builds.
 pub(super) struct Surface {
     /// Its name, the start of each file's.
@@ -33,6 +37,20 @@ pub(super) struct Surface {
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
     /// What a person does to open the surface.
     pub(super) act: Option<Act>,
+}
+
+impl Surface {
+    /// A scene called `name` at every size in both chromes, which `build`
+    /// makes and `act` then opens.
+    pub(super) fn both(name: &'static str, build: Build, act: Option<Act>) -> Self {
+        Self {
+            name,
+            sizes: &SIZES,
+            chromes: Chromes::Both,
+            build,
+            act,
+        }
+    }
 }
 
 impl From<Scene> for Surface {

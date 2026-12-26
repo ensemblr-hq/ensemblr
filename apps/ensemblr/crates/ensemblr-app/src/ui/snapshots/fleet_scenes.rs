@@ -110,6 +110,7 @@ fn open_details(driver: &mut Driver<'_>) {
     driver.click("environment-details-Own");
 }
 
+/// Machine `n`'s key.
 pub(super) fn key(n: u8) -> MachineKey {
     MachineKey([n; 32])
 }
@@ -119,6 +120,8 @@ fn ip(text: &str) -> IpAddr {
         .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
 }
 
+/// Machine `n` of the Fleet, called `name`, added by Machine `added_by`,
+/// with its `addresses` and hostnames.
 pub(super) fn member(
     n: u8,
     name: &str,
@@ -199,6 +202,8 @@ fn ssh(host: &str) -> SshTarget {
     }
 }
 
+/// The saved Environment of Fleet member `n`, standing as `connection`,
+/// with an SSH route too when `with_ssh`.
 pub(super) fn fleet_entry(
     n: u8,
     name: &str,
@@ -218,6 +223,7 @@ pub(super) fn fleet_entry(
     conn
 }
 
+/// This Machine's daemon as it describes itself.
 pub(super) fn own() -> ensemblr_client::DaemonStatus {
     status(env(1), "ci-mac", "0.3.0", &["192.168.1.10", "fd00::10"])
 }

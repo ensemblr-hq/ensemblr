@@ -88,6 +88,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         dialog("choose-machine-reading", choose_reading),
         dialog("choose-machine-empty", choose_empty),
         dialog("choose-machine-failed", choose_failed),
+        dialog("choose-machine-unread", choose_unread),
         dialog("choose-machine-changed", choose_changed),
         dialog("choose-machine-long", choose_long),
         dialog("fleet-remove-selected", remove_selected),
@@ -343,6 +344,17 @@ fn choose_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The Machine chooser after its plan failed to load, with the first Machine selected. Takes the chrome, window and app and returns the scene's view.
 fn choose_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let loaded = choose_machine::Loaded::Failed;
+    choose(&Fleet::new().selected(1), loaded, None, chrome, window, cx)
+}
+
+/// The dialog on a move whose selected Machine didn't answer, so nothing is
+/// ticked from it.
+fn choose_unread(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let plan = Plan {
+        unread: true,
+        ..usual_plan()
+    };
+    let loaded = choose_machine::Loaded::Read(plan);
     choose(&Fleet::new().selected(1), loaded, None, chrome, window, cx)
 }
 
