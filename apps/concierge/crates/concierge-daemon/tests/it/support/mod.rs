@@ -9,7 +9,7 @@
 
 mod scripts;
 
-pub(crate) use scripts::{HANDSHAKE, OBEYS_THE_INTERRUPT, REPLY, UNTIL_INTERRUPTED};
+pub(crate) use scripts::{HANDSHAKE, REPLY};
 
 use std::fmt::Write as _;
 use std::fs;
@@ -48,6 +48,23 @@ const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../../crates/ensemblr-claude/tests/support/fake-claude"
 );
+
+/// A turn that starts answering, then waits for an interrupt and obeys it.
+/// Follows [`HANDSHAKE`] in a scenario.
+pub(crate) const UNTIL_INTERRUPTED: &str = r#"<
+> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
+> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
+<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+> {"type":"result","subtype":"error_during_execution","is_error":true}
+"#;
+
+/// The end of [`UNTIL_INTERRUPTED`] on its own, for a turn that begins some
+/// other way: waits for an interrupt and obeys it.
+pub(crate) const OBEYS_THE_INTERRUPT: &str = r#"<
+> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
+> {"type":"result","subtype":"error_during_execution","is_error":true}
+"#;
 
 /// Just enough of `codex app-server` for a Codex Task's turns; the file
 /// says what it answers.
