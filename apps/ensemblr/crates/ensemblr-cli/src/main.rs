@@ -253,25 +253,22 @@ fn main() -> ExitCode {
     code
 }
 
-/// Prints the package version with the build's fixed channel and update
-/// owner.
+/// Prints the version with the build's channel and update policy, and returns
+/// the exit code: failure when standard output can't be written.
 fn print_version() -> ExitCode {
-    if let Err(error) = write_version(&mut io::stdout().lock()) {
-        eprintln!("ensemblr: couldn't print its version: {error}");
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
-}
-
-fn write_version(output: &mut dyn io::Write) -> io::Result<()> {
     let product = Product::built();
-    writeln!(
-        output,
+    let written = writeln!(
+        io::stdout().lock(),
         "ensemblr {} ({:?}, {:?})",
         env!("CARGO_PKG_VERSION"),
         product.channel,
         product.update_policy
-    )
+    );
+    if let Err(error) = written {
+        eprintln!("ensemblr: couldn't print its version: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
 /// Connects to the daemon as needed, runs the command, and returns its exit status.
@@ -320,7 +317,7 @@ async fn daemon_command(target: &Target, command: DaemonCommand) -> Result<ExitC
         DaemonCommand::Start => daemon::start(target).await?,
         DaemonCommand::Stop => daemon::stop(target).await?,
         DaemonCommand::Logs { follow } => return daemon::logs(target, follow).await,
-        DaemonCommand::Pipe => return daemon::pipe().await,
+        DaemonCommand::Pipe => return daemon::pipe::run().await,
     }
     Ok(ExitCode::SUCCESS)
 }
