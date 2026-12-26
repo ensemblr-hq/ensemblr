@@ -13,7 +13,7 @@ pub(super) fn scripts(original: Option<&str>, scripts: &Scripts) -> Result<Strin
     // Only run scripts the reader modelled may be dropped: a table it
     // couldn't model (extension keys, no command) is the user's to keep.
     let modelled: Vec<String> = original
-        .map(|text| super::parse::parse(text).settings.scripts.run)
+        .map(|text| parse::parse(text).settings.scripts.run)
         .unwrap_or_default()
         .into_iter()
         .map(|script| script.name)

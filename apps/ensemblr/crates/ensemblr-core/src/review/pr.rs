@@ -512,10 +512,10 @@ pub fn github_thread_document(thread: &ForgeThread) -> Document {
         markdown.push_str(comment.body.trim_end());
         markdown.push('\n');
     }
-    let name = thread
-        .path
-        .as_ref()
-        .map_or_else(|| change.replace(' ', "-"), |path| path.file_name().to_owned());
+    let name = thread.path.as_ref().map_or_else(
+        || change.replace(' ', "-"),
+        |path| path.file_name().to_owned(),
+    );
     let number = thread
         .comments
         .first()

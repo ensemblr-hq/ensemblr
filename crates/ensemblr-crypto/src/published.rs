@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, Gcm, open, seal, split_nonce};
+use crate::aead::{Gcm, NONCE_LEN, open, seal, split_nonce};
 use crate::secret::{decode_key, random, secret_key};
 
 secret_key! {

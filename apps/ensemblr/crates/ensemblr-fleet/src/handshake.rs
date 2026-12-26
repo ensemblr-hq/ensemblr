@@ -323,8 +323,9 @@ mod tests {
         let (a, b) = (secret(), secret());
         let known = b.public();
         let (left, right) = duplex(1 << 16);
-        let accepting =
-            tokio::spawn(async move { accept_with_version(right, &b, CHANNEL, |_| true, responder).await });
+        let accepting = tokio::spawn(async move {
+            accept_with_version(right, &b, CHANNEL, |_| true, responder).await
+        });
         let caller = connect_with_version(left, &a, &known, CHANNEL, caller)
             .await
             .expect_err("refused");

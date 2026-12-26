@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::{
-    AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass, allowance_key,
-    classify, decide, effective_mode,
+    AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass, allowance_key, classify,
+    decide, effective_mode,
 };
 use crate::config::{RepoLayer, RepoRule, RuleMatch, UserConfig};
 

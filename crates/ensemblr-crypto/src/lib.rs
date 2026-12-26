@@ -33,9 +33,7 @@ mod secret;
 
 pub use blob::BlobKey;
 pub use collaborator::{CollaboratorKeyPair, PublicKey, SealedKey, open_task_key, seal_task_key};
-pub use derive::{
-    account_events_key, blob_key, project_key, published_key, scope_id, task_key,
-};
+pub use derive::{account_events_key, blob_key, project_key, published_key, scope_id, task_key};
 pub use error::CryptoError;
 pub use event::EventKey;
 pub use published::PublishedKey;

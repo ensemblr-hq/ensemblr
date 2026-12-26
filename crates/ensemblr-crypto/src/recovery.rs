@@ -9,7 +9,7 @@ use subtle::ConstantTimeEq as _;
 use zeroize::{Zeroize as _, Zeroizing};
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, TAG_LEN, Siv, open, seal, split_nonce};
+use crate::aead::{NONCE_LEN, Siv, TAG_LEN, open, seal, split_nonce};
 use crate::secret::{AccountKey, random};
 
 const KEK_INFO: &[u8] = b"concierge recovery key v1";
