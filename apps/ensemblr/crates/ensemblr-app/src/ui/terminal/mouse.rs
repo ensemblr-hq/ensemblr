@@ -22,7 +22,7 @@ use crate::model::terminal::cell_at;
 /// Whether the link key and a click open `url`: on a terminal of another
 /// Machine only the web, since a path in it isn't one here.
 fn openable(url: &str, remote: bool) -> bool {
-    !remote || url.starts_with("http://") || url.starts_with("https://")
+    !remote || ensemblr_ui::markdown::is_web(url)
 }
 
 /// What a held button is doing.
@@ -357,6 +357,7 @@ mod link_tests {
     fn a_remote_terminal_opens_only_web_links() {
         assert!(openable("https://example.com/a", true));
         assert!(openable("http://example.com", true));
+        assert!(openable("HTTPS://example.com", true));
         assert!(!openable("file:///home/x/a.png", true));
         assert!(!openable("mailto:a@b.c", true));
     }
