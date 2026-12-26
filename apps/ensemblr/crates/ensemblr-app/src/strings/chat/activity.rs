@@ -513,4 +513,16 @@ mod label_tests {
         assert_eq!(tasks_label(1), "1 task");
         assert_eq!(tasks_label(3), "3 tasks");
     }
+
+    #[test]
+    fn a_chinese_cut_note_is_not_followed_by_a_comma() {
+        for language in [
+            ensemblr_lang::Language::ChineseSimplified,
+            ensemblr_lang::Language::ChineseTraditional,
+        ] {
+            ensemblr_lang::set(language);
+            let tip = super::copy_tail_tip(&super::cut(8_192, 3_000_000));
+            assert!(!tip.contains("。，"), "{tip}");
+        }
+    }
 }
