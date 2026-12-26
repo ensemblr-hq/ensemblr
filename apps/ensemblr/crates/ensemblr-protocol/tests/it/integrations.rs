@@ -133,15 +133,6 @@ fn work_on_issue_requests_and_answers_round_trip() {
         wire_round_trip::<Request>(&wire);
     }
 
-    let legacy: Request = serde_json::from_value(
-        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(legacy).unwrap(),
-        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": false}),
-    );
-
     wire_round_trip::<Response>(&json!({
         "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
         "created": true, "shown": false

@@ -166,7 +166,6 @@ pub enum IntegrationsRequest {
     /// Write the Ensemblr command → `Integrations(LinearScript)`.
     SetUpLinearScript {
         /// Allow replacing another program's custom script.
-        #[serde(default)]
         replace: bool,
     },
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
