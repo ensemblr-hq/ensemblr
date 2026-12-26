@@ -8,7 +8,7 @@
 use ensemblr_desktop::a11y;
 use gpui::App;
 #[cfg(target_os = "linux")]
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::runtime::Io;
 
@@ -25,7 +25,7 @@ use macos::answers;
 fn answers(io: &Io) -> UnboundedReceiver<bool> {
     io.forward(|answers| async move {
         let (changes, mut desktop) = unbounded_channel();
-        tokio::join!(a11y::follow(changes), async move {
+        tokio::join!(follow(changes), async move {
             while let Some(said) = desktop.recv().await {
                 if answers.send(said.reduce_motion.unwrap_or(false)).is_err() {
                     break;
@@ -33,6 +33,23 @@ fn answers(io: &Io) -> UnboundedReceiver<bool> {
             }
         });
     })
+}
+
+/// Sends what the desktop says into `changes`, now and after each change,
+/// while the portal answers. Returns nothing.
+///
+/// A failure is logged under the target and words Concierge has always used,
+/// so `CONCIERGE_LOG=concierge_app::state::motion=debug` says why motion is
+/// no longer reduced.
+#[cfg(target_os = "linux")]
+async fn follow(changes: UnboundedSender<a11y::Desktop>) {
+    if let Err(error) = a11y::watch(&changes).await {
+        tracing::debug!(
+            target: "concierge_app::state::motion::linux",
+            %error,
+            "can't follow the desktop's reduced-motion setting"
+        );
+    }
 }
 
 /// Starts following the system's setting on `io`, and hands each answer to

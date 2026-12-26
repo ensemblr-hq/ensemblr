@@ -69,7 +69,7 @@ pub(super) async fn follow(changes: UnboundedSender<Desktop>) {
 /// # Errors
 ///
 /// When the portal can't be reached or subscribed for motion.
-async fn watch(changes: &UnboundedSender<Desktop>) -> Result<(), ashpd::Error> {
+pub async fn watch(changes: &UnboundedSender<Desktop>) -> Result<(), ashpd::Error> {
     let connection = zbus::Connection::session().await?;
     let settings = Settings::with_connection(connection).await?;
     let motion = settings
@@ -79,6 +79,9 @@ async fn watch(changes: &UnboundedSender<Desktop>) -> Result<(), ashpd::Error> {
     let contrast = settings
         .receive_setting_changed_with_args::<u32>(APPEARANCE, CONTRAST)
         .await
+        .inspect_err(|error| {
+            tracing::debug!(%error, "can't follow the desktop's contrast setting");
+        })
         .ok()
         .map(|signals| signals.map(|_| ()));
     let gnome = settings
