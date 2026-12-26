@@ -278,38 +278,31 @@ fn mcp(tool: &str) -> Option<(String, String)> {
 
 /// An MCP call in words: a search with a query is "Searched Gmail for
 /// invoices"; anything else is "Used GitHub: create issue".
+///
+/// `server` and `name` are the tool's, `input` what it was called with, and
+/// `running` whether it has no result yet. Returns the line's words and what
+/// stands in the target's place.
 fn mcp_words(server: &str, name: &str, input: &Value, running: bool) -> (String, Option<String>) {
     let server = server_name(server);
     let query = ["query", "q", "search", "text"]
         .iter()
         .find_map(|field| input.get(field).and_then(Value::as_str));
     let searches = name.starts_with("search") || name.starts_with("find");
+    let arguments = [("server", server.as_str().into()), target()[0].clone()];
     match query.filter(|_| searches) {
         Some(query) => (
             if running {
-                tr_with(
-                    "tools-mcp-searching",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-searching", &arguments)
             } else {
-                tr_with(
-                    "tools-mcp-searched",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-searched", &arguments)
             },
             Some(query.to_owned()),
         ),
         None => (
             if running {
-                tr_with(
-                    "tools-mcp-using",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-using", &arguments)
             } else {
-                tr_with(
-                    "tools-mcp-used",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-used", &arguments)
             },
             Some(name.replace(['_', '-'], " ")),
         ),
