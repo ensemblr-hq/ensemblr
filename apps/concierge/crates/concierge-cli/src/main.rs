@@ -738,6 +738,9 @@ async fn switch_grant(
 /// Ctrl-C with `follow`, asking the daemon through `client`. Returns how the
 /// CLI exits.
 ///
+/// A Failed Task that isn't followed fails here, as it does when the
+/// reconnect path finds it so.
+///
 /// # Errors
 ///
 /// The Task is gone, or the daemon can't be asked.
@@ -763,7 +766,6 @@ pub(crate) async fn attach_task(
         TaskStatus::Idle | TaskStatus::Failed { .. }
     );
     if !follow && !busy {
-        // A Failed Task fails here as it does when the reconnect path finds it so.
         if let TaskStatus::Failed { message } = &state.task.status {
             eprintln!("{}", render::visible(message));
             return Ok(ExitCode::FAILURE);
