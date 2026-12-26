@@ -205,7 +205,7 @@ pub(crate) fn run() -> ExitCode {
 fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
     // macOS says so only while the app handles the launch, which is now.
     #[cfg(target_os = "macos")]
-    let at_login = crate::login_item::launched_at_login();
+    let at_login = ensemblr_desktop::login::main_app::launched_at_login();
     #[cfg(not(target_os = "macos"))]
     let at_login = false;
     if at_login {
@@ -543,12 +543,10 @@ fn open_share_picker(share: &Share, for_selection: bool, problem: Option<String>
 }
 
 /// The Share went to a Task: shows it in the Main window, then closes the
-/// picker, so a window stays open throughout.
+/// picker, so a window stays open throughout. `cx` opens and closes them.
 fn picked(cx: &mut App) {
     show_main_window(cx);
-    if let Some((picker, _)) = cx.global_mut::<Concierge>().share_picker.take() {
-        let _closed = picker.update(cx, |_, window, _| window.remove_window());
-    }
+    resident::close_share_picker(cx);
 }
 
 /// Opens the Quick panel and logs how long after the command that came from
