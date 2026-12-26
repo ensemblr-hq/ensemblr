@@ -29,6 +29,7 @@ use ensemblr_protocol::{
 pub(crate) use hold::holds_an_issue;
 
 use super::limit;
+use crate::control::ops::conversation::turn_open;
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 
@@ -102,11 +103,17 @@ fn picked_sessions(shared: &Shared) -> Vec<PickedSession> {
         .collect()
 }
 
-/// Whether `session` is at work: starting, running or waiting for the user.
+/// Whether `session` is at work: starting, running, waiting for the user, or
+/// waiting for its usage limit to reset, after which it continues by itself.
+/// The turn is asked about last: the switch goes only once the turn that
+/// continues is open.
 fn at_work(shared: &Shared, session: SessionId) -> bool {
     shared.live.hub.session(session).is_some_and(|feed| {
-        let state = feed.summary().state;
-        crate::links::working(state) || state == SessionState::AwaitingPlanReview
+        let summary = feed.summary();
+        crate::links::working(summary.state)
+            || summary.state == SessionState::AwaitingPlanReview
+            || summary.continue_at.is_some()
+            || turn_open(shared, session)
     })
 }
 

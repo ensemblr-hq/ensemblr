@@ -55,11 +55,16 @@ pub(super) fn write_gh(top: &Path) {
 }
 
 /// A fake Harness whose Sessions answer and end their turn.
-pub(super) fn fake() -> FakeConfig {
-    let script = Script::parse(Path::new("done.jsonl"), DONE).unwrap();
+fn fake() -> FakeConfig {
+    playing(DONE)
+}
+
+/// A fake Harness whose Sessions all play `script`.
+pub(super) fn playing(script: &str) -> FakeConfig {
+    let script = Script::parse(Path::new("work.jsonl"), script).unwrap();
     FakeConfig {
         rate: 50.0,
-        ..FakeConfig::new(BTreeMap::from([("done".to_owned(), script)]))
+        ..FakeConfig::new(BTreeMap::from([("work".to_owned(), script)]))
     }
 }
 
@@ -76,14 +81,22 @@ pub(super) fn on_github(fixture: &Fixture, tag: &str) {
 
 /// A Project on GitHub whose Base branch holds `settings`, on a daemon that
 /// can start Sessions.
-async fn picking(settings: &str) -> Fixture {
+pub(super) async fn picking(settings: &str) -> Fixture {
+    picking_with(settings, |config| config).await
+}
+
+/// [`picking`] on a daemon configured as `adjust` leaves it.
+pub(super) async fn picking_with(
+    settings: &str,
+    adjust: impl FnOnce(Config) -> Config,
+) -> Fixture {
     let fixture = Fixture::configured(settings, false, |top, config| {
         write_gh(top);
-        Config {
+        adjust(Config {
             gh: top.join("bin/gh"),
             fake: Some(fake()),
             ..config
-        }
+        })
     })
     .await;
     on_github(&fixture, "");
@@ -113,14 +126,14 @@ pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
 }
 
 /// Turns `build` on and runs it now, to its end.
-async fn run(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+pub(super) async fn run(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
     fixture.enable_declared("build").await;
     fixture.run_now("build").await.unwrap();
     ended(fixture).await
 }
 
 /// The newest run of `build` once it is over, with its report.
-async fn ended(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+pub(super) async fn ended(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
     fixture.wait_ended("build").await;
     let run = fixture.view("build").await.latest.unwrap();
     let report = run.pickup.clone().unwrap();
