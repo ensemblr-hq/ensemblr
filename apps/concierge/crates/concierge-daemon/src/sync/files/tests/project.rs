@@ -495,6 +495,32 @@ async fn a_base_that_cant_be_fetched_now_is_merged_on_a_later_pass() {
     assert_eq!(text(&file(&studio)).as_deref(), Some("ONE\n2\n3\nFOUR\n"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_only_touched_is_remembered_with_its_new_time() {
+    let (_server, laptop, _studio, project) = two_machines(32).await;
+    let file = directory(&laptop, &project).join("CLAUDE.md");
+    write(&file, "rules\n");
+    pass(&laptop, &project).await;
+    set_modified(&file, UNIX_EPOCH + Duration::from_secs(1000));
+
+    pass(&laptop, &project).await;
+
+    let root = directory(&laptop, &project);
+    let remembered = laptop
+        .shared
+        .store
+        .read(move |reader| reader.known_hashes_under(&root))
+        .await
+        .unwrap();
+    assert_eq!(
+        remembered
+            .iter()
+            .find(|known| known.path == file)
+            .map(|known| known.mtime_nanos),
+        Some(1_000_000_000_000)
+    );
+}
+
 async fn sequence(machine: &Machine) -> u64 {
     machine
         .shared

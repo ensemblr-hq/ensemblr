@@ -145,11 +145,11 @@ impl<'a> Pass<'a> {
                 if versions.base != here {
                     self.agree(key, here, false);
                 }
-                if let Some(found) = state.scanned.found.get(key)
-                    && found.cached.as_ref().map(|cached| cached.hash) != Some(found.hash)
-                {
+                if let Some(found) = state.scanned.found.get(key) {
                     let known = self.known(key, found);
-                    self.changes.remember.push(known);
+                    if found.cached.as_ref() != Some(&known) {
+                        self.changes.remember.push(known);
+                    }
                 }
                 Ok(())
             }
