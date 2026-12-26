@@ -55,6 +55,13 @@ pub(crate) struct Node {
 impl Node {
     /// A daemon that hasn't joined, listening on loopback once it does.
     pub(crate) async fn start() -> Self {
+        let node = Self::unconfigured().await;
+        listen_on_loopback(&node.client).await;
+        node
+    }
+
+    /// A daemon that hasn't joined and was told nothing about listening.
+    pub(crate) async fn unconfigured() -> Self {
         let top = tempfile::tempdir().unwrap();
         let places = Places::under(&top.path().join("dirs"));
         let config = Config {
@@ -65,7 +72,6 @@ impl Node {
         let client = Client::connect(daemon.socket(), "fleet-test")
             .await
             .unwrap();
-        listen_on_loopback(&client).await;
         Self {
             _daemon: daemon,
             client,

@@ -156,11 +156,7 @@ async fn delete_value(
     if account.is_some_and(|id| accounts.contains(id)) {
         return None;
     }
-    Some(
-        delete_account(keyring, key, account)
-            .await
-            .unwrap_or(Ok(())),
-    )
+    Some(delete_account(keyring, key, account).await)
 }
 
 /// Removes the stamp filed under `key`.
@@ -175,30 +171,29 @@ fn drop_stamp(shared: &Shared, key: &ItemKey) -> Result<(), String> {
     })
 }
 
-/// Deletes every secret of the account `key` with the local id `account`;
-/// `None` when there is no such id to delete under.
+/// Deletes every secret of the account `key` with the local id `account` from
+/// `keyring`. With no id there is nothing to delete under.
+///
+/// # Errors
+///
+/// [`Failure::Internal`] for an id that doesn't parse, or the keyring's refusal.
 async fn delete_account(
     keyring: &Keyring,
     key: &ItemKey,
     account: Option<&str>,
-) -> Option<Result<(), Failure>> {
-    let account = account?;
-    let family = match key {
-        ItemKey::Infisical { .. } => keys::infisical_all(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::Kaneo { .. } => kaneo_family(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::Linear { .. } => keys::linear_all(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => return None,
+) -> Result<(), Failure> {
+    let Some(account) = account else {
+        return Ok(());
     };
-    Some(keyring.delete_prefix(&family).await.map(drop))
+    let family = match key {
+        ItemKey::Infisical { .. } => {
+            keys::infisical_all(account.parse().map_err(|_| Failure::Internal)?)
+        }
+        ItemKey::Kaneo { .. } => kaneo_family(account.parse().map_err(|_| Failure::Internal)?),
+        ItemKey::Linear { .. } => keys::linear_all(account.parse().map_err(|_| Failure::Internal)?),
+        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => return Ok(()),
+    };
+    keyring.delete_prefix(&family).await.map(drop)
 }
 
 /// Deletes moved keys encoded in `sources` for `key` from `keyring` unless `rows` still names them,
