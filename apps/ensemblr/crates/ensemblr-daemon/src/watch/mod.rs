@@ -184,7 +184,8 @@ impl Watch {
 
     /// Starts watching `workspace`'s worktree and git, sending its batches
     /// to `sink`, in place of whatever it watched before. Blocks while it
-    /// walks the worktree.
+    /// walks the worktree. Git's `refs` folder is watched whole, so the first
+    /// ref of a remote never fetched is heard.
     ///
     /// # Errors
     ///
@@ -205,8 +206,7 @@ impl Watch {
         let mut wanted = vec![
             (git_dir.clone(), RecursiveMode::NonRecursive),
             (common.clone(), RecursiveMode::NonRecursive),
-            (heads.clone(), RecursiveMode::Recursive),
-            (remotes.clone(), RecursiveMode::Recursive),
+            (common.join("refs"), RecursiveMode::Recursive),
         ];
         // Git's paths come first, so they are watched even past the limit.
         wanted.extend(platform::worktree(&worktree));
@@ -432,6 +432,7 @@ impl Registration {
             || path == self.packed_refs
             || path == self.config
             || self.refs.iter().any(|refs| path.starts_with(refs))
+            || self.refs[1].parent() == Some(path)
     }
 }
 
@@ -873,6 +874,25 @@ mod tests {
     }
 
     #[test]
+    fn the_first_ref_of_a_remote_never_fetched_sends_a_ref_batch() {
+        let repo = repo("bach");
+        fs::remove_dir_all(repo.root.join(".git/refs/remotes")).unwrap();
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        git(
+            &repo.git.worktree,
+            &["update-ref", "refs/remotes/origin/bach", "HEAD"],
+        );
+
+        while !batches
+            .recv_timeout(crate::PATIENCE)
+            .expect("no batch came")
+            .refs
+        {}
+    }
+
+    #[test]
     fn workspaces_of_one_project_share_its_git_directory() {
         let repo = repo("bach");
         let other = repo.root.parent().unwrap().join("handel");
@@ -893,12 +913,12 @@ mod tests {
             git_dir: repo.root.join(".git/worktrees/handel"),
             ..repo.git.clone()
         };
-        let heads = repo.root.join(".git/refs/heads").canonicalize().unwrap();
+        let refs = repo.root.join(".git/refs").canonicalize().unwrap();
         let holders = |watch: &Watch| {
             super::lock(&watch.registry)
                 .watches
                 .held
-                .get(&heads)
+                .get(&refs)
                 .copied()
         };
         let watching = watching();
