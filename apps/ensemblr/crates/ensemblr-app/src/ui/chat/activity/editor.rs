@@ -258,14 +258,7 @@ impl GoalEditor {
         if !pending && (self.seen_pending || confirmed) {
             self.submitted = None;
             if !failed {
-                timeline.update(cx, |timeline, cx| {
-                    let back = timeline
-                        .activity()
-                        .goal
-                        .is_some()
-                        .then_some(ActivityPopover::Goal);
-                    timeline.set_activity_popover(back, cx);
-                });
+                self.cancel(cx);
             }
         }
         cx.notify();
