@@ -591,6 +591,21 @@ mod tests {
         }
     }
 
+    /// A user message holding `content`, from the Subagent of the call
+    /// `parent` or else from the user's side of Claude's own turn.
+    fn user(content: Vec<ContentBlock>, parent: Option<&str>) -> UserMessage {
+        UserMessage {
+            message: UserContent {
+                content,
+                extra: Map::new(),
+            },
+            parent_tool_use_id: parent.map(str::to_owned),
+            session_id: String::new(),
+            tool_use_result: None,
+            extra: Map::new(),
+        }
+    }
+
     #[test]
     fn an_assistant_message_keeps_its_text_and_tool_calls_but_not_its_thinking() {
         let message = assistant(vec![
@@ -620,24 +635,18 @@ mod tests {
 
     #[test]
     fn a_tool_result_keeps_its_text_and_whether_it_failed() {
-        let message = UserMessage {
-            message: UserContent {
-                content: vec![
-                    ContentBlock::text("[Request interrupted by user]"),
-                    ContentBlock::ToolResult {
-                        tool_use_id: "call-1".to_owned(),
-                        content: json!([{"type": "text", "text": "denied"}]),
-                        is_error: true,
-                        extra: Map::new(),
-                    },
-                ],
-                extra: Map::new(),
-            },
-            parent_tool_use_id: None,
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+        let message = user(
+            vec![
+                ContentBlock::text("[Request interrupted by user]"),
+                ContentBlock::ToolResult {
+                    tool_use_id: "call-1".to_owned(),
+                    content: json!([{"type": "text", "text": "denied"}]),
+                    is_error: true,
+                    extra: Map::new(),
+                },
+            ],
+            None,
+        );
 
         let activities = user_activities(task(), &message);
 
@@ -651,21 +660,15 @@ mod tests {
 
     #[test]
     fn a_call_a_permission_rule_refused_records_as_refused() {
-        let message = UserMessage {
-            message: UserContent {
-                content: vec![ContentBlock::ToolResult {
-                    tool_use_id: "call-1".to_owned(),
-                    content: json!("Permission to use Write has been denied."),
-                    is_error: true,
-                    extra: Map::new(),
-                }],
+        let message = user(
+            vec![ContentBlock::ToolResult {
+                tool_use_id: "call-1".to_owned(),
+                content: json!("Permission to use Write has been denied."),
+                is_error: true,
                 extra: Map::new(),
-            },
-            parent_tool_use_id: None,
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+            }],
+            None,
+        );
 
         let activities = user_activities(task(), &message);
 
@@ -693,21 +696,15 @@ mod tests {
                 },
             ])
         };
-        let result = UserMessage {
-            message: UserContent {
-                content: vec![ContentBlock::ToolResult {
-                    tool_use_id: "toolu_read".to_owned(),
-                    content: json!("alpha"),
-                    is_error: false,
-                    extra: Map::new(),
-                }],
+        let result = user(
+            vec![ContentBlock::ToolResult {
+                tool_use_id: "toolu_read".to_owned(),
+                content: json!("alpha"),
+                is_error: false,
                 extra: Map::new(),
-            },
-            parent_tool_use_id: Some("toolu_agent".to_owned()),
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+            }],
+            Some("toolu_agent"),
+        );
 
         let activities: Vec<TaskActivity> = assistant_activities(task(), &said)
             .into_iter()
