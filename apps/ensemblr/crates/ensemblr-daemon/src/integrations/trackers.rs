@@ -4,7 +4,7 @@
 //! no issues and no failure; `origin`'s repository, or with
 //! `show_upstream_issues` the `upstream` or default one) and every
 //! connected Tracker account's cached unstarted issues, each
-//! with its takers from the Projects' `[linear] teams`, less this
+//! with its takers from the Projects' Issue links, less this
 //! Machine's dismissals and the issues a live Workspace was created from.
 //!
 //! `SubscribeTrackers` sends every issue once, then deltas through a

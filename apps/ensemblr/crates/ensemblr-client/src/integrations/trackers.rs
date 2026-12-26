@@ -5,9 +5,9 @@
 
 use std::fmt;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::Attachment;
-use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
+use ensemblr_core::integrations::{IssueLink, LinkTracker, TrackerIssue, TrackerKey};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::{
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, Request, Response,
     SourceFreshness, Update,
@@ -58,6 +58,28 @@ impl Client {
             IntegrationsResponse::Freshness { freshness } => Ok(freshness),
             _ => Err(ClientError::Unexpected),
         }
+    }
+
+    /// Makes `links` what `project` takes issues of `tracker` from, on every
+    /// Machine of the Fleet; an empty list takes every issue, and `None` goes
+    /// back to what its `settings.toml` names (ADR 0276).
+    ///
+    /// # Errors
+    ///
+    /// `unknown_project`, `invalid_request` for a list the tracker can't keep,
+    /// or a [`ClientError`] when the daemon can't be reached.
+    pub async fn set_issue_links(
+        &self,
+        project: ProjectId,
+        tracker: LinkTracker,
+        links: Option<Vec<IssueLink>>,
+    ) -> Result<(), ClientError> {
+        self.integrations_done(IntegrationsRequest::SetIssueLinks {
+            project,
+            tracker,
+            links,
+        })
+        .await
     }
 
     /// Leaves `key` off this Machine's Backlog; nothing is written to the

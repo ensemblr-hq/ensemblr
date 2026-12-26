@@ -83,6 +83,8 @@ pub(in crate::fleet) async fn take_in(
         for item in items {
             let outcome = if item.key.is_row() {
                 take_row(shared, me, &item).await
+            } else if matches!(item.key, ItemKey::IssueLinks { .. }) {
+                super::links::take_links(shared, me, &item).await
             } else {
                 take_account(shared, me, &item, None).await
             };
@@ -96,7 +98,7 @@ pub(in crate::fleet) async fn take_in(
     Ok(taken)
 }
 
-/// What a received account comes to here.
+/// What a received account or list of Issue links comes to here.
 pub(super) enum Met {
     /// What is held here stays; whether it took a new stamp.
     Kept(bool),
@@ -104,7 +106,7 @@ pub(super) enum Met {
     Taken(Stamp),
 }
 
-/// Decides between the received account `item` and what `shared` holds as
+/// Decides between the received account or Issue links `item` and what `shared` holds as
 /// `me`, and files the next stamp when ours is kept over the Fleet's. The
 /// caller holds the items lock.
 ///

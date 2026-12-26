@@ -13,6 +13,8 @@
 //!   (the Integrations subscription).
 //! - Builder C: `trackers` (GitHub's issues, the Backlog, dismissals, the
 //!   Trackers subscription, Workspaces from issues).
+//! - `links`: which teams and projects a repository takes issues from
+//!   (ADR 0276).
 //!
 //! [`local::LOCAL`] holds the local tables every part writes, the store's
 //! `LOCAL_V11`. Nothing here
@@ -24,6 +26,7 @@ pub(crate) mod infisical;
 pub(crate) mod kaneo;
 pub(crate) mod keyring;
 pub(crate) mod linear;
+pub(crate) mod links;
 pub(crate) mod local;
 pub(crate) mod secrets;
 pub(crate) mod tracker;
@@ -179,6 +182,11 @@ pub(crate) async fn handle(
         | R::DismissTrackerIssue { .. }
         | R::RestoreTrackerIssue { .. }
         | R::IssueSeed { .. }) => trackers::handle(shared, request).await,
+        R::SetIssueLinks {
+            project,
+            tracker,
+            links,
+        } => links::set(shared, project, tracker, links).await,
     }
 }
 

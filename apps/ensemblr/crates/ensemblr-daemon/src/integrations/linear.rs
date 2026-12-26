@@ -111,7 +111,8 @@ pub(crate) struct Linear {
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
-/// tracker, title and page, and its team for `[linear] teams`.
+/// tracker, title and page, and its team and Linear project for the
+/// Project's Issue links.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinearIssueSource {
     /// `Tracker::Linear` with the organization, id, identifier and team.
@@ -122,6 +123,8 @@ pub(crate) struct LinearIssueSource {
     pub(crate) url: String,
     /// Its team.
     pub(crate) team: TeamRef,
+    /// Its Linear project's id, if it is in one.
+    pub(crate) project: Option<String>,
 }
 
 /// Runs tracker `request` on `shared` and returns its response or typed refusal.
@@ -380,7 +383,14 @@ pub(crate) async fn issue_source(
         title: found.title,
         url: found.url,
         team,
+        project: found.project.and_then(|project| project.id),
     })
+}
+
+/// The Linear project of each cached issue, by organization and issue id
+/// ([`cache::project_ids`]).
+pub(crate) fn project_ids(shared: &Shared) -> HashMap<(String, String), String> {
+    cache::project_ids(shared)
 }
 
 /// The unstarted issues of every connected account, from the cache, each

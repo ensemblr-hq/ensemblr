@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker};
 use ensemblr_core::{ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
     ControlRequest, ControlResponse, ControlUpdate, Failure, IntegrationsFailure,
@@ -413,4 +414,89 @@ async fn script_requests_read_and_write_the_injected_home() {
         );
     }
     assert!(file.is_file());
+}
+
+/// Makes `links` the Linear pick of `project` through the request dispatcher.
+async fn pick(shared: &Arc<Shared>, project: ProjectId, links: Vec<IssueLink>) {
+    let request = Request::Integrations(IntegrationsRequest::SetIssueLinks {
+        project,
+        tracker: LinkTracker::Linear,
+        links: Some(links),
+    });
+    assert_eq!(
+        crate::ops::answer(shared, request).await,
+        Ok(Response::Done)
+    );
+}
+
+/// Verifies that a picked link wins over the settings file, chooses the Project
+/// and refuses the issues it doesn't name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picked_link_chooses_the_project_and_refuses_other_issues() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.put_in_project("a-1", "next", "Ensemblr Next");
+    sign_in(shared, &fake, "org-a").await;
+    let first = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let (other, second) = second_project(&fixture).await;
+    takes(&other, "OTHER");
+    takes(&fixture.temp.path().join("repo"), "ENG");
+    let next = IssueLink {
+        kind: LinkKind::Project,
+        id: "next".to_owned(),
+        name: "Ensemblr Next".to_owned(),
+    };
+    pick(shared, second, vec![next.clone()]).await;
+    pick(
+        shared,
+        first,
+        vec![IssueLink {
+            id: "elsewhere".to_owned(),
+            ..next
+        }],
+    )
+    .await;
+
+    let (workspace, _, _) = opened(&open(shared, "ENG-1", None).await.unwrap());
+    assert_eq!(
+        shared.state.records().workspaces[&workspace]
+            .workspace
+            .project,
+        second
+    );
+    assert!(matches!(
+        open(shared, "ENG-2", Some(other)).await,
+        Err(Failure::Integrations(IntegrationsFailure::IssueNotTaken { project }))
+            if project == second
+    ));
+}
+
+/// Verifies that an issue cached before its project was asked for gets the
+/// project's id from the next sync though the issue itself didn't change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cached_issue_without_its_project_gets_it_from_the_next_sync() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    let key = ("org-a".to_owned(), "a-1".to_owned());
+    let refresh = || {
+        crate::ops::answer(
+            shared,
+            Request::Integrations(IntegrationsRequest::RefreshTrackers { force: true }),
+        )
+    };
+    refresh().await.unwrap();
+    assert_eq!(super::super::project_ids(shared).get(&key), None);
+
+    fake.put_in_project("a-1", "next", "Ensemblr Next");
+    refresh().await.unwrap();
+
+    assert_eq!(
+        super::super::project_ids(shared)
+            .get(&key)
+            .map(String::as_str),
+        Some("next")
+    );
 }

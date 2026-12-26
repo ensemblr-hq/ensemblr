@@ -254,10 +254,10 @@ fn the_forge_migration_carries_a_github_repository_and_its_issues_over() {
     assert_eq!(old, 0);
 }
 
-/// Opens the schema of the release before, whose issue cache has no `forge_id`,
-/// and checks the column arrives without a version that release would refuse.
+/// Opens the schema of an earlier release, whose issue cache has no `forge_id`,
+/// and checks the column arrives once, beside what the migrations add.
 #[test]
-fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
+fn the_issue_cache_of_an_earlier_release_gains_the_forge_id() {
     const RELEASED_SCHEMA: u32 = 26;
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("store.sqlite");
@@ -289,7 +289,7 @@ fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, RELEASED_SCHEMA);
+    assert_eq!(version, super::SCHEMA_VERSION);
     assert_eq!(id(&connection, 1), None);
     connection.execute(insert, [2]).unwrap();
     connection
@@ -305,6 +305,49 @@ fn the_issue_cache_gains_the_forge_id_without_raising_the_schema_version() {
     let connection = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(id(&connection, 1).as_deref(), Some("I_1"));
     assert_eq!(id(&connection, 2), None);
+}
+
+/// Opens the schema before Issue links were kept, and checks the table and the
+/// issue cache's project column arrive with the cached issues still there.
+#[test]
+fn issue_links_and_the_cached_project_are_added_to_a_store_without_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("store.sqlite");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let before = MIGRATIONS
+        .iter()
+        .position(|migration| *migration == crate::integrations::local::LOCAL_ISSUE_LINKS)
+        .unwrap();
+    assert_eq!(before, 26);
+    for migration in &MIGRATIONS[..before] {
+        connection.execute_batch(migration).unwrap();
+    }
+    connection
+        .execute(
+            "INSERT INTO linear_issues (account, id, identifier, team_id, team_key, title, \
+             state_id, state_type, priority, url, updated_at, scopes) \
+             VALUES ('a', 'i', 'ENG-1', 't', 'ENG', 'T', 's', 'unstarted', 0, 'u', 'x', 1)",
+            [],
+        )
+        .unwrap();
+    connection
+        .pragma_update(None, "user_version", u32::try_from(before).unwrap())
+        .unwrap();
+    drop(connection);
+
+    let store = Store::open(&path).unwrap();
+
+    store
+        .read(|db| {
+            let project: Option<String> =
+                db.query_row("SELECT project_id FROM linear_issues", [], |row| row.get(0))?;
+            assert_eq!(project, None);
+            let picks: i64 =
+                db.query_row("SELECT count(*) FROM issue_links", [], |row| row.get(0))?;
+            assert_eq!(picks, 0);
+            Ok(())
+        })
+        .unwrap();
 }
 
 /// Opens the schema before Kaneo's migration through the normal store migration, preserving existing identities.

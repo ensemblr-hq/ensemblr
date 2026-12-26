@@ -4,6 +4,7 @@
 //! folders or network.
 
 mod linear;
+mod links;
 mod whole_fleet;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -783,6 +784,7 @@ async fn a_locked_keyring_refuses_the_exchange_and_shows_no_prompt() {
 #[tokio::test(flavor = "multi_thread")]
 async fn members_in_step_send_no_value() {
     let (a, b, _fake) = sharing().await;
+    links::share_a_pick(&a, &b).await;
     let sent = (
         a.shared().fleet.values_sent(),
         b.shared().fleet.values_sent(),

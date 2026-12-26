@@ -1,11 +1,12 @@
-//! What this Machine shares with its Fleet (ADR 0259): the accounts and
-//! Secret rows it holds as items, what it takes from a received one, and what
+//! What this Machine shares with its Fleet (ADR 0259, 0276): the accounts,
+//! Secret rows and Issue links it holds as items, what it takes from a received one, and what
 //! leaving forgets.
 //!
 //! An item's stamp is in `fleet_items`, a tombstone's too. A shared row sits
 //! under `fleet_app` or under a Project's `origin`; what a Machine had before
 //! it shared anything has no stamp and travels at `revision` 0 from where it
-//! is. Values are in the keyring only, and everything here reaches it through
+//! is. A repository's Issue links are in `issue_links` and are no secret.
+//! Every other value is in the keyring only, and everything here reaches it through
 //! [`Keyring::quiet`](crate::integrations::keyring::Keyring::quiet), so no
 //! other Machine's call puts up a prompt.
 //!
@@ -15,6 +16,7 @@
 mod defer;
 mod leave;
 mod linear;
+mod links;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -37,7 +39,9 @@ pub(super) use take::{raise, take_in};
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
-use crate::integrations::{feed, infisical, kaneo, linear as tracker, trackers};
+use crate::integrations::{
+    feed, infisical, kaneo, linear as tracker, links as issue_links, trackers,
+};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -52,19 +56,21 @@ pub(crate) enum Place {
     Kaneo(KaneoAccountId),
     /// A Secret row: shared, or still the Machine's own.
     Row(RowPlace),
+    /// The Issue links picked for a repository, which its key alone names.
+    Links,
     /// Nowhere: the stamp is a tombstone.
     Gone,
 }
 
 impl Place {
     /// The local id of the account here, as `fleet_items` keeps it; `None`
-    /// for a row and a tombstone.
+    /// for a row, Issue links and a tombstone.
     fn account(&self) -> Option<String> {
         match self {
             Self::Linear(id) => Some(id.to_string()),
             Self::Infisical(id) => Some(id.to_string()),
             Self::Kaneo(id) => Some(id.to_string()),
-            Self::Row(_) | Self::Gone => None,
+            Self::Row(_) | Self::Links | Self::Gone => None,
         }
     }
 }
@@ -148,7 +154,7 @@ fn put(
 }
 
 /// A change the user made to a shared item: a connect, a disconnect, a set or
-/// a delete.
+/// a delete, or Issue links picked or dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct Change {
     /// What changed.
@@ -158,7 +164,8 @@ pub(crate) struct Change {
     pub(crate) me: Option<MachineKey>,
     /// Whether it was disconnected or deleted.
     pub(crate) deleted: bool,
-    /// The credential's age ([`Stamp::fresh`]); 0 for a row.
+    /// The credential's age, or when Issue links were picked
+    /// ([`Stamp::fresh`]); 0 for a row.
     pub(crate) fresh: i64,
     /// Whether this change replaces an item already held before it was stamped.
     pub(crate) existing: bool,
@@ -191,6 +198,15 @@ impl Change {
         };
         put(sql, &self.key, &stamp, account)
     }
+}
+
+/// Whether `sql` holds a stamp for `key`, a tombstone's too.
+///
+/// # Errors
+///
+/// When the table can't be read.
+pub(crate) fn stamped(sql: &Connection, key: &ItemKey) -> Result<bool, StoreError> {
+    Ok(stamp_of(sql, key)?.is_some())
 }
 
 /// Every stamp, by item.
@@ -288,15 +304,18 @@ fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
 /// Everything this Machine, whose key is `me`, holds as an item. A stamp
 /// whose value is gone ([`leftovers`]) is no item, and neither is a row
 /// marked "Only on this Machine", nor an account that was Reconnect required
-/// before it was shared.
+/// before it was shared. Issue links picked before their repository had an
+/// `origin` are filed under it first. The caller holds the items lock.
 ///
 /// # Errors
 ///
-/// When the tables can't be read.
+/// When the tables can't be read, or the links not moved.
 pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, Held>, StoreError> {
+    issue_links::settle(shared, Some(me))?;
     let stamps = stamps(shared)?;
     let accounts = accounts(shared)?;
     let rows = rows::all(shared)?;
+    let picks = issue_links::shareable(shared)?;
     let mut held = BTreeMap::new();
     for (key, (stamp, account)) in &stamps {
         let place = if stamp.deleted {
@@ -305,6 +324,11 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
             RowPlace::shared(key)
                 .filter(|(place, name)| rows.iter().any(|row| row.is(place, name)))
                 .map(|(place, _)| (Place::Row(place), true))
+        } else if matches!(key, ItemKey::IssueLinks { .. }) {
+            picks
+                .iter()
+                .any(|(picked, _)| picked == key)
+                .then_some((Place::Links, true))
         } else {
             accounts
                 .iter()
@@ -337,6 +361,13 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
                 usable: true,
             });
         }
+    }
+    for (key, picked_at) in picks {
+        held.entry(key).or_insert(Held {
+            stamp: unshared(picked_at),
+            place: Place::Links,
+            usable: true,
+        });
     }
     let mut places = HashMap::new();
     for row in rows {
@@ -431,6 +462,12 @@ async fn value_of(
                 .zip(updated_at)
                 .map(|(value, updated_at)| ItemValue::Row { value, updated_at })
         }
+        (key, Place::Links) => shared
+            .state
+            .store()
+            .read(|sql| issue_links::shared_pick(sql, key))
+            .map_err(|_| UNREADABLE)?
+            .map(|links| ItemValue::IssueLinks { links }),
         (_, Place::Infisical(id)) => {
             let secret = read(&keyring, &keys::infisical_client_secret(*id)).await?;
             infisical::account::try_identities(shared)
@@ -664,7 +701,7 @@ pub(crate) fn kaneo_family(id: KaneoAccountId) -> Key {
     Key::new(format!("kaneo:{id}:credential"))
 }
 
-/// Tells the apps that the accounts and rows changed.
+/// Tells the apps that the accounts, rows and Issue links changed.
 pub(crate) fn publish(shared: &Arc<Shared>) {
     feed::changed(shared);
     feed::linear_changed(shared, None);

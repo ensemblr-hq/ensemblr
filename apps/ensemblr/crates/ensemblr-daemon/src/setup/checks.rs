@@ -679,12 +679,9 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
 
 /// Returns the advisory Kaneo Setup outcome for `shared`, opening Integrations for repairs.
 fn kaneo(shared: &Shared) -> Outcome {
-    let configured = shared.state.records().projects.values().any(|entry| {
-        !crate::settings::read(&entry.place.path)
-            .settings
-            .kaneo_projects
-            .is_empty()
-    });
+    let configured = crate::integrations::links::all(shared)
+        .iter()
+        .any(|(_, links)| !links.kaneo.is_empty());
     if !configured {
         return Outcome::passed(Vec::new());
     }

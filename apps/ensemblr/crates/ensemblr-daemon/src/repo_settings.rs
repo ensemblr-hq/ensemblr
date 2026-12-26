@@ -17,10 +17,12 @@ use std::sync::Arc;
 use ensemblr_core::settings::{self, Parsed};
 use ensemblr_core::{DiagnosticCode, Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{
-    MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure, SettingsResponse,
+    IssueLinksView, MergePreview, MergeToken, RepoFile, RepoSettingsView, SettingsFailure,
+    SettingsResponse, TrackerLinks,
 };
 use ensemblr_protocol::{Failure, Response, WorkState};
 
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::{files, settings as layer, user_config, workspaces};
 use merge::{Inputs, Merged};
@@ -53,6 +55,7 @@ pub(crate) async fn read(
     let stranded = merge::stranded(&shared.config, &root).await?;
     let data = layer::layer_data(shared, project, parsed.settings.clone())?;
     let app = user_config::resolved(shared);
+    let issue_links = issue_links(shared, project, &root);
     let gh_login = workspaces::login_for_root(shared, &root).await;
     let keys = read::keys(&read::Inputs {
         layers: data.layers(),
@@ -69,10 +72,29 @@ pub(crate) async fn read(
             keys,
             scripts: parsed.settings.scripts,
             infisical: parsed.settings.infisical,
+            issue_links,
             diagnostics: parsed.diagnostics,
             stranded,
         }),
     }))
+}
+
+/// The Issue links of `project`, whose checkout is at `root`: what was picked
+/// on `shared` and what the checkout's own file names, which is the one every
+/// reader of the links uses.
+fn issue_links(shared: &Shared, project: ProjectId, root: &Path) -> IssueLinksView {
+    let picked = links::Picks::read(shared).of(project, root);
+    let file = links::file(&layer::read(root).settings);
+    IssueLinksView {
+        linear: TrackerLinks {
+            picked: picked.linear,
+            file: file.linear,
+        },
+        kaneo: TrackerLinks {
+            picked: picked.kaneo,
+            file: file.kaneo,
+        },
+    }
 }
 
 /// The settings file in `dir`, where it stands, and the `.worktreeinclude`

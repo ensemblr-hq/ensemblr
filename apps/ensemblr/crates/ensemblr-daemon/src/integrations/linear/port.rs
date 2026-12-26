@@ -55,6 +55,10 @@ pub(super) fn issue(
         title: found.title.clone(),
         team_id: found.team.id.clone(),
         team_key: found.team.key.clone(),
+        project_id: found
+            .project
+            .as_ref()
+            .and_then(|project| project.id.clone()),
         state_id: found.state.id.clone(),
         state: Some(state),
         assignee_id: found.assignee.as_ref().map(|user| user.id.clone()),

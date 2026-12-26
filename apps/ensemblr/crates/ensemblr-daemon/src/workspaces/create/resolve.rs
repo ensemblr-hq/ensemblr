@@ -7,7 +7,7 @@ use std::sync::Arc;
 use ensemblr_core::{BranchName, ProjectId, Source};
 use ensemblr_protocol::{Failure, SourceRequest};
 
-use crate::settings;
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::workspaces::sources;
 
@@ -29,9 +29,8 @@ pub(super) struct Resolved {
     pub(super) prompt: Option<String>,
 }
 
-/// Resolves the `request` in `shared` for the checkout at `root` and its
-/// using GitHub or the Project's allowed Linear `teams` as
-/// needed. Returns the source or a validation or lookup failure. A duplicate
+/// Resolves the `request` in `shared` for `project`, whose checkout is at
+/// `root`, using its forge or the Issue links in effect for it as needed. Returns the source or a validation or lookup failure. A duplicate
 /// uses its source branch as the Base branch so its diff shows only new work.
 ///
 /// # Errors
@@ -39,7 +38,7 @@ pub(super) struct Resolved {
 pub(super) async fn resolve(
     shared: &Arc<Shared>,
     root: &Path,
-    (project, teams): (ProjectId, Option<Vec<String>>),
+    project: ProjectId,
     request: SourceRequest,
 ) -> Result<Resolved, Failure> {
     Ok(match request {
@@ -95,12 +94,9 @@ pub(super) async fn resolve(
             }
         }
         SourceRequest::LinearIssue { account, issue } => {
+            let links = links::in_effect(shared, project, root).linear;
             let linked = crate::integrations::trackers::linear_source(
-                shared,
-                project,
-                teams.as_deref(),
-                account,
-                &issue,
+                shared, project, &links, account, &issue,
             )
             .await?;
             Resolved {
@@ -121,7 +117,7 @@ async fn resolve_kaneo(
     account: ensemblr_core::integrations::KaneoAccountId,
     issue: &ensemblr_core::integrations::KaneoIssueId,
 ) -> Result<Resolved, Failure> {
-    let claims = settings::read(root).settings.kaneo_projects;
+    let claims = links::in_effect(shared, project, root).kaneo;
     let linked =
         crate::integrations::trackers::kaneo_source(shared, project, &claims, account, issue)
             .await?;

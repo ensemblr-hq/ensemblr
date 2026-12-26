@@ -10,6 +10,7 @@
 use std::fs;
 
 use crate::support::{Fixture, add_project, create, new_workspace};
+use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker, file_links};
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::layers::{PersonalSetting, Provenance};
 use ensemblr_core::permission::PermissionMode;
@@ -19,7 +20,7 @@ use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
     LayerValue, RepoFile, RepoKey, RepoKeyView, RepoSettingsView, SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Request, Response, SourceRequest};
+use ensemblr_protocol::{IntegrationsRequest, Request, Response, SourceRequest};
 use serde_json::json;
 
 const CONCIERGE: &str =
@@ -153,5 +154,41 @@ async fn a_device_at_the_settings_path_reads_as_missing() {
     let view = view(&daemon, project, None).await;
 
     assert_eq!(view.file, RepoFile::Missing);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn picked_issue_links_stand_beside_the_files_and_survive_a_restart() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
+    fs::write(
+        fixture.root.join(FILE),
+        "[linear]\nteams = [\"ENG\"]\n\n[kaneo]\nprojects = [\"web\"]\n",
+    )
+    .unwrap();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    let next = IssueLink {
+        kind: LinkKind::Project,
+        id: "next".to_owned(),
+        name: "Ensemblr Next".to_owned(),
+    };
+    let answer = daemon
+        .request(Request::Integrations(IntegrationsRequest::SetIssueLinks {
+            project,
+            tracker: LinkTracker::Linear,
+            links: Some(vec![next.clone()]),
+        }))
+        .await;
+    assert_eq!(answer, Ok(Response::Done));
+    daemon.close();
+
+    let daemon = fixture.open();
+    let shown = view(&daemon, project, None).await.issue_links;
+
+    assert_eq!(shown.linear.picked, Some(vec![next]));
+    assert_eq!(shown.linear.file, file_links(&["ENG".to_owned()]));
+    assert_eq!(shown.kaneo.picked, None);
+    assert_eq!(shown.kaneo.file, file_links(&["web".to_owned()]));
     daemon.close();
 }

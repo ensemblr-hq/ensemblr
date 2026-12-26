@@ -10,7 +10,9 @@ use super::{
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use ensemblr_core::{
     SessionId, Tracker,
-    integrations::{IssueCapabilities, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef},
+    integrations::{
+        IssueCapabilities, IssueLink, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef,
+    },
     review::merge::LinkedIssue,
     setup::CheckProblem,
 };
@@ -397,10 +399,16 @@ impl TrackerAccounts for Implementation {
                     cache::tables(shared, a.id).is_ok_and(|t| {
                         t.projects
                             .iter()
-                            .any(|p| p.id == claim || p.slug.eq_ignore_ascii_case(&claim))
+                            .any(|p| claim.names_container(&p.id, &p.slug))
                     })
                 });
-                (!reached).then_some(CheckProblem::KaneoUnreachable { project: claim })
+                (!reached).then_some(CheckProblem::KaneoUnreachable {
+                    project: if claim.name.is_empty() {
+                        claim.id
+                    } else {
+                        claim.name
+                    },
+                })
             })
             .collect();
         if missing.is_empty() {
@@ -469,19 +477,12 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
     }
 }
 
-/// Returns every explicit repository Kaneo project claim stored in `shared`'s checkouts.
-fn repository_claims(shared: &Shared) -> Vec<String> {
-    shared
-        .state
-        .records()
-        .projects
-        .values()
-        .flat_map(|entry| {
-            crate::settings::read(&entry.place.path)
-                .settings
-                .kaneo_projects
-        })
-        .collect::<Vec<_>>()
+/// Returns the Kaneo projects the Issue links in effect for `shared`'s Projects name.
+fn repository_claims(shared: &Shared) -> Vec<IssueLink> {
+    crate::integrations::links::all(shared)
+        .into_iter()
+        .flat_map(|(_, links)| links.kaneo)
+        .collect()
 }
 
 /// Returns the problem an account in `state` reports, none while it is connected.

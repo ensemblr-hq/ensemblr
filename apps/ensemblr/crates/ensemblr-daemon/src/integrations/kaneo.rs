@@ -193,17 +193,17 @@ pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::Track
         .collect()
 }
 
-/// Returns whether repository `project`'s `claims` take Kaneo `id`/`key` in `shared`.
+/// Returns whether repository `project`'s Issue links `claims` take Kaneo `id`/`key` in `shared`.
 /// An empty list takes every reachable project; a key must identify one project.
 pub(crate) fn claimed(
     shared: &Shared,
     project: ensemblr_core::ProjectId,
-    claims: &[String],
+    claims: &[ensemblr_core::integrations::IssueLink],
     id: &str,
     key: &str,
 ) -> bool {
     claims.is_empty()
-        || claims.iter().any(|claim| {
+        || claims.iter().map(|link| link.id.as_str()).any(|claim| {
             if claim == id {
                 return true;
             }
@@ -232,7 +232,7 @@ pub(crate) fn claimed(
                         None,
                         ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous {
                             project,
-                            key: claim.clone(),
+                            key: claim.to_owned(),
                         },
                     );
                 }

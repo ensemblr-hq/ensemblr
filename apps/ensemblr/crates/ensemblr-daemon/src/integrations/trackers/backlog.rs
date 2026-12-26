@@ -7,14 +7,16 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ensemblr_core::forge::ForgeIssue;
-use ensemblr_core::integrations::{IssueState, TeamRef, TrackerIssue, TrackerKey, takers};
+use ensemblr_core::integrations::{
+    IssueLink, IssueState, LinkKind, TeamRef, TrackerIssue, TrackerKey, takers,
+};
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker};
 use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
 use super::github::{GhIssue, known_repo};
 use super::store::{self, GithubRow, SourceRow};
+use crate::integrations::links::{self, Links};
 use crate::integrations::{feed, tracker::TrackerRegistry};
-use crate::settings;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -101,13 +103,12 @@ fn same_sources(old: &[SourceFreshness], new: &[SourceFreshness]) -> bool {
 pub(crate) struct Taker {
     /// It.
     pub(crate) project: ProjectId,
-    /// Its root checkout's `[linear] teams`.
-    pub(crate) teams: Option<Vec<String>>,
-    /// Its root checkout's `[kaneo] projects`.
-    pub(crate) kaneo: Vec<String>,
+    /// The Issue links in effect for it.
+    pub(crate) links: Links,
 }
 
-/// Returns the Backlog from `shared`'s cached issues and repository claims.
+/// Returns the Backlog from `shared`'s cached issues and the Projects' Issue
+/// links.
 ///
 /// A removed Project keeps its cached GitHub rows, so only those of Projects
 /// still in the records are read.
@@ -135,6 +136,7 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
         .into_iter()
         .filter(|row| known.contains(&row.project) && !started.holds(&row.issue))
         .map(github_issue);
+    let linear_projects = crate::integrations::linear::project_ids(shared);
     let linear = TrackerRegistry::backlog(shared)
         .into_iter()
         .filter_map(|mut issue| {
@@ -147,7 +149,14 @@ pub(crate) fn compute(shared: &Shared) -> Snapshot {
                 id: ensemblr_core::integrations::LinearTeamId::new(container.id.clone()),
                 key: container.key.clone(),
             };
-            issue.takers = taken_by(&scopes, &team);
+            let project = match &issue.key {
+                TrackerKey::Linear {
+                    organization,
+                    issue,
+                } => linear_projects.get(&(organization.to_string(), issue.to_string())),
+                _ => None,
+            };
+            issue.takers = taken_by(&scopes, &team, project.map(String::as_str));
             (!issue.takers.is_empty()).then_some(issue)
         });
     for issue in github.chain(linear) {
@@ -227,29 +236,27 @@ fn github_issue(row: GithubRow) -> TrackerIssue {
     }
 }
 
-/// Returns every Project in `shared` with what its checkout claims, each
-/// settings file read once and outside the records' lock.
+/// Returns every Project in `shared` with the Issue links in effect for it.
 pub(crate) fn projects(shared: &Shared) -> Vec<Taker> {
-    super::github_projects(shared)
+    links::all(shared)
         .into_iter()
-        .map(|(project, root)| {
-            let settings = settings::read(&root).settings;
-            Taker {
-                project,
-                teams: settings.linear_teams,
-                kaneo: settings.kaneo_projects,
-            }
-        })
+        .map(|(project, links)| Taker { project, links })
         .collect()
 }
 
-/// The Projects that take an issue of `team`.
-pub(crate) fn taken_by(projects: &[Taker], team: &TeamRef) -> Vec<ProjectId> {
+/// The Projects among `projects` that take an issue of `team` in the Linear
+/// `project`, if it is in one.
+pub(crate) fn taken_by(
+    projects: &[Taker],
+    team: &TeamRef,
+    project: Option<&str>,
+) -> Vec<ProjectId> {
     takers(
         projects
             .iter()
-            .map(|taker| (taker.project, taker.teams.as_deref())),
+            .map(|taker| (taker.project, taker.links.linear.as_slice())),
         team,
+        project,
     )
 }
 
@@ -348,23 +355,23 @@ fn freshness(shared: &Shared, sources: &HashMap<ProjectId, SourceRow>) -> Vec<So
     all
 }
 
-/// The team keys in a Project's `[linear] teams` that match teams of more
-/// than one organization among `issues`: `(project, key, organizations)`.
-/// A key that is a team's id pins it, so is never ambiguous.
+/// The team keys in a Project's Issue links that match teams of more than one
+/// organization among `issues`: `(project, key, organizations)`. A link that
+/// is a team's id, as every picked one is, pins it and is never ambiguous.
 pub(crate) fn ambiguous(
     projects: &[Taker],
     issues: &[TrackerIssue],
 ) -> Vec<(ProjectId, String, Vec<String>)> {
     let mut found = Vec::new();
     for taker in projects {
-        for named in taker.teams.iter().flatten() {
+        for named in teams_named(&taker.links.linear) {
             let mut organizations: BTreeSet<String> = BTreeSet::new();
             let mut pinned = false;
             for issue in issues {
                 let Some(team) = &issue.container else {
                     continue;
                 };
-                if team.id.as_str() == named {
+                if team.id == named {
                     pinned = true;
                 } else if team.key.eq_ignore_ascii_case(named)
                     && let Some(organization) =
@@ -376,13 +383,21 @@ pub(crate) fn ambiguous(
             if !pinned && organizations.len() > 1 {
                 found.push((
                     taker.project,
-                    named.clone(),
+                    named.to_owned(),
                     organizations.into_iter().collect(),
                 ));
             }
         }
     }
     found
+}
+
+/// The team ids and keys `links` name.
+fn teams_named(links: &[IssueLink]) -> impl Iterator<Item = &str> {
+    links
+        .iter()
+        .filter(|link| link.kind == LinkKind::Container)
+        .map(|link| link.id.as_str())
 }
 
 /// Says `linear_team_key_ambiguous` once per Project and key this run.
@@ -422,7 +437,7 @@ fn kaneo_takers(shared: &Shared, projects: &[Taker], issue: &TrackerIssue) -> Ve
             crate::integrations::kaneo::claimed(
                 shared,
                 taker.project,
-                &taker.kaneo,
+                &taker.links.kaneo,
                 &container.id,
                 &container.key,
             )
@@ -438,15 +453,28 @@ mod tests {
     use ensemblr_core::ProjectId;
     use ensemblr_core::integrations::{
         IssueState, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, TrackerIssue,
-        TrackerKey,
+        TrackerKey, file_links,
     };
 
     use ensemblr_protocol::{SourceFreshness, TrackerSource};
 
-    use super::{Snapshot, Taker, ambiguous, diff, merge, taken_by};
+    use super::{Links, Snapshot, Taker, ambiguous, diff, merge, taken_by};
 
+    /// Returns the Project numbered `n`.
     fn project(n: u128) -> ProjectId {
         ProjectId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// Returns Project `n` with `teams` in its settings file.
+    fn taker(n: u128, teams: &[&str]) -> Taker {
+        let teams: Vec<String> = teams.iter().map(|team| (*team).to_owned()).collect();
+        Taker {
+            project: project(n),
+            links: Links {
+                linear: file_links(&teams),
+                kaneo: Vec::new(),
+            },
+        }
     }
 
     /// Returns a Linear issue `id` of `organization`, in `team`'s id and key.
@@ -537,28 +565,10 @@ mod tests {
             id: LinearTeamId::new("t-eng"),
             key: "ENG".to_owned(),
         };
-        let both = [
-            Taker {
-                project: project(1),
-                teams: Some(vec!["eng".to_owned()]),
-                kaneo: Vec::new(),
-            },
-            Taker {
-                project: project(2),
-                teams: None,
-                kaneo: Vec::new(),
-            },
-        ];
-        assert_eq!(taken_by(&both, &team), [project(1), project(2)]);
-        let scoped = [
-            both[0].clone(),
-            Taker {
-                project: project(2),
-                teams: Some(vec!["OPS".to_owned()]),
-                kaneo: Vec::new(),
-            },
-        ];
-        assert_eq!(taken_by(&scoped, &team), [project(1)]);
+        let both = [taker(1, &["eng"]), taker(2, &[])];
+        assert_eq!(taken_by(&both, &team, None), [project(1), project(2)]);
+        let scoped = [both[0].clone(), taker(2, &["OPS"])];
+        assert_eq!(taken_by(&scoped, &team, None), [project(1)]);
     }
 
     #[test]
@@ -583,11 +593,7 @@ mod tests {
             linear("Acme", "1", ("t-a", "ENG")),
             linear("Globex", "2", ("t-b", "ENG")),
         ];
-        let by_key = [Taker {
-            project: project(1),
-            teams: Some(vec!["ENG".to_owned()]),
-            kaneo: Vec::new(),
-        }];
+        let by_key = [taker(1, &["ENG"])];
         assert_eq!(
             ambiguous(&by_key, &issues),
             [(
@@ -596,11 +602,7 @@ mod tests {
                 vec!["Acme".to_owned(), "Globex".to_owned()]
             )]
         );
-        let by_id = [Taker {
-            project: project(1),
-            teams: Some(vec!["t-a".to_owned()]),
-            kaneo: Vec::new(),
-        }];
+        let by_id = [taker(1, &["t-a"])];
         assert_eq!(ambiguous(&by_id, &issues), Vec::new());
     }
 

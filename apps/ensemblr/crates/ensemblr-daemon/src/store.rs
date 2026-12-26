@@ -306,7 +306,7 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 26] = [
+const MIGRATIONS: [&str; 27] = [
     LOG_V1,
     LOCAL_V1,
     LOCAL_V2,
@@ -336,6 +336,7 @@ const MIGRATIONS: [&str; 26] = [
     crate::automation::store::MIGRATION,
     crate::integrations::kaneo::MIGRATION,
     crate::integrations::local::LOCAL_FLEET,
+    crate::integrations::local::LOCAL_ISSUE_LINKS,
 ];
 
 /// The schema written as SQLite's `user_version` after applying all migrations.

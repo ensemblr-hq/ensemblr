@@ -32,7 +32,10 @@
 //!   the app or a Project's normalised `origin`; `only_here` marks a row
 //!   "Only on this Machine" (ADR 0259).
 //! - `fleet_items` (ADR 0259): each shared account's and row's name and
-//!   stamp, a tombstone's too, with the account's id on this Machine.
+//!   stamp, and each shared list of Issue links', a tombstone's too, with the
+//!   account's id on this Machine.
+//! - `issue_links` (ADR 0276): the Linear teams and projects and the Kaneo
+//!   projects picked for a repository, one row per repository and tracker.
 //! - `integrations_meta`: by key; `secret_store = weak` once the user
 //!   accepted the weaker file store (A).
 
@@ -271,6 +274,26 @@ ALTER TABLE secret_rows ADD COLUMN only_here INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE linear_accounts ADD COLUMN client_id TEXT;
 ";
 
+/// ADR 0276: the Issue links picked for a repository, and the Linear project
+/// of each cached issue, which a link may name. `scope` is `origin`, with the
+/// normalised `origin` as `scope_id`, or `project`, with the id of a Project
+/// that has no usable one. `picked_at` is in milliseconds since the epoch.
+///
+/// This raises the schema version on purpose: an older daemon can't read the
+/// new kind of key in `fleet_items`, and would stop sharing accounts too.
+pub(crate) const LOCAL_ISSUE_LINKS: &str = r"
+CREATE TABLE issue_links (
+    scope TEXT NOT NULL,
+    scope_id TEXT NOT NULL,
+    tracker TEXT NOT NULL,
+    links TEXT NOT NULL,
+    picked_at INTEGER NOT NULL,
+    PRIMARY KEY (scope, scope_id, tracker)
+) STRICT;
+
+ALTER TABLE linear_issues ADD COLUMN project_id TEXT;
+";
+
 #[cfg(test)]
 mod tests {
     use super::LOCAL;
@@ -282,6 +305,7 @@ mod tests {
         db.execute_batch(super::LOCAL_STATE_NAME).unwrap();
         db.execute_batch(super::LOCAL_APPROVED).unwrap();
         db.execute_batch(super::LOCAL_FLEET).unwrap();
+        db.execute_batch(super::LOCAL_ISSUE_LINKS).unwrap();
         let mut tables = db
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
             .unwrap();
@@ -290,7 +314,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(tables.len(), 13);
+        assert_eq!(tables.len(), 14);
         for table in tables {
             let mut columns = db
                 .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))

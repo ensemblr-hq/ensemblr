@@ -249,3 +249,47 @@ async fn backlog_uses_actual_column_flags() {
         assert_eq!(consumer_backlog(shared).len(), expected, "{slug}");
     }
 }
+
+/// Verifies a picked Kaneo link wins over the settings file for the Backlog, and Setup names it as it was called.
+#[tokio::test]
+async fn a_picked_link_scopes_the_backlog_and_names_a_missing_project() {
+    use ensemblr_core::integrations::{IssueLink, LinkKind, LinkTracker};
+    use ensemblr_core::setup::CheckProblem;
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['other']\n");
+    assert_eq!(consumer_backlog(shared), []);
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let pick = |id: &str, name: &str| {
+        crate::integrations::handle(
+            shared,
+            R::SetIssueLinks {
+                project,
+                tracker: LinkTracker::Kaneo,
+                links: Some(vec![IssueLink {
+                    kind: LinkKind::Container,
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                }]),
+            },
+        )
+    };
+
+    pick("project", "Website").await.unwrap();
+    assert_eq!(consumer_backlog(shared).len(), 1);
+    assert_eq!(Implementation.check(shared), vec![]);
+
+    pick("gone", "Old site").await.unwrap();
+    assert_eq!(consumer_backlog(shared), []);
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoUnreachable {
+            project: "Old site".into()
+        }]
+    );
+}
