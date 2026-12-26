@@ -181,6 +181,7 @@ impl MoveView {
             })
     }
 
+    /// The stage that shows what `check` and the target's `harnesses` say.
     fn said(&self, check: &MoveCheck, harnesses: &[HarnessInfo]) -> Stage {
         Stage::Checked(verdict(check, harnesses, self.machine(), &self.sessions))
     }
@@ -197,11 +198,6 @@ impl MoveView {
         self.asked += 1;
         self.stage = self.said(check, harnesses);
         cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn stage(&self) -> &Stage {
-        &self.stage
     }
 
     fn can_move(&self) -> bool {

@@ -82,6 +82,7 @@ fn a_workspace_that_is_moving_cannot_be_moved_again() {
     );
 }
 
+/// With nothing to ask with, the check fails rather than waits for ever.
 #[gpui::test]
 fn the_dialog_lists_the_target_it_checks_first_and_shows_what_the_answers_say(
     cx: &mut TestAppContext,
@@ -104,7 +105,6 @@ fn the_dialog_lists_the_target_it_checks_first_and_shows_what_the_answers_say(
             cx,
         )
     });
-    // Nothing to ask with: the check fails rather than waits for ever.
     view.read_with(cx, |view, _| {
         assert_eq!(view.selected, Some(env(2)));
         assert!(matches!(view.stage, Stage::Failed(_)));
@@ -121,7 +121,7 @@ fn the_dialog_lists_the_target_it_checks_first_and_shows_what_the_answers_say(
     }];
     view.update(cx, |view, cx| view.answered(&busy, &target, cx));
     view.read_with(cx, |view, _| {
-        let Stage::Checked(said) = view.stage() else {
+        let Stage::Checked(said) = &view.stage else {
             panic!("the answers should have been shown");
         };
         assert!(!said.can_move());
