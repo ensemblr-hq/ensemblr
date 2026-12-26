@@ -529,7 +529,11 @@ impl AccountModel {
                 self.read_again(cx);
             }
             Err(error) => {
-                tracing::warn!(%error, ?action, "the Account request failed");
+                if action == Action::SetDefaultAccount {
+                    default::log_refusal(&error);
+                } else {
+                    tracing::warn!(%error, ?action, "the Account request failed");
+                }
                 self.failure = Some(Failed {
                     action,
                     message: failure_message(&error),

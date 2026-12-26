@@ -1,5 +1,6 @@
 //! Changing the Default Account on [`AccountModel`] (ADR 0097).
 
+use concierge_client::ClientError;
 use concierge_core::AccountChoice;
 use gpui::Context;
 
@@ -26,4 +27,10 @@ impl AccountModel {
             cx,
         );
     }
+}
+
+/// Logs the daemon's refusal `error` of a Default Account change, from this
+/// module so that a log filter on it still finds it.
+pub(super) fn log_refusal(error: &ClientError) {
+    tracing::warn!(%error, "couldn't change the Default Account");
 }
