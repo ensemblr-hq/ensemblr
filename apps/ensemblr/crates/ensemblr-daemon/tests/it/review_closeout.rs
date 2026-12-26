@@ -13,7 +13,7 @@ use crate::support::gitlab_review;
 use std::str::FromStr as _;
 
 use crate::support::review::{
-    ask, commit, config_json, install, log, merge_on_github, review, summary, workspace, write,
+    ask, commit, config_json, install, log, merge_on_github, pushed, review, summary, write,
 };
 use crate::support::{Fixture, git, git_ok, git_out};
 use ensemblr_core::review::CommitId;
@@ -268,16 +268,7 @@ async fn merged_on_forge(
     daemon: &InProcess,
     source: SourceRequest,
 ) -> (ensemblr_core::WorkspaceId, CommitId) {
-    let (created, worktree) = workspace(daemon, fixture, source).await;
-    let head = commit(&worktree, "login.rs");
-    review(
-        daemon,
-        ReviewRequest::Push {
-            workspace: created.id,
-        },
-    )
-    .await
-    .unwrap();
+    let (created, head) = pushed(fixture, daemon, source).await;
     case.request(fixture, created.branch.as_str(), &head, false, false);
     ask(
         daemon,
