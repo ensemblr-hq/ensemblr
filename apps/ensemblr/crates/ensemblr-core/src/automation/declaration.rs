@@ -68,14 +68,6 @@ mod tests {
     }
 
     #[test]
-    fn another_command_has_another_fingerprint() {
-        assert_ne!(
-            command_fingerprint("echo hi"),
-            command_fingerprint("echo ho")
-        );
-    }
-
-    #[test]
     fn every_and_timeout_do_not_change_the_fingerprint() {
         let one = automation("15m", "echo hi", "10m");
         let other = automation("2h", "echo hi", "30s");

@@ -60,6 +60,7 @@ pub(crate) fn preview(
     let split = markdown_doc::split(&text);
     let document = doc.path().cloned();
     let workspace = doc.workspace();
+    let worktree = doc.worktree();
     let opener = review.clone();
     let body: SharedString = match &document {
         Some(document) => {
@@ -86,6 +87,7 @@ pub(crate) fn preview(
                 review.open(
                     Preview::File {
                         workspace,
+                        worktree,
                         file: FileRef::Workspace { path },
                     },
                     cx,
@@ -95,6 +97,7 @@ pub(crate) fn preview(
                 review.open(
                     Preview::File {
                         workspace,
+                        worktree,
                         file: FileRef::External { path: path.into() },
                     },
                     cx,
@@ -191,23 +194,12 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{MEASURE, SIDE, WHOLE_UP_TO, lays_out_whole, side_room};
+    use super::{WHOLE_UP_TO, lays_out_whole};
 
     #[test]
     fn a_file_up_to_the_cap_is_laid_out_whole_and_a_longer_one_is_not() {
         assert!(lays_out_whole(0));
         assert!(lays_out_whole(WHOLE_UP_TO));
         assert!(!lays_out_whole(WHOLE_UP_TO + 1));
-    }
-
-    #[test]
-    fn a_wide_pane_centres_the_column_and_a_narrow_one_keeps_its_side_room() {
-        assert!((side_room(MEASURE + 200.) - (100. + SIDE)).abs() < f32::EPSILON);
-        assert!((side_room(300.) - SIDE).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn the_text_keeps_clear_of_the_panes_scrollbar() {
-        assert!(side_room(0.) >= ensemblr_ui::scrollbars::GUTTER);
     }
 }

@@ -70,7 +70,6 @@ use crate::connection::Subscriber;
 use crate::connectors::Launched;
 use crate::describe::describe;
 use crate::ensemblr::{Attached, Link};
-use crate::harness::HarnessSession;
 use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
@@ -190,7 +189,7 @@ fn prepare_actor(
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
-                Slot::Running(Box::new(warm.session.into())),
+                Slot::Running(Box::new(warm.session)),
                 Some(warm.working_directory),
                 Some(Instant::now() + warm.unused_after),
                 warm.model,
@@ -279,7 +278,7 @@ enum Slot {
     Starting(Starting),
     /// One runs. Boxed: a session is large and a Task spends most of its
     /// life without one.
-    Running(Box<HarnessSession>),
+    Running(Box<dyn Session>),
 }
 
 /// Whether an acknowledged delivery needs another try when admission reopens.
@@ -316,7 +315,7 @@ enum Signal {
 #[derive(Debug)]
 struct Started {
     /// Boxed, as [`Slot::Running`] keeps it.
-    session: Box<HarnessSession>,
+    session: Box<dyn Session>,
     working_directory: PathBuf,
     sandbox: Option<Sandboxed>,
     computer_use: Option<Registration>,

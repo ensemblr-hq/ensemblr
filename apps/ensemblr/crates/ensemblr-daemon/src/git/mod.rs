@@ -2,33 +2,25 @@
 
 pub(crate) mod cli;
 pub(crate) mod read;
+pub(crate) mod remote;
 
 use std::path::PathBuf;
 
 use ensemblr_core::BaseBranch;
-use ensemblr_core::review::pr::PrSnapshot;
 use gix::ObjectId;
+
+use self::remote::RemoteKey;
 
 /// The commits of a branch's pull or merge request, which say what the
 /// branch added once its Base branch holds all of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RequestCommits {
     /// Its head.
     pub(crate) head: ObjectId,
     /// Where it forked from its base, when the forge says.
     pub(crate) base: Option<ObjectId>,
-}
-
-impl From<&PrSnapshot> for RequestCommits {
-    /// Takes the commits out of `snapshot`.
-    fn from(snapshot: &PrSnapshot) -> Self {
-        Self {
-            head: ObjectId::Sha1(*snapshot.head.as_bytes()),
-            base: snapshot
-                .base_commit
-                .map(|base| ObjectId::Sha1(*base.as_bytes())),
-        }
-    }
+    /// What the remote said when the request was found to be this branch's.
+    pub(crate) remote: RemoteKey,
 }
 
 /// Where a live Workspace's git is, as the lifecycle knows it and the
@@ -57,7 +49,7 @@ impl WorkspaceGit {
     pub(crate) fn same_watch(&self, other: &Self) -> bool {
         *self
             == Self {
-                request: self.request,
+                request: self.request.clone(),
                 ..other.clone()
             }
     }

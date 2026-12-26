@@ -14,7 +14,6 @@ use ensemblr_policy::Spelling;
 use serde_json::{Value, json};
 
 use super::{World, code, id, world};
-use crate::control::dispatch::linked;
 
 /// The run the tests' automation origins stand for.
 fn run() -> AutomationRunId {
@@ -448,6 +447,6 @@ async fn an_automation_run_names_the_workspace_it_acts_in() {
     let origin = automation(project(&world));
     let reply = world.call(&origin, Op::ListTabs, json!({})).await;
     assert_eq!(code(&reply), Some(Code::InvalidArgs));
-    assert!(linked::reaches(&origin, project(&world)));
+    assert!(origin.reaches(project(&world)));
     world.close();
 }

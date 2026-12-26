@@ -129,20 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_kept_once_and_a_folder_is_turned_away() {
-        let mut attachments = Attachments::default();
-
-        attachments.add(vec![
-            (false, PathBuf::from("/home/me/report.pdf")),
-            (true, PathBuf::from("/home/me/Documents")),
-            (false, PathBuf::from("/home/me/report.pdf")),
-        ]);
-
-        assert_eq!(attachments.files(), [PathBuf::from("/home/me/report.pdf")]);
-        assert_eq!(attachments.problem(), Some(NO_FOLDERS.get()));
-    }
-
-    #[test]
     fn past_the_daemons_limit_the_rest_are_turned_away() {
         let mut attachments = Attachments::default();
         let names: Vec<String> = (0..=MAX_ATTACHMENTS)

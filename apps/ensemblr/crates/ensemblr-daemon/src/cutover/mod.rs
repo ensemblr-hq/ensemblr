@@ -321,7 +321,8 @@ mod tests {
     async fn empty_apply_refuses_root_swaps_after_rescan() {
         for replace_with_link in [false, true] {
             let fixture = tempfile::tempdir().unwrap();
-            let mut config = crate::Config::new(Places::under(fixture.path()));
+            let mut config =
+                crate::Config::new(Places::under(fixture.path())).without_file_watching();
             config.harnesses = false;
             config.harness_homes.home = fixture.path().join("home");
             config.harness_homes.codex = fixture.path().join("codex");

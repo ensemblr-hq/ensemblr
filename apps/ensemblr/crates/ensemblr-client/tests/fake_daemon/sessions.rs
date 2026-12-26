@@ -124,47 +124,76 @@ async fn a_summaries_subscription_starts_with_the_harnesses_and_follows_their_ch
     assert_eq!(next, WorkspacesEvent::HarnessesChanged(vec![ready]));
 }
 
-#[tokio::test]
-async fn harness_recovery_methods_send_requests_and_return_session_summaries() {
-    use ensemblr_protocol::{SessionState, SessionSummary};
+/// Builds an empty Session opening named `name` for replay ordering tests.
+fn view(name: &str) -> Box<ensemblr_protocol::SessionView> {
+    Box::new(ensemblr_protocol::SessionView {
+        summary: serde_json::from_value(serde_json::json!({
+            "id": SESSION, "workspace": super::WORKSPACE, "harness": "codex",
+            "name": name, "state": {"state": "idle"}, "unread": 0,
+            "last_line": "", "queued": 0
+        }))
+        .unwrap(),
+        detail: ensemblr_protocol::SessionDetail::default(),
+        entries: vec![],
+        live: vec![],
+        earlier: false,
+    })
+}
 
+#[tokio::test]
+async fn resync_is_in_band_and_reconnect_replaces_the_opening_view() {
+    use ensemblr_client::SessionEvent;
     let daemon = FakeDaemon::bind();
-    let summary = SessionSummary::new(
-        session_id(),
-        "0190f0e2-6c1e-7b1a-9f00-0000000000c2".parse().unwrap(),
-        HarnessId::Codex,
-        None,
-        SessionState::Idle,
-    );
     let server = async {
         let mut peer = daemon.accept().await;
-        for request in [
-            Request::RestartHarness {
-                session: session_id(),
+        let frame = peer.request().await;
+        peer.respond(
+            frame.id,
+            Response::SessionSubscribed {
+                view: view("opening"),
             },
-            Request::ContinueAtReset {
-                session: session_id(),
-                on: true,
+        )
+        .await;
+        peer.update(
+            frame.id,
+            Update::SessionResync {
+                view: view("resync"),
             },
-        ] {
-            let frame = peer.request().await;
-            assert_eq!(frame.request, request);
-            peer.respond(
-                frame.id,
-                Response::Session {
-                    summary: summary.clone(),
-                },
-            )
+        )
+        .await;
+        peer.update(frame.id, Update::SessionChanges { changes: vec![] })
             .await;
-        }
+        drop(peer);
+        let mut peer = daemon.accept().await;
+        let frame = peer.request().await;
+        peer.respond(
+            frame.id,
+            Response::SessionSubscribed {
+                view: view("fresh"),
+            },
+        )
+        .await;
+        peer.update(frame.id, Update::SessionChanges { changes: vec![] })
+            .await;
+        peer
     };
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        assert_eq!(client.restart_harness(session_id()).await.unwrap(), summary);
+        let mut feed = client.subscribe_session(session_id()).await.unwrap();
+        assert_eq!(feed.view(), &*view("opening"));
         assert_eq!(
-            client.continue_at_reset(session_id(), true).await.unwrap(),
-            summary
+            feed.next().await.unwrap(),
+            SessionEvent::Resync(view("resync"))
         );
+        assert_eq!(feed.view(), &*view("opening"));
+        assert_eq!(feed.next().await.unwrap(), SessionEvent::Changes(vec![]));
+        assert_eq!(feed.next().await.unwrap(), SessionEvent::Disconnected);
+        assert_eq!(
+            feed.next().await.unwrap(),
+            SessionEvent::Resubscribed(view("fresh"))
+        );
+        assert_eq!(feed.view(), &*view("fresh"));
+        assert_eq!(feed.next().await.unwrap(), SessionEvent::Changes(vec![]));
     };
     within(async { tokio::join!(server, client) }).await;
 }

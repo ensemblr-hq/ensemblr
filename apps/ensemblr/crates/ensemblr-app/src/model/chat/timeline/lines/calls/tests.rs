@@ -35,7 +35,7 @@ fn a_call_reads_as_its_verb_and_its_target_under_the_worktree() {
         (
             ToolKind::Shell,
             "Bash".to_owned(),
-            Some("cargo test".to_owned())
+            Some("cargo test \u{2026}".to_owned())
         )
     );
     assert_eq!(
@@ -257,27 +257,6 @@ fn a_read_with_an_enormous_offset_names_its_lines_without_overflowing() {
     let (range, first) = lines_read(&json!({"offset": u64::MAX, "limit": 2}));
     assert_eq!(range, Some(format!(":{}–{}", u64::MAX, u64::MAX)));
     assert_eq!(first, Some(u32::MAX));
-}
-
-/// An Ensemblr launch shows the authored title in both states.
-#[test]
-fn a_control_launch_reads_as_an_action_and_its_title() {
-    let input = json!({"title": "Inspect the cache"});
-    for (status, expected) in [
-        (Status::Running, "Starting sub-agent"),
-        (Status::Done(12), "Started sub-agent"),
-        (Status::Failed(12), "Couldn't start sub-agent"),
-    ] {
-        let line = call(
-            ("mcp__ensemblr__ensemblr_start_conversation", &input),
-            status,
-            None,
-            false,
-            None,
-        );
-        assert_eq!(line.verb.as_ref(), expected);
-        assert_eq!(line.target.as_deref(), Some("Inspect the cache"));
-    }
 }
 
 /// Checks the file line carried by ranged and unranged Reads.

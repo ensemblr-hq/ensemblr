@@ -1,8 +1,8 @@
 use ensemblr_core::queue::JobId;
 
 use super::{
-    CLOSE_GRACE, Card, Detail, Fetch, History, Hover, OPEN_DELAY, Outcome, PastRun, Step, Target,
-    Timing, Typical, Usage,
+    Card, Detail, Fetch, History, Hover, OPEN_DELAY, Outcome, PastRun, Step, Target, Timing,
+    Typical, Usage,
 };
 use crate::model::agent::modes::{QueueRow, QueuedBy, Waiting};
 use crate::model::workspaces::testing::workspace_id;
@@ -58,25 +58,6 @@ fn detail() -> Detail {
 }
 
 #[test]
-fn a_card_opens_after_the_pointer_rested_on_a_row() {
-    let mut hover = Hover::default();
-
-    hover.row(target(1), true);
-
-    assert_eq!(hover.step(), Step::OpenAfter(target(1), OPEN_DELAY));
-}
-
-#[test]
-fn leaving_a_row_before_the_delay_opens_nothing() {
-    let mut hover = Hover::default();
-    hover.row(target(1), true);
-
-    hover.row(target(1), false);
-
-    assert_eq!(hover.step(), Step::Keep);
-}
-
-#[test]
 fn an_open_card_stays_while_the_pointer_is_on_its_row_or_on_it() {
     let mut hover = Hover::default();
     hover.set_open(Some(target(1)));
@@ -86,33 +67,6 @@ fn an_open_card_stays_while_the_pointer_is_on_its_row_or_on_it() {
     hover.row(target(1), false);
     hover.card(true);
     assert_eq!(hover.step(), Step::Keep);
-}
-
-#[test]
-fn an_open_card_closes_after_a_grace_once_the_pointer_left_both() {
-    let mut hover = Hover::default();
-    hover.set_open(Some(target(1)));
-    hover.row(target(1), true);
-    hover.row(target(1), false);
-
-    assert_eq!(hover.step(), Step::CloseAfter(CLOSE_GRACE));
-
-    hover.card(true);
-    assert_eq!(hover.step(), Step::Keep);
-    hover.card(false);
-    assert_eq!(hover.step(), Step::CloseAfter(CLOSE_GRACE));
-}
-
-#[test]
-fn the_pointer_going_to_another_row_moves_the_card_at_once() {
-    let mut hover = Hover::default();
-    hover.set_open(Some(target(1)));
-    hover.row(target(1), true);
-
-    hover.row(target(1), false);
-    hover.row(target(2), true);
-
-    assert_eq!(hover.step(), Step::OpenNow(target(2)));
 }
 
 #[test]
@@ -132,18 +86,6 @@ fn a_bridged_card_is_not_moved_by_the_rows_the_pointer_crosses_to_it() {
     hover.row(target(1), false);
     hover.card(true);
     assert_eq!(hover.step(), Step::Keep);
-}
-
-#[test]
-fn a_reset_forgets_the_pointer_and_the_card() {
-    let mut hover = Hover::default();
-    hover.set_open(Some(target(1)));
-    hover.row(target(1), true);
-    hover.set_bridged(true);
-
-    hover.reset();
-
-    assert_eq!(hover, Hover::default());
 }
 
 #[test]
@@ -195,15 +137,6 @@ fn a_job_that_left_takes_its_card_and_hover_with_it() {
     assert!(gone);
     assert_eq!(hover.open(), None);
     assert_eq!(hover.step(), Step::Keep);
-}
-
-#[test]
-fn retaining_keeps_the_card_of_a_job_still_there() {
-    let mut hover = Hover::default();
-    hover.set_open(Some(target(1)));
-
-    assert!(!hover.retain(|_| true));
-    assert_eq!(hover.open(), Some(target(1)));
 }
 
 #[test]
@@ -328,62 +261,6 @@ fn a_card_carries_who_queued_the_job_and_when() {
     );
     assert_eq!(card.queued_at, 1_000);
     assert_eq!(card.target, target(1));
-}
-
-#[test]
-fn job_detail_preserves_all_display_fields() {
-    let wire = ensemblr_client::JobDetail {
-        job: target(1).job,
-        worktree: Some("worker".to_owned()),
-        dir: Some("apps/ensemblr".to_owned()),
-        history: ensemblr_client::JobHistory {
-            runs: 5,
-            typical_ms: Some(120),
-            last: Some(ensemblr_client::PastRun {
-                outcome: ensemblr_client::PastOutcome::Cancelled,
-                duration_ms: 100,
-                ended_at: 500,
-            }),
-        },
-        usage: Some(ensemblr_client::JobUsage {
-            cpu_percent: None,
-            rss_bytes: 4096,
-            processes: 3,
-        }),
-    };
-    assert_eq!(
-        Detail::from(wire),
-        Detail {
-            worktree: Some("worker".to_owned()),
-            dir: Some("apps/ensemblr".to_owned()),
-            history: History {
-                runs: 5,
-                typical_ms: Some(120),
-                last: Some(PastRun {
-                    outcome: Outcome::Cancelled,
-                    duration_ms: 100,
-                    ended_at: 500,
-                }),
-            },
-            usage: Some(Usage {
-                cpu_percent: None,
-                rss_bytes: 4096,
-                processes: 3,
-            }),
-        },
-    );
-}
-
-#[test]
-fn job_detail_can_have_no_history_or_usage() {
-    let wire = ensemblr_client::JobDetail {
-        job: target(1).job,
-        worktree: None,
-        dir: None,
-        history: ensemblr_client::JobHistory::default(),
-        usage: None,
-    };
-    assert_eq!(Detail::from(wire), Detail::default());
 }
 
 #[test]

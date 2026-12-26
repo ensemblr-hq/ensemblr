@@ -24,5 +24,5 @@ ADR 0107 keeps Ensemblr 0.2's environment, and with it one port per Workspace fr
 
 - After the range moves, older Workspaces keep their old ports until they are archived, and a firewall that opens only the new range blocks them.
 - A range smaller than the number of live Workspaces makes the next new Workspace fail, and the log says every Workspace port is taken.
-- A daemon the app starts itself, when the user service isn't running, reads the variable from the app's environment, which the Home Manager module doesn't set.
+- On a Machine with the Home Manager module's user service, a client that finds no daemon, `ensemblr daemon pipe` included, starts that service and never a daemon of its own (ADR 0193), so the variable applies. A daemon that was already running keeps what it was started with until it stops.
 - Release and Dev daemons on one Machine still choose ports independently, as before, and can give the same port to a Workspace on each.

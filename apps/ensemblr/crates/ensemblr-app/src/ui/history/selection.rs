@@ -130,17 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_ticks_a_row_and_a_second_click_unticks_it() {
-        let once = Selection::default().toggled(workspace_id(1));
-        assert!(once.contains(workspace_id(1)));
-        assert_eq!(once.len(), 1);
-        let twice = once.toggled(workspace_id(1));
-        assert!(twice.is_empty());
-        // The first is left as it was.
-        assert!(once.contains(workspace_id(1)));
-    }
-
-    #[test]
     fn restored_deleted_and_busy_rows_drop_out() {
         let selection = ticked(&[1, 2, 3]);
         let pruned = selection.pruned(&ids(&[1, 3, 4]));

@@ -93,10 +93,8 @@ fn drop_studio(app: &Entity<crate::state::app::AppState>, window: &mut VisualTes
 fn create_on_big_tasty(picker: &Entity<IssuePicker>, window: &mut VisualTestContext) {
     let big_tasty = crate::state::fake_daemon::cloning::big_tasty_env();
     window.update(|window, cx| {
-        picker.update(cx, |picker, cx| {
-            picker.choose_machine(big_tasty, cx);
-            picker.create(window, cx);
-        });
+        picker.update(cx, |picker, cx| picker.choose_machine(big_tasty, cx));
+        ensemblr_ui::dialog::submit(window, cx);
     });
 }
 

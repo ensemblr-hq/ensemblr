@@ -80,11 +80,14 @@ pub(crate) fn subscriber(
     (Subscriber::new(RequestId(subscription), outbox), received)
 }
 
+/// Drains `received` into updates, panicking if the feed yields a response or terminal frame.
 pub(crate) fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<Update> {
     std::iter::from_fn(|| received.try_recv().ok())
         .map(|frame| match frame {
             ServerFrame::Update { update, .. } => update,
-            ServerFrame::Response { .. } => panic!("a response from the hub"),
+            ServerFrame::SubscriptionEnded { .. } | ServerFrame::Response { .. } => {
+                panic!("a response from the hub")
+            }
         })
         .collect()
 }
@@ -298,21 +301,6 @@ fn projects_come_before_their_workspaces_and_unsubscribing_names_the_unfollowed(
 }
 
 #[test]
-fn the_hub_keeps_the_harnesses_it_was_given() {
-    let hub = Hub::new();
-    let codex = ensemblr_protocol::HarnessInfo {
-        harness: ensemblr_core::HarnessId::Codex,
-        readiness: ensemblr_protocol::Readiness::NotSignedIn,
-        program: None,
-        can_branch: true,
-    };
-
-    hub.put_harnesses(vec![codex.clone()]);
-
-    assert_eq!(hub.harnesses(), [codex]);
-}
-
-#[test]
 fn a_change_from_a_thread_outside_the_runtime_still_reaches_its_follower() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
@@ -330,9 +318,8 @@ fn a_change_from_a_thread_outside_the_runtime_still_reaches_its_follower() {
         .join()
         .unwrap();
 
-    let frame = runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(2), received.recv()).await
-    });
+    let frame =
+        runtime.block_on(async { tokio::time::timeout(crate::PATIENCE, received.recv()).await });
     assert!(
         matches!(
             frame,

@@ -93,7 +93,6 @@ pub(crate) const REMOVED_FROM_FLEET: Msg = msg("fleet-removed-from-fleet");
 pub(crate) const NOT_ADMITTED: Msg = msg("fleet-not-admitted");
 pub(crate) const REMOVE_FAILED: Msg = msg("fleet-remove-failed");
 pub(crate) const SAVE_FAILED: Msg = msg("fleet-save-failed");
-pub(crate) const CANCEL: Msg = msg("fleet-cancel");
 pub(crate) const REMOVE_OK: Msg = msg("fleet-remove-ok");
 
 pub(crate) const MENU_ADD: Msg = msg("fleet-menu-add");

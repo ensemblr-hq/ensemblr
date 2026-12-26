@@ -10,6 +10,7 @@ use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -26,7 +27,7 @@ type Responder = dyn Fn(&Value) -> Value + Send + Sync;
 const POLL: Duration = Duration::from_millis(5);
 
 /// How long [`wait_until`] waits for the fake's answers to come back.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Gives every fake its own socket.
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -193,6 +194,24 @@ pub(crate) fn wait_until(
     }
 }
 
+/// Holds a fake daemon's answer until the test lets it go.
+///
+/// Returns the test's end and the handler's: a call of the second waits
+/// until the test sends on the first, which lets one call through, or drops
+/// it, which lets every call through, so a failing test doesn't hang. A call
+/// gives up after [`PATIENCE`].
+pub(crate) fn gate() -> (Sender<()>, impl Fn() + Send + Sync + 'static) {
+    let (release, receiver) = mpsc::channel();
+    let receiver = Mutex::new(receiver);
+    let hold = move || {
+        let _released = receiver
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv_timeout(PATIENCE);
+    };
+    (release, hold)
+}
+
 /// The outcome of a request that did what it asked.
 pub(crate) fn done() -> Value {
     json!({"ok": {"type": "done"}})
@@ -206,19 +225,14 @@ pub(crate) fn refused(kind: &str, message: &str) -> Value {
 /// A daemon that holds its answer to a message until the test sends on the
 /// returned channel, then refuses it saying "the Task is busy"; and whether
 /// the message has arrived.
-pub(crate) fn refusing_when_released() -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicBool>)
-{
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = Mutex::new(held);
+pub(crate) fn refusing_when_released() -> (FakeDaemon, Sender<()>, Arc<AtomicBool>) {
+    let (release, hold) = gate();
     let arrived = Arc::new(AtomicBool::new(false));
     let arrival = Arc::clone(&arrived);
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("send_message") => {
             arrival.store(true, Ordering::SeqCst);
-            let _waited = held
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .recv_timeout(PATIENCE);
+            hold();
             refused("invalid_request", "the Task is busy")
         }
         _ => refused("unsupported", "not in this test"),

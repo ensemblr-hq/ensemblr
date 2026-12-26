@@ -74,7 +74,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
     );
     assert_eq!(attachments[0].name, "KAN-1");
     assert_eq!(consumer_backlog(shared), []);
-    assert_consumer_directive(shared, summary.id);
+    assert_consumer_directive(shared, summary.id).await;
     let source = shared.state.records().workspaces[&summary.id]
         .workspace
         .source
@@ -209,7 +209,7 @@ async fn repository_setup_reports_kaneo_health() {
 }
 
 /// Opens a Session in `workspace` through `shared` and verifies the cached linked-issue moves.
-fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_core::WorkspaceId) {
+async fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_core::WorkspaceId) {
     let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::now_v7());
     let event = ensemblr_core::events::WorkspaceEvent::SessionOpened {
         session,
@@ -224,6 +224,7 @@ fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_core::Wor
     };
     crate::workspaces::record(shared, workspace, &event, |_| Ok(())).unwrap();
     let text = crate::sessions::modes::preamble(shared, session, None)
+        .await
         .text
         .unwrap();
     assert!(text.contains("in-progress"));

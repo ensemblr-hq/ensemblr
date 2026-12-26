@@ -173,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn a_job_runs_where_it_was_asked_and_writes_its_log() {
         let worktree = tempfile::tempdir().unwrap();
-        let config = Config::new(Places::under(worktree.path()));
+        let config = Config::new(Places::under(worktree.path())).without_file_watching();
         let job = JobId::from_uuid(uuid::Uuid::from_u128(5));
         let run = Run {
             job,
@@ -199,7 +199,7 @@ mod tests {
     #[tokio::test]
     async fn a_jobs_secrets_never_reach_its_log() {
         let worktree = tempfile::tempdir().unwrap();
-        let config = Config::new(Places::under(worktree.path()));
+        let config = Config::new(Places::under(worktree.path())).without_file_watching();
         let job = JobId::from_uuid(uuid::Uuid::from_u128(6));
         let redactor = Redactor::with(vec![("API_KEY".to_owned(), b"sk-live-123".to_vec())]);
         let run = Run {
@@ -229,7 +229,7 @@ mod tests {
         let worktree = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), worktree.path().join(".context")).unwrap();
-        let config = Config::new(Places::under(worktree.path()));
+        let config = Config::new(Places::under(worktree.path())).without_file_watching();
         let run = Run {
             job: JobId::from_uuid(uuid::Uuid::from_u128(7)),
             command: "echo hi",
@@ -256,7 +256,7 @@ mod tests {
         std::fs::write(&shim, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
         std::fs::set_permissions(&shim, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        let config = Config::new(Places::under(worktree.path()));
+        let config = Config::new(Places::under(worktree.path())).without_file_watching();
         let inherited = std::env::var("PATH").unwrap_or_default();
         let path = format!("{}:{inherited}:/usr/bin:/bin", fake.display());
         let env = [("PATH".into(), Some(path.into()))];

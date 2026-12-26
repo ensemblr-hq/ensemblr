@@ -174,7 +174,7 @@ where
             slot.spare.take()
         };
         match spare {
-            Some(spare) => spare.session.stop().await.map(Some),
+            Some(mut spare) => spare.session.stop().await.map(Some),
             None => Ok(None),
         }
     }
@@ -278,93 +278,111 @@ mod tests {
         }
     }
 
+    #[async_trait::async_trait]
     impl Session for FakeSession {
+        /// Returns whether denial text reaches this driver's model.
+        fn refusal_reaches_model(&self) -> bool {
+            true
+        }
+
+        /// Returns whether this process has been retired and must start no turn.
+        fn retired(&self) -> bool {
+            false
+        }
+
+        /// Returns this driver's supported activity operations.
+        fn capabilities(&self) -> ensemblr_harness::SessionCapabilities {
+            ensemblr_harness::SessionCapabilities::default()
+        }
+
+        /// Returns the conversation id this Session holds.
         fn session_id(&self) -> SessionId {
             self.id
         }
 
-        fn next_event(&mut self) -> impl Future<Output = Option<Event>> + Send {
-            ready(None)
+        /// Returns the next event, or `None` after the process ends; cancellation loses no event.
+        async fn next_event(&mut self) -> Option<Event> {
+            None
         }
 
-        fn send_user_message(
-            &mut self,
-            _text: &str,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        /// Sends `text` as the next user message, or returns the delivery failure.
+        async fn send_user_message(&mut self, _text: &str) -> Result<(), SessionError> {
+            Ok(())
         }
 
-        fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        /// Interrupts the current or not-yet-started turn, or returns the control failure.
+        async fn interrupt(&mut self) -> Result<(), SessionError> {
+            Ok(())
         }
 
-        fn stop_background(
-            &mut self,
-            _id: &str,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        /// Stops background work identified by `id`, or returns the control failure.
+        async fn stop_background(&mut self, _id: &str) -> Result<(), SessionError> {
+            Ok(())
         }
 
-        fn set_permission_mode(
-            &mut self,
-            _mode: PermissionMode,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        /// Applies `mode` to subsequent operations, or returns the control failure.
+        async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
+            Ok(())
         }
 
-        fn set_model(
-            &mut self,
-            _model: Option<&str>,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        /// Applies `model` to subsequent turns, or returns an invalid-model or control failure.
+        async fn set_model(&mut self, _model: Option<&str>) -> Result<(), SessionError> {
+            Ok(())
         }
 
-        fn set_thinking_level(
+        /// Applies `level` to subsequent turns, or returns the control failure.
+        async fn set_thinking_level(
             &mut self,
             _level: ensemblr_base::ThinkingLevel,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        ) -> Result<(), SessionError> {
+            Ok(())
         }
 
+        /// Returns the models and commands offered by this Session.
         fn options(&self) -> &SessionOptions {
             &self.options
         }
 
+        /// Requests a title for `description`, returning a detached reply or a request failure.
         fn request_title(&mut self, _description: &str) -> Result<PendingTitle, SessionError> {
             Ok(Box::pin(ready(Ok(None))))
         }
 
+        /// Requests the loaded MCP servers, returning a detached reply or a request failure.
         fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
             Ok(Box::pin(ready(Ok(Vec::new()))))
         }
 
-        fn answer_permission(
+        /// Answers `request` with `decision`, or returns an unknown-request or transport failure.
+        async fn answer_permission(
             &mut self,
             _request: &PermissionRequestId,
             _decision: PermissionDecision,
-        ) -> impl Future<Output = Result<(), SessionError>> + Send {
-            ready(Ok(()))
+        ) -> Result<(), SessionError> {
+            Ok(())
         }
 
+        /// Returns whether this Session's process has exited.
         fn has_exited(&mut self) -> bool {
             self.exited
         }
 
-        fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-            ready(Ok(Exit {
+        /// Stops the process and returns its exit or a process failure; the caller drops the Session next.
+        async fn stop(&mut self) -> Result<Exit, SessionError> {
+            Ok(Exit {
                 code: Some(0),
                 stderr: String::new(),
-            }))
+            })
         }
 
-        fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-            ready(Ok(Exit {
+        /// Terminates the process group and returns its exit or a failure; the caller drops the Session next.
+        async fn terminate(&mut self) -> Result<Exit, SessionError> {
+            Ok(Exit {
                 code: None,
                 stderr: String::new(),
-            }))
+            })
         }
     }
-
     fn chat() -> SpawnSettings {
         SpawnSettings::new("/home/user")
     }

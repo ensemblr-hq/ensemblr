@@ -16,6 +16,7 @@ fn text(delta: &str) -> Update {
 fn only_claudes_answer_growing_leaves_the_revision_where_it_was() {
     let mut timeline = Timeline::new(vec![message(1, Author::User, "hi")], &state(None, vec![]));
     let read = timeline.revision();
+    let reads = timeline.reads();
 
     // The answer's row appears with its first words.
     timeline.apply(text("Hel"));
@@ -26,6 +27,7 @@ fn only_claudes_answer_growing_leaves_the_revision_where_it_was() {
     timeline.apply(text(", Ada"));
     assert_eq!(timeline.revision(), started);
     assert_eq!(timeline.partial(), Some("Hello, Ada"));
+    assert_eq!(timeline.reads(), reads);
 
     timeline.apply(Update::TurnFinished {
         outcome: TurnOutcome::Completed,
@@ -37,10 +39,12 @@ fn only_claudes_answer_growing_leaves_the_revision_where_it_was() {
 fn reading_the_history_again_and_sending_a_message_move_the_revision_on() {
     let mut timeline = Timeline::new(vec![message(1, Author::User, "hi")], &state(None, vec![]));
     let read = timeline.revision();
+    let reads = timeline.reads();
 
     timeline.reread(vec![message(1, Author::User, "hi")], &state(None, vec![]));
     let reread = timeline.revision();
     assert!(reread > read);
+    assert_eq!(timeline.reads(), reads + 1);
 
     let id = timeline.post("Thanks", Vec::new(), 2);
     let posted = timeline.revision();
@@ -52,4 +56,5 @@ fn reading_the_history_again_and_sending_a_message_move_the_revision_on() {
 
     assert!(timeline.withdraw(id).is_some());
     assert!(timeline.revision() > refused);
+    assert_eq!(timeline.reads(), reads + 1);
 }

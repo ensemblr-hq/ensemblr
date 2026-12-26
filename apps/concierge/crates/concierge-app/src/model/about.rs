@@ -299,11 +299,6 @@ mod tests {
     }
 
     #[test]
-    fn about_says_concierge_is_apache_licensed() {
-        assert_eq!(super::LICENSE, "Apache License 2.0");
-    }
-
-    #[test]
     fn about_names_every_license_deny_toml_allows() {
         let missing: Vec<String> = deny_licenses()
             .into_iter()

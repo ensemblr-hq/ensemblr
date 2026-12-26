@@ -7,6 +7,7 @@ use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
+use ensemblr_core::review::CommitId;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
@@ -624,10 +625,16 @@ pub enum SourceRequest {
         /// Cut a new branch from its tip instead.
         duplicate: bool,
     },
-    /// Adopt this pull request's head branch.
+    /// Start from this pull or merge request: a head branch of the Project's
+    /// own repository is adopted, another repository's cuts a branch at its
+    /// head commit.
     PullRequest {
         /// Its number.
         number: u64,
+        /// The head commit the user agreed to run, from
+        /// `Failure::ForkAsks`. Only the app fills it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        accepted: Option<CommitId>,
     },
     /// Cut a branch for this GitHub issue.
     Issue {

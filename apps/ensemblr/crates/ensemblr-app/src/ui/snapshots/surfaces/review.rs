@@ -73,7 +73,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // Add to Chat, Reply, Resolve | Delete Comment.
                 d.click_item("open-menu", 1, 0);
             });
-            d.find("reply-send");
+            d.find("dialog-ok");
         }),
         surface(
             "surface-review-delete-comment",
@@ -83,7 +83,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                     open_thread_menu(d);
                     d.click_item("open-menu", 3, 1);
                 });
-                d.find("delete-comment");
+                d.find("dialog-ok");
             },
         ),
         surface("surface-review-discard", on("review-changes"), |d| {
@@ -94,7 +94,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // strip's ⋮.
                 d.click_below("changes-source", 177.);
             });
-            d.find("discard-dialog");
+            d.find("dialog-ok");
         }),
     ]
 }

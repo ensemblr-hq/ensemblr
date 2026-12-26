@@ -27,6 +27,7 @@ use ensemblr_control::args::terminal::{
     WriteTerminal,
 };
 use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
+use ensemblr_control::policy;
 use ensemblr_control::{Code, Envelope, Origin, OriginKind, Reply, Tree};
 use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
 use ensemblr_core::{Lifecycle, WorkspaceId, WorktreeId};
@@ -38,7 +39,7 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 
 pub(crate) use self::redact::redact;
-use crate::control::dispatch::linked;
+use crate::control::dispatch::look;
 use crate::control::dispatch::scope::target;
 use crate::control::server;
 use crate::shared::Shared;
@@ -151,7 +152,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         },
         StartKind::Setup => {
             if restart {
-                if !shared.updates.before_turn(|| {}) {
+                if shared.updates.admit().is_none() {
                     return Err(refused(&Failure::Unsupported, origin.spelling));
                 }
                 stop_running_setup(shared, workspace, worktree).await?;
@@ -548,7 +549,8 @@ async fn find(
                     "That terminal is another Workspace's. Use your own Workspace's terminals.",
                 ));
             }
-            linked::within(shared, origin, workspace)?;
+            let project = look::project(&shared.state.records(), workspace);
+            project.map_or(Ok(()), |project| policy::linked(origin, &project))?;
             return Ok((workspace, info));
         }
     }

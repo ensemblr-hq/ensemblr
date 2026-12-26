@@ -35,6 +35,12 @@ pub(crate) enum DaemonDown {
         /// Where the daemon logs, when there is one to read.
         log: Option<PathBuf>,
     },
+    /// The system's service manager didn't bring it up, or it hasn't answered
+    /// since.
+    Service {
+        /// What the service manager said, with the unit and where it logs.
+        reason: String,
+    },
 }
 
 /// How many of the log's last lines the no-daemon screen shows.
@@ -47,7 +53,7 @@ impl DaemonDown {
     /// The daemon's log, when the screen points at one.
     pub(crate) fn log(&self) -> Option<&Path> {
         match self {
-            Self::NotAnswering | Self::Stopped { log: None } => None,
+            Self::NotAnswering | Self::Stopped { log: None } | Self::Service { .. } => None,
             Self::Stopped { log: Some(log) } | Self::Refused { log, .. } => Some(log),
         }
     }
@@ -69,9 +75,12 @@ impl DaemonDown {
                     log: Some(log.clone()),
                 }
             }
-            ClientError::Spawn { .. }
-            | ClientError::AppImageCache { .. }
-            | ClientError::Launchd { .. } => Self::Stopped { log: None },
+            ClientError::Service { reason } => Self::Service {
+                reason: reason.clone(),
+            },
+            ClientError::Spawn { .. } | ClientError::AppImageCache { .. } => {
+                Self::Stopped { log: None }
+            }
             _ => Self::NotAnswering,
         }
     }

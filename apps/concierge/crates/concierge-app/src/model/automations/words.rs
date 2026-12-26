@@ -117,7 +117,7 @@ mod tests {
     use concierge_core::Schedule;
     use ensemblr_lang::Language;
 
-    use super::{clock_time, nine, schedule_words, weekday, without_minutes};
+    use super::{clock_time, schedule_words, weekday, without_minutes};
 
     /// `cron` in words.
     fn said(cron: &str) -> String {
@@ -192,10 +192,5 @@ mod tests {
         assert_eq!(without_minutes("14.00"), "14");
         assert_eq!(without_minutes("00:00"), "00");
         assert_eq!(without_minutes("14 h 00"), "14 h 00");
-    }
-
-    #[test]
-    fn nine_is_the_systems_nine() {
-        assert_eq!(nine(), at(9, 0));
     }
 }

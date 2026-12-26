@@ -57,6 +57,9 @@ review-surface-loading = 正在打开…
 # Nothing changed in it.
 review-surface-no-diff = 此文件没有变更。
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = 无法载入这张图片。
+
 # An empty file.
 review-surface-empty-file = 此文件为空。
 
@@ -102,7 +105,6 @@ review-surface-on-forge = 在 { $forge ->
    *[other] 代码托管平台
 } 上打开
 
-
 # The row menu's copy items.
 review-surface-copy-line = 复制此行
 
@@ -114,9 +116,6 @@ review-surface-comment-here = 评论此行
 
 # Its one action.
 review-surface-ask-agent = 请智能体解决
-
-# A dialog that couldn't load: closes it.
-review-surface-close = 关闭
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = 重试

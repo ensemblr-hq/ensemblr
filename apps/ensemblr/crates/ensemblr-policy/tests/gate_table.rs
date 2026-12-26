@@ -4,6 +4,7 @@
 //! spellings, linked directories and the queue.
 
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
@@ -22,6 +23,9 @@ enum Expect {
 
 use Expect::{Pass, Refuse, Submit};
 
+/// The compute queue as a Machine has it unless its user says otherwise.
+static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
+
 /// A root Claude Code Session with no mode on.
 fn base() -> Moment<'static> {
     Moment {
@@ -33,7 +37,7 @@ fn base() -> Moment<'static> {
         harness: HarnessId::ClaudeCode,
         spelling: Spelling::Mcp,
         trusted: &[],
-        queue: None,
+        queue: &QUEUE,
         linked: &[],
         worktree: Path::new("/home/u/proj"),
         root: None,
@@ -798,18 +802,13 @@ fn a_child_refused_a_write_in_the_root_is_told_to_report_it() {
 }
 
 #[test]
-fn a_heavy_command_goes_through_the_queue_only_while_it_is_served() {
-    let settings = QueueSettings::default();
+fn a_heavy_command_goes_through_the_queue_only_while_it_is_on() {
     let off = QueueSettings {
         enabled: false,
         ..QueueSettings::default()
     };
-    let served = Moment {
-        queue: Some(&settings),
-        ..base()
-    };
     let test = json!({"command": "cargo test -p x"});
-    let Gate::Refuse(refusal) = judge(&served, "Bash", &test, false) else {
+    let Gate::Refuse(refusal) = judge(&base(), "Bash", &test, false) else {
         panic!("a heavy command passed the queue");
     };
     assert_eq!(refusal.code, RefuseReason::ComputeQueue);
@@ -820,18 +819,17 @@ fn a_heavy_command_goes_through_the_queue_only_while_it_is_served() {
     );
     assert!(refusal.message.ends_with("cargo test -p x"));
     assert_eq!(
-        judge(&served, "Bash", &json!({"command": "ls"}), false),
+        judge(&base(), "Bash", &json!({"command": "ls"}), false),
         Gate::Pass
     );
-    assert_eq!(judge(&base(), "Bash", &test, false), Gate::Pass);
     let disabled = Moment {
-        queue: Some(&off),
+        queue: &off,
         ..base()
     };
     assert_eq!(judge(&disabled, "Bash", &test, false), Gate::Pass);
     let planning = Moment {
         plan: true,
-        ..served
+        ..base()
     };
     assert_eq!(
         outcome(&judge(&planning, "Bash", &test, false)),

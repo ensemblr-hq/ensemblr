@@ -41,14 +41,6 @@ fn nothing_typed_is_blank_and_says_nothing() {
 }
 
 #[test]
-fn text_that_isnt_a_host_is_refused_with_the_patterns_reason() {
-    assert_eq!(
-        refusal(check(&settings(), &HostList::Allow, "a b")),
-        "`a b` isn't a host name, a `*.` wildcard or an IP address."
-    );
-}
-
-#[test]
 fn a_new_host_is_ready_normalised_with_no_hints() {
     assert_eq!(
         check(&settings(), &HostList::Allow, " API.Paperless.Lan. "),

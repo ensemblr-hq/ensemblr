@@ -1,12 +1,11 @@
 //! The user's Stop, and what it keeps refusing until the next message
 //! (ADR 0247).
 
-use ensemblr_core::HarnessId;
 use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::message::{Message, PromptId};
-use ensemblr_harness::{Event, Session as _, StopStep};
-use ensemblr_protocol::{Failure, SessionState};
+use ensemblr_harness::{Event, StopStep};
+use ensemblr_protocol::Failure;
 
 use super::Actor;
 
@@ -21,12 +20,10 @@ impl Actor {
     /// Returns what the Harness refuses the interrupt with.
     pub(super) async fn stop(&mut self) -> Result<(), Failure> {
         let running = self.turn_running();
-        let unstarted = self.out.state != SessionState::Running;
         self.after_stop.clear();
         self.interrupt().await?;
         if running {
-            let repeat = unstarted && self.out.harness == HarnessId::ClaudeCode;
-            self.stop_hold.arm(true, repeat);
+            self.stop_hold.arm(true);
             self.refuse_waiting().await;
         }
         Ok(())
@@ -37,7 +34,7 @@ impl Actor {
     /// the gate still answers it.
     pub(super) async fn held_by_stop(&mut self, event: &Event) -> bool {
         let step = self.stop_hold.observe(event);
-        if matches!(step, StopStep::Reassert | StopStep::Interrupt)
+        if matches!(step, StopStep::Interrupt)
             && let Err(error) = self.session.interrupt().await
         {
             tracing::warn!(session = %self.out.id, %error, "couldn't stop a run that started after a Stop");
@@ -88,7 +85,7 @@ impl Actor {
     /// held in its order and nothing more is sent until the user resumes it.
     pub(super) async fn send_deferred(&mut self) {
         while let Some((id, continued_by)) = self.after_stop.pop_front() {
-            let admitted = self.out.shared.updates.admit_prompt();
+            let admitted = self.out.shared.updates.admit();
             let result = match &admitted {
                 Some(admitted) => self.send_claimed(id, continued_by, admitted).await,
                 None => Err(Failure::UpdateInProgress),

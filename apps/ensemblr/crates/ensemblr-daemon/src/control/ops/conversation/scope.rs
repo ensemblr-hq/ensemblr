@@ -1,22 +1,18 @@
-//! Who a conversation op may act on (the conversation's half of phase
-//! 12's §3.6), and what a Session's failure tells the model. A write acts
-//! only in the caller's own Workspace; a manager reaches only its own
-//! immediate leaves; nobody waits on an ancestor, on themselves or across
-//! branches of their tree (it would deadlock).
+//! What the conversation ops share: the ids and records their arguments
+//! name, what a caller spawns from, and what a Session's failure tells the
+//! model. Who may call which on whom is `ensemblr_control::policy`'s.
 
 use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_control::{Code, Envelope, Origin};
-use ensemblr_core::control::{Lineage, MAX_DEPTH, SpawnKind};
+use ensemblr_control::{Code, Envelope, Origin, args};
+use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
-use ensemblr_policy::Role;
 use ensemblr_protocol::{AgentFailure, Failure, Request};
 
 use crate::sessions;
 use crate::shared::Shared;
-use crate::state::Records;
 
 /// `name` as `origin` holds the tool, in backticks.
 pub(super) fn tool(origin: &Origin, name: &str) -> String {
@@ -59,7 +55,7 @@ pub(super) fn own(origin: &Origin) -> Result<SessionId, Envelope> {
 
 /// The Session `text` names.
 pub(super) fn session_id(text: &str) -> Result<SessionId, Envelope> {
-    text.trim().parse().map_err(|_| {
+    args::id(text).ok_or_else(|| {
         invalid(format!(
             "`{text}` isn't a conversation id. Take one from `agentSessionId` or `chatTabId`."
         ))
@@ -80,40 +76,19 @@ pub(super) fn recorded(
     })
 }
 
-/// The Workspace a call works in: the caller's own, or, for the
-/// Concierge, the one it names. A Workspace agent naming another is
-/// refused.
+/// The Workspace a call works in: the caller's own, or, for the Concierge,
+/// the one `named`. The dispatcher refused a Workspace agent naming another.
 pub(super) fn home(origin: &Origin, named: Option<&str>) -> Result<WorkspaceId, Envelope> {
-    let named = named
-        .map(|text| {
-            text.trim().parse::<WorkspaceId>().map_err(|_| {
-                invalid(format!(
-                    "`{text}` isn't a Workspace id. {} lists them.",
-                    tool(origin, "list_workspaces")
-                ))
-            })
-        })
-        .transpose()?;
-    match (origin.workspace, named) {
-        (Some(own), None) => Ok(own),
-        (Some(own), Some(named)) if named == own => Ok(own),
-        (Some(_), Some(_)) => Err(denied(
-            "That Workspace isn't yours: you act only in your own. Leave out `workspaceId`.",
-        )),
-        (None, Some(named)) => Ok(named),
-        (None, None) => Err(invalid("Name the Workspace with `workspaceId`.")),
+    if let Some(own) = origin.workspace {
+        return Ok(own);
     }
-}
-
-/// A write on `workspace`'s Session: refused unless it is the caller's
-/// own Workspace (the Concierge may act in any).
-pub(super) fn writes_in(origin: &Origin, workspace: WorkspaceId) -> Result<(), Envelope> {
-    match origin.workspace {
-        Some(own) if own != workspace => Err(denied(
-            "That conversation is in another Workspace: you change only your own Workspace's.",
-        )),
-        _ => Ok(()),
-    }
+    let text = named.ok_or_else(|| invalid("Name the Workspace with `workspaceId`."))?;
+    args::id(text).ok_or_else(|| {
+        invalid(format!(
+            "`{text}` isn't a Workspace id. {} lists them.",
+            tool(origin, "list_workspaces")
+        ))
+    })
 }
 
 /// What the caller spawns from: its own Session's record, when it is one.
@@ -176,49 +151,6 @@ impl Caller {
                 ..Lineage::ROOT
             },
         }
-    }
-}
-
-/// The Sessions above `session`, its parent first.
-pub(super) fn ancestors(records: &Records, session: SessionId) -> Vec<SessionId> {
-    let parent_of = |id: SessionId| {
-        records
-            .workspaces
-            .values()
-            .find_map(|entry| entry.workspace.sessions.get(&id))
-            .and_then(|record| record.lineage.parent)
-    };
-    let mut found = Vec::new();
-    let mut at = session;
-    // A tree is at most MAX_DEPTH deep, and a peer's chain a few more; the
-    // cap keeps a corrupt cycle from looping.
-    for _ in 0..usize::from(MAX_DEPTH) * 4 {
-        let Some(parent) = parent_of(at) else { break };
-        if found.contains(&parent) || parent == session {
-            break;
-        }
-        found.push(parent);
-        at = parent;
-    }
-    found
-}
-
-/// Whether `target` is a sub-agent `parent` opened itself, one level down.
-pub(super) fn own_child(record: &SessionRecord, parent: SessionId) -> bool {
-    record.lineage.parent == Some(parent) && record.lineage.spawn == Some(SpawnKind::Child)
-}
-
-/// A manager may steer, wait on or close only its own immediate leaves.
-pub(super) fn manager_reaches(
-    origin: &Origin,
-    record: &SessionRecord,
-    target: SessionId,
-) -> Result<(), Envelope> {
-    match (origin.role(), origin.session()) {
-        (Role::Manager, Some(caller)) if !own_child(record, caller) => Err(denied(format!(
-            "`{target}` isn't one of your own sub-agents: you reach only the leaves you started."
-        ))),
-        _ => Ok(()),
     }
 }
 

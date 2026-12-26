@@ -42,7 +42,6 @@ use super::start::{RunStart, StartFailure};
 use super::state::{Command, TriggerState, unreadable_schedule};
 use super::watch::{Change, Setup, Watching};
 use super::webhook::{self, Answer, Hit, WebhookListener};
-use crate::admission::Refusal;
 use crate::config::{LoginSource, PowerSource, Triggers};
 use crate::registry::Registry;
 
@@ -526,9 +525,8 @@ async fn start(
             advance(registry, automation, meta.to_vec()).await;
             Answer::Busy
         }
-        Err(StartFailure::Admission(Refusal::Updating)) => Answer::Updating,
-        Err(StartFailure::Admission(Refusal::Stopping)) => Answer::Stopping,
-        Err(StartFailure::Run(_)) if registry.shared.is_stopping() => Answer::Stopping,
+        Err(_) if registry.shared.is_stopping() => Answer::Stopping,
+        Err(StartFailure::Refused(_)) => Answer::Updating,
         Err(StartFailure::Run(failure)) => {
             tracing::warn!(%automation, %failure, "a Trigger fired but no Run started");
             match failure.kind {

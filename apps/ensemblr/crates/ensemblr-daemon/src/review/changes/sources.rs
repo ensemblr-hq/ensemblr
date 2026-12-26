@@ -37,14 +37,14 @@ pub(super) fn files_now(
         DiffSource::AllChanges => {
             let stats = match lock(sources).all.get(&workspace).cloned() {
                 Some(stats) => stats,
-                None => Arc::new(Stats::compute(git)?),
+                None => Arc::new(Stats::compute(git, None)?),
             };
             Ok(lists::from_stats(repo, &stats, true)?)
         }
         DiffSource::Uncommitted => {
             let kept = lock(sources).uncommitted.remove(&workspace);
             let paths = batch
-                .filter(|batch| !batch.refs && !batch.rescan)
+                .filter(|batch| !batch.refs && !batch.index && !batch.rescan)
                 .map(|batch| &batch.paths);
             let stats = match (kept, paths) {
                 (Some(mut stats), Some(paths)) => {

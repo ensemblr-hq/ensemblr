@@ -38,6 +38,7 @@ fn choice(label: &str) -> QuestionChoice {
     QuestionChoice {
         label: label.to_owned(),
         description: String::new(),
+        preview: None,
     }
 }
 

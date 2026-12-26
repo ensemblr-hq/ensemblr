@@ -297,7 +297,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        QUIET, base_command, command, forge_variable_names_set, refresh_login_environment, script,
+        base_command, command, forge_variable_names_set, refresh_login_environment, script,
         ssh_agent,
     };
     use crate::config::{Config, EnvChanges, LOGIN_REREAD, LoginEnvironment};
@@ -305,7 +305,7 @@ mod tests {
     fn config() -> Config {
         Config {
             path: "/nowhere/bin".into(),
-            ..Config::new(Places::under(&PathBuf::from("/nowhere")))
+            ..Config::new(Places::under(&PathBuf::from("/nowhere"))).without_file_watching()
         }
     }
 
@@ -465,17 +465,6 @@ mod tests {
         assert!(!from_login(&script(&config, "true")));
     }
 
-    #[test]
-    fn the_quiet_variables_silence_glab_too() {
-        for pair in [
-            ("GLAB_NO_PROMPT", "1"),
-            ("GLAB_CHECK_UPDATE", "false"),
-            ("GLAB_SEND_TELEMETRY", "false"),
-        ] {
-            assert!(QUIET.contains(&pair), "{pair:?} is missing");
-        }
-    }
-
     /// Diagnostics expose variable presence without exposing credential values.
     #[test]
     fn the_diagnostics_list_names_and_never_values() {
@@ -541,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn a_script_runs_its_command_as_the_shells_first_argument() {
         let output = script(
-            &Config::new(Places::under(&PathBuf::from("/nowhere"))),
+            &Config::new(Places::under(&PathBuf::from("/nowhere"))).without_file_watching(),
             "printf '%s' \"$0\"; printf ' %s' it ran",
         )
         .output()

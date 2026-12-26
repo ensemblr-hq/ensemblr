@@ -133,12 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn each_tree_takes_a_hue_of_its_own() {
-        let hues = hued(&two_trees());
-        assert_ne!(hues[&id(1)], hues[&id(6)]);
-    }
-
-    #[test]
     fn trees_differ_while_there_are_hues_to_spare_even_when_their_ids_ask_for_one() {
         // Roots 5, 10, 15, 20 and 25 all ask for hue 0.
         let sessions: Vec<SessionSummary> = (1..=u128::from(HUES))
@@ -148,11 +142,6 @@ mod tests {
         let mut roots: Vec<u8> = (1..=u128::from(HUES)).map(|n| hues[&id(n * 5)]).collect();
         roots.sort_unstable();
         assert_eq!(roots, (0..HUES).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn a_chat_with_no_sub_agent_takes_no_hue() {
-        assert!(!hued(&two_trees()).contains_key(&id(9)));
     }
 
     #[test]

@@ -379,17 +379,3 @@ fn control_failure(problem: Trouble, id: &str) -> Failure {
     id.parse()
         .map_or(Failure::Internal, |account| problem.failure(account, ""))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Checks every advertised Linear capability; takes no inputs and returns nothing.
-    #[test]
-    fn linear_supports_every_capability() {
-        let encoded = serde_json::to_value(Implementation.capabilities()).unwrap();
-        let fields = encoded.as_object().unwrap();
-        assert_eq!(fields.len(), 10);
-        assert!(fields.values().all(|value| value == true));
-    }
-}

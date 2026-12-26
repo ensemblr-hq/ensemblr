@@ -35,7 +35,6 @@ const HARNESS_ENTRIES_MAX: u64 = 100_000;
 const HARNESS_BYTES_MAX: u64 = 16 * 1024 * 1024 * 1024;
 const HARNESS_RESULTS_MAX: u64 = 10_000;
 const GIT_OUTPUT_BYTES_MAX: usize = 64 * 1024;
-const GIT_DEADLINE: Duration = Duration::from_secs(5);
 const GIT_POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -719,6 +718,12 @@ fn git_path(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<PathBuf
         .map(|output| output.map(|bytes| PathBuf::from(OsString::from_vec(bytes))))
 }
 
+/// Runs `git args` in `cwd` within the scan's limit: its trimmed output, or
+/// `None` when it exits unsuccessfully.
+///
+/// # Errors
+///
+/// The scan failure when it can't run, is too slow or prints too much.
 fn git_output(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<Vec<u8>>, Failure> {
     let mut command = Command::new(&config.git);
     command
@@ -730,11 +735,21 @@ fn git_output(config: &Config, cwd: &Path, args: &[&str]) -> Result<Option<Vec<u
         .arg("-C")
         .arg(cwd)
         .args(args);
-    let output = bounded_git_output(command).map_err(|error| git_command_failure(cwd, &error))?;
+    let output = bounded_git_output(command, config.cutover_git_limit)
+        .map_err(|error| git_command_failure(cwd, &error))?;
     Ok(output.status.success().then(|| trim_line(output.stdout)))
 }
 
-fn bounded_git_output(mut command: Command) -> Result<GitCommandOutput, GitCommandError> {
+/// Runs `command` in a process group of its own, killed if it takes longer
+/// than `limit` or prints too much: its status and standard output.
+///
+/// # Errors
+///
+/// Why it couldn't run to its end.
+fn bounded_git_output(
+    mut command: Command,
+    limit: Duration,
+) -> Result<GitCommandOutput, GitCommandError> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -753,13 +768,13 @@ fn bounded_git_output(mut command: Command) -> Result<GitCommandOutput, GitComma
             "the Git command has no stderr pipe",
         )));
     };
-    let started = Instant::now();
+    let deadline = Instant::now() + limit;
     thread::scope(|scope| {
         let (signals, events) = mpsc::channel();
         let stdout_signals = signals.clone();
         let stdout = scope.spawn(move || read_capped(stdout, &stdout_signals));
         let stderr = scope.spawn(move || read_capped(stderr, &signals));
-        let termination = wait_for_git(&mut child, &events, started);
+        let termination = wait_for_git(&mut child, &events, deadline);
         if termination.is_err() {
             kill_and_reap(&mut child);
         }
@@ -776,10 +791,16 @@ fn bounded_git_output(mut command: Command) -> Result<GitCommandOutput, GitComma
     })
 }
 
+/// Waits until `child` exits and both its pipes, told of on `events`, are
+/// drained: its status.
+///
+/// # Errors
+///
+/// A timeout once `deadline` passes, an unreadable pipe or too much output.
 fn wait_for_git(
     child: &mut Child,
     events: &mpsc::Receiver<PipeSignal>,
-    started: Instant,
+    deadline: Instant,
 ) -> Result<ExitStatus, GitCommandError> {
     let mut status = None;
     let mut finished_pipes = 0_u8;
@@ -801,7 +822,7 @@ fn wait_for_git(
         if let Some(status) = status.filter(|_| finished_pipes == 2) {
             return Ok(status);
         }
-        if started.elapsed() >= GIT_DEADLINE {
+        if Instant::now() >= deadline {
             return Err(GitCommandError::Timeout);
         }
         thread::sleep(GIT_POLL_INTERVAL);

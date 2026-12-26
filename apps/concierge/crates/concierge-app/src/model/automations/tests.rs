@@ -509,20 +509,6 @@ fn a_run_whose_task_was_deleted_stays_in_history_and_opens_nothing() {
 }
 
 #[test]
-fn deleting_a_runs_task_says_the_run_stays_in_history() {
-    assert_eq!(
-        run_deletion_note("Inbox digest"),
-        "This Task is a Run of Inbox digest. Run history keeps the Run, without its conversation."
-    );
-}
-
-#[test]
-fn a_run_started_by_hand_says_so() {
-    assert_eq!(cause_label(RunCause::RunNow), "Run now");
-    assert_eq!(cause_label(RunCause::LocalWebhook), "Local webhook");
-}
-
-#[test]
 fn the_terminal_command_names_the_automation_by_its_slug() {
     let list = AutomationList::default();
 

@@ -140,7 +140,7 @@ impl Fixture {
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))
                 .collect(),
             harnesses: false,
-            ..Config::new(Places::under(&top.join("dirs")))
+            ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
         };
         let shared = Shared::open(config).unwrap();
         let clock = Arc::new(AtomicI64::new(T0));

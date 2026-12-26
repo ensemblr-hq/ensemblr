@@ -61,8 +61,20 @@ create_from-open = Открыть
 create_from-new-branch = Новая ветка
 # See [`NEW_BRANCH`].
 create_from-new-branch-tip = Начать новую ветку от последнего коммита этой. Она будет вливаться обратно в эту ветку.
-# Why a fork's pull request has no button.
+# A pull or merge request's tag when its head repository can't be named, after its author.
 create_from-from-a-fork = Из форка
+# A pull or merge request's tag: its author and the repository it comes from. $author is a login, $repository an owner/name or From a fork.
+create_from-author-from = { $author } · { $repository }
+# The row's Create button for a pull or merge request from another repository.
+create_from-fork-tip = Создаёт вашу собственную ветку из коммитов этого запроса. У неё будет собственный pull request или запрос на слияние.
+# The question before running another repository's code. $repository is its owner/name.
+create_from-fork-ask-title = Запустить код из { $repository }?
+# The same question when the repository can't be named.
+create_from-fork-ask-title-gone = Запустить код из удалённого или закрытого форка?
+# The question's words. $request is the pull or merge request, like #12 or !12. $author is its author's login. $commit is the short commit id.
+create_from-fork-ask-body = { $request } от { $author } — из репозитория, который не ваш. В новом рабочем пространстве скрипт настройки, агенты и терминалы выполняют этот код с доступом к вашим файлам, входам в учётные записи и секретам этого репозитория. Ensemblr не изолирует его в песочнице. Сначала прочитайте изменения на странице запроса. Это разрешение действует только для коммита { $commit }.
+# The question's button.
+create_from-fork-ask-ok = Запустить
 # The chosen row's button while its Workspace is made.
 create_from-creating = Создание…
 # The chosen row's button after its Workspace couldn't be made.
@@ -110,5 +122,3 @@ create_from-delete-locked = { $locked ->
     }
 # The delete dialog's red button.
 create_from-delete = Удалить репозиторий
-# The delete dialog's button when nothing can be done yet.
-create_from-close = Закрыть

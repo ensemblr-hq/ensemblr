@@ -9,11 +9,12 @@ use std::rc::Rc;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt as _;
 use serde_json::{Value, json};
 
 use super::commands::on_file;
-use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep};
+use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep, show_merge};
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::testing::check;
 use crate::model::review::diff_rows::DiffRow;
@@ -48,6 +49,7 @@ pub(super) fn offline(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Revi
 
 fn diff_preview() -> Preview {
     Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("src/state/review.rs").unwrap(),
@@ -73,6 +75,7 @@ fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
 /// A preview of the worktree file at `path`.
 fn file_preview(path: &str) -> Preview {
     Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse(path).unwrap(),
@@ -95,6 +98,60 @@ fn file_content(text: Option<&str>) -> Content {
         lines: text.map(|text| crate::model::review::text::Lines::new(text.into())),
         root: None,
     }
+}
+
+#[gpui::test]
+fn a_tab_reads_the_worktree_it_was_opened_in_whatever_the_picker_shows(cx: &mut TestAppContext) {
+    let child = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let (fake, _runtime, review) = connected(cx, review_answer);
+    let preview = |worktree| Preview::File {
+        workspace: workspace_id(1),
+        worktree,
+        file: ensemblr_client::FileRef::Workspace {
+            path: ensemblr_core::RepoPath::parse(".context/attachments/ab/pasted.png").unwrap(),
+        },
+    };
+    let read = |fake: &FakeDaemon| {
+        fake.requests("review")
+            .iter()
+            .filter(|request| request["review"] == "read_text")
+            .map(|request| request["worktree"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    for (picked, opened) in [(Some(child), None), (None, Some(child))] {
+        let before = read(&fake).len();
+        review.update(cx, |review, cx| {
+            review.pick_worktree(workspace_id(1), picked, cx);
+        });
+        let _doc = cx.new(|cx| CodeDoc::new(review.clone(), preview(opened), cx));
+        wait_until(cx, |_| read(&fake).len() > before);
+
+        assert_eq!(read(&fake)[before], serde_json::json!(opened));
+    }
+
+    let mut tabs = crate::model::chat::previews::Previews::default();
+    tabs.open(preview(None));
+    tabs.keep();
+    tabs.open(preview(Some(child)));
+    assert_eq!(
+        tabs.tabs().len(),
+        2,
+        "the root's and the child's stay apart"
+    );
+}
+
+#[test]
+fn only_an_empty_file_is_said_to_be_empty() {
+    use super::code_surface::no_rows;
+    use crate::strings::review::surface as words;
+
+    let said =
+        |text, unfetched| no_rows(&file_content(text), unfetched).map(ensemblr_lang::Msg::get);
+
+    assert_eq!(said(Some(""), false), Some(words::EMPTY_FILE.get()));
+    assert_eq!(said(None, false), None, "the notice names a binary file");
+    assert_eq!(said(None, true), Some(words::PICTURE_UNFETCHED.get()));
 }
 
 #[gpui::test]
@@ -142,16 +199,6 @@ fn a_picture_file_shows_its_picture_and_an_svg_its_text_with_source_on(cx: &mut 
 }
 
 #[gpui::test]
-fn every_row_is_one_item_of_the_list(cx: &mut TestAppContext) {
-    let (_, review) = offline(cx);
-    let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
-    doc.read_with(cx, |doc, _| {
-        assert_ne!(doc.rows().len(), 0);
-        assert_eq!(doc.list().item_count(), doc.rows().len());
-    });
-}
-
-#[gpui::test]
 fn opening_a_gap_splices_its_rows_in(cx: &mut TestAppContext) {
     let (_, review) = offline(cx);
     let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
@@ -188,25 +235,29 @@ fn the_merge_dialog_takes_two_steps_and_the_override_first(cx: &mut TestAppConte
     let blocked = crate::model::review::merge::testing::preview(vec![Blocker::ChecksFailing {
         names: vec!["test (linux)".to_owned()],
     }]);
-    let made = Rc::new(RefCell::new(None));
-    let kept = Rc::clone(&made);
-    let (_, window) = cx.add_window_view(move |window, cx| {
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let dialog = window.update(|window, cx| {
         let dialog = cx.new(|_| MergeDialog::showing(review, blocked));
-        *kept.borrow_mut() = Some(dialog.clone());
-        gpui::base::Root::new(dialog, window, cx)
+        show_merge(&dialog, window, cx);
+        dialog
     });
-    let dialog: Entity<MergeDialog> = made.borrow_mut().take().unwrap();
-    // The first step shows the summary; Merge does nothing until the
-    // override is ticked.
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.confirm(window, cx)));
-    dialog.read_with(window, |dialog, _| {
-        assert!(matches!(dialog.step(), MergeStep::Summary(_)));
-    });
+    window.run_until_parked();
+    let toasts = |window: &mut VisualTestContext| {
+        window.run_until_parked();
+        window.update(|window, cx| window.notifications(cx).len())
+    };
+    // Merge does nothing until the override is ticked.
+    window.update(ensemblr_ui::dialog::submit);
+    assert_eq!(toasts(window), 0);
     dialog.update(window, |dialog, cx| dialog.set_ticked(true, cx));
-    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.confirm(window, cx)));
-    dialog.read_with(window, |dialog, _| {
-        assert!(matches!(dialog.step(), MergeStep::Merging(_)));
-    });
+    window.run_until_parked();
+    window.simulate_keystrokes("enter");
+    assert_eq!(toasts(window), 0, "Enter merged past the failing checks");
+    window.update(ensemblr_ui::dialog::submit);
+    assert_eq!(toasts(window), 1);
 }
 
 #[gpui::test]
@@ -307,6 +358,7 @@ fn a_file_command_over_a_commit_diff_keeps_the_commit_the_user_reads(cx: &mut Te
         commit: CommitId::from_bytes([7; 20]),
     };
     let front = Preview::Diff {
+        worktree: None,
         workspace: workspace_id(1),
         source: commit,
         path: path.clone(),
@@ -338,6 +390,7 @@ fn a_file_command_over_an_outside_file_acts_on_nothing(cx: &mut TestAppContext) 
         );
     });
     let outside = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::External {
             path: "/etc/notes.md".into(),
@@ -706,6 +759,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
         Some("src/state/review.rs")
     );
     let file = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::Workspace {
             path: ensemblr_core::RepoPath::parse("README.md").unwrap(),
@@ -721,6 +775,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
     };
     assert_eq!(front_path(Some(elsewhere), cx), None);
     let external = Preview::File {
+        worktree: None,
         workspace: workspace_id(1),
         file: ensemblr_client::FileRef::External {
             path: "/etc/hosts".into(),
@@ -873,7 +928,7 @@ fn the_pr_editor_shows_each_workspaces_own_draft(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let tab = cx.new(|cx| super::checks::ChecksTab::new(review.clone(), cx));
     let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
-    let title = |window: &mut gpui::VisualTestContext| {
+    let title = |window: &mut VisualTestContext| {
         window.update(|window, cx| {
             let (title, _, _) = tab.update(cx, |tab, cx| tab.fields(window, cx));
             title.read(cx).value().to_string()

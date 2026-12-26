@@ -194,7 +194,6 @@ chat-problems-start-next-its-saved-conversation-is-2 = 저장된 대화가 사�
 # The line under the start block's sentence: what to do about it. Case: ResumeProblem::Refused
 chat-problems-start-next-sending-a-message-tries = 메시지를 보내 다시 시도하거나 새 세션을 시작해 주세요.
 
-
 # The start block's first sentence. $agent is the Harness's name.
 chat-problems-start-not-signed-in = { $agent } 에이전트에 로그인되어 있지 않아요.
 chat-problems-start-directory = { $agent } 에이전트가 이 채팅의 폴더를 사용할 수 없어요.

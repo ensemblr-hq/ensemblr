@@ -150,6 +150,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
                     draft: false,
                     state: PullRequestState::Open,
                     cross_repository: false,
+                    head_repository: None,
                     updated_at: String::new(),
                     forge: None,
                 }],

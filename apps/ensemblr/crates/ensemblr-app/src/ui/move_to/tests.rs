@@ -1,15 +1,18 @@
 use ensemblr_client::move_workspace::MoveStep;
-use ensemblr_client::{HarnessInfo, MoveBusy, MoveCheck, Readiness};
+use ensemblr_client::{HarnessInfo, MoveBusy, MoveCheck, Readiness, SshTarget};
 use ensemblr_core::{EnvironmentId, HarnessId, SessionId, WorkspaceId};
 use gpui::TestAppContext;
 
 use super::*;
 use crate::command::environments::EnvironmentCommand;
 use crate::command::{Availability, CommandId, Ctx, DisabledReason, availability};
+use crate::model::Connection;
 use crate::model::View;
+use crate::model::environment::Reach;
 use crate::model::moving::MoveProgress;
 use crate::model::work_state::Busy;
 use crate::model::workspaces::testing::workspace_id;
+use crate::state::environments::EnvironmentConn;
 use crate::state::layout::SavedLayout;
 
 fn env(n: u128) -> EnvironmentId {
@@ -92,8 +95,11 @@ fn the_dialog_lists_the_target_it_checks_first_and_shows_what_the_answers_say(
         MoveView::new(
             app.clone(),
             workspace_id(1),
-            env(1),
-            vec![choice(2, "Studio", true), choice(3, "Build box", false)],
+            "Move".into(),
+            (
+                env(1),
+                vec![choice(2, "Studio", true), choice(3, "Build box", false)],
+            ),
             sessions,
             cx,
         )
@@ -144,4 +150,39 @@ fn a_move_reads_as_progress_on_the_workspace_it_moves(cx: &mut TestAppContext) {
             "a Workspace the Store doesn't know isn't listed busy"
         );
     });
+}
+
+#[gpui::test]
+fn enter_leaves_move_to_open_while_its_button_is_off(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    let mut conn = EnvironmentConn::saved(
+        env(2),
+        "Studio".to_owned(),
+        Reach::Ssh(
+            SshTarget {
+                host: "studio.local".to_owned(),
+                user: None,
+                port: None,
+                identity: None,
+            },
+            None,
+        ),
+    );
+    conn.connection = Connection::Ready;
+    let view = window.update(|window, cx| {
+        let state = crate::ui::snapshots::fixtures::crowded().with_environments(None, vec![conn]);
+        let app = cx.new(|_| state);
+        open(&app, workspace_id(1), window, cx)
+    });
+    assert!(view.is_some(), "there is nowhere to move to");
+    window.run_until_parked();
+
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
 }

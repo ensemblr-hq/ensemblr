@@ -76,8 +76,6 @@ pub(crate) fn delete_title(name: &str) -> String {
 pub(crate) const DELETE_BODY: Msg = msg("sidebar-delete-body");
 /// Its button.
 pub(crate) const DELETE: Msg = msg("sidebar-delete");
-/// Cancel, in every dialog.
-pub(crate) const CANCEL: Msg = msg("sidebar-cancel");
 
 /// A Harness's name.
 pub(crate) fn harness(harness: HarnessId) -> &'static str {

@@ -3,17 +3,16 @@
 //! worktree, naming the worktree both tabs show and choosing another.
 
 use ensemblr_core::{WorkspaceId, WorktreeId};
-use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Anchor, AnyElement, App, Entity, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    Styled as _, div, px,
 };
 use gpui_component::Icon;
 use gpui_component::button::Button;
-use gpui_component::menu::DropdownMenu as _;
 
 use super::agents::dialogs::live_children;
 use crate::state::review::ReviewState;
@@ -56,7 +55,14 @@ pub(crate) fn picker(
 ) -> Option<AnyElement> {
     let state = review.read(cx);
     let label = label(state, workspace, cx)?;
-    let children = live_children(state.app().read(cx), workspace);
+    let choices: Vec<(Option<WorktreeId>, SharedString)> =
+        std::iter::once((None, words::PICKER_ROOT.get().into()))
+            .chain(
+                live_children(state.app().read(cx), workspace)
+                    .into_iter()
+                    .map(|child| (Some(child.id), child.name.clone().into())),
+            )
+            .collect();
     let picked = state.view().worktree;
     let review = review.clone();
     let button = Button::new(id)
@@ -65,31 +71,20 @@ pub(crate) fn picker(
         .dense()
         .max_w_full()
         .icon(Icon::default().path("icons/git-fork.svg"))
-        .label(label)
-        .tip(words::PICKER_TIP)
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, window, cx| {
-            let pick = |worktree: Option<WorktreeId>| {
-                let review = review.clone();
-                move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                    review.update(cx, |review, cx| {
-                        review.pick_worktree(workspace, worktree, cx);
-                    });
-                }
-            };
-            let mut menu = Menu::new().row(
-                Row::new(words::PICKER_ROOT)
-                    .checked(picked.is_none())
-                    .on_click(pick(None)),
-            );
-            for child in &children {
-                menu = menu.row(
-                    Row::new(child.name.clone())
-                        .checked(picked == Some(child.id))
-                        .on_click(pick(Some(child.id))),
-                );
-            }
-            menu.build(popup, window, cx)
-        });
+        .tip(words::PICKER_TIP);
+    let button = pick_button(
+        button,
+        label,
+        Anchor::TopRight,
+        false,
+        choices,
+        move |_, (worktree, name), _| PickRow::plain(name.clone(), *worktree == picked),
+        move |&(worktree, _), _, cx| {
+            review.update(cx, |review, cx| {
+                review.pick_worktree(workspace, worktree, cx);
+            });
+        },
+    );
     Some(
         div()
             .min_w_0()

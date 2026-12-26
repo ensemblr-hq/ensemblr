@@ -37,6 +37,7 @@ pub(crate) mod skills;
 pub(crate) mod storage;
 pub(crate) mod task;
 pub(crate) mod transcript;
+pub(crate) mod value;
 
 /// The time now, in milliseconds since the Unix epoch, as the daemon counts
 /// it.

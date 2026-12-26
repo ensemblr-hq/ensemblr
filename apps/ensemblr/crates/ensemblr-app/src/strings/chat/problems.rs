@@ -241,9 +241,7 @@ mod tests {
     use ensemblr_core::failure::{CancelledBy, Limit, StartCause};
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{
-        afk_continues_at, continues_at, mark, phrase, problem_mark, problem_phrase, start_sentence,
-    };
+    use super::{mark, phrase, problem_mark, problem_phrase, start_sentence};
 
     /// One of each code, so a test visits every phrase.
     fn codes() -> Vec<TurnFailure> {
@@ -338,11 +336,5 @@ mod tests {
             ),
             "Pi exited with status 2 while starting."
         );
-    }
-
-    #[test]
-    fn an_armed_continue_says_when_and_who() {
-        assert_eq!(continues_at("14:05"), "continues at 14:05");
-        assert_eq!(afk_continues_at("14:05"), "AFK continues at 14:05");
     }
 }

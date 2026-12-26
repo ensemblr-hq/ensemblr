@@ -34,7 +34,6 @@ use crate::model::grants::HELD_BACK;
 use crate::model::placement::MovedKind;
 use crate::model::selection::Selection;
 use crate::state::app::AppState;
-use crate::state::automation::AutomationModel;
 use crate::ui::access::held_back as held_back_note;
 use crate::ui::parts::{brand, now_ms, trigger_icon};
 use crate::ui::placement::open_move;
@@ -44,6 +43,9 @@ use ensemblr_lang::Msg;
 /// What the Main window asks before it opens something else over the
 /// editor's unsaved edits.
 const DISCARD_QUESTION: Msg = msg("main-window-automation-discard-question");
+
+/// The same question over the Skill in Settings' editor.
+const SKILL_QUESTION: Msg = msg("main-window-skill-discard-question");
 
 /// An Automation row the user is dragging, and what its preview shows.
 #[derive(Debug, Clone)]
@@ -83,20 +85,28 @@ struct AutomationTarget {
 
 impl MainWindow {
     /// The question that stands in the way of opening something else while
-    /// the editor holds unsaved edits: save them first, throw them away, or
-    /// stay.
+    /// an editor holds unsaved edits: save them first, throw them away, or
+    /// stay. Only Settings' Skills section and the Automation editor hold a
+    /// draft, and nothing holds a Skill's Save back.
     pub(super) fn discard_prompt(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let app = self.app.read(cx);
         if !app.is_asking_to_discard() {
             return None;
         }
         let saving = app.is_saving_to_switch();
-        let model = self
-            .automation
-            .as_ref()
-            .map(|(_, view)| view.read(cx).model());
-        let can_save = model.is_some_and(|model| model.read(cx).can_save(cx));
-        let held_back = model.is_some_and(|model| model.read(cx).held_back(cx));
+        let (question, can_save, held_back) = if app.settings_open() {
+            (SKILL_QUESTION, true, false)
+        } else {
+            let model = self
+                .automation
+                .as_ref()
+                .map(|(_, view)| view.read(cx).model().read(cx));
+            (
+                DISCARD_QUESTION,
+                model.is_some_and(|model| model.can_save(cx)),
+                model.is_some_and(|model| model.held_back(cx)),
+            )
+        };
         let color = cx.theme().warning;
         Some(
             callout(h_flex().id("discard-prompt"), color)
@@ -107,7 +117,7 @@ impl MainWindow {
                         .min_w_0()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(DISCARD_QUESTION),
+                        .child(question),
                 )
                 .child(
                     Button::new("keep-editing")
@@ -125,10 +135,8 @@ impl MainWindow {
                         .text_color(cx.theme().danger)
                         .label(tr("main-window-automation-discard"))
                         .disabled(saving)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.app.update(cx, AppState::discard_edits) {
-                                window.remove_window();
-                            }
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::discard_edits);
                         })),
                 )
                 .child(
@@ -138,25 +146,12 @@ impl MainWindow {
                         .label(tr("main-window-automation-save"))
                         .when(held_back, |button| button.tip(HELD_BACK))
                         .loading(saving)
-                        .on_click(cx.listener(|this, _, _, cx| this.save_before_leaving(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::save_edits);
+                        })),
                 )
                 .into_any_element(),
         )
-    }
-
-    /// Saves the editor's edits, then opens what the user asked for, or
-    /// closes the window. A save that doesn't go through leaves them in the
-    /// editor, which says why.
-    fn save_before_leaving(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(model) = self
-            .automation
-            .as_ref()
-            .map(|(_, view)| view.read(cx).model().clone())
-        else {
-            return;
-        };
-        self.app.update(cx, AppState::save_before_switch);
-        model.update(cx, AutomationModel::save);
     }
 
     /// Shows the box to rename `automation` in place of its row, with its

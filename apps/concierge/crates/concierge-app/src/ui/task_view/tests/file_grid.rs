@@ -5,13 +5,14 @@
 
 use std::path::Path;
 
-use concierge_client::{Author, Entry, EntryKind, TaskStatus};
+use concierge_client::{Author, Entry, EntryKind, TaskStatus, Update};
 use concierge_core::OutputChange;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use image::{Rgba, RgbaImage};
 
 use super::{attach, draw, entry, shown, task_view};
 use crate::model::rows::Row;
+use crate::state::task::TaskFeed;
 use crate::ui::task_view::TaskView;
 
 /// Turns in `files`: for each count, the user asks, Claude answers, and the
@@ -172,7 +173,8 @@ fn each_turn_keeps_its_choice_as_the_history_lays_out_again(cx: &mut TestAppCont
     };
     view.update(cx, |view, cx| {
         let row = view
-            .shown
+            .history
+            .rows()
             .iter()
             .position(|row| matches!(row, Row::Outputs { turn, .. } if *turn == first))
             .unwrap();
@@ -182,7 +184,14 @@ fn each_turn_keeps_its_choice_as_the_history_lays_out_again(cx: &mut TestAppCont
     // The history lays itself out again, as it does when the Task moves
     // on, and across a resize: the first turn still shows all, the second
     // is still folded.
-    view.update(cx, TaskView::lay_out_again);
+    model.update(cx, |model, cx| {
+        model.receive(
+            TaskFeed::Update(Update::Status {
+                status: TaskStatus::Idle,
+            }),
+            cx,
+        );
+    });
     resize(560., cx);
     resize(1280., cx);
     assert_eq!(grids(&view, cx), [(first, true), (second, false)]);

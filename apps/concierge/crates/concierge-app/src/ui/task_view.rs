@@ -14,8 +14,6 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::mem;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -36,8 +34,8 @@ use gpui_component::{
 };
 
 use crate::model::harness::missing_line;
-use crate::model::outputs::{self, OutputList, PanelRow};
-use crate::model::rows::{Fold, Row, changed, rows};
+use crate::model::outputs::{OutputList, PanelRow};
+use crate::model::rows::{History, Row};
 use crate::model::sharing::{removed_line, typing_line};
 use crate::state::connectors::{ConnectorsModel, Target};
 use crate::state::pictures;
@@ -51,12 +49,13 @@ use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::outputs::{Outputs, outputs_fit};
 use crate::ui::parts::{brand, no_text_selection};
-use crate::ui::question::{Placement, QuestionCard};
 use crate::words::{tr, tr_with};
+use ensemblr_ui::question::{Place as CardPlace, QuestionCard};
 
 mod column;
 mod context_line;
 mod controls;
+mod layout;
 pub(crate) use controls::status_mark as task_status_mark;
 mod deleted;
 mod header;
@@ -96,31 +95,12 @@ fn follow_presence(presence: &Entity<Presence>, cx: &mut Context<'_, TaskView>) 
                 previews.refresh(path, cx);
             }
         });
-        this.lay_out_again(cx);
-        cx.notify();
+        this.follow(cx);
     })
 }
 
 /// How often the working row's clock moves on.
 const TICK: Duration = Duration::from_secs(1);
-
-/// What of the model the history's rows are laid out from, but for Claude's
-/// answer as it streams in, which only grows its own row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct LaidOut {
-    /// The timeline's revision.
-    revision: u64,
-    /// How many times the files only on another Machine were read.
-    elsewhere_reads: u64,
-    /// Whether other Accounts share the Task, which labels the messages.
-    shared: bool,
-    /// Whether Claude is on a turn.
-    live: bool,
-    /// Whether the history ends with the row that says Claude is at work.
-    working: bool,
-    /// The language's epoch, which moves every row's words and height.
-    language: u64,
-}
 
 /// The Outputs panel in a window too narrow for it.
 #[derive(Debug, Default)]
@@ -148,36 +128,19 @@ pub(crate) struct TaskView {
     rows: Entity<MessageScrollerState>,
     /// The ticks of the user's prompts beside the history.
     rail: Entity<ensemblr_ui::timeline::rail::Rail>,
-    /// The rows the history shows, as last laid out.
-    shown: Vec<Row>,
-    /// The model's rebuild count the rows were laid out for.
-    rebuilds: u64,
-    /// What of the model the rows were last laid out for; `None` when they
-    /// must be laid out again whatever it says.
-    laid_out: Option<LaidOut>,
-    /// The finished turns whose work the user opened, by their first item.
-    open_turns: HashSet<usize>,
-    /// The tool calls the user opened.
-    open_tools: HashSet<String>,
+    history: History,
     /// The permission requests whose raw input the user opened.
     open_details: HashSet<String>,
-    /// The long messages the user opened whole, by their line's key.
-    expanded: HashSet<usize>,
     /// How the history draws, and what its presses do (`task_view::column`).
     column: ensemblr_ui::timeline::Column,
     /// How the permission cards above the composer draw.
     cards: ensemblr_ui::timeline::Column,
     /// Whether the window folded the Outputs panel away.
     fold: OutputsFold,
-    /// The Outputs whose lines the user opened, and how they show, and the
-    /// turns whose Outputs the user showed all of.
-    lines: OpenLines,
     /// The previews of the pictures and files the history shows.
     previews: Entity<Previews>,
-    /// The pictures the opened image reads show, and those whose raw
-    /// Details are open, by call.
+    /// The pictures the opened image reads show.
     read_pictures: Entity<ReadPictures>,
-    open_read_details: HashSet<String>,
     /// Which of the Task's Outputs and Work files are gone.
     presence: Entity<Presence>,
     /// What the Outputs panel lists, as last laid out.
@@ -193,8 +156,6 @@ pub(crate) struct TaskView {
     messages: Messages,
     /// The message the pointer is over, by its item, for Ctrl+A.
     pointed: Rc<Cell<Option<usize>>>,
-    /// Claude's newest answer to a turn that is over, by its item.
-    newest_answer: Option<usize>,
     /// The answer copied a moment ago, by its item.
     copied: Option<usize>,
     clearing: Option<Task<()>>,
@@ -218,18 +179,6 @@ pub(crate) struct TaskView {
     /// Whether the header's Publish panel is open.
     publish_open: bool,
     _subscriptions: Vec<Subscription>,
-}
-
-/// The Outputs whose lines the user opened among a turn's, by the turn's
-/// first item and their path, and the opened Markdown ones they turned back
-/// to their source.
-#[derive(Default)]
-struct OpenLines {
-    open: HashSet<(usize, PathBuf)>,
-    source: HashSet<(usize, PathBuf)>,
-    /// The turns whose Outputs all show, past their grid's first row, by
-    /// the turn's first item.
-    all: HashSet<usize>,
 }
 
 /// The subscriptions behind the Collaborators panel's invite field: a new
@@ -275,6 +224,7 @@ fn invite_subscriptions(
 }
 
 impl TaskView {
+    /// Creates the history view for `model` in `window`, subscribing through `cx`.
     pub(crate) fn new(
         model: Entity<TaskModel>,
         window: &mut Window,
@@ -289,7 +239,15 @@ impl TaskView {
             )
         });
         let composer = cx.new(|cx| Composer::new(model.clone(), connectors.clone(), window, cx));
-        let questions = question_card(&model, &composer, window, cx);
+        let typing = composer.downgrade();
+        // New Questions take the keyboard unless the user is writing a message.
+        let questions = crate::ui::question::card(
+            &model,
+            CardPlace::Window,
+            move |cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx)),
+            window,
+            cx,
+        );
         let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
         let rail = rail::new(&rows, cx);
         let previews = cx.new(Previews::new);
@@ -304,48 +262,43 @@ impl TaskView {
         let mut subscriptions = invite_subscriptions(&model, &invite, window, cx);
         subscriptions.extend([
             ensemblr_ui::language::observe_in(window, cx, |this, _, cx| {
-                this.redraw_for_language(cx);
+                this.follow(cx);
             }),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
             // A Computer use session starting or ending greys out or brings
             // back what widens this Task.
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&model, |this, _, cx| {
-                this.lay_out(cx);
-                cx.notify();
+                this.follow(cx);
             }),
             // The user's message goes to the end of the history, and the
             // history follows it there from wherever it was scrolled to.
             cx.subscribe(&model, |this, _, _: &Sent, cx| {
                 this.rows.update(cx, MessageScrollerState::scroll_to_end);
             }),
-            cx.observe(&read_pictures, |this, _, cx| this.redraw_history(cx)),
+            cx.observe(&read_pictures, |this, _, cx| {
+                this.measure(|row| matches!(row, Row::Tool { open: true, .. }), cx);
+                cx.notify();
+            }),
             cx.observe(&previews, |this, _, cx| {
-                this.measure_outputs(cx);
+                this.measure(|row| matches!(row, Row::Outputs { .. }), cx);
                 cx.notify();
             }),
             follow_presence(&presence, cx),
         ]);
         let mut view = Self {
-            rebuilds: model.read(cx).rebuilds(),
+            history: History::default(),
             model,
             composer,
             questions,
             rows,
             rail,
-            shown: Vec::new(),
-            laid_out: None,
-            open_turns: HashSet::new(),
-            open_tools: HashSet::new(),
             open_details: HashSet::new(),
-            expanded: HashSet::new(),
             column,
             cards: column::cards(cx.weak_entity()),
             fold: OutputsFold::default(),
-            lines: OpenLines::default(),
             previews,
             read_pictures,
-            open_read_details: HashSet::new(),
             presence,
             outputs: OutputList::default(),
             panel_rows: Vec::new(),
@@ -354,7 +307,6 @@ impl TaskView {
             ticking: None,
             messages: Messages::default(),
             pointed: Rc::default(),
-            newest_answer: None,
             copied: None,
             clearing: None,
             connectors,
@@ -369,155 +321,8 @@ impl TaskView {
             _subscriptions: subscriptions,
         };
         view.model.update(cx, TaskModel::refresh_publishing);
-        view.lay_out(cx);
+        view.follow(cx);
         view
-    }
-
-    /// Keeps the rows in step with the model and with what the user opened:
-    /// the rows that changed replaced, the answer streaming in measured
-    /// again, and everything laid out afresh when the history was read
-    /// again. Starts the working row's clock while Claude works, and stops
-    /// it after. When only the answer streaming in grew, it is all that is
-    /// measured again: going through a long history for every word of it
-    /// would slow the view down.
-    fn lay_out(&mut self, cx: &mut Context<'_, Self>) {
-        let model = self.model.read(cx);
-        let laid_out = LaidOut {
-            revision: model.timeline().revision(),
-            elsewhere_reads: model.elsewhere_reads(),
-            shared: model.sharing().is_shared(),
-            live: model.is_on_a_turn(),
-            working: model.is_working(),
-            language: ensemblr_ui::language::epoch(cx),
-        };
-        let before = self.laid_out.replace(laid_out);
-        if before == Some(laid_out) {
-            self.remeasure_answer(cx);
-            return;
-        }
-        // The sender labels come and go with the sharing, which changes
-        // every message's height without changing its row.
-        let relabelled = before.is_some_and(|before| {
-            before.shared != laid_out.shared || before.language != laid_out.language
-        });
-        let rebuilt = model.rebuilds() != self.rebuilds;
-        self.rebuilds = model.rebuilds();
-        // A history read again can lose notices only live updates bring, so
-        // the turns the user opened may start elsewhere now.
-        if rebuilt {
-            self.open_turns.clear();
-            self.expanded.clear();
-            self.lines = OpenLines::default();
-            self.messages.clear();
-            self.pointed.set(None);
-            self.copied = None;
-        }
-        let LaidOut { live, working, .. } = laid_out;
-        let watched = outputs::watched(model.timeline(), model.elsewhere_files());
-        let touches = outputs::touches(model.timeline());
-        let gone = outputs::gone_here(self.presence.read(cx).gone(), model.elsewhere_files());
-        let listed =
-            OutputList::of(model.timeline(), &gone).with_elsewhere(model.elsewhere_files());
-        let mut shown = rows(
-            model.timeline(),
-            &Fold {
-                live,
-                working,
-                open_turns: &self.open_turns,
-                open_tools: &self.open_tools,
-                open_lines: &self.lines.open,
-                source_lines: &self.lines.source,
-                all_files: &self.lines.all,
-                gone: &gone,
-            },
-        );
-        if self.questions.read(cx).is_asking(cx) {
-            shown.push(Row::Asking);
-        }
-        self.newest_answer = shown.iter().rev().find_map(|row| match row {
-            Row::Item {
-                item, answer: true, ..
-            } => Some(*item),
-            _ => None,
-        });
-        let before = mem::replace(&mut self.shown, shown);
-        let shown = &self.shown;
-        self.rows.update(cx, |rows, cx| {
-            if rebuilt || rows.item_count() != before.len() {
-                rows.reset(shown.len(), cx);
-                return;
-            }
-            if let Some((replaced, count)) = changed(&before, shown) {
-                rows.splice(replaced, count, cx);
-            }
-            if relabelled {
-                rows.remeasure(cx);
-            }
-        });
-        self.remeasure_answer(cx);
-        self.tick_prompts(cx);
-        self.list_outputs(listed);
-        self.presence
-            .update(cx, |presence, cx| presence.watch(watched, touches, cx));
-        if !working {
-            self.ticking = None;
-        } else if self.ticking.is_none() {
-            self.ticking = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(TICK).await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
-                        break;
-                    }
-                }
-            }));
-        }
-    }
-
-    /// Lays the rows out again after a change the model doesn't know of:
-    /// the user opened or folded something, or a file went or came back.
-    fn lay_out_again(&mut self, cx: &mut Context<'_, Self>) {
-        self.laid_out = None;
-        self.lay_out(cx);
-    }
-
-    /// Lays the rows out again and draws them, as when a picture an opened
-    /// image read shows changes its row's height.
-    fn redraw_history(&mut self, cx: &mut Context<'_, Self>) {
-        self.lay_out_again(cx);
-        cx.notify();
-    }
-
-    /// Lays the rows out and draws them after a language change. It keeps
-    /// the previous layout key, so the changed language epoch is what makes
-    /// every row's height be measured again, in place.
-    fn redraw_for_language(&mut self, cx: &mut Context<'_, Self>) {
-        self.lay_out(cx);
-        cx.notify();
-    }
-
-    /// Measures the answer Claude is writing again, as it grows.
-    fn remeasure_answer(&self, cx: &mut Context<'_, Self>) {
-        if let Some(streaming) = self.shown.iter().rposition(|row| *row == Row::Partial) {
-            self.rows.update(cx, |rows, cx| {
-                rows.remeasure_items(streaming..streaming + 1, cx);
-            });
-        }
-    }
-
-    /// Measures each turn's Outputs again, after a preview arrived.
-    fn measure_outputs(&self, cx: &mut Context<'_, Self>) {
-        let outputs: Vec<usize> = self
-            .shown
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| matches!(row, Row::Outputs { .. }))
-            .map(|(index, _)| index)
-            .collect();
-        self.rows.update(cx, |rows, cx| {
-            for index in outputs {
-                rows.remeasure_items(index..index + 1, cx);
-            }
-        });
     }
 
     /// The Task this view shows.
@@ -562,80 +367,6 @@ impl TaskView {
             self.open_details.insert(request.to_owned());
         }
         cx.notify();
-    }
-
-    /// Shows an opened image read's raw Details, or folds them again.
-    pub(crate) fn toggle_read_details(&mut self, call: &str, cx: &mut Context<'_, Self>) {
-        self.flip_and_lay_out(|view| &mut view.open_read_details, call.to_owned(), cx);
-    }
-
-    /// Shows the whole of a long message, or cuts it again; `key` is its
-    /// line's.
-    pub(crate) fn toggle_expanded(&mut self, key: usize, cx: &mut Context<'_, Self>) {
-        self.flip_and_lay_out(|view| &mut view.expanded, key, cx);
-    }
-
-    /// Flips `key` in the set `of` picks, and lays the history out again.
-    fn flip_and_lay_out<T: std::hash::Hash + Eq>(
-        &mut self,
-        of: fn(&mut Self) -> &mut HashSet<T>,
-        key: T,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let set = of(self);
-        if !set.remove(&key) {
-            set.insert(key);
-        }
-        self.lay_out_again(cx);
-        cx.notify();
-    }
-
-    /// Opens a tool call to show its input and result, or closes it.
-    pub(crate) fn toggle_tool(&mut self, call: &str, cx: &mut Context<'_, Self>) {
-        if !self.open_tools.remove(call) {
-            self.open_tools.insert(call.to_owned());
-        }
-        self.lay_out_again(cx);
-        cx.notify();
-    }
-
-    /// Opens a text file's first lines among the Outputs of the turn whose
-    /// first item is `turn`, or folds them again.
-    pub(crate) fn toggle_lines(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
-        self.flip_lines(false, (turn, path), cx);
-    }
-
-    /// Shows an opened Markdown Output of the turn whose first item is
-    /// `turn` as its source, or formatted again.
-    pub(crate) fn toggle_source(&mut self, turn: usize, path: &Path, cx: &mut Context<'_, Self>) {
-        self.flip_lines(true, (turn, path), cx);
-    }
-
-    /// Flips whether an Output's lines are open, or shown as their source
-    /// when `source`, and lays the history out again.
-    fn flip_lines(
-        &mut self,
-        source: bool,
-        (turn, path): (usize, &Path),
-        cx: &mut Context<'_, Self>,
-    ) {
-        let set = if source {
-            &mut self.lines.source
-        } else {
-            &mut self.lines.open
-        };
-        let key = (turn, path.to_path_buf());
-        if !set.remove(&key) {
-            set.insert(key);
-        }
-        self.lay_out_again(cx);
-        cx.notify();
-    }
-
-    /// Opens a finished turn's work to show its steps, or folds it again.
-    /// `turn` is the index of its first item.
-    pub(crate) fn toggle_turn(&mut self, turn: usize, cx: &mut Context<'_, Self>) {
-        self.flip_and_lay_out(|view| &mut view.open_turns, turn, cx);
     }
 
     /// The Connectors the Task gets.
@@ -760,6 +491,7 @@ impl TaskView {
 }
 
 impl Render for TaskView {
+    /// Draws the Task, composer and panels into `window` using `cx`.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let dialog_up = window.has_active_dialog(cx);
         let model = self.model.read(cx);
@@ -770,7 +502,7 @@ impl Render for TaskView {
         let info = model.info().cloned();
         let agent = model.harness().agent();
         let attached = model.is_attached();
-        let empty = self.shown.is_empty();
+        let empty = self.history.rows().is_empty();
         let prompts = model.timeline().prompts().to_vec();
         let layout = model.app().read(cx).layout();
         let sidebar = if model.app().read(cx).sidebar_shown() {
@@ -838,26 +570,6 @@ impl Render for TaskView {
             })
             .into_any_element()
     }
-}
-
-/// The card of Claude's Questions, which takes the keyboard unless the user
-/// is writing a message in `composer`.
-fn question_card(
-    model: &Entity<TaskModel>,
-    composer: &Entity<Composer>,
-    window: &mut Window,
-    cx: &mut Context<'_, TaskView>,
-) -> Entity<QuestionCard> {
-    let typing = composer.downgrade();
-    cx.new(|cx| {
-        QuestionCard::new(
-            model.clone(),
-            Placement::MainWindow,
-            Box::new(move |_, cx| typing.upgrade().is_none_or(|c| c.read(cx).is_empty(cx))),
-            window,
-            cx,
-        )
-    })
 }
 
 /// `content`, as wide as the history and centred under it.

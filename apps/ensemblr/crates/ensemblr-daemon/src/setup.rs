@@ -542,7 +542,7 @@ esac
             gh: top.path().join("missing-gh"),
             glab: top.path().join("missing-glab"),
             harnesses: false,
-            ..Config::new(Places::under(&top.path().join("dirs")))
+            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
         gh_sign_in_reads(&shared, CheckState::Failed(CheckProblem::GhMissing)).await;
@@ -581,7 +581,7 @@ esac
         let shared = Shared::open(Config {
             gh: gh(top.path()),
             harnesses: false,
-            ..Config::new(Places::under(&top.path().join("dirs")))
+            ..Config::new(Places::under(&top.path().join("dirs"))).without_file_watching()
         })
         .unwrap();
         let keyring = &shared.integrations.keyring;

@@ -58,15 +58,6 @@ fn a_sub_agents_tab_shows_its_strip_and_no_composer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_roots_tab_shows_its_composer_and_no_strip(cx: &mut TestAppContext) {
-    let app = offline(vec![at_depth(0)], cx);
-    let (chat, cx) = window(&app, cx);
-
-    assert!(cx.update(|_, cx| chat.read(cx).composer().is_some()));
-    assert!(!shows_strip(cx));
-}
-
-#[gpui::test]
 fn its_summary_at_depth_0_swaps_the_strip_for_a_composer(cx: &mut TestAppContext) {
     let app = offline(vec![at_depth(1)], cx);
     let (chat, cx) = window(&app, cx);

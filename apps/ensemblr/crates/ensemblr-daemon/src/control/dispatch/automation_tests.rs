@@ -1,7 +1,6 @@
-//! The dispatcher for an automation run (ADR 0251) on a real daemon: its
-//! Project scope, the ops it may not call, a frontier model it is refused,
-//! and a Workspace it creates without naming a Project; and its token's
-//! life.
+//! The dispatcher for an automation run (ADR 0251) on a real daemon: the
+//! Workspaces it lists and creates, without naming a Project, and its token's
+//! life. What it may not call or name is `ensemblr-control`'s matrices'.
 
 use std::sync::Arc;
 
@@ -12,7 +11,6 @@ use ensemblr_policy::Spelling;
 use serde_json::{Value, json};
 
 use super::dispatch;
-use crate::control::feed;
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::shared::Shared;
 
@@ -44,7 +42,7 @@ fn stranger() -> ProjectId {
 }
 
 /// The origin of a run of `project`'s automation.
-fn run_of(project: ProjectId) -> Origin {
+pub(super) fn run_of(project: ProjectId) -> Origin {
     let automation = AutomationName::new("factory-dispatch").unwrap();
     let run = AutomationRunId::from_uuid(uuid::Uuid::from_u128(1));
     Origin {
@@ -89,44 +87,6 @@ async fn ask(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) ->
 }
 
 #[tokio::test]
-async fn an_automation_run_reaching_another_projects_ids_is_denied_scope() {
-    let fixture = Fixture::new().await;
-    let other = run_of(stranger());
-    let workspace = fixture.workspace.to_string();
-
-    let tabs = ask(
-        &fixture.shared,
-        &other,
-        Op::ListTabs,
-        json!({"workspaceId": workspace}),
-    )
-    .await;
-    let start = ask(
-        &fixture.shared,
-        &other,
-        Op::StartConversation,
-        json!({"workspaceId": workspace, "prompt": "Hi.", "model": "fake/hello", "afkMode": true}),
-    )
-    .await;
-    let create = ask(
-        &fixture.shared,
-        &other,
-        Op::CreateWorkspace,
-        json!({"projectId": project(&fixture).to_string(), "name": "Fix login"}),
-    )
-    .await;
-
-    for reply in [&tabs, &start, &create] {
-        assert_eq!(code(reply), Some(Code::DeniedScope), "{reply:?}");
-    }
-    assert_eq!(
-        fixture.shared.state.records().workspaces.len(),
-        1,
-        "nothing was created"
-    );
-}
-
-#[tokio::test]
 async fn list_workspaces_lists_only_the_runs_project() {
     let fixture = Fixture::new().await;
     let own = ask(
@@ -152,135 +112,6 @@ async fn list_workspaces_lists_only_the_runs_project() {
     );
     assert_eq!(own["omittedWorkspaces"], 0);
     assert_eq!(strange.unwrap()["workspaces"], json!([]));
-}
-
-#[tokio::test]
-async fn every_op_but_the_five_is_denied_permission_to_an_automation_run() {
-    let fixture = Fixture::new().await;
-    let origin = run_of(project(&fixture));
-    let cases = [
-        (
-            Op::SetWorkspaceStatus,
-            json!({"workspaceId": fixture.workspace.to_string(), "status": "done"}),
-        ),
-        (
-            Op::MessageConcierge,
-            json!({"message": "Hi.", "reason": "done"}),
-        ),
-        (Op::ListProjects, json!({})),
-        (
-            Op::GetWorkspaceStatus,
-            json!({"workspaceId": fixture.workspace.to_string()}),
-        ),
-    ];
-    for (op, arguments) in cases {
-        let reply = ask(&fixture.shared, &origin, op, arguments).await;
-        assert_eq!(
-            code(&reply),
-            Some(Code::DeniedPermission),
-            "{op:?}: {reply:?}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_padded_workspace_id_gets_the_same_policy_as_the_trimmed_one() {
-    let fixture = Fixture::new().await;
-    let origin = run_of(project(&fixture));
-    let padded = format!(" {} ", fixture.workspace);
-    let reply = ask(
-        &fixture.shared,
-        &origin,
-        Op::StartConversation,
-        json!({"workspaceId": padded, "prompt": "Hi.", "model": "gpt-5.2-pro"}),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
-}
-
-#[tokio::test]
-async fn a_frontier_model_stays_refused_to_an_automation_run_after_an_approval_elsewhere() {
-    let fixture = Fixture::new().await;
-    let origin = run_of(project(&fixture));
-    crate::state::lock(&fixture.shared.control.policy.frontier)
-        .insert((fixture.workspace, "gpt-5.2-pro".to_owned()));
-    let reply = ask(
-        &fixture.shared,
-        &origin,
-        Op::StartConversation,
-        json!({
-            "workspaceId": fixture.workspace.to_string(),
-            "prompt": "Hi.",
-            "model": " gpt-5.2-pro ",
-        }),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
-}
-
-#[tokio::test]
-async fn an_automation_run_cannot_name_a_chat_tab() {
-    let fixture = Fixture::new().await;
-    let reply = ask(
-        &fixture.shared,
-        &run_of(project(&fixture)),
-        Op::StartConversation,
-        json!({
-            "workspaceId": fixture.workspace.to_string(),
-            "prompt": "Hi.",
-            "chatTabId": "0192f2a0-7c1e-7d3a-9b4e-000000000001",
-        }),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedScope), "{reply:?}");
-}
-
-#[tokio::test]
-async fn a_foreign_workspace_is_denied_scope_without_naming_its_project() {
-    let fixture = Fixture::new().await;
-    let reply = ask(
-        &fixture.shared,
-        &run_of(stranger()),
-        Op::ListTabs,
-        json!({"workspaceId": fixture.workspace.to_string()}),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedScope), "{reply:?}");
-    let message = reply.unwrap_err().error;
-    let name = fixture
-        .shared
-        .state
-        .records()
-        .projects
-        .values()
-        .next()
-        .unwrap()
-        .project
-        .name
-        .clone();
-    assert!(!message.contains(name.as_str()), "{message}");
-}
-
-#[tokio::test]
-async fn a_frontier_model_is_refused_to_an_automation_run_with_nobody_asked() {
-    let fixture = Fixture::new().await;
-    let reply = ask(
-        &fixture.shared,
-        &run_of(project(&fixture)),
-        Op::StartConversation,
-        json!({
-            "workspaceId": fixture.workspace.to_string(),
-            "prompt": "Hi.",
-            "model": "gpt-5.2-pro",
-            "afkMode": true,
-        }),
-    )
-    .await;
-    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
-    assert!(
-        feed::pending(&fixture.shared).is_empty(),
-        "nobody was asked"
-    );
 }
 
 #[tokio::test]

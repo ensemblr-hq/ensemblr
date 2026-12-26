@@ -108,7 +108,7 @@ impl AppState {
     pub(super) fn forget_deleted_automation_tabs(&mut self, cx: &mut Context<'_, Self>) {
         let kept = self
             .layout
-            .keep_automation_tabs(|automation| self.automations.get(automation).is_some());
+            .keep_automation_tabs(|automation| self.automations().get(automation).is_some());
         if kept != self.layout {
             self.change_layout(kept, cx);
         }

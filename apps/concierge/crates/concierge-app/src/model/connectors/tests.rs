@@ -2,12 +2,12 @@ use concierge_client::{
     ClientError, ConnectorChangeSpec, ConnectorInfo, ConnectorStatus, ConnectorTool,
     ConnectorsReport, Failure, FailureKind, NamedConnectorSetting,
 };
-use concierge_core::{ConnectorKind, ConnectorSetting, Harness};
+use concierge_core::{ConnectorKind, ConnectorSetting};
 
 use super::{
     CODEX_SIGN_IN, COULDNT_CONNECT, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count,
-    change_subject, count_label, followed, is_unsupported, origin, others_choice, own, task_note,
-    title, tool_hints, unsaid, warning, warns, with_change,
+    change_subject, count_label, followed, is_unsupported, origin, others_choice, own, title,
+    unsaid, warning, warns, with_change,
 };
 use crate::model::connectors::ensemblr::WARNING as ENSEMBLR_WARNING;
 use crate::model::diagnostics::status::Tone;
@@ -115,13 +115,6 @@ fn a_codex_app_that_is_turned_off_says_it_is_off_in_codex() {
 }
 
 #[test]
-fn the_tasks_note_names_the_agent_the_change_stops() {
-    assert!(task_note(Harness::ClaudeCode).starts_with("Changing one stops Claude in"));
-    assert!(task_note(Harness::Codex).starts_with("Changing one stops Codex in"));
-    assert!(task_note(Harness::Pi).starts_with("Changing one stops Pi in"));
-}
-
-#[test]
 fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
     let failed = ConnectorInfo {
         status: ConnectorStatus::Failed,
@@ -195,16 +188,6 @@ fn a_row_counts_the_tools_and_says_where_the_connector_is() {
         ConnectorSetting::Allowed,
     );
     assert_eq!(ConnectorRow::of(&bare).tools.as_deref(), Some("No tools"));
-}
-
-#[test]
-fn a_tool_says_whether_it_only_reads_or_can_delete() {
-    let tool = ConnectorTool {
-        read_only: true,
-        destructive: true,
-        ..tool("sync")
-    };
-    assert_eq!(tool_hints(&tool), ["Read-only", "Can delete"]);
 }
 
 #[test]

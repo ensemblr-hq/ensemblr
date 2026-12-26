@@ -15,7 +15,7 @@ use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     ChecksWant, CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview,
     DiscardScope, DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request,
-    Response, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef,
+    Response, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef, Update,
 };
 
 pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, FilesFeed, ReviewFeed};
@@ -94,13 +94,13 @@ impl Client {
     ) -> Result<ReviewFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeReview { workspace },
+            Request::Review(ReviewRequest::SubscribeReview { workspace }),
             |response| match response {
-                ReviewResponse::ReviewSubscribed { view } => Some(view),
+                Response::Review(ReviewResponse::ReviewSubscribed { view }) => Some(view),
                 _ => None,
             },
             |update| match update {
-                ReviewUpdate::Review { view } => Some(view),
+                Update::Review(ReviewUpdate::Review { view }) => Some(view),
                 _ => None,
             },
         )
@@ -120,13 +120,13 @@ impl Client {
     ) -> Result<ChecksFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeChecks { workspace, want },
+            Request::Review(ReviewRequest::SubscribeChecks { workspace, want }),
             |response| match response {
-                ReviewResponse::ChecksSubscribed { checks } => Some(checks),
+                Response::Review(ReviewResponse::ChecksSubscribed { checks }) => Some(checks),
                 _ => None,
             },
             |update| match update {
-                ReviewUpdate::Checks { checks } => Some(checks),
+                Update::Review(ReviewUpdate::Checks { checks }) => Some(checks),
                 _ => None,
             },
         )

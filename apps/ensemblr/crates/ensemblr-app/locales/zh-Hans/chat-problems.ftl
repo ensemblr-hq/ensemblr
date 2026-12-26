@@ -194,7 +194,6 @@ chat-problems-start-next-its-saved-conversation-is-2 = 已保存的会话找不�
 # The line under the start block's sentence: what to do about it. Case: ResumeProblem::Refused
 chat-problems-start-next-sending-a-message-tries = 发送消息重试，或新建会话。
 
-
 # The start block's first sentence. $agent is the Harness's name.
 chat-problems-start-not-signed-in = { $agent } 尚未登录。
 chat-problems-start-directory = { $agent } 无法使用此聊天的文件夹。

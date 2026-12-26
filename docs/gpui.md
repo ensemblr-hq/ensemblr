@@ -80,10 +80,38 @@ panels (`apps/concierge/crates/concierge-app/src/ui/task_view/header.rs`). The v
 holds the panel as open, so it comes back when the dialog closes and shows
 how the request went.
 
-`window.open_dialog` draws in Ensemblr's Main window without an overlay of
-its own: the window's `Root` draws the dialog layer after the content, as
-it draws the stop-all alert. The checkpoint picker and the restore dialog
-open this way (`ensemblr-app/src/ui/agent/files.rs`).
+A dialog draws in Ensemblr's Main window without an overlay of its own: the
+window's `Root` draws the dialog layer after the content.
+
+Both apps open and close dialogs only through `ensemblr_ui::dialog` (ADR
+0266), because the library's own calls act by position (gpui-component
+0.9.1):
+
+- `window.close_dialog` closes the newest dialog, whichever it is, so a late
+  answer closes a question that opened over the one it was for. The module
+  keeps its own stack per window and closes a dialog only from the top.
+- `on_ok` and `on_cancel` returning `true` close the newest too. The module
+  returns `false` from both and closes by itself.
+- The host binds Enter to `Confirm` before key-down. Its `on_ok` must
+  propagate so a focused control can receive key-down and click on release.
+  Tests of buttons send both down and up; `simulate_keystrokes` sends down only.
+- DialogBody > Input unbinds only `input::Enter`. Capture consumes held Enter
+  before controls arm; fresh presses dispatch that action synchronously to
+  the focused handle. Input processing and body handlers run first, preserving
+  multiline editing and Link, Reply and attachment actions. Only a passed
+  action defaults to submission in the body bubble.
+- Default Enter belongs to dialog focus or the exact initial list focus,
+  or a field that passes its action on. The bubble checks the current focus
+  still belongs to that body, including actions dispatched through an old
+  field handle after focus moved elsewhere. Only an idle ready Primary or a
+  titleless search result submits. A body button or row owns its keyboard
+  click; a radio chooses on key-down. Cancel leaves, and a focused submit
+  button can activate any ready variant on release. Held presses are consumed
+  over both body and footer, including when a fresh press opened another dialog.
+  Covered openings consume Enter, and native/footer callbacks defer against
+  their own opening identity rather than looking up whichever dialog is newest.
+  An open pick menu handles Confirm before body key-down; its choice consumes
+  the press, so releasing Enter cannot activate the dialog's submit button.
 
 ## Rounded corners
 
@@ -865,7 +893,7 @@ and a test on each side of the workspace runs it.
 `MessageScrollerState` keeps no data, only row heights. `splice` replaces
 a range of rows and keeps the scroll anchor, so the Task view compares the
 rows it shows with the new ones and splices only the range that changed
-(`model::rows::changed`). `remeasure_items` is for a row whose content grew
+(`model::rows::History`). `remeasure_items` is for a row whose content grew
 in place, such as the answer streaming in.
 
 The scroller's row wrapper pads every row but the last, 32 px
@@ -1053,7 +1081,7 @@ never measures the heading's text at its narrowest.
 ## Measuring
 
 An element can't ask its own size while it renders. To lay a view out by
-its width, as `apps/concierge/crates/concierge-app/src/ui/question.rs` does, give it a
+its width, as `crates/ensemblr-ui/src/question.rs` does, give it a
 `canvas` child with `absolute().top_0().left_0().size_full()` whose prepaint
 stores the bounds on the view and notifies when they changed; the next frame
 uses them. An absolute child fills the box inside its parent's border, so
@@ -1142,7 +1170,7 @@ A key goes to the actions its bindings name first, and only then to
 that action stopped it. Letters and digits typed into a field have no
 binding, so a parent's `on_key_down` sees them too: a view with
 single-key shortcuts and a field inside it, such as
-`apps/concierge/crates/concierge-app/src/ui/question.rs`, ignores its shortcuts while the
+`crates/ensemblr-ui/src/question.rs`, ignores its shortcuts while the
 field has the keyboard and takes Up, Down, Enter and Escape from the field
 with `capture_action`. A key handled by an action may also have moved the
 focus by the time the listeners run, so don't handle the same key in both.
@@ -1278,9 +1306,9 @@ gpui-component's `open_dialog` focuses the dialog's own handle as it opens
 close. A field focused before the call loses the keyboard at once, and
 typing goes nowhere until it is clicked; the dialog also remembers that
 field, which is gone when it closes. Open first, then focus the field in a
-`window.defer`, as `ui/create_from.rs` does: a menu the dialog came from
-gives the keyboard back to what it interrupted as it closes, after the item
-ran, and the deferred focus lands after that too.
+`window.defer`, as `ensemblr_ui::dialog` does with `Dialog::first`: a menu
+the dialog came from gives the keyboard back to what it interrupted as it
+closes, after the item ran, and the deferred focus lands after that too.
 
 Focus listeners such as `on_blur` fire only in the active window: GPUI
 compares focus paths only while the window is active. A test window isn't

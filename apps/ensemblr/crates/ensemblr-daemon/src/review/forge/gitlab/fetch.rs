@@ -16,8 +16,8 @@ use serde_json::Value;
 use super::parse;
 use crate::config::Config;
 use crate::forge::api::ApiAnswer;
-use crate::git::read;
 use crate::glab;
+use crate::review::forge::fetch::in_history;
 use crate::review::forge::store::Repo;
 use crate::review::run::Ran;
 use crate::state::lock;
@@ -246,25 +246,6 @@ pub(in crate::review) async fn repo_view(
     Ok(repo)
 }
 
-/// Returns whether `head` is in checkout `dir`'s current branch history.
-async fn in_history(dir: &Path, head: CommitId) -> bool {
-    let dir = dir.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
-            return false;
-        };
-        let Ok(repo) = read::open(&dir) else {
-            return false;
-        };
-        let Ok((ours, _)) = read::head(&repo) else {
-            return false;
-        };
-        matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
-    })
-    .await
-    .unwrap_or(false)
-}
-
 /// Reads `branch`'s newest matching MR in `repo` using `config` and checkout `dir`.
 /// Finished requests must belong to this branch's history; forks are excluded.
 ///
@@ -322,7 +303,7 @@ pub(in crate::review) async fn pr_view(
             continue;
         }
         if matches!(snapshot.state, PrState::Merged { .. } | PrState::Closed)
-            && !in_history(dir, snapshot.head).await
+            && !in_history(dir, branch, snapshot.head).await
         {
             continue;
         }

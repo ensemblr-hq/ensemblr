@@ -119,7 +119,7 @@ mod tests {
         Window, canvas, div, point, px, size,
     };
 
-    use super::{GUTTER, IDLE, auto_hide, mode, over_pane};
+    use super::{GUTTER, IDLE, auto_hide, over_pane};
 
     /// A padded pane with a full-height child, and over it a box styled as
     /// a `Scrollbar` styles itself: absolute, the pane's size, no insets.
@@ -179,12 +179,6 @@ mod tests {
             let bar = gpui::base::Theme::global(cx).scrollbar;
             (bar.mode(), bar.motion().idle())
         })
-    }
-
-    #[test]
-    fn bars_hide_at_rest_unless_told_to_stay() {
-        assert_eq!(mode(true), ScrollbarMode::Hover);
-        assert_eq!(mode(false), ScrollbarMode::Always);
     }
 
     #[gpui::test]

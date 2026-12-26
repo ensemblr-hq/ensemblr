@@ -22,6 +22,9 @@
 //! The release workflow's `ensemblr-feed` binary writes the feed documents
 //! with the same types the daemons read them with.
 //!
+//! New work enters through `daemon::Updates::admit` and holds its guard until
+//! the daemon counts it. An install and an idle restart close this same gate (ADR 0269).
+//!
 //! The crate is for macOS and Linux: it uses Unix permissions and renames.
 
 pub mod config;

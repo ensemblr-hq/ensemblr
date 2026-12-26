@@ -12,6 +12,7 @@ authors = ["Philipp Soldunov"]
 publish = false
 
 [workspace.dependencies]
+async-trait = "0.1.92"
 concierge-client = { path = "apps/concierge/crates/concierge-client" }
 concierge-computer-use = { path = "apps/concierge/crates/concierge-computer-use" }
 concierge-core = { path = "apps/concierge/crates/concierge-core" }
@@ -349,6 +350,7 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 thiserror = "2.0.21"
 # No default features: each crate turns on the parts of tokio it uses.
 tokio = { version = "1.53.2", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false }
 # No `attributes`: `#[instrument]` would pull in a second major of syn.
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-journald = "0.3.2"
@@ -444,6 +446,16 @@ overflow-checks = true
 [profile.profiling]
 inherits = "release"
 debug = "line-tables-only"
+
+# Dev and test builds keep file and line for this workspace's panics and
+# backtraces, and no debug info for third-party crates. Full debug info cost
+# tens of GB of target/. For a debugger session with variables:
+# `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.

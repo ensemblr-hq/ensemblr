@@ -21,6 +21,34 @@ pub(crate) fn open(worktree: &Path) -> gix::Result<Repository> {
     gix::open(worktree)
 }
 
+/// The fetch addresses of `remote` in `repo`: the configured one, then what
+/// git's `url.<base>.insteadOf` makes of it when that differs. Empty without
+/// such a remote or address.
+///
+/// # Errors
+///
+/// gix's error when the remote's section can't be read.
+pub(crate) fn remote_urls(repo: &Repository, remote: &str) -> gix::Result<Vec<String>> {
+    let Some(mut found) = repo
+        .try_find_remote_without_url_rewrite(remote.as_bytes().as_bstr())
+        .transpose()?
+    else {
+        return Ok(Vec::new());
+    };
+    let address = |found: &gix::Remote<'_>| {
+        found
+            .url(gix::remote::Direction::Fetch)
+            .map(|url| url.to_bstring().to_string())
+    };
+    let configured = address(&found);
+    if let Err(error) = found.rewrite_urls() {
+        tracing::debug!(%error, remote, "couldn't apply insteadOf to the remote");
+    }
+    let mut urls: Vec<String> = configured.into_iter().chain(address(&found)).collect();
+    urls.dedup();
+    Ok(urls)
+}
+
 /// The commit `HEAD` points at, and the branch it names, without
 /// `refs/heads/`, unless it is detached.
 pub(crate) fn head(repo: &Repository) -> gix::Result<(ObjectId, Option<String>)> {
@@ -52,6 +80,14 @@ pub(crate) fn merge_base(
     two: ObjectId,
 ) -> gix::Result<Option<ObjectId>> {
     Ok(repo.merge_base(one, two)?.map(gix::Id::detach))
+}
+
+/// Whether `tip` contains `commit` in `repo`; `None` when the graph can't be
+/// read.
+pub(crate) fn holds(repo: &Repository, tip: ObjectId, commit: ObjectId) -> Option<bool> {
+    merge_base(repo, commit, tip)
+        .ok()
+        .map(|base| base == Some(commit))
 }
 
 /// Returns where `head` forked from the branch at `tip` before a merge commit
@@ -111,8 +147,9 @@ pub(crate) fn ahead_behind(
     Ok((only_in(head, base)?, only_in(base, head)?))
 }
 
-/// The paths that differ between the trees of commits `old` and `new`,
-/// relative to the repository and `/`-separated.
+/// The files that differ between the trees of commits `old` and `new`,
+/// relative to the repository and `/`-separated; a moved one is both its
+/// paths, whatever git's config says about renames.
 pub(crate) fn changed_between(
     repo: &Repository,
     old: ObjectId,
@@ -121,8 +158,9 @@ pub(crate) fn changed_between(
     let old = repo.find_commit(old)?.tree()?;
     let new = repo.find_commit(new)?.tree()?;
     Ok(repo
-        .diff_tree_to_tree(&old, &new, None)?
+        .diff_tree_to_tree(&old, &new, Some(gix::diff::Options::default()))?
         .iter()
+        .filter(|change| !change.entry_mode().is_tree())
         .map(|change| change.location().to_str_lossy().into_owned())
         .collect())
 }
@@ -342,6 +380,28 @@ pub(crate) mod tests {
             Some(Held::Blob { size: 4, .. })
         ));
         assert_eq!(held(&repo, &base, "u.txt").unwrap(), None);
+    }
+
+    #[test]
+    fn changed_between_names_both_paths_of_a_moved_and_edited_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git(root, &["init", "--quiet", "--initial-branch", "main"]);
+        fs::create_dir(root.join("dir")).unwrap();
+        fs::write(root.join("dir/old.txt"), "1\n2\n3\n4\n5\n").unwrap();
+        git(root, &["add", "dir"]);
+        git(root, &["commit", "--quiet", "--message", "old"]);
+        git(root, &["mv", "dir/old.txt", "new.txt"]);
+        fs::write(root.join("new.txt"), "1\n2\n3\n4\nfive\n").unwrap();
+        git(root, &["commit", "--quiet", "--all", "--message", "new"]);
+
+        let repo = open(root).unwrap();
+        let old = resolve(&repo, "HEAD~1").unwrap();
+        let new = resolve(&repo, "HEAD").unwrap();
+
+        let mut changed = changed_between(&repo, old, new).unwrap();
+        changed.sort();
+        assert_eq!(changed, ["dir/old.txt", "new.txt"]);
     }
 
     #[test]

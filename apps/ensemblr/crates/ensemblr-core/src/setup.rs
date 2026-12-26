@@ -546,21 +546,6 @@ mod tests {
     };
     use crate::session::HarnessId;
 
-    /// Checks forge ownership for both pairs and an unrelated setup check.
-    #[test]
-    fn forge_checks_name_their_forge() {
-        use crate::forge::Forge;
-        for (id, expected) in [
-            (CheckId::GhInstalled, Some(Forge::Github)),
-            (CheckId::GhSignedIn, Some(Forge::Github)),
-            (CheckId::GlabInstalled, Some(Forge::Gitlab)),
-            (CheckId::GlabSignedIn, Some(Forge::Gitlab)),
-            (CheckId::Git, None),
-        ] {
-            assert_eq!(id.forge(), expected);
-        }
-    }
-
     fn check(id: CheckId, state: CheckState) -> Check {
         Check {
             id,

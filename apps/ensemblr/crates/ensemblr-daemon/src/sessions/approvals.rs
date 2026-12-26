@@ -34,10 +34,10 @@ use ensemblr_core::permission::{
     allowance_key, classify, decide,
 };
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
-    Reply, ReplyError, STOPPED, Session, SessionError,
+    Reply, ReplyError, STOPPED, SessionError,
 };
 use ensemblr_policy::{Gate as Verdict, Refusal, reason};
 use ensemblr_protocol::{
@@ -187,7 +187,6 @@ impl Gate {
     pub(super) fn load(
         shared: &Arc<Shared>,
         session: SessionId,
-        workspace: WorkspaceId,
         harness: HarnessId,
         worktree: &Path,
     ) -> Self {
@@ -210,7 +209,7 @@ impl Gate {
                 BTreeSet::new()
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
-        let root = root_worktree(shared, workspace, session);
+        let root = root_worktree(shared, session);
         // Resolved as a write's path is, so the two compare.
         let claude_projects =
             matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
@@ -331,12 +330,12 @@ pub(super) fn context_of(worktree: &Path, root: Option<&Path>) -> PathBuf {
     root.unwrap_or(worktree).join(".context")
 }
 
-/// The root worktree of `workspace`, canonical, when `session` works in one
+/// The root worktree of `session`'s Workspace, canonical, when it works in one
 /// of its Child worktrees; `None` when it works in the root.
-fn root_worktree(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Option<PathBuf> {
+fn root_worktree(shared: &Shared, session: SessionId) -> Option<PathBuf> {
     let records = shared.state.records();
-    let entry = records.workspaces.get(&workspace)?;
-    entry.workspace.sessions.get(&session)?.worktree?;
+    let (entry, record) = records.session(session)?;
+    record.worktree?;
     let root = &entry.place.path;
     Some(std::fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
 }
@@ -545,12 +544,12 @@ impl Actor {
         let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
         let shown = PendingQuestion {
             request: request.id.as_str().to_owned(),
-            questions: questions.clone(),
+            questions,
             parent_call: None,
         };
         let kind = EntryKind::QuestionAsked {
             request: shown.request.clone(),
-            questions,
+            questions: without_previews(&shown.questions),
         };
         self.out.record(kind, None).await;
         self.gate.pending.push(Pending::Question { request, shown });
@@ -837,9 +836,20 @@ fn item(question: &ensemblr_harness::Question) -> QuestionItem {
             .map(|option| QuestionChoice {
                 label: option.label.clone(),
                 description: option.description.clone(),
+                preview: option.preview.clone(),
             })
             .collect(),
     }
+}
+
+/// `questions` as the history keeps them: without their previews, which are
+/// only for choosing.
+fn without_previews(questions: &[QuestionItem]) -> Vec<QuestionItem> {
+    let mut kept = questions.to_vec();
+    for option in kept.iter_mut().flat_map(|question| &mut question.options) {
+        option.preview = None;
+    }
+    kept
 }
 
 /// A reply from the wire, as the driver takes it.

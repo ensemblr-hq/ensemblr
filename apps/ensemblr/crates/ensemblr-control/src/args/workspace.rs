@@ -126,7 +126,8 @@ pub enum WorkspaceSource {
         /// The branch's name.
         branch: String,
     },
-    /// Adopt a pull request's head branch.
+    /// A pull or merge request: its head branch, or, from another
+    /// repository, a new branch at its head commit.
     PullRequest {
         /// The pull request's number.
         number: u64,
@@ -186,7 +187,7 @@ pub enum MergeMethod {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MergePullRequest {
-    /// `squash` (the default), `merge` or `rebase`.
+    /// `squash` (the ordinary default), `merge` or `rebase`. Carried commits default to merge and refuse squash or rebase.
     pub method: Option<MergeMethod>,
     /// The Workspace to act in. The Concierge, which has none of its own,
     /// names one; every other caller acts in its own and leaves it out.

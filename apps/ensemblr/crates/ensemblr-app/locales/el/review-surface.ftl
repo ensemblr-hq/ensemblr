@@ -57,6 +57,9 @@ review-surface-loading = Άνοιγμα…
 # Nothing changed in it.
 review-surface-no-diff = Δεν υπάρχουν αλλαγές σε αυτό το αρχείο.
 
+# A picture whose file couldn't be read from its Machine.
+review-surface-picture-unfetched = Δεν ήταν δυνατή η φόρτωση αυτής της εικόνας.
+
 # An empty file.
 review-surface-empty-file = Αυτό το αρχείο είναι κενό.
 
@@ -114,9 +117,6 @@ review-surface-comment-here = Σχόλιο στη γραμμή
 
 # Its one action.
 review-surface-ask-agent = Ζητήστε από τον πράκτορα να το επιλύσει
-
-# A dialog that couldn't load: closes it.
-review-surface-close = Κλείσιμο
 
 # A dialog that couldn't load: asks again.
 review-surface-try-again = Δοκιμή ξανά

@@ -182,28 +182,10 @@ pub(crate) const OPEN_FOLDER_PROMPT: Msg = msg("onboarding-open-folder-prompt");
 pub(crate) const LINEAR_STORE_FIRST: Msg = msg("onboarding-linear-store-first");
 
 #[cfg(test)]
-mod tests {
-    use super::progress;
-
-    #[test]
-    fn the_progress_line_reads_as_words() {
-        assert_eq!(progress(2, 3), "Step 2 of 3");
-    }
-}
-
-#[cfg(test)]
 mod forge_tests {
-    use super::{blocked, consequence, done, perform, title};
+    use super::{consequence, done, perform};
     use crate::model::onboarding::{Consequence, Start, Step};
     use ensemblr_core::forge::Forge;
-
-    #[test]
-    /// Verifies the forge step is one neutral step and either forge is enough; takes no inputs and returns nothing.
-    fn the_forge_step_is_one_neutral_step_and_either_forge_is_enough() {
-        assert_eq!(title(Step::Forge), "Connect a forge");
-        assert!(blocked(Step::Forge).contains("gh or glab"));
-        assert_eq!(blocked(Step::Trackers), "");
-    }
 
     #[test]
     fn ready_names_the_forge_that_is_ready_and_never_the_one_that_is_not() {

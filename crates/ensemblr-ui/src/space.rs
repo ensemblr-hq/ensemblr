@@ -16,6 +16,9 @@ pub const STACK: f32 = 12.;
 /// A card's or a dialog's padding; between groups in a pane.
 pub const CARD: f32 = 16.;
 
+/// A dialog's inset.
+pub const DIALOG: f32 = 20.;
+
 /// A page's inset and the gap between its sections; nesting under a parent
 /// row.
 pub const PAGE: f32 = 24.;

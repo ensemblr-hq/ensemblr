@@ -103,12 +103,6 @@ onboarding-title-forge = Git ホスティングを接続
 
 onboarding-line-forge = Ensemblr は git と、GitHub 用の gh または GitLab 用の glab を使って、リポジトリをクローンし、ワークスペースからプルリクエストやマージリクエストを作成します。インストールしてサインインしたホスティングが 1 つあれば十分です。
 
-
-
-
-
-
-
 # Why Continue is off on the forge step.
 onboarding-blocked-forge = 先に git をインストールし、続けて gh または glab をインストールしてサインインしてください。
 

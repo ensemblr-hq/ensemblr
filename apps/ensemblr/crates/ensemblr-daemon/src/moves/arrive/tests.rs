@@ -94,7 +94,7 @@ async fn target(top: &Path) -> (Arc<Shared>, ProjectId, PathBuf, Homes) {
             .collect(),
         harnesses: false,
         harness_homes: homes.clone(),
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     };
     let shared = Shared::open(config).unwrap();
     let Ok(Response::Project { project }) =
@@ -940,20 +940,6 @@ async fn recover_discards_an_applying_arrival_and_sweeps_a_stale_receiving_one()
 }
 
 #[tokio::test]
-async fn production_transcripts_with_different_harness_and_ensemblr_ids_are_restored() {
-    let world = world(true).await;
-    assert_ne!(world.session.uuid(), world.conversation.uuid());
-    world.send(8192).await;
-    let worktree = apply(&world.shared, world.mv).await.unwrap();
-    let transcript = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &worktree)
-        .join(format!("{}.jsonl", world.conversation.uuid()));
-    assert_eq!(
-        fs::read_to_string(transcript).unwrap(),
-        "{\"type\":\"user\"}\n"
-    );
-}
-
-#[tokio::test]
 async fn commit_and_discard_refuse_an_arrival_behind_the_same_operation_barrier() {
     let world = world(false).await;
     world.send(8192).await;
@@ -981,7 +967,6 @@ async fn commit_and_discard_refuse_an_arrival_behind_the_same_operation_barrier(
 
 #[tokio::test]
 async fn discard_cannot_undo_an_apply_waiting_at_the_git_barrier() {
-    use std::time::Duration;
     let world = world(false).await;
     world.send(8192).await;
     let lock = world.shared.state.project_lock(world.project);
@@ -989,14 +974,14 @@ async fn discard_cannot_undo_an_apply_waiting_at_the_git_barrier() {
     let shared = Arc::clone(&world.shared);
     let mv = world.mv;
     let applying = tokio::spawn(async move { apply(&shared, mv).await });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(crate::PATIENCE, async {
         while world.state_of() != InState::Applying {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
-    let refused = tokio::time::timeout(Duration::from_secs(1), discard(&world.shared, mv))
+    let refused = tokio::time::timeout(crate::PATIENCE, discard(&world.shared, mv))
         .await
         .expect("Discard must refuse, not wait behind Apply's git operation");
     assert!(refused.is_err());
@@ -1011,7 +996,6 @@ async fn discard_cannot_undo_an_apply_waiting_at_the_git_barrier() {
 #[test]
 fn concurrent_commit_retries_and_discard_cannot_cross_a_paused_commit() {
     use std::task::Poll;
-    use std::time::Duration;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(1)
@@ -1033,11 +1017,9 @@ fn concurrent_commit_retries_and_discard_cannot_cross_a_paused_commit() {
             let pending = std::future::poll_fn(|cx| Poll::Ready(first.as_mut().poll(cx))).await;
             assert!(pending.is_pending());
             let second =
-                tokio::time::timeout(Duration::from_millis(100), commit(&world.shared, world.mv))
-                    .await;
+                tokio::time::timeout(crate::PATIENCE, commit(&world.shared, world.mv)).await;
             let discarded =
-                tokio::time::timeout(Duration::from_millis(100), discard(&world.shared, world.mv))
-                    .await;
+                tokio::time::timeout(crate::PATIENCE, discard(&world.shared, world.mv)).await;
             release.send(()).unwrap();
             blocker.await.unwrap();
             assert!(

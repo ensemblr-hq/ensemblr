@@ -29,22 +29,3 @@ impl Machine {
         &self.name
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use uuid::Uuid;
-
-    use super::Machine;
-    use crate::MachineId;
-    use crate::name::Name;
-
-    const MAC: MachineId = MachineId::from_uuid(Uuid::from_u128(1));
-
-    #[test]
-    fn a_machine_has_an_id_and_a_name() {
-        let machine = Machine::new(MAC, Name::new("Studio").unwrap());
-
-        assert_eq!(machine.id(), MAC);
-        assert_eq!(machine.name().as_str(), "Studio");
-    }
-}

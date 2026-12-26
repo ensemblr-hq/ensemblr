@@ -301,9 +301,11 @@ fn branch_goes(entry: &WorkspaceEntry, layers: &LayerData, notices: &mut Vec<Not
     goes
 }
 
-/// Records the archive and answers with what it reclaimed.
+/// Records the archive of `entry`'s Workspace from `row` in `shared` and
+/// answers with what it reclaimed and `notices`. An earlier archive's folder,
+/// which this one was restored from and replaces, is removed.
 fn archived(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
     row: ArchiveRow,
     notices: Vec<Notice>,
@@ -316,13 +318,12 @@ fn archived(
         store::put_archive(sql, workspace, &row)
     })?;
     let (directory, bytes_reclaimed) = (row.directory.clone(), row.bytes_reclaimed);
-    if let Some(stored) = shared.state.records().workspaces.get_mut(&workspace) {
+    workspaces::change(shared, workspace, |stored| {
         stored.archive = Some(row);
         stored.work = WorkState::Ready;
         stored.setup = SetupState::NotRun;
         stored.settings = ensemblr_core::settings::Parsed::default();
-    }
-    // An earlier archive's folder was restored from, and this one replaces it.
+    });
     if let Some(earlier) = &entry.archive
         && earlier.directory != directory
         && earlier
@@ -648,7 +649,7 @@ pub(crate) async fn delete_untouched(
         {
             return Err(Failure::WorkspaceTouched { workspace });
         }
-        crate::stats::Stats::compute(&git)
+        crate::stats::Stats::compute(&git, None)
             .map(|stats| stats.totals())
             .map_err(|error| workspaces::internal(&error))
     })
@@ -671,6 +672,13 @@ async fn has_staged(shared: &Shared, worktree: &Path) -> bool {
     )
 }
 
+/// Deletes `workspace` of `shared` for good: its Child worktrees, worktree,
+/// cut branch, refs, checkpoints, archive folder and record → `Done`. The
+/// caller holds its operation lock. A failed removal leaves it as it was.
+///
+/// # Errors
+///
+/// A lookup, git, filesystem or store failure.
 async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {
     let (entry, root, _) = current(shared, workspace)?;
     workspaces::children::discard_all(shared, workspace).await?;
@@ -715,7 +723,6 @@ async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<R
         &WorkspaceEvent::Deleted,
         workspaces::drop_rows(workspace),
     )?;
-    shared.live.hub.remove_workspace(workspace);
     crate::media::forget(shared, entry.workspace.sessions.keys().copied());
     Ok(Response::Done)
 }

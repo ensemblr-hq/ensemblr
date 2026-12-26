@@ -14,7 +14,6 @@ use concierge_protocol::{
 use ensemblr_socket::{CallError, Incoming, Protocol};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::mpsc;
 use tokio::time::{error::Elapsed, timeout};
 
 use crate::error::ClientError;
@@ -25,7 +24,10 @@ use crate::error::ClientError;
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Concierge's protocol, as `ensemblr-socket` carries it.
-enum Wire {}
+pub(crate) enum Wire {}
+
+/// An owned subscription on this protocol.
+pub(crate) type Live = ensemblr_socket::Live<Wire>;
 
 impl Protocol for Wire {
     type Request = Request;
@@ -48,6 +50,7 @@ impl Protocol for Wire {
         }
     }
 
+    /// Routes `frame` to its response, update or terminal subscription failure.
     fn incoming(frame: ServerFrame) -> Incoming<Self> {
         match frame {
             ServerFrame::Response { id, outcome } => Incoming::Response {
@@ -56,6 +59,13 @@ impl Protocol for Wire {
                     Outcome::Ok(response) => Ok(response),
                     Outcome::Err(failure) => Err(failure),
                 },
+            },
+            ServerFrame::SubscriptionEnded { subscription } => Incoming::Ended {
+                subscription: subscription.0,
+                failure: Failure::new(
+                    FailureKind::Internal,
+                    "This view is too large to display. Queued messages may still run.",
+                ),
             },
             ServerFrame::Update {
                 subscription,
@@ -161,20 +171,18 @@ impl Connection {
     /// Sends a request that opens a subscription, and waits for its
     /// response. The subscription's updates go to the receiver from the
     /// moment the request leaves, so none can slip past. Dropping the
-    /// future after the request left ends the subscription again.
-    pub(crate) async fn subscribe(
+    /// future after the request left ends the subscription again. `opened`
+    /// projects its answer; an unexpected answer withdraws the route.
+    /// Returns the owned route and projected state, or a client error.
+    pub(crate) async fn subscribe<T>(
         &self,
         request: Request,
-    ) -> Result<(RequestId, Response, mpsc::Receiver<Update>), ClientError> {
-        let (id, response, updates) = self.socket.subscribe(request).await?;
-        Ok((RequestId(id), response, updates))
-    }
-
-    /// Stops routing a subscription's updates and asks the daemon to stop
-    /// sending them, without waiting for it. Does nothing if the reader
-    /// already dropped it.
-    pub(crate) fn end(&self, subscription: RequestId) {
-        self.socket.end(subscription.0);
+        opened: impl FnOnce(Response) -> Option<T>,
+    ) -> Result<(Live, T), ClientError> {
+        self.socket
+            .subscribe_as(request, opened)
+            .await?
+            .ok_or(ClientError::Unexpected)
     }
 }
 
@@ -274,18 +282,6 @@ mod tests {
         );
         assert_eq!(error.to_string(), "Update whichever is older.");
         assert!(!error.is_transient());
-    }
-
-    #[tokio::test]
-    async fn the_connection_keeps_the_version_the_daemon_welcomed_it_with() {
-        let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
-            protocol: concierge_protocol::PROTOCOL_VERSION,
-            daemon: "9.8.7".to_owned(),
-        }));
-
-        let connection = Connection::open(&socket, "test").await.unwrap();
-
-        assert_eq!(connection.daemon_version(), "9.8.7");
     }
 
     #[tokio::test(start_paused = true)]

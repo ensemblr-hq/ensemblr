@@ -104,8 +104,6 @@ agent-files-undo-bring-back = восстановлен
 agent-files-branch = Также создать здесь ветку диалога
 # Asks the daemon again after a load failed.
 agent-files-retry = Повторить
-# The dialog's Cancel.
-agent-files-cancel = Отмена
 # The dialog's confirm.
 agent-files-restore = Восстановить файлы
 # The confirm while the restore runs.

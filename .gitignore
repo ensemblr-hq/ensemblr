@@ -22,3 +22,6 @@
 # Playwright
 .playwright-mcp/
 .context/
+
+# Impleccable junk
+.impeccable

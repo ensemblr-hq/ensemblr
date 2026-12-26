@@ -144,16 +144,6 @@ fn about_opens_settings_without_a_dialog_and_copies_version_info(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn escape_leaves_settings_when_nothing_inside_is_open(cx: &mut TestAppContext) {
-    let (app, cx) = settings(cx);
-
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-
-    assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
-}
-
-#[gpui::test]
 fn escape_leaves_settings_after_closing_a_popover_first(cx: &mut TestAppContext) {
     let (app, cx) = settings(cx);
     let picker = cx

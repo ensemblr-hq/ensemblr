@@ -11,16 +11,18 @@ use std::time::Duration;
 
 use ensemblr_client::{FileMatch, IndexState, SEARCH_MAX};
 use ensemblr_core::RepoPath;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::space;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FontWeight, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
-use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
@@ -31,7 +33,7 @@ use crate::strings::review::panel as words;
 const DEBOUNCE: Duration = Duration::from_millis(30);
 
 /// A match's row (DL §2.8: palette rows).
-const ROW: f32 = ensemblr_ui::space::rows::ROW;
+const ROW: f32 = space::rows::ROW;
 
 /// Its most rows on screen.
 const VISIBLE: f32 = 10.;
@@ -45,38 +47,21 @@ pub(crate) struct FileSearch {
     selected: usize,
     scroll: UniformListScrollHandle,
     searching: Option<Task<()>>,
+    /// The next submit attaches the file to the chat: ⌘↵ was pressed.
+    attach: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 /// Opens Go to File over the window.
 pub(crate) fn open(review: Entity<ReviewState>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| FileSearch::new(review, window, cx));
-    show(view, window, cx);
+    show(&view, window, cx);
 }
 
 /// Shows `view` as Go to File: the palette's dialog, centred over the
 /// window's scrim, the field taking the keyboard.
-pub(crate) fn show(view: Entity<FileSearch>, window: &mut Window, cx: &mut App) {
-    let top = window.viewport_size().height * 0.15;
-    let input = view.read(cx).input.clone();
-    // A search over results: its field says what it is, Esc closes it.
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Search,
-        ensemblr_ui::dialog::Size::Medium,
-        window,
-        cx,
-        move |dialog, _, _| {
-            (
-                SharedString::default(),
-                dialog.margin_top(top).child(view.clone()),
-            )
-        },
-    );
-    // The dialog takes the keyboard as it opens, and a menu it came from
-    // gives it back as it closes: the field takes it once both are done.
-    window.defer(cx, move |window, cx| {
-        input.update(cx, |input, cx| input.focus(window, cx));
-    });
+pub(crate) fn show(view: &Entity<FileSearch>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, view, window, cx);
 }
 
 impl FileSearch {
@@ -89,18 +74,12 @@ impl FileSearch {
             InputState::new(window, cx)
                 .placeholder_following(window, cx, || words::SEARCH_PLACEHOLDER)
         });
-        let subscriptions = vec![cx.subscribe_in(
-            &input,
-            window,
-            |this, input, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let query = input.read(cx).value().to_string();
-                    this.search(query, cx);
-                }
-                InputEvent::PressEnter { secondary, .. } => this.choose(*secondary, window, cx),
-                InputEvent::Focus | InputEvent::Blur => {}
-            },
-        )];
+        let subscriptions = vec![cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = input.read(cx).value().to_string();
+                this.search(query, cx);
+            }
+        })];
         Self {
             review,
             input,
@@ -109,6 +88,7 @@ impl FileSearch {
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             searching: None,
+            attach: false,
             _subscriptions: subscriptions,
         }
     }
@@ -166,21 +146,31 @@ impl FileSearch {
         cx.notify();
     }
 
-    /// Opens the selected file, or attaches it to the chat.
-    fn choose(&mut self, attach: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// Opens the selected file, or attaches it to the chat when `attach`,
+    /// once the dialog has closed. Returns whether there was one to take; a
+    /// folder can only be attached.
+    pub(super) fn choose(
+        &mut self,
+        attach: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let Some(found) = self.matches.get(self.selected) else {
-            return;
+            return false;
         };
         let Some(path) = repo_path(&found.path) else {
-            return;
+            return false;
         };
         let command = match (attach, found.dir) {
             (true, _) => ReviewCommand::AttachToChat,
-            (false, true) => return,
+            (false, true) => return false,
             (false, false) => ReviewCommand::OpenFile,
         };
-        window.close_dialog(cx);
-        commands::on_file(command, &self.review, path, window, cx);
+        let review = self.review.clone();
+        window.defer(cx, move |window, cx| {
+            commands::on_root_file(command, &review, path, window, cx);
+        });
+        true
     }
 
     fn rows(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
@@ -238,7 +228,8 @@ impl FileSearch {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = index;
-                this.choose(false, window, cx);
+                cx.notify();
+                dialog::submit(window, cx);
             }))
             .into_any_element()
     }
@@ -261,6 +252,16 @@ impl Render for FileSearch {
         };
         v_flex()
             .gap_2()
+            .p(px(space::DIALOG))
+            .capture_action(cx.listener(|this, enter: &Enter, window, cx| {
+                if enter.secondary {
+                    this.attach = true;
+                    cx.stop_propagation();
+                    dialog::submit(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
                 this.step(-1, cx);
                 cx.stop_propagation();
@@ -298,5 +299,25 @@ impl Render for FileSearch {
                         .child(words::search_hint()),
                 )
             })
+    }
+}
+
+impl Dialog for FileSearch {
+    /// A search has no title: its field says what it is.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.input.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let attach = std::mem::take(&mut self.attach);
+        Task::ready(Ok(self.choose(attach, window, cx)))
     }
 }

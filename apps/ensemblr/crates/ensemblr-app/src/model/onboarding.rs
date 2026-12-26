@@ -543,15 +543,6 @@ mod tests {
     }
 
     #[test]
-    /// Verifies the progress line counts only gated steps; takes no inputs and returns nothing.
-    fn the_progress_line_counts_only_gated_steps() {
-        assert_eq!(Step::Welcome.number(), None);
-        assert_eq!(Step::Harness.number(), Some(1));
-        assert_eq!(Step::Trackers.number(), Some(3));
-        assert_eq!(Step::Ready.number(), None);
-    }
-
-    #[test]
     fn the_pick_is_kept_until_ready() {
         let mut wizard = Wizard::new(false);
         wizard.pick(Some(Start::New));

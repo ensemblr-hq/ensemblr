@@ -440,8 +440,8 @@ async fn things_moved(registry: &Registry, moved: &Moved) {
 /// Starts the worker that finishes moves on the servers: the ones noted
 /// before the daemon started, each new one, and after a failure every
 /// [`RETRY_EVERY`]. It runs until the daemon begins to stop.
-pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<()> {
-    tokio::spawn(async move {
+pub(crate) fn spawn(registry: Arc<Registry>) -> JoinHandle<Option<()>> {
+    registry.shared.tasks.clone().spawn(async move {
         let mut stopping = registry.shared.sync.stopping();
         loop {
             let left = settle(&registry).await;

@@ -99,7 +99,6 @@ pub(super) async fn cut(
     }
     setup_in(shared, workspace, worktree, cut_by);
     super::refresh(shared, workspace).await;
-    workspaces::publish(shared, workspace);
     let summary = summary_of(shared, workspace, worktree)?;
     Ok(Cut {
         summary,
@@ -166,7 +165,7 @@ fn gone<'a>(root: &'a Root, folder: &'a Path, branch: &'a BranchName) -> teardow
 /// Copies the files the Workspace's settings list from the Project's
 /// checkout into the child, as a new Workspace's.
 async fn copy_in(shared: &Shared, root: &Root, folder: &Path) {
-    let Ok((checkout, _, _)) = create::project_place(shared, root.project) else {
+    let Ok((checkout, _)) = create::project_place(shared, root.project) else {
         return;
     };
     let committed = settings::read(folder).settings;
@@ -223,7 +222,7 @@ fn setup_in(
 ) {
     let mark = cut_by.map(|session| crate::agent_mark::for_session(shared, session));
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         match crate::terminals::start_as(
             &shared,
             workspace,

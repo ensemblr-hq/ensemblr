@@ -13,7 +13,7 @@ use ensemblr_bridge::ControlFile;
 use ensemblr_bridge::file::FILE_MAX_BYTES;
 use rustix::fs::{Mode, OFlags};
 
-use crate::socket::own_uid;
+use ensemblr_socket::local::own_uid;
 
 /// What the control file says.
 #[derive(Debug, Clone, PartialEq, Eq)]

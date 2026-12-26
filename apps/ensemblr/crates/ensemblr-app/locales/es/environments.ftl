@@ -36,8 +36,6 @@ environments-none-added = Aún no hay otros equipos. Agrega uno para ejecutar ag
 environments-remove-body = Ensemblr dejará de conectarse a este equipo. No cambia nada en él: sus espacios de trabajo y sesiones siguen allí, y puedes volver a agregarlo.
 # Its button.
 environments-remove-ok = Quitar
-# The Cancel button.
-environments-cancel = Cancelar
 # How an Environment stands, as the chip says.
 environments-state-ready = Conectado
 # Connecting.

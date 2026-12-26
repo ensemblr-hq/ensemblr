@@ -10,13 +10,31 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{Check, ForgeThread, PrSnapshot};
 use ensemblr_protocol::Failure;
+use gix::ObjectId;
 
 use super::store::Repo;
 use super::{github, gitlab};
 use crate::config::Config;
+use crate::git::read;
 use crate::review::run::Ran;
 
 pub(in crate::review) use github::fetch::failure;
+
+/// Whether a finished request's `head` is in the history of the Owned `branch`
+/// in checkout `dir`. A missing commit or an unreadable branch is `false`.
+pub(super) async fn in_history(dir: &Path, branch: &BranchName, head: CommitId) -> bool {
+    let dir = dir.to_owned();
+    let branch = format!("refs/heads/{branch}");
+    tokio::task::spawn_blocking(move || {
+        let repo = read::open(&dir).ok()?;
+        let ours = read::resolve(&repo, &branch).ok()?;
+        read::holds(&repo, ours, ObjectId::Sha1(*head.as_bytes()))
+    })
+    .await
+    .ok()
+    .flatten()
+        == Some(true)
+}
 
 /// Reads `forge`'s repository facts: its merge methods, and on GitLab its
 /// project id, merge policy and capabilities.
@@ -31,7 +49,7 @@ pub(in crate::review) async fn repo_view(
     forge: &ForgeRepo,
 ) -> Result<Repo, Failure> {
     match forge.forge {
-        Forge::Github => github::fetch::repo_view(config, root, Some(forge)).await,
+        Forge::Github => github::fetch::repo_view(config, root, forge).await,
         Forge::Gitlab => gitlab::fetch::repo_view(config, root, forge).await,
     }
 }

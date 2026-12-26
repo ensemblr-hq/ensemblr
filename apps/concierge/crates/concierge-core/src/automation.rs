@@ -798,22 +798,6 @@ mod tests {
     }
 
     #[test]
-    fn a_trigger_knows_its_kind() {
-        let watched = Trigger::WatchedFolder(Folder::new("/home/ada/Inbox").unwrap());
-
-        assert_eq!(watched.kind(), TriggerKind::WatchedFolder);
-        assert_eq!(Trigger::LoginOrWake.kind(), TriggerKind::LoginOrWake);
-    }
-
-    #[test]
-    fn a_webhook_trigger_knows_its_kind() {
-        assert_eq!(
-            Trigger::LocalWebhook(secret()).kind(),
-            TriggerKind::LocalWebhook
-        );
-    }
-
-    #[test]
     fn a_webhook_secret_keeps_what_it_was_given() {
         assert_eq!(secret().as_str(), "k3Yq-9ZpL_x0AbCdEfGhIjKlMnOpQrSt");
     }

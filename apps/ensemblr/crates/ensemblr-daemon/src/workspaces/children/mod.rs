@@ -281,6 +281,21 @@ impl Located {
     }
 }
 
+/// Where `worktree` of `workspace` is, or was once it is merged or
+/// discarded.
+///
+/// # Errors
+///
+/// [`Failure::UnknownWorkspace`], [`Failure::WorktreeNotFound`] for one
+/// the Workspace never had.
+pub(crate) fn folder(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Result<PathBuf, Failure> {
+    locate(shared, workspace, worktree).map(|located| located.folder)
+}
+
 /// Finds `worktree` of `workspace`, live or not.
 ///
 /// # Errors
@@ -326,7 +341,7 @@ fn folder_of(
     workspace_slug: &str,
     child_slug: &str,
 ) -> Result<PathBuf, Failure> {
-    let (_, repo_slug, _) = create::project_place(shared, project)?;
+    let (_, repo_slug) = create::project_place(shared, project)?;
     Ok(crate::root::places(shared)
         .worktrees()
         .join(repo_slug)

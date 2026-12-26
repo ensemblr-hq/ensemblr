@@ -13,6 +13,7 @@ use crate::model::defaults::DefaultsChange;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
+use crate::state::value::Setting as _;
 
 /// What the fake stores before the test changes anything.
 fn stored() -> Value {
@@ -75,10 +76,12 @@ fn a_change_shows_what_was_asked_until_the_daemon_stores_it(cx: &mut TestAppCont
     model.update(cx, |model, cx| {
         model.change(DefaultsChange::Follow(false), cx);
         assert!(!model.shown().unwrap().follow_last_choice);
-        assert!(model.is_saving());
+        assert!(model.value.is_saving());
     });
 
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     let sent = fake.requests("set_new_task_defaults");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["defaults"]["follow_last_choice"], json!(false));
@@ -105,7 +108,9 @@ fn a_change_leaves_the_default_account_to_the_account_section(cx: &mut TestAppCo
         model.change(DefaultsChange::Follow(false), cx);
     });
 
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     let sent = fake.requests("set_new_task_defaults");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["defaults"].get("account"), None);
@@ -130,14 +135,18 @@ fn the_models_come_with_the_defaults_and_a_model_or_level_saves_without_asking(
         assert_eq!(model.shown().unwrap().model.as_deref(), Some("opus"));
         asked
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     model.update(cx, |model, cx| {
         assert_eq!(
             model.ask(DefaultsChange::Thinking(Some(ThinkingLevel::Max)), cx),
             None
         );
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     assert_eq!(offered, ["default", "opus"]);
     assert_eq!(asked, None);
@@ -168,7 +177,9 @@ fn lowering_the_level_switches_grants_off_and_says_so(cx: &mut TestAppContext) {
     });
 
     assert_eq!(asked, None);
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     let sent = fake.requests("set_new_task_defaults");
     assert_eq!(sent[0]["defaults"]["grants"], json!(["browser_control"]));
     model.read_with(cx, |model, _| {
@@ -195,7 +206,9 @@ fn a_widening_change_waits_for_the_user_to_confirm(cx: &mut TestAppContext) {
     model.update(cx, |model, cx| {
         model.change(DefaultsChange::Approval(ApprovalMode::Auto), cx);
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     assert_eq!(fake.requests("set_new_task_defaults").len(), 1);
     model.read_with(cx, |model, _| {
         assert_eq!(model.shown().unwrap().approval_mode, ApprovalMode::Auto);
@@ -228,7 +241,9 @@ fn never_ask_as_the_default_waits_for_its_own_confirmation(cx: &mut TestAppConte
     model.update(cx, |model, cx| {
         model.change(DefaultsChange::Approval(ApprovalMode::NeverAsk), cx);
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
     assert_eq!(
         fake.requests("set_new_task_defaults")[0]["defaults"]["approval_mode"],
         "never_ask"
@@ -243,7 +258,9 @@ fn a_refusal_shows_and_the_stored_defaults_come_back(cx: &mut TestAppContext) {
     model.update(cx, |model, cx| {
         model.change(DefaultsChange::Access(AccessLevel::HomeAccess), cx);
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     model.read_with(cx, |model, _| {
         assert_eq!(model.shown().unwrap().access, AccessLevel::FullAccess);
@@ -305,7 +322,9 @@ fn changes_made_while_a_save_is_on_its_way_collapse_into_one_sent_last(cx: &mut 
     });
 
     gate.store(true, Ordering::SeqCst);
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     let sent = fake.requests("set_new_task_defaults");
     assert_eq!(sent.len(), 2, "the three later changes are one save");
@@ -342,7 +361,9 @@ fn the_save_after_a_refusal_still_goes_out_and_only_the_last_answer_shows(cx: &m
         model.change(DefaultsChange::Follow(false), cx);
         model.change(DefaultsChange::Thinking(Some(ThinkingLevel::High)), cx);
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     assert_eq!(received.load(Ordering::SeqCst), 2);
     model.read_with(cx, |model, _| {
@@ -367,7 +388,9 @@ fn a_refusal_of_the_last_save_shows_and_the_stored_defaults_come_back(cx: &mut T
         model.change(DefaultsChange::Follow(false), cx);
         model.change(DefaultsChange::Thinking(Some(ThinkingLevel::High)), cx);
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     assert_eq!(fake.requests("set_new_task_defaults").len(), 2);
     model.read_with(cx, |model, _| {
@@ -401,7 +424,9 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
     let asked = model.update(cx, |model, cx| {
         model.ask(DefaultsChange::Harness(Harness::Codex), cx)
     });
-    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
 
     assert_eq!(asked, None);
     model.read_with(cx, |model, _| {
@@ -413,5 +438,39 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
     assert_eq!(sent[0]["defaults"]["harness"], json!("codex"));
     app.read_with(cx, |app, _| {
         assert_eq!(app.new_task_harness().chosen(), Some(Harness::Codex));
+    });
+}
+
+#[gpui::test]
+fn a_read_overtaken_by_a_save_keeps_the_saved_defaults(cx: &mut TestAppContext) {
+    let (release, held) = std::sync::mpsc::channel();
+    let held = std::sync::Mutex::new(held);
+    let gate = Arc::new(AtomicBool::new(false));
+    let reading = Arc::clone(&gate);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => {
+            if reading.load(Ordering::SeqCst) {
+                held.lock().unwrap().recv().unwrap();
+            }
+            answer(&stored())
+        }
+        Some("set_new_task_defaults") => answer(&request["defaults"]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (_app, model, _runtime) = loaded(&fake, cx);
+    let count = fake.requests("new_task_defaults").len();
+    gate.store(true, Ordering::SeqCst);
+    model.update(cx, DefaultsModel::reload);
+    wait_until(cx, |_| fake.requests("new_task_defaults").len() > count);
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Follow(false), cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| !model.value.is_saving())
+    });
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    model.read_with(cx, |model, _| {
+        assert!(!model.shown().unwrap().follow_last_choice);
     });
 }

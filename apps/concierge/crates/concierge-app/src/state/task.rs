@@ -16,7 +16,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::latency;
 use crate::model::grants::HELD_BACK;
-use crate::model::question::QuestionForm;
 use crate::model::sharing::TypingThrottle;
 use crate::model::timeline::{Timeline, is_on_a_turn};
 use crate::state::app::{AppState, NOT_CONNECTED, failed};
@@ -126,9 +125,6 @@ pub(crate) struct TaskModel {
     /// The daemon has no such Task. It shows the "deleted" screen, not an
     /// error over an empty Task.
     deleted: bool,
-    /// How many times the history was read afresh, so the view knows to
-    /// lay every row out again.
-    rebuilds: u64,
     /// A request that failed, until the next one.
     error: Option<String>,
     /// What the daemon said when it refused a message because the Task has
@@ -140,15 +136,8 @@ pub(crate) struct TaskModel {
     /// When the user's last message went out, until Claude's first token of
     /// the turn arrives. For the latency log.
     turn_started: Option<Instant>,
-    /// Permission requests and Questions answered and not yet resolved by
-    /// the daemon.
+    /// Permission requests answered and not yet resolved by the daemon.
     answering: HashSet<String>,
-    /// The user's answers to the oldest Questions waiting, as far as they
-    /// got.
-    form: Option<QuestionForm>,
-    /// The last answer to the prompt didn't reach Claude; the prompt says
-    /// so until the next one goes out.
-    answer_failed: bool,
     /// Folders asked to be detached and not yet answered by the daemon.
     detaching: HashSet<PathBuf>,
     /// The Access level asked for and not yet answered by the daemon.
@@ -221,14 +210,11 @@ impl TaskModel {
             project_places,
             attached: false,
             deleted: false,
-            rebuilds: 0,
             error: None,
             unmapped_refusal: None,
             sending: false,
             turn_started: None,
             answering: HashSet::new(),
-            form: None,
-            answer_failed: false,
             detaching: HashSet::new(),
             changing_access: None,
             changing_model: false,
@@ -282,7 +268,6 @@ impl TaskModel {
             // back: a deleted Task stays deleted.
             TaskFeed::Deleted => self.deleted = true,
         }
-        self.follow_questions();
         cx.notify();
     }
 
@@ -296,7 +281,6 @@ impl TaskModel {
         self.typing.clone_from(&state.typing);
         self.info = Some(state.task);
         self.attached = true;
-        self.rebuilds += 1;
         self.error = None;
         self.read_outputs_elsewhere(cx);
         self.attached_again(cx);
@@ -341,8 +325,7 @@ impl TaskModel {
                     info.status = status.clone();
                 }
             }
-            Update::PermissionResolved { request, .. }
-            | Update::QuestionResolved { request, .. } => {
+            Update::PermissionResolved { request, .. } => {
                 self.answering.remove(request);
             }
             Update::TaskDeleted { .. } => self.deleted = true,
@@ -582,11 +565,6 @@ impl TaskModel {
     /// Whether the daemon has no such Task, because it was deleted.
     pub(crate) const fn is_deleted(&self) -> bool {
         self.deleted
-    }
-
-    /// How many times the history was read afresh.
-    pub(crate) const fn rebuilds(&self) -> u64 {
-        self.rebuilds
     }
 
     pub(crate) fn error(&self) -> Option<&str> {

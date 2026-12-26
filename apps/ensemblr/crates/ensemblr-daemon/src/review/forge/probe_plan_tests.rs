@@ -4,15 +4,13 @@
 
 use std::time::Duration;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::forge::{Forge, ForgeRepo};
-use ensemblr_core::review::CommitId;
-use ensemblr_core::review::pr::{
-    Check, CheckState, MergeStateStatus, Mergeable, PrRef, PrSnapshot, PrState,
-};
-use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
+use ensemblr_core::review::pr::{CheckState, PrState};
 use tokio::time::Instant;
 
-use super::monitor::{Inner, Scope, Watched};
+use super::fixture::{demo, watched};
+use super::monitor::{Inner, Watched};
 use super::probe::{Job, plan};
 use crate::outbox::ConnectionId;
 
@@ -23,59 +21,6 @@ fn workspace(n: u8) -> WorkspaceId {
     format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
         .parse()
         .unwrap()
-}
-
-/// The one Project every test uses.
-fn project() -> ProjectId {
-    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5e00".parse().unwrap()
-}
-
-/// A GitHub repository.
-fn repo() -> ForgeRepo {
-    ForgeRepo::new(Forge::Github, "github.com", "octocat/demo")
-}
-
-/// A Workspace watched with an open pull request whose one check is
-/// `check`, on `forge`.
-fn watched(state: PrState, check: CheckState, forge: Option<ForgeRepo>) -> Watched {
-    let mut watched = Watched {
-        scope: Some(Scope {
-            project: project(),
-            branch: BranchName::new("octocat/x").unwrap(),
-            forge,
-            upstream: true,
-            archived: false,
-        }),
-        ..Watched::default()
-    };
-    watched.stored.snapshot = Some(PrSnapshot {
-        pr: PrRef {
-            number: 7,
-            url: "https://github.com/octocat/demo/pull/7".to_owned(),
-            head: BranchName::new("octocat/x").unwrap(),
-            base: BranchName::new("main").unwrap(),
-        },
-        state,
-        title: "x".to_owned(),
-        body: String::new(),
-        head: CommitId::from_bytes([1; 20]),
-        base_commit: None,
-        mergeable: Mergeable::Mergeable,
-        merge_state: MergeStateStatus::Clean,
-        review_decision: None,
-        checks: vec![Check {
-            name: "test".to_owned(),
-            state: check,
-            required: None,
-            link: None,
-            workflow: None,
-        }],
-        comments: 0,
-        updated_at: 0,
-        merge_detail: None,
-        approvals: None,
-    });
-    watched
 }
 
 /// An `Inner` that watches `watched` as Workspace 1.
@@ -103,12 +48,12 @@ fn finish(inner: &Inner) {
 
 #[tokio::test(start_paused = true)]
 async fn a_pending_pull_request_is_probed_by_repository_and_by_checks() {
-    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(repo())));
+    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(demo())));
 
     let jobs = plan(&inner, Instant::now(), NOW_MS);
 
     assert_eq!(jobs.len(), 2);
-    assert!(matches!(jobs[0], Job::Repo { project: p, .. } if p == project()));
+    assert!(matches!(jobs[0], Job::Repo { forge: ref at, .. } if *at == demo()));
     assert!(matches!(
         jobs[1],
         Job::Workspace {
@@ -123,7 +68,7 @@ async fn a_pending_pull_request_is_probed_by_repository_and_by_checks() {
 
 #[tokio::test(start_paused = true)]
 async fn a_probe_in_flight_is_not_sent_again_and_the_next_waits_its_interval() {
-    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(repo())));
+    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(demo())));
     assert_eq!(plan(&inner, Instant::now(), NOW_MS).len(), 2);
     assert_eq!(plan(&inner, Instant::now(), NOW_MS).len(), 0);
     finish(&inner);
@@ -144,7 +89,7 @@ async fn a_probe_in_flight_is_not_sent_again_and_the_next_waits_its_interval() {
 
 #[tokio::test(start_paused = true)]
 async fn a_pull_request_on_screen_with_settled_checks_is_probed_every_five_seconds() {
-    let inner = inner_with(watched(PrState::Open, CheckState::Pass, Some(repo())));
+    let inner = inner_with(watched(PrState::Open, CheckState::Pass, Some(demo())));
     assert!(
         plan(&inner, Instant::now(), NOW_MS)
             .iter()
@@ -179,7 +124,7 @@ async fn a_pull_request_on_screen_with_settled_checks_is_probed_every_five_secon
 
 #[tokio::test(start_paused = true)]
 async fn a_window_that_isnt_active_shows_nothing() {
-    let inner = inner_with(watched(PrState::Open, CheckState::Pass, Some(repo())));
+    let inner = inner_with(watched(PrState::Open, CheckState::Pass, Some(demo())));
     inner.set_shown(ConnectionId(1), Some(workspace(1)), false);
 
     let jobs = plan(&inner, Instant::now(), NOW_MS);
@@ -188,11 +133,13 @@ async fn a_window_that_isnt_active_shows_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn no_forge_and_no_open_pull_request_are_never_probed() {
+async fn no_forge_and_no_open_pull_request_of_its_own_are_never_probed() {
+    let another = ForgeRepo::new(Forge::Github, "github.com", "fork/demo");
     for stuck in [
         watched(PrState::Open, CheckState::Pending, None),
-        watched(PrState::Merged { at: 1 }, CheckState::Pending, Some(repo())),
-        watched(PrState::Closed, CheckState::Pending, Some(repo())),
+        watched(PrState::Open, CheckState::Pending, Some(another)),
+        watched(PrState::Merged { at: 1 }, CheckState::Pending, Some(demo())),
+        watched(PrState::Closed, CheckState::Pending, Some(demo())),
     ] {
         let inner = inner_with(stuck);
         inner.set_shown(ConnectionId(1), Some(workspace(1)), true);
@@ -208,10 +155,10 @@ async fn no_forge_and_no_open_pull_request_are_never_probed() {
 
 #[tokio::test(start_paused = true)]
 async fn two_workspaces_of_one_project_share_one_repository_probe() {
-    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(repo())));
+    let inner = inner_with(watched(PrState::Open, CheckState::Pending, Some(demo())));
     inner.state.lock().unwrap().watched.insert(
         workspace(2),
-        watched(PrState::Open, CheckState::Pending, Some(repo())),
+        watched(PrState::Open, CheckState::Pending, Some(demo())),
     );
 
     let jobs = plan(&inner, Instant::now(), NOW_MS);
@@ -233,8 +180,8 @@ async fn two_workspaces_of_one_project_share_one_repository_probe() {
 /// A live branch without an upstream is still discoverable through its repository.
 #[tokio::test(start_paused = true)]
 async fn repository_discovery_does_not_need_an_upstream_or_a_snapshot() {
-    let mut watch = watched(PrState::Open, CheckState::Pass, Some(repo()));
-    watch.scope.as_mut().unwrap().upstream = false;
+    let mut watch = watched(PrState::Open, CheckState::Pass, Some(demo()));
+    watch.scope.as_mut().unwrap().tip = None;
     watch.stored.snapshot = None;
     let inner = inner_with(watch);
     assert!(matches!(

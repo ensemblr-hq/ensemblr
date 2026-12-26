@@ -40,7 +40,7 @@ async fn a_reconnect_waiting_for_a_sync_holds_up_no_other_sign_out() {
     let lane = sync::lane(shared, account);
     let held = lane.lock().await;
     let (reconnected, ()) = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        crate::PATIENCE,
         Box::pin(async {
             tokio::join!(Box::pin(connect(shared, &first)), async {
                 queued_on(&lane).await;
@@ -63,7 +63,7 @@ async fn a_reconnect_starts_over_when_its_account_is_signed_out_while_it_waits()
     let lane = sync::lane(shared, account);
     let held = lane.lock().await;
     let (reconnected, ()) = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        crate::PATIENCE,
         Box::pin(async {
             tokio::join!(Box::pin(connect(shared, &fake)), async {
                 queued_on(&lane).await;
@@ -103,7 +103,7 @@ async fn a_sign_out_waits_for_no_sync_and_the_sync_then_writes_nothing() {
     let account = connect(shared, &fake).await;
     let lane = sync::lane(shared, account);
     let held = lane.lock().await;
-    tokio::time::timeout(std::time::Duration::from_secs(5), sign_out(shared, account))
+    tokio::time::timeout(crate::PATIENCE, sign_out(shared, account))
         .await
         .expect("the sign-out waited for the sync");
     cache::put_source(shared, account, None).unwrap();
@@ -125,13 +125,10 @@ async fn a_board_that_always_names_another_page_and_sends_none_ends() {
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        sync::refresh(shared, account, true),
-    )
-    .await
-    .expect("the sync never ended")
-    .unwrap();
+    tokio::time::timeout(crate::PATIENCE, sync::refresh(shared, account, true))
+        .await
+        .expect("the sync never ended")
+        .unwrap();
 }
 
 #[tokio::test]

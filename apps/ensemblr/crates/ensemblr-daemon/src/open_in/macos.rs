@@ -346,20 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn every_channel_has_its_own_daemon_icon_namespace() {
-        let temp = tempfile::tempdir().unwrap();
-
-        assert_eq!(
-            icon_cache_dir(temp.path(), Channel::Release),
-            temp.path().join("cache/open-in-icons/ensemblr")
-        );
-        assert_eq!(
-            icon_cache_dir(temp.path(), Channel::Release),
-            temp.path().join("cache/open-in-icons/ensemblr")
-        );
-    }
-
-    #[test]
     fn hostile_cache_links_are_never_followed() {
         let temp = tempfile::tempdir().unwrap();
         let cache = icon_cache_dir(temp.path(), Channel::Release);

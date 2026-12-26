@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -43,7 +44,7 @@ use crate::state::lock;
 const QUIET: Duration = Duration::from_millis(500);
 
 /// How long each step with a member gets: dialing, `Hello`, each answer.
-const EACH: Duration = Duration::from_secs(5);
+pub(super) const EACH: Duration = Duration::from_secs(5);
 
 /// How often every member exchanges with the others, so a change reaches even
 /// a Machine nobody can dial.
@@ -62,29 +63,72 @@ pub(super) struct Gossip {
     /// removed by it is in here too, so it learns it was.
     pending: std::sync::Mutex<HashMap<MachineKey, FleetMember>>,
     wake: Notify,
+    /// How many Merges were sent.
+    #[cfg(test)]
     sent: AtomicU64,
+    /// Held once more by each pass under way.
+    #[cfg(test)]
+    passing: Arc<()>,
+    /// How many changes were noted.
+    #[cfg(test)]
+    noted: AtomicU64,
+    /// `noted` when a pass last took the waiting members.
+    #[cfg(test)]
+    taken: AtomicU64,
 }
 
 impl Gossip {
     /// Notes that the list changed and `targets` are to be told.
     pub(super) fn changed(&self, targets: impl IntoIterator<Item = FleetMember>) {
-        lock(&self.pending).extend(targets.into_iter().map(|member| (member.key, member)));
+        {
+            let mut pending = lock(&self.pending);
+            pending.extend(targets.into_iter().map(|member| (member.key, member)));
+            #[cfg(test)]
+            self.noted.fetch_add(1, Ordering::Relaxed);
+        }
         self.wake.notify_one();
     }
 
     /// Forgets who was waiting to be told: this Machine left.
     pub(super) fn clear(&self) {
-        lock(&self.pending).clear();
+        let mut pending = lock(&self.pending);
+        pending.clear();
+        #[cfg(test)]
+        self.taken
+            .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
+    /// Notes that a pass takes everyone waiting → what it holds until it
+    /// ends. Called with `pending` locked, so [`Gossip::settled`] never sees
+    /// the members gone and no pass under way.
     #[cfg(test)]
-    pub(super) fn pending_len(&self) -> usize {
-        lock(&self.pending).len()
+    fn passes(&self) -> Arc<()> {
+        self.taken
+            .store(self.noted.load(Ordering::Relaxed), Ordering::Relaxed);
+        Arc::clone(&self.passing)
     }
 
+    /// How many changes were noted, once no pass is under way and, for a
+    /// Machine that `has_key` to pass them on with, every one of them was
+    /// taken by a pass.
+    #[cfg(test)]
+    pub(super) fn settled(&self, has_key: bool) -> Option<u64> {
+        let _pending = lock(&self.pending);
+        let noted = self.noted.load(Ordering::Relaxed);
+        let caught_up = !has_key || self.taken.load(Ordering::Relaxed) == noted;
+        (caught_up && Arc::strong_count(&self.passing) == 1).then_some(noted)
+    }
+
+    /// How many Merges were sent.
     #[cfg(test)]
     pub(super) fn sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
+    }
+
+    /// How many members wait to be told.
+    #[cfg(test)]
+    pub(super) fn pending_len(&self) -> usize {
+        lock(&self.pending).len()
     }
 }
 
@@ -130,7 +174,16 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let Some(secret) = fleet.secret() else {
         return;
     };
-    let waiting = std::mem::take(&mut *lock(&fleet.gossip.pending));
+    #[cfg(test)]
+    let _passing;
+    let waiting = {
+        let mut pending = lock(&fleet.gossip.pending);
+        #[cfg(test)]
+        {
+            _passing = fleet.gossip.passes();
+        }
+        std::mem::take(&mut *pending)
+    };
     let list = fleet.list();
     let me = secret.public();
     let channel = shared.config.product.channel;
@@ -229,13 +282,16 @@ pub(super) async fn ask_members(shared: &Arc<Shared>) -> Heard {
         .into_iter()
         .map(|member| {
             let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
-            tokio::spawn(async move { tell(&shared, &secret, channel, &member, list, true).await })
+            shared
+                .tasks
+                .clone()
+                .spawn(async move { tell(&shared, &secret, channel, &member, list, true).await })
         })
         .collect();
     let deadline = Instant::now() + EACH;
     let mut completed = Vec::new();
     for task in asked {
-        if let Ok(Ok(Ok(left_out))) = tokio::time::timeout_at(deadline, task).await {
+        if let Ok(Ok(Some(Ok(left_out)))) = tokio::time::timeout_at(deadline, task).await {
             completed.push(left_out);
         }
     }
@@ -344,6 +400,7 @@ async fn tell(
         .map_err(|failure| failure.to_string())?;
     let (mut reader, mut writer) = stream.into_split();
     greet(&mut reader, &mut writer).await?;
+    #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
     let merge = FleetRequest::Merge { list };
     let answer = ask(&mut reader, &mut writer, 1, merge).await?;

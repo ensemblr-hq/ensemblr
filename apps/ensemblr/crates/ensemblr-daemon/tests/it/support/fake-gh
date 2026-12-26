@@ -1,0 +1,172 @@
+#!/bin/sh
+# A stand-in for `gh` in the daemon's lifecycle tests. It keeps its state in
+# the `gh` folder beside the one it is in: `log` gets each call's arguments
+# and `env` the last call's environment; `repo clone <owner/repo> <dest>`
+# clones `remotes/<repo>.git`, `pr view <n>` and `issue view <n>` print
+# `pr-<n>.json` and `issue-<n>.json` (or `issue-<o>-<n>-<n>.json` for one
+# repository, `.fail` printed as its error), and `api user` prints `login`.
+# Phase 14: `issue list --repo <o/n>` prints `issues-<o>-<n>.json` (`[]`
+# without one) and refuses a search without `no:assignee`; a repository
+# named in `disabled` has its Issues off, with gh's own words; and
+# `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
+# prints `default-repo`, if there is one. `repo view <repo> --json parent`
+# prints `parent.json` (no parent without one), or `parent.fail` as its error.
+# ADR 0191: `auth token` prints `token` (or fails like a signed-out gh), and
+# `auth login --with-token` keeps its standard input as `token`.
+# `pr list` prints `prs.json` (`[]` without one), or `prs.fail` as its error.
+# Phase 27: `api --include ...` answers from `api/<METHOD>/<path>.json`, see
+# `fake_api` below.
+# Anything else goes to `more` in the same folder, if a test put one there.
+state="$(cd "$(dirname "$0")/.." && pwd)/gh"
+printf '%s\n' "$*" >> "$state/log"
+env > "$state/env"
+# `api --include [--method M] [-H 'If-None-Match: X'] <path>` answers from
+# `api/<METHOD>/<path>.json`, the path without its query string and with `/`
+# as `_`: `.status` (default 200), `.etag` (sent as `ETag`; a request whose
+# If-None-Match equals it gets an empty 304) and `.headers` (more header
+# lines). A path without a file answers 404. Like the real CLI, it exits 1
+# for any status of 300 or more.
+fake_api() {
+    include="" method=GET match="" path=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --include | -i) include=1 ;;
+        --method | -X) method="$2"; shift ;;
+        -H | --header)
+            case "$2" in "If-None-Match: "*) match=${2#If-None-Match: } ;; esac
+            shift
+            ;;
+        --hostname | -f | -F | --field | --raw-field) shift ;;
+        -*) ;;
+        *) path="$1" ;;
+        esac
+        shift
+    done
+    file=$(printf '%s' "${path%%\?*}" | tr '/' '_')
+    base="$state/api/$method/${file#_}"
+    status=200 body='{"message":"404 Not Found"}'
+    if [ -f "$base.json" ]; then body=$(cat "$base.json"); else status=404; fi
+    if [ -f "$base.status" ]; then status=$(cat "$base.status"); fi
+    etag=""
+    if [ -f "$base.etag" ]; then etag=$(cat "$base.etag"); fi
+    if [ -n "$etag" ] && [ "$match" = "$etag" ]; then status=304 body=""; fi
+    case "$status" in
+    200) text=OK ;;
+    201) text=Created ;;
+    204) text="No Content" ;;
+    304) text="Not Modified" ;;
+    403) text=Forbidden ;;
+    404) text="Not Found" ;;
+    429) text="Too Many Requests" ;;
+    *) text=Status ;;
+    esac
+    if [ -n "$include" ]; then
+        printf 'HTTP/2.0 %s %s\r\n' "$status" "$text"
+        if [ -n "$etag" ]; then printf 'ETag: %s\r\n' "$etag"; fi
+        if [ -f "$base.headers" ]; then
+            while IFS= read -r header || [ -n "$header" ]; do printf '%s\r\n' "$header"; done < "$base.headers"
+        fi
+        printf '\r\n'
+    fi
+    if [ -n "$body" ]; then printf '%s\n' "$body"; fi
+    if [ "$status" -ge 300 ]; then exit 1; fi
+    exit 0
+}
+if [ "$1 $2 $3" = 'config get git_protocol' ]; then
+    if [ -f "$state/git-protocol.fail" ]; then exit 1; fi
+    if [ -f "$state/git-protocol" ]; then exec cat "$state/git-protocol"; fi
+    printf '%s\n' https
+    exit 0
+fi
+case "$1 $2" in
+"repo clone")
+    repository=${3##*/}
+    # git's progress, as `-- --progress` makes it print without a terminal.
+    printf 'Receiving objects:  50%% (1/2)\rReceiving objects: 100%% (2/2), done.\n' >&2
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        GIT_ALLOW_PROTOCOL=file exec git clone --quiet "$state/remotes/${repository%.git}.git" "$4"
+    ;;
+"pr view")
+    if [ -f "$state/pr-$3.json" ]; then exec cat "$state/pr-$3.json"; fi
+    echo "no pull requests found for branch \"$3\"" >&2
+    exit 1
+    ;;
+"issue view")
+    repo="" previous=""
+    for argument in "$@"; do
+        case "$previous" in --repo) repo="$argument" ;; esac
+        previous="$argument"
+    done
+    name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -f "$state/issue-$name-$3.fail" ]; then cat "$state/issue-$name-$3.fail" >&2; exit 1; fi
+    if [ -n "$name" ] && [ -f "$state/issue-$name-$3.json" ]; then
+        exec cat "$state/issue-$name-$3.json"
+    fi
+    if [ -f "$state/issue-$3.json" ]; then exec cat "$state/issue-$3.json"; fi
+    echo "GraphQL: Could not resolve to an issue or pull request with the number of $3." >&2
+    exit 1
+    ;;
+"api user")
+    exec cat "$state/login"
+    ;;
+"api --include")
+    shift
+    fake_api "$@"
+    ;;
+"pr list")
+    if [ -f "$state/prs.fail" ]; then cat "$state/prs.fail" >&2; exit 1; fi
+    if [ -f "$state/prs.json" ]; then exec cat "$state/prs.json"; fi
+    echo '[]'
+    exit 0
+    ;;
+"issue list")
+    repo="" search="" previous=""
+    for argument in "$@"; do
+        case "$previous" in
+        --repo) repo="$argument" ;;
+        --search) search="$argument" ;;
+        esac
+        previous="$argument"
+    done
+    case "$search" in
+    *no:assignee*) ;;
+    *) echo "fake gh: issue list without no:assignee: $*" >&2; exit 3 ;;
+    esac
+    name=$(printf '%s' "$repo" | tr '/' '-')
+    if [ -f "$state/disabled" ] && grep -qxF "$repo" "$state/disabled"; then
+        echo "the '$repo' repository has disabled issues" >&2
+        exit 1
+    fi
+    if [ -f "$state/issues-$name.fail" ]; then cat "$state/issues-$name.fail" >&2; exit 1; fi
+    if [ -f "$state/issues-$name.json" ]; then exec cat "$state/issues-$name.json"; fi
+    echo '[]'
+    exit 0
+    ;;
+"auth token")
+    if [ -s "$state/token" ]; then exec cat "$state/token"; fi
+    echo "no oauth token found for github.com" >&2
+    exit 1
+    ;;
+"auth login")
+    cat > "$state/token"
+    exit 0
+    ;;
+"repo view")
+    case "$*" in
+    *"--json parent")
+        if [ -f "$state/parent.fail" ]; then cat "$state/parent.fail" >&2; exit 1; fi
+        if [ -f "$state/parent.json" ]; then exec cat "$state/parent.json"; fi
+        echo '{"parent":null}'
+        exit 0
+        ;;
+    esac
+    ;;
+"repo set-default")
+    if [ -f "$state/default-repo" ]; then exec cat "$state/default-repo"; fi
+    exit 0
+    ;;
+esac
+# A later phase's commands: phase 10's tests put its pull request fake here.
+if [ -x "$state/more" ]; then exec "$state/more" "$@"; fi
+echo "fake gh: unknown command: $*" >&2
+exit 2

@@ -146,8 +146,6 @@ pub(crate) fn undo(undo: Undo) -> &'static str {
 pub(crate) const BRANCH: Msg = msg("agent-files-branch");
 /// Asks the daemon again after a load failed.
 pub(crate) const RETRY: Msg = msg("agent-files-retry");
-/// The dialog's Cancel.
-pub(crate) const CANCEL: Msg = msg("agent-files-cancel");
 /// The dialog's confirm.
 pub(crate) const RESTORE: Msg = msg("agent-files-restore");
 /// The confirm while the restore runs.

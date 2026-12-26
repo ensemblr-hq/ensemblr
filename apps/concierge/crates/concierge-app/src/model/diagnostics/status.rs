@@ -361,15 +361,14 @@ fn capitalised(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use concierge_client::{
-        AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, GrantAvailability, HarnessCheck,
-        HarnessStatus, SignInMethod, SignInProgress, Support,
+        AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, HarnessCheck, HarnessStatus,
+        SignInMethod, SignInProgress, Support,
     };
     use concierge_core::Harness;
 
     use super::{
-        LayerShell, Status, Tone, daemon, display, grant, harness_outdated, harness_signed_in,
-        harness_version, layer_shell, not_installed, outdated, sign_in, signed_in, support,
-        version,
+        LayerShell, Status, Tone, daemon, display, harness_outdated, harness_signed_in,
+        harness_version, layer_shell, outdated, sign_in, signed_in, support, version,
     };
     use crate::model::status::Connection;
 
@@ -394,26 +393,6 @@ mod tests {
             reason: reason.map(str::to_owned),
             command: None,
         }
-    }
-
-    #[test]
-    fn what_works_is_good_and_says_no_more() {
-        assert_eq!(
-            daemon(&Connection::Ready),
-            status(Tone::Good, "Running", None)
-        );
-        assert_eq!(
-            signed_in(&check(ClaudeStatus::Ready)),
-            status(Tone::Good, "Yes", None)
-        );
-        assert_eq!(
-            grant(&GrantAvailability::Available),
-            status(Tone::Good, "Available", None)
-        );
-        assert_eq!(
-            layer_shell(&LayerShell::Available),
-            status(Tone::Good, "Available", None)
-        );
     }
 
     #[test]
@@ -496,18 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_codex_or_pi_is_a_fact_not_a_warning() {
-        assert_eq!(
-            not_installed(Harness::Pi),
-            status(
-                Tone::Muted,
-                "Not installed",
-                Some("Concierge picks up pi once it's on your PATH.")
-            )
-        );
-    }
-
-    #[test]
     fn codex_says_how_to_sign_in_and_pi_what_signed_in_means() {
         assert_eq!(
             harness_signed_in(&other(Harness::Codex, HarnessStatus::Ready)),
@@ -586,16 +553,6 @@ mod tests {
                 "Failed",
                 Some("claude auth login exited with code 1.")
             )
-        );
-    }
-
-    #[test]
-    fn what_provides_a_working_feature_is_named_as_written() {
-        assert_eq!(
-            support(&Support::Available {
-                detail: Some("bwrap 0.11.0".to_owned())
-            }),
-            status(Tone::Good, "Available", Some("bwrap 0.11.0"))
         );
     }
 

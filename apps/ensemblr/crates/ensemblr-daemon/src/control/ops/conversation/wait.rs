@@ -19,7 +19,6 @@ use ensemblr_control::{Origin, OriginKind, Reply};
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
 use ensemblr_core::{SessionId, SessionRecord};
-use ensemblr_policy::Role;
 use ensemblr_protocol::{Response, SessionState};
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep_until};
@@ -134,7 +133,7 @@ async fn settle(
     }
 }
 
-/// The targets `ids` name, each a conversation the caller may wait on.
+/// The targets `ids` name, each once and each recorded.
 fn checked(
     shared: &Shared,
     origin: &Origin,
@@ -148,46 +147,10 @@ fn checked(
         if targets.contains(&target) {
             continue;
         }
-        let (_, record) = scope::recorded(shared, origin, target)?;
-        scope::manager_reaches(origin, &record, target)?;
-        deadlock(shared, origin, target)?;
+        scope::recorded(shared, origin, target)?;
         targets.push(target);
     }
     Ok(targets)
-}
-
-/// Refuses a wait that would deadlock: on the caller, on an ancestor, or
-/// on a Session of the caller's tree that isn't below it.
-fn deadlock(
-    shared: &Shared,
-    origin: &Origin,
-    target: SessionId,
-) -> Result<(), ensemblr_control::Envelope> {
-    let Some(caller) = origin.session() else {
-        return Ok(());
-    };
-    let records = shared.state.records();
-    let above_caller = scope::ancestors(&records, caller);
-    let above_target = scope::ancestors(&records, target);
-    drop(records);
-    let refuse = |why: &str| {
-        Err(denied(format!(
-            "You can't wait on `{target}`: {why}, so the wait would never end. Wait on your own \
-             sub-agents instead."
-        )))
-    };
-    if target == caller {
-        return refuse("it is you");
-    }
-    if above_caller.contains(&target) {
-        return refuse("it is waiting on you");
-    }
-    let tree = |chain: &[SessionId], own: SessionId| chain.last().copied().unwrap_or(own);
-    let same_tree = tree(&above_caller, caller) == tree(&above_target, target);
-    if same_tree && origin.role() != Role::Root && !above_target.contains(&caller) {
-        return refuse("it sits on another branch of your tree");
-    }
-    Ok(())
 }
 
 /// The caller's own sub-agents that are still open, from persisted
@@ -201,10 +164,8 @@ fn own_children(shared: &Shared, origin: &Origin) -> Vec<SessionId> {
         .into_iter()
         .filter(|child| {
             records
-                .workspaces
-                .values()
-                .find_map(|entry| entry.workspace.sessions.get(child))
-                .is_some_and(|record| !record.closed)
+                .session(*child)
+                .is_some_and(|(_, record)| !record.closed)
         })
         .collect()
 }
@@ -390,11 +351,10 @@ fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
 /// budget starts over. Any other follow-up is a plain message.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
-    let (workspace, record) = scope::recorded(shared, origin, target)?;
-    scope::writes_in(origin, workspace)?;
+    let (_, record) = scope::recorded(shared, origin, target)?;
     let ours = origin
         .session()
-        .is_some_and(|caller| scope::own_child(&record, caller))
+        .is_some_and(|caller| record.lineage.is_child_of(caller))
         || is_concierge_root(origin, &record);
     if record.closed && !ours {
         return Err(not_found(format!(
@@ -408,7 +368,6 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
             "That conversation is you. Carry on in your own turn.",
         ));
     }
-    scope::manager_reaches(origin, &record, target)?;
     if record.closed {
         scope::reopen(shared, origin, target).await?;
     }

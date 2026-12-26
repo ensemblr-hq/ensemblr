@@ -1,77 +1,15 @@
 //! Subscriptions that survive a dropped connection, as Concierge's.
 
-use std::fmt;
-use std::sync::Arc;
-use std::time::Duration;
-
+use crate::client::Client;
+pub(crate) use crate::connection::Live;
+use crate::error::ClientError;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, RequestId, SessionChange,
-    SessionSummary, SessionView, Update, WorkspaceDetail, WorkspaceSummary,
+    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, SessionChange, SessionSummary,
+    SessionView, Update, WorkspaceDetail, WorkspaceSummary,
 };
-use tokio::sync::mpsc;
-use tokio::time::sleep;
-
-use crate::client::Client;
-use crate::connection::Connection;
-use crate::error::ClientError;
-
-/// The first wait before reconnecting. It doubles up to [`RETRY_MAX`].
-const RETRY_START: Duration = Duration::from_millis(100);
-const RETRY_MAX: Duration = Duration::from_secs(2);
-
-/// A subscription on an open connection. Dropping it ends the
-/// subscription.
-pub(crate) struct Live {
-    connection: Arc<Connection>,
-    id: RequestId,
-    pub(crate) updates: mpsc::Receiver<Update>,
-}
-
-impl Live {
-    pub(crate) const fn new(
-        connection: Arc<Connection>,
-        id: RequestId,
-        updates: mpsc::Receiver<Update>,
-    ) -> Self {
-        Self {
-            connection,
-            id,
-            updates,
-        }
-    }
-
-    /// The next update, or `None` once the connection drops (phase 10's
-    /// feeds and phase 15's subscriptions read through it).
-    pub(crate) async fn recv(&mut self) -> Option<Update> {
-        self.updates.recv().await
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        self.connection.end(self.id);
-    }
-}
-
-/// Waits a growing pause between attempts while `open` fails in a way
-/// waiting can fix.
-pub(crate) async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
-where
-    F: Future<Output = Result<T, ClientError>>,
-{
-    let mut pause = RETRY_START;
-    loop {
-        match open().await {
-            Err(error) if error.is_transient() => {
-                tracing::debug!(%error, "the daemon is still unreachable");
-                sleep(pause).await;
-                pause = (pause * 2).min(RETRY_MAX);
-            }
-            opened => return opened,
-        }
-    }
-}
+use ensemblr_socket::Step;
+use std::fmt;
 
 /// What a [`WorkspacesSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,23 +61,25 @@ pub(crate) struct Summaries {
 /// subscription.
 pub struct WorkspacesSubscription {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     start: Summaries,
 }
 
 impl fmt::Debug for WorkspacesSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WorkspacesSubscription")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl WorkspacesSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(client: Client, live: Live, start: Summaries) -> Self {
         Self {
             client,
-            live: Some(live),
+            live,
             start,
         }
     }
@@ -177,60 +117,68 @@ impl WorkspacesSubscription {
     /// A [`ClientError`] that waiting won't fix, such as a daemon that now
     /// speaks another protocol version.
     pub async fn next(&mut self) -> Result<WorkspacesEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.updates.recv().await {
-                match update {
-                    Update::ProjectChanged { project } => {
-                        return Ok(WorkspacesEvent::ProjectChanged(project));
-                    }
-                    Update::ProjectRemoved { project } => {
-                        return Ok(WorkspacesEvent::ProjectRemoved(project));
-                    }
-                    Update::WorkspaceChanged { summary } => {
-                        return Ok(WorkspacesEvent::WorkspaceChanged(*summary));
-                    }
-                    Update::WorkspaceRemoved { workspace } => {
-                        return Ok(WorkspacesEvent::WorkspaceRemoved(workspace));
-                    }
-                    Update::SessionsChanged { sessions } => {
-                        return Ok(WorkspacesEvent::SessionsChanged(sessions));
-                    }
-                    Update::HarnessesChanged { harnesses } => {
-                        return Ok(WorkspacesEvent::HarnessesChanged(harnesses));
-                    }
-                    Update::FleetChanged => return Ok(WorkspacesEvent::FleetChanged),
-                    Update::Automation(AutomationUpdate::Changed(list)) => {
-                        return Ok(WorkspacesEvent::AutomationsChanged(list));
-                    }
-                    Update::Detail { .. }
-                    | Update::SessionChanges { .. }
-                    | Update::SessionResync { .. }
-                    | Update::TerminalFrame { .. }
-                    | Update::Agent(_)
-                    | Update::Control(_)
-                    | Update::Integrations(_)
-                    | Update::Review(_)
-                    | Update::Settings(_) => {}
+        let client = &self.client;
+        loop {
+            let update = match self
+                .live
+                .follow(
+                    &mut self.start,
+                    || client.open_workspaces_subscription(),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(WorkspacesEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    let Summaries {
+                        projects,
+                        workspaces,
+                        sessions,
+                        harnesses,
+                    } = state;
+                    return Ok(WorkspacesEvent::Resubscribed {
+                        projects,
+                        workspaces,
+                        sessions,
+                        harnesses,
+                    });
                 }
+            };
+            match update {
+                Update::ProjectChanged { project } => {
+                    return Ok(WorkspacesEvent::ProjectChanged(project));
+                }
+                Update::ProjectRemoved { project } => {
+                    return Ok(WorkspacesEvent::ProjectRemoved(project));
+                }
+                Update::WorkspaceChanged { summary } => {
+                    return Ok(WorkspacesEvent::WorkspaceChanged(*summary));
+                }
+                Update::WorkspaceRemoved { workspace } => {
+                    return Ok(WorkspacesEvent::WorkspaceRemoved(workspace));
+                }
+                Update::SessionsChanged { sessions } => {
+                    return Ok(WorkspacesEvent::SessionsChanged(sessions));
+                }
+                Update::HarnessesChanged { harnesses } => {
+                    return Ok(WorkspacesEvent::HarnessesChanged(harnesses));
+                }
+                Update::FleetChanged => return Ok(WorkspacesEvent::FleetChanged),
+                Update::Automation(AutomationUpdate::Changed(list)) => {
+                    return Ok(WorkspacesEvent::AutomationsChanged(list));
+                }
+                Update::Detail { .. }
+                | Update::SessionChanges { .. }
+                | Update::SessionResync { .. }
+                | Update::TerminalFrame { .. }
+                | Update::Agent(_)
+                | Update::Control(_)
+                | Update::Integrations(_)
+                | Update::Review(_)
+                | Update::Settings(_) => {}
             }
-            self.live = None;
-            return Ok(WorkspacesEvent::Disconnected);
         }
-        let (live, start) = reopen(|| self.client.open_workspaces_subscription()).await?;
-        self.live = Some(live);
-        self.start.clone_from(&start);
-        let Summaries {
-            projects,
-            workspaces,
-            sessions,
-            harnesses,
-        } = start;
-        Ok(WorkspacesEvent::Resubscribed {
-            projects,
-            workspaces,
-            sessions,
-            harnesses,
-        })
     }
 }
 
@@ -256,20 +204,22 @@ pub enum WorkspaceEvent {
 pub struct WorkspaceSubscription {
     client: Client,
     workspace: WorkspaceId,
-    live: Option<Live>,
+    live: Live,
     detail: Box<WorkspaceDetail>,
 }
 
 impl fmt::Debug for WorkspaceSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WorkspaceSubscription")
             .field("workspace", &self.workspace)
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl WorkspaceSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(
         client: Client,
         workspace: WorkspaceId,
@@ -279,7 +229,7 @@ impl WorkspaceSubscription {
         Self {
             client,
             workspace,
-            live: Some(live),
+            live,
             detail,
         }
     }
@@ -304,25 +254,33 @@ impl WorkspaceSubscription {
     /// A [`ClientError`] that waiting won't fix: the Workspace is gone, or
     /// the daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<WorkspaceEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.updates.recv().await {
-                match update {
-                    Update::Detail { detail } => return Ok(WorkspaceEvent::Changed(detail)),
-                    Update::WorkspaceRemoved { .. } => {
-                        self.live = None;
-                        return Ok(WorkspaceEvent::Removed);
-                    }
-                    _ => {}
-                }
-            }
-            self.live = None;
-            return Ok(WorkspaceEvent::Disconnected);
-        }
+        let client = &self.client;
         let workspace = self.workspace;
-        let (live, detail) = reopen(|| self.client.open_workspace_subscription(workspace)).await?;
-        self.live = Some(live);
-        self.detail.clone_from(&detail);
-        Ok(WorkspaceEvent::Resubscribed(detail))
+        loop {
+            let update = match self
+                .live
+                .follow(
+                    &mut self.detail,
+                    || client.open_workspace_subscription(workspace),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(WorkspaceEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    return Ok(WorkspaceEvent::Resubscribed(state));
+                }
+            };
+            match update {
+                Update::Detail { detail } => return Ok(WorkspaceEvent::Changed(detail)),
+                Update::WorkspaceRemoved { .. } => {
+                    self.live.end();
+                    return Ok(WorkspaceEvent::Removed);
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -347,20 +305,22 @@ pub enum SessionEvent {
 pub struct SessionSubscription {
     client: Client,
     session: SessionId,
-    live: Option<Live>,
+    live: Live,
     view: Box<SessionView>,
 }
 
 impl fmt::Debug for SessionSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SessionSubscription")
             .field("session", &self.session)
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl SessionSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(
         client: Client,
         session: SessionId,
@@ -370,7 +330,7 @@ impl SessionSubscription {
         Self {
             client,
             session,
-            live: Some(live),
+            live,
             view,
         }
     }
@@ -395,23 +355,31 @@ impl SessionSubscription {
     /// A [`ClientError`] that waiting won't fix: the Session is gone, or the
     /// daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<SessionEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.updates.recv().await {
-                match update {
-                    Update::SessionChanges { changes } => {
-                        return Ok(SessionEvent::Changes(changes));
-                    }
-                    Update::SessionResync { view } => return Ok(SessionEvent::Resync(view)),
-                    _ => {}
-                }
-            }
-            self.live = None;
-            return Ok(SessionEvent::Disconnected);
-        }
+        let client = &self.client;
         let session = self.session;
-        let (live, view) = reopen(|| self.client.open_session_subscription(session)).await?;
-        self.live = Some(live);
-        self.view.clone_from(&view);
-        Ok(SessionEvent::Resubscribed(view))
+        loop {
+            let update = match self
+                .live
+                .follow(
+                    &mut self.view,
+                    || client.open_session_subscription(session),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(SessionEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    return Ok(SessionEvent::Resubscribed(state));
+                }
+            };
+            match update {
+                Update::SessionChanges { changes } => {
+                    return Ok(SessionEvent::Changes(changes));
+                }
+                Update::SessionResync { view } => return Ok(SessionEvent::Resync(view)),
+                _ => {}
+            }
+        }
     }
 }

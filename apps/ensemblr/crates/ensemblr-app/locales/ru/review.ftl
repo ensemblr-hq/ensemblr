@@ -243,7 +243,7 @@ review-failure-line-out-of-range = Этой строки в файле боль�
 review-failure-discard-stale = Файлы изменились с момента просмотра. Проверьте ещё раз, что будет отменено.
 
 # A toast: the remote isn't GitHub.
-review-failure-not-github = Этот репозиторий не на GitHub и не на GitLab.
+review-failure-not-github = Ensemblr не может определить этот remote. Используйте известный хост или выберите этот репозиторий по умолчанию в gh.
 
 # A notice: GitHub's CLI isn't signed in. A command to run sits beside it.
 review-failure-gh-not-authenticated = { $forge ->

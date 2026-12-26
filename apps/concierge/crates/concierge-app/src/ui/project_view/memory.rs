@@ -1,7 +1,7 @@
 //! The question before a file of the Project's Memory is deleted. Cancel,
 //! Escape or clicking away deletes nothing.
 
-use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::dialog::{self, Question};
 use gpui::{App, Entity, Window};
 use gpui_component::button::ButtonVariant;
 
@@ -18,17 +18,15 @@ pub(super) fn confirm_delete(
     cx: &mut App,
 ) {
     let (title, description) = deleting_memory(&name);
-    dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
-        let (model, name) = (model.clone(), name.clone());
-        alert
-            .confirm()
-            .title(title.clone())
-            .description(description.clone())
-            .ok_text(tr("main-window-confirm-delete"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| {
-                model.update(cx, |model, cx| model.delete_memory_file(&name, cx));
-                true
-            })
-    });
+    dialog::confirm(
+        Question {
+            title: title.into(),
+            description: description.into(),
+            ok: tr("main-window-confirm-delete").into(),
+            variant: ButtonVariant::Danger,
+        },
+        move |cx| model.update(cx, |model, cx| model.delete_memory_file(&name, cx)),
+        window,
+        cx,
+    );
 }

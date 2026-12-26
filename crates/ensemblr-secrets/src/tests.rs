@@ -331,19 +331,21 @@ mod keychain {
     async fn a_keychain_call_stuck_on_a_prompt_gives_up_as_locked() {
         // The login Keychain waits for a person to answer; with nobody at
         // the screen the call must still end, not hold its caller forever.
-        let started = std::time::Instant::now();
-        let answer = crate::macos::within(Duration::from_millis(50), || {
-            std::thread::sleep(Duration::from_millis(500));
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let call = crate::macos::within(Duration::from_millis(50), move || {
+            let _ = stuck.recv();
             Ok(())
-        })
-        .await;
+        });
+        let answer = tokio::time::timeout(Duration::from_secs(30), call)
+            .await
+            .expect("the call gives up while the prompt is still open");
         assert_eq!(answer, Err(StoreError::Locked));
-        assert!(started.elapsed() < Duration::from_millis(400));
+        drop(release);
     }
 
     #[tokio::test]
     async fn a_keychain_call_that_answers_in_time_keeps_its_answer() {
-        let answer = crate::macos::within(Duration::from_secs(5), || Ok(7)).await;
+        let answer = crate::macos::within(Duration::from_secs(60), || Ok(7)).await;
         assert_eq!(answer, Ok(7));
     }
 

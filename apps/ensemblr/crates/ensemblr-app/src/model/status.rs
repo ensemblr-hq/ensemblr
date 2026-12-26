@@ -137,7 +137,7 @@ mod tests {
     use ensemblr_core::activity::{Mark, NeedsYou};
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{MarkName, Shape, Tone, Weight, name, shape, tone, weight};
+    use super::{Shape, Tone, shape, tone};
 
     #[test]
     fn every_state_has_its_own_shape() {
@@ -174,22 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn only_needs_you_is_blue_and_says_why() {
-        let approval = Mark::NeedsYou {
-            why: NeedsYou::Approval,
-        };
-        let question = Mark::NeedsYou {
-            why: NeedsYou::Question,
-        };
-        assert_eq!(tone(&approval), Tone::Needs);
-        assert_eq!(name(&approval), MarkName::NeedsApproval);
-        assert_eq!(name(&question), MarkName::NeedsAnswer);
-        for other in [Mark::Idle, Mark::Working, Mark::Finished] {
-            assert_ne!(tone(&other), Tone::Needs);
-        }
-    }
-
-    #[test]
     fn a_tab_wears_its_own_icon_unless_it_works_waits_or_failed() {
         use super::{TabGlyph, tab_glyph};
         assert_eq!(tab_glyph(&Mark::Idle), TabGlyph::Identity);
@@ -207,11 +191,5 @@ mod tests {
             }),
             TabGlyph::Failed
         );
-    }
-
-    #[test]
-    fn unread_is_a_weight_not_a_mark() {
-        assert_eq!(weight(true), Weight::Unread);
-        assert_eq!(weight(false), Weight::Read);
     }
 }

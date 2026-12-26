@@ -7,15 +7,13 @@ use std::rc::Rc;
 
 use ensemblr_client::{ClientError, HarnessInfo, MoveCheck};
 use ensemblr_core::{EnvironmentId, SessionId, WorkspaceId};
-use ensemblr_ui::dialog::{self, Kind, Size};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::model::moving::{Verdict, verdict};
 use crate::state::app::AppState;
@@ -52,12 +50,10 @@ pub(crate) fn open(
         .map(|session| (session.id, session.name.clone().unwrap_or_default()))
         .filter(|(_, name)| !name.is_empty())
         .collect();
-    let view = cx.new(|cx| MoveView::new(app.clone(), workspace, from, targets, sessions, cx));
-    let shown = view.clone();
-    let title = words::title(&name);
-    dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
-        (title.clone().into(), dialog.child(shown.clone()))
-    });
+    let title = words::title(&name).into();
+    let view =
+        cx.new(|cx| MoveView::new(app.clone(), workspace, title, (from, targets), sessions, cx));
+    dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
 
@@ -76,6 +72,7 @@ pub(crate) enum Stage {
 pub(crate) struct MoveView {
     app: Entity<AppState>,
     workspace: WorkspaceId,
+    title: SharedString,
     from: EnvironmentId,
     targets: Vec<Choice>,
     selected: Option<EnvironmentId>,
@@ -89,8 +86,8 @@ impl MoveView {
     fn new(
         app: Entity<AppState>,
         workspace: WorkspaceId,
-        from: EnvironmentId,
-        targets: Vec<Choice>,
+        title: SharedString,
+        (from, targets): (EnvironmentId, Vec<Choice>),
         sessions: Vec<(SessionId, String)>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -98,6 +95,7 @@ impl MoveView {
         let mut view = Self {
             app,
             workspace,
+            title,
             from,
             targets,
             selected: None,
@@ -191,20 +189,6 @@ impl MoveView {
     fn can_move(&self) -> bool {
         matches!(&self.stage, Stage::Checked(said) if said.can_move())
     }
-
-    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(target), true) = (self.selected, self.can_move()) else {
-            return;
-        };
-        let (app, workspace) = (self.app.clone(), self.workspace);
-        let handle = window.window_handle();
-        window.close_dialog(cx);
-        cx.defer(move |cx| {
-            app.update(cx, |app, cx| {
-                app.start_move(workspace, target, Some(handle), cx);
-            });
-        });
-    }
 }
 
 impl Render for MoveView {
@@ -214,10 +198,6 @@ impl Render for MoveView {
             let _gone = this.update(cx, |this, cx| this.choose(id, cx));
         });
         let machine = self.target().map(|target| target.name.clone());
-        let label = match (&machine, self.can_move()) {
-            (Some(machine), true) => words::confirm(machine),
-            _ => words::CONFIRM_PLAIN.to_string(),
-        };
         v_flex()
             .debug_selector(|| "move-to-dialog".to_owned())
             .gap_4()
@@ -243,28 +223,44 @@ impl Render for MoveView {
                 machine.as_deref().unwrap_or_default(),
                 cx,
             ))
-            .child(
-                h_flex()
-                    .w_full()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("move-to-cancel")
-                            .dense()
-                            .outline()
-                            .label(words::CANCEL)
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("move-to-ok")
-                            .dense()
-                            .primary()
-                            .label(label)
-                            .disabled(!self.can_move())
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    )
-                    .children(dialog::footer_mark()),
-            )
+    }
+}
+
+impl Dialog for MoveView {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(self.title.clone())
+    }
+
+    fn button(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        let machine = self.target().map(|target| target.name.as_str());
+        let label = match (machine, self.can_move()) {
+            (Some(machine), true) => words::confirm(machine),
+            _ => words::CONFIRM_PLAIN.to_string(),
+        };
+        Some(label.into())
+    }
+
+    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+        self.selected.is_some() && self.can_move()
+    }
+
+    /// Hands the Move to its progress on the row and closes.
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let Some(target) = self.selected else {
+            return Task::ready(Ok(false));
+        };
+        let (app, workspace) = (self.app.clone(), self.workspace);
+        let handle = window.window_handle();
+        cx.defer(move |cx| {
+            app.update(cx, |app, cx| {
+                app.start_move(workspace, target, Some(handle), cx);
+            });
+        });
+        Task::ready(Ok(true))
     }
 }
 

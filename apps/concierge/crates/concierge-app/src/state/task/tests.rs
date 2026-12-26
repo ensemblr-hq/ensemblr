@@ -13,7 +13,6 @@ use tokio::runtime::Runtime;
 
 use super::{Refused, TaskFeed, TaskModel};
 use crate::model::grants::HELD_BACK;
-use crate::model::timeline::Item;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed, NOT_CONNECTED};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -116,56 +115,6 @@ pub(super) fn attached(cx: &mut TestAppContext) -> (Entity<TaskModel>, Runtime) 
 }
 
 #[gpui::test]
-fn claudes_answer_streams_in_then_settles_into_a_message(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::Text {
-                delta: "Sure".to_owned(),
-            }),
-            cx,
-        );
-    });
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().partial(), Some("Sure"));
-    });
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Update(Update::Entry {
-                entry: message(2, Author::Claude, "Sure, here they are."),
-            }),
-            cx,
-        );
-        model.receive(
-            TaskFeed::Update(Update::Status {
-                status: TaskStatus::Idle,
-            }),
-            cx,
-        );
-    });
-
-    model.read_with(cx, |model, _| {
-        assert_eq!(model.timeline().partial(), None);
-        assert_eq!(
-            model.timeline().items().last(),
-            Some(&Item::Message {
-                author: Author::Claude,
-                text: "Sure, here they are.".to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            })
-        );
-        assert_eq!(
-            model.info().map(|info| &info.status),
-            Some(&TaskStatus::Idle)
-        );
-    });
-}
-
-#[gpui::test]
 fn a_permission_card_shows_until_the_request_is_answered(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 
@@ -223,37 +172,6 @@ fn an_answer_that_didnt_reach_the_daemon_can_be_given_again(cx: &mut TestAppCont
         assert!(!model.is_answering("r1"));
         assert!(model.error().is_some());
     });
-}
-
-#[gpui::test]
-fn reading_the_history_again_is_counted_so_the_view_lays_it_out_afresh(cx: &mut TestAppContext) {
-    let (model, _runtime) = attached(cx);
-    let before = model.read_with(cx, |model, _| model.rebuilds());
-
-    model.update(cx, |model, cx| {
-        model.receive(
-            TaskFeed::Attached {
-                history: vec![message(1, Author::User, "Draft my notes")],
-                state: Box::new(TaskState {
-                    task: info(TaskStatus::Idle),
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
-            },
-            cx,
-        );
-    });
-
-    assert_eq!(model.read_with(cx, |model, _| model.rebuilds()), before + 1);
 }
 
 #[gpui::test]

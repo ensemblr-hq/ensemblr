@@ -20,11 +20,12 @@ use ensemblr_claude::CliBackend;
 use ensemblr_codex::CodexBackend;
 use ensemblr_harness::Session as _;
 use ensemblr_pi::PiBackend;
+use ensemblr_socket::tasks::Tasks;
+use ensemblr_update::daemon::Admitted;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::account::Accounts;
-use crate::admission::{Admissions, Admitted, Refusal};
 use crate::automation::{Clock, TriggerBoard};
 use crate::claude_setup::ClaudeSetup;
 use crate::computer_use::Broker;
@@ -55,6 +56,9 @@ mod shared;
 
 /// What every Task's actor shares.
 pub(crate) struct Shared {
+    /// The tasks no handle is kept of, dropped if one keeps the store open at
+    /// shutdown.
+    pub(crate) tasks: Tasks,
     pub(crate) updates: crate::updates::LocalUpdates,
     pub(crate) store: StoreHandle,
     /// Runs `claude`, or `None` when it couldn't be found.
@@ -100,9 +104,6 @@ pub(crate) struct Shared {
     statuses: Mutex<HashMap<TaskId, TaskStatus>>,
     /// Tasks with acknowledged messages waiting in memory (ADR 0077).
     held_work: Mutex<HashSet<TaskId>>,
-    /// Whether the daemon still takes new turns and Runs, and those it is
-    /// taking in now. Closed once it starts stopping.
-    pub(crate) admissions: Admissions,
     /// The restart a client asked for, if any.
     pub(crate) restart: Restart,
     /// The models and slash commands the latest `claude` offered.
@@ -615,7 +616,7 @@ impl Registry {
 
     /// Marks the daemon as stopping, before its connections close.
     pub(crate) fn begin_stop(&self) {
-        self.shared.admissions.close();
+        self.shared.updates.worker.stop();
         self.shared.accounts.stop();
         self.shared.sync.stop();
     }

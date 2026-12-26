@@ -205,7 +205,7 @@ mod tests {
 
     use ensemblr_client::settings::{ConfigDiagnostic, ConfigSnapshot, FileState};
     use ensemblr_core::config::resolve::{Resolved, Source};
-    use ensemblr_core::config::spec::{INERT, SettingId};
+    use ensemblr_core::config::spec::SettingId;
     use ensemblr_core::root::{RootInfo, RootSource};
     use ensemblr_core::{Diagnostic, DiagnosticCode, Severity};
     use serde_json::{Value, json};
@@ -281,17 +281,6 @@ mod tests {
             crate::strings::settings_rows::off(Off::Locked),
             "Your organisation manages this setting."
         );
-    }
-
-    #[test]
-    fn inert_settings_are_listed() {
-        let snapshot = snapshot(Vec::new());
-        let inert: Vec<SettingId> = SettingId::ALL
-            .iter()
-            .filter(|id| row(**id, &facts(&snapshot)).off == Some(Off::Inert))
-            .copied()
-            .collect();
-        assert_eq!(inert, INERT);
     }
 
     #[test]

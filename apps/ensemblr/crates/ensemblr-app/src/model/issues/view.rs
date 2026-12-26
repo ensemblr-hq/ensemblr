@@ -306,11 +306,6 @@ impl IssuesModel {
         (picked, issue.is_mine())
     }
 
-    /// Whether the list the latest jump asked for has answered.
-    pub(crate) const fn listed_for_reveal(&self) -> bool {
-        self.listed >= self.reveal_list
-    }
-
     /// Where the open issue is among `shown`'s rows.
     pub(crate) fn open_index(&self) -> Option<usize> {
         let open = self.open.as_ref()?;

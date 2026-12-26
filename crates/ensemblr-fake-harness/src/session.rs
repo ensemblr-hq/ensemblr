@@ -7,7 +7,7 @@
 //! caller may drop that future at any point and lose nothing.
 
 use std::collections::VecDeque;
-use std::future::{Future, pending, ready};
+use std::future::{pending, ready};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -237,11 +237,24 @@ impl Turns for FakeSession {
     }
 }
 
+#[async_trait::async_trait]
 impl Session for FakeSession {
+    /// Returns whether denial text reaches this driver's model.
+    fn refusal_reaches_model(&self) -> bool {
+        true
+    }
+
+    /// Returns whether this process has been retired and must start no turn.
+    fn retired(&self) -> bool {
+        false
+    }
+
+    /// Returns the conversation id this Session holds.
     fn session_id(&self) -> SessionId {
         self.id
     }
 
+    /// Returns the next event, or `None` after the process ends; cancellation loses no event.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if !self.ready.is_empty() {
@@ -254,7 +267,6 @@ impl Session for FakeSession {
                 return None;
             }
             if let Some(call) = &mut self.control {
-                // Waiting on the task keeps its answer if this is dropped.
                 let answered = (&mut call.0).await;
                 self.control = None;
                 let (text, failed) = answered.unwrap_or_else(|_| {
@@ -283,32 +295,28 @@ impl Session for FakeSession {
     }
 
     /// Records `text` and starts a fixture turn unless delivery reports an exit.
-    fn send_user_message(
-        &mut self,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
         self.note(FakeCall::Send {
             session: self.id,
             text: text.to_owned(),
         });
-        let sent = if self.exit.is_some() || self.delivery_exited() {
+        if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else {
             let _nothing_to_write = self.user_message(text);
             Ok(())
-        };
-        ready(sent)
+        }
     }
 
     /// Takes `text` into the turn that runs, as Claude Code does: its
     /// replay comes next, and the turn goes on. With `steers` off, a turn
     /// that runs refuses it; with none running it starts one.
-    fn steer(&mut self, text: &str) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         self.note(FakeCall::Steer {
             session: self.id,
             text: text.to_owned(),
         });
-        let steered = if self.exit.is_some() || self.delivery_exited() {
+        if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else if self.is_idle() {
             let _nothing_to_write = self.user_message(text);
@@ -321,12 +329,12 @@ impl Session for FakeSession {
             Err(SessionError::Refused(
                 "this turn can't be steered".to_owned(),
             ))
-        };
-        ready(steered)
+        }
     }
 
-    fn interrupt(&mut self) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let interrupted = if self.exit.is_some() {
+    /// Interrupts the current or not-yet-started turn, or returns the control failure.
+    async fn interrupt(&mut self) -> Result<(), SessionError> {
+        if self.exit.is_some() {
             Err(SessionError::Exited)
         } else {
             if self.player.plays() {
@@ -335,15 +343,12 @@ impl Session for FakeSession {
                 self.player.interrupt(self.start.elapsed());
             }
             Ok(())
-        };
-        ready(interrupted)
+        }
     }
 
-    fn stop_background(
-        &mut self,
-        _id: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Ok(()))
+    /// Stops background work identified by `id`, or returns the control failure.
+    async fn stop_background(&mut self, _id: &str) -> Result<(), SessionError> {
+        Ok(())
     }
 
     /// Reports the goal control selected for this fake session.
@@ -360,17 +365,14 @@ impl Session for FakeSession {
     ///
     /// Returns an error if the Harness exited, native control is disabled,
     /// or a pause or resume has no current goal.
-    fn change_goal(
-        &mut self,
-        change: GoalChange,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    async fn change_goal(&mut self, change: GoalChange) -> Result<(), SessionError> {
         if self.exit.is_some() {
-            return ready(Err(SessionError::Exited));
+            return Err(SessionError::Exited);
         }
         if self.config.goal != GoalCapability::Native {
-            return ready(Err(SessionError::Refused(
+            return Err(SessionError::Refused(
                 "native goal changes are unsupported".to_owned(),
-            )));
+            ));
         }
         let goal = match change {
             GoalChange::Set {
@@ -388,9 +390,7 @@ impl Session for FakeSession {
             GoalChange::Clear => None,
             GoalChange::Pause | GoalChange::Resume => {
                 let Some(current) = self.goal.clone() else {
-                    return ready(Err(SessionError::Refused(
-                        "there is no active goal".to_owned(),
-                    )));
+                    return Err(SessionError::Refused("there is no active goal".to_owned()));
                 };
                 let status = if matches!(change, GoalChange::Pause) {
                     GoalStatus::Paused
@@ -402,84 +402,74 @@ impl Session for FakeSession {
         };
         self.goal.clone_from(&goal);
         self.ready.push_back(Event::Goal(goal));
-        ready(Ok(()))
+        Ok(())
     }
 
     /// Applies `_mode` or returns the scripted control failure.
-    fn set_permission_mode(
-        &mut self,
-        _mode: PermissionMode,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(
-            self.control_failure
-                .as_ref()
-                .map_or(Ok(()), |failure| Err(failure.error())),
-        )
+    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
+        self.control_failure
+            .as_ref()
+            .map_or(Ok(()), |failure| Err(failure.error()))
     }
 
     /// Applies `_model` or returns the scripted control failure.
-    fn set_model(
-        &mut self,
-        _model: Option<&str>,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(
-            self.control_failure
-                .as_ref()
-                .map_or(Ok(()), |failure| Err(failure.error())),
-        )
+    async fn set_model(&mut self, _model: Option<&str>) -> Result<(), SessionError> {
+        self.control_failure
+            .as_ref()
+            .map_or(Ok(()), |failure| Err(failure.error()))
     }
 
     /// Applies `_level` or returns the scripted control failure.
-    fn set_thinking_level(
-        &mut self,
-        _level: ThinkingLevel,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(
-            self.control_failure
-                .as_ref()
-                .map_or(Ok(()), |failure| Err(failure.error())),
-        )
+    async fn set_thinking_level(&mut self, _level: ThinkingLevel) -> Result<(), SessionError> {
+        self.control_failure
+            .as_ref()
+            .map_or(Ok(()), |failure| Err(failure.error()))
     }
 
+    /// Returns the models and commands offered by this Session.
     fn options(&self) -> &SessionOptions {
         &self.options
     }
 
+    /// Requests a title for `description`, returning a detached reply or a request failure.
     fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
         let words: Vec<&str> = description.split_whitespace().take(TITLE_WORDS).collect();
         let title = (!words.is_empty()).then(|| words.join(" "));
         Ok(Box::pin(ready(Ok(title))))
     }
 
+    /// Requests the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
         Ok(Box::pin(ready(Ok(Vec::new()))))
     }
 
-    fn answer_permission(
+    /// Answers `request` with `decision`, or returns an unknown-request or transport failure.
+    async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        let answered = if self.player.permission() == Some(request) {
+    ) -> Result<(), SessionError> {
+        if self.player.permission() == Some(request) {
             self.player.answer(&decision, self.start.elapsed());
             Ok(())
         } else {
             Err(SessionError::UnknownPermissionRequest(request.clone()))
-        };
-        ready(answered)
+        }
     }
 
+    /// Returns whether this Session's process has exited.
     fn has_exited(&mut self) -> bool {
         self.exit.is_some()
     }
 
-    fn stop(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-        ready(Ok(self.exit.unwrap_or(EXITED)))
+    /// Stops the process and returns its exit or a process failure; the caller drops the Session next.
+    async fn stop(&mut self) -> Result<Exit, SessionError> {
+        Ok(self.exit.clone().unwrap_or(EXITED))
     }
 
-    fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send {
-        // Nothing runs that a kill would cut short.
-        self.stop()
+    /// Terminates the process group and returns its exit or a failure; the caller drops the Session next.
+    async fn terminate(&mut self) -> Result<Exit, SessionError> {
+        self.stop().await
     }
 }
 

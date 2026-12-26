@@ -9,26 +9,29 @@ use std::rc::Rc;
 
 use ensemblr_client::{BranchInfo, ClientError};
 use ensemblr_core::WorkspaceId;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::space;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
-use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex};
+use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::model::branch_picker::{self, BaseChoice};
 use crate::state::app::AppState;
 use crate::strings::{base_picker as words, failures};
-use crate::ui::create_from::{open_search, step_through};
+use crate::ui::create_from::step_through;
 use crate::ui::projects::Loaded;
 
 /// A row's height: one line.
-const ROW: f32 = ensemblr_ui::space::rows::ROW;
+const ROW: f32 = space::rows::ROW;
 
 /// The most rows the list shows at once, each whole.
 const VISIBLE: usize = 8;
@@ -55,13 +58,9 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<BasePicker> {
-    open_search(
-        ensemblr_ui::dialog::Size::Medium,
-        |view: &BasePicker| (view.search.clone(), crate::ui::create_from::Own::default()),
-        window,
-        cx,
-        |window, cx| BasePicker::new(app.clone(), workspace, window, cx),
-    )
+    let view = cx.new(|cx| BasePicker::new(app.clone(), workspace, window, cx));
+    dialog::open(Size::Medium, &view, window, cx);
+    view
 }
 
 impl BasePicker {
@@ -166,29 +165,25 @@ impl BasePicker {
         self.step(1, cx);
     }
 
-    fn on_enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.stop_propagation();
-        self.pick(self.selected, window, cx);
-    }
-
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
         step_through(&mut self.selected, by, self.rows.len(), &self.scroll);
         cx.notify();
     }
 
-    /// Sets row `at` as the Base branch and closes once the daemon took
-    /// it; the current one only closes. A refusal is said in a toast, and
-    /// the picker stays to try another.
-    fn pick(&mut self, at: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(choice) = self.rows.get(at).cloned() else {
-            return;
+    /// Sets the selected branch as the Workspace's Base branch. Answers
+    /// whether the dialog is done: at once for the branch that already is the
+    /// base, else when the daemon has taken it; a refusal is its toast, and
+    /// keeps the dialog.
+    fn pick(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let Some(choice) = self.rows.get(self.selected).cloned() else {
+            return Task::ready(Ok(false));
         };
-        if self.setting {
-            return;
-        }
         if choice.current {
-            window.close_dialog(cx);
-            return;
+            return Task::ready(Ok(true));
         }
         let handle = window.window_handle();
         let workspace = self.workspace;
@@ -199,15 +194,12 @@ impl BasePicker {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let taken = set.await;
-            let shown = this.update(cx, |this, cx| {
+            let _gone = this.update(cx, |this, cx| {
                 this.setting = false;
                 cx.notify();
             });
-            if taken && shown.is_ok() {
-                let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
-            }
+            Ok(taken)
         })
-        .detach();
     }
 
     /// The rows, or one line saying why there are none.
@@ -217,7 +209,7 @@ impl BasePicker {
         if count == 0 {
             return status(self.status(), cx);
         }
-        let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
+        let height = ensemblr_ui::result_list::list_height(count, ROW, VISIBLE);
         let (selected, setting) = (self.selected, self.setting);
         let this = cx.entity().downgrade();
         let list = uniform_list("base-picker-rows", count, move |range, _, cx| {
@@ -245,25 +237,40 @@ impl BasePicker {
     }
 }
 
+impl Dialog for BasePicker {
+    /// A search has no title: its field says what it is.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        None
+    }
+
+    fn first(&self, cx: &App) -> Option<FocusHandle> {
+        Some(self.search.focus_handle(cx))
+    }
+
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.pick(window, cx)
+    }
+}
+
 impl Render for BasePicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let list = self.list(cx);
         gpui_component::v_flex()
             .w_full()
             .gap_2()
+            .pt(px(space::DIALOG))
+            .px(px(space::DIALOG))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
-            .capture_action(cx.listener(Self::on_enter))
             .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small()))
             .child(
                 gpui_component::v_flex()
-                    .child(
-                        div()
-                            .h(px(1.))
-                            .mx(px(-ensemblr_ui::dialog::PADDING))
-                            .bg(cx.theme().border),
-                    )
-                    .child(ensemblr_ui::dialog::list(list)),
+                    .child(div().h(px(1.)).mx(px(-space::DIALOG)).bg(cx.theme().border))
+                    .child(ensemblr_ui::result_list::list(list)),
             )
     }
 }
@@ -309,7 +316,7 @@ fn row(
                 this.selected = at;
                 cx.notify();
                 if event.click_count() >= 2 {
-                    this.pick(at, window, cx);
+                    dialog::submit(window, cx);
                 }
             });
         })

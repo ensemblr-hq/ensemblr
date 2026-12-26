@@ -57,7 +57,7 @@ impl AutomationModel {
         }
         self.machines.clear();
         self.draft.machines = self.baseline.machines.clone();
-        self.sync_unsaved(cx);
+        self.report_draft(cx);
         self.read_machines(cx);
         cx.notify();
     }

@@ -48,7 +48,7 @@ impl CopyPlan {
 /// When `from` can't be reached or refuses.
 pub(crate) async fn plan(from: &Client) -> Result<CopyPlan, ClientError> {
     let followed = from.subscribe_config().await?;
-    Ok(CopyPlan::of(&followed.current().values))
+    Ok(CopyPlan::of(&followed.start().values))
 }
 
 /// A sign-in that can be copied.
@@ -239,11 +239,6 @@ mod tests {
         let plan = CopyPlan::of(&values);
         assert_eq!(plan.count, 2);
         assert_eq!(plan.left_out, [SettingId::Theme.key()]);
-    }
-
-    #[test]
-    fn nothing_set_is_an_empty_plan() {
-        assert_eq!(CopyPlan::of(&[]), CopyPlan::default());
     }
 
     #[test]

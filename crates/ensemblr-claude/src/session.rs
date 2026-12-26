@@ -4,7 +4,7 @@ mod activity;
 mod chain;
 mod pipes;
 
-use std::future::{Future, ready};
+use std::future::Future;
 use std::io::{self, ErrorKind};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -248,6 +248,8 @@ pub struct CliSession {
     stdout_reader: JoinHandle<()>,
     runs: Arc<Mutex<Runs>>,
     requests_sent: u64,
+    run_open: bool,
+    interrupt_at_start: bool,
     /// The models and slash commands it offers.
     options: Tracker,
     support: SessionCapabilities,
@@ -288,6 +290,8 @@ impl CliSession {
             events: received,
             pending,
             requests_sent: 0,
+            run_open: false,
+            interrupt_at_start: false,
             options: Tracker::default(),
             support,
             initialize,
@@ -349,6 +353,20 @@ impl CliSession {
                 });
             }
             Err(error) => tracing::debug!(%error, "couldn't request Claude Code's background work"),
+        }
+    }
+
+    /// Repeats an early Stop without holding up or changing cancellation of the event stream.
+    fn repeat_interrupt(&mut self) {
+        match self.send_control(Request::Interrupt, CONTROL_TIMEOUT) {
+            Ok(answer) => {
+                tokio::spawn(async move {
+                    if let Err(error) = answer.await {
+                        tracing::warn!(%error, "couldn't repeat an early Claude Code interrupt");
+                    }
+                });
+            }
+            Err(error) => tracing::warn!(%error, "couldn't send an early Claude Code interrupt"),
         }
     }
 
@@ -439,13 +457,39 @@ impl CliSession {
     }
 }
 
+#[async_trait::async_trait]
 impl Session for CliSession {
+    /// Returns whether denial text reaches this driver's model.
+    fn refusal_reaches_model(&self) -> bool {
+        true
+    }
+
+    /// Returns whether this process has been retired and must start no turn.
+    fn retired(&self) -> bool {
+        false
+    }
+
+    /// Returns the conversation id this Session holds.
     fn session_id(&self) -> SessionId {
         self.session_id
     }
 
+    /// Returns the next event, or `None` after the process ends; cancellation loses no event.
     async fn next_event(&mut self) -> Option<Event> {
         let mut event = self.events.recv().await?;
+        match &event {
+            Event::Init(_) => {
+                self.run_open = true;
+                if std::mem::take(&mut self.interrupt_at_start) {
+                    self.repeat_interrupt();
+                }
+            }
+            Event::Result(_) => {
+                self.run_open = false;
+                self.interrupt_at_start = false;
+            }
+            _ => {}
+        }
         self.chain.note(&mut event);
         self.options.observe(&event);
         self.compact_window.apply(&mut event);
@@ -453,14 +497,14 @@ impl Session for CliSession {
     }
 
     /// Queues the message; the stdin writer sends it.
-    fn send_user_message(
-        &mut self,
-        text: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(self.send(outgoing::user_message(text)))
+    async fn send_user_message(&mut self, text: &str) -> Result<(), SessionError> {
+        self.interrupt_at_start = false;
+        self.send(outgoing::user_message(text))
     }
 
+    /// Interrupts the current or not-yet-started turn, or returns the control failure.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
+        self.interrupt_at_start = !self.run_open;
         self.control(Request::Interrupt, CONTROL_TIMEOUT)
             .await
             .map(drop)
@@ -548,12 +592,14 @@ impl Session for CliSession {
         }
     }
 
+    /// Applies `mode` to subsequent operations, or returns the control failure.
     async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {
         self.control(Request::SetPermissionMode(mode), CONTROL_TIMEOUT)
             .await
             .map(drop)
     }
 
+    /// Applies `model` to subsequent turns, or returns an invalid-model or control failure.
     async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
         let model = model
             .map(|name| {
@@ -567,16 +613,19 @@ impl Session for CliSession {
             .map(drop)
     }
 
+    /// Applies `level` to subsequent turns, or returns the control failure.
     async fn set_thinking_level(&mut self, level: ThinkingLevel) -> Result<(), SessionError> {
         self.control(Request::SetEffort(level), CONTROL_TIMEOUT)
             .await
             .map(drop)
     }
 
+    /// Returns the models and commands offered by this Session.
     fn options(&self) -> &SessionOptions {
         self.options.options()
     }
 
+    /// Requests a title for `description`, returning a detached reply or a request failure.
     fn request_title(&mut self, description: &str) -> Result<PendingTitle, SessionError> {
         let description = description.chars().take(TITLE_DESCRIPTION).collect();
         let answer = self.send_control(Request::GenerateTitle(description), TITLE_TIMEOUT)?;
@@ -592,6 +641,7 @@ impl Session for CliSession {
         }))
     }
 
+    /// Requests the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
         let answer = self.send_control(Request::McpStatus, CONTROL_TIMEOUT)?;
         Ok(Box::pin(async move {
@@ -600,21 +650,22 @@ impl Session for CliSession {
     }
 
     /// Queues the answer; the stdin writer sends it.
-    fn answer_permission(
+    async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(self.answer(request, decision))
+    ) -> Result<(), SessionError> {
+        self.answer(request, decision)
     }
 
+    /// Returns whether this Session's process has exited.
     fn has_exited(&mut self) -> bool {
         self.process.has_exited()
     }
 
     /// A print-mode session ends when its stdin does: the writer sends
     /// what's queued, closes stdin, and Claude Code finishes and exits.
-    async fn stop(mut self) -> Result<Exit, SessionError> {
+    async fn stop(&mut self) -> Result<Exit, SessionError> {
         self.process.stop().await
     }
 
@@ -623,7 +674,7 @@ impl Session for CliSession {
     /// process hasn't exited once the grace is over, the group is killed;
     /// if it has, what it left running is its own business, as after
     /// `stop`.
-    async fn terminate(mut self) -> Result<Exit, SessionError> {
+    async fn terminate(&mut self) -> Result<Exit, SessionError> {
         self.process.terminate().await
     }
 }

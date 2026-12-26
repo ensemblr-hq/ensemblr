@@ -129,7 +129,7 @@ pub(super) async fn offered(
 ) -> Result<SessionOptions, StartError> {
     match backend {
         HarnessBackend::ClaudeCode(claude) => {
-            let session = claude.start(settings, SessionStart::new_session()).await?;
+            let mut session = claude.start(settings, SessionStart::new_session()).await?;
             let options = session.options().clone();
             if let Err(error) = session.stop().await {
                 tracing::debug!(%error, "the catalogue's claude didn't stop cleanly");

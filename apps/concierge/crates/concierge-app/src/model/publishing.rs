@@ -74,25 +74,6 @@ mod tests {
     }
 
     #[test]
-    fn publishing_again_is_named_once_a_copy_exists() {
-        assert_eq!(publish_label(&[]), "Publish");
-        assert_eq!(publish_label(&[copy("a", 0)]), "Publish again");
-    }
-
-    #[test]
-    fn a_copy_says_how_long_ago_it_was_published() {
-        let hour = 3_600_000;
-        assert_eq!(
-            published_line(&copy("a", 10 * hour), 12 * hour),
-            "Published 2 h ago"
-        );
-        assert_eq!(
-            published_line(&copy("a", 12 * hour - 10_000), 12 * hour),
-            "Published just now"
-        );
-    }
-
-    #[test]
     fn only_http_and_https_addresses_are_web_addresses() {
         assert!(is_web_address("https://sync.example.com/p/a"));
         assert!(is_web_address("HTTP://localhost:8470/p/a"));

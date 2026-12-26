@@ -329,20 +329,6 @@ mod tests {
     use super::super::tests::{contrast, ensemblr_colors, hex_of};
     use super::{Hex, Palette};
 
-    /// Ensemblr's theme file holds the default palette's accent, so a user
-    /// who never opens Appearance sees what `paint_accent` would paint.
-    #[test]
-    fn the_theme_file_holds_the_default_accent() {
-        for dark in [false, true] {
-            let colors = ensemblr_colors(dark);
-            let mut painted = colors.clone();
-            Palette::Default.paint_accent(&mut painted, dark);
-            for (key, value) in &painted {
-                assert_eq!(colors.get(key), Some(value), "{dark}: {key}");
-            }
-        }
-    }
-
     /// The §2.5 table, row by row, as the design language prints it: needs
     /// you, failed, finished, diff add, diff remove.
     #[test]

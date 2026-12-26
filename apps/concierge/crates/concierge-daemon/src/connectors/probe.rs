@@ -167,13 +167,16 @@ pub(crate) fn probe_after_start(shared: &Arc<Shared>) {
     }
     if shared.codex.is_some() {
         let shared = Arc::clone(shared);
-        tokio::spawn(async move { probe_codex(&shared).await });
+        shared
+            .tasks
+            .clone()
+            .spawn(async move { probe_codex(&shared).await });
     }
     let Some(backend) = shared.backend.clone() else {
         return;
     };
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let cli = backend.cli();
         let (version, auth) = tokio::join!(cli.version(), cli.auth_status());
         let ready = version.as_ref().is_ok_and(|version| !is_outdated(*version))
@@ -198,7 +201,7 @@ pub(crate) fn probe_after_sign_in(shared: &Arc<Shared>) {
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move {
+    shared.tasks.clone().spawn(async move {
         let home = shared.layout.home().to_owned();
         run(&shared, home, Vec::new(), true).await;
     });
@@ -218,7 +221,10 @@ pub(crate) fn probe_after_launch(
         return;
     }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move { run(&shared, directory, hosted, false).await });
+    shared
+        .tasks
+        .clone()
+        .spawn(async move { run(&shared, directory, hosted, false).await });
 }
 
 /// A probe about to start.

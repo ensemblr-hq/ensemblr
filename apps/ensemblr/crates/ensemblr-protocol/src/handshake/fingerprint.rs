@@ -21,7 +21,13 @@ use super::PROTOCOL_VERSION;
 /// Version 80 adds a Kaneo account's instance name.
 /// Version 82 adds the user a Tracker issue's account is signed in as.
 /// Version 83 adds the refusal of an issue that is no longer open.
-const RECORDED: (u32, u64) = (83, 0x58bd_38ce_d806_2335);
+/// Version 86 adds the forge's own id to a Workspace's GitHub or GitLab issue.
+/// Version 87 adds the Child worktree to a Workspace file's blob place.
+/// Version 88 adds the question before someone else's pull request is run.
+/// Version 89 adds carried-history protection to `MergePreview`, a core type.
+/// Version 90 drops the rebased flag of the Update pull request action, a core
+/// type.
+const RECORDED: (u32, u64) = (90, 0x1479_7e1c_1d8e_43cc);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

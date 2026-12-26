@@ -2,26 +2,17 @@
 //! the daemon's copy takes a message's row without moving anything: the
 //! row that says Claude is at work always comes after it.
 
-use std::collections::HashSet;
-
 use concierge_client::{Author, TaskStatus, Update};
 use concierge_core::OutputChange;
 
-use super::{add, calls, changed, finish, finished_turn, fold, says, timeline, writes};
-use crate::model::rows::{Activity, Fold, Row, activity, rows};
+use super::{add, calls, finish, finished_turn, rows_of, says, timeline, writes};
+use crate::model::rows::{Activity, Row, activity};
 use crate::model::timeline::Timeline;
 
 /// What the Task view shows of `timeline`, `live` as in [`Fold`], with the
 /// row that says Claude is at work where the view puts it.
 fn on_screen(timeline: &Timeline, live: bool) -> Vec<Row> {
-    let (open_turns, open_tools) = (HashSet::new(), HashSet::new());
-    rows(
-        timeline,
-        &Fold {
-            working: live || timeline.awaits_claude(),
-            ..fold(live, &open_turns, &open_tools)
-        },
-    )
+    rows_of(timeline, live, live || timeline.awaits_claude(), &[])
 }
 
 /// A turn that is over, its Outputs at its end.
@@ -57,13 +48,18 @@ fn a_sent_message_shows_after_the_last_turn_and_before_the_working_row() {
 fn its_copy_takes_its_row_and_nothing_moves() {
     let mut timeline = done();
     timeline.post("And March?", Vec::new(), 100_000);
+    let mut history = super::History::default();
+    super::follow(&mut history, &timeline, false);
     let pending = on_screen(&timeline, false);
     let at = pending.len() - 2;
 
     add(&mut timeline, 101, says(Author::User, "And March?"));
     let copied = on_screen(&timeline, false);
+    assert_eq!(
+        super::follow(&mut history, &timeline, false).edit,
+        Some(crate::model::rows::Edit::Splice(at..at + 1, 1))
+    );
 
-    assert_eq!(changed(&pending, &copied), Some((at..at + 1, 1)));
     // The turn's six items, then the copy.
     assert!(
         matches!(copied.get(at), Some(Row::Item { item: 6, .. })),
@@ -91,6 +87,8 @@ fn the_answer_being_written_streams_in_under_a_message_on_its_way() {
     });
     let id = timeline.post("And March too", Vec::new(), 100_000);
 
+    let mut history = super::History::default();
+    super::follow(&mut history, &timeline, true);
     let pending = on_screen(&timeline, true);
     let at = pending.len() - 3;
     assert_eq!(
@@ -108,7 +106,11 @@ fn the_answer_being_written_streams_in_under_a_message_on_its_way() {
     // Its copy starts the turn the answer lands in, so the answer stays put.
     add(&mut timeline, 101, says(Author::User, "And March too"));
     let copied = on_screen(&timeline, true);
-    assert_eq!(changed(&pending, &copied), Some((at..at + 1, 1)));
+    assert_eq!(
+        super::follow(&mut history, &timeline, true).edit,
+        Some(crate::model::rows::Edit::Splice(at..at + 1, 1))
+    );
+    assert!(matches!(copied.get(at), Some(Row::Item { .. })));
 }
 
 #[test]
@@ -132,6 +134,8 @@ fn a_message_sent_after_a_refused_one_shows_above_it_and_its_copy_takes_its_row(
     timeline.refuse(refused, "The Task is archived.".to_owned());
     let sent = timeline.post("And March?", Vec::new(), 110_000);
 
+    let mut history = super::History::default();
+    super::follow(&mut history, &timeline, false);
     let pending = on_screen(&timeline, false);
     let at = pending.len() - 3;
     assert_eq!(
@@ -154,5 +158,9 @@ fn a_message_sent_after_a_refused_one_shows_above_it_and_its_copy_takes_its_row(
 
     add(&mut timeline, 111, says(Author::User, "And March?"));
     let copied = on_screen(&timeline, false);
-    assert_eq!(changed(&pending, &copied), Some((at..at + 1, 1)));
+    assert_eq!(
+        super::follow(&mut history, &timeline, false).edit,
+        Some(crate::model::rows::Edit::Splice(at..at + 1, 1))
+    );
+    assert!(matches!(copied.get(at), Some(Row::Item { .. })));
 }

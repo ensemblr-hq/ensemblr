@@ -350,7 +350,9 @@ pub(super) fn open_attachment(
     let kind = read.attachment_kind(path).unwrap_or(AttachmentKind::File);
     if let Some(app) = row::app(cx) {
         let window = window.window_handle();
-        crate::ui::chat::attachment::click(&app, (workspace, kind), path, window, cx);
+        let chip = (workspace, kind);
+        let session = Some(read.session());
+        crate::ui::chat::attachment::click(&app, chip, session, path, window, cx);
     }
 }
 
@@ -363,6 +365,9 @@ fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
                 return;
             };
             let workspace = row::workspace(timeline.read(cx), cx);
+            let session = timeline.read(cx).session();
+            let worktree = row::app(cx)
+                .and_then(|app| crate::ui::chat::attachment::worktree_of(app.read(cx), session));
             let path = RepoPath::parse(&path.to_string_lossy()).ok();
             let (FileAction::Open, Some(workspace), Some(path)) = (action, workspace, path) else {
                 return;
@@ -392,6 +397,7 @@ fn file(timeline: &WeakEntity<SessionTimeline>) -> OnFile {
                             Preview::Diff {
                                 workspace,
                                 source: DiffSource::default(),
+                                worktree,
                                 path,
                             },
                             cx,

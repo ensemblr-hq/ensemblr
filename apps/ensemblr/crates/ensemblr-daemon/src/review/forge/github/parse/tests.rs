@@ -107,8 +107,8 @@ fn a_repository_reads_from_repo_view_with_its_methods_squash_first() {
 
     let repo = repo(json).unwrap();
 
-    assert_eq!(repo.slug(), "octocat/demo");
-    assert_eq!(repo.url(), "https://github.com/octocat/demo");
+    assert_eq!(repo.forge.path, "octocat/demo");
+    assert_eq!(repo.forge.web_url, "https://github.com/octocat/demo");
     assert_eq!(repo.methods, [MergeMethod::Squash, MergeMethod::Rebase]);
     assert!(super::repo(br#"{"url":"x"}"#).is_none());
 }

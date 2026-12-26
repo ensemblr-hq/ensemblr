@@ -2,6 +2,7 @@
 //! way, those the daemon refused with the ways to get them out again, and
 //! those held for another Machine's turn (ADR 0052, 0077).
 
+use crate::model::rows::Fold;
 use std::path::PathBuf;
 
 use ensemblr_ui::timeline::{
@@ -45,7 +46,7 @@ pub(super) fn sent(
     let expanded = id
         .key
         .parse()
-        .is_ok_and(|item| view.read(cx).expanded.contains(&item));
+        .is_ok_and(|item| view.read(cx).history.is_open(&Fold::Message(item)));
     let files = files(view, attachments, mentions, cx);
     Line::new(
         id,

@@ -58,8 +58,6 @@ sidebar-delete-title = { $name } löschen?
 sidebar-delete-body = Archivierte Arbeit, Worktree und der angelegte Branch werden endgültig entfernt.
 # Its button.
 sidebar-delete = Löschen
-# Cancel, in every dialog.
-sidebar-cancel = Abbrechen
 # A Harness's name. Case: claude-code.
 # Same as English.
 sidebar-harness-claude-code = Claude Code

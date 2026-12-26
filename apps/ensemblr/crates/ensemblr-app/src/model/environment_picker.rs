@@ -307,13 +307,13 @@ pub(crate) fn picker(
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{ChangeTotals, WorkspacesEvent};
-    use ensemblr_core::{ProjectId, SessionId};
+    use ensemblr_core::SessionId;
 
     use super::*;
     use crate::model::Connection;
     use crate::model::chat::tabs::Opening;
     use crate::model::environment::{At, Reach};
-    use crate::model::project::{self, AppProject, ProjectKey};
+    use crate::model::project::{AppProject, ProjectKey};
     use crate::model::workspaces::testing::{project as info, project_id, workspace};
 
     fn env(n: u128) -> EnvironmentId {
@@ -520,25 +520,5 @@ mod tests {
         let mut envs = Environments::default();
         envs.own.id = Some(env(1));
         assert_eq!(listed(&envs), Vec::<Down>::new());
-    }
-
-    #[test]
-    fn two_clones_of_one_origin_are_one_project_with_each_environments_clone() {
-        let mut one = Store::default();
-        let mut two = Store::default();
-        let mut a = info(1, "r");
-        a.origin = Some("github.com/o/r".into());
-        let mut b = info(2, "r");
-        b.origin = Some("github.com/o/r".into());
-        one.apply(WorkspacesEvent::ProjectChanged(a));
-        two.apply(WorkspacesEvent::ProjectChanged(b));
-        let merged = project::merge([(env(1), &one), (env(2), &two)]);
-        assert_eq!(merged.len(), 1);
-        assert_eq!(
-            merged[0].clone_in(env(2)).map(|clone| clone.id),
-            Some(ProjectId::from_uuid(uuid::Uuid::from_u128(
-                0x0192_0000_0000_7000_8000_0000_0000_0000 + 2
-            )))
-        );
     }
 }

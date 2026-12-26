@@ -13,8 +13,6 @@ main-window-harness-pick-detail = Runs the { $program } command on this computer
 main-window-harness-default = { $harness }'s default
 # The composer's placeholder. $agent is the agent's name.
 main-window-harness-ask-anything = Ask { $agent } anything…
-# The question card's note field. $agent is the agent's name.
-main-window-harness-note-placeholder = Add a note for { $agent }
 # The welcome line. $agent is the agent's name.
 main-window-harness-welcome-question = What should { $agent } work on?
 # The Connectors button's tooltip. $count is already worded, such as "2 Connectors"; $agent is the agent's name.
@@ -244,6 +242,8 @@ main-window-automation-keep-editing = Keep editing
 main-window-automation-discard = Discard
 # A button in that question; keep it short.
 main-window-automation-save = Save
+# The question when the user leaves a Skill's editor in Settings with unsaved edits.
+main-window-skill-discard-question = Save the changes to this Skill?
 # The sidebar's placeholder when there are no Automations.
 main-window-automations-none = No Automations yet
 # The sidebar section's heading over the Automations.

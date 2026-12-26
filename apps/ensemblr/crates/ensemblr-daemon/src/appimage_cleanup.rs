@@ -276,8 +276,8 @@ mod tests {
         File::create(inside.join("file")).unwrap();
         fs::set_permissions(&inside, Permissions::from_mode(0o500)).unwrap();
         age(&blocked, now - Duration::from_hours(2));
-        let _socket = crate::socket::lock(&places.socket).unwrap();
-        let _data = crate::socket::lock_data(&places.data_dir).unwrap();
+        let _socket = ensemblr_socket::local::SocketLock::take(&places.socket).unwrap();
+        let _data = ensemblr_socket::local::DataLock::take(&places.data_dir).unwrap();
         let result = copy.sweep(now);
         if inside.is_dir() {
             fs::set_permissions(&inside, Permissions::from_mode(0o700)).unwrap();

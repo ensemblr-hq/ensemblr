@@ -261,13 +261,13 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-sandbox/        OS sandbox per Access level, its proxy and init (ADR 0004, 0016-0018, 0055)
   ensemblr-dictation/      dictation: PipeWire or Core Audio capture, the model's download, whisper.cpp (ADR 0027, 0142)
   ensemblr-ui/             the look both apps share: theme and fonts, icons, window frame and blur, Claude's Markdown, small parts (ADR 0102, 0104)
-  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap and its rollback (ADR 0220)
+  ensemblr-update/         what each daemon runs to update its app: the feed (Ensemblr 0.2's shape, written by the `ensemblr-feed` bin), the release pick, minisign and designated-requirement checks, the swap and its rollback, and the gate new work enters by (ADR 0220, 0269)
   ensemblr-update-client/  both desktop apps' local update subscriptions, restart approval, and Quit deferral (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
-  ensemblr-socket/         what both daemon sockets share: the frame both protocols re-export, and a client's connection over it (ADR 0012, 0204)
+  ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame and a client's connection, and the tasks a stopping daemon drops (ADR 0012, 0204, 0267, 0273)
   ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
@@ -288,7 +288,7 @@ apps/ensemblr/
     ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
     ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
     ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
-    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122)
+    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122, 0270)
     ensemblr-fleet/        the Fleet's connection: preamble, Noise handshake, the adapter carrying the protocol through it, the merge of a Fleet's list (ADR 0192)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
@@ -326,6 +326,8 @@ These come from Concierge's ADRs and are easy to break by accident.
 Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 `README.md`.
 
+- Work an update or an idle restart must not cut off enters through `ensemblr_update::daemon::Updates::admit`, which returns a guard to hold until the daemon's own count shows the work (ADR 0269).
+- A daemon task that keeps no handle and can hold the daemon's state across an `await` is spawned through `ensemblr_socket::tasks::Tasks`, not `tokio::spawn`, so that shutdown can drop it (ADR 0273).
 - Behaviour belongs in the daemon. The UIs only present what it tells them.
   If both UIs would need the same logic, it goes in Rust (ADR 0002, 0003).
 - The app reaches the daemon only through `concierge-client`. Only
@@ -437,6 +439,11 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Every date and time a UI shows comes from `ensemblr_ui::clock`, which writes
   it the way the system does (ADR 0261). The words around it come from the
   catalogue. A source scan in each app fails on one formatted by hand.
+- Every dialog in both apps is a view that implements
+  `ensemblr_ui::dialog::Dialog`, or a `dialog::confirm` question (ADR 0266).
+  The module draws its title and footer and owns Enter, first focus, the
+  running submit and closing; a source scan fails on the library's own open,
+  close and `on_ok` calls.
 - Every tooltip in both apps is `ensemblr_ui::tooltip`'s: `.tip(..)` on
   any interactive element, a `Button` included, with `Tip::code` for a
   command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's
@@ -467,7 +474,17 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   never one table alone.
 - Tests: unit tests in a `#[cfg(test)] mod tests` beside the code, integration
   tests in the crate's own `tests/`. Name tests after the behaviour they
-  check.
+  check. A test waits for the event it is about, never for time,
+  and a wait's deadline, which only guards against a hang, is the shared
+  `PATIENCE` of its crate's test support. A product time limit a busy machine
+  can run into is a `Config` field the test support raises.
+- Cargo links one binary per file in `tests/`, and each daemon-sized one is
+  hundreds of megabytes. Both daemons, both CLIs, `ensemblr-protocol` and
+  `concierge-store` have one, `tests/it/`: a new test file goes there with a
+  `mod` line in `tests/it/main.rs`, and what tests share goes in
+  `tests/it/support/` (`common/` in `concierge-store`). Filter by module,
+  `-E 'test(/^triggers::/)'`, and run them with nextest, which gives each
+  test its own process.
 - `Cargo.lock` is committed. Release builds keep `overflow-checks` on.
 - The macOS app ships with a Developer ID, the hardened runtime and no App
   Sandbox (ADR 0010); `just bundle` builds it (ADR 0067). Local builds sign

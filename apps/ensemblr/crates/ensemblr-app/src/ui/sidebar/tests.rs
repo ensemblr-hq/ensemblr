@@ -53,23 +53,6 @@ fn the_list_follows_the_store(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui::test]
-fn a_new_last_line_keeps_the_rows(cx: &mut TestAppContext) {
-    let (app, sidebar) = sidebar(cx);
-    let before = sidebar.read_with(cx, |sidebar, _| sidebar.rows.clone());
-    let mut changed = workspace(2, 1, "Two");
-    changed.activity.last_line = Some("Reading the plan".to_owned());
-
-    app.update(cx, |app, cx| {
-        app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(changed)), cx);
-    });
-
-    sidebar.read_with(cx, |sidebar, _| {
-        assert_eq!(sidebar.rows, before);
-        assert_eq!(sidebar.list.item_count(), before.len());
-    });
-}
-
 /// A window with gpui-component's root, so dialogs open in it.
 fn dialog_window(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
     cx.update(gpui_component::init);

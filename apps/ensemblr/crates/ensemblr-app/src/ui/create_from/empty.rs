@@ -9,7 +9,7 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::integrations::IntegrationsCommand;
 use crate::model::trackers::Standing;
@@ -93,7 +93,7 @@ pub(crate) fn view(
                     crate::state::trackers::refresh_in(&app, env, handle, cx);
                 }
                 Way::OpenIssues => {
-                    window.close_dialog(cx);
+                    ensemblr_ui::dialog::dismiss(window, cx);
                     crate::ui::integrations::issues::run(IntegrationsCommand::ShowLinear, &app, cx);
                 }
             });

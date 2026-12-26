@@ -60,7 +60,7 @@ fn config(top: &Path) -> Config {
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
         harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs")))
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
     }
 }
 
@@ -299,7 +299,7 @@ async fn untouched_deletion_refuses_an_unresolved_base() {
     fixture
         .shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
         .unwrap()
@@ -410,6 +410,7 @@ impl LegacySource {
                     url: "https://github.com/octocat/demo/pull/1".to_owned(),
                     title: label.to_owned(),
                     head: branch.clone(),
+                    from: None,
                 },
             ),
         }

@@ -15,8 +15,9 @@ fn options() -> RunOptions {
     RunOptions::new(Duration::from_secs(30))
 }
 
+/// Polls `done` for up to 30 s and returns whether it came true.
 async fn eventually(mut done: impl FnMut() -> bool) -> bool {
-    for _ in 0..100 {
+    for _ in 0..600 {
         if done() {
             return true;
         }
@@ -103,15 +104,27 @@ async fn stopping_a_run_kills_the_program_before_it_returns() {
 #[tokio::test]
 async fn a_run_dropped_before_it_ends_is_stopped() {
     let directory = tempfile::tempdir().unwrap();
-    let marker = directory.path().join("finished");
-    let script = format!("sleep 1; touch '{}'", marker.display());
+    let file = directory.path().join("pid");
+    let script = format!(
+        "echo $$ > '{0}.tmp'; mv '{0}.tmp' '{0}'; exec sleep 60",
+        file.display()
+    );
     let run = ChildRun::start(&mut shell(&script), options()).unwrap();
+    assert!(eventually(|| file.exists()).await, "the program starts");
     assert!(!run.is_finished());
 
     drop(run);
-    tokio::time::sleep(Duration::from_millis(1500)).await;
 
-    assert!(!marker.exists());
+    let pid = std::fs::read_to_string(&file).unwrap();
+    let gone = || {
+        !std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(eventually(gone).await, "dropping the run stops the program");
 }
 
 #[tokio::test]

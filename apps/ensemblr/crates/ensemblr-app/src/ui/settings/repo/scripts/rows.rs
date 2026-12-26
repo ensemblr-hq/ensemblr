@@ -4,19 +4,18 @@
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_ui::commands::one_line;
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{
-    MENU_WIDTH, Pick, choice_extra, choice_with_icon, picker,
-};
+use ensemblr_ui::settings_parts::choices::{Lead, MENU_WIDTH, Pick, choice_with_lead, picker};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Anchor, AnyElement, Context, ElementId, Entity, IntoElement as _, ParentElement as _,
     Styled as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::InputState;
+use gpui_component::input::TextareaState;
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
@@ -25,10 +24,6 @@ use super::{COMMAND_WIDTH, ScriptsPane, problem};
 use crate::model::settings::repo::{built_in, icon_name, row, with_default, with_icon, without};
 use crate::strings::repo_settings as words;
 use crate::ui::settings::row::{RowState, setting_row};
-
-/// A script icon choice's glyph column before its name: a small icon and
-/// its gap.
-const ICON_LEAD: f32 = 14. + 8.;
 
 /// The icon picker: square, a dense control's height, so every row's
 /// command lines up.
@@ -126,7 +121,7 @@ pub(super) fn run_script(
     view: &RepoSettingsView,
     index: usize,
     script: &RunScript,
-    command: &Entity<InputState>,
+    command: &Entity<TextareaState>,
     off: bool,
     cx: &Context<'_, ScriptsPane>,
 ) -> AnyElement {
@@ -199,7 +194,7 @@ pub(super) fn default_script(
         .iter()
         .map(|script| Pick {
             label: script.name.clone().into(),
-            detail: script.command.clone().into(),
+            detail: one_line(&script.command).into(),
             checked: Some(&script.name) == current.as_ref(),
         })
         .collect();
@@ -258,10 +253,10 @@ fn icon_picker(
                 .iter()
                 .fold(Menu::new(), |rows, icon| {
                     let (icon, writer) = (*icon, writer.clone());
-                    rows.tall_item(
-                        choice_with_icon(
+                    rows.item_with_icon(
+                        choice_with_lead(
                             MENU_WIDTH,
-                            Some(glyph(icon)),
+                            Some(Lead::icon(glyph(icon))),
                             words::icon(&icon_name(icon)),
                             "",
                             icon == current,
@@ -275,7 +270,6 @@ fn icon_picker(
                                 this.write(next, cx);
                             });
                         }),
-                        choice_extra(MENU_WIDTH, ICON_LEAD, ""),
                     )
                 })
                 .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)

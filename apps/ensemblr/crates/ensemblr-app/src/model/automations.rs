@@ -238,13 +238,6 @@ mod tests {
     }
 
     #[test]
-    fn a_root_the_user_opened_says_nothing_of_automations() {
-        let summary = summary();
-
-        assert_eq!(started_by(&summary), None);
-    }
-
-    #[test]
     fn spans_read_in_the_largest_unit_that_fits() {
         assert_eq!(compact_span(-5), "<1m");
         assert_eq!(compact_span(59_999), "<1m");

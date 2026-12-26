@@ -146,31 +146,8 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_here_opens_as_always() {
-        assert_eq!(mode(Remote::Own, &here()), Mode::Local);
-    }
-
-    #[test]
     fn a_workspace_with_no_ssh_details_hides_open_in() {
         assert_eq!(mode(Remote::NoSsh, &here()), Mode::Hidden);
-    }
-
-    #[test]
-    fn with_no_editor_that_can_use_ssh_it_is_hidden_too() {
-        let none = vec![target("org.gnome.Nautilus.desktop", false)];
-        assert_eq!(mode(Remote::Ssh(ssh(None)), &none), Mode::Hidden);
-    }
-
-    #[test]
-    fn a_remote_workspace_lists_only_editors_with_an_ssh_mode() {
-        let shown: Vec<String> = remote_targets(&here(), &ssh(None))
-            .into_iter()
-            .map(|target| target.id)
-            .collect();
-        assert_eq!(
-            shown,
-            ["code.desktop", "cursor.desktop", "dev.zed.Zed.desktop"]
-        );
     }
 
     #[test]

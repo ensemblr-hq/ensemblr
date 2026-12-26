@@ -234,7 +234,7 @@ mod tests {
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let config = Config {
             gh,
-            ..Config::new(ensemblr_core::paths::Places::under(temp.path()))
+            ..Config::new(ensemblr_core::paths::Places::under(temp.path())).without_file_watching()
         }
         .with_login_environment(vec![
             ("GH_HOST".into(), "github.com".into()),

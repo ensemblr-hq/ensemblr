@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{PendingQuestion, SessionDetail, SessionState};
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
+use ensemblr_ui::question::Staged::{self, Press};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
@@ -43,6 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("questionnaire-multi", multi),
         scene("questionnaire-review", review),
         scene("questionnaire-longest", longest),
+        scene("question-preview", preview),
     ];
     scenes.extend(answered::scenes());
     scenes
@@ -53,6 +55,16 @@ fn choice(label: &str, description: &str) -> QuestionChoice {
     QuestionChoice {
         label: label.to_owned(),
         description: description.to_owned(),
+        preview: None,
+    }
+}
+
+/// An option that shows `preview` beside it, a trailing "(Recommended)" and
+/// all.
+fn previewed(label: &str, preview: &str) -> QuestionChoice {
+    QuestionChoice {
+        preview: Some(preview.to_owned()),
+        ..choice(label, "")
     }
 }
 
@@ -140,7 +152,7 @@ fn two(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// The second of four Questions, the first answered.
 fn paged(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    card_scene(four(), &[2], chrome, window, cx)
+    card_scene(four(), &[Press("2")], chrome, window, cx)
 }
 
 /// One Question that takes several answers, two picked.
@@ -159,12 +171,32 @@ fn multi(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             ],
         )
     };
-    card_scene(vec![checks], &[1, 3], chrome, window, cx)
+    card_scene(vec![checks], &[Press("1"), Press("3")], chrome, window, cx)
+}
+
+/// One Question whose options each show a drawing or code, one recommended.
+fn preview(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let layout = question(
+        "Layout",
+        "Which layout should the Board keep at 960 wide?",
+        vec![
+            previewed(
+                "Columns (Recommended)",
+                "┌──────┬──────┬──────┐\n│ Todo │ Doing│ Done │\n│ ▪    │ ▪    │ ▪    │\n└──────┴──────┴──────┘",
+            ),
+            previewed(
+                "Rows",
+                "```rust\nfn rows() -> Board {\n    Board::stacked()\n}\n```",
+            ),
+        ],
+    );
+    card_scene(vec![layout], &[], chrome, window, cx)
 }
 
 /// Every one of four Questions answered, on the review before sending.
 fn review(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    card_scene(four(), &[2, 1, 1, 2], chrome, window, cx)
+    let steps = [Press("2"), Press("1"), Press("1"), Press("2")];
+    card_scene(four(), &steps, chrome, window, cx)
 }
 
 /// The limits: four Questions with headers at 64 characters, six options,
@@ -213,11 +245,10 @@ fn longest(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// The Main window on the crowded fixtures, its open tab waiting on
-/// `questions`, the card's keys pressed as `numbers` and the keyboard on
-/// it.
+/// `questions`, the card's keys pressed as `steps` and the keyboard on it.
 fn card_scene(
     questions: Vec<QuestionItem>,
-    numbers: &'static [usize],
+    steps: &[Staged],
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
@@ -234,8 +265,8 @@ fn card_scene(
         tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx));
     }
     chat.update(cx, |chat, cx| chat.build_views(window, cx));
-    if let Some(card) = chat.read(cx).card().cloned() {
-        card.update(cx, |card, cx| card.scene(numbers, None, window, cx));
+    if let Some(card) = chat.read(cx).questions().cloned() {
+        card.update(cx, |card, cx| card.stage(steps, window, cx));
     }
     main.into()
 }

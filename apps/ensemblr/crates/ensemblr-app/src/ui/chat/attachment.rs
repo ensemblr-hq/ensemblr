@@ -15,14 +15,17 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
+use ensemblr_client::WorktreeSummary;
+use ensemblr_core::WorktreeId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::terminal::TerminalId;
+use ensemblr_core::worktree::WorktreeState;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
-use crate::model::View;
 use crate::model::dock::DockTab;
+use crate::model::worktree_marks;
 use crate::state::app::AppState;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
@@ -84,9 +87,47 @@ impl ChipClick {
     }
 }
 
+/// The Child worktree a chat of `session` reads its files in: the one it
+/// runs in while that is live, else the root, which holds what a merged
+/// child left.
+pub(crate) fn worktree_of(state: &AppState, session: SessionId) -> Option<WorktreeId> {
+    child_of(state, session).map(|child| child.id)
+}
+
+/// The Child worktree a chat of `session` reads the file at `path` in: the
+/// one [`worktree_of`] names for a relative or home path and for one inside
+/// that child's folder, and none for any other absolute path, which is the
+/// same file from every chat and so opens one tab.
+pub(crate) fn worktree_for(
+    state: &AppState,
+    session: SessionId,
+    path: &Path,
+) -> Option<WorktreeId> {
+    let child = child_of(state, session)?;
+    let own = !path.is_absolute()
+        || child
+            .path
+            .as_deref()
+            .is_some_and(|folder| path.starts_with(folder));
+    own.then_some(child.id)
+}
+
+/// The live Child worktree `session` runs in, when it runs in one.
+fn child_of(state: &AppState, session: SessionId) -> Option<&WorktreeSummary> {
+    let store = state.store();
+    let session = store.sessions.get(&session)?;
+    let workspace = store.workspace(session.workspace)?;
+    worktree_marks::of_session(workspace, session)
+        .filter(|child| child.state == WorktreeState::Live)
+}
+
 /// The preview of the file at `path`, as an attachment names it: relative
-/// to `workspace`'s worktree, or absolute outside it.
-pub(crate) fn preview_of(workspace: WorkspaceId, path: &Path) -> Option<Preview> {
+/// to `worktree` of `workspace` (`None`: the root), or absolute outside it.
+pub(crate) fn preview_of(
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    path: &Path,
+) -> Option<Preview> {
     let file = if path.is_absolute() {
         FileRef::External {
             path: path.to_path_buf(),
@@ -96,25 +137,34 @@ pub(crate) fn preview_of(workspace: WorkspaceId, path: &Path) -> Option<Preview>
             path: RepoPath::parse(&path.to_string_lossy()).ok()?,
         }
     };
-    Some(Preview::File { workspace, file })
+    Some(Preview::File {
+        workspace,
+        worktree,
+        file,
+    })
 }
 
 /// Does what a click on the chip of `kind` at `path` of `workspace` does,
 /// in `window`.
 ///
 /// `app` is the app state, `(workspace, kind)` the chip's Workspace and kind,
-/// `path` its target, `window` the window to act in and `cx` the app. A
+/// `session` the Session whose chat holds it (none for a draft, whose files
+/// are the root's), `path` its target, `window` the window to act in and `cx` the app. A
 /// folder of another Machine can't be shown in this one's file manager, so a
 /// Reveal there toasts an error instead.
 pub(crate) fn click(
     app: &Entity<AppState>,
     (workspace, kind): (WorkspaceId, AttachmentKind),
+    session: Option<SessionId>,
     path: &Path,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
     match ChipClick::of(kind) {
-        ChipClick::Preview => open(workspace, path, window, cx),
+        ChipClick::Preview => {
+            let worktree = session.and_then(|session| worktree_for(app.read(cx), session, path));
+            open(workspace, worktree, path, window, cx);
+        }
         ChipClick::Reveal => {
             if is_remote(app.read(cx), workspace) {
                 crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
@@ -219,7 +269,6 @@ fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
     let app = app.clone();
     cx.defer(move |cx| {
         app.update(cx, |app, cx| {
-            app.show(View::Issues, cx);
             app.reveal_issue(Some(account.into()), identifier, cx);
         });
     });
@@ -255,10 +304,16 @@ fn absolute(
     Some(root.join(path))
 }
 
-/// Opens the file at `path` of `workspace` in a preview tab of `window`'s
+/// Opens the file at `path` of `worktree` of `workspace` in a preview tab of `window`'s
 /// Main window, or brings its tab to the front.
-pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle, cx: &mut App) {
-    if let Some(preview) = preview_of(workspace, path) {
+pub(crate) fn open(
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    path: &Path,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    if let Some(preview) = preview_of(workspace, worktree, path) {
         show(preview, window, cx);
     }
 }
@@ -271,6 +326,7 @@ pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle,
 /// every link to the system, which can't open a path.
 pub(crate) fn on_link(
     workspace: Option<WorkspaceId>,
+    session: Option<SessionId>,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
     move |url, event, window, cx| {
         if !markdown::opens_link(event) {
@@ -279,9 +335,17 @@ pub(crate) fn on_link(
         match (markdown::link_target(url), workspace) {
             (LinkTarget::Address, _) => browse(url, cx),
             (LinkTarget::File(path) | LinkTarget::Relative(path), Some(workspace)) => {
+                let worktree = session.and_then(|session| {
+                    crate::ui::chat::timeline::row::app(cx)
+                        .and_then(|app| worktree_for(app.read(cx), session, &path))
+                });
                 let file = FileRef::External { path };
                 show(
-                    Preview::File { workspace, file },
+                    Preview::File {
+                        workspace,
+                        worktree,
+                        file,
+                    },
                     window.window_handle(),
                     cx,
                 );
@@ -328,11 +392,17 @@ fn main_window(window: AnyWindowHandle, cx: &mut App) -> Option<Entity<MainWindo
 mod tests {
     use std::path::Path;
 
-    use ensemblr_client::FileRef;
-    use ensemblr_core::WorkspaceId;
-    use ensemblr_core::attachment::AttachmentKind;
+    use ensemblr_client::{
+        FileRef, SessionState, SessionSummary, WorkspacesEvent, WorktreeSummary,
+    };
+    use ensemblr_core::{
+        BranchName, HarnessId, SessionId, WorkspaceId, WorktreeId, WorktreeName, WorktreeState,
+    };
+    use gpui::{AppContext as _, TestAppContext};
 
-    use super::{ChipClick, is_web, linear_issue, preview_of};
+    use super::{is_web, linear_issue, preview_of, worktree_for};
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
     use crate::state::review::Preview;
 
     #[test]
@@ -354,6 +424,7 @@ mod tests {
         let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
         let stored = preview_of(
             workspace,
+            None,
             Path::new(".context/attachments/ab/issue-TSC-333.md"),
         );
         assert!(matches!(
@@ -361,7 +432,7 @@ mod tests {
             Some(Preview::File { file: FileRef::Workspace { path }, .. })
                 if path.as_str() == ".context/attachments/ab/issue-TSC-333.md"
         ));
-        let outside = preview_of(workspace, Path::new("/tmp/notes.txt"));
+        let outside = preview_of(workspace, None, Path::new("/tmp/notes.txt"));
         assert!(matches!(
             outside,
             Some(Preview::File { file: FileRef::External { path }, .. })
@@ -369,73 +440,51 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_folder_chip_shows_its_folder_and_a_file_chip_its_file() {
-        assert_eq!(ChipClick::of(AttachmentKind::Folder), ChipClick::Reveal);
-        for kind in [
-            AttachmentKind::File,
-            AttachmentKind::Image,
-            AttachmentKind::Text,
-            AttachmentKind::TerminalSelection,
-            AttachmentKind::Diff,
-            AttachmentKind::ReviewThreads,
-            AttachmentKind::Issue,
-        ] {
-            assert_eq!(ChipClick::of(kind), ChipClick::Preview, "{kind:?}");
-        }
-        assert_eq!(
-            ChipClick::Preview.tip_text("issue-TSC-333.md"),
-            "Open issue-TSC-333.md"
+    #[gpui::test]
+    fn only_a_path_that_is_the_childs_own_is_read_in_the_child(cx: &mut TestAppContext) {
+        let mut summary = workspace(1, 1, "Review the diff");
+        let child = WorktreeSummary {
+            id: WorktreeId::from_uuid(uuid::Uuid::from_u128(7)),
+            name: WorktreeName::new("parser").unwrap(),
+            branch: BranchName::new("you/alpha--parser").unwrap(),
+            state: WorktreeState::Live,
+            ahead: None,
+            behind: None,
+            dirty: None,
+            sessions: 1,
+            working: 0,
+            path: Some("/work/child".into()),
+        };
+        summary.children = vec![child.clone()];
+        let mut session = SessionSummary::new(
+            SessionId::from_uuid(uuid::Uuid::from_u128(2)),
+            workspace_id(1),
+            HarnessId::ClaudeCode,
+            None,
+            SessionState::Idle,
         );
-    }
-
-    #[test]
-    fn a_session_chip_goes_to_its_tab() {
-        assert_eq!(ChipClick::of(AttachmentKind::Session), ChipClick::Chat);
-        assert_eq!(ChipClick::Chat.tip_text("Explore"), "Go to Explore");
-    }
-
-    #[test]
-    fn a_terminal_chip_shows_its_terminal_in_the_dock() {
-        assert_eq!(ChipClick::of(AttachmentKind::Terminal), ChipClick::Terminal);
-        assert_eq!(
-            ChipClick::Terminal.tip_text("cargo test"),
-            "Show cargo test in the Dock"
-        );
-    }
-
-    /// Checks click actions and tooltips for issue and review pages; takes no inputs and returns nothing.
-    #[test]
-    fn a_linear_issue_opens_in_linear_and_a_github_page_in_the_browser() {
-        assert_eq!(
-            ChipClick::of(AttachmentKind::LinearIssue),
-            ChipClick::Linear
-        );
-        assert_eq!(ChipClick::of(AttachmentKind::KaneoIssue), ChipClick::Kaneo);
-        assert_eq!(
-            ChipClick::of(AttachmentKind::GithubIssue),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::PullRequest),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::GitlabIssue),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::of(AttachmentKind::MergeRequest),
-            ChipClick::Browser
-        );
-        assert_eq!(
-            ChipClick::Linear.tip_text("TSC-326"),
-            "Open TSC-326 in Linear"
-        );
-        assert_eq!(
-            ChipClick::Browser.tip_text("PR #42"),
-            "Open PR #42 in the browser"
-        );
+        session.worktree = Some(child.id);
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::Resubscribed {
+                    projects: vec![project(1, "ensemblr")],
+                    workspaces: vec![summary],
+                    sessions: vec![session.clone()],
+                    harnesses: Vec::new(),
+                }),
+                cx,
+            );
+        });
+        app.read_with(cx, |app, _| {
+            let read_in = |path: &str| worktree_for(app, session.id, Path::new(path));
+            for own in ["/work/child/a.rs", "src/a.rs", "~/notes.md"] {
+                assert_eq!(read_in(own), Some(child.id), "{own}");
+            }
+            for shared in ["/tmp/notes.md", "/work/root/a.rs", "/work/child-2/a.rs"] {
+                assert_eq!(read_in(shared), None, "{shared}");
+            }
+        });
     }
 
     #[test]

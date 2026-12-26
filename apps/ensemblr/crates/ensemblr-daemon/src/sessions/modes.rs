@@ -21,27 +21,30 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
+use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, ModeEvent, SessionModes, apply_mode_change};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::queue::QueueSettings;
+use ensemblr_core::review::prompts::Carried;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::brief::{
-    BriefFacts, Mechanism, WorktreeBrief, afk_block, delivery_block, linked_block, plan_block,
-    refinement_block, switched_block,
+    BriefFacts, ForkBrief, Mechanism, Upstream, WorktreeBrief, afk_block, delivery_block,
+    fork_block, linked_block, plan_block, refinement_block, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
-use ensemblr_update::daemon::PromptAdmission;
+use ensemblr_update::daemon::Admitted;
 
 pub(crate) use self::note::{note, note_locked};
 use super::actor::Command;
+use crate::forge::Remote;
 use crate::integrations::tracker::TrackerAccounts as _;
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::workspaces;
+use crate::workspaces::{self, carried::carried};
 
 /// The gate's snapshot of every running Session's moment.
 #[derive(Debug, Default)]
@@ -154,25 +157,20 @@ impl Modes {
 }
 
 /// `session`'s facts as its record, its Workspace and config.json have
-/// them now. `None` for a Session that isn't recorded.
+/// them now. `None` for a Session that isn't recorded. Codex has no list of
+/// trusted read-only tools (Q14).
 pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let (modes, plan_pending, harness, mode, lineage) = {
         let records = shared.state.records();
-        records.workspaces.values().find_map(|entry| {
-            let record = entry.workspace.sessions.get(&session)?;
-            let pending = record
-                .plan
-                .as_ref()
-                .is_some_and(|plan| plan.state == PlanState::Pending);
-            let mode = super::mode_of(shared, &records, entry);
-            Some((record.modes, pending, record.harness, mode, record.lineage))
-        })?
+        let (entry, record) = records.session(session)?;
+        let mode = super::mode_of(shared, &records, entry);
+        let pending = super::plan_pending(record);
+        (record.modes, pending, record.harness, mode, record.lineage)
     };
     let policy = shared.state.user_config().policy;
     let trusted = match harness {
         HarnessId::Pi => policy.pi_read_only_tools,
         HarnessId::ClaudeCode | HarnessId::Fake => policy.claude_read_only_tools,
-        // Codex has no trust list (Q14).
         HarnessId::Codex => Vec::new(),
     };
     Some(Facts {
@@ -194,33 +192,100 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     })
 }
 
-/// The forge `session`'s Workspace reviews on, if it has one: the one its
-/// review remote's address names under the Workspace's `git.forge` setting,
-/// as review reads it (ADR 0239), not the Project's `origin`. `None` for a
-/// remote that is missing or whose host has no forge.
-fn forge_of(shared: &Shared, session: SessionId) -> Option<ensemblr_core::forge::Forge> {
-    let (workspace, root) = {
-        let records = shared.state.records();
-        let entry = records
-            .workspaces
-            .values()
-            .find(|entry| entry.workspace.sessions.contains_key(&session))?;
-        let project = records.projects.get(&entry.workspace.project)?;
-        (entry.workspace.id, project.place.path.clone())
-    };
-    let layers = crate::settings::workspace_layers(shared, workspace).ok()?;
-    let url = remote_url(&root, &ensemblr_core::layers::remote(&layers.layers()))?;
-    let setting = ensemblr_core::layers::forge(&layers.layers()).0;
-    crate::forge::classify_url(shared, &url, setting).map(|repo| repo.forge)
+/// What a brief says of a Session's repositories and commits.
+#[derive(Default)]
+struct Repositories {
+    /// The one its review remote is on.
+    own: Option<ForgeRepo>,
+    /// The one its `upstream` remote is on.
+    upstream: Option<ForgeRepo>,
+    /// The other repository's request whose commits its branch carries.
+    carried: Option<Carried>,
+    unverified: bool,
 }
 
-/// The fetch address of `remote` in the checkout at `root`; `None` when it
-/// has none or the checkout isn't readable.
-fn remote_url(root: &std::path::Path, remote: &str) -> Option<String> {
-    let repo = crate::git::read::open(root).ok()?;
-    let found = repo.find_remote(remote).ok()?;
-    let url = found.url(gix::remote::Direction::Fetch)?;
-    Some(url.to_bstring().to_string())
+impl Repositories {
+    /// The forge the Workspace reviews on, if it has one.
+    fn forge(&self) -> Option<Forge> {
+        self.own.as_ref().map(|own| own.forge)
+    }
+
+    /// The fork's part of the brief.
+    fn fork(&self) -> ForkBrief<'_> {
+        let upstream = self
+            .own
+            .as_ref()
+            .zip(self.upstream.as_ref())
+            .filter(|(own, parent)| {
+                own.forge != parent.forge
+                    || !own.host.eq_ignore_ascii_case(&parent.host)
+                    || !own.path.eq_ignore_ascii_case(&parent.path)
+            })
+            .map(|(own, parent)| Upstream {
+                own: own.prompt_argument(),
+                parent: parent.prompt_argument(),
+            });
+        ForkBrief {
+            upstream,
+            carried: self.carried.as_ref(),
+            unverified: self.unverified,
+        }
+    }
+}
+
+/// Returns repository identities and carried history for `session` in `shared`.
+/// Checkout reads run on a blocking thread. The review remote and Workspace
+/// `git.forge` setting decide the forge; unknown hosts are asked of `gh` as
+/// [`crate::forge::lookup`] allows. Unreadable parts are left out, and a
+/// remote no repository could be verified for is reported.
+async fn repositories(shared: &Shared, session: SessionId) -> Repositories {
+    let found = {
+        let records = shared.state.records();
+        records.session(session).and_then(|(entry, _)| {
+            let project = records.projects.get(&entry.workspace.project)?;
+            Some((
+                entry.workspace.id,
+                entry.workspace.branch.clone(),
+                entry.workspace.base.clone(),
+                workspaces::carried::provenance(&entry.workspace.source),
+                entry.place.path.clone(),
+                project.place.path.clone(),
+            ))
+        })
+    };
+    let Some((id, branch, base, source, worktree, root)) = found else {
+        return Repositories::default();
+    };
+    let Ok(layers) = crate::settings::workspace_layers(shared, id) else {
+        return Repositories::default();
+    };
+    let remote = ensemblr_core::layers::remote(&layers.layers());
+    let setting = ensemblr_core::layers::forge(&layers.layers()).0;
+    let kept = tokio::task::spawn_blocking({
+        let remote = remote.clone();
+        move || {
+            let tip = format!("refs/heads/{branch}");
+            carried(&worktree, (&remote, base.as_ref()), source.as_ref(), &tip)
+        }
+    });
+    let read = |name| Remote::read(shared, &root, name, setting);
+    let (kept, remote, parent) = tokio::join!(kept, read(&remote), read("upstream"));
+    let (own, unverified) = match remote {
+        Ok(remote) => {
+            let own = crate::forge::own_repository(shared, &root, &remote).await;
+            let own = own.ok().flatten();
+            let declined = setting == ensemblr_core::forge::ForgeSetting::None;
+            let unverified = !declined && remote.is_set() && own.is_none();
+            (own, unverified)
+        }
+        Err(_) => (None, false),
+    };
+    Repositories {
+        unverified,
+        own,
+        upstream: parent.ok().and_then(|parent| parent.forge),
+        carried: kept.ok().flatten(),
+    }
 }
 
 /// The role a Session with `lineage` plays (phase 12): a root at depth 0,
@@ -240,9 +305,10 @@ pub(crate) const fn role_of(lineage: &Lineage) -> Role {
 /// say about its modes and links, without spending the once-only notes
 /// (an approved plan, a restore). `None` for a Session that isn't
 /// recorded.
-pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
+pub(crate) async fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
     let facts = read_facts(shared, session)?;
     let plan = crate::plans::reached(shared, session);
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -253,25 +319,26 @@ pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
         linked: &facts.linked,
         restored: None,
         worktree: WorktreeBrief::default(),
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: None,
         mismatch: None,
     };
-    let joined = |blocks: [Option<String>; 2]| {
-        let said: Vec<String> = blocks.into_iter().flatten().collect();
+    let joined = |blocks: &[Option<String>]| {
+        let said: Vec<String> = blocks.iter().flatten().cloned().collect();
         (!said.is_empty()).then(|| said.join("\n\n"))
     };
     Some(Brief {
-        upkeep: joined([plan_block(&brief), linked_block(&brief)]),
+        upkeep: joined(&[plan_block(&brief), linked_block(&brief), fork_block(&brief)]),
         refinement: refinement_block(&brief),
-        afk: joined([afk_block(&brief), delivery_block(&brief)]),
+        afk: joined(&[afk_block(&brief), delivery_block(&brief)]),
     })
 }
 
 /// A Session's per-turn blocks, each `None` when it has nothing to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Brief {
-    /// Plan Mode's block and the linked directories'.
+    /// Plan Mode, linked directories and the fork's repository and history instructions.
     pub(crate) upkeep: Option<String>,
     /// The refinement's, while its plan is sent back.
     pub(crate) refinement: Option<String>,
@@ -337,7 +404,6 @@ pub(crate) async fn set(
         let events: Vec<WorkspaceEvent> = events.into_iter().map(WorkspaceEvent::Mode).collect();
         workspaces::record_events(shared, workspace, &events, |_| Ok(()))?;
         shared.agent.plans.changed_while_handing_off(session);
-        changed(shared, session, modes, dropped);
         (record, modes, entries, waiting)
     };
     if modes.afk != record.modes.afk {
@@ -373,6 +439,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     let Some(facts) = read_facts(shared, session) else {
         return;
     };
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -383,7 +450,8 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
         linked: &[],
         restored: None,
         worktree: WorktreeBrief::default(),
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: None,
         mismatch: None,
     };
@@ -392,28 +460,6 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
     };
     // An actor that stopped meanwhile has no turn to tell.
     let _stopped = super::command(session, &commands, |done| Command::Brief { text, done }).await;
-}
-
-/// `session`'s modes are `modes` now, and with `settled` its plan no longer
-/// waits: the summary, the detail's plan, the gate's snapshot, the
-/// inhibitor and the plans' record of submissions hear of it.
-pub(crate) fn changed(shared: &Shared, session: SessionId, modes: SessionModes, settled: bool) {
-    let hub = &shared.live.hub;
-    if let Some(feed) = hub.session(session) {
-        feed.update_summary(hub, |summary| summary.modes = modes);
-        let plan = super::recorded(shared, session)
-            .ok()
-            .and_then(|(_, record)| record.plan);
-        feed.update_detail(|detail| detail.plan = plan);
-    }
-    shared.agent.modes.change(session, |facts| {
-        facts.modes = modes;
-        facts.plan_pending &= !settled;
-    });
-    if settled {
-        shared.agent.plans.settled(session);
-    }
-    crate::power::update(shared);
 }
 
 /// Before a message is delivered: `plan_review_pending` while the
@@ -426,11 +472,8 @@ pub(crate) fn check_send(shared: &Shared, session: SessionId) -> Result<(), Fail
     let waiting = shared
         .state
         .records()
-        .workspaces
-        .values()
-        .find_map(|entry| entry.workspace.sessions.get(&session))
-        .and_then(|record| record.plan.as_ref())
-        .is_some_and(|plan| plan.state == PlanState::Pending);
+        .session(session)
+        .is_some_and(|(_, record)| super::plan_pending(record));
     if waiting {
         return Err(Failure::Agent(AgentFailure::PlanReviewPending { session }));
     }
@@ -484,7 +527,11 @@ pub(crate) struct Preamble {
 /// `crate::plans::approved_for` names: Approve's own prompt while it waits,
 /// else the next turn, and never while Plan Mode is on again, which leaves
 /// the approval for a later turn.
-pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<PromptId>) -> Preamble {
+pub(crate) async fn preamble(
+    shared: &Shared,
+    session: SessionId,
+    prompt: Option<PromptId>,
+) -> Preamble {
     let Some(facts) = starting_turn(shared, session) else {
         return Preamble::default();
     };
@@ -496,6 +543,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
     let worktree = gathered.brief(&merged);
     let branch_notes =
         crate::continued::notes(shared, session, facts.role, worktree.child.is_none());
+    let repositories = repositories(shared, session).await;
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -506,7 +554,8 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId, prompt: Option<Promp
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
         worktree,
-        forge: forge_of(shared, session),
+        forge: repositories.forge(),
+        fork: repositories.fork(),
         continued: branch_notes.continued(),
         mismatch: branch_notes.mismatch(),
     };
@@ -573,13 +622,10 @@ pub(crate) async fn ready(
     shared: &Arc<Shared>,
     session: SessionId,
     message: &Message,
-) -> Result<PromptAdmission, Failure> {
+) -> Result<Admitted, Failure> {
     super::open::checked(message)?;
     super::open::check_agent_message(message)?;
-    let admitted = shared
-        .updates
-        .admit_prompt()
-        .ok_or(Failure::UpdateInProgress)?;
+    let admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
     super::open::running(shared, session).await?;
     Ok(admitted)
 }
@@ -606,6 +652,29 @@ mod tests {
     use ensemblr_policy::brief::Mechanism;
 
     use super::{Facts, Modes, role_of};
+
+    /// Repositories with equal paths on different hosts need a full target.
+    #[test]
+    fn gitlab_briefs_keep_the_host_of_the_own_repository() {
+        use ensemblr_core::forge::{Forge, ForgeRepo};
+        let repositories = super::Repositories {
+            own: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "git.example.test",
+                "group/sub/app",
+            )),
+            upstream: Some(ForgeRepo::new(
+                Forge::Gitlab,
+                "other.example.test",
+                "group/sub/app",
+            )),
+            ..super::Repositories::default()
+        };
+        assert_eq!(
+            repositories.fork().upstream.unwrap().own,
+            "https://git.example.test/group/sub/app"
+        );
+    }
 
     fn facts(afk: bool, running: bool) -> Facts {
         Facts {

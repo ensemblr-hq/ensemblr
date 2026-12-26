@@ -1,5 +1,7 @@
 # A user's Stop holds until the next message
 
+Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
+
 Applies to both apps. Revises ADR 0053 and clarifies ADR 0210.
 
 A user pressed Stop, saw the turn end as interrupted, and a few seconds later the agent was working again. Only a second Stop ended it. Stop interrupted the turn that ran and nothing else, while the Harness still held work: a Steer written to Claude Code during a long tool call, a queued message in the Codex or Pi driver, the report of a stopped Subagent, or a Subagent that Claude Code 2.1.332 and later leaves running through an interrupt. It started a run for that work by itself, and both daemons took the run as ordinary work.

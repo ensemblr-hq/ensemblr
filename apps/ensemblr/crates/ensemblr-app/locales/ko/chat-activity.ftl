@@ -244,7 +244,6 @@ chat-activity-stop-refused = 하네스가 이 작업의 중지 요청을 거부�
 # The stop's reply never came.
 chat-activity-stop-unknown = 중지 요청을 보냈지만 결과를 알 수 없어요. 다음 상태 업데이트에서 확인할 수 있어요.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = 실행 중 { $count }개
 chat-activity-count-stopping = 중지 중 { $count }개

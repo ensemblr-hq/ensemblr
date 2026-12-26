@@ -14,6 +14,7 @@ pub mod harness_activity;
 mod host;
 mod id;
 mod model;
+mod question;
 mod sign_in;
 mod terminal_text;
 #[cfg(feature = "serde")]
@@ -28,6 +29,7 @@ pub use harness::{Harness, INSTRUCTIONS_FILE_NAME};
 pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{AccountId, MachineId, ParseIdError, SessionId};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
+pub use question::{RECOMMENDED, plain_label};
 pub use sign_in::{InvalidSignInCode, SignInCode};
 pub use terminal_text::visible;
 pub use thinking::ThinkingLevel;

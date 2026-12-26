@@ -174,11 +174,9 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
     };
     app.update(cx, |app, cx| app.edit_environment(0, &elsewhere, cx));
 
-    // The twin is followed again: a fresh pump identifies it, and it folds.
-    wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| app.environments.others[1].is_ready())
-    });
-    assert_eq!(subscriptions(&second), 2);
+    // The twin takes over at once, and a fresh pump follows it.
+    assert!(app.read_with(cx, |app, _| app.environments.others[1].is_ready()));
+    wait_until(cx, |_| subscriptions(&second) == 2);
     assert_eq!(subscriptions(&first), 1, "the edited route isn't re-dialed");
 }
 

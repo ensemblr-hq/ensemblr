@@ -131,7 +131,7 @@ impl AccountPane {
                 })
                 .disabled(busy)
                 .on_click(move |_, window, cx| {
-                    confirm::sign_out_machine(name.clone(), account, id, model.clone(), window, cx);
+                    confirm::sign_out_machine(&name, account, id, model.clone(), window, cx);
                 })
         });
         let failure = self.failure(cx, |action| action == Action::SignOutMachine(machine.id));

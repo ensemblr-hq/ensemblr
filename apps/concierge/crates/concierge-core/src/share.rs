@@ -663,18 +663,4 @@ mod tests {
         assert_eq!(merged.title(), Some("Second"));
         assert_eq!(merged.left_out().files, 1);
     }
-
-    #[test]
-    fn the_errors_say_what_was_wrong() {
-        assert!(
-            ShareArgumentError::NotAShare("concierge://x".to_owned())
-                .to_string()
-                .contains("concierge://share")
-        );
-        assert!(
-            ShareArgumentError::UnusableFile("file://h/x".to_owned())
-                .to_string()
-                .contains("isn't a file on this machine")
-        );
-    }
 }

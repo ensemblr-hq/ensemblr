@@ -7,12 +7,14 @@ use ensemblr_core::forge::GITHUB_HOST;
 use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo};
 use ensemblr_core::review::merge::GitlabMergePolicy;
 use ensemblr_core::review::merge::MergeMethod;
-use ensemblr_core::review::pr::{ForgeThread, PrSnapshot};
+use ensemblr_core::review::pr::{ForgeThread, PrRef, PrSnapshot};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_protocol::RefreshFailure;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use serde::{Deserialize, Serialize};
 
+use super::monitor::Scope;
+use crate::git::remote::RemoteKey;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -53,12 +55,6 @@ impl Repo {
         }
     }
 
-    /// Its path, `owner/name` on GitHub, for `--repo`.
-    #[cfg(test)]
-    pub(in crate::review) fn slug(&self) -> String {
-        self.forge.path.clone()
-    }
-
     /// What `gh --repo` is given: always `host/owner/name`, so a `GH_HOST`
     /// pointing at a corporate server never redirects a github.com repository.
     pub(in crate::review) fn target(&self) -> String {
@@ -74,12 +70,26 @@ impl Repo {
     pub(in crate::review) fn name(&self) -> &str {
         self.forge.path.rsplit('/').next().unwrap_or_default()
     }
+}
 
-    /// Its page.
-    #[cfg(test)]
-    pub(in crate::review) fn url(&self) -> &str {
-        &self.forge.web_url
-    }
+/// The repository a refresh read a Workspace's pull request from, after any
+/// redirect, and what the Workspace's remote said then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::review) struct Verified {
+    /// What the remote said.
+    pub(in crate::review) remote: RemoteKey,
+    /// The repository.
+    pub(in crate::review) repo: ForgeRepo,
+}
+
+/// A stored snapshot: `verified` stands beside the snapshot's own fields, where
+/// a daemon that knows only those reads past it.
+#[derive(Serialize, Deserialize)]
+struct Row {
+    #[serde(flatten)]
+    snapshot: PrSnapshot,
+    #[serde(default)]
+    verified: Option<Verified>,
 }
 
 /// A Workspace's stored pull request.
@@ -87,6 +97,9 @@ impl Repo {
 pub(in crate::review) struct Stored {
     /// The last good snapshot; `None` when the branch had no pull request.
     pub(in crate::review) snapshot: Option<PrSnapshot>,
+    /// Where the last good refresh looked, kept in memory only while there is
+    /// no snapshot; `None` too for one an earlier daemon stored.
+    pub(in crate::review) verified: Option<Verified>,
     /// When it was taken.
     pub(in crate::review) fetched_at: Option<i64>,
     /// When checks were last seen on it.
@@ -99,6 +112,31 @@ pub(in crate::review) struct Stored {
     pub(in crate::review) threads_at: Option<i64>,
 }
 
+impl Stored {
+    /// The repository `scope`'s remote names, as far as this Machine can tell
+    /// by itself: the one a refresh verified while the remote said the same,
+    /// else the one its address names. `None` when neither does.
+    pub(super) fn repository<'a>(&'a self, scope: &'a Scope) -> Option<&'a ForgeRepo> {
+        let now = scope.remote.as_ref().ok()?;
+        let named = now.forge.as_ref();
+        self.verified
+            .as_ref()
+            .filter(|verified| verified.remote.holds(&now.key))
+            .map(|verified| &verified.repo)
+            .filter(|repo| named.is_none_or(|named| named.forge == repo.forge))
+            .or(named)
+    }
+
+    /// The stored pull request, when it is the Owned branch's on the repository
+    /// `scope`'s remote names now: the one test of whether it may be shown or
+    /// acted on (ADR 0272).
+    pub(super) fn current(&self, scope: &Scope) -> Option<&PrSnapshot> {
+        let repo = self.repository(scope)?;
+        let ours = |pr: &PrRef| pr.head == scope.branch && pr.belongs_to(repo);
+        self.snapshot.as_ref().filter(|snapshot| ours(&snapshot.pr))
+    }
+}
+
 fn encode(value: &impl Serialize) -> Result<String, StoreError> {
     serde_json::to_string(value).map_err(|error| StoreError::Encode(error.to_string()))
 }
@@ -108,7 +146,8 @@ fn decode<T: for<'de> Deserialize<'de> + Default>(text: Option<&str>) -> T {
         .unwrap_or_default()
 }
 
-/// Reads `workspace`'s row.
+/// Reads `workspace`'s row. Threads count only beside a verified repository: an
+/// earlier daemon could leave the ones of a pull request it no longer had.
 fn stored(connection: &Connection, workspace: WorkspaceId) -> Result<Stored, StoreError> {
     let id = workspace.to_string();
     let snapshot = connection
@@ -135,12 +174,14 @@ fn stored(connection: &Connection, workspace: WorkspaceId) -> Result<Stored, Sto
         .optional()?;
     let mut stored = Stored::default();
     if let Some((snapshot, fetched_at, checks_seen_at, failure)) = snapshot {
-        stored.snapshot = decode(Some(&snapshot));
+        if let Some(row) = decode::<Option<Row>>(Some(&snapshot)) {
+            (stored.snapshot, stored.verified) = (Some(row.snapshot), row.verified);
+        }
         stored.fetched_at = Some(fetched_at);
         stored.checks_seen_at = checks_seen_at;
         stored.failure = decode(failure.as_deref());
     }
-    if let Some((threads, at)) = threads {
+    if let Some((threads, at)) = threads.filter(|_| stored.verified.is_some()) {
         stored.threads = decode(Some(&threads));
         stored.threads_at = Some(at);
     }
@@ -160,8 +201,8 @@ pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) -> Stored
         })
 }
 
-/// Writes `workspace`'s pull request row, and its threads when they were
-/// read.
+/// Writes `workspace`'s pull request row, and its threads or that there are
+/// none read.
 pub(in crate::review) fn save(shared: &Shared, workspace: WorkspaceId, stored: &Stored) {
     let written = shared
         .state
@@ -175,12 +216,16 @@ pub(in crate::review) fn save(shared: &Shared, workspace: WorkspaceId, stored: &
 fn put(sql: &Transaction<'_>, workspace: WorkspaceId, stored: &Stored) -> Result<(), StoreError> {
     let id = workspace.to_string();
     let failure = stored.failure.as_ref().map(encode).transpose()?;
+    let row = stored.snapshot.clone().map(|snapshot| Row {
+        snapshot,
+        verified: stored.verified.clone(),
+    });
     sql.execute(
         "INSERT OR REPLACE INTO pr_snapshots
          (workspace, snapshot, fetched_at, checks_seen_at, failure) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             id,
-            encode(&stored.snapshot)?,
+            encode(&row)?,
             stored.fetched_at.unwrap_or_default(),
             stored.checks_seen_at,
             failure
@@ -192,6 +237,8 @@ fn put(sql: &Transaction<'_>, workspace: WorkspaceId, stored: &Stored) -> Result
              VALUES (?1, ?2, ?3)",
             params![id, encode(&stored.threads)?, at],
         )?;
+    } else {
+        sql.execute("DELETE FROM github_threads WHERE workspace = ?1", [&id])?;
     }
     Ok(())
 }

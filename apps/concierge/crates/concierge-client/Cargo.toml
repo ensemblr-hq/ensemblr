@@ -14,7 +14,6 @@ concierge-protocol.workspace = true
 ensemblr-socket.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
-tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

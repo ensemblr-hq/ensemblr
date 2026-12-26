@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use concierge_client::{
@@ -19,7 +20,7 @@ use crate::model::grants::HELD_BACK;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{
-    FakeDaemon, done, files, refused, refusing_when_released, wait_until,
+    FakeDaemon, done, files, gate, refused, refusing_when_released, wait_until,
 };
 use crate::state::task::{TaskFeed, TaskModel};
 
@@ -648,24 +649,27 @@ fn a_message_refused_after_its_task_closed_comes_back_in_its_draft(cx: &mut Test
     assert_eq!(draft_text(&app, cx).as_deref(), Some("Plan my week"));
 }
 
-/// A daemon that finds one file named after each query, and takes its time
-/// over `slow`.
-fn finder(slow: &'static str) -> FakeDaemon {
-    FakeDaemon::start(move |request| match request["type"].as_str() {
+/// A daemon that finds one file named after each query, and holds its answer
+/// about `slow` until the sender returned with it is dropped.
+fn finder(slow: &'static str) -> (FakeDaemon, Sender<()>) {
+    let (release, hold) = gate();
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("find_files") => {
             let query = request["query"].as_str().unwrap_or_default().to_owned();
             if query == slow {
-                std::thread::sleep(Duration::from_millis(300));
+                hold();
             }
             files(&[&format!("{query}.md")])
         }
         _ => refused("unsupported", "not in this test"),
-    })
+    });
+    (fake, release)
 }
 
+/// A pick is also in the draft at once, for a Task left right after.
 #[gpui::test]
 fn an_at_sign_searches_once_typing_pauses_and_a_pick_inserts_the_mention(cx: &mut TestAppContext) {
-    let fake = finder("");
+    let (fake, _release) = finder("");
     let (composer, _runtime) = connected(&fake, cx);
 
     type_text(&composer, "read @a", cx);
@@ -687,7 +691,6 @@ fn an_at_sign_searches_once_typing_pauses_and_a_pick_inserts_the_mention(cx: &mu
         Some("read @abc.md ".to_owned())
     );
     assert_eq!(listed(&composer, cx), None);
-    // The draft has the pick, for a Task left at once.
     let app = composer.read_with(cx, |composer, cx| composer.task().read(cx).app().clone());
     assert_eq!(draft_text(&app, cx).as_deref(), Some("read @abc.md "));
 }
@@ -696,7 +699,7 @@ fn an_at_sign_searches_once_typing_pauses_and_a_pick_inserts_the_mention(cx: &mu
 fn enter_picks_nothing_while_the_files_listed_are_for_what_was_typed_before(
     cx: &mut TestAppContext,
 ) {
-    let fake = finder("");
+    let (fake, _release) = finder("");
     let (composer, _runtime) = connected(&fake, cx);
     type_text(&composer, "@rep", cx);
     cx.executor().advance_clock(SEARCH_DELAY);
@@ -713,18 +716,20 @@ fn enter_picks_nothing_while_the_files_listed_are_for_what_was_typed_before(
     assert_eq!(picked.map(|edit| edit.text), Some("@report.md ".to_owned()));
 }
 
+/// The answer about "a" is let go after "@ab" is typed, and given time to
+/// arrive.
 #[gpui::test]
 fn files_found_for_what_was_typed_before_are_dropped(cx: &mut TestAppContext) {
-    let fake = finder("a");
+    let (fake, release) = finder("a");
     let (composer, _runtime) = connected(&fake, cx);
 
     type_text(&composer, "@a", cx);
     cx.executor().advance_clock(SEARCH_DELAY);
     cx.run_until_parked();
     type_text(&composer, "@ab", cx);
-    // Long enough for the answer about "a" to come back.
-    let typed = Instant::now();
-    wait_until(cx, |_| typed.elapsed() > Duration::from_millis(600));
+    drop(release);
+    let released = Instant::now();
+    wait_until(cx, |_| released.elapsed() > Duration::from_millis(300));
     assert_eq!(listed(&composer, cx), Some((Vec::new(), 0)));
     assert!(searching(&composer, cx));
 

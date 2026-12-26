@@ -1,5 +1,5 @@
 //! What an automation's row shows: off, on, changed or failing (ADR 0250).
-//! Pure: the daemon feeds it the stored fingerprint and the latest run.
+//! Pure: the daemon feeds it the stored approval and the latest run.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,24 +27,42 @@ impl AutomationState {
     }
 }
 
+/// The command approved on this Environment and the time it was enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Approval {
+    /// The SHA-256 of the command the user was shown.
+    pub fingerprint: [u8; 32],
+    /// When they turned it on, in milliseconds since the Unix epoch.
+    pub enabled_at: i64,
+    /// A fetch saw the declared command differ from the approved one; only
+    /// turning it on again clears it, whatever the declaration says since.
+    pub invalidated: bool,
+}
+
+impl Approval {
+    /// Whether this approval still covers the command with fingerprint
+    /// `command`: no fetch has seen it change and it is the one approved.
+    #[must_use]
+    pub fn approves(&self, command: [u8; 32]) -> bool {
+        !self.invalidated && self.fingerprint == command
+    }
+
+    /// When the interval counts from, in milliseconds since the Unix epoch:
+    /// `last_fired`, or the enable time when it never fired.
+    #[must_use]
+    pub fn since(&self, last_fired: Option<i64>) -> i64 {
+        last_fired.unwrap_or(self.enabled_at)
+    }
+}
+
 /// The state of an automation whose declared command has fingerprint
-/// `declared`.
-///
-/// `enabled` is the fingerprint stored when the user enabled it, `None` when
-/// they haven't. `invalidated` is whether a fetch ever saw the declared
-/// command differ from it: that stays `Changed` after the declaration is
-/// reverted, until the user enables it again. `failing` is whether a run
-/// failed and none has succeeded since.
+/// `declared`: `approval` is what the user approved, `None` when they haven't
+/// enabled it, and `failing` whether a run failed and none has succeeded since.
 #[must_use]
-pub fn state_of(
-    declared: [u8; 32],
-    enabled: Option<[u8; 32]>,
-    invalidated: bool,
-    failing: bool,
-) -> AutomationState {
-    match enabled {
+pub fn state_of(declared: [u8; 32], approval: Option<Approval>, failing: bool) -> AutomationState {
+    match approval {
         None => AutomationState::Off,
-        Some(approved) if invalidated || approved != declared => AutomationState::Changed,
+        Some(approval) if !approval.approves(declared) => AutomationState::Changed,
         Some(_) if failing => AutomationState::Failing,
         Some(_) => AutomationState::On,
     }
@@ -52,22 +70,56 @@ pub fn state_of(
 
 #[cfg(test)]
 mod tests {
-    use super::{AutomationState, state_of};
+    use super::{Approval, AutomationState, state_of};
     use crate::automation::declaration::command_fingerprint;
+
+    /// An approval of `echo hi`, turned on at 100.
+    ///
+    /// # Arguments
+    ///
+    /// * `invalidated` - whether a fetch saw the command change.
+    ///
+    /// # Returns
+    ///
+    /// The approval.
+    fn approval(invalidated: bool) -> Approval {
+        Approval {
+            fingerprint: command_fingerprint("echo hi"),
+            enabled_at: 100,
+            invalidated,
+        }
+    }
+
+    #[test]
+    fn approval_covers_only_the_unchanged_command() {
+        let same = command_fingerprint("echo hi");
+        let other = command_fingerprint("echo ho");
+        assert!(approval(false).approves(same));
+        assert!(!approval(false).approves(other));
+        assert!(!approval(true).approves(same));
+        assert!(!approval(true).approves(other));
+    }
+
+    #[test]
+    fn since_prefers_even_a_zero_or_earlier_firing() {
+        assert_eq!(approval(false).since(None), 100);
+        assert_eq!(approval(false).since(Some(0)), 0);
+        assert_eq!(approval(false).since(Some(99)), 99);
+        assert_eq!(approval(false).since(Some(101)), 101);
+    }
 
     #[test]
     fn an_automation_nobody_enabled_is_off() {
         let declared = command_fingerprint("echo hi");
-        assert_eq!(state_of(declared, None, false, false), AutomationState::Off);
-        assert_eq!(state_of(declared, None, true, true), AutomationState::Off);
+        assert_eq!(state_of(declared, None, false), AutomationState::Off);
+        assert_eq!(state_of(declared, None, true), AutomationState::Off);
     }
 
     #[test]
     fn a_changed_command_is_changed_whatever_the_last_run_did() {
-        let enabled = command_fingerprint("echo hi");
         let declared = command_fingerprint("echo ho");
         assert_eq!(
-            state_of(declared, Some(enabled), false, true),
+            state_of(declared, Some(approval(false)), true),
             AutomationState::Changed
         );
     }
@@ -76,11 +128,11 @@ mod tests {
     fn an_enabled_automation_is_failing_until_a_run_succeeds() {
         let print = command_fingerprint("echo hi");
         assert_eq!(
-            state_of(print, Some(print), false, true),
+            state_of(print, Some(approval(false)), true),
             AutomationState::Failing
         );
         assert_eq!(
-            state_of(print, Some(print), false, false),
+            state_of(print, Some(approval(false)), false),
             AutomationState::On
         );
         assert!(AutomationState::Failing.runs());
@@ -93,7 +145,7 @@ mod tests {
     fn a_command_reverted_after_a_change_stays_changed_until_enabled_again() {
         let print = command_fingerprint("echo hi");
         assert_eq!(
-            state_of(print, Some(print), true, false),
+            state_of(print, Some(approval(true)), false),
             AutomationState::Changed
         );
     }

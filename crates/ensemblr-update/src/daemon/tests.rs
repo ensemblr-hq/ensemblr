@@ -1,5 +1,6 @@
 //! Worker tests with disk fixtures and an injected startup installer. No server, service or swap.
 
+mod admission;
 mod manual;
 mod recovery;
 
@@ -12,47 +13,10 @@ use ensemblr_base::update::UpdateProgress;
 
 use super::*;
 
-/// An install can close the gate to new prompts while an admitted prompt reserves its turn.
-#[test]
-fn an_existing_admission_can_start_its_turn_while_install_waits() {
-    let (_folder, worker, _) = fixture(true);
-    let admitted = worker.admit_prompt().unwrap();
-    worker.set_installing_for_test(true);
-    assert!(worker.admit_prompt().is_none());
-    assert!(admitted.before_turn(|| {}));
-    worker.stop();
-    assert!(!admitted.before_turn(|| panic!("stopped")));
-}
 use crate::{Arch, Config, Platform, Progress, Staged, Target, layout::Layout};
 
 const CURRENT: &str = "0.2.6";
 const CANDIDATE: &str = "0.3.0";
-
-/// Idle publication follows reservation release so a waiting actor can wake once.
-#[test]
-fn a_rejected_admission_releases_before_ready_is_published() {
-    struct Admission<'a>(&'a Updates);
-    impl Drop for Admission<'_> {
-        fn drop(&mut self) {
-            assert_eq!(self.0.snapshot().state, UpdateState::Installing);
-        }
-    }
-    let (_folder, worker, _) = fixture(true);
-    let ready = UpdateState::Ready {
-        version: CANDIDATE.into(),
-    };
-    worker.set_state(ready.clone());
-    let mut desktop = None;
-    let (_, admitted) = worker
-        .reserve(CANDIDATE, InstallAction::Hint, |_| {
-            desktop = worker.register_client(App::Ensemblr, "ensemblr-app 0.3.0", true);
-            Ok(Admission(&worker))
-        })
-        .unwrap();
-    assert!(admitted.is_none());
-    assert_eq!(worker.snapshot().state, ready);
-    assert!(desktop.is_some());
-}
 
 /// A desktop connecting in candidate inspection defers the verified swap.
 #[test]
@@ -123,12 +87,9 @@ fn a_hint_treats_only_a_local_desktop_as_busy() {
         });
         let _desktop = client.and_then(|name| worker.register_client(App::Ensemblr, name, local));
         let (_, live) = worker
-            .reserve(CANDIDATE, InstallAction::Hint, |approved| {
-                assert_eq!(approved, 0);
-                Ok(())
-            })
+            .reserve(CANDIDATE, InstallAction::Hint, || 0)
             .unwrap();
-        assert_eq!(live.is_none(), deferred, "{client:?} {local}");
+        assert_eq!(!live, deferred, "{client:?} {local}");
     }
 }
 
@@ -141,6 +102,8 @@ async fn a_desktop_arriving_before_reservation_defers_the_hint_once() {
     };
     worker.set_state(ready.clone());
     let join = Arc::clone(&worker);
+    let desktop = Arc::new(Mutex::new(None));
+    let kept = Arc::clone(&desktop);
     assert_eq!(
         worker.receive_restart_hint(CANDIDATE.into()).as_deref(),
         Some(CANDIDATE)
@@ -149,11 +112,12 @@ async fn a_desktop_arriving_before_reservation_defers_the_hint_once() {
         .install(
             CANDIDATE.into(),
             InstallAction::Hint,
-            move |_| {
+            move || {
                 let desktop = join
                     .register_client(App::Ensemblr, "ensemblr-app 0.3.0", true)
                     .unwrap();
-                Ok(move |_| drop(desktop))
+                *kept.lock().unwrap() = Some(desktop);
+                0
             },
             async { panic!("a received hint must not be sent or swapped") },
         )
@@ -186,16 +150,13 @@ fn restart_approval_uses_the_count_at_reservation() {
             desktop: None,
         };
         assert!(matches!(
-            worker.reserve::<fn(bool)>(CURRENT, restart, |_| panic!("stale")),
+            worker.reserve(CURRENT, restart, || panic!("stale")),
             Err(UpdateRestart::Stale)
         ));
         assert_eq!(worker.snapshot(), old);
-        let result = worker.reserve(CANDIDATE, restart, |limit| {
-            check_approval(limit, count)?;
-            Ok(())
-        });
+        let result = worker.reserve(CANDIDATE, restart, || count);
         if eligible {
-            assert!(matches!(result, Ok((_, Some(())))));
+            assert!(matches!(result, Ok((_, true))));
         } else {
             assert!(
                 matches!(result, Err(UpdateRestart::TurnsRunning { count: actual }) if actual == count)
@@ -223,10 +184,10 @@ async fn a_stop_or_preference_change_can_run_during_local_admission() {
                     approved: 0,
                     desktop: None,
                 },
-                |_| {
+                || {
                     entered.send(()).unwrap();
                     release.recv_timeout(Duration::from_secs(2)).unwrap();
-                    Ok(())
+                    0
                 },
             )
         });
@@ -245,12 +206,12 @@ async fn a_stop_or_preference_change_can_run_during_local_admission() {
 }
 
 #[tokio::test]
-async fn an_install_waits_for_in_flight_prompt_admission() {
+async fn an_existing_admission_can_start_its_turn_while_install_waits() {
     let (_folder, worker, _) = fixture(true);
     worker.set_state(UpdateState::Ready {
         version: CANDIDATE.into(),
     });
-    let prompt = worker.admit_prompt().unwrap();
+    let prompt = worker.admit().unwrap();
     let release = Arc::clone(&worker);
     let waiting = tokio::task::spawn_blocking(move || {
         release.reserve(
@@ -259,7 +220,7 @@ async fn an_install_waits_for_in_flight_prompt_admission() {
                 approved: 0,
                 desktop: None,
             },
-            |_| Ok(()),
+            || 0,
         )
     });
     let mut state = worker.subscribe();
@@ -268,7 +229,7 @@ async fn an_install_waits_for_in_flight_prompt_admission() {
         .await
         .unwrap();
     assert!(!waiting.is_finished());
-    assert!(worker.admit_prompt().is_none());
+    assert!(worker.admit().is_none());
     drop(prompt);
     assert!(waiting.await.unwrap().is_ok());
 }
@@ -337,7 +298,7 @@ async fn developer_and_managed_builds_start_no_worker_or_install() {
                         approved: 0,
                         desktop: None
                     },
-                    |_| -> Result<fn(bool), _> { panic!("the install must not reach admission") },
+                    || panic!("the install must not reach admission"),
                     async {}
                 )
                 .await,
@@ -391,7 +352,7 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
                 approved: 0,
                 desktop: None,
             },
-            |_| -> Result<fn(bool), _> { Err(UpdateRestart::TurnsRunning { count: 2 }) },
+            || 2,
             async {},
         )
         .await;
@@ -406,7 +367,7 @@ async fn busy_refusal_does_not_defer_and_an_idle_quit_installs_only_at_startup()
         .install(
             CANDIDATE.into(),
             InstallAction::Defer,
-            |_| -> Result<fn(bool), _> { panic!("deferral must not check turn admission") },
+            || panic!("deferral must not check turn admission"),
             async {},
         )
         .await;
@@ -499,12 +460,12 @@ async fn a_hint_for_a_version_absent_from_the_feed_does_not_stage_an_update() {
 
     let mut states = worker.subscribe();
     worker.receive_available_hint("999.0.0".into());
-    tokio::time::timeout(Duration::from_secs(1), states.changed())
+    tokio::time::timeout(crate::test_support::PATIENCE, states.changed())
         .await
         .unwrap()
         .unwrap();
     tokio::time::timeout(
-        Duration::from_secs(1),
+        crate::test_support::PATIENCE,
         states.wait_for(|s| s.state == UpdateState::Idle),
     )
     .await
@@ -585,7 +546,7 @@ async fn stopping_cancels_a_restart_waiting_behind_a_blocked_check() {
             approved: 0,
             desktop: None,
         },
-        |_| -> Result<fn(bool), _> { panic!("a stopped worker must not reserve admission") },
+        || panic!("a stopped worker must not reserve admission"),
         async { panic!("a stopped worker must not publish a hint") },
     );
     tokio::pin!(request);
@@ -661,9 +622,7 @@ async fn an_extracted_appimage_with_only_appdir_checks_without_staging() {
                 .install(
                     CANDIDATE.into(),
                     action,
-                    |_| -> Result<fn(bool), _> {
-                        panic!("extracted copies cannot reserve admission")
-                    },
+                    || { panic!("extracted copies cannot reserve admission") },
                     async { panic!("extracted copies cannot send a restart hint") },
                 )
                 .await,

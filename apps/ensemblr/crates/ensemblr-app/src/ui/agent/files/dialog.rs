@@ -1,10 +1,8 @@
 //! The checkpoint picker and the restore dialog, both 560 wide (DL §4.1):
-//! a title, what a pick means, the list or the files that change, the
-//! notes that keep the user's work safe, then Cancel and the confirm,
-//! right-aligned. Each is a view that notifies itself when the daemon
-//! answers; the dialog layer only frames it.
+//! a title, what a pick means, the list or the files that change and the
+//! notes that keep the user's work safe. Each is a view that notifies itself
+//! when the daemon answers.
 
-use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
@@ -12,17 +10,17 @@ use std::ops::Range;
 use ensemblr_client::{CheckpointInfo, CheckpointPreview, SessionSummary};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, uniform_list,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, uniform_list,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::model::agent::files::undo;
 use crate::state::agent::files::{Load, Picker, Restore};
@@ -49,19 +47,12 @@ pub(super) fn open_picker(
     cx: &mut App,
 ) {
     let picker = cx.new(|cx| Picker::new(app, workspace, branchable, cx));
-    show_picker(picker, window, cx);
+    show_picker(&picker, window, cx);
 }
 
 /// Opens `picker` as a dialog.
-pub(crate) fn show_picker(picker: Entity<Picker>, window: &mut Window, cx: &mut App) {
-    // A list to pick from, with Cancel: no ×.
-    dialog::open(
-        Kind::Confirm,
-        Size::Medium,
-        window,
-        cx,
-        move |dialog, _, _| (words::PICKER_TITLE.into(), dialog.child(picker.clone())),
-    );
+pub(crate) fn show_picker(picker: &Entity<Picker>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, picker, window, cx);
 }
 
 /// Opens the restore dialog of `point`, its preview asked for now.
@@ -74,36 +65,12 @@ pub(super) fn open_restore(
     cx: &mut App,
 ) {
     let restore = cx.new(|cx| Restore::new(app, point, prompt, can_branch, cx));
-    show_restore(restore, window, cx);
+    show_restore(&restore, window, cx);
 }
 
 /// Opens `restore` as a dialog.
-pub(crate) fn show_restore(restore: Entity<Restore>, window: &mut Window, cx: &mut App) {
-    dialog::open(
-        Kind::Confirm,
-        Size::Medium,
-        window,
-        cx,
-        move |dialog, _, cx| {
-            // Mid-restore it stays up: its answer closes the dialog on top,
-            // which must still be this one.
-            let state = restore.read(cx);
-            let restoring = state.restoring;
-            // A restore that failed says so in the title, the reason below.
-            let title: SharedString = if state.failure.is_some() {
-                words::RESTORE_FAILED.into()
-            } else {
-                words::restore_title(state.prompt.as_deref()).into()
-            };
-            (
-                title,
-                dialog
-                    .keyboard(!restoring)
-                    .overlay_closable(!restoring)
-                    .child(restore.clone()),
-            )
-        },
-    );
+pub(crate) fn show_restore(restore: &Entity<Restore>, window: &mut Window, cx: &mut App) {
+    dialog::open(Size::Medium, restore, window, cx);
 }
 
 /// A line of secondary text.
@@ -151,13 +118,6 @@ fn skeleton(rows: usize, height: f32, cx: &App) -> impl IntoElement {
     }))
 }
 
-/// Cancel, which closes the dialog.
-fn cancel() -> Button {
-    Button::new("files-dialog-cancel")
-        .label(words::CANCEL)
-        .on_click(|_, window, cx| window.close_dialog(cx))
-}
-
 /// The list's bordered well, `rows` rows of `row` tall at most.
 fn well(rows: usize, most: usize, row: f32, cx: &App) -> gpui::Div {
     #[expect(clippy::cast_precision_loss, reason = "a handful of rows, as a height")]
@@ -170,19 +130,49 @@ fn well(rows: usize, most: usize, row: f32, cx: &App) -> gpui::Div {
         .overflow_hidden()
 }
 
+impl Dialog for Picker {
+    /// Returns the title, reflecting the last refusal using `cx`.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::PICKER_TITLE.into())
+    }
+
+    /// Returns the action label from the current view and work state in `cx`.
+    fn button(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::RESTORE.into())
+    }
+
+    /// Returns whether the loaded preview permits submission in `cx`.
+    fn ready(&self, _: &Context<'_, Self>) -> bool {
+        self.chosen().is_some()
+    }
+
+    /// The list, so ↑, ↓ and ↵ work at once.
+    fn first(&self, _: &App) -> Option<FocusHandle> {
+        Some(self.focus.clone())
+    }
+
+    /// Opens the selected checkpoint's restore once the picker has closed.
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let Some(info) = self.chosen() else {
+            return Task::ready(Ok(false));
+        };
+        let can_branch = self.branchable.is_some() && self.branchable == info.session;
+        let (app, point) = (self.app.clone(), (self.workspace, info.turn));
+        let prompt = Some(info.prompt.clone());
+        window.defer(cx, move |window, cx| {
+            open_restore(app, point, prompt, can_branch, window, cx);
+        });
+        Task::ready(Ok(true))
+    }
+}
+
 impl Render for Picker {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // The keyboard comes to the list as the dialog opens, so ↑ ↓ and ↵
-        // work at once.
-        let focus = self
-            .focus
-            .get_or_insert_with(|| {
-                let focus = cx.focus_handle();
-                focus.focus(window, cx);
-                focus
-            })
-            .clone();
-        let chosen = self.chosen().map(|info| info.turn);
+    /// Draws the current view in the supplied window and `cx`.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let body = match &self.rows {
             Load::Loading => skeleton(3, PICKER_ROW, cx).into_any_element(),
             Load::Failed(text) => failed(text.clone(), cx)
@@ -202,20 +192,14 @@ impl Render for Picker {
                 .into_any_element(),
         };
         v_flex()
-            .track_focus(&focus)
-            // ↑ ↓ move the selection, ↵ opens it, as Restore does.
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.modifiers.modified() {
                     return;
                 }
                 match event.keystroke.key.as_str() {
                     "up" => this.step(-1),
                     "down" => this.step(1),
-                    "enter" => {
-                        this.open_chosen(window, cx);
-                        cx.stop_propagation();
-                        return;
-                    }
                     _ => return,
                 }
                 cx.stop_propagation();
@@ -224,14 +208,6 @@ impl Render for Picker {
             .gap_3()
             .child(note(words::PICKER_NOTE, cx))
             .child(body)
-            .child(
-                h_flex().justify_end().gap_2().child(cancel()).child(
-                    Button::new("checkpoint-restore")
-                        .primary_action(chosen.is_some(), cx)
-                        .label(words::RESTORE)
-                        .on_click(cx.listener(|this, _, window, cx| this.open_chosen(window, cx))),
-                ),
-            )
     }
 }
 
@@ -242,20 +218,6 @@ fn list_box(rows: usize) -> gpui::Div {
     #[expect(clippy::cast_precision_loss, reason = "a handful of rows, as a height")]
     let shown = rows.min(PICKER_ROWS) as f32;
     div().h(px(shown * (PICKER_ROW + PICKER_GAP) - PICKER_GAP))
-}
-
-impl Picker {
-    /// Closes the picker and opens the selected checkpoint's restore.
-    fn open_chosen(&self, window: &mut Window, cx: &mut App) {
-        let Some(info) = self.chosen() else {
-            return;
-        };
-        let can_branch = self.branchable.is_some() && self.branchable == info.session;
-        let (app, point) = (self.app.clone(), (self.workspace, info.turn));
-        let prompt = Some(info.prompt.clone());
-        window.close_dialog(cx);
-        open_restore(app, point, prompt, can_branch, window, cx);
-    }
 }
 
 impl Picker {
@@ -308,9 +270,6 @@ fn picker_row(
     cx: &Context<'_, Picker>,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let (app, workspace, turn) = (picker.app.clone(), picker.workspace, info.turn);
-    let prompt = info.prompt.clone();
-    let can_branch = picker.branchable.is_some() && picker.branchable == info.session;
     let selected = ix == picker.selected;
     let row = v_flex()
         .id(("checkpoint", ix))
@@ -336,18 +295,11 @@ fn picker_row(
                 }),
         )
         .child(div().truncate().text_small().text_color(muted).child(meta))
-        .on_click(move |_, window, cx| {
-            window.close_dialog(cx);
-            let prompt = Some(prompt.clone());
-            open_restore(
-                app.clone(),
-                (workspace, turn),
-                prompt,
-                can_branch,
-                window,
-                cx,
-            );
-        });
+        .on_click(cx.listener(move |picker, _, window, cx| {
+            picker.selected = ix;
+            cx.notify();
+            dialog::submit(window, cx);
+        }));
     // The gap below every row but the last, inside its slot of the list.
     div()
         .h(px(PICKER_ROW + PICKER_GAP))
@@ -356,7 +308,47 @@ fn picker_row(
         .into_any_element()
 }
 
+impl Dialog for Restore {
+    /// A restore that failed says so in the title, the reason below.
+    fn title(&self, _: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if self.failure.is_some() {
+            words::RESTORE_FAILED.into()
+        } else {
+            words::restore_title(self.prompt.as_deref()).into()
+        })
+    }
+
+    /// Returns the action label from the current view and work state in `cx`.
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(if dialog::working(cx.entity_id()) {
+            words::RESTORING.into()
+        } else {
+            words::RESTORE.into()
+        })
+    }
+
+    /// Returns whether the loaded preview permits submission in `cx`.
+    fn ready(&self, _: &Context<'_, Self>) -> bool {
+        self.can_restore()
+    }
+
+    /// The Enter that picked the checkpoint mustn't also restore it.
+    fn variant(&self, _: &Context<'_, Self>) -> ButtonVariant {
+        ButtonVariant::Secondary
+    }
+
+    /// Submits the confirmed work through `cx`; returns its completion or refusal.
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        self.restore(window, cx)
+    }
+}
+
 impl Render for Restore {
+    /// Draws the current view in the supplied window and `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let commits = match &self.preview {
             Load::Ready(preview) => preview.commits_since,
@@ -369,7 +361,6 @@ impl Render for Restore {
                 .into_any_element(),
             Load::Ready(preview) => files(preview, cx).into_any_element(),
         };
-        let can = self.can_restore();
         v_flex()
             .gap_3()
             .child(body)
@@ -390,18 +381,6 @@ impl Render for Restore {
             .when_some(self.failure.clone(), |column, text| {
                 column.child(failed(text, cx))
             })
-            .child(
-                h_flex().justify_end().gap_2().child(cancel()).child(
-                    Button::new("restore-files")
-                        .primary_action(can, cx)
-                        .label(if self.restoring {
-                            words::RESTORING
-                        } else {
-                            words::RESTORE
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
-                ),
-            )
     }
 }
 

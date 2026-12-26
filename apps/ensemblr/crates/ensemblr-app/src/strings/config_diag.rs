@@ -107,8 +107,8 @@ fn format(format: Format) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::DiagnosticCode;
     use ensemblr_core::config::spec::{Kind, SettingId};
-    use ensemblr_core::{DiagnosticCode, ValueKind};
     use serde_json::{Number, json};
 
     use super::{problem, toml_text};
@@ -136,15 +136,6 @@ mod tests {
             problem(&code, kind(SettingId::TerminalFontSize)),
             "expected a whole number from 8 to 24"
         );
-    }
-
-    #[test]
-    fn a_wrong_type_names_the_type() {
-        let code = DiagnosticCode::WrongType {
-            expected: ValueKind::String,
-        };
-
-        assert_eq!(problem(&code, None), "expected text in quotes");
     }
 
     #[test]

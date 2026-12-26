@@ -85,8 +85,6 @@ agent-files-undo-bring-back = 恢復
 agent-files-branch = 同時在這裡建立對話分支
 # Asks the daemon again after a load failed.
 agent-files-retry = 重試
-# The dialog's Cancel.
-agent-files-cancel = 取消
 # The dialog's confirm.
 agent-files-restore = 還原檔案
 # The confirm while the restore runs.

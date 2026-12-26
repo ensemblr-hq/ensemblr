@@ -244,7 +244,6 @@ chat-activity-stop-refused = Харнесс отказался останови�
 # The stop's reply never came.
 chat-activity-stop-unknown = Остановка отправлена, но результат неизвестен. Его покажет следующее обновление.
 
-
 # A running task's name in a counted list; the trigger joins these with a dot. $count is how many.
 chat-activity-count-running = выполняется: { $count }
 chat-activity-count-stopping = останавливается: { $count }

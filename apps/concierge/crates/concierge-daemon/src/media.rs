@@ -246,6 +246,7 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
     let places = local::Places {
         directories,
         files: outputs,
+        resolved: None,
     };
     Ok((places, layout.working_directory(&record)))
 }

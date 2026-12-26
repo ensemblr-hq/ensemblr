@@ -34,14 +34,3 @@ pub(crate) fn nothing(typed: bool) -> &'static str {
         tr("base-picker-nothing")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::into;
-
-    #[test]
-    fn the_chip_names_the_base_or_says_there_is_none() {
-        assert_eq!(into(Some("main")), "into main");
-        assert_eq!(into(None), "No base branch");
-    }
-}

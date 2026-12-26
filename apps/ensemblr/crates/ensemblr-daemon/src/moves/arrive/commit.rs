@@ -27,7 +27,8 @@ struct OldCopy {
 }
 
 /// Takes the events and rows in and makes the Workspace live. Idempotent: a
-/// second `Commit` answers the summary again.
+/// second `Commit` answers the summary again. Commits the arrival `mv` in
+/// `shared`, refreshes the Backlog and returns the Workspace's summary.
 ///
 /// # Errors
 ///
@@ -133,7 +134,8 @@ fn old_copy(shared: &Shared, workspace: WorkspaceId) -> Option<OldCopy> {
 }
 
 /// Folds the Workspace's events again, now the log holds the arrival, and
-/// makes it the record: live, ready, its setup not run.
+/// makes it the record: live, ready, its setup not run. Review events fold
+/// apart from the Workspace's record (`review::records`).
 fn live(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -161,12 +163,11 @@ fn live(
     let folded = read.iter().fold(None, |state, event| {
         events::fold_workspace(state, workspace, event)
     });
-    // Review events fold apart from the Workspace's record (`review::records`).
     shared.review.records.rebuild(workspace, &read);
     let folded = folded.ok_or_else(|| failed("the arrived Workspace doesn't fold"))?;
     let settings = settings::read(&place.path);
-    shared.state.records().workspaces.insert(
-        workspace,
+    workspaces::insert(
+        shared,
         WorkspaceEntry {
             workspace: folded,
             place,

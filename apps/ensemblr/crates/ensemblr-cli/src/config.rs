@@ -77,7 +77,7 @@ pub(crate) async fn config(client: &Client, command: ConfigCommand) -> Result<()
 /// `config.json` as the daemon has it now.
 async fn snapshot(client: &Client) -> Result<Box<ConfigSnapshot>, CliError> {
     let subscription = client.subscribe_config().await?;
-    Ok(subscription.current().clone())
+    Ok(subscription.start().clone())
 }
 
 fn setting(key: &str) -> Result<SettingId, CliError> {

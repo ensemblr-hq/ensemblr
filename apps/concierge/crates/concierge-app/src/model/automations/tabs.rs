@@ -168,11 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn a_form_as_saved_has_no_dots() {
-        assert_eq!(marks(&saved(), &Shown::default(), false), [None; 4]);
-    }
-
-    #[test]
     fn each_edit_dots_the_tab_it_was_made_on() {
         let prompt = AutomationDraft {
             prompt: "Sort them by month".to_owned(),

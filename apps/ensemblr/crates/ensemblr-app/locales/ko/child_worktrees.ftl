@@ -43,9 +43,6 @@ child-worktrees-mark-discarded = 폐기됨
 # The confirm before a discard: what happens to the work.
 child-worktrees-discard-body = 세션을 닫고 워크트리를 제거해요. 작업 내용은 Git의 스냅샷 참조로 남아 사라지지 않아요.
 
-# The confirm's cancel button.
-child-worktrees-cancel = 취소
-
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = 하위 워크트리에서 새 채팅
 

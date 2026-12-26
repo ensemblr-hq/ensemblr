@@ -1,7 +1,7 @@
-//! Linear's quiet reads: the list and the open issue read again with no
-//! spinner, no failure shown, and nothing under the user's hands replaced
-//! (ADR 0238). They run on the timer, on the window's activation, on the
-//! daemon's push and when the editor closes.
+//! The Issues view's list reads, and Linear's quiet ones: the list and the
+//! open issue read again with no spinner, no failure shown, and nothing under
+//! the user's hands replaced (ADR 0238). The quiet ones run on the timer, on
+//! the window's activation, on the daemon's push and when the editor closes.
 
 use ensemblr_client::ClientError;
 use std::collections::BTreeSet;
@@ -10,8 +10,9 @@ use ensemblr_client::integrations::{IssueComment, IssueDetail, LinearList, Track
 use ensemblr_core::integrations::{LinearIssueId, TrackerKey};
 use gpui::Context;
 
-use super::{AppState, View};
+use super::{AppState, View, failures};
 use crate::model::issues::pacing;
+use crate::model::issues::reads::ListRead;
 
 impl AppState {
     /// Reads the list and the open issue again, quietly: what the timer
@@ -21,7 +22,7 @@ impl AppState {
     ///
     /// * `cx` - The app state's context.
     pub(crate) fn refresh_issues_quietly(&mut self, cx: &mut Context<'_, Self>) {
-        self.read_issues_quietly(false, cx);
+        self.read_list(ListRead::Quiet, cx);
         self.refresh_open_issue(cx);
     }
 
@@ -41,7 +42,7 @@ impl AppState {
         if self.view() != View::Issues {
             return;
         }
-        self.read_issues_quietly(true, cx);
+        self.read_list(ListRead::Cached, cx);
         let open_was_written = self.issues.detail.as_ref().is_some_and(|detail| {
             matches!(&detail.issue.key, TrackerKey::Linear { issue, .. } if written.contains(issue))
         });
@@ -50,67 +51,74 @@ impl AppState {
         }
     }
 
-    /// Reads the list for the filters again without the spinner, without
-    /// asking for the organizations' choices or re-running the search, and
-    /// without a failure replacing the list shown. A read the user started
-    /// since, or one still on its way, wins; a `cache_only` read asked for
-    /// meanwhile waits for that answer and then runs. A `cache_only` read
-    /// uses the daemon's cache. `cx` applies the result to this app state.
-    fn read_issues_quietly(&mut self, cache_only: bool, cx: &mut Context<'_, Self>) {
+    /// Reads the list for the filters as `read` says and applies the answer
+    /// through `cx`, unless [`ListReads`](crate::model::issues::reads::ListReads)
+    /// lets the running read win or a later one replaces this one. A quiet or
+    /// cache read asks only while a Tracker account is connected, ends no
+    /// spinner and shows no failure. A `Cached` read turned away meanwhile runs
+    /// after this answer, while the Issues view still shows.
+    pub(super) fn read_list(&mut self, read: ListRead, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
-        if !self.issues.connected() {
+        let shown = matches!(read, ListRead::Shown { .. });
+        if !shown && !self.issues.connected() {
             return;
         }
-        if self.issues.refreshing || (cache_only && self.issues.quiet_remote) {
-            self.issues.cache_pending |= cache_only;
+        let Some(number) = self.issues.reads.begin(read) else {
             return;
+        };
+        if shown {
+            self.issues.failure = None;
         }
-        self.issues.quiet_request = self.issues.quiet_request.wrapping_add(1);
-        self.issues.quiet_remote = !cache_only;
-        let (request, listed) = (self.issues.quiet_request, self.issues.list_request);
         let filter = self.issues.filter.clone();
         let asked = io.run({
             let client = client.clone();
             async move {
-                if cache_only {
-                    client.linear_issues_cached(filter).await
-                } else {
-                    client.linear_issues_quiet(filter).await
+                match read {
+                    ListRead::Shown { force: true } => client.linear_issues_synced(filter).await,
+                    ListRead::Shown { force: false } => client.linear_issues(filter).await,
+                    ListRead::Quiet => client.linear_issues_quiet(filter).await,
+                    ListRead::Cached => client.linear_issues_cached(filter).await,
                 }
             }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
-                if app.issues.quiet_request != request {
+                if !app.issues.reads.end(number) {
                     return;
                 }
-                app.issues.quiet_remote = false;
-                if app.issues.list_request == listed {
-                    match answer {
-                        Ok(list) => app.take_quiet_list(list, cache_only, cx),
-                        Err(error) => {
-                            tracing::debug!(%error, "Linear's list could not be read again");
-                        }
-                    }
+                app.take_list_answer(read, answer, cx);
+                if app.issues.reads.take_waiting() && app.view() == View::Issues {
+                    app.read_list(ListRead::Cached, cx);
                 }
-                app.run_pending_cache_read(cx);
             });
         })
         .detach();
     }
 
-    /// Runs the cache-only read that was asked for while another read was
-    /// on its way, if the Issues view still shows.
-    ///
-    /// # Arguments
-    ///
-    /// * `cx` - The app state's context.
-    pub(super) fn run_pending_cache_read(&mut self, cx: &mut Context<'_, Self>) {
-        if std::mem::take(&mut self.issues.cache_pending) && self.view() == View::Issues {
-            self.read_issues_quietly(true, cx);
+    /// Applies the daemon's `answer` to `read`, notifying through `cx`: a
+    /// shown read takes the rows or says why it failed, a quiet one takes the
+    /// rows if they changed.
+    fn take_list_answer(
+        &mut self,
+        read: ListRead,
+        answer: Result<LinearList, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let shown = matches!(read, ListRead::Shown { .. });
+        match answer {
+            Ok(list) if shown => {
+                self.issues.set_list(list.issues, list.narrowed);
+                cx.notify();
+            }
+            Ok(list) => self.take_quiet_list(list, read == ListRead::Cached, cx),
+            Err(error) if shown => {
+                self.issues.failure = Some(failures::of(&error).clone());
+                cx.notify();
+            }
+            Err(error) => tracing::debug!(%error, "Linear's list could not be read again"),
         }
     }
 

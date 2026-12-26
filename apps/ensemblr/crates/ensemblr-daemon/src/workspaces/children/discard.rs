@@ -71,6 +71,13 @@ pub(crate) async fn discard_all(
     Ok(())
 }
 
+/// [`discard`] for `worktree` of `workspace`, under the operation lock its
+/// caller holds: snapshots the child, records it discarded and removes it from
+/// disk. The snapshot's ref name.
+///
+/// # Errors
+///
+/// An unknown or ended child, a failed capture, or a store failure.
 async fn discard_locked(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -96,7 +103,6 @@ async fn discard_locked(
     }
     teardown::remove(shared, located.gone(), delete_branch).await;
     super::refresh(shared, workspace).await;
-    workspaces::publish(shared, workspace);
     Ok(name)
 }
 

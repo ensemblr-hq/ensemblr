@@ -34,7 +34,8 @@ use crate::{review, workspaces};
 ///
 /// [`Failure::WorkspaceBusy`] while another operation holds it,
 /// [`Failure::NoLiveWorkspace`] unless it is live and ready,
-/// [`Failure::NotMerged`] unless its pull request merged,
+/// [`Failure::NotMerged`] unless its pull request merged into the repository
+/// its remote names, before the base is fetched and after,
 /// [`Failure::UncommittedWouldBeOverwritten`] when the move would rewrite
 /// files with uncommitted changes, and what git fails with.
 pub(crate) async fn continue_on(
@@ -43,7 +44,7 @@ pub(crate) async fn continue_on(
 ) -> Result<Response, Failure> {
     let held = shared.state.workspace_lock(workspace)?;
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let merged = merged_pr(shared, workspace)?;
+    let merged = merged_pr(shared, workspace).await?;
     let (current, root) = names::current(shared, workspace)?;
     let repo = workspaces::git(shared, workspace)?;
     let (start, notice) = git::start(&shared.config, &repo, &root, merged.head).await?;
@@ -55,6 +56,9 @@ pub(crate) async fn continue_on(
             .ok_or(Failure::Internal)?;
         let branch = BranchName::new(name.clone())
             .map_err(|_| Failure::InvalidBranchName { branch: name })?;
+        if merged_pr(shared, workspace).await? != merged {
+            return Err(Failure::NotMerged);
+        }
         git::switch(&shared.config, &worktree, &branch, &start).await?;
         branch
     };
@@ -80,6 +84,7 @@ pub(crate) async fn continue_on(
 }
 
 /// What `workspace`'s merged request left to continue from.
+#[derive(PartialEq, Eq)]
 struct Merged {
     /// The head it merged at.
     head: CommitId,
@@ -88,8 +93,9 @@ struct Merged {
 }
 
 /// The pull or merge request `workspace` merged, as [`Merged`].
-fn merged_pr(shared: &Shared, workspace: WorkspaceId) -> Result<Merged, Failure> {
-    review::last_pr(shared, workspace)
+async fn merged_pr(shared: &Shared, workspace: WorkspaceId) -> Result<Merged, Failure> {
+    review::current_pr(shared, workspace)
+        .await
         .filter(|pr| matches!(pr.state, PrState::Merged { .. }))
         .map(|pr| Merged {
             head: pr.head,

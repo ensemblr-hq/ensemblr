@@ -36,8 +36,6 @@ environments-none-added = Nessun altro computer. Aggiungine uno per eseguire age
 environments-remove-body = Ensemblr smette di connettersi a questo computer. Lì non cambia nulla: spazi di lavoro e sessioni restano dove sono e puoi aggiungerlo di nuovo.
 # Its button.
 environments-remove-ok = Rimuovi
-# The Cancel button.
-environments-cancel = Annulla
 # How an Environment stands, as the chip says.
 environments-state-ready = Connesso
 # Connecting.

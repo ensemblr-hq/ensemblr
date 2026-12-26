@@ -6,6 +6,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc::Sender;
 
 use ensemblr_client::{SavedSummary, SessionDetail, SessionState, TerminalInfo};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
@@ -20,7 +21,7 @@ use crate::model::chat::draft::Draft;
 use crate::model::chat::{SendKey, TabKey};
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::state::fake_daemon::FakeDaemon;
+use crate::state::fake_daemon::{FakeDaemon, gate};
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::chat::view::tests::{
@@ -215,9 +216,10 @@ fn a_bang_reaches_its_session_though_the_tab_was_left_while_the_shell_started(
 ) {
     FakeDaemon::allow(cx);
     let sessions = vec![session(5, SessionState::Idle, 0)];
-    let fake = fake(sessions, |request| match request["type"].as_str() {
+    let (release, hold) = gate();
+    let fake = fake(sessions, move |request| match request["type"].as_str() {
         Some("terminal") => {
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            hold();
             Some(shell_started())
         }
         Some("send_message") => Some(json!({"ok": {"type": "sent", "disposition": "start"}})),
@@ -229,6 +231,7 @@ fn a_bang_reaches_its_session_though_the_tab_was_left_while_the_shell_started(
     cx.simulate_input("!cargo test");
     cx.simulate_keystrokes("enter");
     run(&chat, ChatTabCommand::NewTab, cx);
+    drop(release);
     settle(cx, |_| fake.requests("send_message").len() == 1);
 
     let sent = &fake.requests("send_message")[0];
@@ -236,15 +239,18 @@ fn a_bang_reaches_its_session_though_the_tab_was_left_while_the_shell_started(
     assert_eq!(sent["message"]["tokens"][0]["attachment"]["path"], SHELL);
 }
 
-/// A fake daemon whose Dock Shell start is refused after a pause.
-fn refusing_shell() -> FakeDaemon {
+/// A fake daemon that refuses a Dock Shell start once the sender returned
+/// with it is dropped.
+fn refusing_shell() -> (FakeDaemon, Sender<()>) {
     let sessions = vec![session(5, SessionState::Idle, 0)];
-    fake(sessions, |request| {
+    let (release, hold) = gate();
+    let daemon = fake(sessions, move |request| {
         (request["type"] == "terminal").then(|| {
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            hold();
             json!({"err": {"code": "no_live_workspace"}})
         })
-    })
+    });
+    (daemon, release)
 }
 
 /// What the shown composer's strip says.
@@ -262,13 +268,14 @@ fn said(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Option<Strin
 #[gpui::test]
 fn a_refused_bang_waits_for_the_left_tabs_next_composer_with_why(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
-    let fake = refusing_shell();
+    let (fake, release) = refusing_shell();
     let (app, _runtime) = connected(&fake, 1, cx);
     let (chat, cx) = window(&app, cx);
 
     cx.simulate_input("!cargo test");
     cx.simulate_keystrokes("enter");
     run(&chat, ChatTabCommand::NewTab, cx);
+    drop(release);
     settle(cx, |cx| {
         cx.update(|_, cx| {
             app.read(cx)
@@ -287,12 +294,13 @@ fn a_refused_bang_waits_for_the_left_tabs_next_composer_with_why(cx: &mut TestAp
     );
 }
 
+/// The next edit keeps the command in the draft.
 #[gpui::test]
 fn a_refused_bang_reaches_the_composer_showing_when_the_tab_was_left_and_reopened(
     cx: &mut TestAppContext,
 ) {
     FakeDaemon::allow(cx);
-    let fake = refusing_shell();
+    let (fake, release) = refusing_shell();
     let (app, _runtime) = connected(&fake, 1, cx);
     let (chat, cx) = window(&app, cx);
 
@@ -301,10 +309,10 @@ fn a_refused_bang_reaches_the_composer_showing_when_the_tab_was_left_and_reopene
     run(&chat, ChatTabCommand::NewTab, cx);
     run(&chat, ChatTabCommand::GoToTab(1), cx);
     assert_eq!(field(&chat, cx), "", "the new composer starts empty");
+    drop(release);
     settle(cx, |cx| field(&chat, cx) == "!cargo test");
 
     assert!(said(&chat, cx).is_some(), "the strip says why");
-    // The next edit keeps the command in the draft.
     cx.simulate_input(" --all");
     assert_eq!(draft(&app, &chat, cx).message.text, "!cargo test --all");
 }
@@ -312,12 +320,13 @@ fn a_refused_bang_reaches_the_composer_showing_when_the_tab_was_left_and_reopene
 #[gpui::test]
 fn a_refused_bang_returns_to_the_open_tabs_field_with_why(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
-    let fake = refusing_shell();
+    let (fake, release) = refusing_shell();
     let (app, _runtime) = connected(&fake, 1, cx);
     let (chat, cx) = window(&app, cx);
 
     cx.simulate_input("!cargo test");
     cx.simulate_keystrokes("enter");
+    drop(release);
     settle(cx, |cx| field(&chat, cx) == "!cargo test");
 
     assert!(said(&chat, cx).is_some(), "the strip says why");

@@ -1,44 +1,104 @@
-//! An agent's Questions as both apps' prompts step through them: which
-//! Question is open, the choice the keyboard is on, and the user's answers
-//! as far as they got. Plain data, no GPUI: each app keeps a [`Form`] of
-//! its own Question type and turns the drafts into its own reply.
+//! An agent's Questions as the card both apps draw: one Question at a time,
+//! its options and a free-text choice, and with more than one a review of
+//! every answer before they are sent.
 //!
-//! Each Question lists the agent's options and then a free-text choice
-//! ("Other"), a field the prompt adds itself. With more than one Question
-//! the prompt steps through them and ends on a review of every answer
-//! before it sends them.
+//! [`QuestionCard`] owns the answers as far as they got, its keyboard
+//! (`keys`) and the sending of them. An app says which Questions wait and how
+//! an answer reaches the agent.
+//!
+//! The card measures itself: its width decides whether a preview goes beside
+//! the options or under them. In a window it is never taller than the window
+//! allows: its header and footer stay put while the Question, its choices,
+//! the preview and the note scroll between them, and `reveal` keeps the choice
+//! the keyboard is on in view.
 
-/// Where the prompt is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
-    /// On one Question, by its index.
-    Question(usize),
-    /// On the review of every answer, before sending them.
-    Review,
-}
+use std::rc::Rc;
+use std::time::Duration;
 
-/// What Enter did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Confirmed {
-    /// Nothing: the free-text choice has the keyboard in a Question that
-    /// isn't multi-select, and nothing is typed in it.
-    Stayed,
-    /// Went on to the next Question or the review.
-    Moved,
-    /// The answers are ready to send.
-    Send,
-}
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
+};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::scroll::{ScrollableElement as _, ScrollbarAxis};
+use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
-/// What the prompt needs to know of one Question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shape {
-    /// How many options the agent listed; the free-text choice comes after.
-    pub options: usize,
-    /// Whether several choices can be picked.
+use crate::focus::{FocusNext, FocusPrevious};
+use crate::language::FollowsLanguage as _;
+use crate::parts::attention_card;
+use crate::theme;
+use crate::timeline::NEEDS_YOU_EDGE;
+use crate::words::{tr, tr_with};
+
+mod choices;
+mod footer;
+mod form;
+mod frame;
+mod keys;
+mod preview;
+mod reveal;
+#[cfg(test)]
+mod tests;
+
+use form::{Form, Step};
+
+/// The key context the card's own bindings live in.
+const CONTEXT: &str = "QuestionCard";
+
+/// How wide the card must be, inside its border, for a preview to go beside
+/// the options.
+const SIDE_BY_SIDE_WIDTH: f32 = 718.;
+
+/// How much of the window's height the card leaves to the rest of the view
+/// around it, and the least it keeps for itself.
+const WINDOW_ROOM: f32 = 200.;
+const LEAST_HEIGHT: f32 = 240.;
+
+/// How long a first Esc waits for the second that declines.
+const DECLINE_ARMED: Duration = Duration::from_secs(2);
+
+/// How tall the fade over the last visible row is.
+const FADE: f32 = 28.;
+
+/// One Question, as the agent asked it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    /// A short label for it, shown as a chip or a step.
+    pub header: String,
+    /// The whole question.
+    pub question: String,
+    /// Whether several options may be picked.
     pub multi_select: bool,
+    /// The options the agent offers.
+    pub options: Vec<Choice>,
 }
 
-/// What a [`Draft`] answers, in the parts each app's reply carries.
+/// One option of a [`Question`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// Exactly what the agent wrote: the reply repeats it. The card turns a
+    /// trailing "(Recommended)" into a tag.
+    pub label: String,
+    /// What picking it means.
+    pub description: String,
+    /// A mockup, snippet or comparison to show beside it, in Markdown or as a
+    /// drawing.
+    pub preview: Option<String>,
+}
+
+/// What the card shows for one request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The Harness's name, as text (ADR 0131).
+    pub agent: SharedString,
+    /// The Questions, in the agent's order.
+    pub questions: Vec<Question>,
+}
+
+/// The user's answer to one Question; nothing picked and no text leaves it
+/// unanswered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     /// The labels of the options picked, exactly as the agent wrote them.
@@ -50,466 +110,543 @@ pub struct Reply {
     pub notes: Option<String>,
 }
 
-/// The user's answer to one Question so far.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Draft {
-    /// The options picked, by index, in the order the agent listed them.
-    /// At most one when the Question isn't multi-select.
-    picked: Vec<usize>,
-    /// What is typed under the free-text choice.
-    other: String,
-    /// Whether the free-text choice is chosen. Only counts with something
-    /// typed.
-    other_chosen: bool,
-    /// The note the user is adding to the answer.
-    notes: String,
-    /// Whether the note's field is open.
-    note_open: bool,
-}
-
-impl Draft {
-    /// The options picked, by index, in the agent's order.
-    #[must_use]
-    pub fn picked(&self) -> &[usize] {
-        &self.picked
-    }
-
-    /// Whether option `index` is picked.
-    #[must_use]
-    pub fn is_picked(&self, index: usize) -> bool {
-        self.picked.contains(&index)
-    }
-
-    /// Whether the free-text choice is chosen with something typed in it.
-    #[must_use]
-    pub fn has_other(&self) -> bool {
-        self.other_chosen && !self.other.trim().is_empty()
-    }
-
-    /// Whether the free-text choice is chosen, typed in or not.
-    #[must_use]
-    pub const fn is_other_chosen(&self) -> bool {
-        self.other_chosen
-    }
-
-    /// What is typed under the free-text choice.
-    #[must_use]
-    pub fn other(&self) -> &str {
-        &self.other
-    }
-
-    /// The note, as typed.
-    #[must_use]
-    pub fn notes(&self) -> &str {
-        &self.notes
-    }
-
-    /// Whether the note's field is open: the user opened it or wrote one.
-    #[must_use]
-    pub fn is_note_open(&self) -> bool {
-        self.note_open || !self.notes.trim().is_empty()
-    }
-
-    /// Whether the Question has an answer.
-    #[must_use]
-    pub fn is_answered(&self) -> bool {
-        !self.picked.is_empty() || self.has_other()
-    }
-
-    /// The reply this draft makes; `label` names option `n` as the agent
-    /// wrote it.
-    #[must_use]
-    pub fn answer(&self, label: impl Fn(usize) -> Option<String>) -> Reply {
-        Reply {
-            picked: self.picked.iter().filter_map(|&n| label(n)).collect(),
-            other: if self.other_chosen {
-                trimmed(&self.other)
-            } else {
-                None
-            },
-            notes: trimmed(&self.notes),
-        }
-    }
-
-    /// Picks choice `choice` of a Question shaped `shape`: one that isn't
-    /// multi-select swaps its answer for it, the free-text choice included;
-    /// a multi-select one toggles it.
-    fn pick(&mut self, choice: usize, shape: Shape) {
-        match (choice == shape.options, shape.multi_select) {
-            (true, true) => self.other_chosen = !self.other_chosen,
-            (true, false) => {
-                self.picked.clear();
-                self.other_chosen = true;
-            }
-            (false, true) => {
-                if let Some(at) = self.picked.iter().position(|&n| n == choice) {
-                    self.picked.remove(at);
-                } else {
-                    self.picked.push(choice);
-                    self.picked.sort_unstable();
-                }
-            }
-            (false, false) => {
-                self.picked = vec![choice];
-                self.other_chosen = false;
-            }
-        }
-    }
-
-    /// Where the keyboard goes when its Question opens: the first option
-    /// picked, else the free-text choice when chosen, else the first option.
-    fn first_choice(&self, shape: Shape) -> usize {
-        self.picked
-            .first()
-            .copied()
-            .unwrap_or(if self.other_chosen { shape.options } else { 0 })
-    }
-}
-
-/// The prompt for one request's Questions, of the app's type `Q`.
+/// What the user did with a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Form<Q> {
-    request: String,
-    questions: Vec<Q>,
-    shapes: Vec<Shape>,
-    drafts: Vec<Draft>,
-    step: Step,
-    /// The choice the keyboard is on in the open Question: an option's
-    /// index, or the number of options for the free-text choice.
-    focus: usize,
+pub enum Answer {
+    /// One reply per Question, in order.
+    Replies(Vec<Reply>),
+    /// The user declined to answer.
+    Decline,
 }
 
-impl<Q> Form<Q> {
-    /// The prompt for `questions`, answered under `request`, on its first
-    /// Question with nothing picked; `shape` says what each one offers.
-    pub fn new(request: String, questions: Vec<Q>, shape: impl Fn(&Q) -> Shape) -> Self {
-        let shapes = questions.iter().map(shape).collect();
-        let drafts = vec![Draft::default(); questions.len()];
+/// Where the card is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// In a window: a card with its own edge that scrolls inside. Esc twice
+    /// declines.
+    Window,
+    /// In a panel that is the card's surface and scrolls it. The card leaves
+    /// Esc to the panel, which closes on it while the Questions wait.
+    Panel,
+}
+
+/// A step of [`QuestionCard::stage`].
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staged {
+    /// A keystroke, written as GPUI parses it.
+    Press(&'static str),
+    /// Text typed into the field that has the keyboard.
+    Type(&'static str),
+}
+
+/// Binds navigation and fresh field Enter routing in `cx`; each app calls once at start.
+pub fn bind_keys(cx: &mut App) {
+    crate::dialog::unbind_field_enter("QuestionCard > Input", cx);
+    cx.bind_keys([
+        KeyBinding::new("tab", FocusNext, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", FocusPrevious, Some(CONTEXT)),
+    ]);
+}
+
+/// Takes a request and its answer to the agent; the task resolves to whether
+/// it arrived.
+type Send = Rc<dyn Fn(String, Answer, &mut App) -> Task<bool>>;
+
+/// Where the keyboard is, as the card shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keyboard {
+    /// Outside the card: the card's keys don't work, so it shows none of them.
+    Elsewhere,
+    /// In the note's field: the card's keys work, the choices stay unlit.
+    Note,
+    /// On the card itself or in the free-text field: the choice the keyboard
+    /// is on shows it.
+    Choices,
+}
+
+/// What the parts of the card need to know about it as it draws.
+#[derive(Debug, Clone, Copy)]
+struct Look {
+    place: Place,
+    /// The preview goes beside the options.
+    side_by_side: bool,
+    keyboard: Keyboard,
+    /// A first Esc asked whether to decline.
+    armed: bool,
+    /// An answer is on its way.
+    sending: bool,
+}
+
+/// The card for the Questions that wait.
+pub struct QuestionCard {
+    place: Place,
+    send: Send,
+    focus: FocusHandle,
+    /// The field under the free-text choice.
+    other: Entity<InputState>,
+    /// The field for a note on the answer.
+    notes: Entity<InputState>,
+    /// The Harness's name, for the words that say who asks.
+    agent: SharedString,
+    /// The Questions on screen and the answers to them.
+    form: Option<Form>,
+    /// The answer on its way. It stays once one arrived, until another
+    /// request is followed.
+    sending: Option<Task<()>>,
+    /// Whether the last answer didn't arrive.
+    failed: bool,
+    /// Set by a first Esc; a second Esc while it runs declines.
+    armed: Option<Task<()>>,
+    /// The card's width inside its border when last drawn.
+    width: Pixels,
+    /// Scrolls the Question, its choices, the preview and the note.
+    scroll: ScrollHandle,
+    /// The step and choice last brought into view.
+    revealed: Option<(Step, usize)>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl std::fmt::Debug for QuestionCard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("QuestionCard")
+            .field("place", &self.place)
+            .field("form", &self.form)
+            .finish_non_exhaustive()
+    }
+}
+
+impl QuestionCard {
+    /// A card with nothing to show in `place`, whose answers go out through
+    /// `send`. `send` runs inside the card's own update, so it must not touch
+    /// the card. The card runs one send at a time.
+    pub fn new(
+        place: Place,
+        send: impl Fn(String, Answer, &mut App) -> Task<bool> + 'static,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let other = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder_following(window, cx, || tr("ui-question-other-placeholder"))
+        });
+        let notes = cx.new(|cx| InputState::new(window, cx));
+        let subscriptions = vec![
+            cx.subscribe_in(
+                &other,
+                window,
+                |card, field, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        let text = field.read(cx).value().to_string();
+                        card.change(|form| form.set_other(&text), window, cx);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &notes,
+                window,
+                |card, field, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        let text = field.read(cx).value().to_string();
+                        card.change(|form| form.set_notes(&text), window, cx);
+                    }
+                },
+            ),
+            crate::language::observe_in(window, cx, |card, window, cx| {
+                card.name_the_note(window, cx);
+            }),
+        ];
         Self {
-            request,
-            questions,
-            shapes,
-            drafts,
-            step: Step::Question(0),
-            focus: 0,
+            place,
+            send: Rc::new(send),
+            focus: cx.focus_handle().tab_stop(true),
+            other,
+            notes,
+            agent: SharedString::default(),
+            form: None,
+            sending: None,
+            failed: false,
+            armed: None,
+            width: px(0.),
+            scroll: ScrollHandle::new(),
+            revealed: None,
+            _subscriptions: subscriptions,
         }
     }
 
-    /// What the answers go back under.
-    #[must_use]
-    pub fn request(&self) -> &str {
-        &self.request
-    }
-
-    /// The Questions, in the agent's order.
-    #[must_use]
-    pub fn questions(&self) -> &[Q] {
-        &self.questions
-    }
-
-    /// Where the prompt is.
-    #[must_use]
-    pub const fn step(&self) -> Step {
-        self.step
-    }
-
-    /// The choice the keyboard is on in the open Question.
-    #[must_use]
-    pub const fn focus(&self) -> usize {
-        self.focus
-    }
-
-    /// The answer to Question `index` so far.
-    #[must_use]
-    pub fn draft(&self, index: usize) -> Option<&Draft> {
-        self.drafts.get(index)
-    }
-
-    /// Every Question with its answer so far, in the agent's order.
-    pub fn answered(&self) -> impl Iterator<Item = (&Q, &Draft)> {
-        self.questions.iter().zip(&self.drafts)
-    }
-
-    /// Whether the prompt ends on a review: it asks more than one Question.
-    #[must_use]
-    pub fn has_review(&self) -> bool {
-        self.questions.len() > 1
-    }
-
-    /// The open Question, its index and its answer so far.
-    #[must_use]
-    pub fn current(&self) -> Option<(usize, &Q, &Draft)> {
-        let Step::Question(index) = self.step else {
-            return None;
-        };
-        Some((index, self.questions.get(index)?, self.drafts.get(index)?))
-    }
-
-    /// The open Question's index, shape and answer so far.
-    fn open(&self) -> Option<(usize, Shape, &Draft)> {
-        let Step::Question(index) = self.step else {
-            return None;
-        };
-        Some((index, *self.shapes.get(index)?, self.drafts.get(index)?))
-    }
-
-    /// The index the free-text choice has in the open Question's choices.
-    #[must_use]
-    pub fn other_index(&self) -> Option<usize> {
-        self.open().map(|(_, shape, _)| shape.options)
-    }
-
-    /// Whether the keyboard is on the free-text choice.
-    #[must_use]
-    pub fn is_on_other(&self) -> bool {
-        self.other_index() == Some(self.focus)
-    }
-
-    /// Moves the keyboard `delta` choices down the open Question, staying
-    /// inside its list.
-    pub fn move_focus(&mut self, delta: isize) {
-        if let Some(last) = self.other_index() {
-            self.focus = self.focus.saturating_add_signed(delta).min(last);
+    /// Shows the Questions waiting under the request `waiting` reads, or
+    /// nothing for `None`. The request on screen keeps its answers and costs
+    /// one string comparison: `asked` is read only for a new one. Returns
+    /// whether new Questions came, so the app can decide whether they may take
+    /// the keyboard.
+    pub fn follow(
+        &mut self,
+        waiting: impl for<'a> Fn(&'a App) -> Option<&'a str>,
+        asked: impl FnOnce(&App) -> Asked,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if self.form.as_ref().map(Form::request) == waiting(cx) {
+            return false;
         }
+        self.form = waiting(cx).map(str::to_owned).map(|request| {
+            let asked = asked(cx);
+            self.agent = asked.agent;
+            Form::new(request, asked.questions)
+        });
+        self.sending = None;
+        self.failed = false;
+        self.armed = None;
+        self.revealed = None;
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.name_the_note(window, cx);
+        self.fill(window, cx);
+        cx.notify();
+        self.form.is_some()
     }
 
-    /// Puts the keyboard on choice `choice` without picking it.
-    pub fn focus_on(&mut self, choice: usize) {
-        if self.other_index().is_some_and(|last| choice <= last) {
-            self.focus = choice;
+    /// Presses keys and types text as a user would, for a snapshot scene. A
+    /// decline it arms stays armed.
+    ///
+    /// # Panics
+    ///
+    /// A [`Staged::Press`] that GPUI can't parse as a keystroke.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn stage(&mut self, steps: &[Staged], window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
         }
-    }
-
-    /// Picks choice `choice` of the open Question and puts the keyboard on
-    /// it. A Question that isn't multi-select swaps its answer for it, the
-    /// free-text choice included; a multi-select one toggles it.
-    pub fn pick(&mut self, choice: usize) {
-        let Some((index, shape, _)) = self.open() else {
-            return;
-        };
-        if choice > shape.options {
-            return;
-        }
-        self.focus = choice;
-        if let Some(draft) = self.drafts.get_mut(index) {
-            draft.pick(choice, shape);
-        }
-    }
-
-    /// Picks the choice numbered `number` on screen, counting from one. In
-    /// a Question that isn't multi-select an option picked that way also
-    /// moves on to the next Question or the review, when there is one; the
-    /// free-text choice waits for its text. On the review, opens Question
-    /// `number`.
-    pub fn press_number(&mut self, number: usize) {
-        let Some(choice) = number.checked_sub(1) else {
-            return;
-        };
-        match self.step {
-            Step::Question(index) => {
-                let moves_on = self.number_moves_on()
-                    && self
-                        .open()
-                        .is_some_and(|(_, shape, _)| choice < shape.options);
-                self.pick(choice);
-                if moves_on {
-                    self.go_to(self.next_step(index));
+        for step in steps {
+            match *step {
+                Staged::Press(key) => {
+                    let Ok(keystroke) = gpui::Keystroke::parse(key) else {
+                        panic!("{key} is no keystroke");
+                    };
+                    self.press_as_typed(&keystroke, window, cx);
+                    if self.armed.is_some() {
+                        self.armed = Some(Task::ready(()));
+                    }
                 }
-            }
-            Step::Review => {
-                if choice < self.questions.len() {
-                    self.go_to(Step::Question(choice));
-                }
+                Staged::Type(text) => self.type_as_typed(text, window, cx),
             }
         }
     }
 
-    /// Whether a number picking an option of the open Question also moves
-    /// on: it isn't multi-select, and another Question or the review comes
-    /// after it.
-    #[must_use]
-    pub fn number_moves_on(&self) -> bool {
-        self.open().is_some_and(|(index, shape, _)| {
-            !shape.multi_select && (index + 1 < self.questions.len() || self.has_review())
-        })
-    }
-
-    /// Where the prompt goes on to from Question `index`: the next
-    /// Question, or the review after the last.
-    fn next_step(&self, index: usize) -> Step {
-        if index + 1 < self.questions.len() {
-            Step::Question(index + 1)
-        } else {
-            Step::Review
-        }
-    }
-
-    /// Space: picks the choice the keyboard is on.
-    pub fn toggle_focused(&mut self) {
-        self.pick(self.focus);
-    }
-
-    /// Takes what is typed under the free-text choice. Typing chooses it
-    /// and puts the keyboard on it, which in a Question that isn't
-    /// multi-select drops the option picked; clearing the field unchooses
-    /// it.
-    pub fn set_other(&mut self, text: &str) {
-        let Some((index, shape, _)) = self.open() else {
-            return;
-        };
-        let Some(draft) = self.drafts.get_mut(index) else {
-            return;
-        };
-        if draft.other == text {
-            return;
-        }
-        text.clone_into(&mut draft.other);
-        let typed = !text.trim().is_empty();
-        draft.other_chosen = typed;
-        if typed && !shape.multi_select {
-            draft.picked.clear();
-        }
-        if typed {
-            self.focus = shape.options;
-        }
-    }
-
-    /// Opens the open Question's note field.
-    pub fn open_note(&mut self) {
-        if let Some(draft) = self.open_draft() {
-            draft.note_open = true;
-        }
-    }
-
-    /// Takes the note typed for the open Question.
-    pub fn set_notes(&mut self, text: &str) {
-        if let Some(draft) = self.open_draft() {
-            text.clone_into(&mut draft.notes);
-        }
-    }
-
-    /// Enter. On a Question that isn't multi-select it picks the choice
-    /// the keyboard is on, then goes on: to the next Question, to the
-    /// review after the last, or, with one Question, straight to sending.
-    /// On the review it sends.
-    pub fn confirm(&mut self) -> Confirmed {
-        let Some((index, shape, draft)) = self.open() else {
-            return Confirmed::Send;
-        };
-        let on_other = self.focus == shape.options;
-        if on_other && !shape.multi_select && draft.other.trim().is_empty() {
-            return Confirmed::Stayed;
-        }
-        if !shape.multi_select && (!on_other || !draft.has_other()) {
-            self.pick(self.focus);
-        }
-        if index + 1 < self.questions.len() || self.has_review() {
-            self.go_to(self.next_step(index));
-            Confirmed::Moved
-        } else {
-            Confirmed::Send
-        }
-    }
-
-    /// Opens `step`, with the keyboard on the open Question's answer, or
-    /// its first option when it has none.
-    pub fn go_to(&mut self, step: Step) {
-        let valid = match step {
-            Step::Question(index) => index < self.questions.len(),
-            Step::Review => self.has_review(),
-        };
-        if !valid {
-            return;
-        }
-        self.step = step;
-        self.focus = self
-            .open()
-            .map_or(0, |(_, shape, draft)| draft.first_choice(shape));
-    }
-
-    /// Steps `delta` places through the Questions and the review, stopping
-    /// at either end.
-    pub fn step_by(&mut self, delta: isize) {
-        let count = self.questions.len() + usize::from(self.has_review());
-        let at = match self.step {
-            Step::Question(index) => index,
-            Step::Review => self.questions.len(),
-        };
-        let next = at.saturating_add_signed(delta).min(count.saturating_sub(1));
-        self.go_to(if next < self.questions.len() {
-            Step::Question(next)
-        } else {
-            Step::Review
+    /// Puts the note field's placeholder in the name of the Harness asking.
+    fn name_the_note(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let placeholder = tr_with(
+            "ui-question-note-for",
+            &[("agent", self.agent.as_str().into())],
+        );
+        self.notes.update(cx, |notes, cx| {
+            notes.set_placeholder(placeholder, window, cx);
         });
     }
 
-    /// What Question `index` is answered with, as the review shows it: the
-    /// labels `label` gives the picked options and the free text, joined
-    /// with ", ". `None` while it is unanswered.
-    pub fn summary_with<'a>(
-        &'a self,
-        index: usize,
-        label: impl Fn(&'a Q, usize) -> Option<&'a str>,
-    ) -> Option<String> {
-        let question = self.questions.get(index)?;
-        let draft = self.drafts.get(index)?;
-        let parts: Vec<&str> = draft
-            .picked
-            .iter()
-            .filter_map(|&n| label(question, n))
-            .chain(draft.has_other().then(|| draft.other.trim()))
-            .collect();
-        (!parts.is_empty()).then(|| parts.join(", "))
+    /// Puts the open Question's text in the two fields.
+    fn fill(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (other, notes) = self
+            .form
+            .as_ref()
+            .and_then(Form::current)
+            .map_or_else(Default::default, |(_, _, draft)| {
+                (draft.other().to_owned(), draft.notes().to_owned())
+            });
+        self.other
+            .update(cx, |field, cx| field.set_value(other, window, cx));
+        self.notes
+            .update(cx, |field, cx| field.set_value(notes, window, cx));
     }
 
-    fn open_draft(&mut self) -> Option<&mut Draft> {
-        let Step::Question(index) = self.step else {
-            return None;
+    /// Changes the answers with `edit`, unless one is on its way: the card
+    /// shows what went. A change of step refills the fields, and one of step
+    /// or choice moves the keyboard after it.
+    fn change(
+        &mut self,
+        edit: impl FnOnce(&mut Form),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.sending.is_some() {
+            return;
+        }
+        let Some(form) = &mut self.form else {
+            return;
         };
-        self.drafts.get_mut(index)
+        let before = (form.step(), form.focus());
+        edit(form);
+        let after = (form.step(), form.focus());
+        self.armed = None;
+        if before.0 != after.0 {
+            self.fill(window, cx);
+        }
+        if before != after {
+            self.settle_keyboard(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Puts the keyboard where the current choice wants it, if it was in the
+    /// card: the free-text field while that choice is current, else the card
+    /// itself.
+    fn settle_keyboard(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.focus.contains_focused(window, cx) {
+            return;
+        }
+        if self.form.as_ref().is_some_and(Form::is_on_other) {
+            self.other.update(cx, |field, cx| field.focus(window, cx));
+        } else {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// Takes the keyboard to the card and changes the answers with `edit`: a
+    /// click on the card.
+    fn click(
+        &mut self,
+        edit: impl FnOnce(&mut Form),
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        self.change(edit, window, cx);
+    }
+
+    /// Enter: goes on to the next Question or the review, or sends the answers
+    /// when there is nowhere further to go.
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let mut confirmed = None;
+        self.change(|form| confirmed = Some(form.confirm()), window, cx);
+        if confirmed == Some(form::Confirmed::Send) {
+            self.submit(window, cx);
+        }
+    }
+
+    /// Sends the answers as they stand. Questions left unanswered go as such.
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(replies) = self.form.as_ref().map(Form::replies) {
+            self.deliver(Answer::Replies(replies), window, cx);
+        }
+    }
+
+    /// Takes `answer` to the agent, unless an answer is already on its way. A
+    /// failed one keeps the answers for another try and gives the keyboard
+    /// back to the card.
+    fn deliver(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.sending.is_some() {
+            return;
+        }
+        let Some(request) = self.form.as_ref().map(|form| form.request().to_owned()) else {
+            return;
+        };
+        let arriving = (self.send)(request, answer, cx);
+        self.failed = false;
+        self.armed = None;
+        self.sending = Some(cx.spawn_in(window, async move |card, cx| {
+            let arrived = arriving.await;
+            let _gone = card.update_in(cx, |card, window, cx| {
+                if !arrived {
+                    card.sending = None;
+                    card.failed = true;
+                    if card.focus.contains_focused(window, cx) {
+                        window.focus(&card.focus, cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Opens the open Question's note and gives its field the keyboard;
+    /// returns whether there was a Question to note.
+    fn open_note(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        let open = self.form.as_ref().and_then(Form::current).is_some();
+        if open {
+            self.change(Form::open_note, window, cx);
+            self.notes.update(cx, |field, cx| field.focus(window, cx));
+        }
+        open
+    }
+
+    /// Whether the free-text field has the keyboard.
+    fn in_other(&self, window: &Window, cx: &App) -> bool {
+        self.other.focus_handle(cx).is_focused(window)
+    }
+
+    /// Whether one of the card's text fields has the keyboard.
+    fn typing(&self, window: &Window, cx: &App) -> bool {
+        self.in_other(window, cx) || self.notes.focus_handle(cx).is_focused(window)
+    }
+
+    /// Notes the card's width, and draws it again when it changed.
+    fn measured(&mut self, inside: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
+        if self.width != inside.size.width {
+            self.width = inside.size.width;
+            cx.notify();
+        }
+    }
+
+    /// What the card looks like now.
+    fn look(&self, window: &Window, cx: &App) -> Look {
+        Look {
+            place: self.place,
+            side_by_side: self.width >= px(SIDE_BY_SIDE_WIDTH),
+            keyboard: if self.focus.is_focused(window) || self.in_other(window, cx) {
+                Keyboard::Choices
+            } else if self.typing(window, cx) {
+                Keyboard::Note
+            } else {
+                Keyboard::Elsewhere
+            },
+            armed: self.armed.is_some(),
+            sending: self.sending.is_some(),
+        }
+    }
+
+    /// Returns a canvas that reports width changes to `cx`'s card.
+    /// Reading before updating avoids invalidating retained readers on settled draws.
+    fn measure(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                if let Some(view) = view.upgrade()
+                    && view.read(cx).width != bounds.size.width
+                {
+                    view.update(cx, |card, cx| card.measured(bounds, cx));
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// While rows sit below the body's edge, a fade over its last one says
+    /// there is more to scroll to.
+    fn more_below(&self, cx: &App) -> Option<impl IntoElement> {
+        let hidden = self.scroll.max_offset().y + self.scroll.offset().y;
+        (hidden > px(1.)).then(|| {
+            let surface = cx.theme().popover;
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(FADE))
+                .bg(gpui::linear_gradient(
+                    180.,
+                    gpui::linear_color_stop(surface.opacity(0.), 0.),
+                    gpui::linear_color_stop(surface, 1.),
+                ))
+        })
     }
 }
 
-/// `text` trimmed, or `None` when nothing is left: how a reply carries
-/// the free text and the note.
-#[must_use]
-pub fn trimmed(text: &str) -> Option<String> {
-    Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+impl Focusable for QuestionCard {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Draft, Reply, Shape};
-
-    #[test]
-    fn a_reply_carries_the_labels_picked_and_the_text_and_note_trimmed() {
-        let shape = Shape {
-            options: 2,
-            multi_select: true,
+impl Render for QuestionCard {
+    /// Draws the current question or review in `window` with `cx`; question
+    /// steps retain the tallest body height, while the review sizes itself.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let Some(form) = self.form.as_ref() else {
+            return gpui::Empty.into_any_element();
         };
-        let mut draft = Draft::default();
-        draft.pick(1, shape);
-        draft.pick(2, shape);
-        draft.other = "  mine \n".to_owned();
-        draft.notes = " ".to_owned();
-        let labels = ["A", "B"];
-        let reply = draft.answer(|n| labels.get(n).map(|label| (*label).to_owned()));
-        assert_eq!(
-            reply,
-            Reply {
-                picked: vec!["B".to_owned()],
-                other: Some("mine".to_owned()),
-                notes: None,
+        let look = self.look(window, cx);
+        let body = match form.step() {
+            Step::Question(_) => choices::question(self, form, look, cx),
+            Step::Review => frame::review(form, cx),
+        };
+
+        let least = match form.step() {
+            Step::Question(_) => choices::body_height(form, look.side_by_side),
+            Step::Review => px(0.),
+        };
+        let header = frame::header(form, &self.agent, cx);
+        let footer = footer::footer(form, &self.agent, look, cx);
+        let title = SharedString::from(tr_with(
+            "ui-question-has-a-question",
+            &[("agent", self.agent.as_str().into())],
+        ));
+        let (card, most) = match self.place {
+            Place::Window => {
+                let most = window.viewport_size().height - px(WINDOW_ROOM);
+                (
+                    attention_card(cx).border_color(theme::accent(cx).opacity(NEEDS_YOU_EDGE)),
+                    Some(most.max(px(LEAST_HEIGHT))),
+                )
             }
-        );
-    }
 
-    #[test]
-    fn text_typed_under_an_unchosen_free_text_choice_isnt_sent() {
-        let draft = Draft {
-            other: "left over".to_owned(),
-            ..Draft::default()
+            Place::Panel => (v_flex().gap_3().pt_1(), None),
         };
-        assert_eq!(draft.answer(|_| None).other, None);
+        let measure = Self::measure(cx);
+        card.id("question-card")
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .role(gpui::Role::Dialog)
+            .aria_label(title)
+            .capture_key_down(cx.listener(|card, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key != "enter" {
+                    return;
+                }
+                if event.is_held {
+                    cx.stop_propagation();
+                } else if card.typing(window, cx) {
+                    let enter = crate::dialog::field_enter(&event.keystroke, cx);
+                    card.on_field_enter(&enter, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(|card, _: &FocusNext, window, cx| card.on_tab(1, window, cx)))
+            .on_action(cx.listener(|card, _: &FocusPrevious, window, cx| {
+                card.on_tab(-1, window, cx);
+            }))
+            .capture_action(cx.listener(Self::on_field_up))
+            .capture_action(cx.listener(Self::on_field_down))
+            .capture_action(cx.listener(Self::on_field_escape))
+            .capture_any_mouse_down(cx.listener(|card, _, _, cx| {
+                if card.armed.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .relative()
+            .w_full()
+            .min_h_0()
+            .when_some(most, gpui::Styled::max_h)
+            .child(measure)
+            .child(div().flex_none().child(header))
+            .child(
+                v_flex()
+                    .relative()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("question-body")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(div().min_h(least).child(body)),
+                    )
+                    .scrollbar(&self.scroll, ScrollbarAxis::Vertical)
+                    .children(self.more_below(cx)),
+            )
+            .children(self.failed.then(|| {
+                div().flex_none().child(crate::settings_parts::alert(
+                    IconName::CircleX,
+                    theme::hues(cx).failed,
+                    tr("ui-question-send-failed"),
+                    cx,
+                ))
+            }))
+            .child(div().flex_none().child(footer))
+            .into_any_element()
     }
 }

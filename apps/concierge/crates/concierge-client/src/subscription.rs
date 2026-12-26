@@ -1,105 +1,12 @@
 //! Subscriptions that survive a dropped connection.
 
-use std::fmt;
-use std::sync::Arc;
-use std::time::Duration;
-
-use concierge_core::TaskId;
-use concierge_protocol::{ComputerUseState, RequestId, TaskInfo, TaskState, Update};
-use tokio::sync::mpsc;
-use tokio::time::sleep;
-
 use crate::client::Client;
-use crate::connection::Connection;
+pub(crate) use crate::connection::Live;
 use crate::error::ClientError;
-
-/// The first wait before reconnecting. It doubles up to [`RETRY_MAX`].
-const RETRY_START: Duration = Duration::from_millis(100);
-const RETRY_MAX: Duration = Duration::from_secs(2);
-
-/// Calls `open` until it succeeds, waiting [`RETRY_START`] after the first
-/// transient failure and twice as long after each next one, up to
-/// [`RETRY_MAX`]. Cancel safe: nothing is kept between tries.
-pub(crate) async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
-where
-    F: Future<Output = Result<T, ClientError>>,
-{
-    let mut pause = RETRY_START;
-    loop {
-        match open().await {
-            Ok(opened) => return Ok(opened),
-            Err(error) if error.is_transient() => {
-                tracing::debug!(%error, "the daemon is still unreachable");
-                sleep(pause).await;
-                pause = (pause * 2).min(RETRY_MAX);
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-/// What [`follow`] saw: the shape both [`TaskEvent`] and
-/// [`ComputerUseEvent`] share.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "it becomes one of those events at once, which keep the update unboxed too"
-)]
-enum Followed<S> {
-    Update(Update),
-    Disconnected,
-    Resubscribed(S),
-}
-
-/// The next update on `live`; once it ends, [`Followed::Disconnected`],
-/// and on the call after that, `open` again, keeping its state in `state`.
-async fn follow<S: Clone, F>(
-    live: &mut Option<Live>,
-    state: &mut S,
-    open: impl FnMut() -> F,
-) -> Result<Followed<S>, ClientError>
-where
-    F: Future<Output = Result<(Live, S), ClientError>>,
-{
-    if let Some(current) = live {
-        if let Some(update) = current.updates.recv().await {
-            return Ok(Followed::Update(update));
-        }
-        *live = None;
-        return Ok(Followed::Disconnected);
-    }
-    let (opened, fresh) = reopen(open).await?;
-    *live = Some(opened);
-    state.clone_from(&fresh);
-    Ok(Followed::Resubscribed(fresh))
-}
-
-/// A subscription on an open connection. Dropping it ends the
-/// subscription.
-pub(crate) struct Live {
-    connection: Arc<Connection>,
-    id: RequestId,
-    updates: mpsc::Receiver<Update>,
-}
-
-impl Live {
-    pub(crate) const fn new(
-        connection: Arc<Connection>,
-        id: RequestId,
-        updates: mpsc::Receiver<Update>,
-    ) -> Self {
-        Self {
-            connection,
-            id,
-            updates,
-        }
-    }
-}
-
-impl Drop for Live {
-    fn drop(&mut self) {
-        self.connection.end(self.id);
-    }
-}
+use concierge_core::TaskId;
+use concierge_protocol::{ComputerUseState, TaskInfo, TaskState, Update};
+use ensemblr_socket::Step;
+use std::fmt;
 
 /// What a [`TaskSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,25 +32,27 @@ pub enum TaskEvent {
 pub struct TaskSubscription {
     client: Client,
     task: TaskId,
-    live: Option<Live>,
+    live: Live,
     state: TaskState,
 }
 
 impl fmt::Debug for TaskSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TaskSubscription")
             .field("task", &self.task)
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl TaskSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(client: Client, task: TaskId, live: Live, state: TaskState) -> Self {
         Self {
             client,
             task,
-            live: Some(live),
+            live,
             state,
         }
     }
@@ -170,14 +79,18 @@ impl TaskSubscription {
     /// daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<TaskEvent, ClientError> {
         let (client, task) = (&self.client, self.task);
-        let followed = follow(&mut self.live, &mut self.state, || {
-            client.open_task_subscription(task)
-        })
-        .await?;
+        let followed = self
+            .live
+            .follow(
+                &mut self.state,
+                || client.open_task_subscription(task),
+                ClientError::is_transient,
+            )
+            .await?;
         Ok(match followed {
-            Followed::Update(update) => TaskEvent::Update(update),
-            Followed::Disconnected => TaskEvent::Disconnected,
-            Followed::Resubscribed(state) => TaskEvent::Resubscribed(state),
+            Step::Update(update) => TaskEvent::Update(update),
+            Step::Disconnected => TaskEvent::Disconnected,
+            Step::Resubscribed(state) => TaskEvent::Resubscribed(state),
         })
     }
 }
@@ -216,23 +129,25 @@ pub enum TaskListEvent {
 /// Follows the Task list. Dropping it ends the subscription.
 pub struct TaskListSubscription {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     tasks: Vec<TaskInfo>,
 }
 
 impl fmt::Debug for TaskListSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TaskListSubscription")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl TaskListSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(client: Client, live: Live, tasks: Vec<TaskInfo>) -> Self {
         Self {
             client,
-            live: Some(live),
+            live,
             tasks,
         }
     }
@@ -251,24 +166,32 @@ impl TaskListSubscription {
     ///
     /// A [`ClientError`] that waiting won't fix.
     pub async fn next(&mut self) -> Result<TaskListEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            while let Some(update) = live.updates.recv().await {
-                match update {
-                    Update::TaskChanged { task } => return Ok(TaskListEvent::Changed(task)),
-                    Update::TaskDeleted { task } => return Ok(TaskListEvent::Deleted(task)),
-                    Update::ConnectorsChanged => return Ok(TaskListEvent::ConnectorsChanged),
-                    Update::ProjectsChanged => return Ok(TaskListEvent::ProjectsChanged),
-                    Update::AutomationsChanged => return Ok(TaskListEvent::AutomationsChanged),
-                    _ => {}
+        let client = &self.client;
+        loop {
+            let update = match self
+                .live
+                .follow(
+                    &mut self.tasks,
+                    || client.open_task_list_subscription(),
+                    ClientError::is_transient,
+                )
+                .await?
+            {
+                Step::Update(update) => update,
+                Step::Disconnected => return Ok(TaskListEvent::Disconnected),
+                Step::Resubscribed(state) => {
+                    return Ok(TaskListEvent::Resubscribed(state));
                 }
+            };
+            match update {
+                Update::TaskChanged { task } => return Ok(TaskListEvent::Changed(task)),
+                Update::TaskDeleted { task } => return Ok(TaskListEvent::Deleted(task)),
+                Update::ConnectorsChanged => return Ok(TaskListEvent::ConnectorsChanged),
+                Update::ProjectsChanged => return Ok(TaskListEvent::ProjectsChanged),
+                Update::AutomationsChanged => return Ok(TaskListEvent::AutomationsChanged),
+                _ => {}
             }
-            self.live = None;
-            return Ok(TaskListEvent::Disconnected);
         }
-        let (live, tasks) = reopen(|| self.client.open_task_list_subscription()).await?;
-        self.live = Some(live);
-        self.tasks.clone_from(&tasks);
-        Ok(TaskListEvent::Resubscribed(tasks))
     }
 }
 
@@ -298,23 +221,25 @@ pub enum ComputerUseEvent {
 /// holds one.
 pub struct ComputerUseSubscription {
     client: Client,
-    live: Option<Live>,
+    live: Live,
     state: ComputerUseState,
 }
 
 impl fmt::Debug for ComputerUseSubscription {
+    /// Writes subscription identity and route presence to `f`, returning its format result.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ComputerUseSubscription")
-            .field("connected", &self.live.is_some())
+            .field("connected", &self.live.connected())
             .finish_non_exhaustive()
     }
 }
 
 impl ComputerUseSubscription {
+    /// Owns `live` with its `client`, identity and opening state until dropped.
     pub(crate) const fn new(client: Client, live: Live, state: ComputerUseState) -> Self {
         Self {
             client,
-            live: Some(live),
+            live,
             state,
         }
     }
@@ -333,14 +258,18 @@ impl ComputerUseSubscription {
     /// A [`ClientError`] that waiting won't fix.
     pub async fn next(&mut self) -> Result<ComputerUseEvent, ClientError> {
         let client = &self.client;
-        let followed = follow(&mut self.live, &mut self.state, || {
-            client.open_computer_use_subscription()
-        })
-        .await?;
+        let followed = self
+            .live
+            .follow(
+                &mut self.state,
+                || client.open_computer_use_subscription(),
+                ClientError::is_transient,
+            )
+            .await?;
         Ok(match followed {
-            Followed::Update(update) => ComputerUseEvent::Update(update),
-            Followed::Disconnected => ComputerUseEvent::Disconnected,
-            Followed::Resubscribed(state) => ComputerUseEvent::Resubscribed(state),
+            Step::Update(update) => ComputerUseEvent::Update(update),
+            Step::Disconnected => ComputerUseEvent::Disconnected,
+            Step::Resubscribed(state) => ComputerUseEvent::Resubscribed(state),
         })
     }
 }

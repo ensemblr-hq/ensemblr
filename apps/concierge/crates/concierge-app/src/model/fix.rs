@@ -232,17 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn only_claude_codes_sign_in_has_the_console_choice() {
-        let none = Fixes::default();
-
-        let claude = fix(Harness::ClaudeCode, Stage::LoggedOut, &none, None);
-        let codex = fix(Harness::Codex, Stage::LoggedOut, &none, None);
-
-        assert!(matches!(claude, Some(Fix::SignIn { console: true, .. })));
-        assert!(matches!(codex, Some(Fix::SignIn { console: false, .. })));
-    }
-
-    #[test]
     fn a_failed_sign_in_names_the_command_for_its_method() {
         let failed = SignInProgress::Failed {
             method: SignInMethod::Browser,

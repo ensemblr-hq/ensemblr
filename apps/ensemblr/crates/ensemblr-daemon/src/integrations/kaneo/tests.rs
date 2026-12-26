@@ -475,7 +475,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
     }));
     shared
         .state
-        .records()
+        .records_mut()
         .workspaces
         .get_mut(&fixture.workspace)
         .unwrap()

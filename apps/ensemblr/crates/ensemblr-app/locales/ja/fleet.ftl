@@ -129,9 +129,6 @@ fleet-remove-failed = フリートから削除できませんでした。もう�
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = 保存できませんでした。もう一度お試しください。
 
-# Cancel button of the Remove dialog.
-fleet-cancel = キャンセル
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = フリートから削除
 

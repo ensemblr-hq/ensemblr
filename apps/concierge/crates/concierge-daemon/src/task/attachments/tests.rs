@@ -2,7 +2,6 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use concierge_core::{AccessLevel, Harness};
 use concierge_protocol::Failure;
@@ -213,7 +212,7 @@ async fn a_fifo_is_refused_without_waiting_for_a_writer() {
     assert!(made.success());
 
     let refused = timeout(
-        Duration::from_secs(5),
+        crate::PATIENCE,
         attach(&places, std::slice::from_ref(&fifo)),
     )
     .await

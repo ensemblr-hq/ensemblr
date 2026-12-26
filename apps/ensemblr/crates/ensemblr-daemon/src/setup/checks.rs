@@ -721,6 +721,7 @@ mod tests {
         let config = crate::config::Config {
             gh,
             ..crate::config::Config::new(ensemblr_core::paths::Places::under(temp.path()))
+                .without_file_watching()
         }
         .with_login_environment(vec![
             ("GH_HOST".into(), "enterprise.example".into()),

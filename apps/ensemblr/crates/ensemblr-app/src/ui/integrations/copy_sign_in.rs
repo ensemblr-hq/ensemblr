@@ -7,8 +7,7 @@
 use std::rc::Rc;
 
 use ensemblr_core::forge::Forge;
-use ensemblr_ui::dialog::{self, Kind, Size};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::settings_parts::choices::{self, RadioFocus, Radios};
 use ensemblr_ui::settings_parts::{alert, note};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -16,15 +15,11 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::notification::Notification;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, v_flex};
 
 use crate::model::trackers::SourceFacet;
 use crate::state::app::AppState;
@@ -52,19 +47,7 @@ pub(crate) fn open(
         return None;
     }
     let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), window, cx));
-    let shown = view.clone();
-    dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
-        let copying = shown.clone();
-        (
-            words::SIGN_IN_TITLE.into(),
-            dialog
-                .on_ok(move |_, window, cx| {
-                    copying.update(cx, |view, cx| view.copy(window, cx));
-                    false
-                })
-                .child(shown.clone()),
-        )
-    });
+    dialog::open(Size::Medium, &view, window, cx);
     Some(view)
 }
 
@@ -188,6 +171,8 @@ pub(crate) struct SignInView {
     chosen: usize,
     preferred: Option<What>,
     loaded: bool,
+    /// The source holds no sign-in to copy, or couldn't say.
+    nothing_to_copy: bool,
     /// Whether the chosen target keeps secrets in a file; `None` while the
     /// check is pending, when nothing may be copied yet.
     file_store: Option<bool>,
@@ -238,6 +223,7 @@ impl SignInView {
             chosen: 0,
             preferred: None,
             loaded: false,
+            nothing_to_copy: false,
             file_store: None,
             what_focus: RadioFocus::new(cx),
             to_focus: RadioFocus::new(cx),
@@ -282,13 +268,11 @@ impl SignInView {
                     this.held = found.what;
                     this.chosen = 0;
                     this.offer(cx);
-                    if this.preferred.is_some() && gone {
-                        this.route.error = Some(words::NO_SIGN_INS.to_string());
-                    }
+                    this.nothing_to_copy = this.preferred.is_some() && gone;
                 } else {
                     this.held = Vec::new();
                     this.what = Vec::new();
-                    this.route.error = Some(words::NO_SIGN_INS.to_string());
+                    this.nothing_to_copy = true;
                 }
                 cx.notify();
             });
@@ -366,9 +350,7 @@ impl SignInView {
         }
     }
 
-    /// What the dialog says under the chosen sign-in: GitLab's has three
-    /// notes, the others one.
-    /// Returns explanatory lines for the sign-in `what`.
+    /// Returns the notes under sign-in `what`: three for GitLab, one for others.
     fn notes_of(what: &What) -> Vec<&'static str> {
         match what {
             What::Kaneo { .. } => vec![crate::strings::integrations::kaneo::COPY_NOTE.get()],
@@ -384,8 +366,8 @@ impl SignInView {
     }
 
     /// The sign-in the dialog would copy: the chosen row, with the host
-    /// typed in the field when it is GitLab's. `Err` carries what to tell
-    /// the user when the field holds no host.
+    /// typed in the field for GitLab; `None` until the choices are loaded.
+    ///
     /// # Errors
     /// Returns the localized validation message when a GitLab host is absent.
     fn chosen_what(&self, cx: &App) -> Result<Option<What>, &'static str> {
@@ -400,85 +382,6 @@ impl SignInView {
             }
             other => other.cloned(),
         })
-    }
-
-    fn copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let what = match self.chosen_what(cx) {
-            Ok(what) => what,
-            Err(missing) => {
-                self.route.error = Some(missing.to_owned());
-                cx.notify();
-                return;
-            }
-        };
-        let (Some(target), Some(what), false) = (
-            self.target().cloned(),
-            what,
-            self.route.busy || self.file_store.is_none(),
-        ) else {
-            return;
-        };
-        let (own, from, to, ssh) = {
-            let app = self.route.app.read(cx);
-            (
-                app.client_in(Slot::Own),
-                app.client_for(self.route.from.id).cloned(),
-                app.client_for(target.id).cloned(),
-                app.ssh_places(),
-            )
-        };
-        let (Some(own), Some(from), Some(to), Some(ssh)) = (own, from, to, ssh) else {
-            return;
-        };
-        self.route.busy = true;
-        self.route.error = None;
-        // Linear's page opens in the browser here: the request runs on the
-        // I/O runtime, so the address comes back over a channel.
-        let (url_sender, url) = tokio::sync::oneshot::channel::<String>();
-        let name = Self::what_name(&what);
-        let linear = what == What::Linear;
-        let running = ssh.io.run({
-            let what = what.clone();
-            async move {
-                copy::copy_sign_in(&own, &from, &what, &to, move |address| {
-                    let _gone = url_sender.send(address.to_owned());
-                })
-                .await
-            }
-        });
-        let handle = window.window_handle();
-        if linear {
-            cx.spawn(async move |_, cx| {
-                if let Ok(address) = url.await {
-                    cx.update(|cx| cx.open_url(&address));
-                }
-            })
-            .detach();
-        }
-        cx.spawn(async move |this, cx| {
-            let result = running.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.route.busy = false;
-                match result {
-                    Some(Ok(())) => {
-                        let text = if linear {
-                            words::linear_connected(&target.name)
-                        } else {
-                            words::sign_in_copied(&name, &target.name)
-                        };
-                        let _closed = handle.update(cx, |_, window, cx| {
-                            window.close_dialog(cx);
-                            window.push_notification(Notification::info(text), cx);
-                        });
-                    }
-                    Some(Err(error)) => this.route.error = Some(error.to_string()),
-                    None => this.route.error = Some(words::NO_SIGN_INS.to_string()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
     }
 
     /// The radio for `what`, the `index`th, with `typed` in the GitLab host
@@ -527,7 +430,7 @@ impl SignInView {
                 id: "copy-sign-in-what",
                 focus: &self.what_focus,
                 chosen: Some(self.chosen),
-                locked: self.route.busy || self.preferred.is_some(),
+                locked: dialog::working(cx.entity_id()) || self.preferred.is_some(),
             },
             rows,
             move |index, _, cx| {
@@ -539,44 +442,6 @@ impl SignInView {
             window,
             cx,
         )
-    }
-}
-
-impl SignInView {
-    /// The dialog's button row: Cancel and the confirm button.
-    ///
-    /// `cx` styles and listens; the result is the footer element.
-    fn footer(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("copy-sign-in-cancel")
-                    .dense()
-                    .outline()
-                    .label(words::CANCEL)
-                    .on_click(|_, window, cx| window.close_dialog(cx)),
-            )
-            .child(
-                Button::new("copy-sign-in-ok")
-                    .dense()
-                    .primary()
-                    .label(if self.route.busy {
-                        words::COPYING
-                    } else {
-                        words::SIGN_IN_OK
-                    })
-                    .disabled(
-                        self.route.busy
-                            || self.route.selected.is_none()
-                            || self.file_store.is_none()
-                            || !self.loaded
-                            || self.what.get(self.chosen).is_none(),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
-            )
-            .children(dialog::footer_mark())
     }
 }
 
@@ -602,6 +467,7 @@ impl Render for SignInView {
             .then(|| self.target().map(|target| words::file_store(&target.name)))
             .flatten();
         let what_rows = self.what_rows(window, cx);
+        let working = dialog::working(cx.entity_id());
         let heading = |text: &'static str| {
             div()
                 .text_small()
@@ -629,7 +495,7 @@ impl Render for SignInView {
                     v_flex()
                         .gap_2()
                         .child(heading(words::GITLAB_HOST.get()))
-                        .child(Input::new(&self.host).disabled(self.route.busy)),
+                        .child(Input::new(&self.host).disabled(working)),
                 )
             })
             .child(
@@ -640,6 +506,7 @@ impl Render for SignInView {
                         "copy-sign-in-to",
                         &self.route,
                         &self.to_focus,
+                        working,
                         &pick,
                         window,
                         cx,
@@ -653,19 +520,103 @@ impl Render for SignInView {
                     cx,
                 )
             }))
-            .children(self.route.error.as_ref().map(|error| {
+            .children(self.nothing_to_copy.then(|| {
                 alert(
                     IconName::TriangleAlert,
                     ensemblr_ui::theme::hues(cx).failed,
-                    error.clone(),
+                    words::NO_SIGN_INS,
                     cx,
                 )
             }))
             .when(
-                self.route.busy && self.what.get(self.chosen) == Some(&What::Linear),
+                working && self.what.get(self.chosen) == Some(&What::Linear),
                 |column| column.child(note(words::WAITING_BROWSER, cx)),
             )
-            .child(self.footer(cx))
+    }
+}
+
+impl Dialog for SignInView {
+    fn title(&self, _cx: &Context<'_, Self>) -> Option<SharedString> {
+        Some(words::SIGN_IN_TITLE.into())
+    }
+
+    fn button(&self, cx: &Context<'_, Self>) -> Option<SharedString> {
+        let label = if dialog::working(cx.entity_id()) {
+            words::COPYING
+        } else {
+            words::SIGN_IN_OK
+        };
+        Some(label.into())
+    }
+
+    fn ready(&self, _cx: &Context<'_, Self>) -> bool {
+        self.route.selected.is_some()
+            && self.file_store.is_some()
+            && self.loaded
+            && self.what.get(self.chosen).is_some()
+    }
+
+    /// Copies the chosen sign-in to the picked target.
+    ///
+    /// Linear's page opens in the browser on this computer: the request runs on
+    /// the I/O runtime, so the address comes back over a channel.
+    fn submit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<bool, SharedString>> {
+        let what = match self.chosen_what(cx) {
+            Ok(what) => what,
+            Err(missing) => return Task::ready(Err(missing.into())),
+        };
+        let (Some(target), Some(what)) = (self.target().cloned(), what) else {
+            return Task::ready(Ok(false));
+        };
+        let (own, from, to, ssh) = {
+            let app = self.route.app.read(cx);
+            (
+                app.client_in(Slot::Own),
+                app.client_for(self.route.from.id).cloned(),
+                app.client_for(target.id).cloned(),
+                app.ssh_places(),
+            )
+        };
+        let (Some(own), Some(from), Some(to), Some(ssh)) = (own, from, to, ssh) else {
+            return Task::ready(Ok(false));
+        };
+        let (url_sender, url) = tokio::sync::oneshot::channel::<String>();
+        let name = Self::what_name(&what);
+        let linear = what == What::Linear;
+        let running = ssh.io.run(async move {
+            copy::copy_sign_in(&own, &from, &what, &to, move |address| {
+                let _gone = url_sender.send(address.to_owned());
+            })
+            .await
+        });
+        if linear {
+            cx.spawn(async move |_, cx| {
+                if let Ok(address) = url.await {
+                    cx.update(|cx| cx.open_url(&address));
+                }
+            })
+            .detach();
+        }
+        let handle = window.window_handle();
+        cx.spawn(async move |_, cx| match running.await {
+            Some(Ok(())) => {
+                let text = if linear {
+                    words::linear_connected(&target.name)
+                } else {
+                    words::sign_in_copied(&name, &target.name)
+                };
+                let _closed = handle.update(cx, |_, window, cx| {
+                    window.push_notification(Notification::info(text), cx);
+                });
+                Ok(true)
+            }
+            Some(Err(error)) => Err(error.to_string().into()),
+            None => Err(words::NO_SIGN_INS.into()),
+        })
     }
 }
 

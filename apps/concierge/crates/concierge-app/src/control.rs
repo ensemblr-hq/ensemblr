@@ -176,7 +176,7 @@ mod tests {
     use concierge_core::Share;
 
     use super::{Action, ShareFields};
-    use crate::command::{ShareRequest, ShareTarget, UiCommand};
+    use crate::command::{ShareRequest, ShareTarget};
 
     #[test]
     fn an_action_is_found_by_the_name_a_request_carries() {
@@ -193,13 +193,6 @@ mod tests {
 
         assert!(refused.contains("frobnicate"), "{refused}");
         assert!(refused.contains("\"quick-panel\""), "{refused}");
-    }
-
-    #[test]
-    fn the_quick_panel_action_toggles_like_the_hotkey() {
-        assert_eq!(Action::QuickPanel.command(), UiCommand::ToggleQuickPanel);
-        assert_eq!(Action::Main.command(), UiCommand::OpenMain);
-        assert_eq!(Action::ShareSelection.command(), UiCommand::ShareSelection);
     }
 
     #[test]

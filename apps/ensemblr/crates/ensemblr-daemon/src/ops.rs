@@ -291,6 +291,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     workspaces::children::trust_links(shared);
     crate::plans::started(shared);
     sessions::started(shared);
+    crate::integrations::trackers::started(shared);
     terminals::started(shared);
     review::started(shared);
     workspaces::sweep_archived(shared);

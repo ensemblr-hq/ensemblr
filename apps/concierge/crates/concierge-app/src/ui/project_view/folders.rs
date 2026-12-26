@@ -10,12 +10,11 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::FolderPlace;
 use concierge_core::FolderMode;
-use ensemblr_ui::parts::{Dense as _, MenuCaret as _};
+use ensemblr_ui::parts::Dense as _;
 use gpui::{
     Anchor, AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{Disableable as _, IconName, h_flex, v_flex};
 
 use super::ProjectView;
@@ -23,9 +22,10 @@ use crate::model::folder_mode::{FolderModes, mode_in};
 use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of};
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::{detaching, project_tasks};
-use crate::ui::folder_mode::{attach_menu_button, mode_menu};
+use crate::ui::folder_mode::attach_menu_button;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::muted;
+use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{group, row, section};
 use crate::words::tr;
 
@@ -167,27 +167,25 @@ impl ProjectView {
             own: mode,
             project: FolderMode::ReadAndWrite,
         };
-        Button::new(("project-folder-mode", index))
-            .dense()
-            .outline()
-            .label(mode.label())
-            .disabled(!connected)
-            .menu_caret(!connected)
-            .dropdown_menu(move |menu, window, cx| {
-                let (app, folder) = (app.clone(), folder.clone());
-                mode_menu(
-                    menu,
-                    modes.choices(held_back),
-                    window,
-                    cx,
-                    move |mode, _, cx| {
-                        let folder = folder.clone();
-                        app.update(cx, |app, cx| {
-                            app.set_project_folder_mode(project, folder, mode, cx);
-                        });
-                    },
-                )
-            })
+        labelled_pick_button(
+            Button::new(("project-folder-mode", index))
+                .dense()
+                .outline()
+                .label(mode.label()),
+            Anchor::TopLeft,
+            !connected,
+            modes.choices(held_back),
+            |_, choice, _| PickRow {
+                disabled: !choice.enabled,
+                ..PickRow::new(choice.label(), choice.detail, choice.checked)
+            },
+            move |choice, _, cx| {
+                let (folder, mode) = (folder.clone(), choice.mode);
+                app.update(cx, |app, cx| {
+                    app.set_project_folder_mode(project, folder, mode, cx);
+                });
+            },
+        )
     }
 
     /// Asks before detaching `folder` from the Project, then detaches it.
@@ -228,7 +226,6 @@ impl ProjectView {
             .outline()
             .icon(IconName::Plus)
             .label(tr("main-window-project-attach-folder"))
-            .dropdown_caret(true)
             .tip(if held_back {
                 HELD_BACK.get()
             } else {

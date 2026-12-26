@@ -81,6 +81,8 @@ pub(crate) fn gap_all(lines: u32) -> String {
 pub(crate) const LOADING: Msg = msg("review-surface-loading");
 /// Nothing changed in it.
 pub(crate) const NO_DIFF: Msg = msg("review-surface-no-diff");
+/// A picture whose bytes couldn't be brought to this Machine.
+pub(crate) const PICTURE_UNFETCHED: Msg = msg("review-surface-picture-unfetched");
 /// An empty file.
 pub(crate) const EMPTY_FILE: Msg = msg("review-surface-empty-file");
 
@@ -150,8 +152,6 @@ pub(crate) fn conflict(kind: ConflictKind, split: bool) -> &'static str {
 /// Its one action.
 pub(crate) const ASK_AGENT: Msg = msg("review-surface-ask-agent");
 
-/// A dialog that couldn't load: closes it.
-pub(crate) const CLOSE: Msg = msg("review-surface-close");
 /// A dialog that couldn't load: asks again.
 pub(crate) const TRY_AGAIN: Msg = msg("review-surface-try-again");
 
@@ -159,7 +159,7 @@ pub(crate) const TRY_AGAIN: Msg = msg("review-surface-try-again");
 mod tests {
     use ensemblr_client::ConflictKind;
 
-    use super::{binary, conflict, reply_to, thousands};
+    use super::{conflict, reply_to, thousands};
 
     #[test]
     fn a_reply_names_whom_it_answers() {
@@ -179,13 +179,5 @@ mod tests {
         assert_eq!(thousands(12_000), "12,000");
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1_234_567), "1,234,567");
-    }
-
-    #[test]
-    fn a_binary_file_names_its_sizes() {
-        assert_eq!(
-            binary(Some("12.0 KB".to_owned()), Some("14.2 KB".to_owned())),
-            "Binary file: 12.0 KB before, 14.2 KB after."
-        );
     }
 }

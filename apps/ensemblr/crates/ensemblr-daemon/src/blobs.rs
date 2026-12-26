@@ -99,8 +99,18 @@ async fn resolve_media(
     {
         return Ok(Source::File(real));
     }
-    match media::file(&reach, &path).await {
-        Media::File { path } => Ok(Source::File(path)),
+    readable(media::file(&reach, &path).await).map(Source::File)
+}
+
+/// The file a client may read of what a local path shows as.
+///
+/// # Errors
+///
+/// [`BlobFailure::NotFound`] for a file that isn't there, and
+/// [`BlobFailure::OutsideReach`] for anything else that doesn't show.
+pub(crate) fn readable(media: Media) -> Result<PathBuf, Failure> {
+    match media {
+        Media::File { path } => Ok(path),
         Media::Blocked {
             reason: BlockReason::Failed(MediaProblem::Missing),
             ..
@@ -113,17 +123,19 @@ async fn resolve_media(
 async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failure> {
     match place {
         BlobPlace::Media { session, path } => resolve_media(shared, session, path).await,
-        BlobPlace::WorkspaceFile { workspace, file } => {
-            crate::review::changes::file_path(shared, workspace, file)
-                .await
-                .map(Source::File)
-                .map_err(|failure| match failure {
-                    Failure::Review(
-                        ReviewFailure::NotAFile { .. } | ReviewFailure::FileUnreadable { .. },
-                    ) => refuse(BlobFailure::NotFound),
-                    other => other,
-                })
-        }
+        BlobPlace::WorkspaceFile {
+            workspace,
+            worktree,
+            file,
+        } => crate::review::changes::file_path(shared, workspace, worktree, file)
+            .await
+            .map(Source::File)
+            .map_err(|failure| match failure {
+                Failure::Review(
+                    ReviewFailure::NotAFile { .. } | ReviewFailure::FileUnreadable { .. },
+                ) => refuse(BlobFailure::NotFound),
+                other => other,
+            }),
         BlobPlace::WorkspaceBlob { workspace, hash } => {
             crate::review::changes::git_blob(shared, workspace, hash)
                 .await?

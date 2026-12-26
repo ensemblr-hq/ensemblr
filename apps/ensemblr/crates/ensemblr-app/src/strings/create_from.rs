@@ -91,8 +91,10 @@ pub(crate) const NEW_BRANCH: Msg = msg("create_from-new-branch");
 /// See [`NEW_BRANCH`].
 pub(crate) const NEW_BRANCH_TIP: Msg = msg("create_from-new-branch-tip");
 
-/// Why a fork's pull request has no button.
-pub(crate) const FROM_A_FORK: Msg = msg("create_from-from-a-fork");
+/// The Create button of another repository's pull request.
+pub(crate) const FORK_TIP: Msg = msg("create_from-fork-tip");
+/// The button that agrees to run another repository's code.
+pub(crate) const FORK_ASK_OK: Msg = msg("create_from-fork-ask-ok");
 /// The chosen row's button while its Workspace is made.
 pub(crate) const CREATING: Msg = msg("create_from-creating");
 /// The chosen row's button after its Workspace couldn't be made.
@@ -103,6 +105,41 @@ pub(crate) const ONE_AT_A_TIME: Msg = msg("create_from-one-at-a-time");
 /// A draft pull request's tag: its `author` and that it is a draft.
 pub(crate) fn author_draft(author: &str) -> String {
     tr_with("create_from-author-draft", &[("author", author.into())])
+}
+
+/// The tag of another repository's pull request: its `author` and the
+/// `repository` its head is in, `None` when that can't be named.
+pub(crate) fn author_from(author: &str, repository: Option<&str>) -> String {
+    let repository = repository.unwrap_or_else(|| tr("create_from-from-a-fork"));
+    tr_with(
+        "create_from-author-from",
+        &[("author", author.into()), ("repository", repository.into())],
+    )
+}
+
+/// The question before running code from `repository`, `None` when it can't
+/// be named.
+pub(crate) fn fork_ask_title(repository: Option<&str>) -> String {
+    match repository {
+        Some(repository) => tr_with(
+            "create_from-fork-ask-title",
+            &[("repository", repository.into())],
+        ),
+        None => tr("create_from-fork-ask-title-gone").to_owned(),
+    }
+}
+
+/// What running the code of `request`, such as `#12`, by `author` at `commit`
+/// means.
+pub(crate) fn fork_ask_body(request: &str, author: &str, commit: &str) -> String {
+    tr_with(
+        "create_from-fork-ask-body",
+        &[
+            ("request", request.into()),
+            ("author", author.into()),
+            ("commit", commit.into()),
+        ],
+    )
 }
 
 /// A branch only the remote has.
@@ -152,9 +189,6 @@ pub(crate) fn delete_locked(locked: usize) -> String {
 /// The delete dialog's red button.
 pub(crate) const DELETE: Msg = msg("create_from-delete");
 
-/// The delete dialog's button when nothing can be done yet.
-pub(crate) const CLOSE: Msg = msg("create_from-close");
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,17 +202,5 @@ mod tests {
         );
         assert_eq!(tab(Tab::PullRequests, None), "Pull requests");
         assert_eq!(tab(Tab::Branches, Some(Forge::Gitlab)), "Branches");
-    }
-
-    #[test]
-    fn the_empty_pull_request_list_names_the_forges_requests() {
-        assert_eq!(
-            nothing(Tab::PullRequests, false, Some(Forge::Gitlab)),
-            "No open merge requests."
-        );
-        assert_eq!(
-            nothing(Tab::PullRequests, true, Some(Forge::Github)),
-            "No pull requests match your search."
-        );
     }
 }

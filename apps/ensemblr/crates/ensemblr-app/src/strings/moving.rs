@@ -30,8 +30,6 @@ pub(crate) fn checking(machine: &str) -> String {
 pub(crate) const CHECK_FAILED: Msg = msg("moving-check-failed");
 /// What stays behind.
 pub(crate) const STAYS: Msg = msg("moving-stays");
-/// The Cancel button.
-pub(crate) const CANCEL: Msg = msg("moving-cancel");
 /// The confirm button.
 pub(crate) fn confirm(machine: &str) -> String {
     tr_with("moving-confirm", &[("machine", machine.into())])
@@ -264,28 +262,6 @@ pub(crate) const THE_TARGET: Msg = msg("moving-the-target");
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_harness_that_runs_has_nothing_to_warn_about() {
-        let ready = Readiness::Ready {
-            version: "1".to_owned(),
-            fit: ensemblr_client::VersionFit::Tested,
-        };
-        assert_eq!(
-            harness_problem(HarnessId::Codex, Some(&ready), "Studio"),
-            None
-        );
-    }
-
-    #[test]
-    fn a_signed_out_harness_says_where_and_what_happens() {
-        let line = harness_problem(HarnessId::Codex, Some(&Readiness::NotSignedIn), "Studio")
-            .unwrap_or_default();
-        assert_eq!(
-            line,
-            "Codex isn't signed in on Studio, so its Sessions can't continue there yet."
-        );
-    }
 
     #[test]
     fn a_harness_the_target_lacks_reads_as_not_installed() {

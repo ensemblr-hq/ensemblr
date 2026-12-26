@@ -331,7 +331,8 @@ fn with_accounts_only_a_visitor_signs_in_on_the_copys_own_address() {
     assert!(asked_for.text().contains("Enter the code"));
     let code = server.code_for(ADA);
 
-    let wrong = server.web_post(&page_path, "email=ada%40example.com&code=000000");
+    let other = if code == "000000" { "000001" } else { "000000" };
+    let wrong = server.web_post(&page_path, &format!("email=ada%40example.com&code={other}"));
     assert_eq!(wrong.status, 200);
     assert_eq!(wrong.header("set-cookie"), None);
     let form = format!("email=ada%40example.com&code={code}");

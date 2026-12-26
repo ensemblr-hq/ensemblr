@@ -69,7 +69,7 @@ async fn snapshot(shared: &Shared, job: JobId) -> Result<Snapshot, Failure> {
                 .iter()
                 .find(|known| known.view.id == job)
                 .ok_or_else(unknown)?;
-            if known.ended_at.is_none() || known.ended.borrow().is_some() {
+            if known.ended_at.is_none() || known.progress.borrow().is_finished() {
                 return Ok(Snapshot {
                     key: history::key(known),
                     worktree: known.child.clone(),
@@ -82,10 +82,10 @@ async fn snapshot(shared: &Shared, job: JobId) -> Result<Snapshot, Failure> {
                         .map(|ended_at| (ended_at, known.history_row.unwrap_or(i64::MIN))),
                 });
             }
-            known.ended.subscribe()
+            known.progress.subscribe()
         };
         published
-            .wait_for(Option::is_some)
+            .wait_for(super::Progress::is_finished)
             .await
             .map_err(|_| unknown())?;
     }

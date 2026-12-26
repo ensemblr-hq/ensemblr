@@ -437,7 +437,8 @@ mod tests {
             "/",
             &[("API_KEY", "shared-value")],
         );
-        let shared = Shared::open(Config::new(Places::under(temp.path()))).unwrap();
+        let shared =
+            Shared::open(Config::new(Places::under(temp.path())).without_file_watching()).unwrap();
         account::add(
             &shared,
             Some("Shared".to_owned()),

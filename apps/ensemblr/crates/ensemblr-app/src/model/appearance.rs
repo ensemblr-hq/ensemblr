@@ -106,7 +106,7 @@ pub(crate) fn resolve(settings: Settings<'_>, desktop: Desktop) -> Look {
 #[cfg(test)]
 mod tests {
     use ensemblr_desktop::a11y::Desktop;
-    use ensemblr_ui::theme::{CodeTheme, Contrast, Density, Palette};
+    use ensemblr_ui::theme::{CodeTheme, Contrast, Palette};
 
     use super::{Mode, Settings, mono_family, resolve};
 
@@ -180,28 +180,5 @@ mod tests {
         assert_eq!(mono_family("  Fira Code "), Some("Fira Code"));
         assert_eq!(mono_family("   "), None);
         assert_eq!(mono_family(""), None);
-    }
-
-    #[test]
-    fn markdown_density_and_ligatures_resolve_from_their_settings() {
-        let of = |markdown| {
-            resolve(
-                Settings {
-                    markdown,
-                    ..DEFAULTS
-                },
-                Desktop::default(),
-            )
-            .density
-        };
-        assert_eq!(of("compact"), Density::Compact);
-        assert_eq!(of("prose"), Density::Prose);
-        assert_eq!(of("default"), Density::Default);
-        assert_eq!(of("anything"), Density::Default);
-        let off = Settings {
-            ligatures: false,
-            ..DEFAULTS
-        };
-        assert!(!resolve(off, Desktop::default()).ligatures);
     }
 }

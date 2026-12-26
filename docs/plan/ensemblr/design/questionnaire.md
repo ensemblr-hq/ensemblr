@@ -6,8 +6,8 @@ composer's place"); tokens and component states are in
 [`../design-language.md`](../design-language.md) (ADR 0119). This note records
 what the control layer's limits ask of the card and what the taste review
 changed. The card is drawn in
-`apps/ensemblr/crates/ensemblr-app/src/ui/chat/attention/question.rs`, its words
-are in `strings/chat/timeline.rs`, and the scenes are in `ui/snapshots/questions.rs`.
+`crates/ensemblr-ui/src/question/`, its words
+are in `crates/ensemblr-ui/locales/<code>/question.ftl`, and the scenes are in `ui/snapshots/questions.rs`.
 
 ## What the card answers
 

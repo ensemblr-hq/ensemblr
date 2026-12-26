@@ -82,7 +82,7 @@ fn issue_of(issue: &LinkedIssue) -> Option<(String, u64)> {
     let mut parts = path.split('/');
     let (owner, name, kind, number) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     let number = match issue.tracker {
-        Tracker::Github { number } => number,
+        Tracker::Github { number, .. } => number,
         Tracker::Other => number.parse().ok()?,
         Tracker::Kaneo(_) | Tracker::Linear(_) | Tracker::Gitlab { .. } => return None,
     };
@@ -225,6 +225,14 @@ pub(crate) async fn merge(
     let number = snapshot.pr.number;
     if matches!(snapshot.state, PrState::Merged { .. }) {
         return Ok(merged(shared, workspace, number, origin).await);
+    }
+    if origin == MergeOrigin::Agent
+        && facts.carried(Some(snapshot.head)).await.is_some()
+        && (method != MergeMethod::Merge || !repo.methods.contains(&MergeMethod::Merge))
+    {
+        return Err(Failure::Review(ReviewFailure::MergeRefused {
+            reason: MergeRefusal::Policy,
+        }));
     }
     let gitlab = repo.forge.forge == ensemblr_core::forge::Forge::Gitlab;
     if gitlab && method == MergeMethod::Rebase {
@@ -436,7 +444,7 @@ pub(crate) async fn close_out(
                 origin => origin,
             };
             let shared = Arc::clone(shared);
-            tokio::spawn(async move {
+            shared.tasks.clone().spawn(async move {
                 let done = close_out::run(&shared, workspace, number, origin).await;
                 sender.send_replace(Some(done));
             });

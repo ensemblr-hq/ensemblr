@@ -18,7 +18,7 @@ use ensemblr_client::{ClientError, GoalCapability, NewSession, SessionSummary, S
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
-use gpui::Context;
+use gpui::{Context, SharedString};
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
@@ -125,8 +125,7 @@ impl ComposerState {
         let Some(starting) = self.client_run(cx, move |client| async move {
             client.start_terminal(workspace, start).await
         }) else {
-            cx.emit(ComposerEvent::GiveBack(typed));
-            self.say(words::NOT_CONNECTED, cx);
+            self.give_back(typed, words::NOT_CONNECTED, cx);
             return;
         };
         self.sending = true;
@@ -282,8 +281,7 @@ impl ComposerState {
                 move |client| async move { client.open_session(new).await },
             )
         else {
-            cx.emit(ComposerEvent::GiveBack(message));
-            self.say(words::NOT_CONNECTED, cx);
+            self.give_back(message, words::NOT_CONNECTED, cx);
             return;
         };
         self.sending = true;
@@ -345,8 +343,7 @@ impl ComposerState {
         let Some(sending) = self.client_run(cx, move |client| async move {
             client.send_as(session, sent, (how, Some(prompt_id))).await
         }) else {
-            cx.emit(ComposerEvent::GiveBack(message));
-            self.say(words::NOT_CONNECTED, cx);
+            self.give_back(message, words::NOT_CONNECTED, cx);
             return;
         };
         let (app, tab) = (self.app.clone(), self.tab);
@@ -505,6 +502,16 @@ impl ComposerState {
     /// back into the field.
     pub(crate) fn take_back(&mut self, message: Message, why: String, cx: &mut Context<'_, Self>) {
         self.sending = false;
+        self.give_back(message, why, cx);
+    }
+
+    /// Puts `message`, which couldn't go, back in the field and says `why`.
+    fn give_back(
+        &mut self,
+        message: Message,
+        why: impl Into<SharedString>,
+        cx: &mut Context<'_, Self>,
+    ) {
         cx.emit(ComposerEvent::GiveBack(message));
         self.say(why, cx);
     }

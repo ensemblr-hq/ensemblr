@@ -130,9 +130,6 @@ fleet-remove-failed = Δεν ήταν δυνατή η αφαίρεση από τ
 # Toast when saving a Fleet setting failed.
 fleet-save-failed = Δεν ήταν δυνατή η αποθήκευση. Δοκιμάστε ξανά.
 
-# Cancel button of the Remove dialog.
-fleet-cancel = Άκυρο
-
 # Confirm button of the Remove dialog.
 fleet-remove-ok = Αφαίρεση από το Fleet
 

@@ -23,7 +23,7 @@ async fn clone_helper_answers_only_for_its_https_authority() {
     )
     .unwrap();
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.glab = cli;
     let arguments = super::helper_arguments(
         &config,
@@ -62,6 +62,32 @@ async fn clone_helper_answers_only_for_its_https_authority() {
     }
 }
 
+/// A clone pins origin using gh's supported command, and a failed pin keeps it.
+#[tokio::test]
+async fn a_cloned_fork_has_its_own_repository_as_ghs_default() {
+    for status in [0, 1] {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        let log = dir.path().join("pin");
+        std::fs::write(&gh, format!("#!/bin/sh\ncase \"$1 $2\" in\n'repo clone') git init --quiet \"$4\" ;;\n'repo set-default') printf '%s\\n%s\\n' \"$*\" \"$PWD\" > '{}' ; exit {status} ;;\nesac\n", log.display())).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path())).without_file_watching();
+        config.gh = gh;
+        let destination = dir.path().join("kaneo");
+        repo_clone(&config, "psoldunov/kaneo", &destination, &|_| {})
+            .await
+            .unwrap();
+        assert!(destination.join(".git").exists());
+        assert_eq!(
+            std::fs::read_to_string(log).unwrap(),
+            format!(
+                "repo set-default origin\n{}\n",
+                destination.canonicalize().unwrap().display()
+            )
+        );
+    }
+}
+
 /// A `gh` that prints its arguments, then git's progress and a failure
 /// on its error output, and fails.
 const FAILING_GH: &str = r#"#!/bin/sh
@@ -77,7 +103,7 @@ async fn a_repository_with_a_leading_dash_is_never_handed_to_gh() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, FAILING_GH).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     let lines = Mutex::new(Vec::new());
 
@@ -111,7 +137,7 @@ async fn a_url_clone_uses_its_path_and_host() {
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let config = Config {
         gh,
-        ..Config::new(Places::under(dir.path()))
+        ..Config::new(Places::under(dir.path())).without_file_watching()
     };
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
@@ -143,7 +169,7 @@ async fn a_clone_hands_over_its_log_line_by_line() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, FAILING_GH).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     let destination = dir.path().join("demo");
     let lines = Mutex::new(Vec::new());
@@ -207,7 +233,7 @@ fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, script).unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
     (dir, config)
 }
@@ -216,7 +242,7 @@ fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
 async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first() {
     let (dir, config) = fake_gh(LISTING_GH);
 
-    let issues = issue_list(&config, dir.path(), Some("o/r"), true, "  slow search ")
+    let issues = issue_list(&config, dir.path(), "o/r", true, "  slow search ")
         .await
         .unwrap();
 
@@ -270,14 +296,14 @@ async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first
 async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_asks_none() {
     let (dir, config) = fake_gh(EMPTY_GH);
     let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
-    let fields =
-        "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+    let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,\
+                  headRepository,headRepositoryOwner,updatedAt";
 
-    let found = pr_list(&config, dir.path(), Some("o/r"), true, " 247 ")
+    let found = pr_list(&config, dir.path(), "o/r", true, " 247 ")
         .await
         .unwrap();
     let searched = args();
-    let _open = pr_list(&config, dir.path(), None, false, "  ")
+    let _open = pr_list(&config, dir.path(), "o/r", false, "  ")
         .await
         .unwrap();
 
@@ -302,7 +328,7 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
     assert_eq!(
         args().lines().collect::<Vec<_>>(),
         [
-            "pr", "list", "--state", "open", "--limit", "200", "--json", fields
+            "pr", "list", "--state", "open", "--limit", "200", "--json", fields, "--repo", "o/r"
         ]
     );
 }
@@ -310,7 +336,9 @@ async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_a
 #[test]
 fn a_pull_request_reads_from_gh_json() {
     let json = br#"{"number":7,"title":"Add it","url":"https://github.com/o/r/pull/7",
-        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false}"#;
+        "headRefName":"pr-head","baseRefName":"main","isCrossRepository":false,
+        "headRefOid":"f1dd9c3cd555bf8bee4e9ad8fe33f6b9738b6505",
+        "headRepository":{"name":"r"},"headRepositoryOwner":{"login":"o"}}"#;
 
     let pull: PullRequest = parse(json, GhCommand::PrView).unwrap();
 
@@ -350,7 +378,7 @@ fn a_listed_pull_request_keeps_its_author_s_login_its_state_and_a_deleted_one_is
 }
 
 /// The fake `gh` the daemon's tests share.
-const FAKE_GH: &str = include_str!("../../tests/support/fake-gh");
+const FAKE_GH: &str = include_str!("../../tests/it/support/fake-gh");
 
 #[tokio::test]
 async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {
@@ -368,7 +396,7 @@ async fn an_api_call_reads_the_status_of_a_failing_gh_and_sends_the_etag() {
         "X-RateLimit-Remaining: 4000\n",
     )
     .unwrap();
-    let mut config = Config::new(Places::under(&dir.path().join("dirs")));
+    let mut config = Config::new(Places::under(&dir.path().join("dirs"))).without_file_watching();
     config.gh = gh;
 
     let fresh = api(&config, None, "GET", "repos/o/r/pulls/1", None).await;
@@ -390,7 +418,7 @@ async fn an_api_call_with_no_status_line_fails_with_the_exit_status() {
     let gh = dir.path().join("gh");
     std::fs::write(&gh, "#!/bin/sh\necho 'not logged in' >&2\nexit 4\n").unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut config = Config::new(Places::under(dir.path()));
+    let mut config = Config::new(Places::under(dir.path())).without_file_watching();
     config.gh = gh;
 
     let answer = api(&config, None, "GET", "user", None).await;

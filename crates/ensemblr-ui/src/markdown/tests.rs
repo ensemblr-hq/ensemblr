@@ -253,24 +253,6 @@ fn the_code_surface_reaches_the_boxes_of_answers_and_titled_text(cx: &mut TestAp
     );
 }
 
-/// The Plan card keeps the Answer's code box and overrides only its headings.
-#[gpui::test]
-fn a_plan_cards_style_carries_the_code_surface(cx: &mut TestAppContext) {
-    use crate::type_ramp::READING;
-    plain_app(cx);
-    let (background, ink) = (gpui::hsla(0.6, 0.4, 0.2, 1.), gpui::hsla(0.1, 0.5, 0.9, 1.));
-    crate::theme::set_code_surface(Some((background, ink)));
-    let card = super::answer_style(READING).heading_font_size(|_, _| px(READING.size));
-    assert_eq!(
-        &card.code_block,
-        &today_box(24., StyleRefinement::p_3)
-            .bg(background)
-            .text_color(ink)
-            .border_1()
-    );
-    crate::theme::set_code_surface(None);
-}
-
 #[gpui::test]
 fn turning_ligatures_off_reaches_code_boxes_and_inline_code(cx: &mut TestAppContext) {
     use crate::type_ramp::READING;

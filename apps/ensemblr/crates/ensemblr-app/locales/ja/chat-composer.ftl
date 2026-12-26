@@ -238,5 +238,4 @@ chat-composer-issue-closed-tag = { $forge ->
    *[other] クローズ済みの課題
 }
 
-
 chat-composer-open-in-kaneo = { $name } を Kaneo で開く
