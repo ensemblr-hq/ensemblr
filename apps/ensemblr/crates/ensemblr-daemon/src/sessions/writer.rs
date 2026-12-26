@@ -36,9 +36,9 @@ pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// again.
 const RETRY: Duration = Duration::from_millis(500);
 /// How long a stopping daemon's flush asks a store again. It outlasts the
-/// daemon's grace for the flush (13 s), so a daemon that gives up first still
+/// daemon's grace for the flush (6 s), so a daemon that gives up first still
 /// counts the rows left as lost.
-const STOP_WAIT: Duration = Duration::from_secs(14);
+const STOP_WAIT: Duration = Duration::from_secs(7);
 /// The most rows one transaction writes.
 const BATCH: usize = 1024;
 /// The most rows that may wait.

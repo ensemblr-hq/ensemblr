@@ -655,8 +655,10 @@ pub(crate) fn timeline_waiting(shared: &Shared) -> usize {
     shared.sessions.writer.waiting()
 }
 
-/// Runs as the daemon stops: ends every Session's actor, then writes the
-/// entries still waiting.
+/// Runs as the daemon stops: ends every Session's actor. The entries still
+/// waiting are written by [`flush_timeline`], which the daemon's shutdown
+/// runs next: writing them here would hold the close behind a locked store,
+/// outside the flush's grace.
 pub(crate) fn stopping(shared: &Shared) {
     shared.sessions.writer.stop();
     lock(&shared.sessions.resets).clear();
@@ -669,7 +671,6 @@ pub(crate) fn stopping(shared: &Shared) {
         .metrics
         .sessions
         .fetch_sub(count, std::sync::atomic::Ordering::Relaxed);
-    shared.sessions.writer.flush(shared);
 }
 
 #[cfg(test)]
