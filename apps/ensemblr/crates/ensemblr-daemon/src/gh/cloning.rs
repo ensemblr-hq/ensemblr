@@ -229,6 +229,8 @@ pub(crate) async fn git_clone(
 /// # Errors
 ///
 /// As [`git_clone`].
+///
+/// Clones `url` into `destination`, writing git's output to `log`.
 pub(crate) async fn git_clone_with(
     config: &Config,
     url: &str,

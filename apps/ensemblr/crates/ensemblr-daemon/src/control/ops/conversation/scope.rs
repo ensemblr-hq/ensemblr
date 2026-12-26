@@ -228,6 +228,8 @@ pub(super) fn failed(origin: &Origin, failure: &Failure) -> Envelope {
 }
 
 /// The tab's title an agent asked for, trimmed; `None` for none.
+///
+/// `asked` is the caller's `title` argument, if it passed one.
 pub(super) fn title(asked: Option<&str>) -> Option<String> {
     asked
         .map(str::trim)

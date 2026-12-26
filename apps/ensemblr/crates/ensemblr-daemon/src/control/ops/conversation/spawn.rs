@@ -39,6 +39,9 @@ const REVIEW: &str = "Review";
 /// `spawn_chat_tab`: an empty tab, a sub-agent of the caller's on its
 /// model, whose Harness starts with the first message
 /// `start_conversation` sends into it.
+///
+/// `shared` holds the daemon, `origin` is the caller and `args` what it
+/// asked for → `{chatTabId}`.
 pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnChatTab) -> Reply {
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, None)?;
@@ -71,6 +74,9 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
 
 /// `start_conversation`: a sub-agent one level below the caller, or a peer
 /// orchestrator; with `wait`, its first report too.
+///
+/// `shared` holds the daemon, `origin` is the caller and `args` what it
+/// asked for → the conversation's ids, and where it works.
 pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConversation) -> Reply {
     sessions::check_agent_message(&Message::text(&args.prompt))
         .map_err(|failure| failed(origin, &failure))?;
@@ -372,6 +378,8 @@ fn concierge_review_handling(origin: &Origin) -> String {
     )
 }
 
+/// What `start_review` answers: `review`'s ids, whether it was `reused`, and
+/// the `message` saying how to go on.
 fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
     json!({
         "chatTabId": review.to_string(),
@@ -670,6 +678,9 @@ fn asked_mode(now: SessionModes, asked: SessionModes) -> Option<ModeChange> {
 /// `spawn_chat_tab`: on the model, level and modes asked for, named as asked.
 /// A Concierge Task's `claim` goes with the message, and a tab another Task
 /// holds is refused before anything about it changes.
+///
+/// `origin` is the caller, `into` what it asked of the tab and `prompt` the
+/// first message. Returns the tab's Session.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,

@@ -6,10 +6,10 @@ use serde_json::json;
 
 use super::{World, remember, world};
 
+/// `fake/long` says "Working." and then pauses, so its target is still pending.
 #[tokio::test]
 async fn a_pending_targets_live_line_is_redacted() {
     let world: World = world().await;
-    // `fake/long` says "Working." and then pauses, so it is still pending.
     remember(&world, "Working.");
     let root = world.root("fake/hello", None, None).await;
     let child = world.child(root, "fake/long").await;

@@ -158,6 +158,11 @@ async fn records(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
 
 /// Runs the conversation ops that ask the user or tell the daemon something:
 /// `args` for `origin`, answering the handler's reply.
+///
+/// `shared` holds what they read and change.
+///
+/// `run` and `records` took every other op, so one left over is answered as
+/// not available.
 async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
         Args::SetSummary(args) => record::set_summary(shared, origin, args).await,
@@ -168,7 +173,6 @@ async fn asks(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
         }
         Args::GetSessionBrief(_) => ask::session_brief(shared, origin).await,
         Args::ReportToolInventory(args) => ask::tool_inventory(shared, origin, args),
-        // `run` and `records` took every other op.
         args => super::unavailable(ensemblr_control::OpArgs::Conversation(args).op()),
     }
 }

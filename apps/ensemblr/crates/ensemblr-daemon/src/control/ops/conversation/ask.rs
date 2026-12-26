@@ -142,13 +142,14 @@ fn answered(
 /// `exit_plan_mode`: the plan in `args` goes to phase 11's `plans::submit` for
 /// `origin`'s Session in `shared`, then into the timeline; the answer tells the
 /// model to end its turn.
+///
+/// Each call is one submission, as the gate's is per tool call.
 pub(super) async fn exit_plan_mode(
     shared: &Arc<Shared>,
     origin: &Origin,
     args: ExitPlanMode,
 ) -> Reply {
     let session = scope::own(origin)?;
-    // One submission per call, as the gate's is per tool call.
     let call = format!("control-{}", uuid::Uuid::now_v7());
     let submitted = crate::plans::submit(shared, session, &call, Some(&args.title), &args.plan);
     let record = submitted.map_err(|failure| match failure {

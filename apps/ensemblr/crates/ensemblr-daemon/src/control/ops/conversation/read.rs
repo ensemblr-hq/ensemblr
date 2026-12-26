@@ -286,6 +286,8 @@ pub(super) async fn tabs(shared: &Arc<Shared>, origin: &Origin, args: &ListTabs)
 /// # Errors
 ///
 /// `internal` when the Session's timeline can't be read.
+///
+/// `id` and `record` are the tab's Session; `shared` holds its feed.
 async fn tab_row(
     shared: &Arc<Shared>,
     hidden: Option<&Redactor>,

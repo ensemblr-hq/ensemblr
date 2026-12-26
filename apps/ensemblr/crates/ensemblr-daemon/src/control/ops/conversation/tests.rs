@@ -217,7 +217,7 @@ impl World {
     }
 }
 
-/// The same daemon state reopened, so every Session is stopped.
+/// The daemon state of `world` reopened, so every Session is stopped.
 fn restarted(mut world: World) -> World {
     world.shared.close();
     world.0.shared = Shared::open(config(world.temp.path())).unwrap();

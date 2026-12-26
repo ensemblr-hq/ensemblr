@@ -102,6 +102,8 @@ pub(crate) fn subscribe(
 }
 
 /// Runs once the daemon's state is open.
+///
+/// `shared` holds that state.
 pub(crate) fn started(shared: &Arc<Shared>) {
     compute_queue::follow_updates(shared);
     power::started(shared);

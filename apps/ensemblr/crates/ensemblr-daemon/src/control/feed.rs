@@ -176,7 +176,8 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
 }
 
 /// `ControlRequest::AnswerConfirmation` → `Done`: the call waiting on
-/// `confirmation` in `shared` runs when `approve`, or is declined.
+/// `confirmation` in `shared` runs when `approve`, or is declined. A call that
+/// went in the meantime waits for neither.
 ///
 /// # Errors
 ///
@@ -192,7 +193,6 @@ pub(crate) fn answer(
             confirmation,
         }));
     };
-    // The call may have gone in the meantime; then nothing waits for this.
     let _gone = waiting.answer.send(approve);
     restate(shared, waiting.confirmation.session);
     broadcast(

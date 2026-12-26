@@ -29,6 +29,8 @@ async fn fixture(capability: GoalCapability, steps: &str) -> (World, FakeJournal
 }
 
 /// Waits for an actor change, observed through its Session feed.
+///
+/// Waits until `ready` holds of the feed of `world`'s Session `id`.
 async fn wait_for(world: &World, id: SessionId, ready: impl Fn(&SessionFeed) -> bool) {
     let feed = world.shared.live.hub.session(id).unwrap();
     world.until("the actor changed", |_| ready(&feed)).await;

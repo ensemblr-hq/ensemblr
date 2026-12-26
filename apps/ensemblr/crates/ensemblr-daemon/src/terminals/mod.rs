@@ -116,6 +116,8 @@ impl Terminals {
     }
 
     /// None yet; [`started`] brings back the ones the daemon kept.
+    ///
+    /// `config` says whether the user's login shell may be asked for its `PATH`.
     pub(crate) fn new(config: &Config) -> Self {
         Self {
             registry: Mutex::default(),

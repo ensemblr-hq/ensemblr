@@ -14,6 +14,8 @@ use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::shared::Shared;
 
 /// The Fixture's one Project.
+///
+/// It is read from `fixture`'s records.
 pub(super) fn project(fixture: &Fixture) -> ProjectId {
     *fixture
         .shared

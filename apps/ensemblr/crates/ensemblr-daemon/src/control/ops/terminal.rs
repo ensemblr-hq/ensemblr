@@ -71,6 +71,8 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Re
 /// How many terminals `tree` holds open (a dock terminal while listed, a
 /// script terminal while it runs), for B's terminal guardrail. Forgets the
 /// ones that are gone.
+///
+/// `shared` holds the terminals and which tree started each.
 pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
     let Some(daemon) = server::daemon(shared) else {
         return 0;

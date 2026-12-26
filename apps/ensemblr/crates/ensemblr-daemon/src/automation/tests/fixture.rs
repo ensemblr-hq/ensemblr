@@ -95,6 +95,8 @@ impl Fixture {
     ///
     /// When the fake remote, the wrapper, the daemon or the Project can't be
     /// made.
+    ///
+    /// `settings` is the text of its checkout's settings file.
     pub(super) async fn with_git(settings: &str, slow_lookups: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let top = temp.path();

@@ -224,6 +224,8 @@ async fn afk_refuses_a_settings_change_without_asking() {
     );
 }
 
+/// Past the confirmation, the handler refuses a model the caller's Harness
+/// doesn't run (`invalid-args`), which refunds the spawn.
 #[tokio::test]
 async fn a_frontier_model_asks_once_per_workspace() {
     let fixture = Fixture::new().await;
@@ -244,8 +246,6 @@ async fn a_frontier_model_asks_once_per_workspace() {
         }
     );
     feed::answer(&fixture.shared, pending[0].id, true).unwrap();
-    // Past the confirmation, C's handler refuses a model the caller's
-    // Harness doesn't run (`invalid-args`), which refunds the spawn.
     assert_eq!(code(&first.await.unwrap()), Some(Code::InvalidArgs));
 
     let again = call(&fixture.shared, &origin, Op::StartConversation, start)

@@ -69,6 +69,8 @@ pub(crate) async fn start(
 /// # Errors
 ///
 /// As [`start`].
+///
+/// `workspace` is the one it starts in.
 pub(crate) async fn start_as(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
