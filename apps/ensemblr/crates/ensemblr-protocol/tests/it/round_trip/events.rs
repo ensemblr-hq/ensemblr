@@ -220,49 +220,16 @@ fn frames_carry_their_id_and_their_outcome() {
     );
 }
 
-/// Phase 8 made the first prompt and a sent message a `Message`, which a
-/// client on the old version never sends (the handshake refuses it); what
-/// is left out of the new shapes still reads with its default.
+/// Timeline entries are stored, so a user prompt written before phase 8 added
+/// its fields still reads, each with its default.
 #[test]
-fn what_phase_8_added_defaults_when_left_out() {
-    let start: Request = serde_json::from_value(serde_json::json!({
-        "type": "start_session", "workspace": workspace(), "model": "fake/mix-a",
-        "prompt": {"text": "go"},
-    }))
-    .unwrap();
-    let send: Request = serde_json::from_value(serde_json::json!({
-        "type": "send_message", "session": session(), "message": {"text": "continue"},
-    }))
-    .unwrap();
-    let read: Request = serde_json::from_value(serde_json::json!({
-        "type": "read_timeline", "session": session(), "before": null, "limit": 100,
-    }))
-    .unwrap();
-    let column: Request = serde_json::from_value(serde_json::json!({
-        "type": "set_column", "workspace": workspace(), "column": "done",
-    }))
-    .unwrap();
-    let page: TimelinePage =
-        serde_json::from_value(serde_json::json!({"entries": [], "more": true})).unwrap();
+fn a_stored_prompt_from_before_phase_8_reads_with_its_defaults() {
     let prompt: TimelineEntry = serde_json::from_value(serde_json::json!({
         "seq": 1, "turn": 1, "at": 0, "parent_call": null,
         "kind": {"type": "user_prompt", "text": "go"},
     }))
     .unwrap();
 
-    assert_eq!(start, Request::StartSession(new_session(None)));
-    assert_eq!(
-        send,
-        Request::SendMessage {
-            prompt_id: None,
-            session: session(),
-            message: Message::text("continue"),
-            how: SendHow::Auto,
-        }
-    );
-    assert!(matches!(read, Request::ReadTimeline { after: None, .. }));
-    assert!(matches!(column, Request::SetColumn { before: None, .. }));
-    assert!(!page.more_after);
     assert_eq!(
         prompt.kind,
         EntryKind::UserPrompt {
