@@ -150,6 +150,33 @@ struct Ensemblr {
     quitting: bool,
 }
 
+impl Ensemblr {
+    /// The state at start: no window, tray or notifier yet, with `io`, the
+    /// `app` and `layout` entities and the `login` items of this platform.
+    fn new(
+        io: Io,
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        login: Option<Arc<dyn LoginItems>>,
+    ) -> Self {
+        Self {
+            io,
+            app,
+            layout,
+            main: None,
+            tray_shown: None,
+            tray_state: None,
+            tray: Shown::default(),
+            tray_key: None,
+            notifier: None,
+            needing: None,
+            login,
+            open_at_login: OpenAtLogin::NOTHING,
+            quitting: false,
+        }
+    }
+}
+
 impl Global for Ensemblr {}
 
 /// Runs the app until the user quits, or hands this launch to the app
@@ -248,6 +275,7 @@ const fn log_variable(product: Product) -> &'static str {
 
 /// Connects the app in `cx` through `io` to its daemon in `places`, applies
 /// the `launch` settings, and opens the Main window on `activations`.
+/// The bench keeps nothing between runs.
 fn start(
     io: &Io,
     places: &Places,
@@ -272,7 +300,6 @@ fn start(
     #[cfg(not(feature = "bench"))]
     let bench: Option<()> = None;
     let layout = if bench.is_some() {
-        // The bench keeps nothing between runs.
         cx.new(|_| Layout::in_memory())
     } else {
         cx.new(|_| Layout::load(places.app_layout()))
@@ -282,21 +309,12 @@ fn start(
     crate::state::prefs::Prefs::start(&app, io, cx);
     crate::state::dictation::start(&app, io, cx);
     crate::ui::control::start(&app, &layout, cx);
-    cx.set_global(Ensemblr {
-        io: io.clone(),
-        app: app.clone(),
+    cx.set_global(Ensemblr::new(
+        io.clone(),
+        app.clone(),
         layout,
-        main: None,
-        tray_shown: None,
-        tray_state: None,
-        tray: Shown::default(),
-        tray_key: None,
-        notifier: None,
-        needing: None,
-        login: login::items(),
-        open_at_login: OpenAtLogin::NOTHING,
-        quitting: false,
-    });
+        login::items(),
+    ));
     cx.observe(&app, |_, cx| on_app_changed(cx)).detach();
     #[cfg(target_os = "macos")]
     cx.on_app_quit(quit::dock_quit).detach();

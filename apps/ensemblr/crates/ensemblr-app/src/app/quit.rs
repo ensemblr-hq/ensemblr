@@ -191,16 +191,35 @@ fn post(summary: String, body: String, cx: &App) {
 #[cfg(test)]
 mod tests {
     use ensemblr_core::paths::Places;
-    use ensemblr_desktop::login::OpenAtLogin;
     use gpui::{AppContext as _, TestAppContext};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
-    use crate::model::tray::Shown;
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
     use crate::state::layout::Layout;
+
+    /// Answers an `updates` watch `request` with version 4.0 ready to install;
+    /// a later watch waits a moment first. Returns the reply.
+    fn ready_update(request: &Value) -> Value {
+        if !request["after"].is_null() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
+            "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
+    }
+
+    /// Waits, running `cx`, until `app` offers to restart into version 4.0.
+    fn wait_for_ready_update(app: &gpui::Entity<AppState>, cx: &mut TestAppContext) {
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, cx| {
+                app.updates()
+                    .and_then(|updates| updates.read(cx).available_restart())
+                    == Some("4.0")
+            })
+        });
+    }
 
     /// Connects the app to `fake` and returns the runtime and temporary places it uses.
     fn app_fixture(
@@ -222,21 +241,7 @@ mod tests {
         let app = cx.new(|cx| AppState::connect(&io, places, cx));
         let layout = cx.new(|_| Layout::in_memory());
         cx.update(|cx| {
-            cx.set_global(Ensemblr {
-                io: io.clone(),
-                app: app.clone(),
-                layout,
-                main: None,
-                tray_shown: None,
-                tray_state: None,
-                tray: Shown::default(),
-                tray_key: None,
-                notifier: None,
-                needing: None,
-                login: None,
-                open_at_login: OpenAtLogin::NOTHING,
-                quitting: false,
-            });
+            cx.set_global(Ensemblr::new(io.clone(), app.clone(), layout, None));
         });
         wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
         (app, runtime, root)
@@ -252,7 +257,7 @@ mod tests {
         let (_app, _runtime, _root) = app_fixture(&fake, cx);
         cx.update(quit);
         cx.run_until_parked();
-        assert_eq!(fake.requests("stop"), Vec::<serde_json::Value>::new());
+        assert_eq!(fake.requests("stop"), Vec::<Value>::new());
     }
 
     struct QuitNotice {
@@ -271,13 +276,7 @@ mod tests {
             let fake = FakeDaemon::start(move |request| {
                 match (request["type"].as_str(), request["action"].as_str()) {
                     (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
-                    (Some("updates"), Some("watch")) => {
-                        if !request["after"].is_null() {
-                            std::thread::sleep(Duration::from_millis(20));
-                        }
-                        json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
-                            "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
-                    }
+                    (Some("updates"), Some("watch")) => ready_update(request),
                     (Some("updates"), Some("defer")) => {
                         wire.send("defer").unwrap();
                         json!({"ok": {"type":"update_restart", "result":"accepted"}})
@@ -286,13 +285,7 @@ mod tests {
                 }
             });
             let (app, _runtime, _root) = app_fixture(&fake, cx);
-            wait_until(cx, |cx| {
-                app.read_with(cx, |app, cx| {
-                    app.updates()
-                        .and_then(|updates| updates.read(cx).available_restart())
-                        == Some("4.0")
-                })
-            });
+            wait_for_ready_update(&app, cx);
             cx.update(|cx| {
                 cx.set_global(QuitNotice {
                     events: sent,
@@ -345,13 +338,7 @@ mod tests {
         let fake = FakeDaemon::start(move |request| {
             match (request["type"].as_str(), request["action"].as_str()) {
                 (Some("subscribe_workspaces"), _) => subscribed(&json!([]), &json!([])),
-                (Some("updates"), Some("watch")) => {
-                    if !request["after"].is_null() {
-                        std::thread::sleep(Duration::from_millis(20));
-                    }
-                    json!({"ok": {"type":"update_snapshot", "policy":{"owner":"self_updating"},
-                        "automatic_updates":true, "state":{"state":"ready", "version":"4.0"}}})
-                }
+                (Some("updates"), Some("watch")) => ready_update(request),
                 (Some("updates"), Some("defer")) => {
                     sent.send("defer").unwrap();
                     json!({"ok": {"type": "update_restart", "result": "accepted"}})
@@ -364,13 +351,7 @@ mod tests {
             }
         });
         let (app, _runtime, _root) = app_fixture(&fake, cx);
-        wait_until(cx, |cx| {
-            app.read_with(cx, |app, cx| {
-                app.updates()
-                    .and_then(|updates| updates.read(cx).available_restart())
-                    == Some("4.0")
-            })
-        });
+        wait_for_ready_update(&app, cx);
         cx.update(stop_all_and_quit);
         wait_until(cx, |_| !fake.requests("stop").is_empty());
         assert_eq!(heard.try_iter().collect::<Vec<_>>(), ["defer", "stop"]);
