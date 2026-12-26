@@ -453,10 +453,7 @@ pub(crate) fn set_last_fired(
     automation: AutomationName,
     at: i64,
 ) -> Result<(), StoreError> {
-    store.local(|sql| {
-        upsert_last_fired(sql, project, automation, at)?;
-        Ok(())
-    })
+    store.local(|sql| upsert_last_fired(sql, project, automation, at))
 }
 
 /// Writes `automation`'s last-fired time.
@@ -578,9 +575,7 @@ pub(crate) struct Ended {
     pub(crate) outcome: RunOutcome,
     /// When its command started.
     pub(crate) started_at: Option<i64>,
-    /// When it ended.
     pub(crate) finished_at: i64,
-    /// Its exit code.
     pub(crate) exit_code: Option<i32>,
     /// Why it didn't finish, if it didn't.
     pub(crate) reason: Option<String>,

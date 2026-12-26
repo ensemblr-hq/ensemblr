@@ -44,7 +44,7 @@ pub(crate) fn refresh(
     Box::pin(async move {
         let before = shared.automations.cached(shared, project);
         let kept = match checkout::refresh(shared, project).await {
-            Ok(refreshed) => keep(shared, project, &refreshed.revision).await,
+            Ok(revision) => keep(shared, project, &revision).await,
             Err(error) => Err(error),
         };
         let (result, invalidated) = match kept {
