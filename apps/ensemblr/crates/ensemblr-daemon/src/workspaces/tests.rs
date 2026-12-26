@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_core::events::{NamedBy, WORKSPACE, WorkspaceEvent};
 use ensemblr_core::{
-    BoardColumn, BranchName, NameState, Ownership, Source, WorkspaceId, WorkspaceName,
+    BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Subject;
 use ensemblr_protocol::{
@@ -43,6 +43,30 @@ fn settings(log: &Path, setup: &str) -> String {
         "[git]\nbranch_prefix = \"t/\"\n\n[scripts]\nsetup = \"echo ran >> '{}'; {setup}\"\n",
         log.display()
     )
+}
+
+/// Commits what is in `root` as a new repository, opens a daemon under `top`
+/// with the test's config and adds the repository as a Project.
+///
+/// Returns the daemon and the Project's id.
+async fn open_project(top: &Path, root: &Path) -> (Arc<Shared>, ProjectId) {
+    open_with(config(top), root).await
+}
+
+/// [`open_project`] with the daemon's `config`.
+async fn open_with(config: Config, root: &Path) -> (Arc<Shared>, ProjectId) {
+    shell(
+        &config,
+        root,
+        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
+    )
+    .await;
+    let shared = Shared::open(config).unwrap();
+    let added = ops::handle(&shared, Request::AddProject { path: root.to_owned() }).await;
+    let Ok(Response::Project { project }) = added else {
+        panic!("no Project: {added:?}");
+    };
+    (shared, project.id)
 }
 
 /// Waits, at most 10 seconds, for `workspace`'s setup to finish, and says
@@ -84,23 +108,12 @@ async fn setup_runs_again_only_when_its_command_or_a_lockfile_changed() {
     fs::create_dir_all(root.join(".ensemblr")).unwrap();
     fs::write(root.join(".ensemblr/settings.toml"), settings(&log, "true")).unwrap();
     fs::write(root.join("Cargo.lock"), "# one\n").unwrap();
-    shell(
-        &config(top),
-        &root,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .await;
-    let shared = Shared::open(config(top)).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
-    else {
-        panic!("no Project");
-    };
+    let (shared, project) = open_project(top, &root).await;
     let created = ops::handle(
         &shared,
         Request::CreateWorkspace(NewWorkspace {
             id: None,
-            project: project.id,
+            project,
             source: SourceRequest::DefaultBranch,
             base: None,
             name: None,
@@ -163,23 +176,12 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
     let root = top.join("repo");
     fs::create_dir_all(&root).unwrap();
     fs::write(root.join("README.md"), "# repo\n").unwrap();
-    shell(
-        &config(top),
-        &root,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .await;
-    let shared = Shared::open(config(top)).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
-    else {
-        panic!("no Project");
-    };
+    let (shared, project) = open_project(top, &root).await;
     let picked = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
     let create = || {
         Request::CreateWorkspace(NewWorkspace {
             id: Some(picked),
-            project: project.id,
+            project,
             source: SourceRequest::DefaultBranch,
             base: None,
             name: None,
@@ -199,6 +201,26 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
     shared.close();
 }
 
+/// Asks to delete `fixture`'s Workspace as untouched and checks the daemon
+/// refuses because it was touched.
+async fn assert_refused_as_touched(
+    fixture: &crate::control::ops::workspace::tests::fixture::Fixture,
+) {
+    let refused = ops::answer(
+        &fixture.shared,
+        Request::DeleteUntouchedWorkspace {
+            workspace: fixture.workspace,
+        },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        Err(ensemblr_protocol::Failure::WorkspaceTouched {
+            workspace: fixture.workspace
+        })
+    );
+}
+
 #[tokio::test]
 async fn a_name_that_git_refuses_still_leaves_a_published_workspace() {
     let temp = tempfile::tempdir().unwrap();
@@ -213,25 +235,13 @@ async fn a_name_that_git_refuses_still_leaves_a_published_workspace() {
     )
     .unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
-    let config = Config { git, ..config(top) };
-    shell(
-        &config,
-        &root,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .await;
-    let shared = Shared::open(config).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root.clone() }).await
-    else {
-        panic!("no Project");
-    };
+    let (shared, project) = open_with(Config { git, ..config(top) }, &root).await;
 
     let created = ops::handle(
         &shared,
         Request::CreateWorkspace(NewWorkspace {
             id: None,
-            project: project.id,
+            project,
             source: SourceRequest::DefaultBranch,
             base: None,
             name: None,
@@ -276,7 +286,7 @@ async fn a_restore_that_cannot_be_recorded_stops_showing_as_restoring() {
 
 #[tokio::test]
 async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
-    use ensemblr_protocol::{ChangeTotals, Failure};
+    use ensemblr_protocol::ChangeTotals;
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
     fixture.shared.live.hub.put_changes(
         fixture.workspace,
@@ -301,22 +311,12 @@ async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
             .files,
         0
     );
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-    assert_eq!(
-        refused,
-        Err(Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert_eq!(fs::read_to_string(file).unwrap(), "keep this work");
 }
 
+/// The staged file is gone from the working copy, so HEAD against the
+/// worktree shows nothing.
 #[tokio::test]
 async fn untouched_deletion_refuses_a_workspace_holding_only_a_staged_change() {
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
@@ -329,23 +329,9 @@ async fn untouched_deletion_refuses_a_workspace_holding_only_a_staged_change() {
         .status()
         .unwrap();
     assert!(added.success());
-    // Gone from the working copy, so HEAD against the worktree shows nothing.
     fs::remove_file(&file).unwrap();
 
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-
-    assert_eq!(
-        refused,
-        Err(ensemblr_protocol::Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert!(fixture.worktree.exists());
 }
 
@@ -361,19 +347,7 @@ async fn untouched_deletion_refuses_an_unresolved_base() {
         .unwrap()
         .workspace
         .base = Some(ensemblr_core::BaseBranch::new("missing-base").unwrap());
-    let refused = ops::answer(
-        &fixture.shared,
-        Request::DeleteUntouchedWorkspace {
-            workspace: fixture.workspace,
-        },
-    )
-    .await;
-    assert_eq!(
-        refused,
-        Err(ensemblr_protocol::Failure::WorkspaceTouched {
-            workspace: fixture.workspace
-        })
-    );
+    assert_refused_as_touched(&fixture).await;
     assert!(fixture.worktree.exists());
 }
 
@@ -614,7 +588,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
         let name = WorkspaceName::new(label).unwrap();
         let (ownership, source) = source.resolve(label, &branch);
         let event = WorkspaceEvent::Created {
-            project: project.id,
+            project,
             name: name.clone(),
             naming: NameState {
                 placeholder,
