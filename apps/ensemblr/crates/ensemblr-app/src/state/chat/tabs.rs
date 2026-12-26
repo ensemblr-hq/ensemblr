@@ -129,9 +129,13 @@ impl TabsModel {
 
     /// Its Workspace was made again under `workspace` (an Environment
     /// switch): the same tabs, strip and composer go on there, rather than
-    /// new ones being built for the new id.
+    /// new ones being built for the new id, and the command facts are read
+    /// from them under it.
     pub(crate) fn rekey(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         self.workspace = workspace;
+        let tabs = cx.weak_entity();
+        self.app
+            .update(cx, |app, _| app.follow_activity(workspace, tabs));
         if let Some(composer) = self.composer().cloned() {
             composer.update(cx, |composer, cx| composer.rekey(workspace, cx));
         }

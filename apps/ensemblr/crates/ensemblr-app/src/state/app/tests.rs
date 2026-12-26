@@ -721,6 +721,25 @@ fn a_session_the_holder_closes_hands_the_front_to_its_neighbour_as_a_local_close
 }
 
 #[gpui::test]
+fn tabs_rekeyed_to_a_remade_workspace_still_answer_for_its_commands(cx: &mut TestAppContext) {
+    use crate::command::failures::FailureCommand;
+    use crate::state::chat::tabs::TabsModel;
+
+    let app = offline(cx);
+    let tabs = cx.new(|cx| TabsModel::new(workspace_id(1), app.clone(), cx));
+    tabs.update(cx, |tabs, cx| tabs.rekey(workspace_id(2), cx));
+    app.update(cx, |app, cx| {
+        app.select(workspace_id(2), cx);
+        app.session_changed(session_in(9, 2, ensemblr_client::SessionState::Idle), cx);
+    });
+    cx.run_until_parked();
+
+    assert!(app.read_with(cx, |app, cx| {
+        app.focused_failures(cx).permits(FailureCommand::Restart)
+    }));
+}
+
+#[gpui::test]
 fn closing_a_remote_sessions_tab_closes_it_in_the_environment_that_holds_it(
     cx: &mut TestAppContext,
 ) {
