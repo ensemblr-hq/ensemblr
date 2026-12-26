@@ -433,6 +433,34 @@ async fn refused_control_list_without_cached_rows_gives_the_retry_interval() {
         refused.map(|rows| rows.len())
     );
 }
+/// Verifies a list refused during a backoff already running, with no cached
+/// rows, tells the agent what is left of it.
+#[tokio::test(start_paused = true)]
+async fn control_list_during_a_backoff_gives_the_time_left() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    call::lane(shared, account).lock().await.refused(
+        tokio::time::Instant::now(),
+        Some(std::time::Duration::from_mins(3)),
+    );
+    tokio::time::advance(std::time::Duration::from_secs(10)).await;
+    let control =
+        crate::control::ops::workspace::linear::Backend(Arc::new(Implementation), true, None);
+    let local = control.accounts(shared);
+    let refused = control.issues(shared, &local[0], None, None, true).await;
+    assert!(
+        matches!(
+            refused,
+            Err(Trouble::RateLimited {
+                retry_after_s: Some(170)
+            })
+        ),
+        "{:?}",
+        refused.map(|rows| rows.len())
+    );
+}
 /// Verifies a cached row names the user its account signed in as.
 #[tokio::test]
 async fn a_kaneo_row_names_its_accounts_viewer() {

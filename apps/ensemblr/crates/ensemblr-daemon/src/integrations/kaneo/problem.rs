@@ -44,7 +44,7 @@ pub(super) fn trouble(failure: &Failure) -> Trouble {
         Failure::Integrations(IntegrationsFailure::Tracker {
             tracker: TrackerProblem::RateLimited { .. } | TrackerProblem::SyncPaused,
         }) => Trouble::RateLimited {
-            retry_after_s: Some(60),
+            retry_after_s: None,
         },
         Failure::Integrations(IntegrationsFailure::Tracker {
             tracker: TrackerProblem::PermissionDenied,
