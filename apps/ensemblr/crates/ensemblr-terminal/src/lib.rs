@@ -904,12 +904,6 @@ impl Watcher {
             lock(&inner.emu).resync(self.slot);
         }
     }
-
-    /// The terminal it watches.
-    #[must_use]
-    pub const fn terminal(&self) -> TerminalId {
-        self.terminal
-    }
 }
 
 impl Drop for Watcher {
