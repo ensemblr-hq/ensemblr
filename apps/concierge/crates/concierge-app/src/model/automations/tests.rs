@@ -634,7 +634,7 @@ fn the_run_machines_line_is_said_in_the_apps_language() {
 
     assert_eq!(
         run_machines_note(&automation).as_deref(),
-        Some("Läuft auf jeder Machine")
+        Some("Läuft auf jedem Rechner")
     );
 
     automation.spec.machines = None;

@@ -189,30 +189,37 @@ fn a_machine_that_cannot_say_leaves_the_others_answer(cx: &mut TestAppContext) {
 /// [`a_machine_that_cannot_say_leaves_the_others_answer`] covers; here neither
 /// ever answers, so nothing but the limit ends the wait. A paused clock jumps to
 /// the next deadline, so where it stands afterwards is the limit that was kept.
+/// It would jump to the first Machine's before the second was asked, so a
+/// blocking task, which holds a paused clock still, runs until both were.
 #[gpui::test]
 fn machines_that_never_answer_are_given_up_on(cx: &mut TestAppContext) {
-    let (releases, daemons): (Vec<_>, Vec<_>) = [(), ()]
-        .map(|()| {
-            let (release, hold) = gate();
-            let daemon = FakeDaemon::start(move |_| {
-                hold();
-                done()
-            });
-            (release, daemon)
-        })
-        .into_iter()
-        .unzip();
+    let [here, there] = [(), ()].map(|()| {
+        let (release, hold) = gate();
+        let (heard, asked) = std::sync::mpsc::channel();
+        let daemon = FakeDaemon::start(move |_| {
+            let _nobody_waits = heard.send(());
+            hold();
+            done()
+        });
+        (release, daemon, asked)
+    });
     let (_stop, handle) = pausable();
-    let clients = [&daemons[0], &daemons[1]].map(|fake| client(&handle, fake));
-    let asked = handle.block_on(async {
+    let clients = [&here.1, &there.1].map(|fake| client(&handle, fake));
+    let both_asked = [here.2, there.2];
+    let began = handle.block_on(async {
+        tokio::task::spawn_blocking(move || {
+            for asked in both_asked {
+                asked.recv_timeout(PATIENCE).expect("the Machine is asked");
+            }
+        });
         tokio::time::pause();
         Instant::now()
     });
     let window = ask_through(&handle, clients, &long_backlog()[0], LONG_LIMIT, cx);
     assert!(!has_dialog(window));
-    let waited = handle.block_on(async move { asked.elapsed() });
+    let waited = handle.block_on(async move { began.elapsed() });
     assert_eq!(waited.as_secs(), LONG_LIMIT.as_secs());
-    drop(releases);
+    drop([here.0, there.0]);
 }
 
 /// Both Machines have a clone the links take the issue for, but only Studio has

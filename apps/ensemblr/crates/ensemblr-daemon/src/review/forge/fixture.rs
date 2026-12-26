@@ -157,6 +157,16 @@ fn config(top: &Path, watch_files: bool) -> Config {
     }
 }
 
+/// Opens a daemon's state on `config` with the monitor's timers stopped before
+/// they first run. A test that takes over a second, as on a busy machine, would
+/// otherwise have the repository probed beside what it does itself. One that
+/// wants the timers starts them.
+fn open(config: Config) -> Arc<Shared> {
+    let shared = Shared::open(config).unwrap();
+    super::stopping(&shared);
+    shared
+}
+
 /// Writes the program `text` at `path`.
 pub(in crate::review) fn executable(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
@@ -225,7 +235,7 @@ impl World {
         github_origin(&root, &origin);
         git(&root, &["checkout", "--quiet", "-b", "work"]);
 
-        let shared = Shared::open(config(&top, watch_files)).unwrap();
+        let shared = open(config(&top, watch_files));
         let Ok(Response::Project { project }) =
             ops::handle(&shared, Request::AddProject { path: root.clone() }).await
         else {
@@ -325,7 +335,7 @@ impl World {
     /// what was stored and nothing else.
     pub(in crate::review) fn restart(&mut self) {
         super::stopping(&self.shared);
-        self.shared = Shared::open(config(self.temp.path(), false)).unwrap();
+        self.shared = open(config(self.temp.path(), false));
         self.shared.review.records.load(&self.shared.state.store());
     }
 
