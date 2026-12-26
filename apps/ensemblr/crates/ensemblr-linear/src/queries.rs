@@ -160,14 +160,30 @@ pub const ISSUE_CREATE: Operation = Operation {
     ),
 };
 
-/// The open issues issue pickup starts, oldest update first, with the teams
-/// it scopes them to: `$teams: TeamFilter, $filter: IssueFilter,
-/// $after: String`.
+/// The teams an issue pickup's claims may name:
+/// `$filter: TeamFilter, $after: String`.
+pub const READY_TEAMS: Operation = Operation {
+    name: "ReadyTeams",
+    document: "query ReadyTeams($filter: TeamFilter, $after: String) { \
+               teams(filter: $filter, after: $after, first: 50) { nodes { id key } \
+               pageInfo { hasNextPage endCursor } } }",
+};
+
+/// The Linear projects an issue pickup's claims may name:
+/// `$filter: ProjectFilter, $after: String`.
+pub const READY_PROJECTS: Operation = Operation {
+    name: "ReadyProjects",
+    document: "query ReadyProjects($filter: ProjectFilter, $after: String) { \
+               projects(filter: $filter, after: $after, first: 50) { nodes { id name } \
+               pageInfo { hasNextPage endCursor } } }",
+};
+
+/// The open issues issue pickup starts, oldest update first:
+/// `$filter: IssueFilter, $after: String`.
 pub const READY_ISSUES: Operation = Operation {
     name: "ReadyIssues",
     document: concat!(
-        "query ReadyIssues($teams: TeamFilter, $filter: IssueFilter, $after: String) { \
-         teams(filter: $teams, first: 50) { nodes { id key } } \
+        "query ReadyIssues($filter: IssueFilter, $after: String) { \
          issues(filter: $filter, after: $after, first: 100, \
          sort: [{updatedAt: {order: Ascending}}]) { nodes { ",
         issue_fields!(),
@@ -176,7 +192,7 @@ pub const READY_ISSUES: Operation = Operation {
 };
 
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 12] = [
+pub const ALL: [Operation; 14] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
@@ -188,6 +204,8 @@ pub const ALL: [Operation; 12] = [
     ISSUE_UPDATE,
     COMMENT_CREATE,
     ISSUE_CREATE,
+    READY_TEAMS,
+    READY_PROJECTS,
     READY_ISSUES,
 ];
 

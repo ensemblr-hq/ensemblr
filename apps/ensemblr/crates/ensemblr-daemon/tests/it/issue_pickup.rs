@@ -2,6 +2,7 @@
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
 mod rig;
+mod scopes;
 
 use ensemblr_client::{SessionState, SourceRequest};
 use ensemblr_core::integrations::{IssueSource, TrackerKey};

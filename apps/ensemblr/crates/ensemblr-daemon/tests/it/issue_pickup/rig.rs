@@ -139,11 +139,16 @@ impl Rig {
         self.client.add_project(&root).await.unwrap().id
     }
 
-    /// Signs in to the fake Linear organization holding `issues`, playing
-    /// the browser.
+    /// Signs in to the fake Linear organization holding `issues`.
     pub(super) async fn connect_linear(&self, issues: Vec<Issue>) {
-        self.linear.seed(organization(issues));
-        self.linear.sign_in_to("org-a");
+        self.connect_organization(organization(issues)).await;
+    }
+
+    /// Signs in to `organization` on the fake Linear, playing the browser.
+    pub(super) async fn connect_organization(&self, organization: Organization) {
+        let id = organization.id.clone();
+        self.linear.seed(organization);
+        self.linear.sign_in_to(&id);
         let started = self.client.linear_sign_in().await.unwrap();
         let (signed, browsed) = tokio::join!(
             self.client.await_linear_sign_in(started.attempt),
