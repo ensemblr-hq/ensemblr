@@ -68,24 +68,47 @@ pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     if group == "version" {
         return Ok(());
     }
-    let sub = first_operand("gh", rest)?.map_or("", |(sub, _)| sub.text.as_str());
-    let reads = GH_READS
+    listed_read(
+        "gh",
+        GH_READS,
+        "`pr view|list|diff|checks|status`, `issue view|list|status`, `run view|list`, `repo \
+         view`, `release view|list`, `auth status` and `api` with GET",
+        group,
+        rest,
+    )?;
+    Ok(())
+}
+
+/// The subcommand of `program`'s `group` in `rest`, and `rest`'s words, when
+/// `table` lists it as a read and it doesn't print the token.
+///
+/// # Errors
+///
+/// The [`Denial`] for a subcommand not in `table`, which names `reads`, or
+/// for `auth status --show-token`.
+pub(super) fn listed_read<'a>(
+    program: &str,
+    table: &[(&str, &[&str])],
+    reads: &str,
+    group: &str,
+    rest: &'a [Word],
+) -> Result<(&'a str, Vec<&'a str>), Denial> {
+    let sub = first_operand(program, rest)?.map_or("", |(sub, _)| sub.text.as_str());
+    if !table
         .iter()
-        .any(|(name, subs)| *name == group && subs.contains(&sub));
-    if !reads {
+        .any(|(name, subs)| *name == group && subs.contains(&sub))
+    {
         return Err(Denial::new(format!(
-            "`gh {group} {sub}` isn't one of `gh`'s reads: `pr view|list|diff|checks|status`, \
-             `issue view|list|status`, `run view|list`, `repo view`, `release view|list`, `auth \
-             status` and `api` with GET."
+            "`{program} {group} {sub}` isn't one of `{program}`'s reads: {reads}."
         )));
     }
-    let after_group: Vec<&str> = rest.iter().map(|word| word.text.as_str()).collect();
-    if group == "auth" && shows_token(&after_group) {
-        return Err(Denial::new(
-            "`gh auth status --show-token` prints the user's token.",
-        ));
+    let words: Vec<&str> = rest.iter().map(|word| word.text.as_str()).collect();
+    if group == "auth" && shows_token(&words) {
+        return Err(Denial::new(format!(
+            "`{program} auth status --show-token` prints the user's token."
+        )));
     }
-    Ok(())
+    Ok((sub, words))
 }
 
 /// `gh api` with GET: no `--method` but GET, no field or input (which

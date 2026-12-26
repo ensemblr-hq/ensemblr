@@ -78,6 +78,18 @@ impl Follower {
     }
 }
 
+/// Ends the subscription `subscription` on `connection` among `followers`.
+/// Returns whether there was one.
+pub(crate) fn unfollow(
+    followers: &mut Vec<Follower>,
+    connection: ConnectionId,
+    subscription: RequestId,
+) -> bool {
+    let followed = followers.len();
+    followers.retain(|follower| !follower.subscriber.is(connection, subscription));
+    followers.len() != followed
+}
+
 /// Plans one `run` `delay` from now, unless one is planned already (`planned`)
 /// or no follower waits for one (`waiting`). Needs a tokio runtime; without
 /// one it plans nothing.

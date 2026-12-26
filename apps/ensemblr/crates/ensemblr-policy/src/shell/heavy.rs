@@ -280,22 +280,25 @@ fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
         {
             script(rest)
         }
-        "cargo" => {
-            let mut rest = rest;
-            while let Some((&word, after)) = rest.split_first() {
-                if word.starts_with('+') || (word.starts_with('-') && !CARGO_VALUED.contains(&word))
-                {
-                    rest = after;
-                } else if CARGO_VALUED.contains(&word) {
-                    rest = after.get(1..).unwrap_or_default();
-                } else {
-                    break;
-                }
-            }
-            std::iter::once(head).chain(rest.iter().copied()).collect()
-        }
+        "cargo" => std::iter::once(head)
+            .chain(past_cargo_options(rest).iter().copied())
+            .collect(),
         _ => std::iter::once(head).chain(rest.iter().copied()).collect(),
     }
+}
+
+/// `words` past cargo's toolchain and the options before its subcommand.
+fn past_cargo_options<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
+    while let Some((&word, after)) = words.split_first() {
+        if word.starts_with('+') || (word.starts_with('-') && !CARGO_VALUED.contains(&word)) {
+            words = after;
+        } else if CARGO_VALUED.contains(&word) {
+            words = after.get(1..).unwrap_or_default();
+        } else {
+            break;
+        }
+    }
+    words
 }
 
 /// `words` past their leading options.

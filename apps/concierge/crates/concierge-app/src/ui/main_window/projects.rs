@@ -68,15 +68,6 @@ pub(super) struct Naming {
     _events: Subscription,
 }
 
-/// The box a Project is being renamed in, in place of its row.
-pub(super) struct ProjectRenaming {
-    project: ProjectId,
-    /// The name the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
-    _events: Subscription,
-}
-
 /// What a Project's menus need, taken when its row is drawn.
 #[derive(Clone)]
 struct ProjectTarget {
@@ -197,23 +188,14 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .projects()
-            .get(project)
-            .map(|info| info.name.clone())
-        else {
-            return;
-        };
-        let (input, events) = Self::rename_input(&was, Self::finish_renaming_project, window, cx);
-        self.renaming_project = Some(ProjectRenaming {
+        self.open_rename(
             project,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| app.projects().get(id).map(|info| info.name.clone()),
+            |main| &mut main.renaming_project,
+            Self::finish_renaming_project,
+            window,
+            cx,
+        );
     }
 
     /// Sends the name the box holds. A blank or unchanged one sends
@@ -224,13 +206,13 @@ impl MainWindow {
             return;
         };
         let typed = renaming.input.read(cx).value().trim().to_owned();
-        let known = self.app.read(cx).projects().contains(renaming.project);
+        let known = self.app.read(cx).projects().contains(renaming.id);
         if known
             && typed != renaming.was
             && let Ok(name) = Name::new(typed)
         {
             self.app
-                .update(cx, |app, cx| app.rename_project(renaming.project, name, cx));
+                .update(cx, |app, cx| app.rename_project(renaming.id, name, cx));
         }
         cx.notify();
     }
@@ -373,7 +355,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming_project
             .as_ref()
-            .filter(|renaming| renaming.project == id)
+            .filter(|renaming| renaming.id == id)
         {
             return name_box(&renaming.input, cx)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_project(cx)))

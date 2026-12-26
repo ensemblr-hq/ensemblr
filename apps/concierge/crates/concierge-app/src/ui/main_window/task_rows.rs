@@ -16,9 +16,9 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, WeakEntity, Window, div,
+    StyleRefinement, Styled, WeakEntity, Window, div,
 };
-use gpui_component::input::{Escape, Input, InputState};
+use gpui_component::input::{Escape, Input};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
@@ -77,15 +77,6 @@ pub(super) enum RowPlace {
     Standalone,
 }
 
-/// The box a Task is being renamed in, in place of its row.
-pub(super) struct Renaming {
-    task: TaskId,
-    /// The title the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
-    _events: Subscription,
-}
-
 /// The Projects a Task can move into, by name, as its menu lists them.
 /// Taken once each time the sidebar is drawn and shared by every row.
 pub(super) type MenuProjects = Rc<[(ProjectId, SharedString)]>;
@@ -114,23 +105,18 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .tasks()
-            .get(task)
-            .map(|info| tasks::title(info).to_owned())
-        else {
-            return;
-        };
-        let (input, events) = Self::rename_input(&was, Self::finish_renaming, window, cx);
-        self.renaming = Some(Renaming {
+        self.open_rename(
             task,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| {
+                app.tasks()
+                    .get(id)
+                    .map(|info| tasks::title(info).to_owned())
+            },
+            |main| &mut main.renaming,
+            Self::finish_renaming,
+            window,
+            cx,
+        );
     }
 
     /// Sends the title the box holds. A blank or unchanged one sends
@@ -141,10 +127,10 @@ impl MainWindow {
             return;
         };
         let title = renaming.input.read(cx).value().trim().to_owned();
-        let known = self.app.read(cx).tasks().get(renaming.task).is_some();
+        let known = self.app.read(cx).tasks().get(renaming.id).is_some();
         if known && !title.is_empty() && title != renaming.was {
             self.app
-                .update(cx, |app, cx| app.rename_task(renaming.task, title, cx));
+                .update(cx, |app, cx| app.rename_task(renaming.id, title, cx));
         }
         cx.notify();
     }
@@ -257,7 +243,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming
             .as_ref()
-            .filter(|renaming| renaming.task == task.id)
+            .filter(|renaming| renaming.id == task.id)
         {
             return rename_box(Input::new(&renaming.input), None)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming(cx)))

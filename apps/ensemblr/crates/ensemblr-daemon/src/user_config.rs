@@ -33,7 +33,7 @@ use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use serde_json::Value;
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Follower, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber, unfollow};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -181,10 +181,7 @@ pub(crate) fn unsubscribe(
     subscription: RequestId,
 ) -> bool {
     let mut now = lock(&shared.settings.config.now);
-    let before = now.subscribers.len();
-    now.subscribers
-        .retain(|follower| !follower.subscriber.is(connection, subscription));
-    now.subscribers.len() != before
+    unfollow(&mut now.subscribers, connection, subscription)
 }
 
 /// Ends every config subscription of `connection`, which has gone.

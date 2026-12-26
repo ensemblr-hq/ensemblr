@@ -46,7 +46,7 @@ use self::launch::{Launch, Release, launch};
 use self::settlement::finish_running;
 use self::settlement::{ended, finish_unstarted};
 use self::slots::Slotted;
-use crate::outbox::{ConnectionId, Follower, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber, unfollow};
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::{terminals, workspaces};
@@ -477,11 +477,7 @@ pub(crate) fn unsubscribe(
     subscription: RequestId,
 ) -> bool {
     let mut inner = lock(&shared.agent.queue.inner);
-    let followed = inner.followers.len();
-    inner
-        .followers
-        .retain(|follower| !follower.subscriber.is(connection, subscription));
-    inner.followers.len() != followed
+    unfollow(&mut inner.followers, connection, subscription)
 }
 
 /// Ends every queue subscription of `connection`.

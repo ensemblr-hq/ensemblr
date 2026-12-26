@@ -19,10 +19,10 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, div,
+    Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Escape, Input, InputState};
+use gpui_component::input::{Escape, Input};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
@@ -60,15 +60,6 @@ impl Render for DraggedAutomation {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         drag_chip(self.name.clone(), cx)
     }
-}
-
-/// The box an Automation is being renamed in, in place of its row.
-pub(super) struct AutomationRenaming {
-    automation: AutomationId,
-    /// The name the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
-    _events: Subscription,
 }
 
 /// What an Automation's right-click menu needs, taken when its row is
@@ -166,24 +157,14 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .automations()
-            .get(automation)
-            .map(|info| info.spec.name.clone())
-        else {
-            return;
-        };
-        let (input, events) =
-            Self::rename_input(&was, Self::finish_renaming_automation, window, cx);
-        self.renaming_automation = Some(AutomationRenaming {
+        self.open_rename(
             automation,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| app.automations().get(id).map(|info| info.spec.name.clone()),
+            |main| &mut main.renaming_automation,
+            Self::finish_renaming_automation,
+            window,
+            cx,
+        );
     }
 
     /// Sends the name the box holds. A blank or unchanged one sends
@@ -196,7 +177,7 @@ impl MainWindow {
         let name = renaming.input.read(cx).value().trim().to_owned();
         if !name.is_empty() && name != renaming.was {
             self.app.update(cx, |app, cx| {
-                app.rename_automation(renaming.automation, name, cx);
+                app.rename_automation(renaming.id, name, cx);
             });
         }
         cx.notify();
@@ -312,7 +293,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming_automation
             .as_ref()
-            .filter(|renaming| renaming.automation == id)
+            .filter(|renaming| renaming.id == id)
         {
             return rename_box(Input::new(&renaming.input), None)
                 .on_action(
