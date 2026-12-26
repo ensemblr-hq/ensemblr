@@ -14,11 +14,13 @@
 //! Here too: Stop and the failure rows' recoveries; the queue's strip is
 //! `queue`'s, the model and thinking picker `model_pick`'s.
 
+use std::rc::Rc;
+
 use ensemblr_client::{ClientError, GoalCapability, NewSession, SessionSummary, StartTerminal};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
-use gpui::{Context, SharedString};
+use gpui::{Context, Entity, SharedString};
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
@@ -26,11 +28,26 @@ use crate::model::chat::composer::shell;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::failure::Recovery;
 use crate::model::chat::{ChatTabs, TabKey};
-use crate::state::app::AppState;
+use crate::state::app::{AppState, StoringProbe};
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
 impl ComposerState {
+    /// Returns a probe of `composer`'s attachments on their way, read through
+    /// `cx`, which answers after `composer` is gone too: whether one is still
+    /// being stored, or `None` once none can be.
+    ///
+    /// Every store's task holds a clone of `unwanted` until it is stored,
+    /// refused or dropped, so a gone composer's clones count its stores.
+    pub(crate) fn storing_probe(composer: &Entity<Self>, cx: &gpui::App) -> StoringProbe {
+        let tasks = Rc::downgrade(&composer.read(cx).unwanted);
+        let composer = composer.downgrade();
+        Box::new(move |cx| match composer.upgrade() {
+            Some(composer) => Some(composer.read(cx).any_storing()),
+            None => (tasks.strong_count() > 0).then_some(true),
+        })
+    }
+
     /// Sends what the field holds, `content`, as `how` says.
     pub(crate) fn send(
         &mut self,

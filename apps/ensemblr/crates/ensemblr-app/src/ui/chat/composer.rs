@@ -193,6 +193,8 @@ impl ComposerView {
                 .auto_grow(1, grow.rows())
         });
         let app = state.read(cx).app().clone();
+        let storing = ComposerState::storing_probe(&state, cx);
+        app.update(cx, |app, cx| app.watch_storing(tab, storing, cx));
         let mut subscriptions = vec![
             cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -459,7 +461,7 @@ impl ComposerView {
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
             environment: match state.tab() {
-                TabKey::Draft(_) => app.environment_picker(state.workspace(), state.any_storing()),
+                TabKey::Draft(_) => app.environment_picker(state.workspace(), cx),
                 TabKey::Session(_) => None,
             },
         }
