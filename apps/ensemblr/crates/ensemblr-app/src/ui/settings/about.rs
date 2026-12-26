@@ -1,5 +1,6 @@
 //! About uses Concierge's Settings layout with Ensemblr's identity and facts.
 
+use ensemblr_base::Install;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{
     code, fact, fact_in, fact_label_width, group, note, section, sections,
@@ -22,17 +23,10 @@ use super::row::form::config_of;
 use crate::strings::{appearance as words_a, settings_rows as words, tray};
 
 /// How this program was installed.
-fn install() -> words::Install {
-    let exe = std::env::current_exe().unwrap_or_default();
-    if std::env::var_os("APPIMAGE").is_some() {
-        words::Install::AppImage
-    } else if exe.starts_with("/nix/store") {
-        words::Install::Nix
-    } else if exe.to_string_lossy().contains(".app/Contents/MacOS") {
-        words::Install::MacApp
-    } else {
-        words::Install::Source
-    }
+fn install() -> Install {
+    let appimage = std::env::var_os("APPIMAGE");
+    let executable = std::env::current_exe().ok();
+    Install::of(appimage.as_deref(), executable.as_deref())
 }
 
 static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {

@@ -354,6 +354,7 @@ settings-m-network-reached-folder-access-through = 폴더 접근에서는 이미
 settings-m-about-development-build = 개발 빌드
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac 앱
 settings-m-about-install-source = 소스에서 빌드
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

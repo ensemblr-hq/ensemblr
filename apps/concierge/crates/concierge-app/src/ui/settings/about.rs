@@ -17,7 +17,9 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parts::sections;
 use super::parts::{code, fact, group, note, section};
-use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
+use crate::model::about::{
+    BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION, install_words,
+};
 use crate::model::shortcuts::Command;
 use crate::model::status::Tray;
 use crate::state::app::AppState;
@@ -100,7 +102,11 @@ impl AboutPane {
             .collect();
         let mut rows = vec![
             fact(msg("settings-about-build"), info.build.text(), cx),
-            fact(msg("settings-about-installed"), info.install.text(), cx),
+            fact(
+                msg("settings-about-installed"),
+                install_words(info.install),
+                cx,
+            ),
             fact(
                 msg("settings-about-creator"),
                 v_flex()

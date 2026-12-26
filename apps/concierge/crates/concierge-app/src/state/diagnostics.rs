@@ -11,7 +11,7 @@ use gpui::{App, ClipboardItem, Context, Entity, Subscription, Task};
 use crate::app::APP_ID;
 #[cfg(target_os = "linux")]
 use crate::layer_shell;
-use crate::model::about::{Build, Install, VersionInfo};
+use crate::model::about::{Build, VersionInfo, current_install};
 use crate::model::diagnostics::{AppFacts, LayerShell, connection_text, portal_text, report};
 use crate::model::status::Connection;
 use crate::state::app::AppState;
@@ -186,7 +186,7 @@ impl DiagnosticsModel {
 pub(crate) fn version_info(app: &AppState) -> VersionInfo {
     VersionInfo {
         build: Build::current(),
-        install: Install::current(),
+        install: current_install(),
         app_id: APP_ID,
         daemon: app.client().and(app.daemon_version()).map(str::to_owned),
     }

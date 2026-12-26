@@ -373,6 +373,7 @@ settings-m-network-reached-folder-access-through = Η Πρόσβαση σε φά
 settings-m-about-development-build = Έκδοση ανάπτυξης
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Εφαρμογή Mac
 settings-m-about-install-source = Μεταγλωττίστηκε από τον πηγαίο κώδικα
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

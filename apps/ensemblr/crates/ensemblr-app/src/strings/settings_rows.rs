@@ -2,6 +2,7 @@
 //! badges' words (phase 15, Builder C). The settings' labels and the
 //! lines under them are in `labels`, their choices' names in `options`.
 
+use ensemblr_base::Install;
 use ensemblr_core::config::spec::{Kind, SettingId as S};
 use ensemblr_core::product::Product;
 use ensemblr_core::setup::SettingsPane;
@@ -430,19 +431,6 @@ pub(crate) fn installed(kind: Install) -> &'static str {
         Install::MacApp => tr("settings-rows-install-mac-app"),
         Install::Source => tr("settings-rows-install-source"),
     }
-}
-
-/// How the running program was installed, as About says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Install {
-    /// An AppImage.
-    AppImage,
-    /// A Nix package.
-    Nix,
-    /// The Mac app's bundle.
-    MacApp,
-    /// A build from this checkout.
-    Source,
 }
 
 /// Models' words.

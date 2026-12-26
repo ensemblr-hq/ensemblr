@@ -372,6 +372,7 @@ settings-m-network-reached-folder-access-through = «Acceso a carpetas» ya pued
 settings-m-about-development-build = Compilación de desarrollo
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Aplicación para Mac
 settings-m-about-install-source = Compilado desde el código fuente
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

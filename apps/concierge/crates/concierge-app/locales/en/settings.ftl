@@ -371,6 +371,7 @@ settings-m-network-reached-folder-access-through = Folder access reaches `{ $hos
 settings-m-about-development-build = Development build
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac app
 settings-m-about-install-source = Built from source
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
