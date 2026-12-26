@@ -160,5 +160,7 @@ A daemon that stops between the keyring and the transaction of an account it rec
 - Two Machines that both change a shared row while apart end up with one of the two values, and the other is lost.
 - When two Machines with different values for a row each meet a third at the same moment, during a first sync, both have shared theirs at 1 and the stamps decide. The value that ends up marked "Only on this Machine" can already have reached the third one. No value is lost.
 - A Machine that shared an item in an exchange that broke off counts it as shared. If it leaves before another exchange, it forgets an item no other member has.
+- A Machine keeps its own item over an old tombstone only while it hasn't shared that item. If it first meets a member that never heard of the deletion, its item becomes the Fleet's at 1, and the tombstone deletes it once the member that holds it is back. The value is lost.
+- An exchange that broke off on a version before migration 27 can leave a member with an item at 1 or higher while the Machine that sent it has no stamp. If that member then deletes it, the sender counts as a joining Machine at the next exchange, and the deleted item comes back on every Machine. The migration can't tell such an item from one that was never shared.
 - A Project whose `origin` changes no longer finds the rows shared under the old one. They wait there, and pointing `origin` back shows them again.
 - When Linear's tokens need a refresh and a member is asleep, the request that needed them waits up to five seconds. That happens about once a day.

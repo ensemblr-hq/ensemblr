@@ -24,9 +24,11 @@ Which Linear or Kaneo issues belong to a repository could only be said in `.ense
 
 **A pick that can't be read isn't taken for no pick.** The repository takes no issues of that tracker, New Workspace refuses them, and the pane says so. Adding and removing are refused, and a member's version, even a newer one, is left out of the exchange. Only **Use settings.toml** on that Machine replaces the row, and it then takes part again. Other repositories' picks are unaffected.
 
-**The daemon has one reader of links.** The Backlog, New Workspace, Work on issue, the base picker and the Setup check all ask it, so what the Board shows and what Create accepts can't differ. It also judges them. Settings gets each link and each choice with its state, worked out from the caches the Backlog uses, and the app only draws them. An account that takes longer than three seconds is shown as not reached, and the pane is told when its answer comes.
+**The daemon has one reader of links.** The Backlog, New Workspace, Work on issue, the base picker and the Setup check all ask it, so what the Board shows and what Create accepts can't differ. It also judges them. Settings gets each link and each choice with its state, worked out from the caches the Backlog uses, and the app only draws them. An account that takes longer than three seconds is shown as not reached, and the pane is told when its answer comes. The answer also says where the settings file stands, so the pane shows one answer of one daemon. It asks for it each time it is opened and follows changes only while it shows. A read that leaves an account as it was announces nothing, or the pane would answer it with another read.
 
-**Every connected Environment is asked which of its repositories take an issue** when a Workspace is made from a Kaneo issue's detail. One that doesn't answer within three seconds is left out.
+**Setup's Kaneo check follows the Backlog.** Both come from the links, the accounts and what the accounts have cached, so each time the Backlog is worked out again the check is too, and Setup hears of it when the result differs.
+
+**Every connected Environment is asked which of its repositories take an issue** when a Workspace is made from a Kaneo issue's detail. One that doesn't answer within three seconds is left out, and so is one with no account that could read the issue, by the rule New Workspace itself uses. Another clone of the same repository is then offered instead.
 
 ## Consequences
 
