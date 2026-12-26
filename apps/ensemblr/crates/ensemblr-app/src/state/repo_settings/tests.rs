@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::paths::Places;
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -47,6 +48,7 @@ fn view(scripts: Scripts) -> RepoSettingsView {
         infisical: None,
         diagnostics: Vec::new(),
         stranded: false,
+        pickup: PickupSettings::default(),
     }
 }
 

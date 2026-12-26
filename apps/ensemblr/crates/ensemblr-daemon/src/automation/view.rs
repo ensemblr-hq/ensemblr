@@ -54,6 +54,7 @@ pub(crate) fn automation_view(
                 .saturating_add(declared.every.as_millis())
         }),
         latest,
+        pickup: None,
     }
 }
 
@@ -90,6 +91,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
                 views(declared, &enabled, &fired, &failing, &latest)
             }),
         busy: active.is_some(),
+        active_pickups: 0,
         fetch_error: cached
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),

@@ -149,6 +149,7 @@ fn run(outcome: RunOutcome, exit_code: Option<i32>) -> AutomationRunView {
         ended_at: Some(1_766_239_560_000),
         exit_code,
         reason: None,
+        pickup: None,
     }
 }
 
@@ -166,6 +167,7 @@ fn view(state: AutomationState, latest: Option<AutomationRunView>) -> Automation
         last_fired_at: None,
         next_due_at: Some(1_766_261_100_000),
         latest,
+        pickup: None,
     }
 }
 
@@ -176,6 +178,7 @@ fn list(automation: AutomationView) -> AutomationList {
         automations: vec![automation],
         busy: false,
         fetch_error: None,
+        active_pickups: 0,
     }
 }
 
@@ -306,7 +309,7 @@ async fn automation_enable_refuses_a_command_that_changed() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("command changed"),
+        stderr(&output).contains("changed while you were enabling it"),
         "{}",
         stderr(&output)
     );

@@ -5,8 +5,8 @@ pub(crate) use crate::connection::Live;
 use crate::error::ClientError;
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, SessionChange, SessionSummary,
-    SessionView, Update, WorkspaceDetail, WorkspaceSummary,
+    AutomationHost, AutomationList, AutomationUpdate, HarnessInfo, ProjectInfo, SessionChange,
+    SessionSummary, SessionView, Update, WorkspaceDetail, WorkspaceSummary,
 };
 use ensemblr_socket::Step;
 use std::fmt;
@@ -30,6 +30,8 @@ pub enum WorkspacesEvent {
     FleetChanged,
     /// A Project's automations changed (ADR 0250): the list as it is now.
     AutomationsChanged(AutomationList),
+    /// Who runs automations changed (ADR 0276): as it is now.
+    AutomationHostChanged(Box<AutomationHost>),
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`WorkspacesSubscription::next`]
     /// subscribes again.
@@ -167,6 +169,9 @@ impl WorkspacesSubscription {
                 Update::FleetChanged => return Ok(WorkspacesEvent::FleetChanged),
                 Update::Automation(AutomationUpdate::Changed(list)) => {
                     return Ok(WorkspacesEvent::AutomationsChanged(list));
+                }
+                Update::Automation(AutomationUpdate::Host(host)) => {
+                    return Ok(WorkspacesEvent::AutomationHostChanged(Box::new(host)));
                 }
                 Update::Detail { .. }
                 | Update::SessionChanges { .. }

@@ -365,8 +365,8 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             )
         }
         AutomationFailure::CommandChanged { automation } => format!(
-            "{automation}'s command changed while you were enabling it; nothing was enabled. \
-             Run `{}` again to see the new command",
+            "what {automation} does changed while you were enabling it; nothing was enabled. \
+             Run `{}` again to see it",
             enable(automation)
         ),
         AutomationFailure::Off { automation } => {
@@ -376,7 +376,7 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             )
         }
         AutomationFailure::Changed { automation } => format!(
-            "{automation}'s command changed since it was enabled, so it stays off; \
+            "what {automation} does changed since it was enabled, so it stays off; \
              review and enable it again with `{}`",
             enable(automation)
         ),
@@ -390,6 +390,12 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             "the automation's store couldn't be read or written; the daemon's log says why"
                 .to_owned()
         }
+        AutomationFailure::Updating => "an update is installing; try again in a moment".to_owned(),
+        AutomationFailure::Held { .. } => "this Machine starts no automation now".to_owned(),
+        AutomationFailure::SelectionChanged => {
+            "the choice changed meanwhile; nothing was done".to_owned()
+        }
+        AutomationFailure::NotAMember => "no such member of the Fleet".to_owned(),
     }
 }
 
@@ -521,7 +527,8 @@ mod tests {
             "project": "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
             "automations": [],
             "busy": false,
-            "fetch_error": "remote unreachable"
+            "fetch_error": "remote unreachable",
+            "active_pickups": 0
         }))
         .unwrap();
         assert!(unfetched(&list, project).is_some());

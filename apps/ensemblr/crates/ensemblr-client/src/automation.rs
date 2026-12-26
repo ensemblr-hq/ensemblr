@@ -1,12 +1,15 @@
-//! A Project's automations through a [`Client`] (ADR 0250): one method for
+//! Automations through a [`Client`] (ADR 0250, 0275, 0276): one method for
 //! each [`AutomationRequest`]. The Control layer has no such calls; these
 //! reach the daemon over its socket only.
 
 use ensemblr_core::automation::declaration::Shown;
+use ensemblr_core::automation::pickup::PickupLimit;
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::fleet::automations::Pick;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
-    AutomationList, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
-    Request, Response,
+    AutomationHost, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
+    AutomationView, Request, Response,
 };
 
 use crate::client::Client;
@@ -23,7 +26,113 @@ pub struct RunLog {
     pub truncated: bool,
 }
 
+/// A forge repository's labels, as `automation_forge_labels` answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeLabels {
+    /// Their names.
+    pub names: Vec<String>,
+    /// The repository has more than these.
+    pub truncated: bool,
+}
+
 impl Client {
+    /// The automations of every Project of the daemon's Environment that
+    /// declares one.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn automation_overview(&self) -> Result<Vec<AutomationList>, ClientError> {
+        match self.automation_answer(AutomationRequest::Overview).await? {
+            AutomationResponse::Overview { projects } => Ok(projects),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Who runs automations, as the daemon's Environment knows.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn automation_host(&self) -> Result<AutomationHost, ClientError> {
+        self.automation_host_answer(AutomationRequest::Host).await
+    }
+
+    /// Sets the Environment's limit on pickups, or clears it with `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn set_automation_limit(
+        &self,
+        limit: Option<PickupLimit>,
+    ) -> Result<AutomationHost, ClientError> {
+        self.automation_host_answer(AutomationRequest::SetLimit { limit })
+            .await
+    }
+
+    /// Selects the Machine of the Fleet that runs automations.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn select_automation_machine(
+        &self,
+        key: MachineKey,
+    ) -> Result<AutomationHost, ClientError> {
+        self.automation_host_answer(AutomationRequest::SelectMachine { key })
+            .await
+    }
+
+    /// Takes the Machine `key`, which owes `pick`, off the stopping list on
+    /// the user's word that it won't come back.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn give_up_automation_machine(
+        &self,
+        key: MachineKey,
+        pick: Pick,
+    ) -> Result<AutomationHost, ClientError> {
+        self.automation_host_answer(AutomationRequest::GiveUpMachine { key, pick })
+            .await
+    }
+
+    /// The labels of `project`'s forge repository.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn automation_forge_labels(
+        &self,
+        project: ProjectId,
+    ) -> Result<ForgeLabels, ClientError> {
+        match self
+            .automation_answer(AutomationRequest::ForgeLabels { project })
+            .await?
+        {
+            AutomationResponse::Labels { names, truncated } => Ok(ForgeLabels { names, truncated }),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Sends a request that answers with who runs automations.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, or
+    /// answers with something else.
+    async fn automation_host_answer(
+        &self,
+        request: AutomationRequest,
+    ) -> Result<AutomationHost, ClientError> {
+        match self.automation_answer(request).await? {
+            AutomationResponse::Host(host) => Ok(host),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// Sends one automation request.
     ///
     /// # Arguments

@@ -3,6 +3,7 @@
 //!
 //! Pure: no I/O. The handshake and the list's merge are `ensemblr-fleet`'s.
 
+pub mod automations;
 pub mod refresh;
 pub mod sync;
 
@@ -146,6 +147,9 @@ pub struct FleetList {
     pub members: BTreeMap<MachineKey, FleetMember>,
     /// Tombstones by key.
     pub removed: BTreeMap<MachineKey, Removal>,
+    /// Which Machine runs automations, and which have stopped (ADR 0276).
+    #[serde(default)]
+    pub automations: automations::Duties,
 }
 
 /// Where an Environment listens once its Machine has joined (ADR 0190).

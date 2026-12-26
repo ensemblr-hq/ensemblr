@@ -5,6 +5,7 @@
     reason = "a test fails by panicking, helpers included"
 )]
 
+mod automations;
 mod common;
 mod handshake;
 mod key;

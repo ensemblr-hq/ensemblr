@@ -16,6 +16,7 @@ use ensemblr_log::{LOG_V1, Log, LogError, Subjects, Write};
 use rusqlite::{Connection, Transaction, params};
 
 mod rows;
+mod tables;
 
 use rows::{archives, personal_settings, places, setup_marks};
 pub(crate) use rows::{
@@ -491,6 +492,7 @@ impl Store {
         log.connection()
             .set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         crate::integrations::local::add_forge_id(log.connection())?;
+        tables::add(log.connection())?;
         Ok(Self { log })
     }
 

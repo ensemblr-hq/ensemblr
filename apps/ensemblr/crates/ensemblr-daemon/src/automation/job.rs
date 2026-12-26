@@ -23,7 +23,7 @@ use ensemblr_core::{AutomationRunId, ProjectId};
 use ensemblr_protocol::{Failure, JobView};
 use tokio::sync::watch;
 
-use super::store;
+use super::permit::permit;
 use crate::compute_queue::{self, Deferred, Prepared, Progress, Unstarted};
 use crate::control::{launch, server};
 use crate::shared::Shared;
@@ -152,7 +152,13 @@ async fn prepare(
         .ok_or_else(|| Unstarted::Cancelled("the daemon stopped".to_owned()))?;
     let (env, redactor) = environment(&shared, &pending, &cancelling).await?;
     let held = shared.automations.gate(pending.project).lock_owned().await;
-    if !still_approved(&shared, &pending) {
+    let allowed = permit(
+        &shared,
+        pending.project,
+        pending.automation,
+        Some(pending.command),
+    );
+    if allowed.is_err() {
         return Err(Unstarted::Cancelled(
             "turned off, or its command changed, before it started".to_owned(),
         ));
@@ -226,20 +232,6 @@ async fn environment(
     env.push(mark);
     let redactor = integrations::secrets::project_redactor(shared, &secrets, &live);
     Ok((env, redactor))
-}
-
-/// Whether the user still has `pending` turned on with the command it was
-/// queued with. A store that can't be read says no.
-fn still_approved(shared: &Shared, pending: &Pending) -> bool {
-    match store::enabled(&shared.state.store(), pending.project) {
-        Ok(approvals) => approvals
-            .get(&pending.automation)
-            .is_some_and(|approval| approval.approves(pending.command)),
-        Err(error) => {
-            tracing::warn!(project = %pending.project, %error, "couldn't read an automation run's approval");
-            false
-        }
-    }
 }
 
 /// The entry that sets `name` to `value`.
