@@ -522,7 +522,10 @@ pub(crate) fn status(shared: &Shared, mv: MoveId) -> MoveState {
         }
         Ok(other) => other,
         Err(error) => {
-            tracing::error!(%error, %mv, "couldn't read the Move ledger");
+            tracing::error!(
+                target: "ensemblr_daemon::moves::ledger",
+                %error, %mv, "couldn't read the Move ledger"
+            );
             MoveState::Prepared
         }
     }
