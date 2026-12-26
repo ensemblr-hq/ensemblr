@@ -1,6 +1,6 @@
 //! `just ui-snapshots` for Ensemblr (phase 7 §4; ADR 0116): every scene at
 //! every size in `ensemblr_ui::snapshots::SIZES`, light and dark, in both
-//! chromes, through `ensemblr_ui::snapshots::shoot`, into
+//! chromes, through `ensemblr_ui::snapshots::shoot_with`, into
 //! `target/ui-snapshots/ensemblr/` (phase 7, Builder A runs it; each part
 //! lists its scenes in its own file beside this one).
 
@@ -202,7 +202,7 @@ impl Chromes {
     }
 }
 
-/// The view a scene built, as the window's root: `shoot` notifies it
+/// The view a scene built, as the window's root: `shoot_with` notifies it
 /// after the theme changes.
 struct Shown(AnyView);
 

@@ -105,7 +105,7 @@ fn directory() -> PathBuf {
 
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
-/// through `shoot`, which renders each twice itself.
+/// through `shoot_with`, which renders each twice itself.
 const SCENES: [(&str, fn()); 32] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
@@ -633,7 +633,7 @@ pub(super) fn write_fixture(path: &Path, bytes: impl AsRef<[u8]>) {
     fs::rename(&partial, path).unwrap();
 }
 
-/// The headless app every scene renders in, as `shoot` sets its own up:
+/// The headless app every scene renders in, as `shoot_with` sets its own up:
 /// both clocks stopped at `FROZEN_AT` and motion reduced, so the spinners
 /// stand still and two renders match.
 pub(super) fn snapshot_app() -> HeadlessAppContext {
