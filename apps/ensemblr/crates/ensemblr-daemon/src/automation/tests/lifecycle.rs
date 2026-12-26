@@ -1,10 +1,12 @@
 //! What happens around a run: a Project's removal, a run's move from queued
 //! to running, and Projects ticking independently of each other.
 
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::ProjectId;
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_protocol::{
     AutomationRequest, AutomationResponse, AutomationUpdate, Request, Response, RunOutcome, Update,
 };
@@ -28,12 +30,12 @@ async fn enable_in(fixture: &Fixture, project: ProjectId) {
     else {
         panic!("no list");
     };
-    let command = list.automations[0].command.clone();
+    let shown = list.automations[0].action.shown();
     fixture
         .request(AutomationRequest::Enable {
             project,
             automation: name("job"),
-            command,
+            shown,
         })
         .await
         .unwrap();
@@ -590,7 +592,9 @@ async fn a_refresh_or_enable_that_waited_behind_a_removal_finds_the_project_gone
         AutomationRequest::Enable {
             project,
             automation: name("job"),
-            command: "echo hello".to_owned(),
+            shown: Shown::Command {
+                command: "echo hello".to_owned(),
+            },
         },
     ]
     .into_iter()
@@ -618,4 +622,45 @@ async fn a_refresh_or_enable_that_waited_behind_a_removal_finds_the_project_gone
     assert!(!folder.exists(), "a waiting request recreated the checkout");
     let enabled = store::enabled(&fixture.shared.state.store(), project).unwrap();
     assert!(enabled.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_run_that_cannot_be_checked_starts_nothing_and_blames_no_change() {
+    let temp = tempfile::tempdir().unwrap();
+    let ran = temp.path().join("ran");
+    let fixture = Fixture::new(&one(&format!("touch '{}'", ran.display()))).await;
+    fixture.enable_declared("job").await;
+    let gate = fixture.shared.automations.gate(fixture.project);
+    let held = Arc::clone(&gate).lock_owned().await;
+    let mut running = pin!(fixture.run_now("job"));
+    let mut breaking = pin!(Arc::clone(&gate).lock_owned());
+    tokio::select! {
+        biased;
+        _ = &mut running => panic!("it didn't wait for the gate"),
+        _ = &mut breaking => panic!("the gate was held"),
+        () = std::future::ready(()) => {}
+    }
+
+    drop(held);
+    let (started, ()) = tokio::join!(running, async {
+        let _between_submit_and_preparation = breaking.await;
+        fixture
+            .shared
+            .state
+            .store()
+            .local(|sql| {
+                sql.execute_batch("ALTER TABLE automation_enabled RENAME TO automation_lost")?;
+                Ok(())
+            })
+            .unwrap();
+    });
+    started.unwrap();
+    let run = fixture.wait_ended("job").await;
+
+    assert_eq!(run.outcome, RunOutcome::Cancelled);
+    assert_eq!(
+        run.reason.as_deref(),
+        Some("couldn't check whether it may still start")
+    );
+    assert!(!ran.exists(), "no process started");
 }

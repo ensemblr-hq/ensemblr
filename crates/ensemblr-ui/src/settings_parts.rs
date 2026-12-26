@@ -157,7 +157,7 @@ pub fn section(
 /// under its last row.
 pub fn section_with_action(
     title: &'static str,
-    line: Option<&'static str>,
+    line: Option<SharedString>,
     action: AnyElement,
     body: impl IntoElement,
     cx: &App,

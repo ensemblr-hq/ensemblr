@@ -1,6 +1,7 @@
 //! The fake's GraphQL: each operation of [`crate::queries`] by name, over
 //! the organization whose token the request carries.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -72,6 +73,9 @@ impl Org {
 
     fn state(held: &Held) -> Value {
         let team = &held.data.team_id;
+        if let Some(name) = &held.data.state_name {
+            return json!({"id": format!("{team}-{name}"), "name": name, "type": held.data.state_type});
+        }
         let named = |(name, kind, suffix): (&str, &str, &str)| json!({"id": format!("{team}-{suffix}"), "name": name, "type": kind});
         held.state_id
             .as_ref()
@@ -108,7 +112,7 @@ impl Org {
             "state": Self::state(held),
             "team": {"id": issue.team_id, "key": key},
             "assignee": assignee,
-            "project": null,
+            "project": issue.project.as_ref().map(|(_, name)| json!({"name": name})),
             "archivedAt": held.archived.then_some(&held.data.updated_at),
             "trashed": false,
         })
@@ -263,80 +267,100 @@ fn dispatch(
             )
         }
         "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
-        "SearchIssues" => {
-            let term = variables
-                .get("term")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_lowercase();
-            let first =
-                usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50))
-                    .unwrap_or(50);
-            let hits: Vec<Value> = org
-                .issues
-                .iter()
-                .filter(|held| {
-                    held.data.title.to_lowercase().contains(&term)
-                        || held.data.identifier.to_lowercase().contains(&term)
-                })
-                .take(first)
-                .map(|held| org.row(held))
-                .collect();
-            data(&json!({"searchIssues": {"nodes": hits}}))
-        }
-        "IssueDetail" | "IssueLookup" => match variables
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| org.find(id))
-            .and_then(|at| org.issues.get(at))
-        {
-            Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
-            Some(held) => data(&json!({"issue": org.detail(held)})),
-            None => status(
-                StatusCode::OK,
-                json!({"data": {"issue": null},
-                       "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
-            ),
-        },
-        "IssueComments" => {
-            let from = variables
-                .get("after")
-                .and_then(Value::as_str)
-                .and_then(|cursor| cursor.parse().ok())
-                .unwrap_or(0);
-            let comments = variables
-                .get("id")
-                .and_then(Value::as_str)
-                .and_then(|id| org.find(id))
-                .and_then(|at| org.issues.get(at))
-                .map(|held| json!({"comments": org.comments(held, from, COMMENTS_PAGE)}));
-            data(&json!({ "issue": comments }))
-        }
+        "ReadyTeams" => data(&ready_teams(org, variables)),
+        "ReadyProjects" => data(&ready_projects(org, variables)),
+        "ReadyIssues" => data(&ready(org, variables)),
+        "SearchIssues" => data(&search(org, variables)),
+        "IssueDetail" | "IssueLookup" => one_issue(org, operation, variables),
+        "IssueComments" => data(&comment_list(org, variables)),
         "IssueUpdate" => update(org, variables),
-        "CommentCreate" => {
-            let input = variables.get("input").unwrap_or(&Value::Null);
-            let issue = input
-                .get("issueId")
-                .and_then(Value::as_str)
-                .and_then(|id| org.find(id))
-                .and_then(|at| org.issues.get_mut(at));
-            match issue {
-                Some(held) => {
-                    let id = format!("comment-{}", held.comments.len() + 1);
-                    let body = input
-                        .get("body")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    held.comments.push((id.clone(), body));
-                    data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
-                }
-                None => error(StatusCode::OK, "INVALID_INPUT"),
-            }
-        }
+        "CommentCreate" => create_comment(org, variables),
         "IssueCreate" => create(org, variables),
         _ => error(StatusCode::BAD_REQUEST, "GRAPHQL_VALIDATION_FAILED"),
     }
+}
+
+/// Returns the `SearchIssues` data: at most `first` of `org`'s issues whose
+/// title or identifier holds the `term` of `variables`, whatever its case.
+fn search(org: &Org, variables: &Value) -> Value {
+    let term = variables
+        .get("term")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    let first =
+        usize::try_from(variables.get("first").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50);
+    let hits: Vec<Value> = org
+        .issues
+        .iter()
+        .filter(|held| {
+            held.data.title.to_lowercase().contains(&term)
+                || held.data.identifier.to_lowercase().contains(&term)
+        })
+        .take(first)
+        .map(|held| org.row(held))
+        .collect();
+    json!({"searchIssues": {"nodes": hits}})
+}
+
+/// Returns the response to `operation`, `IssueLookup` or `IssueDetail`, for
+/// the issue of `org` that the `id` of `variables` names: its row or its
+/// detail, and an `INVALID_INPUT` error when there is none.
+fn one_issue(org: &Org, operation: &str, variables: &Value) -> Response {
+    match variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get(at))
+    {
+        Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
+        Some(held) => data(&json!({"issue": org.detail(held)})),
+        None => status(
+            StatusCode::OK,
+            json!({"data": {"issue": null},
+                   "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
+        ),
+    }
+}
+
+/// Returns the `IssueComments` data: the page of the comments of the issue
+/// that the `id` of `variables` names in `org`, from its `after` cursor, and a
+/// `null` issue when there is none.
+fn comment_list(org: &Org, variables: &Value) -> Value {
+    let from = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse().ok())
+        .unwrap_or(0);
+    let comments = variables
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get(at))
+        .map(|held| json!({"comments": org.comments(held, from, COMMENTS_PAGE)}));
+    json!({ "issue": comments })
+}
+
+/// Returns the response to `CommentCreate`: adds the body of the `input` of
+/// `variables` to the issue of `org` it names, or answers `INVALID_INPUT`.
+fn create_comment(org: &mut Org, variables: &Value) -> Response {
+    let input = variables.get("input").unwrap_or(&Value::Null);
+    let issue = input
+        .get("issueId")
+        .and_then(Value::as_str)
+        .and_then(|id| org.find(id))
+        .and_then(|at| org.issues.get_mut(at));
+    let Some(held) = issue else {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    };
+    let id = format!("comment-{}", held.comments.len() + 1);
+    let body = input
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    held.comments.push((id.clone(), body));
+    data(&json!({"commentCreate": {"success": true, "comment": {"id": id}}}))
 }
 
 fn metadata(org: &Org) -> Value {
@@ -420,6 +444,109 @@ fn page(org: &Org, variables: &Value) -> Value {
     }}})
 }
 
+/// `org`'s answer to `ReadyTeams`: a page of the teams `filter` names.
+fn ready_teams(org: &Org, variables: &Value) -> Value {
+    let named = org
+        .data
+        .teams
+        .iter()
+        .filter(|team| any_of(variables.get("filter"), &team.id, "key", &team.key))
+        .map(|team| json!({"id": team.id, "key": team.key}))
+        .collect();
+    json!({"teams": listed(named, variables, 50)})
+}
+
+/// `org`'s answer to `ReadyProjects`: a page of the projects `filter` names,
+/// of those its issues are in.
+fn ready_projects(org: &Org, variables: &Value) -> Value {
+    let projects: BTreeMap<&String, &String> = org
+        .issues
+        .iter()
+        .filter_map(|held| held.data.project.as_ref())
+        .map(|(id, name)| (id, name))
+        .collect();
+    let named = projects
+        .into_iter()
+        .filter(|(id, name)| any_of(variables.get("filter"), id, "name", name))
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
+    json!({"projects": listed(named, variables, 50)})
+}
+
+/// The page of `nodes` after the cursor of `variables`, `first` long.
+fn listed(nodes: Vec<Value>, variables: &Value, first: usize) -> Value {
+    let after = variables
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|cursor| cursor.parse::<usize>().ok())
+        .unwrap_or(0);
+    let (end, all) = (after + first, nodes.len());
+    let page: Vec<Value> = nodes.into_iter().skip(after).take(first).collect();
+    json!({"nodes": page, "pageInfo": {
+        "hasNextPage": end < all,
+        "endCursor": end.min(all).to_string(),
+    }})
+}
+
+/// `org`'s answer to `ReadyIssues`: a page of the unarchived issues `filter`
+/// keeps, oldest update first.
+fn ready(org: &Org, variables: &Value) -> Value {
+    let filter = variables.get("filter").unwrap_or(&Value::Null);
+    let has_id = |container: &str, id: &str| {
+        let ids = filter.pointer(&format!("/{container}/id/in"));
+        ids.and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)))
+    };
+    let marker = filter
+        .pointer("/state/name/eqIgnoreCase")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let closed: Vec<&str> = filter
+        .pointer("/state/type/nin")
+        .and_then(Value::as_array)
+        .map(|kinds| kinds.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut matching: Vec<&Held> = org
+        .issues
+        .iter()
+        .filter(|held| !held.archived && !closed.contains(&held.data.state_type.as_str()))
+        .filter(|held| {
+            Org::state(held)
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| name.to_lowercase() == marker)
+        })
+        .filter(|held| has_id("team", &held.data.team_id))
+        .filter(|held| {
+            let project = held.data.project.as_ref();
+            filter.get("project").is_none() || project.is_some_and(|(id, _)| has_id("project", id))
+        })
+        .collect();
+    matching.sort_by(|a, b| a.data.updated_at.cmp(&b.data.updated_at));
+    let rows = matching.into_iter().map(|held| org.row(held)).collect();
+    json!({"issues": listed(rows, variables, 100)})
+}
+
+/// Whether the `or` of `filter` keeps something of `id` whose `field` reads
+/// `value`: by an `id in` term or a `field eqIgnoreCase` term.
+fn any_of(filter: Option<&Value>, id: &str, field: &str, value: &str) -> bool {
+    let terms = filter
+        .and_then(|filter| filter.get("or"))
+        .and_then(Value::as_array);
+    terms.into_iter().flatten().any(|term| {
+        let named = term
+            .pointer("/id/in")
+            .and_then(Value::as_array)
+            .is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(id)));
+        named
+            || term
+                .pointer(&format!("/{field}/eqIgnoreCase"))
+                .and_then(Value::as_str)
+                .is_some_and(|named| named.to_lowercase() == value.to_lowercase())
+    })
+}
+
 fn update(org: &mut Org, variables: &Value) -> Response {
     let Some(at) = variables
         .get("id")
@@ -488,6 +615,8 @@ fn create(org: &mut Org, variables: &Value) -> Response {
                 .unwrap_or("")
                 .to_owned(),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: 0,
             updated_at: "2026-10-26T12:00:00.000Z".to_owned(),
         },

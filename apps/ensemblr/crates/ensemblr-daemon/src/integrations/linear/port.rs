@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use super::problem::Problem;
 use super::{accounts, cache, call, reads, sync};
 use crate::control::ops::workspace::linear::{
-    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Trouble, WorkflowState,
+    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Team, Trouble, WorkflowState,
 };
 use crate::shared::Shared;
 
@@ -120,8 +120,9 @@ pub(super) fn metadata(tables: &Tables) -> Metadata {
             .teams
             .nodes
             .iter()
-            .map(|team| Named {
+            .map(|team| Team {
                 id: team.id.clone(),
+                key: Some(team.key.clone()),
                 name: team.name.clone(),
             })
             .collect(),

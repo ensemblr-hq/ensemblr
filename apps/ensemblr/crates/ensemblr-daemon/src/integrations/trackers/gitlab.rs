@@ -1,11 +1,17 @@
-//! GitLab's unassigned open Backlog issues, including fork upstreams.
+//! GitLab's open issues, fork upstreams included: the unassigned ones the
+//! Backlog lists and the ready ones pickup asks for.
 
 use super::github::{Fetched, GhIssue};
+use super::ready::MOST;
 use crate::forge::api::ApiAnswer;
 use crate::shared::Shared;
-use ensemblr_core::{ProjectId, forge::ForgeRepo};
+use ensemblr_core::automation::pickup::marks;
+use ensemblr_core::forge::ForgeRepo;
 use ensemblr_protocol::SourceProblem;
 use serde::Deserialize;
+
+/// How many rows one page of GitLab's REST API holds at most.
+const PAGE: usize = 100;
 
 /// The project metadata needed for issue availability and upstream selection.
 #[derive(Deserialize)]
@@ -37,46 +43,87 @@ struct Issue {
     author: Option<Author>,
 }
 
+impl From<Issue> for GhIssue {
+    /// The issue as the Backlog keeps a forge's.
+    fn from(issue: Issue) -> Self {
+        Self {
+            number: issue.iid,
+            id: issue.id.map(|id| id.to_string()),
+            title: issue.title,
+            url: issue.web_url,
+            labels: issue.labels,
+            updated_at: issue.updated_at,
+            author: issue.author.map(|author| author.username),
+        }
+    }
+}
+
+/// A label of a GitLab project.
+#[derive(Deserialize)]
+struct Label {
+    name: String,
+}
+
 /// The public username of an issue's author.
 #[derive(Deserialize)]
 struct Author {
     username: String,
 }
 
-/// Fetches unassigned open issues for project `id` on `target` into a cache answer.
-pub(super) async fn fetch(shared: &Shared, id: ProjectId, target: ForgeRepo) -> Fetched {
+/// Fetches unassigned open issues of `target`, or of the project it was
+/// forked from with `upstream`, into a cache answer.
+pub(super) async fn fetch(shared: &Shared, target: ForgeRepo, upstream: bool) -> Fetched {
     let repo = format!("{}/{}", target.host, target.path);
-    match issues(shared, id, &target).await {
+    match issues(shared, &target, upstream).await {
         Ok((repo, issues)) => Fetched::Issues { repo, issues },
         Err(problem) => Fetched::Failed { repo, problem },
     }
 }
 
-/// Reads project metadata and issues through `shared` for `id` on `target`,
-/// returning their canonical key and rows or a source failure.
+/// The unassigned open issues of the project [`source_project`] picks and its
+/// canonical key, or a source failure.
 async fn issues(
     shared: &Shared,
-    id: ProjectId,
     target: &ForgeRepo,
+    upstream: bool,
 ) -> Result<(String, Vec<GhIssue>), SourceProblem> {
+    let project = source_project(shared, target, upstream).await?;
+    let repo = format!("{}/{}", target.host, project.path_with_namespace);
+    Ok((repo, open_issues(shared, &target.host, &project).await?))
+}
+
+/// The GitLab project whose issues are read: `target`'s, or with `upstream`
+/// the one it was forked from, when there is one.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+async fn source_project(
+    shared: &Shared,
+    target: &ForgeRepo,
+    upstream: bool,
+) -> Result<Project, SourceProblem> {
     let encoded = url::form_urlencoded::byte_serialize(target.path.as_bytes()).collect::<String>();
     let mut project: Project = get(shared, &target.host, &format!("projects/{encoded}")).await?;
-    let root = shared
-        .state
-        .records()
-        .projects
-        .get(&id)
-        .map(|entry| entry.place.path.clone());
-    let upstream = root
-        .and_then(|root| {
-            crate::settings::layer_data(shared, id, crate::settings::read(&root).settings).ok()
-        })
-        .is_some_and(|data| super::github::show_upstream(&data.layers()));
     if upstream && let Some(parent) = project.upstream.take() {
         project = get(shared, &target.host, &format!("projects/{}", parent.id)).await?;
     }
-    let repo = format!("{}/{}", target.host, project.path_with_namespace);
-    Ok((repo, open_issues(shared, &target.host, &project).await?))
+    Ok(project)
+}
+
+/// The id of the project [`source_project`] picks.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+pub(super) async fn source_id(
+    shared: &Shared,
+    target: &ForgeRepo,
+    upstream: bool,
+) -> Result<u64, SourceProblem> {
+    source_project(shared, target, upstream)
+        .await
+        .map(|project| project.id)
 }
 
 /// Reads `project`'s open, unassigned issues on `host`; none when its Issues
@@ -94,18 +141,89 @@ async fn open_issues(
         project.id
     );
     let issues: Vec<Issue> = get(shared, host, &path).await?;
-    Ok(issues
-        .into_iter()
-        .map(|issue| GhIssue {
-            number: issue.iid,
-            id: issue.id.map(|id| id.to_string()),
-            title: issue.title,
-            url: issue.web_url,
-            labels: issue.labels,
-            updated_at: issue.updated_at,
-            author: issue.author.map(|author| author.username),
-        })
-        .collect())
+    Ok(issues.into_iter().map(GhIssue::from).collect())
+}
+
+/// The open issues that carry the label `marker`, assigned or not, of
+/// `target` or, with `upstream`, the project it was forked from, the oldest
+/// update first, of the first [`MOST`] GitLab lists; and whether it may have
+/// more. GitLab's label filter minds case, so the labels `marker` names are
+/// looked up first.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+pub(super) async fn ready(
+    shared: &Shared,
+    target: &ForgeRepo,
+    upstream: bool,
+    marker: &str,
+) -> Result<(Vec<GhIssue>, bool), SourceProblem> {
+    let host = &target.host;
+    let project = source_project(shared, target, upstream).await?;
+    if project.issues_enabled == Some(false) {
+        return Ok((Vec::new(), false));
+    }
+    let mut found: Vec<GhIssue> = Vec::new();
+    let mut read = 0;
+    for label in labels(shared, host, project.id, marker).await? {
+        let base = format!(
+            "projects/{}/issues?state=opened&labels={}&order_by=updated_at&sort=asc&per_page={PAGE}",
+            project.id,
+            query(&label)
+        );
+        for page in 1.. {
+            if read >= MOST {
+                return Ok((found, true));
+            }
+            let rows: Vec<Issue> = get(shared, host, &format!("{base}&page={page}")).await?;
+            let last = rows.len() < PAGE;
+            read += rows.len();
+            for row in rows {
+                let ready = row.labels.iter().any(|label| marks(marker, label));
+                if ready && found.iter().all(|held| held.number != row.iid) {
+                    found.push(row.into());
+                }
+            }
+            if last {
+                break;
+            }
+        }
+    }
+    Ok((found, false))
+}
+
+/// The names of the labels of the project `id` on `host` that `marker` names.
+/// The search finds every label that holds the marker's text, so the one meant
+/// can be on any page.
+///
+/// # Errors
+///
+/// The [`SourceProblem`] of the request that failed.
+async fn labels(
+    shared: &Shared,
+    host: &str,
+    id: u64,
+    marker: &str,
+) -> Result<Vec<String>, SourceProblem> {
+    let search = query(marker.trim());
+    let mut named = Vec::new();
+    for page in 1.. {
+        let path = format!("projects/{id}/labels?search={search}&per_page={PAGE}&page={page}");
+        let batch: Vec<Label> = get(shared, host, &path).await?;
+        let last = batch.len() < PAGE;
+        let all = batch.into_iter().map(|label| label.name);
+        named.extend(all.filter(|name| marks(marker, name)));
+        if last {
+            break;
+        }
+    }
+    Ok(named)
+}
+
+/// `text` as one value of a query string.
+fn query(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
 /// Reads typed JSON from `host` and `path`, returning bounded source failures.

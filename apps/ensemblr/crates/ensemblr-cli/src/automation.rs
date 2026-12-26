@@ -1,6 +1,7 @@
-//! `ensemblr automation list|enable|disable|run-now|log`: a Project's
-//! automations (ADR 0250). Only this socket turns one on, off or runs it;
-//! the Control layer has no such op.
+//! `ensemblr automation list|enable|disable|run-now|log|limit|machine`: a
+//! Project's automations and the Machine that runs them (ADR 0250, 0275,
+//! 0276). Only this socket turns one on, off or runs it; the Control layer
+//! has no such op.
 
 use std::fmt::Write as _;
 use std::future::Future;
@@ -11,12 +12,18 @@ use ensemblr_client::{
     AutomationFailure, AutomationList, AutomationRunView, AutomationView, Client, ClientError,
     Failure, RunOutcome,
 };
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 
 use crate::refs::ProjectRef;
 use crate::render::visible;
 use crate::{CliError, json, out};
+
+mod machine;
+mod pickup;
+
+use machine::{LimitArgument, MachineCommand, held_text, sentence};
 
 /// What to do with a Project's automations.
 #[derive(Debug, Subcommand)]
@@ -66,6 +73,18 @@ pub(crate) enum AutomationCommand {
         #[arg(long, value_name = "RUN-ID")]
         run: Option<AutomationRunId>,
     },
+    /// Show or set how many issues of a repository this Machine works on at
+    /// once.
+    Limit {
+        /// 1 to 10, or `default` for what each repository says.
+        limit: Option<LimitArgument>,
+    },
+    /// Which Machine of the Fleet runs automations.
+    Machine {
+        /// What to do with that choice.
+        #[command(subcommand)]
+        command: MachineCommand,
+    },
 }
 
 /// The `--project` option every automation command takes.
@@ -105,6 +124,8 @@ pub(crate) async fn automation(
             out(&format!("Queued run {} of {}.\n", run.id, run.automation))
         }
         AutomationCommand::Log { name, project, run } => log(client, project, name, run).await,
+        AutomationCommand::Limit { limit } => machine::limit(client, limit).await,
+        AutomationCommand::Machine { command } => machine::machine(client, command).await,
     }
 }
 
@@ -191,6 +212,9 @@ async fn list(client: &Client, project: ProjectArgument, json: bool) -> Result<(
     if list.busy {
         eprintln!("A run of this Project is queued or running.");
     }
+    if let Some(held) = machine::held_now(client).await {
+        eprintln!("{}", sentence(&held));
+    }
     out(&table(&list.automations))
 }
 
@@ -212,7 +236,17 @@ async fn log(
     name: AutomationName,
     run: Option<AutomationRunId>,
 ) -> Result<(), CliError> {
-    let (_, log) = on_project(client, project, |id| client.automation_log(id, name, run)).await?;
+    let (project, log) =
+        on_project(client, project, |id| client.automation_log(id, name, run)).await?;
+    if let Some(report) = &log.run.pickup {
+        let workspaces = client.list_workspaces(Some(project), false).await?;
+        let text = format!(
+            "{}\n{}",
+            run_line(&log.run),
+            pickup::record(report, &workspaces)
+        );
+        return crate::out_document(&text);
+    }
     let mut text = format!("{}\n", run_line(&log.run));
     if log.truncated {
         text.push_str("(the log is cut: this is its end)\n");
@@ -252,18 +286,56 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
             project,
         )));
     };
-    out(&format!(
-        "Enabling {}\n  command  {}\n  every    {}\n  timeout  {}\n",
-        declared.name,
-        visible(&declared.command),
-        declared.every,
-        declared.timeout
-    ))?;
+    let scope = match &declared.pickup {
+        Some(status) => {
+            let projects = client.list_projects().await?;
+            let forge = projects
+                .into_iter()
+                .find(|listed| listed.id == project)
+                .and_then(|listed| listed.forge);
+            pickup::scope_line(&status.scope, forge.as_ref())
+        }
+        None => None,
+    };
+    out(&enabling(declared))?;
+    if let Some(scope) = scope {
+        out(&format!("  scope    {scope}\n"))?;
+    }
     let view = client
-        .enable_automation(project, name, declared.command.clone())
+        .enable_automation(project, name, declared.action.shown())
         .await
         .map_err(refused(project))?;
-    out(&format!("{} is on.\n", view.name))
+    out(&format!("{} is on.\n", view.name))?;
+    match machine::held_now(client).await {
+        Some(held) => out(&format!("It won't run here: {held}.\n")),
+        None => Ok(()),
+    }
+}
+
+/// What `enable` prints before it turns `declared` on: everything the user
+/// approves, then how often it fires and what else bounds it.
+fn enabling(declared: &AutomationView) -> String {
+    let (name, every) = (declared.name, declared.every);
+    match &declared.action {
+        Action::Command { command, timeout } => format!(
+            "Enabling {name}\n  command  {}\n  every    {every}\n  timeout  {timeout}\n",
+            visible(command)
+        ),
+        Action::Pickup {
+            issues,
+            prompt,
+            max_active,
+        } => format!(
+            "Enabling {name}\n  issues   {}\n  prompt   {}\n  every    {every}\n  at once  {}\n",
+            visible(issues),
+            visible(prompt),
+            declared
+                .pickup
+                .as_ref()
+                .map_or(*max_active, |status| status.limit)
+                .get()
+        ),
+    }
 }
 
 /// The failure for a refresh whose fetch failed, whatever the list still
@@ -348,8 +420,8 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             )
         }
         AutomationFailure::CommandChanged { automation } => format!(
-            "{automation}'s command changed while you were enabling it; nothing was enabled. \
-             Run `{}` again to see the new command",
+            "what {automation} does changed while you were enabling it; nothing was enabled. \
+             Run `{}` again to see it",
             enable(automation)
         ),
         AutomationFailure::Off { automation } => {
@@ -359,7 +431,7 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             )
         }
         AutomationFailure::Changed { automation } => format!(
-            "{automation}'s command changed since it was enabled, so it stays off; \
+            "what {automation} does changed since it was enabled, so it stays off; \
              review and enable it again with `{}`",
             enable(automation)
         ),
@@ -373,6 +445,20 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
             "the automation's store couldn't be read or written; the daemon's log says why"
                 .to_owned()
         }
+        AutomationFailure::Updating => "an update is installing; try again in a moment".to_owned(),
+        AutomationFailure::Held {
+            held,
+            selected,
+            stopping,
+        } => held_text(
+            held,
+            selected.as_deref(),
+            &stopping.iter().collect::<Vec<_>>(),
+        ),
+        AutomationFailure::SelectionChanged => {
+            "the choice changed meanwhile; nothing was done".to_owned()
+        }
+        AutomationFailure::NotAMember => "no such member of the Fleet".to_owned(),
     }
 }
 
@@ -390,8 +476,8 @@ fn table(views: &[AutomationView]) -> String {
         return "No automations are declared in the Project's Base branch.\n".to_owned();
     }
     let mut text = format!(
-        "{:<24} {:<8} {:<8} {:<18} {}\n",
-        "NAME", "STATE", "EVERY", "NEXT DUE", "LATEST RUN"
+        "{:<24} {:<8} {:<8} {:<8} {:<18} {}\n",
+        "NAME", "KIND", "STATE", "EVERY", "NEXT DUE", "LATEST RUN"
     );
     for view in views {
         let next = view.next_due_at.map_or_else(|| "-".to_owned(), time);
@@ -401,8 +487,9 @@ fn table(views: &[AutomationView]) -> String {
             .map_or_else(|| "-".to_owned(), run_line);
         let _infallible = writeln!(
             text,
-            "{:<24} {:<8} {:<8} {:<18} {}",
+            "{:<24} {:<8} {:<8} {:<8} {:<18} {}",
             view.name,
+            kind_word(&view.action),
             state_word(view.state),
             view.every.to_string(),
             next,
@@ -410,6 +497,14 @@ fn table(views: &[AutomationView]) -> String {
         );
     }
     text
+}
+
+/// The word for a kind of automation.
+const fn kind_word(action: &Action) -> &'static str {
+    match action {
+        Action::Command { .. } => "command",
+        Action::Pickup { .. } => "pickup",
+    }
 }
 
 /// The word for a state.
@@ -471,7 +566,7 @@ fn time(millis: i64) -> String {
 mod tests {
     use ensemblr_client::{AutomationRunView, RunOutcome};
 
-    use super::{run_line, unfetched};
+    use super::{run_line, table, unfetched};
 
     #[test]
     fn a_run_without_a_recorded_start_is_labelled_queued_not_started() {
@@ -498,13 +593,43 @@ mod tests {
     }
 
     #[test]
+    fn the_tables_columns_line_up_under_their_headings() {
+        let view = serde_json::from_value(serde_json::json!({
+            "name": "nightly",
+            "action": { "kind": "command", "command": "true", "timeout": "10m" },
+            "every": "1h",
+            "state": "off",
+            "enabled_at": null,
+            "last_fired_at": null,
+            "next_due_at": null,
+            "latest": null,
+            "pickup": null
+        }))
+        .unwrap();
+
+        let printed = table(&[view]);
+        let mut lines = printed.lines();
+        let (header, row) = (lines.next().unwrap(), lines.next().unwrap());
+
+        for (heading, value) in [
+            ("KIND", "command"),
+            ("STATE", "off"),
+            ("EVERY", "1h"),
+            ("NEXT DUE", "-"),
+        ] {
+            assert_eq!(header.find(heading), row.find(value), "{printed}");
+        }
+    }
+
+    #[test]
     fn a_list_of_a_never_fetched_project_whose_fetch_failed_is_a_failure() {
         let project = "0190f0e2-6c1e-7b1a-9f00-0000000000a1".parse().unwrap();
         let mut list: ensemblr_client::AutomationList = serde_json::from_value(serde_json::json!({
             "project": "0190f0e2-6c1e-7b1a-9f00-0000000000a1",
             "automations": [],
             "busy": false,
-            "fetch_error": "remote unreachable"
+            "fetch_error": "remote unreachable",
+            "active_pickups": 0
         }))
         .unwrap();
         assert!(unfetched(&list, project).is_some());

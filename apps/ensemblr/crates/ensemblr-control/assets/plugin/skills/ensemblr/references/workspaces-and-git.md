@@ -60,7 +60,7 @@ AFK is per chat tab too, for when the user is away: questions are refused (decid
 
 ## Pull requests, merge requests and the Board
 
-A Workspace is on GitHub or on GitLab, as its Project's origin says; a GitLab Workspace has merge requests where a GitHub one has pull requests, and the same Checks panel. Agents read and open them with `gh` on GitHub and `glab` on GitLab (`glab mr view --comments`, `glab mr create`, `glab ci status`, `glab ci trace`). While Plan Mode, Read only or AFK is on, `glab` reads only; `glab variable`, `glab config get token` and `glab auth status --show-token` print secrets and are refused in all three.
+A Workspace is on GitHub or on GitLab, as its Project's origin says; a GitLab Workspace has merge requests where a GitHub one has pull requests, and the same Checks panel. Agents read and open them with `gh` on GitHub and `glab` on GitLab (`glab mr view --comments`, `glab mr create`, `glab ci status`, `glab ci trace`). While Plan Mode or Read only is on, `glab` reads only. While AFK is on it writes too (`glab mr create`, `glab issue note`, `glab issue update`), but never merges, turns on auto-merge, or approves, comments on, closes, reopens or deletes a merge request. `glab variable`, `glab config get token` and `glab auth status --show-token` print secrets and are refused in all three.
 
 A Workspace follows one branch, its Owned branch, and Ensemblr tracks the request and the Checks of that branch only. After a request merges, Continue moves the Workspace onto a numbered successor (`bach` to `bach-v1`) cut from the base, and each Session's next turn says so. A worktree whose `HEAD` is on another branch is said so every turn: switch back, or ask the user to adopt the new branch.
 

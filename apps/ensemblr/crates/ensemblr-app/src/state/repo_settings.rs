@@ -9,11 +9,12 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
-use ensemblr_client::{BranchInfo, Client, ClientError};
+use ensemblr_client::{BranchInfo, Client, ClientError, Failure};
+use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{Context, Entity};
+use gpui::{Context, Entity, SharedString, Task};
 
 use crate::state::app::AppState;
 use crate::strings::failures;
@@ -272,6 +273,51 @@ impl RepoSettings {
         );
     }
 
+    /// Writes the pickup blocks and scope lists `next` onto the Workspace
+    /// read from, then reads again. The daemon refuses when the file no longer
+    /// holds `was`; the returned task says so, for the pickup rows or the
+    /// dialog alone, and the fresh read lets the change be made again.
+    pub(crate) fn write_pickup(
+        &mut self,
+        was: PickupSettings,
+        next: PickupSettings,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<Result<(), SharedString>> {
+        let Some(workspace) = self.workspace else {
+            return Task::ready(Ok(()));
+        };
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
+            let failure = crate::strings::repo_settings::NOT_CONNECTED.get();
+            return Task::ready(Err(failure.into()));
+        };
+        let running = io.run(async move { client.write_pickup(workspace, was, next).await });
+        self.pending += 1;
+        self.failure = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = running.await.unwrap_or(Err(ClientError::Disconnected));
+            let written = outcome.map(drop).map_err(|error| {
+                tracing::warn!(%error, "the daemon refused a pickup settings write");
+                match error {
+                    ClientError::Daemon(Failure::SettingsChanged) => {
+                        crate::strings::pickup::FILE_CHANGED.get().to_owned()
+                    }
+                    ClientError::Daemon(Failure::InvalidRequest { field }) if field == "next" => {
+                        crate::strings::pickup::FILE_UNWRITABLE.get().to_owned()
+                    }
+                    error => failures::of(&error),
+                }
+            });
+            let _gone = this.update(cx, |this, cx| {
+                this.pending = this.pending.saturating_sub(1);
+                this.load(cx);
+                cx.notify();
+            });
+            written.map_err(SharedString::from)
+        })
+    }
+
     /// Previews publishing the checkout's stranded edits onto `workspace`.
     pub(crate) fn preview(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
@@ -321,9 +367,18 @@ impl RepoSettings {
         );
     }
 
-    /// Runs `work` on the client on the I/O runtime; on its answer, `done`,
-    /// then, with `reread`, a fresh read. A refusal is kept, in words, for
-    /// the pane to say. Nothing runs while disconnected, and the pane says so.
+    /// Runs `work` on the client on the I/O runtime; on its answer, with
+    /// `reread`, starts a fresh read, then calls `done`: the read comes first
+    /// because starting one clears the failure and `done` may set one. A
+    /// refusal is kept, in words, for the pane to say. Nothing runs while
+    /// disconnected, and the pane says so.
+    ///
+    /// # Arguments
+    ///
+    /// * `work` - Builds the request from the client.
+    /// * `done` - Folds the answer into the entity.
+    /// * `reread` - Whether an answer is followed by a fresh read.
+    /// * `cx` - The entity's context.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -354,8 +409,6 @@ impl RepoSettings {
                 this.pending = this.pending.saturating_sub(1);
                 match outcome {
                     Ok(answer) => {
-                        // Read first: starting a read clears the failure,
-                        // and `done` may set one.
                         if reread {
                             this.load(cx);
                         }

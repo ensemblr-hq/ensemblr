@@ -232,6 +232,7 @@ impl Registry {
                         project,
                         automation,
                         run,
+                        pickup: false,
                     }),
                     ..Lineage::ROOT
                 },

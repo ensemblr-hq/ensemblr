@@ -225,6 +225,19 @@ pub enum IssueSource {
     Gitlab,
 }
 
+impl IssueSource {
+    /// Its name, which no language translates.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Kaneo => "Kaneo",
+            Self::Linear => "Linear",
+            Self::Github => "GitHub",
+            Self::Gitlab => "GitLab",
+        }
+    }
+}
+
 /// What names a Tracker issue on every Machine: Linear's by organization
 /// and id, GitHub's by repository and number, GitLab's by `host/path` and iid.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

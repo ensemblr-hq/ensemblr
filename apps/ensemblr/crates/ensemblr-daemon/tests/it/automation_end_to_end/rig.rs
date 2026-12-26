@@ -65,6 +65,8 @@ fn organization() -> Organization {
             team_id: "team-a".to_owned(),
             title: "Work on ENG-1".to_owned(),
             state_type: "unstarted".to_owned(),
+            state_name: None,
+            project: None,
             priority: 1,
             updated_at: "2026-10-20T00:00:00.000Z".to_owned(),
         }],
@@ -169,7 +171,7 @@ impl Rig {
             .find(|view| view.name == Self::name())
             .expect("the checkout declares the automation");
         self.client
-            .enable_automation(self.project, Self::name(), declared.command)
+            .enable_automation(self.project, Self::name(), declared.action.shown())
             .await
             .unwrap();
     }

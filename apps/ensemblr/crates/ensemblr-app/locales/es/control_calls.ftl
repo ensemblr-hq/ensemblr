@@ -174,6 +174,9 @@ control-calls-get-workspace-status-pending = Consultando el estado del espacio d
 control-calls-get-workspace-status-done = Se consultó el estado del espacio de trabajo
 # ensemblr_get_workspace_status as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
 control-calls-get-workspace-status-attempt = consultar el estado del espacio de trabajo
+control-calls-get-linked-issue-pending = Leyendo la incidencia vinculada
+control-calls-get-linked-issue-done = Se leyó la incidencia vinculada
+control-calls-get-linked-issue-attempt = leer la incidencia vinculada
 
 # The timeline line while ensemblr_list_projects runs.
 control-calls-list-projects-pending = Consultando proyectos

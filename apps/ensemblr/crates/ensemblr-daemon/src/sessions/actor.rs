@@ -582,6 +582,7 @@ impl Actor {
     }
 
     /// Applies a normalized Harness `change` to the Session feed or timeline.
+    /// A state that ends a turn settles its reset before it is published.
     async fn apply(&mut self, change: Change) {
         let hub = &self.out.shared.live.hub;
         match change {
@@ -589,6 +590,9 @@ impl Actor {
             Change::Append { block, text } => self.out.feed.append(hub, block, &text),
             Change::State(state) => {
                 self.out.state = state;
+                if state != SessionState::Running && !self.gate.closing {
+                    self.out.reset_after_turn();
+                }
                 self.out.feed.set_state(hub, self.gate.state(state));
             }
             Change::Entry {
@@ -680,9 +684,6 @@ impl Actor {
         self.out.feed.end_turn();
         crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
         self.turn_over().await;
-        if !self.gate.closing {
-            self.out.reset_after_turn();
-        }
         if matches!(
             self.out.state,
             SessionState::Failed {

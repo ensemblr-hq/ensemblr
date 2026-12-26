@@ -2,6 +2,7 @@
 //! the user turns it on, a changed command turns itself off, only merged
 //! settings run, and Run now runs only an enabled, unchanged automation.
 
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::{
     AutomationFailure, NewWorkspace, Request, Response, RunOutcome, SourceRequest,
@@ -35,7 +36,10 @@ async fn a_changed_command_turns_itself_off() {
 
     assert_eq!(run.outcome, RunOutcome::Succeeded);
     assert_eq!(kept_on.state, AutomationState::On);
-    assert_eq!(kept_on.timeout.to_string(), "45s");
+    assert!(matches!(
+        &kept_on.action,
+        Action::Command { timeout, .. } if timeout.to_string() == "45s"
+    ));
 
     fixture.merge(&settings(&[("job", "2m", "echo two", "45s")]));
     fixture.tick(T0 + 5 * MINUTE).await;

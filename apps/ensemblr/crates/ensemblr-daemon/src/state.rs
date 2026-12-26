@@ -284,10 +284,19 @@ impl State {
         &self,
         workspace: WorkspaceId,
     ) -> Result<OwnedMutexGuard<()>, Failure> {
-        let mutex = Arc::clone(lock(&self.workspace_locks).entry(workspace).or_default());
-        mutex
+        let mut locks = lock(&self.workspace_locks);
+        Arc::clone(locks.entry(workspace).or_default())
             .try_lock_owned()
             .map_err(|_| Failure::WorkspaceBusy { workspace })
+    }
+
+    /// Whether an operation holds `workspace`'s lock, so its git and its
+    /// record may disagree for now. The probe never makes a
+    /// [`Self::workspace_lock`] fail: both try the lock under the map's.
+    pub(crate) fn workspace_busy(&self, workspace: WorkspaceId) -> bool {
+        lock(&self.workspace_locks)
+            .get(&workspace)
+            .is_some_and(|mutex| mutex.try_lock().is_err())
     }
 
     /// The last good `config.json`.

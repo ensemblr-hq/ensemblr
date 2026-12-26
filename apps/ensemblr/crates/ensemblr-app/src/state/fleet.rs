@@ -159,6 +159,7 @@ impl AppState {
         if routes_rejoin || !changes.set.is_empty() || !changes.drop.is_empty() {
             self.change_environments(|all| all.apply_plan(changes, newly_joined), cx);
         }
+        self.announce_stopped_automations(cx);
         cx.notify();
     }
 
@@ -367,6 +368,7 @@ mod tests {
             list: FleetList {
                 members: members.iter().map(|m| (m.key, m.clone())).collect(),
                 removed: BTreeMap::new(),
+                ..FleetList::default()
             },
             listening: Vec::new(),
             setting: ListenSetting::default(),

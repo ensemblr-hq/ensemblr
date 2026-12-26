@@ -198,12 +198,24 @@ The app-wide set of slots that every heavy command goes through, from any path.
 _Avoid_: Job queue, Build queue
 
 **Automation**:
-A command a Project's `.ensemblr/settings.toml` declares, which the daemon runs on an interval once the user turns it on for that Environment. Its "last fired" time is when it last ran or skipped a due tick. Concierge's Automation is a saved Task definition; the two never meet in one crate (ADR 0250).
+What a Project's `.ensemblr/settings.toml` has the daemon do on an interval, once the user turns it on for that Environment: run a command, or an Issue pickup. Its "last fired" time is when it last ran or skipped a due tick. Concierge's Automation is a saved Task definition; the two never meet in one crate (ADR 0250).
 _Avoid_: Cron job, Schedule, Trigger
 
 **Automation run**:
-One run of an Automation, a Compute queue job owned by its Project. Concierge's Run is a Task.
+One run of an Automation, owned by its Project. A command's is a Compute queue job, and an Issue pickup's is not. Concierge's Run is a Task.
 _Avoid_: Run, Job, Execution
+
+**Issue pickup**:
+An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275).
+_Avoid_: Dispatcher, Claim, Issue queue, Auto-assign
+
+**Ready marker**:
+The name that makes a Tracker issue ready for an Issue pickup: a workflow status on Linear and Kaneo, a label on GitHub and GitLab.
+_Avoid_: Trigger status, Ready state, Tag
+
+**Automations Machine**:
+The one Machine of a Fleet that runs its Automations, selected by the user for every Project. A Machine that was selected before it is stopping until its own work has ended (ADR 0276). In code, `AutomationHost` is what one Environment answers about the selection and `fleet::runner` is the part of its daemon that enforces it. Neither is a name for this Machine.
+_Avoid_: Runner, Leader, Primary, Host, Dispatcher
 
 **Automation checkout**:
 The daemon's checkout of a Project's Base branch at its remote tip, where Automations are read and run. It is a detached worktree of the Project's own clone, never the user's checkout or a Workspace's worktree.

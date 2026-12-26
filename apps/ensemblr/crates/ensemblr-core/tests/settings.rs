@@ -2,7 +2,7 @@
 //! with files the real fixtures don't cover.
 
 use ensemblr_core::automation::AutomationName;
-use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Span;
 use ensemblr_core::settings::{
     self, EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Scripts,
@@ -514,6 +514,9 @@ fn emptying_the_run_list_keeps_a_run_table_the_reader_could_not_model() {
     assert!(written.contains(PREVIEW), "{written}");
 }
 
+#[path = "settings/pickup.rs"]
+mod pickup;
+
 const FACTORY: &str = "[automations.factory-dispatch]\nevery = \"15m\"\ncommand = \"node .ensemblr-factory/engine/cli.mjs dispatch --json\"\ntimeout = \"10m\"\n";
 
 /// The automation `text` declares under `name`, if it survives.
@@ -530,10 +533,12 @@ fn an_automation_block_is_read_whole() {
     let read = automation(FACTORY, "factory-dispatch").unwrap();
     assert_eq!(read.every, Span::parse("15m").unwrap());
     assert_eq!(
-        read.command,
-        "node .ensemblr-factory/engine/cli.mjs dispatch --json"
+        read.action,
+        Action::Command {
+            command: "node .ensemblr-factory/engine/cli.mjs dispatch --json".to_owned(),
+            timeout: Span::DEFAULT_TIMEOUT,
+        }
     );
-    assert_eq!(read.timeout, Span::DEFAULT_TIMEOUT);
 }
 
 #[test]
@@ -646,10 +651,10 @@ fn a_bad_timeout_falls_back_and_the_block_stays() {
         [at("$.automations.a.timeout", DiagnosticCode::InvalidValue)]
     );
     assert_eq!(parsed.diagnostics[0].severity, Severity::Warning);
-    assert_eq!(
-        automation(text, "a").unwrap().timeout,
-        Span::DEFAULT_TIMEOUT
-    );
+    assert!(matches!(
+        automation(text, "a").unwrap().action,
+        Action::Command { timeout, .. } if timeout == Span::DEFAULT_TIMEOUT
+    ));
 }
 
 #[test]

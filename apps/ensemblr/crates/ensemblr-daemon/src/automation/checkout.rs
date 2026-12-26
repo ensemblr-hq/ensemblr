@@ -54,6 +54,10 @@ const LOOKUP_TIMEOUT: Duration = if cfg!(test) {
 /// names the Base branch.
 const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
 
+/// Where a diagnostic points at the Linear projects a Project's teams are
+/// narrowed to.
+const LINEAR_PROJECTS: &str = "$.linear.projects";
+
 /// Why the checkout couldn't be brought to the Base branch's tip; the message
 /// is what the user sees as the fetch's error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -116,7 +120,9 @@ pub(crate) fn load_pinned(shared: &Shared, project: ProjectId) -> Cached {
 ///
 /// # Returns
 ///
-/// The cache holding its declarations and settings.
+/// The cache holding its declarations and settings. A `[linear] projects` that
+/// can't be read whole leaves the Project no Linear teams, since without it a
+/// pickup would take every issue of those the file names.
 ///
 /// # Errors
 ///
@@ -137,11 +143,29 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
             "ignoring a problem in the automation checkout's settings"
         );
     }
+    let widened = parsed
+        .diagnostics
+        .iter()
+        .any(|diagnostic| is_of(LINEAR_PROJECTS, &diagnostic.path));
+    let settings = if widened {
+        RepoSettings {
+            linear_teams: None,
+            ..parsed.settings
+        }
+    } else {
+        parsed.settings
+    };
     Ok(Cached {
-        declared: Some(std::sync::Arc::new(parsed.settings.automations.clone())),
-        settings: Some(std::sync::Arc::new(parsed.settings)),
+        declared: Some(std::sync::Arc::new(settings.automations.clone())),
+        settings: Some(std::sync::Arc::new(settings)),
         fetch_error: None,
     })
+}
+
+/// Whether a diagnostic at `path` is about the list `list` or an entry of it.
+fn is_of(list: &str, path: &str) -> bool {
+    path.strip_prefix(list)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
 }
 
 /// What a fetch verified: the commit, the settings file's text there and the

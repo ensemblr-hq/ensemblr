@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
+use ensemblr_core::automation::declaration::{Action, Shown};
 use ensemblr_core::automation::interval::{Cause, Span};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::LinearIssueId;
@@ -148,6 +149,7 @@ fn run(outcome: RunOutcome, exit_code: Option<i32>) -> AutomationRunView {
         ended_at: Some(1_766_239_560_000),
         exit_code,
         reason: None,
+        pickup: None,
     }
 }
 
@@ -155,14 +157,17 @@ fn run(outcome: RunOutcome, exit_code: Option<i32>) -> AutomationRunView {
 fn view(state: AutomationState, latest: Option<AutomationRunView>) -> AutomationView {
     AutomationView {
         name: "nightly".parse::<AutomationName>().unwrap(),
-        command: "cargo xtask nightly --all".to_owned(),
+        action: Action::Command {
+            command: "cargo xtask nightly --all".to_owned(),
+            timeout: Span::parse("20m").unwrap(),
+        },
         every: Span::parse("6h").unwrap(),
-        timeout: Span::parse("20m").unwrap(),
         state,
         enabled_at: None,
         last_fired_at: None,
         next_due_at: Some(1_766_261_100_000),
         latest,
+        pickup: None,
     }
 }
 
@@ -173,6 +178,7 @@ fn list(automation: AutomationView) -> AutomationList {
         automations: vec![automation],
         busy: false,
         fetch_error: None,
+        active_pickups: 0,
     }
 }
 
@@ -272,7 +278,7 @@ async fn automation_enable_shows_the_command_and_enables() {
     assert!(
         seen.iter().any(|request| matches!(
             request,
-            Request::Automation(AutomationRequest::Enable { command, .. })
+            Request::Automation(AutomationRequest::Enable { shown: Shown::Command { command }, .. })
                 if command == "cargo xtask nightly --all"
         )),
         "{seen:?}"
@@ -303,7 +309,7 @@ async fn automation_enable_refuses_a_command_that_changed() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("command changed"),
+        stderr(&output).contains("changed while you were enabling it"),
         "{}",
         stderr(&output)
     );
@@ -586,3 +592,5 @@ async fn workspace_create_linear_conflicts_with_branch_pr_and_issue_flags() {
     let connected = timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(connected.is_err(), "the CLI connected");
 }
+
+mod pickup;

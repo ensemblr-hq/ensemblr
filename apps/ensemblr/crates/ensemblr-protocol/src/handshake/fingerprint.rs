@@ -27,7 +27,8 @@ use super::PROTOCOL_VERSION;
 /// Version 89 adds carried-history protection to `MergePreview`, a core type.
 /// Version 90 drops the rebased flag of the Update pull request action, a core
 /// type.
-const RECORDED: (u32, u64) = (90, 0x1479_7e1c_1d8e_43cc);
+/// Version 91 adds issue pickup and the automations Machine (ADR 0275, 0276).
+const RECORDED: (u32, u64) = (91, 0x6e44_7ef3_7b6c_e628);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

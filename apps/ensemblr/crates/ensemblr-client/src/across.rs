@@ -247,7 +247,8 @@ async fn require_untouched(from: &Client, workspace: WorkspaceId) -> Result<(), 
 }
 
 /// "Copy settings to…": every [`ensemblr_core::config::copy::copyable`]
-/// value the user set on `from`, in one `patch_config` on `to`. A value the
+/// value the user set on `from`, in one `patch_config` on `to`, and `from`'s
+/// limit on pickups when it has one, which counts as one more. A value the
 /// target's `managed.locked` locks is left out, as the daemon would refuse
 /// the whole patch for it.
 ///
@@ -273,13 +274,20 @@ pub async fn copy_settings(from: &Client, to: &Client) -> Result<SettingsCopied,
             value: Some(set.value.clone()),
         })
         .collect();
-    let count = changes.len();
+    let limit = from.automation_host().await?.limit;
+    let written = changes.len();
     let revision = if changes.is_empty() {
         target.start().revision
     } else {
         to.patch_config(changes).await?
     };
-    Ok(SettingsCopied { count, revision })
+    if limit.is_some() {
+        to.set_automation_limit(limit).await?;
+    }
+    Ok(SettingsCopied {
+        count: written + usize::from(limit.is_some()),
+        revision,
+    })
 }
 
 /// Copies an Infisical account: `ExportSignIn` on `from`,

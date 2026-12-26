@@ -116,7 +116,7 @@ pub struct ToolDef {
     pub op: Op,
     /// Its name as `/invoke` takes it, camelCase.
     pub name: &'static str,
-    /// Its MCP tool; `None` for the ten ops served only over `/invoke`.
+    /// Its MCP tool; `None` for an op served only over `/invoke`.
     pub tool: Option<&'static str>,
     /// Its gate.
     pub gate: Gate,
@@ -605,7 +605,13 @@ pub static TOOLS: [ToolDef; 72] = [
     invoke(Op::CheckPlanModeTool, "checkPlanModeTool"),
     invoke(Op::ReportToolInventory, "reportToolInventory"),
     invoke(Op::RedactText, "redactText"),
-    invoke(Op::GetLinkedIssue, "getLinkedIssue"),
+    row(
+        Op::GetLinkedIssue,
+        "getLinkedIssue",
+        "ensemblr_get_linked_issue",
+        Gate::R,
+        CONC,
+    ),
     bridge(Op::MintConciergeToken, ensemblr_bridge::ops::MINT),
     bridge(Op::ReleaseConciergeToken, ensemblr_bridge::ops::RELEASE),
     bridge(Op::TakeConciergeMessages, ensemblr_bridge::ops::TAKE),
@@ -661,7 +667,7 @@ mod tests {
                 Some(serde_json::Value::from(def.name))
             );
         }
-        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 60);
+        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 61);
     }
 
     #[test]
@@ -762,7 +768,7 @@ mod tests {
     }
 
     #[test]
-    fn the_concierge_holds_back_fourteen() {
+    fn the_concierge_holds_back_fifteen() {
         // Phase 13's linked Projects open the run and setup scripts, stopping
         // a terminal, naming a branch, a review and a merge to the Concierge.
         assert_eq!(
@@ -781,7 +787,8 @@ mod tests {
                 "discardWorktree",
                 "setName",
                 "setSummary",
-                "exitPlanMode"
+                "exitPlanMode",
+                "getLinkedIssue"
             ]
         );
     }

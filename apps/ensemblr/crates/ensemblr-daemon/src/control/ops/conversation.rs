@@ -25,6 +25,7 @@ mod read;
 mod record;
 mod scope;
 mod spawn;
+pub(crate) use spawn::{Picked, UnattendedRoot, start_unattended, unattended_model};
 mod wait;
 
 #[cfg(test)]
@@ -231,7 +232,8 @@ impl Drop for Waiting<'_> {
     }
 }
 
-/// `session`'s actor started a turn (`open`) or ended one.
+/// `session`'s actor started a turn (`open`) or ended one. The end of a
+/// pickup's turn lets an owed stop of the automations Machine go on.
 pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
     let conversations = &shared.control.conversations;
     let changed = {
@@ -253,7 +255,16 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
     };
     if changed {
         conversations.bump();
+        if !open && crate::sessions::picked_up(&shared.state.records(), session) {
+            crate::fleet::runner::ended(shared);
+        }
     }
+}
+
+/// Whether `session`'s actor has a turn open: from before the Harness is sent
+/// its prompt until the turn's end, whatever state the Session shows.
+pub(crate) fn turn_open(shared: &Shared, session: SessionId) -> bool {
+    lock(&shared.control.conversations.inner).open(session)
 }
 
 /// The user steered `session`: the blocking ops it waits in end, or, with

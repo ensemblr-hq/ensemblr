@@ -4,6 +4,7 @@
 //! disclosure and Remove in its ⋯ menu. Its parts are `ui::fleet::parts`.
 
 mod members;
+mod runs_on;
 
 use std::collections::BTreeSet;
 
@@ -61,6 +62,10 @@ pub(super) struct FleetSection {
     listen_focus: RadioFocus,
     /// The port and hostnames show.
     reach_open: bool,
+    /// The card's four limits are shown.
+    limits_open: bool,
+    /// Why the last "won't come back" was refused.
+    give_up_failure: Option<runs_on::GiveUpFailure>,
     /// The members whose addresses show.
     addresses_open: BTreeSet<MachineKey>,
     _subscriptions: Vec<Subscription>,
@@ -128,6 +133,8 @@ impl FleetSection {
             problem: None,
             listen_focus: RadioFocus::new(cx),
             reach_open: false,
+            limits_open: false,
+            give_up_failure: None,
             addresses_open: BTreeSet::new(),
             _subscriptions: subscriptions,
         }
@@ -576,7 +583,9 @@ impl Render for FleetSection {
             // (`change_fleet`), Adding included: they wait with it.
             .child(self.this_machine(view.as_ref(), busy.is_some(), window, cx))
             .when(joined, |column| {
-                column.child(self.members(&rows, picked, working, cx))
+                column
+                    .child(self.runs_on(cx))
+                    .child(self.members(&rows, picked, working, cx))
             })
             .children(problem.map(|text| alert(IconName::TriangleAlert, hues.failed, text, cx)));
         div()

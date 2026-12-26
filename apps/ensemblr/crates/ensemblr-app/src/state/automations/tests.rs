@@ -4,6 +4,7 @@
 
 use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
 use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -150,6 +151,13 @@ fn opening_refreshes_the_automation_checkout_and_shows_its_list(cx: &mut TestApp
     automations.read_with(cx, |this, _| assert_eq!(this.list(), Some(&shown)));
 }
 
+/// What the row of a command automation running `command` shows.
+fn command(command: &str) -> Shown {
+    Shown::Command {
+        command: command.to_owned(),
+    }
+}
+
 #[gpui::test]
 fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
     let off = view("nightly", "just nightly", AutomationState::Off);
@@ -168,14 +176,17 @@ fn enabling_sends_the_command_as_shown(cx: &mut TestAppContext) {
     });
 
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |_| !asked(&fake, "enable").is_empty());
 
     let request = &asked(&fake, "enable")[0];
     assert_eq!(request["project"], to_json(project_id(1)));
     assert_eq!(request["automation"], json!("nightly"));
-    assert_eq!(request["command"], json!("just nightly"));
+    assert_eq!(
+        request["shown"],
+        json!({"kind": "command", "command": "just nightly"})
+    );
     wait_until(cx, |cx| {
         automations.read_with(cx, |this, _| {
             this.list()
@@ -209,19 +220,19 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
     });
 
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |cx| {
-        automations.read_with(cx, |this, _| this.changed().is_some())
+        automations.read_with(cx, |this, _| this.changed().next().is_some())
     });
 
     assert_eq!(asked(&fake, "list").len(), 1, "the list is read again");
     automations.read_with(cx, |this, _| {
-        assert_eq!(this.changed(), Some(name("nightly")));
+        assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
-            this.list().map(|list| list.automations[0].command.as_str()),
-            Some("just nightly --fast")
+            this.list().map(|list| list.automations[0].action.shown()),
+            Some(command("just nightly --fast"))
         );
     });
 }
@@ -634,7 +645,7 @@ fn a_failed_read_after_a_changed_command_is_shown_and_not_read_again(cx: &mut Te
         automations.read_with(cx, |this, _| this.list().is_some())
     });
     automations.update(cx, |this, cx| {
-        this.enable(name("nightly"), "just nightly".to_owned(), cx);
+        this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |_| !asked(&fake, "list").is_empty());
     std::thread::sleep(std::time::Duration::from_millis(300));
@@ -646,3 +657,114 @@ fn a_failed_read_after_a_changed_command_is_shown_and_not_read_again(cx: &mut Te
     );
     automations.read_with(cx, |this, _| assert!(this.failure().is_some()));
 }
+
+/// The list holding the automation `nightly`, off, running `command`.
+fn nightly_running(command: &str) -> AutomationList {
+    list(vec![view("nightly", command, AutomationState::Off)], false)
+}
+
+/// Pushes `next` to `app` as the daemon's subscription would.
+fn push(app: &Entity<AppState>, next: AutomationList, cx: &mut TestAppContext) {
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(next)), cx);
+    });
+}
+
+#[gpui::test]
+fn a_pushed_change_of_the_shown_text_is_said_until_that_one_is_turned_on(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let on = enabled(&view("nightly", "just later", AutomationState::On));
+    let (_runtime, _fake, app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("enable") => on.clone(),
+            _ => answer.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let mut slower = nightly_running("just nightly");
+    slower.automations[0].every =
+        ensemblr_core::automation::interval::Span::parse_every("1h").expect("a valid span");
+
+    push(&app, slower, cx);
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.changed().count(), 0, "the interval isn't approved");
+    });
+    push(&app, nightly_running("just later"), cx);
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
+    });
+
+    automations.update(cx, |this, cx| {
+        this.enable(name("nightly"), command("just later"), cx);
+    });
+    automations.read_with(cx, |this, _| assert_eq!(this.changed().count(), 0));
+}
+
+/// Pushes `nightly` running `just later` in `state`, every `every`, and says
+/// whether the page says its text changed.
+///
+/// # Arguments
+///
+/// * `rig` - The app pushed to and the page read.
+/// * `state` - The pushed state.
+/// * `every` - The pushed interval, which makes two pushes differ.
+/// * `cx` - The test's app context.
+///
+/// # Returns
+///
+/// Whether the notice shows.
+fn said_after(
+    rig: (&Entity<AppState>, &Entity<Automations>),
+    state: AutomationState,
+    every: &str,
+    cx: &mut TestAppContext,
+) -> bool {
+    let (app, automations) = rig;
+    let mut next = list(vec![view("nightly", "just later", state)], false);
+    next.automations[0].every =
+        ensemblr_core::automation::interval::Span::parse_every(every).expect("a valid span");
+    push(app, next, cx);
+    automations.read_with(cx, |this, _| this.changed().next().is_some())
+}
+
+#[gpui::test]
+fn the_changed_notice_goes_when_the_shown_text_is_turned_on_elsewhere(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let rig = (&app, &automations);
+
+    for enabled in [AutomationState::On, AutomationState::Failing] {
+        push(&app, nightly_running("just nightly"), cx);
+
+        assert!(said_after(rig, AutomationState::Off, "1h", cx), "edited");
+        assert!(said_after(rig, AutomationState::Off, "2h", cx), "still off");
+        assert!(
+            !said_after(rig, enabled, "2h", cx),
+            "turned on: {enabled:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_text_that_changes_as_it_is_turned_on_is_still_said(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+
+    assert!(said_after(
+        (&app, &automations),
+        AutomationState::On,
+        "1h",
+        cx
+    ));
+}
+
+mod overtaken;

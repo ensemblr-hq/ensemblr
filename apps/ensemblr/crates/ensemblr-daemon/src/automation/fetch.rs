@@ -8,6 +8,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use ensemblr_core::automation::pickup::PickupScope;
 use ensemblr_core::{AutomationName, ProjectId};
 
 use super::checkout::{self, CheckoutError, Verified};
@@ -112,9 +113,17 @@ async fn keep(shared: &Shared, project: ProjectId, revision: &str) -> Result<boo
 ///
 /// # Returns
 ///
-/// `true` when the declarations or the fetch error differ.
+/// `true` when the declarations, the fetch error or the pickup scope differ.
 fn shows_differently(before: &Cached, after: &Cached) -> bool {
-    before.declared != after.declared || before.fetch_error != after.fetch_error
+    let scope = |cached: &Cached| {
+        cached
+            .settings
+            .as_ref()
+            .map(|settings| PickupScope::of(settings))
+    };
+    before.declared != after.declared
+        || before.fetch_error != after.fetch_error
+        || scope(before) != scope(after)
 }
 
 /// The automations the user turned on whose declared command in `cached` no

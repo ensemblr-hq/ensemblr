@@ -1,6 +1,6 @@
 # A Fleet shares its Linear, Kaneo and Infisical accounts and its Secret rows
 
-Amends ADR 0125, ADR 0189, ADR 0191 and ADR 0195.
+Amends ADR 0125, ADR 0189, ADR 0191 and ADR 0195. Amended by ADR 0276: the first transaction of leaving also turns the Machine's automations off.
 
 ADR 0125 keeps a Machine's accounts on that Machine, and ADR 0191 added a copy the user asks for. A user with four Machines connects Linear four times and types each Secret row four times, and a value changed on one Machine stays old on the other three. The Machines of a Fleet already trust each other fully (ADR 0190), and their daemons already pass the Fleet's list on (ADR 0195). This ADR has them pass on accounts and Secret rows too. ADR 0191 rejected that as "Keep sign-ins in step across the Fleet"; the user has now asked for it.
 

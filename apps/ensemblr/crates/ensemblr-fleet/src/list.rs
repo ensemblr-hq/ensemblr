@@ -1,5 +1,6 @@
 //! The Fleet list's merge (ADR 0192): the union of the members minus the
-//! tombstones, in which a tombstone wins every merge.
+//! tombstones, in which a tombstone wins every merge. The automations duties
+//! it carries take the higher of each value (ADR 0276).
 
 use std::cmp::Ordering;
 
@@ -40,7 +41,11 @@ pub fn merge(a: &FleetList, b: &FleetList) -> FleetList {
             })
             .or_insert_with(|| member.clone());
     }
-    FleetList { members, removed }
+    FleetList {
+        members,
+        removed,
+        automations: a.automations.merge(&b.automations),
+    }
 }
 
 /// Whether `candidate` beats `held`: the higher revision, then a fixed order

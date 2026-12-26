@@ -174,6 +174,9 @@ control-calls-get-workspace-status-pending = 워크스페이스 상태 조회 �
 control-calls-get-workspace-status-done = 워크스페이스 상태 조회 완료
 # ensemblr_get_workspace_status as the end of "Couldn't …", "Didn't …" and "Stopped trying to …"; lowercase, no full stop.
 control-calls-get-workspace-status-attempt = 워크스페이스 상태 조회
+control-calls-get-linked-issue-pending = 연결된 이슈 읽는 중
+control-calls-get-linked-issue-done = 연결된 이슈 읽음
+control-calls-get-linked-issue-attempt = 연결된 이슈 읽기
 
 # The timeline line while ensemblr_list_projects runs.
 control-calls-list-projects-pending = 프로젝트 목록 조회 중

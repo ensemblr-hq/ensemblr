@@ -50,7 +50,7 @@ fn the_sets_hold_their_counts() {
 }
 
 /// The Concierge's 38 tools (phase 13's §2.5): 54 (ADR 0141 took three of
-/// phase 12's 54, phase 21 added three), less the 14 withheld from it, `askUserQuestion` (no chat tab) and the retired
+/// phase 12's 54, phase 21 added three), less the 15 withheld from it, `askUserQuestion` (no chat tab) and the retired
 /// `recallMemory`. The linked Projects opened six of phase 13's first 17: the run and setup
 /// scripts, stopping a terminal, a merge, a branch's name and a review.
 const CONCIERGE_TOOLS: [&str; 44] = [
@@ -108,7 +108,7 @@ fn withheld_code(origin: &Origin, op: Op) -> Option<Code> {
 }
 
 #[test]
-fn the_concierge_holds_its_38_tools_and_none_of_the_14() {
+fn the_concierge_holds_its_38_tools_and_none_of_the_15() {
     let concierge = audience(&by("concierge"));
     let listed: Vec<_> = Op::ALL
         .into_iter()
@@ -117,7 +117,7 @@ fn the_concierge_holds_its_38_tools_and_none_of_the_14() {
         .collect();
     assert_eq!(listed, CONCIERGE_TOOLS);
     let refused: Vec<_> = ensemblr_control::table::withheld_by(Withheld::CONCIERGE).collect();
-    assert_eq!(refused.len(), 14);
+    assert_eq!(refused.len(), 15);
     for op in refused {
         assert_eq!(
             withheld_code(&by("concierge"), op),

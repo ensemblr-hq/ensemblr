@@ -145,11 +145,13 @@ impl Caller {
                 self.workspace == Some(workspace),
                 kind,
             ),
-            None => Lineage {
-                spawn: Some(SpawnKind::Peer),
-                automation: self.lineage.automation,
-                ..Lineage::ROOT
-            },
+            None => self.lineage.automation.map_or(
+                Lineage {
+                    spawn: Some(SpawnKind::Peer),
+                    ..Lineage::ROOT
+                },
+                Lineage::started_by,
+            ),
         }
     }
 }

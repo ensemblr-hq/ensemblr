@@ -8,13 +8,14 @@
 
 use std::sync::Arc;
 
+mod unattended;
+pub(crate) use unattended::{UnattendedRoot, start_unattended, unattended_model};
+
 use ensemblr_base::ThinkingLevel;
 use ensemblr_control::args::conversation::{
     NEW_WORKTREE, SpawnChatTab, StartConversation, StartReview,
 };
-use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
-use ensemblr_core::config::UserConfig;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
@@ -29,7 +30,7 @@ use serde_json::{Value, json};
 use super::scope::{self, Caller, denied, failed, invalid, tool};
 use super::wait;
 use crate::control::bridge::{self, StartedBy};
-use crate::sessions::{self, Opened};
+use crate::sessions::{self, Opened, Unpicked};
 use crate::shared::Shared;
 use crate::workspaces::children;
 
@@ -115,8 +116,8 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         let opened = Opened {
             id: None,
             workspace,
+            harness: picked.harness_alone(),
             model: picked.model,
-            harness: None,
             thinking: picked.thinking,
             modes,
             linked: Vec::new(),
@@ -467,17 +468,25 @@ fn peer_brief(origin: &Origin, spawner: Option<SessionId>) -> String {
 
 /// The model and level a spawn opens on.
 #[derive(Debug, Clone)]
-struct Picked {
+pub(crate) struct Picked {
     harness: HarnessId,
     model: Option<String>,
     thinking: Option<ThinkingLevel>,
 }
 
+impl Picked {
+    /// The Harness to open on when no model is named, so the open takes that
+    /// Harness's standard default and never config.json's frontier one.
+    fn harness_alone(&self) -> Option<HarnessId> {
+        self.model.is_none().then_some(self.harness)
+    }
+}
+
 /// The model and level a spawn asked for, else the caller's (the
 /// Concierge's or an automation run's, which have none: the Workspace's
-/// default); a named model
-/// must run on the caller's Harness unless delegating across Harnesses is
-/// on, and a named level must be on the model's ladder.
+/// default, never a frontier one, ADR 0124); a named model must run on the
+/// caller's Harness unless delegating across Harnesses is on, and a named
+/// level must be on the model's ladder.
 fn pick(
     shared: &Shared,
     origin: &Origin,
@@ -500,17 +509,24 @@ fn pick(
         .map(str::to_owned)
         .or_else(|| inherited(shared, caller));
     let config = shared.state.user_config();
-    // The Concierge's spawn that names none opens on the Workspace's default
-    // model, never a frontier one (ADR 0124).
-    let config = if concierge && asked.is_none() {
-        standard(shared, config)
-    } else {
-        config
-    };
     let harnesses = &shared.sessions.harnesses;
-    let choice = harnesses
-        .choose(model.as_deref(), None, &config)
-        .map_err(|failure| failed(origin, &failure))?;
+    let choice = if concierge && asked.is_none() {
+        harnesses
+            .implicit(&config)
+            .map_err(|unpicked| match unpicked {
+                Unpicked::Unavailable(failure) => failed(origin, &failure),
+                Unpicked::FrontierOnly(harness) => invalid(format!(
+                    "Name a `model`: {} offers only frontier models, which no spawn takes by \
+                     default. {} lists them.",
+                    harness.word(),
+                    tool(origin, "list_models")
+                )),
+            })?
+    } else {
+        harnesses
+            .choose(model.as_deref(), None, &config)
+            .map_err(|failure| failed(origin, &failure))?
+    };
     if let (Some(own), Some(named)) = (caller.harness, asked)
         && choice.harness != own
         && !across(shared)
@@ -533,22 +549,6 @@ fn pick(
         model: choice.model.or(model),
         thinking,
     })
-}
-
-/// `config` without its default model when that is of the frontier tier,
-/// so a spawn that names none falls to the Harness's standard default.
-fn standard(shared: &Shared, config: UserConfig) -> UserConfig {
-    let frontier = config.default_model.as_deref().is_some_and(|model| {
-        is_frontier(model, shared.sessions.model_display_name(model).as_deref())
-    });
-    if frontier {
-        UserConfig {
-            default_model: None,
-            ..config
-        }
-    } else {
-        config
-    }
 }
 
 /// The level `word` names, if `choice`'s model offers it.
