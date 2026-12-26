@@ -162,8 +162,10 @@ mod tests {
             &HEX.to_uppercase()[..39],
             &format!("{HEX}0"),
             &"zz".repeat(20),
+            &format!("+1{}", "0".repeat(38)),
         ] {
             assert!(text.parse::<ContentHash>().is_err(), "{text}");
+            assert!(text.parse::<CommitId>().is_err(), "{text}");
         }
     }
 

@@ -352,6 +352,21 @@ mod tests {
     }
 
     #[test]
+    fn the_bridge_is_refused_without_a_count_of_its_ops() {
+        let bridge = Audience {
+            kind: AudienceKind::Bridge,
+            ..ROOT
+        };
+        let refused = withheld(&bridge, Op::ListModels, Spelling::Mcp).unwrap_err();
+        assert_eq!(refused.code, Code::DeniedScope);
+        let message = format!("{refused:?}");
+        assert!(
+            message.contains("takes only the Bridge's own ops"),
+            "{message}"
+        );
+    }
+
+    #[test]
     fn a_sub_agent_of_a_concierge_tree_may_write_to_its_task_alone() {
         let manager = Audience {
             kind: AudienceKind::Manager,

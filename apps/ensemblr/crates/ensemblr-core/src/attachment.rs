@@ -349,6 +349,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_extension_shortens_the_stem_to_fit_a_file_name() {
+        let long = "a".repeat(253);
+        assert_eq!(
+            file_name(Some(&long), PNG),
+            format!("{}.png", "a".repeat(251))
+        );
+        let split = format!("{}é", "a".repeat(250));
+        assert_eq!(
+            file_name(Some(&split), PNG),
+            format!("{}.png", "a".repeat(250))
+        );
+    }
+
+    #[test]
     fn a_picture_is_an_image_and_anything_else_a_file() {
         assert_eq!(kind_of("shot.webp"), AttachmentKind::Image);
         assert_eq!(kind_of("scan.TIF"), AttachmentKind::Image);
