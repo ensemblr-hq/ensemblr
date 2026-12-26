@@ -13,6 +13,7 @@
 )]
 
 use crate::support::PATIENCE;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,7 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId, TrackerIssue, TrackerKey};
 use ensemblr_daemon::Daemon;
-use ensemblr_protocol::{Failure, GhCommand, ReviewFailure, SourceRequest};
+use ensemblr_protocol::{Failure, GhCommand, NewWorkspace, ReviewFailure, SourceRequest};
 use tokio::time::timeout;
 
 /// A daemon on `fixture` and a client of it, through the socket.
@@ -196,10 +197,7 @@ async fn a_fork_reads_its_remote_s_issues_and_upstream_s_only_when_asked() {
     client.refresh_trackers(true).await.unwrap();
     assert_eq!(keys(&backlog(&client).await.0), [github("octocat/demo", 1)]);
 
-    let settings = fixture.root.join(".ensemblr/settings.toml");
-    let mut text = fs::read_to_string(&settings).unwrap_or_default();
-    text.push_str("\n[git]\nshow_upstream_issues = true\n");
-    fs::write(&settings, text).unwrap();
+    add_git_setting(&fixture.root, "show_upstream_issues = true");
     client.refresh_trackers(true).await.unwrap();
     assert_eq!(
         keys(&backlog(&client).await.0),
@@ -234,10 +232,7 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
     issues(&fixture, "octocat/upstream", &[(7, "Fix upstream")]);
     fixture.issue_in("octocat/fork", 7, "Wrong fork issue", "wrong body");
     fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
-    let settings = fixture.root.join(".ensemblr/settings.toml");
-    let mut text = fs::read_to_string(&settings).unwrap_or_default();
-    text.push_str("\n[git]\nshow_upstream_issues = true\n");
-    fs::write(settings, text).unwrap();
+    add_git_setting(&fixture.root, "show_upstream_issues = true");
     let (first_daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
     client.refresh_trackers(true).await.unwrap();
@@ -256,13 +251,7 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
     );
 
     let created = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/upstream".to_owned()),
-                number: 7,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/upstream", 7))
         .await
         .unwrap();
     assert_eq!(backlog(&client).await.0, Vec::new());
@@ -276,13 +265,7 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
         "https://github.com/octocat/upstream/issues/7"
     );
     let own = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/fork".to_owned()),
-                number: 7,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/fork", 7))
         .await
         .unwrap();
     let seed = client.issue_seed(own.summary.id).await.unwrap();
@@ -314,13 +297,7 @@ async fn a_dismissal_leaves_the_issue_off_this_machine_s_backlog_and_asks_nobody
         .dismiss_tracker_issue(github("octocat/demo", 1))
         .await
         .unwrap();
-    let removed = loop {
-        match timeout(PATIENCE, feed.next()).await.unwrap().unwrap() {
-            TrackersEvent::Changed { removed, .. } if !removed.is_empty() => break removed,
-            _ => {}
-        }
-    };
-    assert_eq!(removed, [github("octocat/demo", 1)]);
+    assert_eq!(left(&mut feed).await, [github("octocat/demo", 1)]);
     assert_eq!(
         fs::read_to_string(fixture.gh.join("log")).unwrap(),
         asked,
@@ -332,18 +309,13 @@ async fn a_dismissal_leaves_the_issue_off_this_machine_s_backlog_and_asks_nobody
         .restore_tracker_issue(github("octocat/demo", 1))
         .await
         .unwrap();
-    let upserts = loop {
-        match timeout(PATIENCE, feed.next()).await.unwrap().unwrap() {
-            TrackersEvent::Changed { upserts, .. } if !upserts.is_empty() => break upserts,
-            _ => {}
-        }
-    };
-    assert_eq!(keys(&upserts), [github("octocat/demo", 1)]);
+    assert_eq!(joined(&mut feed).await, [github("octocat/demo", 1)]);
     drop(feed);
     drop(client);
     daemon.shutdown().await;
 }
 
+/// The chip a `#` pick attaches is a link to the issue's page.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_message() {
     let fixture = Fixture::new();
@@ -359,13 +331,7 @@ async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_
     client.refresh_trackers(true).await.unwrap();
 
     let created = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 1,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 1))
         .await
         .unwrap();
     let workspace = created.summary.id;
@@ -379,7 +345,6 @@ async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_
     let [attachment] = seed.attachments.as_slice() else {
         panic!("{:?}", seed.attachments);
     };
-    // The chip a `#` pick attaches: a link to the issue's page.
     assert_eq!(attachment.kind, AttachmentKind::GithubIssue);
     assert_eq!(attachment.name, "#1");
     assert_eq!(
@@ -399,6 +364,26 @@ async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_
     ));
     drop(client);
     daemon.shutdown().await;
+}
+
+/// A new Workspace of `project` from issue `number` of `repo`.
+fn from_issue(project: ProjectId, repo: &str, number: u64) -> NewWorkspace {
+    new_workspace(
+        project,
+        SourceRequest::Issue {
+            repo: Some(repo.to_owned()),
+            number,
+        },
+    )
+}
+
+/// Adds `setting` under a `[git]` table to `checkout`'s
+/// `.ensemblr/settings.toml`.
+fn add_git_setting(checkout: &Path, setting: &str) {
+    let settings = checkout.join(".ensemblr/settings.toml");
+    let mut text = fs::read_to_string(&settings).unwrap_or_default();
+    writeln!(text, "\n[git]\n{setting}").unwrap();
+    fs::write(settings, text).unwrap();
 }
 
 /// Returns the keys `feed` next says joined the Backlog.
@@ -435,13 +420,7 @@ async fn the_backlog_follows_an_archive_a_restore_and_a_removed_project() {
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
     client.refresh_trackers(true).await.unwrap();
     let workspace = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 1,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 1))
         .await
         .unwrap()
         .summary
@@ -460,13 +439,7 @@ async fn the_backlog_follows_an_archive_a_restore_and_a_removed_project() {
 
     fixture.issue(2, "Second");
     let second = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 2,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 2))
         .await
         .unwrap()
         .summary
@@ -524,13 +497,7 @@ async fn an_open_unassigned_issue_outside_the_list_is_taken() {
     client.refresh_trackers(true).await.unwrap();
 
     client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 101,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 101))
         .await
         .unwrap();
     drop(client);
@@ -569,10 +536,7 @@ async fn an_upstream_issue_is_taken_when_origin_is_an_ssh_alias() {
     let key = format!("url.{}.insteadOf", path(&fixture.origin));
     git(&fixture.root, &["config", "--add", &key, alias]);
     on_github(&fixture, &fixture.root, "upstream", "octocat/demo");
-    let settings = fixture.root.join(".ensemblr/settings.toml");
-    let mut text = fs::read_to_string(&settings).unwrap_or_default();
-    text.push_str("\n[git]\nshow_upstream_issues = true\n");
-    fs::write(settings, text).unwrap();
+    add_git_setting(&fixture.root, "show_upstream_issues = true");
     issues(&fixture, "octocat/demo", &[(7, "Fix upstream")]);
     fixture.issue_in("octocat/demo", 7, "Fix upstream", "body");
     let (daemon, client) = daemon(&fixture).await;
@@ -581,13 +545,7 @@ async fn an_upstream_issue_is_taken_when_origin_is_an_ssh_alias() {
     assert_eq!(keys(&backlog(&client).await.0), [github("octocat/demo", 7)]);
 
     client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 7,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 7))
         .await
         .unwrap();
     drop(client);
@@ -607,13 +565,7 @@ async fn an_issue_read_with_no_state_or_assignees_is_a_failed_read() {
 
     for number in [1, 2] {
         let refused = client
-            .create_workspace(new_workspace(
-                project,
-                SourceRequest::Issue {
-                    repo: Some("octocat/demo".to_owned()),
-                    number,
-                },
-            ))
+            .create_workspace(from_issue(project, "octocat/demo", number))
             .await;
         assert!(
             matches!(
@@ -653,13 +605,7 @@ async fn a_cached_issue_assigned_or_closed_since_is_refused() {
 
     for number in [1, 2] {
         let refused = client
-            .create_workspace(new_workspace(
-                project,
-                SourceRequest::Issue {
-                    repo: Some("octocat/demo".to_owned()),
-                    number,
-                },
-            ))
+            .create_workspace(from_issue(project, "octocat/demo", number))
             .await;
         assert!(
             matches!(
@@ -695,22 +641,13 @@ fn viewed(fixture: &Fixture, number: u64, standing: &serde_json::Value) {
 async fn a_fresh_clone_takes_an_issue_though_its_configured_remote_is_missing() {
     let fixture = Fixture::new();
     on_github(&fixture, &fixture.root, "origin", "octocat/fork");
-    let settings = fixture.root.join(".ensemblr/settings.toml");
-    let mut text = fs::read_to_string(&settings).unwrap_or_default();
-    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
-    fs::write(settings, text).unwrap();
+    add_git_setting(&fixture.root, "remote_origin = 'upstream'");
     fixture.issue_in("octocat/upstream", 7, "Fix upstream", "right body");
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
 
     client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/upstream".to_owned()),
-                number: 7,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/upstream", 7))
         .await
         .unwrap();
     drop(client);
@@ -736,10 +673,7 @@ async fn a_fresh_clone_finds_its_base_through_origin() {
         &["push", "--quiet", "origin", "main:develop"],
     );
     let newest = git_out(&fixture.seed, &["rev-parse", "HEAD"]);
-    let settings = root.join(".ensemblr/settings.toml");
-    let mut text = fs::read_to_string(&settings).unwrap_or_default();
-    text.push_str("\n[git]\nremote_origin = 'upstream'\n");
-    fs::write(settings, text).unwrap();
+    add_git_setting(root, "remote_origin = 'upstream'");
     let (daemon, client) = daemon(&fixture).await;
     let project = client.add_project(root.clone()).await.unwrap().id;
 
@@ -773,15 +707,7 @@ async fn a_repository_name_no_forge_writes_is_refused() {
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
 
     for repo in ["demo", "octocat/", "/demo", "gitlab.com//demo"] {
-        let refused = client
-            .create_workspace(new_workspace(
-                project,
-                SourceRequest::Issue {
-                    repo: Some(repo.to_owned()),
-                    number: 3,
-                },
-            ))
-            .await;
+        let refused = client.create_workspace(from_issue(project, repo, 3)).await;
         assert!(
             matches!(
                 refused,
@@ -810,13 +736,7 @@ async fn a_lookup_that_fails_says_why() {
     let project = client.add_project(fixture.root.clone()).await.unwrap().id;
 
     let refused = client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("octocat/demo".to_owned()),
-                number: 3,
-            },
-        ))
+        .create_workspace(from_issue(project, "octocat/demo", 3))
         .await;
 
     assert!(
@@ -867,13 +787,7 @@ async fn a_live_workspace_takes_its_gitlab_work_item_off_the_backlog() {
     assert_eq!(backlog(&client).await.0.len(), 1);
 
     client
-        .create_workspace(new_workspace(
-            project,
-            SourceRequest::Issue {
-                repo: Some("git.example.test/group/repo".to_owned()),
-                number: 3,
-            },
-        ))
+        .create_workspace(from_issue(project, "git.example.test/group/repo", 3))
         .await
         .unwrap();
     assert_eq!(backlog(&client).await.0, []);
