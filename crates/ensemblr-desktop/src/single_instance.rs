@@ -61,14 +61,6 @@ pub struct Listening {
     _lock: File,
 }
 
-impl Listening {
-    /// The socket it listens on.
-    #[must_use]
-    pub fn socket(&self) -> &Path {
-        &self.socket
-    }
-}
-
 impl Drop for Listening {
     fn drop(&mut self) {
         self.serving.abort();
