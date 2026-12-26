@@ -56,10 +56,6 @@ fn layers<'a>(
     }
 }
 
-fn text(layers: &Layers<'_>, key: PromptKey) -> Option<(String, Provenance)> {
-    effective(layers, key)
-}
-
 #[test]
 fn personal_prompt_wins_and_clearing_falls_back() {
     let committed = committed();
@@ -71,12 +67,12 @@ fn personal_prompt_wins_and_clearing_falls_back() {
     let blank = mine.with(PersonalSetting::PromptCodeReview(Some("  ".to_owned())));
 
     assert_eq!(
-        text(&layers(&committed, &mine, &config), PromptKey::CodeReview),
+        effective(&layers(&committed, &mine, &config), PromptKey::CodeReview),
         Some(("Only the API.".to_owned(), Provenance::Personal))
     );
     for personal in [&cleared, &blank] {
         assert_eq!(
-            text(
+            effective(
                 &layers(&committed, personal, &config),
                 PromptKey::CodeReview
             ),
@@ -93,19 +89,19 @@ fn under_the_committed_text_come_the_users_rules_then_defaults() {
     let all = layers(&committed, &nobody, &config);
 
     assert_eq!(
-        text(&all, PromptKey::General),
+        effective(&all, PromptKey::General),
         Some(("Rule.".to_owned(), Provenance::UserRule))
     );
     assert_eq!(
-        text(&all, PromptKey::CreatePr),
+        effective(&all, PromptKey::CreatePr),
         Some(("Add a test plan.".to_owned(), Provenance::UserDefault))
     );
     assert_eq!(
-        text(&all, PromptKey::FixErrors),
+        effective(&all, PromptKey::FixErrors),
         None,
         "the web rule doesn't match"
     );
-    assert_eq!(text(&all, PromptKey::ResolveConflicts), None);
+    assert_eq!(effective(&all, PromptKey::ResolveConflicts), None);
 }
 
 #[test]

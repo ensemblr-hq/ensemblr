@@ -170,16 +170,10 @@ impl Args {
     ///
     /// `invalid-args` naming the rule.
     pub fn check(&self) -> Result<(), Envelope> {
-        let one = |id: &Option<String>, kind: &Option<ScriptKind>| match (id, kind) {
-            (Some(_), None) | (None, Some(_)) => Ok(()),
-            _ => Err(invalid(
-                "Name the terminal by exactly one of `terminalId` or `kind`.",
-            )),
-        };
         match self {
             Self::StartTerminal(args) => start(args),
-            Self::StopTerminal(args) => one(&args.terminal_id, &args.kind),
-            Self::ReadTerminalOutput(args) => one(&args.terminal_id, &args.kind),
+            Self::StopTerminal(args) => one_terminal(args.terminal_id.as_deref(), args.kind),
+            Self::ReadTerminalOutput(args) => one_terminal(args.terminal_id.as_deref(), args.kind),
             Self::WriteTerminal(args) if args.input.is_empty() => {
                 Err(invalid("`input` is empty: pass what to type."))
             }
@@ -197,6 +191,23 @@ impl Args {
             _ => Ok(()),
         }
     }
+}
+
+/// The rule that names one terminal: exactly one of `terminal_id` and `kind`.
+///
+/// # Errors
+///
+/// `invalid-args` when both or neither are given.
+pub(super) fn one_terminal(
+    terminal_id: Option<&str>,
+    kind: Option<ScriptKind>,
+) -> Result<(), Envelope> {
+    if terminal_id.is_some() == kind.is_some() {
+        return Err(invalid(
+            "Name the terminal by exactly one of `terminalId` or `kind`.",
+        ));
+    }
+    Ok(())
 }
 
 /// `start_terminal`'s rules: a script's name only for `run`, a restart

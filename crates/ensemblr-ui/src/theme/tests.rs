@@ -20,7 +20,14 @@ pub(super) fn hex_of(colors: &Map<String, Value>, key: &str) -> u32 {
 
 /// The colours of Ensemblr's light or `dark` theme, as the file has them.
 pub(super) fn ensemblr_colors(dark: bool) -> Map<String, Value> {
-    let set: Value = serde_json::from_str(Look::Ensemblr.themes()).unwrap();
+    colors_of(
+        &serde_json::from_str(Look::Ensemblr.themes()).unwrap(),
+        dark,
+    )
+}
+
+/// The colours of the light or `dark` theme of the theme set `set`.
+pub(super) fn colors_of(set: &Value, dark: bool) -> Map<String, Value> {
     let mode = if dark { "dark" } else { "light" };
     set["themes"]
         .as_array()
@@ -32,22 +39,14 @@ pub(super) fn ensemblr_colors(dark: bool) -> Map<String, Value> {
         .clone()
 }
 
-/// WCAG 2's contrast ratio between two opaque colours.
+/// WCAG 2's contrast ratio between two opaque colours, each `0xAARRGGBB`
+/// with its alpha ignored.
 pub(super) fn contrast(one: u32, other: u32) -> f64 {
-    fn luminance(color: u32) -> f64 {
+    let channels = |color: u32| {
         let [_, red, green, blue] = color.to_be_bytes();
-        let linear = |channel: u8| {
-            let value = f64::from(channel) / 255.;
-            if value <= 0.040_45 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-    }
-    let (one, other) = (luminance(one), luminance(other));
-    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+        [red, green, blue].map(f64::from)
+    };
+    crate::test_support::contrast(channels(one), channels(other))
 }
 
 /// The colours `cx`'s theme shows now, by gpui-component's keys.
@@ -356,10 +355,8 @@ const ENSEMBLR_ACCENT_TEXT: &[(&str, &str, &str)] = &[
     ("info.foreground", "info.background", "background"),
 ];
 
-/// Ensemblr's ring on the wells, beyond the pairs both looks share.
+/// Ensemblr's info fill as a mark, beyond the pairs both looks share.
 const ENSEMBLR_ACCENT_MARKS: &[(&str, &str, &str)] = &[
-    ("ring", "muted.background", "background"),
-    ("ring", "secondary.background", "background"),
     ("info.background", "background", "background"),
     (
         "info.background",
@@ -675,16 +672,9 @@ fn the_chrome_steps_under_the_panel_alike_in_both_modes() {
     for look in LOOKS {
         let step = |dark: bool| {
             let set = super::painted(look, Palette::Default, Contrast::Normal).unwrap();
-            let mode = if dark { "dark" } else { "light" };
-            let theme = set["themes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|theme| theme["mode"] == mode)
-                .unwrap();
-            let colors = theme["colors"].as_object().unwrap();
-            lightness(hex_of(colors, "background"))
-                - lightness(hex_of(colors, "sidebar.background"))
+            let colors = colors_of(&set, dark);
+            lightness(hex_of(&colors, "background"))
+                - lightness(hex_of(&colors, "sidebar.background"))
         };
         let (light, dark) = (step(false), step(true));
         assert!(light > 2., "{look:?}: light's chrome steps {light:.1} L*");
@@ -702,16 +692,10 @@ fn the_state_ink_is_concierges() {
     for look in LOOKS {
         for dark in [false, true] {
             let set = super::painted(look, Palette::Default, Contrast::Normal).unwrap();
-            let mode = if dark { "dark" } else { "light" };
-            let theme = set["themes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|theme| theme["mode"] == mode)
-                .unwrap();
-            let ink = theme["colors"]["sidebar.accent.background"].as_str();
+            let colors = colors_of(&set, dark);
+            let ink = colors["sidebar.accent.background"].as_str();
             let concierge = if dark { "#ffffff12" } else { "#1c1b1912" };
-            assert_eq!(ink, Some(concierge), "{look:?} {mode}");
+            assert_eq!(ink, Some(concierge), "{look:?} dark={dark}");
         }
     }
 }
@@ -767,28 +751,28 @@ fn state_fills_step_off_every_surface_and_each_other() {
 /// reads like selecting in the sidebar. It eases off only as far as
 /// keeps a choice's secondary line at 4.5:1 (checked with the text
 /// colours above).
+///
+/// Eased means within one of `states`' 0.1 steps of the secondary text's 4.6:1,
+/// which a full-strength fill would break. The 2% is one level of grey, which
+/// rounding the fill's alpha to a byte here, and the blend to hex there, can
+/// part by.
 #[test]
 fn the_menu_highlight_is_the_selected_row_fill() {
-    use crate::row_fill::RowFill;
+    use crate::state::Fill;
     let mut misses = Vec::new();
     for (variant, colors) in variants() {
-        let dark = variant.ends_with("\"dark\"");
         let color = |key: &str| colors[key].as_str().unwrap().to_owned();
         let menu = hex(&color("popover.background"));
         let selected = over(
             &stronger(
                 &color("sidebar.accent.background"),
-                RowFill::Selected.strength(dark),
+                Fill::Selected.strength(),
             ),
             menu,
         );
         let highlight = over(&color("accent.background"), menu);
         let (want, shown) = (contrast(selected, menu), contrast(highlight, menu));
-        // Eased: within one of `states`' 0.1 steps of the secondary
-        // text's 4.6:1, which a full-strength fill would break.
         let eased = contrast(hex(&color("muted.foreground")), highlight) < 5.;
-        // 2%: one level of grey, which rounding the fill's alpha to a
-        // byte here, and the blend to hex there, can part by.
         if shown * 1.02 < want && !eased {
             misses.push(format!(
                 "{variant}: {shown:.3} against {want:.3} ({} {} {} {})",
@@ -814,7 +798,7 @@ fn the_menu_highlight_is_the_selected_row_fill() {
 /// each differ from the
 /// sidebar and from each other, on black and opaque, in every look,
 /// palette and contrast. They are deliberately quieter than
-/// [`RowFill`](crate::row_fill::RowFill)'s floor: the owner picked
+/// [`Fill`](crate::state::Fill)'s floor: the owner picked
 /// Concierge's Task list as the reference.
 #[test]
 fn nav_row_fills_differ_from_the_sidebar_and_each_other() {

@@ -25,29 +25,21 @@ impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for KaneoRequest<T> {
     /// # Errors
     /// Returns a decode error for missing organization, unknown fields or invalid body values.
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let fields = serde_json::Value::deserialize(deserializer)?;
+        let mut fields = serde_json::Map::deserialize(deserializer)?;
         let organization = fields
-            .get("organization")
-            .and_then(serde_json::Value::as_str)
+            .remove("organization")
+            .and_then(|value| value.as_str().map(str::to_owned))
             .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| <D::Error as serde::de::Error>::custom("Name the owning organization."))?
-            .to_owned();
-        let fields = fields
-            .as_object()
-            .ok_or_else(|| <D::Error as serde::de::Error>::custom("Expected an object."))?;
+            .ok_or_else(|| {
+                <D::Error as serde::de::Error>::custom("Name the owning organization.")
+            })?;
         if fields.contains_key("projectId") {
             return Err(<D::Error as serde::de::Error>::custom(
                 "Use teamId for the Kaneo numbering project; projectId is unsupported.",
             ));
         }
-        let body = serde_json::Value::Object(
-            fields
-                .iter()
-                .filter(|(key, _)| key.as_str() != "organization")
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
-        );
-        let body = serde_json::from_value(body).map_err(<D::Error as serde::de::Error>::custom)?;
+        let body = serde_json::from_value(serde_json::Value::Object(fields))
+            .map_err(<D::Error as serde::de::Error>::custom)?;
         Ok(Self { organization, body })
     }
 }

@@ -6,22 +6,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=packaging/macos/ensemblr/common.sh
 source "$here/ensemblr/common.sh"
 ensemblr_packaging_identity
+# shellcheck source=packaging/macos/signing.sh
+source "$here/signing.sh"
 
 identity=${APPLE_SIGNING_IDENTITY:--}
 keychain=${ENSEMBLR_SIGN_KEYCHAIN:-${CONCIERGE_SIGN_KEYCHAIN:-}}
-staging=""
-
 fail() {
     echo "ensemblr-dmg: $*" >&2
     exit 1
 }
 
-cleanup() {
-    if [ -n "$staging" ]; then
-        rm -rf "$staging"
-    fi
-}
-
+# Packs and signs the DMG of the stapled app. Takes no arguments and exits 1
+# when the app can't be packed.
 main() {
     [ $# -eq 0 ] || fail "usage: ensemblr-dmg.sh"
     [ "$(uname -s)" = Darwin ] || fail "DMG packaging runs on macOS only"
@@ -31,23 +27,7 @@ main() {
     ensemblr_packaging_require_app_staple
 
     local dmg=$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_BASE.dmg
-    staging=$(mktemp -d)
-    trap cleanup EXIT
-    ditto "$ENSEMBLR_APP" "$staging/$ENSEMBLR_APP_NAME.app"
-    ln -s /Applications "$staging/Applications"
-    rm -f "$dmg"
-    hdiutil create -volname "$ENSEMBLR_APP_NAME" -srcfolder "$staging" \
-        -fs HFS+ -format UDZO "$dmg"
-
-    if [ "$identity" != - ]; then
-        local options=(--sign "$identity" --timestamp)
-        if [ -n "$keychain" ]; then
-            options+=(--keychain "$keychain")
-        fi
-        codesign "${options[@]}" "$dmg"
-        codesign --verify --strict --verbose=2 "$dmg"
-    fi
-    hdiutil verify "$dmg"
+    make_dmg "$ENSEMBLR_APP" "$ENSEMBLR_APP_NAME" "$keychain" "$dmg"
     echo "ensemblr-dmg: built $dmg"
 }
 

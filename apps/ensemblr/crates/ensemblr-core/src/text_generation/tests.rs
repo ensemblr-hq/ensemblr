@@ -3,7 +3,9 @@ use crate::ThinkingLevel;
 use crate::catalogue::{Catalogue, ModelEntry};
 use crate::session::HarnessId;
 
-fn entry(id: &str, harness: HarnessId, provider: &str, name: &str) -> ModelEntry {
+/// Returns a bare [`ModelEntry`] of `harness` and `provider` under `id`,
+/// shown as `name`.
+pub(crate) fn entry(id: &str, harness: HarnessId, provider: &str, name: &str) -> ModelEntry {
     ModelEntry {
         id: id.to_owned(),
         harness,
@@ -171,6 +173,10 @@ fn a_long_message_is_cut_before_it_is_sent() {
 fn an_answer_becomes_a_tidy_title() {
     assert_eq!(
         title("\"Fix the parser.\"\n").as_deref(),
+        Some("Fix the parser")
+    );
+    assert_eq!(
+        title("\"Fix the parser\".").as_deref(),
         Some("Fix the parser")
     );
     assert_eq!(

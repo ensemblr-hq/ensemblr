@@ -83,21 +83,6 @@ pub const fn apply_mode_change(now: SessionModes, change: ModeChange) -> Session
     }
 }
 
-/// The modes a request that states some of them leaves: what it doesn't
-/// state stays as `now` has it, and both on is Plan Mode.
-#[must_use]
-pub fn resolve_stated(
-    stated_plan: Option<bool>,
-    stated_afk: Option<bool>,
-    now: SessionModes,
-) -> SessionModes {
-    SessionModes {
-        plan: stated_plan.unwrap_or(now.plan),
-        afk: stated_afk.unwrap_or(now.afk),
-    }
-    .normalized()
-}
-
 /// What the shared log records about a Session's modes and its plan, under
 /// [`crate::events::WorkspaceEvent::Mode`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,7 +167,7 @@ pub fn fold(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{ModeChange, ModeEvent, SessionModes, apply_mode_change, fold, resolve_stated};
+    use super::{ModeChange, ModeEvent, SessionModes, apply_mode_change, fold};
     use crate::plan::{PlanDecision, PlanState};
     use crate::{HarnessId, SessionId, SessionRecord};
 
@@ -208,10 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_that_states_both_is_plan_mode() {
-        assert_eq!(resolve_stated(Some(true), Some(true), AFK), PLAN);
-        assert_eq!(resolve_stated(None, Some(true), SessionModes::OFF), AFK);
-        assert_eq!(resolve_stated(None, Some(true), PLAN), PLAN);
+    fn both_modes_at_once_is_plan_mode() {
         assert_eq!(
             SessionModes {
                 plan: true,

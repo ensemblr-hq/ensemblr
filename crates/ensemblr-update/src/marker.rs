@@ -246,28 +246,6 @@ fn nanos() -> u32 {
         .map_or(0, |elapsed| elapsed.subsec_nanos())
 }
 
-/// Writes `bytes` to `path` so that either the old content or all of the new
-/// is there after a crash: through a temporary file that is synced, renamed
-/// into place, and then the folder is synced.
-///
-/// # Errors
-///
-/// The file system's error when any step fails.
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let (directory, name) = state_file(path)?;
-    directory.write(name, bytes, STATE_LIMIT)
-}
-
-/// Arms the marker.
-///
-/// # Errors
-///
-/// The file system's error when the marker can't be written.
-pub fn arm(path: &Path, marker: &Marker) -> io::Result<()> {
-    let bytes = serde_json::to_vec(marker).map_err(io::Error::other)?;
-    write_atomic(path, &bytes)
-}
-
 /// Reads the marker. `None` when there is none.
 ///
 /// # Errors
@@ -295,25 +273,6 @@ fn state_file(path: &Path) -> io::Result<(PrivateDir, &std::ffi::OsStr)> {
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     Ok((PrivateDir::open(parent, false)?, name))
-}
-
-/// Removes the marker and syncs its parent before its backup can be deleted.
-///
-/// # Errors
-///
-/// The file system's error when removal or directory sync fails.
-pub fn clear(path: &Path) -> io::Result<()> {
-    let (directory, name) = state_file(path)?;
-    directory.remove(name, STATE_LIMIT)
-}
-
-/// Removes `path` and calls `sync` to persist its removal.
-#[cfg(test)]
-fn clear_with(path: &Path, sync: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => sync(path),
-    }
 }
 
 /// Encodes Unix paths losslessly while continuing to read UTF-8 path records.
@@ -363,27 +322,17 @@ mod tests {
     #[test]
     fn a_marker_is_armed_read_and_cleared() {
         let (folder, staged) = staged();
-        let path = folder.path().join("pending");
+        let layout =
+            crate::layout::Layout::new(folder.path(), &folder.path().join("App")).expect("layout");
+        let path = layout.marker();
+        let lock = layout.lock().expect("lock");
         assert_eq!(read(&path).expect("read"), None);
         let marker = Marker::new("0.3.1", &staged).expect("marker");
-        arm(&path, &marker).expect("armed");
+        lock.arm(&marker).expect("armed");
         assert_eq!(read(&path).expect("read"), Some(marker));
-        clear(&path).expect("cleared");
+        lock.clear().expect("cleared");
         assert_eq!(read(&path).expect("read"), None);
-        clear(&path).expect("clearing twice is fine");
-    }
-
-    #[test]
-    fn clearing_a_marker_syncs_after_unlink_and_reports_a_sync_failure() {
-        let (folder, staged) = staged();
-        let path = folder.path().join("pending");
-        arm(&path, &Marker::new("0.3.1", &staged).expect("marker")).expect("armed");
-        let result = clear_with(&path, |removed| {
-            assert_eq!(removed, path);
-            assert!(!removed.exists());
-            Err(io::Error::other("injected sync failure"))
-        });
-        assert!(result.is_err());
+        lock.clear().expect("clearing twice is fine");
     }
 
     #[test]

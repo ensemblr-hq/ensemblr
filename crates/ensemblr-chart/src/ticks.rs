@@ -29,7 +29,6 @@ pub enum Moment {
 pub struct AxisTick {
     /// Its value, in the field's units (milliseconds for a time).
     pub value: f64,
-    /// Its label.
     pub label: String,
     /// The moment it names, for a time axis whose step a system has a form
     /// for. `None` for a number, for steps under a second and for whole
@@ -100,17 +99,27 @@ fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
         .unwrap_or((0.0, 0.0))
 }
 
+/// The number line from `min` to `max` with its ticks and their labels,
+/// written in full where the step's decimals would make two alike.
 fn number_axis(min: f64, max: f64) -> Axis {
     let values = nice_ticks(min, max, TARGET_TICKS);
     let step = match values.as_slice() {
         [first, second, ..] => second - first,
         _ => 1.0,
     };
+    let mut labels: Vec<String> = values
+        .iter()
+        .map(|&value| tick_label(value, step))
+        .collect();
+    if labels.windows(2).any(|pair| pair[0] == pair[1]) {
+        labels = values.iter().map(|&value| format_number(value)).collect();
+    }
     let ticks = values
         .iter()
-        .map(|&value| AxisTick {
+        .zip(labels)
+        .map(|(&value, label)| AxisTick {
             value,
-            label: tick_label(value, step),
+            label,
             moment: None,
         })
         .collect();
@@ -127,8 +136,14 @@ fn ends(values: &[f64]) -> (f64, f64) {
 }
 
 /// Round ticks from below `min` to above `max`, about `target` of them, a
-/// step of 1, 2 or 5 times a power of ten apart. Values that are all the
+/// step of 1, 2 or 5 times a power of ten apart, rounded to the step's
+/// decimals so that 0.1 + 0.2 stays 0.3. Values that are all the
 /// same get a span around them. Never empty, and at most 50 ticks.
+///
+/// A span too small or too large for the step's arithmetic gets its two ends:
+/// a subnormal one underflows the step to zero, and one past [`MAX_DECIMALS`]
+/// places rounds neighbouring ticks to one value. An axis whose ends are NaN
+/// or equal would draw nothing sensible, or panic a clamp.
 #[must_use]
 pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
     let (min, max) = spread(min, max);
@@ -139,7 +154,6 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
     let mut ticks = Vec::new();
     let mut index = 0.0;
     while ticks.len() < MAX_TICKS {
-        // Rounding to the step's decimals keeps 0.1 + 0.2 at 0.3.
         let value = round_to(start + index * step, step);
         ticks.push(value);
         if value >= end - step / 2.0 {
@@ -147,14 +161,11 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
         }
         index += 1.0;
     }
-    // A span too small or too large for the step's arithmetic (a subnormal
-    // one underflows the step to zero) gets its two ends: an axis whose
-    // ends are NaN or equal would draw nothing sensible, or panic a clamp.
-    match (ticks.first(), ticks.last()) {
-        (Some(first), Some(last)) if first < last && ticks.iter().all(|tick| tick.is_finite()) => {
-            ticks
-        }
-        _ => vec![min, max],
+    let apart = ticks.len() > 1 && ticks.windows(2).all(|pair| pair[0] < pair[1]);
+    if apart && ticks.iter().all(|tick| tick.is_finite()) {
+        ticks
+    } else {
+        vec![min, max]
     }
 }
 
@@ -195,20 +206,21 @@ fn nice_step(raw: f64) -> f64 {
     nice * magnitude
 }
 
-/// How many decimals a tick `step` apart needs.
+/// The most decimals a tick is written with. A smaller cap rounds neighbouring
+/// ticks of a tiny step to one value; past this `10^n` leaves `f64`.
+const MAX_DECIMALS: u8 = 200;
+
+/// How many decimals a tick `step` apart needs, at most [`MAX_DECIMALS`].
 fn decimals(step: f64) -> usize {
     if !step.is_finite() || step <= 0.0 || step >= 1.0 {
         return 0;
     }
     let digits = (-step.log10()).ceil();
-    // At most ten, so the cast is exact.
-    if digits >= 10.0 {
-        10
-    } else if digits <= 0.0 {
-        0
-    } else {
-        whole(digits)
-    }
+    usize::from(
+        (0..MAX_DECIMALS)
+            .find(|places| f64::from(*places) >= digits)
+            .unwrap_or(MAX_DECIMALS),
+    )
 }
 
 fn round_to(value: f64, step: f64) -> f64 {
@@ -303,15 +315,10 @@ fn time_axis(min: f64, max: f64) -> Axis {
 }
 
 /// The time `millis` since the Unix epoch names, in UTC, or `None` when
-/// chrono can't place it.
+/// chrono can't place it: every time it can is well inside `i64`'s range, so
+/// a number outside that names none.
 fn instant(millis: f64) -> Option<DateTime<chrono::Utc>> {
-    let millis = if millis.is_finite() {
-        millis.round()
-    } else {
-        0.0
-    };
-    // Any time chrono can show is well inside i64's range.
-    let whole = format!("{millis:.0}").parse::<i64>().unwrap_or(0);
+    let whole = format!("{:.0}", millis.round()).parse::<i64>().ok()?;
     DateTime::from_timestamp_millis(whole)
 }
 
@@ -346,16 +353,14 @@ pub(crate) fn count(n: usize) -> f64 {
     f64::from(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
-/// A float between 0 and 10, both inclusive, as a whole number.
-fn whole(value: f64) -> usize {
-    (0..=10).find(|n| count(*n) >= value).unwrap_or(10)
-}
-
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{Moment, decimals, format_number, nice_ticks, tick_label};
+    use super::{
+        Moment, TARGET_TICKS, decimals, format_number, nice_ticks, number_axis, tick_label,
+        time_label,
+    };
     use crate::parse;
 
     #[test]
@@ -473,5 +478,32 @@ mod tests {
         let labels: Vec<&str> = axis.ticks.iter().map(|tick| tick.label.as_str()).collect();
         // The axis ends where the data does, not a minute on.
         assert_eq!(labels, ["12:00:00", "12:00:05"]);
+    }
+
+    #[test]
+    fn a_tiny_step_keeps_its_ticks_apart() {
+        let ticks = nice_ticks(0.0, 1e-10, TARGET_TICKS);
+
+        assert!(ticks.windows(2).all(|pair| pair[0] < pair[1]), "{ticks:?}");
+    }
+
+    #[test]
+    fn a_step_past_the_decimals_keeps_values_and_labels_apart() {
+        for max in [1e-200, 1e-250] {
+            let axis = number_axis(0.0, max);
+
+            assert!(
+                axis.ticks
+                    .windows(2)
+                    .all(|pair| pair[0].value < pair[1].value && pair[0].label != pair[1].label),
+                "{:?}",
+                axis.ticks
+            );
+        }
+    }
+
+    #[test]
+    fn a_time_no_calendar_holds_has_no_label() {
+        assert_eq!(time_label(1e20, "%Y"), "");
     }
 }

@@ -394,25 +394,13 @@ impl Client {
         &self,
         repository: String,
         destination: Option<PathBuf>,
-        mut log: impl FnMut(CloneLine),
+        log: impl FnMut(CloneLine),
     ) -> Result<ProjectInfo, ClientError> {
         let request = Request::CloneProject {
             repository,
             destination,
         };
-        let response = self
-            .connection()
-            .await?
-            .request_with_updates(request, |update| {
-                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
-                    log(line);
-                }
-            })
-            .await?;
-        match response {
-            Response::Project { project } => Ok(project),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.cloned(request, log).await
     }
 
     /// Clones `repository` on `host` through its forge CLI into `destination`,
@@ -427,23 +415,36 @@ impl Client {
         host: String,
         repository: String,
         destination: Option<PathBuf>,
+        log: impl FnMut(CloneLine),
+    ) -> Result<ProjectInfo, ClientError> {
+        let request = Request::CloneHostedProject {
+            host,
+            repository,
+            destination,
+        };
+        self.cloned(request, log).await
+    }
+
+    /// Sends `request`, a clone, passes each line of its progress to `log`
+    /// and returns the Project it made.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached, refuses or answers
+    /// something else.
+    async fn cloned(
+        &self,
+        request: Request,
         mut log: impl FnMut(CloneLine),
     ) -> Result<ProjectInfo, ClientError> {
         let response = self
             .connection()
             .await?
-            .request_with_updates(
-                Request::CloneHostedProject {
-                    host,
-                    repository,
-                    destination,
-                },
-                |update| {
-                    if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
-                        log(line);
-                    }
-                },
-            )
+            .request_with_updates(request, |update| {
+                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                    log(line);
+                }
+            })
             .await?;
         match response {
             Response::Project { project } => Ok(project),

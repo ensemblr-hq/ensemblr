@@ -5,6 +5,25 @@ use gpui::{
     Pixels, Point, VisualTestContext,
 };
 
+/// WCAG 2's contrast ratio between two opaque colours, each as red, green and
+/// blue from 0 to 255.
+#[cfg(test)]
+pub(crate) fn contrast(one: [f64; 3], other: [f64; 3]) -> f64 {
+    let luminance = |color: [f64; 3]| {
+        let [red, green, blue] = color.map(|channel| {
+            let value = channel / 255.;
+            if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * red + 0.7152 * green + 0.0722 * blue
+    };
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
 /// Lets `cx`'s app settle, then draws its window, so what a test reads next
 /// is what a person would see.
 pub fn draw(cx: &mut VisualTestContext) {

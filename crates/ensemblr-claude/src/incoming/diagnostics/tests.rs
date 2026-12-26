@@ -6,19 +6,11 @@ use ensemblr_harness::{
 };
 use serde_json::{Value, json};
 
-use crate::incoming::{Incoming, parse_line};
+use crate::incoming::tests::parse_event as event;
 
 /// Decodes a Claude Code frame and returns its diagnostic, if one accompanies it.
 fn diagnostic(frame: &Value) -> Option<Event> {
     super::diagnostic(&event(frame))
-}
-
-/// Decodes a Claude Code fixture into its original stream event.
-fn event(frame: &Value) -> Event {
-    let Incoming::Event(event) = parse_line(&frame.to_string()).unwrap() else {
-        panic!("expected an event for {frame}");
-    };
-    *event
 }
 
 /// Keeps a generic invalid request when Claude gives no more specific context failure.

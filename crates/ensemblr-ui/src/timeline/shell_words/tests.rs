@@ -211,3 +211,38 @@ fn nothing_usable_reads_as_a_command() {
     }
     assert_eq!(line("", None, true), ("Running a command".to_owned(), None));
 }
+
+#[test]
+fn a_description_not_led_by_a_verb_stays_as_it_is() {
+    let said = |description: &str| line("make", Some(description), false).0;
+    assert_eq!(said("Full test run"), "Full test run");
+    assert_eq!(said("Scan the repo"), "Scanned the repo");
+    assert_eq!(said("Copies the file"), "Copied the file");
+    assert_eq!(line("make", Some("Skip a test"), true).0, "Skipping a test");
+}
+
+#[test]
+fn a_second_blank_after_a_secret_flag_is_not_masked() {
+    assert_eq!(mask("tool --password  abc"), "tool --password  •••");
+}
+
+#[test]
+fn every_accepted_verb_is_spelt_right_in_both_tenses() {
+    for (said, running, done) in [
+        ("Debug", "Debugging", "Debugged"),
+        ("Dig", "Digging", "Dug"),
+        ("Begin", "Beginning", "Began"),
+        ("Split", "Splitting", "Split"),
+        ("Shut", "Shutting", "Shut"),
+        ("Grab", "Grabbing", "Grabbed"),
+        ("Cat", "Catting", "Catted"),
+        ("Format", "Formatting", "Formatted"),
+        ("Output", "Outputting", "Output"),
+        ("Sleep", "Sleeping", "Slept"),
+    ] {
+        let description = format!("{said} it");
+        let tensed = |running| line("x", Some(&description), running).0;
+        assert_eq!(tensed(true), format!("{running} it"));
+        assert_eq!(tensed(false), format!("{done} it"));
+    }
+}

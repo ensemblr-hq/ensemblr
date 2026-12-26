@@ -41,9 +41,7 @@ pub struct RepoSettings {
     /// `[environment_variables]`, for the repository's agents, run scripts
     /// and terminals.
     pub environment_variables: Option<BTreeMap<String, String>>,
-    /// `[git]`.
     pub git: GitSettings,
-    /// `[scripts]`.
     pub scripts: Scripts,
     /// `[infisical]`, when both of its required keys are there.
     pub infisical: Option<Infisical>,
@@ -52,14 +50,12 @@ pub struct RepoSettings {
     /// `[kaneo] projects`, empty meaning every reachable project.
     #[serde(default)]
     pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
-    /// `[prompts]`.
     pub prompts: Prompts,
     /// `[automations.<name>]`: commands the daemon runs on an interval once
     /// the user turns them on (ADR 0250).
     pub automations: BTreeMap<AutomationName, Automation>,
 }
 
-/// `[git]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitSettings {
     /// `branch_from`: what new Workspaces fork from.
@@ -83,7 +79,6 @@ pub struct GitSettings {
     pub forge: Option<ForgeSetting>,
 }
 
-/// `[scripts]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scripts {
     /// `setup`: runs when a Workspace opens, unless its fingerprint is
@@ -95,7 +90,6 @@ pub struct Scripts {
     /// one script named `run`, the default, when no `[scripts.run.<name>]`
     /// table exists.
     pub run: Vec<RunScript>,
-    /// `run_mode`.
     pub run_mode: Option<RunMode>,
     /// `auto_run_after_setup` (phase 9).
     pub auto_run_after_setup: Option<bool>,
@@ -128,7 +122,6 @@ pub struct RunScript {
     pub available_in: Option<Vec<String>>,
 }
 
-/// `run_mode`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunMode {
@@ -143,120 +136,63 @@ pub enum RunMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RunIcon {
-    /// `activity`
     Activity,
-    /// `badge-check`
     BadgeCheck,
-    /// `blocks`
     Blocks,
-    /// `book-open`
     BookOpen,
-    /// `box`
     Box,
-    /// `bug`
     Bug,
-    /// `calculator`
     Calculator,
-    /// `cloud`
     Cloud,
-    /// `code`
     Code,
-    /// `cog`
     Cog,
-    /// `component`
     Component,
-    /// `container`
     Container,
-    /// `cpu`
     Cpu,
-    /// `database`
     Database,
-    /// `download`
     Download,
-    /// `eye`
     Eye,
-    /// `file-code`
     FileCode,
-    /// `flame`
     Flame,
-    /// `flask-conical`
     FlaskConical,
-    /// `folder`
     Folder,
-    /// `gauge`
     Gauge,
-    /// `git-branch`
     GitBranch,
-    /// `git-merge`
     GitMerge,
-    /// `git-pull-request`
     GitPullRequest,
-    /// `globe`
     Globe,
-    /// `hammer`
     Hammer,
-    /// `hard-drive`
     HardDrive,
-    /// `key`
     Key,
-    /// `layers`
     Layers,
-    /// `layout-dashboard`
     LayoutDashboard,
-    /// `list-checks`
     ListChecks,
-    /// `lock`
     Lock,
-    /// `microscope`
     Microscope,
-    /// `monitor`
     Monitor,
-    /// `network`
     Network,
-    /// `package`
     Package,
-    /// `paintbrush`
     Paintbrush,
-    /// `palette`
     Palette,
-    /// `play`
     #[default]
     Play,
-    /// `plug`
     Plug,
-    /// `refresh-cw`
     RefreshCw,
-    /// `repeat`
     Repeat,
-    /// `rocket`
     Rocket,
-    /// `search`
     Search,
-    /// `send`
     Send,
-    /// `server`
     Server,
-    /// `settings`
     Settings,
-    /// `shield-check`
     ShieldCheck,
-    /// `smartphone`
     Smartphone,
-    /// `sparkles`
     Sparkles,
-    /// `terminal`
     Terminal,
-    /// `test-tube`
     TestTube,
-    /// `timer`
     Timer,
-    /// `trending-up`
     TrendingUp,
-    /// `upload`
     Upload,
-    /// `wrench`
     Wrench,
-    /// `zap`
     Zap,
 }
 
@@ -335,7 +271,6 @@ pub struct Infisical {
     pub path: Option<String>,
     /// `recursive`; false when unset.
     pub recursive: Option<bool>,
-    /// `site_url`.
     pub site_url: Option<String>,
     /// `project_name`, for display.
     pub project_name: Option<String>,
@@ -354,7 +289,6 @@ pub struct Prompts {
     pub resolve_conflicts: Option<String>,
     /// `branch_rename` (`branch_naming`, `branchNaming`, `branchRename`).
     pub branch_rename: Option<String>,
-    /// `general`.
     pub general: Option<String>,
 }
 

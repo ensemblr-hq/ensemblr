@@ -156,32 +156,28 @@ ensemblr-appimage-smoke:
 # commit names; bump it from `docker buildx imagetools inspect ubuntu:24.04`.
 # Build the AppImage in an ubuntu:24.04 container, as the release does.
 [linux]
-appimage-docker:
-    mkdir -p "{{ justfile_directory() }}/target/appimage"
-    docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
-        --volume concierge-appimage-cargo:/root/.cargo \
-        --volume concierge-appimage-rustup:/root/.rustup \
-        --env OWNER="$(id -u):$(id -g)" \
-        --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE \
-        ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
-        bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
-            packaging/appimage/build-deps.sh && packaging/appimage/build.sh concierge'
+appimage-docker: (_appimage-docker "concierge" "CONCIERGE")
 
 # The same container and volumes as `just appimage-docker`; the release passes
 # ENSEMBLR_GIT_COMMIT and ENSEMBLR_BUILD_DATE in, as git can't read its
 # worktree there.
 # Build Ensemblr's AppImage in an ubuntu:24.04 container, as the release does.
 [linux]
-ensemblr-appimage-docker:
+ensemblr-appimage-docker: (_appimage-docker "ensemblr" "ENSEMBLR")
+
+# Build `app`'s AppImage in the container, passing its `prefix`'s commit and
+# date variables in.
+[linux]
+_appimage-docker app prefix:
     mkdir -p "{{ justfile_directory() }}/target/appimage"
     docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
         --volume concierge-appimage-cargo:/root/.cargo \
         --volume concierge-appimage-rustup:/root/.rustup \
         --env OWNER="$(id -u):$(id -g)" \
-        --env ENSEMBLR_GIT_COMMIT --env ENSEMBLR_BUILD_DATE \
+        --env {{ prefix }}_GIT_COMMIT --env {{ prefix }}_BUILD_DATE \
         ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
-            packaging/appimage/build-deps.sh && packaging/appimage/build.sh ensemblr'
+            packaging/appimage/build-deps.sh && packaging/appimage/build.sh {{ app }}'
 
 # Signs ad hoc unless APPLE_SIGNING_IDENTITY names a Developer ID
 # certificate (ADR 0067).

@@ -422,16 +422,20 @@ impl Terminal {
         lock(&self.inner.emu).scroll(scroll);
     }
 
-    /// The wheel over a cell, `lines` notches (positive goes back): mouse
-    /// reports for a program that asked and no Shift held, arrow keys on
-    /// the alternate screen in alternate-scroll mode, scrolling otherwise.
+    /// The wheel over cell (`line`, `col`), `lines` notches (positive goes
+    /// back), with `mods` held: mouse reports for a program that asked and no
+    /// Shift held, arrow keys on the alternate screen in alternate-scroll
+    /// mode, scrolling otherwise. A read-only terminal takes no input, so it
+    /// always scrolls, whatever its program asked for.
     pub fn wheel(&self, lines: i32, line: u16, col: u16, mods: Mods) {
         let mut emu = lock(&self.inner.emu);
+        if self.inner.read_only {
+            emu.scroll(ScrollOp::Lines(lines));
+            return;
+        }
         let mut bytes = Vec::new();
         emu.wheel(lines, (line, col), mods, &mut bytes);
-        if !self.inner.read_only {
-            let _unsent = send(&emu, bytes, WRITER_BYTES);
-        }
+        let _unsent = send(&emu, bytes, WRITER_BYTES);
     }
 
     /// Changes the selection.
@@ -899,12 +903,6 @@ impl Watcher {
         if let Some(inner) = self.inner.upgrade() {
             lock(&inner.emu).resync(self.slot);
         }
-    }
-
-    /// The terminal it watches.
-    #[must_use]
-    pub const fn terminal(&self) -> TerminalId {
-        self.terminal
     }
 }
 

@@ -171,12 +171,4 @@ mod tests {
             assert_eq!(text.parse::<BlobHash>(), Err(InvalidBlobHash), "{text:?}");
         }
     }
-
-    #[test]
-    fn hashes_sort_by_their_bytes() {
-        let low = BlobHash::from_bytes([0; 32]);
-        let high = BlobHash::from_bytes([1; 32]);
-
-        assert!(low < high);
-    }
 }

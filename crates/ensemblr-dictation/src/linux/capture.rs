@@ -33,12 +33,6 @@ use crate::engine::level::Meter;
 /// source to link to never starts, which is how a missing microphone shows.
 const START: Duration = Duration::from_secs(3);
 
-/// What the capture thread is asked.
-enum Command {
-    /// Stop the loop and disconnect.
-    Stop,
-}
-
 /// What the recording holds so far, shared between the capture thread and
 /// the [`Capture`] the UI holds.
 #[derive(Debug)]
@@ -162,7 +156,8 @@ impl Shared {
 /// A recording from the default microphone. Dropping it stops the capture
 /// thread without waiting for it.
 pub(crate) struct Capture {
-    commands: pw::channel::Sender<Command>,
+    /// Tells the capture thread to stop its loop and disconnect.
+    stop: pw::channel::Sender<()>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
 }
@@ -192,7 +187,7 @@ impl Capture {
             recorded: Mutex::new(Recorded::new(limit)),
             level: AtomicU32::new(0),
         });
-        let (commands, receiver) = pw::channel::channel();
+        let (stop, receiver) = pw::channel::channel();
         let (ready, started) = mpsc::sync_channel(1);
         let for_thread = Arc::clone(&shared);
         let thread = thread::Builder::new()
@@ -200,7 +195,7 @@ impl Capture {
             .spawn(move || run(&for_thread, app, receiver, &ready))
             .map_err(|error| DictationError::AudioServer(error.to_string()))?;
         let capture = Self {
-            commands,
+            stop,
             thread: Some(thread),
             shared,
         };
@@ -228,14 +223,15 @@ impl Capture {
 
     /// Stops recording and returns what it heard, mono at 16 kHz.
     ///
+    /// It waits for the capture thread, whose loop quits within one
+    /// iteration, so every buffer the thread took in is in the result.
+    ///
     /// # Errors
     ///
     /// [`DictationError::Capture`] when capture stopped on its own.
     pub(crate) fn finish(mut self) -> Result<Vec<f32>, DictationError> {
-        let _gone = self.commands.send(Command::Stop);
+        let _gone = self.stop.send(());
         if let Some(thread) = self.thread.take() {
-            // The loop quits within one iteration; every buffer it took in
-            // is in `recorded` once it has.
             let _ = thread.join();
         }
         let mut recorded = self.shared.recorded();
@@ -248,8 +244,9 @@ impl Capture {
 }
 
 impl Drop for Capture {
+    /// Stops the capture without waiting for its thread.
     fn drop(&mut self) {
-        let _gone = self.commands.send(Command::Stop);
+        let _gone = self.stop.send(());
         drop(self.thread.take());
     }
 }
@@ -260,11 +257,11 @@ type Ready = SyncSender<Result<(), DictationError>>;
 
 /// The thread's body: connects a stream named for `app` that records into
 /// `shared`, tells `ready` how that went, then runs the loop until `receiver`
-/// brings [`Command::Stop`].
+/// hears a stop.
 ///
 /// The stop is recorded before the stream disconnects, whose state change it
 /// expects.
-fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<Command>, ready: &Ready) {
+fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<()>, ready: &Ready) {
     pw::init();
     let connected = pw::main_loop::MainLoopRc::new(None).and_then(|main_loop| {
         let context = pw::context::ContextRc::new(&main_loop, None)?;
@@ -287,12 +284,10 @@ fn run(shared: &Arc<Shared>, app: &str, receiver: pw::channel::Receiver<Command>
     };
     let quit = main_loop.downgrade();
     let on_stop = Arc::clone(shared);
-    let _commands = receiver.attach(main_loop.loop_(), move |command| match command {
-        Command::Stop => {
-            on_stop.recorded().stop();
-            if let Some(main_loop) = quit.upgrade() {
-                main_loop.quit();
-            }
+    let _stopper = receiver.attach(main_loop.loop_(), move |()| {
+        on_stop.recorded().stop();
+        if let Some(main_loop) = quit.upgrade() {
+            main_loop.quit();
         }
     });
     main_loop.run();

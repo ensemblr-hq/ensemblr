@@ -96,6 +96,7 @@ pub fn title(answer: &str) -> Option<String> {
         .or_else(|| line.strip_prefix("title:"))
         .unwrap_or(line)
         .trim()
+        .trim_end_matches('.')
         .trim_matches(|c| matches!(c, '"' | '\'' | '`' | '*'))
         .trim_end_matches('.')
         .trim();
@@ -111,4 +112,4 @@ pub fn cut(text: &str, max: usize) -> &str {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

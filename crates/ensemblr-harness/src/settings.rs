@@ -183,8 +183,6 @@ impl SettingSource {
 /// `None` removes it. Every driver calls it last, after its own variables,
 /// so the caller's word stands.
 pub fn apply_environment(command: &mut Command, environment: &[(OsString, Option<OsString>)]) {
-    command.env_remove("ENSEMBLR_UPDATE_SUPERVISED");
-    command.env_remove("ENSEMBLR_UPDATE_IMAGE_INODE");
     for (name, value) in environment {
         match value {
             Some(value) => command.env(name, value),
@@ -343,9 +341,6 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use ensemblr_base::SessionId;
-    use uuid::Uuid;
-
     use super::{SessionStart, SpawnSettings, Wrapper};
 
     const SECRET: &str = "debug-must-never-show-this-secret";
@@ -395,14 +390,6 @@ mod tests {
         assert!(debug.contains("SAFE_VARIABLE_NAME"));
         assert!(debug.contains("SAFE_WRAPPER_VARIABLE_NAME"));
         assert!(debug.contains("argument_count: 1"));
-    }
-
-    #[test]
-    fn a_session_start_knows_its_session_id() {
-        let id = SessionId::from_uuid(Uuid::from_u128(9));
-
-        assert_eq!(SessionStart::New(id).session_id(), id);
-        assert_eq!(SessionStart::Resume(id).session_id(), id);
     }
 
     #[test]

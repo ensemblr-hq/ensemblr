@@ -807,7 +807,7 @@ impl Session for CodexSession {
             return self.send_user_message(text).await;
         };
         self.send_request(id, &message, REQUEST_TIMEOUT)?.await?;
-        let replay = self.translator.steered(text);
+        let replay = self.translator.replay(text);
         self.ready.push_back(replay);
         Ok(())
     }

@@ -165,7 +165,8 @@ pub fn stored_path(sha256: &str, name: &str) -> PathBuf {
 /// its first bytes `head` say it has (a mislabelled picture keeps its
 /// bytes' format, never refused: Ensemblr 0.2 ADR 0079). Bytes of no
 /// format known keep `declared`'s extension; with none, valid UTF-8 is
-/// `txt` and anything else `bin`. An empty file is text.
+/// `txt` and anything else `bin`. An empty file is text. A new extension
+/// shortens the stem so the name stays within [`MAX_NAME_BYTES`].
 #[must_use]
 pub fn file_name(declared: Option<&str>, head: &[u8]) -> String {
     let declared = declared.and_then(safe_name);
@@ -177,11 +178,22 @@ pub fn file_name(declared: Option<&str>, head: &[u8]) -> String {
         (Some(format), Some(extension)) if format.aliases.contains(&extension.as_str()) => {
             declared.unwrap_or_else(|| format!("{stem}.{extension}"))
         }
-        (Some(format), _) => format!("{stem}.{}", format.extension),
-        (None, Some(_)) => declared.unwrap_or_else(|| format!("{stem}.bin")),
-        (None, None) if is_text(head) => format!("{stem}.txt"),
-        (None, None) => format!("{stem}.bin"),
+        (Some(format), _) => with_extension(&stem, format.extension),
+        (None, Some(_)) => declared.unwrap_or_else(|| with_extension(&stem, "bin")),
+        (None, None) if is_text(head) => with_extension(&stem, "txt"),
+        (None, None) => with_extension(&stem, "bin"),
     }
+}
+
+/// The longest one file name may be on the filesystems the store uses.
+const MAX_NAME_BYTES: usize = 255;
+
+/// Returns `stem.extension`, the stem cut at a character boundary so the
+/// whole name is at most [`MAX_NAME_BYTES`] bytes.
+fn with_extension(stem: &str, extension: &str) -> String {
+    let room = MAX_NAME_BYTES.saturating_sub(extension.len() + 1);
+    let stem = &stem[..stem.floor_char_boundary(room)];
+    format!("{stem}.{extension}")
 }
 
 /// The kind a stored file named `name` is: a picture by the extension
@@ -202,15 +214,15 @@ pub fn kind_of(name: &str) -> AttachmentKind {
 }
 
 /// `name` as one path component the store can use: trimmed, without a
-/// separator or a NUL, not `.` or `..`, at most 255 bytes. `None` when
-/// nothing is left.
+/// separator or a NUL, not `.` or `..`, at most [`MAX_NAME_BYTES`] bytes.
+/// `None` when nothing is left.
 #[must_use]
 pub fn safe_name(name: &str) -> Option<String> {
     let name = name.trim();
     let bad = name.is_empty()
         || name == "."
         || name == ".."
-        || name.len() > 255
+        || name.len() > MAX_NAME_BYTES
         || name.contains(['/', '\\', '\0']);
     (!bad).then(|| name.to_owned())
 }
@@ -334,6 +346,20 @@ mod tests {
         for (declared, head, named) in table {
             assert_eq!(file_name(declared, head), named, "{declared:?}");
         }
+    }
+
+    #[test]
+    fn a_new_extension_shortens_the_stem_to_fit_a_file_name() {
+        let long = "a".repeat(253);
+        assert_eq!(
+            file_name(Some(&long), PNG),
+            format!("{}.png", "a".repeat(251))
+        );
+        let split = format!("{}é", "a".repeat(250));
+        assert_eq!(
+            file_name(Some(&split), PNG),
+            format!("{}.png", "a".repeat(250))
+        );
     }
 
     #[test]

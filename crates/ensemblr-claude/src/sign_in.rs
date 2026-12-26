@@ -15,7 +15,7 @@ use ensemblr_harness::{ChildEnd, ChildRun, EndKind, LineSink, RunOptions};
 use tokio::process::Command;
 
 /// How long a sign-in waits for the user to finish in the browser.
-const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
+pub(crate) const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// How many of the lines it printed last a failure keeps.
 const KEPT_LINES: usize = 20;
@@ -74,11 +74,6 @@ impl SignIn {
         ChildRun::start(command, options)
     }
 
-    /// The limit a sign-in waits for the browser.
-    pub(crate) const fn timeout() -> Duration {
-        SIGN_IN_TIMEOUT
-    }
-
     /// Wraps a run [`SignIn::start`] made.
     pub(crate) const fn new(run: ChildRun) -> Self {
         Self { run }
@@ -108,23 +103,21 @@ impl SignIn {
 }
 
 /// What a finished `claude auth login` run that ended as `end` says, in words a
-/// person can act on: for a caller that holds the [`ChildRun`] itself, as
+/// person can act on. Both apps show it, so it names neither: for a caller that holds the [`ChildRun`] itself, as
 /// Ensemblr's daemon does to hear its lines. Returns how the sign-in went.
 #[must_use]
 pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
     match &end.kind {
         EndKind::Exited(status) if status.success() => SignInEnd::SignedIn,
         EndKind::Exited(status) => SignInEnd::Failed(failure(*status, &end.lines)),
-        EndKind::WaitFailed(error) => SignInEnd::Failed(format!(
-            "Concierge couldn't wait for claude auth login: {error}"
-        )),
+        EndKind::WaitFailed(error) => {
+            SignInEnd::Failed(format!("Couldn't wait for claude auth login: {error}"))
+        }
         EndKind::TimedOut(limit) => SignInEnd::Failed(format!(
-            "Nobody finished signing in within {} minutes, so Concierge stopped waiting.",
+            "Nobody finished signing in within {} minutes, so the sign-in stopped waiting.",
             limit.as_secs() / 60
         )),
-        EndKind::Lost(error) => {
-            SignInEnd::Failed(format!("Concierge lost track of the sign-in: {error}"))
-        }
+        EndKind::Lost(error) => SignInEnd::Failed(format!("Lost track of the sign-in: {error}")),
     }
 }
 
@@ -228,25 +221,16 @@ mod tests {
         );
     }
 
+    /// `cat` would end at once, signed in, on a closed input.
     #[tokio::test]
     async fn its_input_stays_open_while_it_waits() {
-        // `cat` would end at once, signed in, on a closed input.
         let directory = tempfile::tempdir().unwrap();
         let cli = fake_claude(directory.path(), "cat > /dev/null");
 
         let ended = sign_in(&cli, Duration::from_millis(300)).end().await;
 
-        assert!(matches!(ended, SignInEnd::Failed(message) if message.contains("stopped waiting")));
-    }
-
-    #[tokio::test]
-    async fn a_sign_in_nobody_finishes_stops_waiting() {
-        let directory = tempfile::tempdir().unwrap();
-        let cli = fake_claude(directory.path(), "sleep 30");
-
-        let ended = sign_in(&cli, Duration::from_millis(200)).end().await;
-
-        assert!(matches!(ended, SignInEnd::Failed(message) if message.contains("stopped waiting")));
+        assert!(matches!(ended, SignInEnd::Failed(message)
+            if message.contains("stopped waiting") && !message.contains("Concierge")));
     }
 
     #[tokio::test]

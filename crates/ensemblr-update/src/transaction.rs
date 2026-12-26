@@ -1,37 +1,19 @@
 //! Failed versions and the identities of the copies that failed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
-
-use serde::Deserialize;
 
 use crate::layout::{Layout, LockGuard, PrivateDir, STATE_LIMIT};
 use crate::marker::Marker;
 
-/// Failed versions, including the single-entry record written by older builds.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum RollbackHistory {
-    Copies(BTreeMap<String, Option<(u64, u64)>>),
-    Versions(BTreeSet<String>),
-    Legacy { version: String },
-}
-
-/// Reads the rollback history, returning an empty set for a first install.
+/// Reads the rollback history in `dir`: each failed version and the identity
+/// of its copy. Returns an empty map for a first install or a malformed file.
 fn rollback_history(dir: &PrivateDir) -> io::Result<BTreeMap<String, Option<(u64, u64)>>> {
     match dir.read("rolled-back.json".as_ref(), STATE_LIMIT) {
-        Ok(bytes) => match serde_json::from_slice(&bytes) {
-            Ok(RollbackHistory::Copies(copies)) => Ok(copies),
-            Ok(RollbackHistory::Versions(versions)) => Ok(versions
-                .into_iter()
-                .map(|version| (version, None))
-                .collect()),
-            Ok(RollbackHistory::Legacy { version }) => Ok(BTreeMap::from([(version, None)])),
-            Err(error) => {
-                tracing::warn!(%error, "ignoring malformed rollback history");
-                Ok(BTreeMap::new())
-            }
-        },
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            tracing::warn!(%error, "ignoring malformed rollback history");
+            BTreeMap::new()
+        })),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(error) => Err(error),
     }

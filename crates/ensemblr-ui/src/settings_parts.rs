@@ -142,14 +142,24 @@ pub fn sections() -> Div {
 
 /// A section: its heading and an optional muted line under it, over
 /// `body`. The heading lines up with the rows' words, inside the group's
-/// edge.
+/// edge. `title` is the heading, `line` the note under it, and `cx` gives the
+/// theme. Returns the section.
 pub fn section(
     title: &'static str,
     line: Option<&'static str>,
     body: impl IntoElement,
     cx: &App,
 ) -> Div {
-    headed(div().child(title), line, body, cx)
+    v_flex()
+        .gap_3()
+        .child(
+            v_flex()
+                .px(px(space::CARD))
+                .gap_1()
+                .child(div().child(title).text_section())
+                .children(line.map(|line| note(line, cx))),
+        )
+        .child(body)
 }
 
 /// A [`section`] with `action`, the button that adds to it, at the right of
@@ -178,19 +188,6 @@ pub fn section_with_action(
                         .children(line.map(|line| note(line, cx))),
                 )
                 .child(div().flex_none().child(action)),
-        )
-        .child(body)
-}
-
-fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
-    v_flex()
-        .gap_3()
-        .child(
-            v_flex()
-                .px(px(space::CARD))
-                .gap_1()
-                .child(title.text_section())
-                .children(line.map(|line| note(line, cx))),
         )
         .child(body)
 }
@@ -680,7 +677,10 @@ pub fn chord_text(caps: &[String]) -> String {
 
 /// The caps of a global shortcut's keys as the desktop describes them,
 /// such as "Ctrl+Alt+Space", or as macOS writes them, its modifier symbols
-/// run together: "⌃⌥Space". Any other description is one cap.
+/// run together: "⌃⌥Space". Any other description is one cap. A `+` that is
+/// the key itself, written as its separators are, as in "Meta++" or
+/// "Meta + +", is a cap of its own; "Meta+ +" holds an empty field instead.
+/// Returns the caps.
 pub fn caps_of_trigger(keys: &str) -> Vec<String> {
     if !keys.contains('+') {
         let key = keys.trim_start_matches(MAC_MODIFIERS);
@@ -692,9 +692,14 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
             .chain((!key.trim().is_empty()).then(|| key.trim().to_owned()))
             .collect();
     }
-    keys.split('+')
+    let plus = keys
+        .strip_suffix('+')
+        .filter(|held| held.is_empty() || held.ends_with('+') || held.ends_with(" + "));
+    plus.unwrap_or(keys)
+        .split('+')
         .map(str::trim)
         .filter(|cap| !cap.is_empty())
+        .chain(plus.map(|_| "+"))
         .map(str::to_owned)
         .collect()
 }
@@ -704,7 +709,7 @@ const MAC_MODIFIERS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 
 #[cfg(test)]
 mod tests {
-    use super::chord_text;
+    use super::{caps_of_trigger, chord_text};
 
     #[test]
     fn a_chord_reads_as_its_platform_writes_it_in_one_cap() {
@@ -713,5 +718,14 @@ mod tests {
         assert_eq!(chord_text(&caps(&["⌥", "⌘", "↓"])), "⌥⌘↓");
         assert_eq!(chord_text(&caps(&["Ctrl", ","])), "Ctrl+,");
         assert_eq!(chord_text(&caps(&["Esc"])), "Esc");
+    }
+
+    #[test]
+    fn a_plus_key_keeps_a_cap_of_its_own() {
+        assert_eq!(caps_of_trigger("Meta++"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta + +"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta+ +"), ["Meta"]);
+        assert_eq!(caps_of_trigger("+"), ["+"]);
+        assert_eq!(caps_of_trigger("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
     }
 }

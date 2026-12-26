@@ -263,6 +263,32 @@ async fn a_call_past_the_deadline_times_out_and_runs_on() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_the_server_drops_a_call_that_outlasted_the_deadline() {
+    let served = serve(Config {
+        deadline: Duration::from_millis(50),
+        ..Config::default()
+    });
+    let raw = post(&served, "/invoke", &json!({"op": "listRunScripts"}), &[]);
+    let answer = send(served.port(), raw.as_bytes()).await;
+    assert_eq!(answer.json()["code"], "timeout");
+
+    drop(served.running);
+
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while !served
+        .stub
+        .seen
+        .lock()
+        .unwrap()
+        .dropped
+        .contains(&Op::ListRunScripts)
+    {
+        assert!(tokio::time::Instant::now() < deadline, "the call ran on");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_released_token_is_refused_at_once() {
     let served = serve(Config::default());
     let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();

@@ -15,7 +15,7 @@ use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
     LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
     PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, apply_environment, await_reply, check_working_directory,
+    SpawnSettings, StartError, apply_environment, await_reply, check_working_directory, lock,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
@@ -30,7 +30,7 @@ use crate::mcp_status;
 use crate::outgoing::{self, Request};
 use crate::tracker::Tracker;
 use chain::Chain;
-use pipes::{Pending, lock};
+use pipes::Pending;
 
 /// How long a new process gets to answer the `initialize` handshake. Its
 /// `SessionStart` hooks run first, and a user can have slow ones.
@@ -414,34 +414,6 @@ impl CliSession {
                 .map_err(SessionError::Refused)
         })
     }
-
-    fn answer(
-        &self,
-        request: &PermissionRequestId,
-        decision: PermissionDecision,
-    ) -> Result<(), SessionError> {
-        let (gate, asked) = {
-            let mut pending = lock(&self.pending);
-            if pending.closed {
-                return Err(SessionError::Exited);
-            }
-            (
-                pending.gates.remove(request),
-                pending.permissions.remove(request),
-            )
-        };
-        if gate {
-            return self.send(outgoing::gate_answer(request.as_str(), decision));
-        }
-        let Some(asked) = asked else {
-            return Err(SessionError::UnknownPermissionRequest(request.clone()));
-        };
-        self.send(outgoing::permission_answer(
-            request.as_str(),
-            decision,
-            &asked,
-        ))
-    }
 }
 
 #[async_trait::async_trait]
@@ -629,13 +601,35 @@ impl Session for CliSession {
         }))
     }
 
-    /// Queues the answer; the stdin writer sends it.
+    /// Queues `decision` on `request` for the stdin writer to send. Fails
+    /// when the session has closed, nothing waits under that id or the line
+    /// can't be queued.
     async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> Result<(), SessionError> {
-        self.answer(request, decision)
+        let (gate, asked) = {
+            let mut pending = lock(&self.pending);
+            if pending.closed {
+                return Err(SessionError::Exited);
+            }
+            (
+                pending.gates.remove(request),
+                pending.permissions.remove(request),
+            )
+        };
+        if gate {
+            return self.send(outgoing::gate_answer(request.as_str(), decision));
+        }
+        let Some(asked) = asked else {
+            return Err(SessionError::UnknownPermissionRequest(request.clone()));
+        };
+        self.send(outgoing::permission_answer(
+            request.as_str(),
+            decision,
+            &asked,
+        ))
     }
 
     /// Returns whether this Session's process has exited.

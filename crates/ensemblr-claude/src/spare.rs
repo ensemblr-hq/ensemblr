@@ -2,12 +2,12 @@
 //! skips the CLI's startup (ADR 0001).
 
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use ensemblr_harness::{
     Backend, Exit, Session, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError,
+    lock,
 };
-use tokio::task::JoinHandle;
 
 /// One session started ahead of time, for the next new Task whose
 /// [`SpawnSettings`] are equal to its own.
@@ -19,26 +19,7 @@ use tokio::task::JoinHandle;
 /// default Chat.
 pub struct WarmSpare<B: Backend> {
     backend: Arc<B>,
-    slot: Arc<Mutex<Slot<B::Session>>>,
-    /// The replacement being started in the background, if one is.
-    refilling: Mutex<Option<JoinHandle<()>>>,
-}
-
-/// The spare, and which replacement may fill the slot. Every change of
-/// plan bumps the generation, so a replacement started before it can't
-/// land afterwards.
-struct Slot<S> {
-    spare: Option<Spare<S>>,
-    generation: u64,
-}
-
-impl<S> Default for Slot<S> {
-    fn default() -> Self {
-        Self {
-            spare: None,
-            generation: 0,
-        }
-    }
+    slot: Mutex<Option<Spare<B::Session>>>,
 }
 
 struct Spare<S> {
@@ -46,18 +27,13 @@ struct Spare<S> {
     session: S,
 }
 
-impl<B> WarmSpare<B>
-where
-    B: Backend + 'static,
-    B::Session: 'static,
-{
+impl<B: Backend> WarmSpare<B> {
     /// No spare yet; [`WarmSpare::prepare`] starts one.
     #[must_use]
     pub fn new(backend: Arc<B>) -> Self {
         Self {
             backend,
-            slot: Arc::default(),
-            refilling: Mutex::default(),
+            slot: Mutex::default(),
         }
     }
 
@@ -73,63 +49,21 @@ where
             .backend
             .start(&settings, SessionStart::new_session())
             .await?;
-        let replaced = {
-            let mut slot = lock(&self.slot);
-            slot.generation += 1;
-            slot.spare.replace(Spare { settings, session })
-        };
+        let replaced = lock(&self.slot).replace(Spare { settings, session });
         drop(replaced);
         Ok(())
     }
 
-    /// A new session with `settings`: the spare if it fits and is still
-    /// running, otherwise a freshly started one. Taking a fitting spare,
-    /// running or not, starts its replacement in the background.
-    ///
-    /// # Errors
-    ///
-    /// The [`StartError`] of a freshly started process.
-    pub async fn start(&self, settings: &SpawnSettings) -> Result<B::Session, StartError> {
-        let fitting = {
-            let mut slot = lock(&self.slot);
-            let fits = slot
-                .spare
-                .as_ref()
-                .is_some_and(|spare| spare.settings == *settings);
-            fits.then(|| {
-                slot.generation += 1;
-                (slot.spare.take(), slot.generation)
-            })
-        };
-        if let Some((Some(mut spare), generation)) = fitting {
-            self.refill(settings.clone(), generation);
-            if !spare.session.has_exited() {
-                return Ok(spare.session);
-            }
-            tracing::warn!("the warm spare had exited; starting a new claude instead");
-        }
-        self.backend
-            .start(settings, SessionStart::new_session())
-            .await
-    }
-
     /// Hands over the spare if it fits `settings` and is still running,
-    /// and starts nothing in its place. For a caller that decides itself
-    /// what the next spare is for, because the settings it keys by change
-    /// with every Task.
+    /// and starts nothing in its place: the caller decides what the next
+    /// spare is for, because the settings it keys by change with every
+    /// Task.
     ///
     /// A spare that fits but has exited is dropped, and `None` says there
     /// is none to take.
     #[must_use]
     pub fn take(&self, settings: &SpawnSettings) -> Option<B::Session> {
-        let mut spare = {
-            let mut slot = lock(&self.slot);
-            if slot.spare.as_ref()?.settings != *settings {
-                return None;
-            }
-            slot.generation += 1;
-            slot.spare.take()?
-        };
+        let mut spare = lock(&self.slot).take_if(|spare| spare.settings == *settings)?;
         if spare.session.has_exited() {
             tracing::warn!("the warm spare had exited; there is none to take");
             return None;
@@ -142,7 +76,6 @@ where
     #[must_use]
     pub fn is_ready_for(&self, settings: &SpawnSettings) -> bool {
         lock(&self.slot)
-            .spare
             .as_mut()
             .is_some_and(|spare| spare.settings == *settings && !spare.session.has_exited())
     }
@@ -152,76 +85,32 @@ where
     #[must_use]
     pub fn options(&self) -> Option<SessionOptions> {
         lock(&self.slot)
-            .spare
             .as_ref()
             .map(|spare| spare.session.options().clone())
     }
 
-    /// Stops the spare, if there is one, and says how it exited. A
-    /// replacement still starting in the background is abandoned, so none
-    /// turns up afterwards.
+    /// Stops the spare, if there is one, and says how it exited.
     ///
     /// # Errors
     ///
     /// The [`SessionError`] of stopping it.
     pub async fn discard(&self) -> Result<Option<Exit>, SessionError> {
-        if let Some(refilling) = lock(&self.refilling).take() {
-            refilling.abort();
-        }
-        let spare = {
-            let mut slot = lock(&self.slot);
-            slot.generation += 1;
-            slot.spare.take()
-        };
+        let spare = lock(&self.slot).take();
         match spare {
             Some(mut spare) => spare.session.stop().await.map(Some),
             None => Ok(None),
         }
     }
-
-    /// Starts a spare for `settings` in the background. It fills the slot
-    /// only if nothing has changed since `generation`.
-    fn refill(&self, settings: SpawnSettings, generation: u64) {
-        let backend = Arc::clone(&self.backend);
-        let slot = Arc::clone(&self.slot);
-        let refilling = tokio::spawn(async move {
-            match backend.start(&settings, SessionStart::new_session()).await {
-                Ok(session) => {
-                    let spare = Spare { settings, session };
-                    let unused = {
-                        let mut slot = lock(&slot);
-                        if slot.generation == generation && slot.spare.is_none() {
-                            slot.spare = Some(spare);
-                            None
-                        } else {
-                            Some(spare)
-                        }
-                    };
-                    drop(unused);
-                }
-                Err(error) => tracing::warn!(%error, "couldn't start a warm spare"),
-            }
-        });
-        if let Some(replaced) = lock(&self.refilling).replace(refilling) {
-            replaced.abort();
-        }
-    }
 }
 
 impl<B: Backend> fmt::Debug for WarmSpare<B> {
+    /// Writes to `f` which settings the spare is ready for.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let slot = lock(&self.slot);
         f.debug_struct("WarmSpare")
-            .field(
-                "ready_for",
-                &slot.spare.as_ref().map(|spare| &spare.settings),
-            )
+            .field("ready_for", &slot.as_ref().map(|spare| &spare.settings))
             .finish_non_exhaustive()
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -387,104 +276,6 @@ mod tests {
             additional_directories: vec!["/home/user/Documents".into()],
             ..chat()
         }
-    }
-
-    async fn wait_until_ready(spare: &WarmSpare<FakeBackend>, settings: &SpawnSettings) {
-        for _ in 0..100 {
-            if spare.is_ready_for(settings) {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-        panic!("no spare came back for {settings:?}");
-    }
-
-    #[tokio::test]
-    async fn a_spare_with_equal_settings_is_handed_over() {
-        let backend = Arc::new(FakeBackend::default());
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-        let spare_id = backend.started()[0];
-
-        let session = spare.start(&chat()).await.unwrap();
-
-        assert_eq!(session.session_id(), spare_id);
-    }
-
-    #[tokio::test]
-    async fn taking_the_spare_starts_its_replacement() {
-        let backend = Arc::new(FakeBackend::default());
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-
-        let session = spare.start(&chat()).await.unwrap();
-        wait_until_ready(&spare, &chat()).await;
-
-        let started = backend.started();
-        assert_eq!(started.len(), 2);
-        assert_ne!(started[1], session.session_id());
-    }
-
-    #[tokio::test]
-    async fn other_settings_get_a_fresh_process_and_the_spare_stays() {
-        let backend = Arc::new(FakeBackend::default());
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-
-        let session = spare.start(&cowork()).await.unwrap();
-
-        assert_eq!(backend.started().len(), 2);
-        assert_ne!(session.session_id(), backend.started()[0]);
-        assert!(spare.is_ready_for(&chat()));
-    }
-
-    #[tokio::test]
-    async fn a_spare_that_exited_is_not_handed_over() {
-        let backend = Arc::new(FakeBackend::default());
-        backend.sessions_exit.store(true, Ordering::SeqCst);
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-        let spare_id = backend.started()[0];
-
-        let session = spare.start(&chat()).await.unwrap();
-
-        assert_ne!(session.session_id(), spare_id);
-        backend.sessions_exit.store(false, Ordering::SeqCst);
-        wait_until_ready(&spare, &chat()).await;
-    }
-
-    #[tokio::test]
-    async fn discarding_while_a_replacement_starts_leaves_no_spare_behind() {
-        let backend = Arc::new(FakeBackend::default());
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-
-        // Taking the spare queues its replacement; discarding before the
-        // replacement gets to run abandons it.
-        let _session = spare.start(&chat()).await.unwrap();
-        spare.discard().await.unwrap();
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
-        }
-
-        assert!(!spare.is_ready_for(&chat()));
-        assert_eq!(backend.started().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_replacement_started_before_a_prepare_does_not_displace_it() {
-        let backend = Arc::new(FakeBackend::default());
-        let spare = WarmSpare::new(Arc::clone(&backend));
-        spare.prepare(chat()).await.unwrap();
-
-        // The replacement for chat is queued, then cowork is prepared and
-        // taken before the replacement gets to run.
-        let _chat = spare.start(&chat()).await.unwrap();
-        spare.prepare(cowork()).await.unwrap();
-        let _cowork = spare.start(&cowork()).await.unwrap();
-        wait_until_ready(&spare, &cowork()).await;
-
-        assert!(!spare.is_ready_for(&chat()));
     }
 
     #[tokio::test]

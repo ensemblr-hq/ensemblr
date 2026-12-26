@@ -236,6 +236,12 @@ async fn method_not_allowed(method: Method, uri: Uri) -> ApiError {
     )
 }
 
+/// The Task id `text` spells, or the refusal of one that doesn't.
+fn task_id(text: &str) -> Result<Uuid, ApiError> {
+    text.parse()
+        .map_err(|_| ApiError::invalid("that isn't a Task id"))
+}
+
 /// A refusal, answered as an [`ErrorBody`] with its kind's status.
 #[derive(Debug)]
 pub(crate) struct ApiError(ErrorBody);

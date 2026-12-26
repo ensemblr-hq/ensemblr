@@ -265,15 +265,11 @@ impl Translator {
         Ok(Some(self.request("turn/steer", params)))
     }
 
-    /// Codex took the Steer of `text` into the turn that runs: its replay,
-    /// as Claude Code replays a message sent mid-turn.
-    pub(crate) fn steered(&self, text: &str) -> Event {
-        self.replay(text)
-    }
-
-    /// The replay of `text`, naming the thread's last turn before it as
-    /// where a branch at it forks.
-    fn replay(&self, text: &str) -> Event {
+    /// Returns the replay of `text`, naming the thread's last turn before it
+    /// as where a branch at it forks. It is also what Codex taking a Steer of
+    /// `text` into the running turn emits, as Claude Code replays a message
+    /// sent mid-turn.
+    pub(crate) fn replay(&self, text: &str) -> Event {
         let mut replay = build::replay(&self.thread, text);
         if let (Event::User(message), Some(turn)) = (&mut replay, &self.previous_turn) {
             message

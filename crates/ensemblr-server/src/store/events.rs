@@ -225,8 +225,16 @@ impl Store {
     }
 }
 
-/// Whether a Machine still holds the token `token_hash`.
-fn token_held(connection: &rusqlite::Connection, token_hash: &Hash) -> rusqlite::Result<bool> {
+/// Whether a Machine still holds the token `token_hash`, as `connection`
+/// sees it.
+///
+/// # Errors
+///
+/// When the database can't be read.
+pub(super) fn token_held(
+    connection: &rusqlite::Connection,
+    token_hash: &Hash,
+) -> rusqlite::Result<bool> {
     connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM machines WHERE token_hash = ?1)",
         [token_hash.as_slice()],
@@ -641,8 +649,12 @@ fn last_position(connection: &rusqlite::Connection) -> Result<u64, StoreError> {
 }
 
 /// Whether `task` was removed from `account` for good: by it, or by the
-/// Account that started it while it shared the Task.
-fn is_removed(
+/// Account that started it while it shared the Task, as `connection` sees it.
+///
+/// # Errors
+///
+/// [`StoreError`] when the database can't be read.
+pub(super) fn is_removed(
     connection: &rusqlite::Connection,
     account: &str,
     task: Uuid,

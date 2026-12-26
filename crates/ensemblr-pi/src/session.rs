@@ -87,12 +87,6 @@ impl PiBackend {
         &self.pi_home
     }
 
-    /// Where Concierge's extension is loaded from.
-    #[must_use]
-    pub fn extension(&self) -> &Path {
-        &self.extension
-    }
-
     /// What a Task's session would offer, read without starting one: the
     /// models Pi lists in `directory`, the one a session that names none
     /// runs on marked `isDefault`, the thinking level it runs each at
@@ -728,6 +722,16 @@ done
         Pi::at(program)
     }
 
+    /// A backend that runs [`fake_pi`] from `directory`, with no extension
+    /// and Pi's home in it.
+    fn fake_backend(directory: &Path) -> PiBackend {
+        PiBackend::new(
+            fake_pi(directory),
+            "/nonexistent/concierge.ts".into(),
+            directory.join("pi-home"),
+        )
+    }
+
     /// The `(value, isDefault, default level)` of each model offered.
     fn defaults(
         models: &[ensemblr_harness::ModelOption],
@@ -744,11 +748,7 @@ done
     #[tokio::test]
     async fn the_probe_reads_pis_defaults_without_a_session_a_message_or_a_model_switch() {
         let directory = tempfile::tempdir().unwrap();
-        let backend = PiBackend::new(
-            fake_pi(directory.path()),
-            "/nonexistent/concierge.ts".into(),
-            directory.path().join("pi-home"),
-        );
+        let backend = fake_backend(directory.path());
 
         let offered = backend.offered(directory.path()).await.unwrap();
 
@@ -772,11 +772,7 @@ done
     #[tokio::test]
     async fn a_session_that_names_its_model_and_level_marks_no_default() {
         let directory = tempfile::tempdir().unwrap();
-        let backend = PiBackend::new(
-            fake_pi(directory.path()),
-            "/nonexistent/concierge.ts".into(),
-            directory.path().join("pi-home"),
-        );
+        let backend = fake_backend(directory.path());
         let settings = SpawnSettings {
             model: Some("openai/sol".to_owned()),
             effort: Some(ThinkingLevel::High),
@@ -798,11 +794,7 @@ done
     #[tokio::test]
     async fn a_session_that_names_neither_marks_the_model_pi_moved_it_to() {
         let directory = tempfile::tempdir().unwrap();
-        let backend = PiBackend::new(
-            fake_pi(directory.path()),
-            "/nonexistent/concierge.ts".into(),
-            directory.path().join("pi-home"),
-        );
+        let backend = fake_backend(directory.path());
 
         let mut session = backend
             .start(
@@ -871,11 +863,7 @@ done
     #[tokio::test]
     async fn the_sessions_environment_goes_on_top_of_pis_own() {
         let directory = tempfile::tempdir().unwrap();
-        let backend = PiBackend::new(
-            fake_pi(directory.path()),
-            "/nonexistent/concierge.ts".into(),
-            directory.path().join("pi-home"),
-        );
+        let backend = fake_backend(directory.path());
         let settings = SpawnSettings {
             environment: vec![
                 ("PI_SKIP_VERSION_CHECK".into(), None),
@@ -897,11 +885,7 @@ done
     #[tokio::test]
     async fn a_steer_goes_into_the_turn_that_runs_and_starts_one_otherwise() {
         let directory = tempfile::tempdir().unwrap();
-        let backend = PiBackend::new(
-            fake_pi(directory.path()),
-            "/nonexistent/concierge.ts".into(),
-            directory.path().join("pi-home"),
-        );
+        let backend = fake_backend(directory.path());
         let mut session = backend
             .start(
                 &SpawnSettings::new(directory.path()),

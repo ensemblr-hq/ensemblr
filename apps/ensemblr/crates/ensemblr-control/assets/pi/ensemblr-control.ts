@@ -131,15 +131,16 @@ export default function ensemblrControl(pi: ExtensionAPI) {
   }
 
   let reported = "";
+  /** Tells Ensemblr the Session's tools, again until one report is accepted. */
   const report = async () => {
     const names = pi.getAllTools().map((known: { name: string } | string) =>
       typeof known === "string" ? known : known.name,
     );
     const key = names.join("\n");
     if (key === reported) return;
-    reported = key;
     try {
-      await invoke(url, token, "reportToolInventory", { tools: names });
+      const answer = await invoke(url, token, "reportToolInventory", { tools: names });
+      if (answer.ok) reported = key;
     } catch (error) {
       process.stderr.write(`ensemblr: couldn't report the tools: ${String(error)}\n`);
     }

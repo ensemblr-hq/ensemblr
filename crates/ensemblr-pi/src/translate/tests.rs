@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
-    ContentBlock, Delta, Event, PermissionDecision, PermissionRequestId, Reply, StreamEvent,
-    UserMessage,
+    ContentBlock, Delta, Event, PermissionDecision, PermissionRequestId, QuestionRequest, Reply,
+    StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};
 
@@ -896,27 +896,34 @@ fn other_dialogs_are_dismissed_and_a_compaction_reports_what_it_left() {
     assert_eq!(system.extra["compact_metadata"]["pre_tokens"], 150_000);
 }
 
-#[test]
-fn a_declined_question_dismisses_its_dialog() {
+/// A turn that asked "Red or blue?" in the dialog `id`: the translator, what
+/// it emitted and the Question.
+fn asked_question(id: &str) -> (Translator, Run, QuestionRequest) {
     let mut translator = translator();
     translator.user_message("ask me");
     let asked = json!({"toolCallId": "q1", "questions": [
         {"question": "Red or blue?", "header": "Color", "multiSelect": false,
          "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}]}
     ]});
-
-    let mut run = events(
+    let run = events(
         &mut translator,
         &[
             started(),
             json!({"type": "agent_start"}),
-            json!({"type": "extension_ui_request", "id": "d2", "method": "input",
+            json!({"type": "extension_ui_request", "id": id, "method": "input",
                    "title": "concierge:question", "placeholder": asked.to_string()}),
         ],
     );
     let Some(Event::Question(question)) = run.events.last() else {
         panic!("{:?}", run.shape())
     };
+    let question = question.clone();
+    (translator, run, question)
+}
+
+#[test]
+fn a_declined_question_dismisses_its_dialog() {
+    let (mut translator, mut run, question) = asked_question("d2");
     let answered = translator
         .answer(&question.id.clone(), &question.decline())
         .unwrap();
@@ -932,25 +939,7 @@ fn a_declined_question_dismisses_its_dialog() {
 /// model should do instead, and a declined one keeps its bytes.
 #[test]
 fn a_refused_question_answers_with_its_message() {
-    let mut translator = translator();
-    translator.user_message("ask me");
-    let asked = json!({"toolCallId": "q1", "questions": [
-        {"question": "Red or blue?", "header": "Color", "multiSelect": false,
-         "options": [{"label": "Red", "description": ""}, {"label": "Blue", "description": ""}]}
-    ]});
-
-    let mut run = events(
-        &mut translator,
-        &[
-            started(),
-            json!({"type": "agent_start"}),
-            json!({"type": "extension_ui_request", "id": "d3", "method": "input",
-                   "title": "concierge:question", "placeholder": asked.to_string()}),
-        ],
-    );
-    let Some(Event::Question(question)) = run.events.last() else {
-        panic!("{:?}", run.shape())
-    };
+    let (mut translator, mut run, question) = asked_question("d3");
     let refused = question.refuse("The user is away; decide it yourself.");
     let answered = translator.answer(&question.id.clone(), &refused).unwrap();
     run.take(answered);

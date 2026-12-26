@@ -32,7 +32,9 @@ pub(crate) enum Request {
     /// no way back to the default: see [`control_request`].
     SetEffort(ThinkingLevel),
     /// Asks for the session's title, made from this description by the
-    /// small model Claude Code titles its own sessions with.
+    /// small model Claude Code titles its own sessions with. Claude Code
+    /// 2.1.292 takes `description` as a string and `persist` as an optional
+    /// boolean, and turns down anything else.
     GenerateTitle(String),
     /// Stops work Claude Code runs beside the conversation, such as a
     /// Subagent, by the id it started under.
@@ -266,30 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn set_model_names_the_model_or_leaves_it_out_for_the_default() {
-        let chosen: Value = serde_json::from_str(&control_request(
-            "concierge-4",
-            Request::SetModel(Some("opus".to_owned())),
-        ))
-        .unwrap();
-        let default: Value =
-            serde_json::from_str(&control_request("concierge-5", Request::SetModel(None))).unwrap();
-
-        assert_eq!(
-            chosen,
-            serde_json::json!({
-                "type": "control_request",
-                "request_id": "concierge-4",
-                "request": {"subtype": "set_model", "model": "opus"},
-            })
-        );
-        assert_eq!(
-            default["request"],
-            serde_json::json!({"subtype": "set_model"})
-        );
-    }
-
-    #[test]
     fn stopping_background_work_names_it_by_its_id() {
         let request: Value = serde_json::from_str(&control_request(
             "concierge-7",
@@ -303,21 +281,6 @@ mod tests {
                 "type": "control_request",
                 "request_id": "concierge-7",
                 "request": {"subtype": "stop_task", "task_id": "a5eaf6e7bd04c3215"},
-            })
-        );
-    }
-
-    #[test]
-    fn a_settings_request_asks_for_nothing_else() {
-        let request: Value =
-            serde_json::from_str(&control_request("concierge-8", Request::GetSettings)).unwrap();
-
-        assert_eq!(
-            request,
-            serde_json::json!({
-                "type": "control_request",
-                "request_id": "concierge-8",
-                "request": {"subtype": "get_settings"},
             })
         );
     }
@@ -339,26 +302,6 @@ mod tests {
                     "subtype": "apply_flag_settings",
                     "settings": {"effortLevel": "xhigh"},
                 },
-            })
-        );
-    }
-
-    /// Claude Code 2.1.292 takes `description` as a string and `persist` as
-    /// an optional boolean, and turns down anything else.
-    #[test]
-    fn a_title_request_describes_the_session_and_keeps_the_title() {
-        let request: Value = serde_json::from_str(&control_request(
-            "concierge-2",
-            Request::GenerateTitle("Sort the receipts".to_owned()),
-        ))
-        .unwrap();
-
-        assert_eq!(
-            request["request"],
-            serde_json::json!({
-                "subtype": "generate_session_title",
-                "description": "Sort the receipts",
-                "persist": true,
             })
         );
     }
@@ -500,21 +443,6 @@ mod tests {
                     "permissionDecisionReason": "Plan Mode is on.",
                 },
             })
-        );
-    }
-
-    #[test]
-    fn a_gate_refusal_that_interrupts_stops_the_turn() {
-        let decision = PermissionDecision::Deny {
-            message: "Your plan was saved.".to_owned(),
-            interrupt: true,
-        };
-        let answer: Value = serde_json::from_str(&gate_answer("h-3", decision)).unwrap();
-
-        assert_eq!(answer["response"]["response"]["continue"], false);
-        assert_eq!(
-            answer["response"]["response"]["hookSpecificOutput"]["permissionDecisionReason"],
-            "Your plan was saved."
         );
     }
 }

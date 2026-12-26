@@ -396,25 +396,9 @@ mod tests {
     fn the_table_names_each_organization_and_whether_it_works() {
         assert!(table(&[]).contains("ensemblr linear connect"));
         let account = LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
-            id: LinearAccountId::from_uuid(uuid::Uuid::nil()),
             organization: LinearOrganizationId::new("org"),
-            organization_name: "Acme".to_owned(),
-            url_key: "acme".to_owned(),
-            viewer_id: "ada".to_owned(),
-            viewer_name: "Ada".to_owned(),
             state: TrackerAccountState::ReconnectRequired,
+            ..account(0, "Acme", "acme")
         };
         let text = table(&[account]);
         assert!(text.contains("Acme (acme)  Ada  connect again"), "{text}");

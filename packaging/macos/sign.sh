@@ -18,6 +18,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 app="$root/target/macos/Concierge.app"
 identity=${APPLE_SIGNING_IDENTITY:--}
 
+# shellcheck source=packaging/macos/signing.sh
+source "$root/packaging/macos/signing.sh"
+
 fail() {
     echo "sign: $*" >&2
     exit 1
@@ -35,23 +38,14 @@ identifier() {
     esac
 }
 
-# Refuses a signature from any team but APPLE_TEAM_ID, when that is set: a
-# Developer ID from another account would sign and notarize just as well.
-check_team() {
-    [ -n "${APPLE_TEAM_ID:-}" ] || return 0
-    local program team
-    for program in "$app" "$app"/Contents/MacOS/*; do
-        team=$(codesign --display --verbose=2 "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')
-        [ "$team" = "$APPLE_TEAM_ID" ] ||
-            fail "$(basename "$program") is signed by team ${team:-none}, not $APPLE_TEAM_ID"
-    done
-}
-
+# Signs the programs inside the app, then the app, whose signature covers
+# concierge-app and seals the rest. An ad hoc signature has no certificate to
+# timestamp. The daemon and the app may send Apple Events, so they take the
+# entitlements (ADR 0182). Exits 1 when signing or a check fails.
 main() {
     [ -d "$app" ] || fail "there is no $app; run packaging/macos/bundle.sh first"
     local options=(--force --options runtime --sign "$identity")
     if [ "$identity" = - ]; then
-        # An ad hoc signature has no certificate to timestamp.
         options+=(--timestamp=none)
     else
         options+=(--timestamp)
@@ -60,7 +54,6 @@ main() {
         options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
     fi
 
-    # The daemon and the app may send Apple Events (ADR 0182).
     local entitlements=(--entitlements "$root/packaging/macos/app.entitlements")
     local program name id
     for program in "$app"/Contents/MacOS/*; do
@@ -73,7 +66,6 @@ main() {
             codesign "${options[@]}" --identifier "$id" "$program"
         fi
     done
-    # Signs concierge-app, the main executable, and seals the rest.
     codesign "${options[@]}" "${entitlements[@]}" "$app"
 
     codesign --verify --deep --strict --verbose=2 "$app"
@@ -81,7 +73,7 @@ main() {
     if [ "$identity" = - ]; then
         echo "sign: signed $app ad hoc"
     else
-        check_team
+        check_team "$app"
         echo "sign: signed $app; notarize it next"
     fi
 }

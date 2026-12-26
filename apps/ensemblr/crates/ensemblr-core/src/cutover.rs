@@ -4,14 +4,13 @@
 //! module only validates names, canonicalizes their order and fingerprints
 //! a plan; it performs no I/O.
 
-use std::fmt;
 use std::path::{Component, Path};
-use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::HarnessId;
+use crate::review::hash::hex_text;
 
 /// Separates this fingerprint from every other SHA-256 use.
 const FINGERPRINT_DOMAIN: &[u8] = b"ensemblr-cutover-plan-v4\0";
@@ -99,72 +98,13 @@ impl ConfigDigest {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CutoverFingerprint([u8; 32]);
 
-impl CutoverFingerprint {
-    /// Its raw bytes.
-    #[must_use]
-    pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-}
-
 /// Text that is not a 32-byte lowercase or uppercase hexadecimal digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("not a SHA-256 digest: expected 64 hexadecimal digits")]
 pub struct InvalidCutoverDigest;
 
-macro_rules! digest_text {
-    ($name:ty) => {
-        impl fmt::Display for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0
-                    .iter()
-                    .try_for_each(|byte| write!(formatter, "{byte:02x}"))
-            }
-        }
-
-        impl fmt::Debug for $name {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(formatter, "{}({self})", stringify!($name))
-            }
-        }
-
-        impl FromStr for $name {
-            type Err = InvalidCutoverDigest;
-
-            fn from_str(text: &str) -> Result<Self, Self::Err> {
-                let digits = text.as_bytes();
-                if digits.len() != 64 {
-                    return Err(InvalidCutoverDigest);
-                }
-                let mut bytes = [0; 32];
-                for (index, byte) in bytes.iter_mut().enumerate() {
-                    let start = index * 2;
-                    let pair = digits.get(start..start + 2).ok_or(InvalidCutoverDigest)?;
-                    let pair = std::str::from_utf8(pair).map_err(|_| InvalidCutoverDigest)?;
-                    *byte = u8::from_str_radix(pair, 16).map_err(|_| InvalidCutoverDigest)?;
-                }
-                Ok(Self(bytes))
-            }
-        }
-
-        impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                serializer.collect_str(self)
-            }
-        }
-
-        impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                String::deserialize(deserializer)?
-                    .parse()
-                    .map_err(serde::de::Error::custom)
-            }
-        }
-    };
-}
-
-digest_text!(ConfigDigest);
-digest_text!(CutoverFingerprint);
+hex_text!(ConfigDigest, InvalidCutoverDigest);
+hex_text!(CutoverFingerprint, InvalidCutoverDigest);
 
 /// What the scanner decided for one discovered item.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

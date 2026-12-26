@@ -116,8 +116,6 @@ pub enum Failure {
     InvalidDeltaCursor,
     /// GraphQL refuses the token, and the refresh is `invalid_grant`.
     Auth,
-    /// GraphQL answers after a minute.
-    Stall,
 }
 
 /// One request the fake received.

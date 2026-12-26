@@ -76,8 +76,11 @@ macro_rules! update_operations {
                 &self,
                 version: String,
             ) -> Result<UpdateRestart, ClientError> {
-                self.update_disposition(UpdateRequest::Defer { version })
-                    .await
+                let request = Request::Updates(UpdateRequest::Defer { version });
+                match self.request(request).await? {
+                    Response::UpdateRestart(disposition) => Ok(disposition),
+                    _ => Err(ClientError::Unexpected),
+                }
             }
 
             /// Saves `enabled`, the local preference, and applies it
@@ -120,22 +123,6 @@ macro_rules! update_operations {
                 };
                 match self.request(Request::Updates(request)).await? {
                     Response::UpdateSnapshot(snapshot) => Ok(snapshot),
-                    _ => Err(ClientError::Unexpected),
-                }
-            }
-
-            /// Sends `request`, an install operation, and returns its
-            /// disposition.
-            ///
-            /// # Errors
-            ///
-            /// The daemon can't be reached, refuses or answers something else.
-            async fn update_disposition(
-                &self,
-                request: UpdateRequest,
-            ) -> Result<UpdateRestart, ClientError> {
-                match self.request(Request::Updates(request)).await? {
-                    Response::UpdateRestart(disposition) => Ok(disposition),
                     _ => Err(ClientError::Unexpected),
                 }
             }

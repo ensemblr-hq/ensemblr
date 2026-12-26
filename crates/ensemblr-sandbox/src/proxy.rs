@@ -773,13 +773,10 @@ fn classify(request: &Head<'_>) -> Result<Target, BadRequest> {
     Ok(Target::Forward { host, port, path })
 }
 
+/// `text` past `prefix`, matched without regard to ASCII case.
 fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = text.get(..prefix.len())?;
-    if head.eq_ignore_ascii_case(prefix) {
-        text.get(prefix.len()..)
-    } else {
-        None
-    }
+    text.split_at_checked(prefix.len())
+        .and_then(|(head, tail)| head.eq_ignore_ascii_case(prefix).then_some(tail))
 }
 
 /// Splits `host:port` or `[v6]:port`. Without a port, `default_port` applies.

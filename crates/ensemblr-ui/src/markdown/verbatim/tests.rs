@@ -1,13 +1,14 @@
-use gpui::base::{Root, TextSelection};
+use gpui::base::Root;
 use gpui::{
     AppContext as _, Bounds, Context, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, ParentElement as _, Pixels, Point, Render, StyleRefinement, Styled as _,
-    TestAppContext, VisualTestContext, Window, div, point, px,
+    ParentElement as _, Pixels, Render, StyleRefinement, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 use gpui_component::text::{TextView, TextViewStyle};
 
 use super::verbatim;
 use crate::markdown::Answer;
+use crate::markdown::tests::{drag, draw, settle};
 
 #[test]
 fn a_typed_message_is_a_paragraph_as_it_was_typed() {
@@ -72,24 +73,16 @@ impl Render for Shown {
 }
 
 /// Opens a window showing `markdown`, drawn until its code blocks know how
-/// wide they are.
+/// wide they are. Draws it as an answer of Claude's when `claude`, else as a
+/// plain message, and returns the context of the window `cx` makes.
 fn open(markdown: String, claude: bool, cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(gpui_component::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| Shown { markdown, claude });
         Root::new(view, window, cx)
     });
-    for _ in 0..2 {
-        cx.run_until_parked();
-        draw(cx);
-    }
+    settle(cx, 2);
     cx
-}
-
-fn draw(cx: &mut VisualTestContext) {
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// The header of the code block that starts the text, if it has one.
@@ -141,20 +134,6 @@ fn a_message_the_user_typed_gets_no_header(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(middle, None, Modifiers::default());
     draw(cx);
     assert_eq!(header(cx), None);
-}
-
-/// Drags from `from` to `to` and returns what the window has selected.
-fn drag(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) -> String {
-    cx.simulate_mouse_move(from, None, Modifiers::default());
-    draw(cx);
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
-    draw(cx);
-    cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
-    draw(cx);
-    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-    draw(cx);
-    cx.run_until_parked();
-    cx.update(TextSelection::selected_text)
 }
 
 const AROUND: &str =

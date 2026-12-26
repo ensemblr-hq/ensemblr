@@ -181,8 +181,10 @@ fn kaneo_account(
 }
 
 /// The picker: creates `new` on `to`, then deletes `workspace` on `from` if
-/// it is still untouched. On any failure before the delete, nothing on
-/// `from` changes, and what `to` had made is deleted.
+/// it is still untouched, and returns what `to` made. When `from` answers the
+/// delete with a refusal, nothing on `from` changes and what `to` had made is
+/// deleted, as far as `to` can still be reached. When no answer comes (a lost connection), `from` may have deleted
+/// its Workspace already, so the one on `to` is kept.
 ///
 /// # Errors
 ///
@@ -196,22 +198,16 @@ pub async fn recreate_on(
 ) -> Result<WorkspaceSummary, AcrossError> {
     require_untouched(from, workspace).await?;
     let made = to.create_workspace(new).await?.summary;
-    let swapped = async {
-        from.delete_untouched_workspace(workspace)
-            .await
-            .map_err(|error| match error {
-                ClientError::Daemon(ensemblr_protocol::Failure::WorkspaceTouched { .. }) => {
-                    AcrossError::Touched
-                }
-                other => AcrossError::Client(other),
-            })?;
-        Ok::<(), AcrossError>(())
-    }
-    .await;
-    if let Err(error) = swapped {
-        // Best effort: the original is what matters, and it is as it was.
-        let _ = to.delete_untouched_workspace(made.id).await;
-        return Err(error);
+    if let Err(error) = from.delete_untouched_workspace(workspace).await {
+        if matches!(error, ClientError::Daemon(_)) {
+            let _ = to.delete_untouched_workspace(made.id).await;
+        }
+        return Err(match error {
+            ClientError::Daemon(ensemblr_protocol::Failure::WorkspaceTouched { .. }) => {
+                AcrossError::Touched
+            }
+            other => AcrossError::Client(other),
+        });
     }
     Ok(made)
 }

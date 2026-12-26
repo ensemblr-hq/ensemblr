@@ -69,14 +69,15 @@ const MINIMUMS: [(&str, usize); 16] = [
     ("opaque", 10),
 ];
 
-#[test]
-fn plan_bash_table() {
-    let rows = rows(include_str!("fixtures/plan-bash.tsv"));
+/// What `read_only` gets wrong of `rows`, one line each: a row it doesn't
+/// judge as the row says, a denial without a message counting as wrong.
+///
+/// # Panics
+///
+/// When a row names neither `allow` nor `deny`.
+fn wrong_verdicts(rows: &[Row]) -> Vec<String> {
     let mut wrong = Vec::new();
-    let mut categories: BTreeMap<&str, usize> = BTreeMap::new();
-    for row in &rows {
-        let category = row.why.split(':').next().unwrap_or_default();
-        *categories.entry(category).or_default() += 1;
+    for row in rows {
         let verdict = read_only(&row.command);
         let agrees = match row.verdict {
             "allow" => verdict.is_ok(),
@@ -92,7 +93,18 @@ fn plan_bash_table() {
             ));
         }
     }
-    report("plan-bash.tsv", &wrong);
+    wrong
+}
+
+#[test]
+fn plan_bash_table() {
+    let rows = rows(include_str!("fixtures/plan-bash.tsv"));
+    let mut categories: BTreeMap<&str, usize> = BTreeMap::new();
+    for row in &rows {
+        let category = row.why.split(':').next().unwrap_or_default();
+        *categories.entry(category).or_default() += 1;
+    }
+    report("plan-bash.tsv", &wrong_verdicts(&rows));
     assert!(rows.len() >= 200, "{} rows", rows.len());
     for (category, minimum) in MINIMUMS {
         let count = categories.get(category).copied().unwrap_or_default();
@@ -109,24 +121,7 @@ fn plan_bash_table() {
 #[test]
 fn plan_zsh_table() {
     let rows = rows(include_str!("fixtures/plan-zsh.tsv"));
-    let mut wrong = Vec::new();
-    for row in &rows {
-        let verdict = read_only(&row.command);
-        let agrees = match row.verdict {
-            "allow" => verdict.is_ok(),
-            "deny" => verdict
-                .as_ref()
-                .is_err_and(|denial| !denial.message.is_empty()),
-            other => panic!("line {}: no verdict {other:?}", row.line),
-        };
-        if !agrees {
-            wrong.push(format!(
-                "line {}: {} {:?} ({}): got {verdict:?}",
-                row.line, row.verdict, row.command, row.why
-            ));
-        }
-    }
-    report("plan-zsh.tsv", &wrong);
+    report("plan-zsh.tsv", &wrong_verdicts(&rows));
     assert!(rows.len() >= 30, "{} rows", rows.len());
 }
 

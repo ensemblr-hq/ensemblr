@@ -129,10 +129,7 @@ impl SocketLock {
             if source.kind() == ErrorKind::WouldBlock {
                 SocketError::InUse(socket.to_owned())
             } else {
-                SocketError::Bind {
-                    path: socket.to_owned(),
-                    source,
-                }
+                bind_failed(socket)(source)
             }
         })?;
         Ok(Self(std::sync::Arc::new(LockedPath {
@@ -151,10 +148,7 @@ impl SocketLock {
             return Err(SocketError::InUse(path.clone()));
         }
         clear_stale(path)?;
-        let failed = |source| SocketError::Bind {
-            path: path.clone(),
-            source,
-        };
+        let failed = bind_failed(path);
         let listener = UnixListener::bind(path).map_err(failed)?;
         let metadata = fs::symlink_metadata(path).map_err(failed)?;
         let identity = (metadata.dev(), metadata.ino());
@@ -163,12 +157,8 @@ impl SocketLock {
             identity,
             lock: self,
         };
-        fs::set_permissions(&listening.lock.0.path, Permissions::from_mode(SOCKET_MODE)).map_err(
-            |source| SocketError::Bind {
-                path: listening.lock.0.path.clone(),
-                source,
-            },
-        )?;
+        fs::set_permissions(&listening.lock.0.path, Permissions::from_mode(SOCKET_MODE))
+            .map_err(bind_failed(&listening.lock.0.path))?;
         Ok(listening)
     }
 }

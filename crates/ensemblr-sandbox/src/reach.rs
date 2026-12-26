@@ -43,10 +43,8 @@ mod hosts;
 mod read_only;
 
 use hosts::network;
-pub use hosts::{
-    BROWSER_CONTROL_HOSTS, CLAUDE_HOSTS, CLAUDE_TELEMETRY_HOSTS, CODEX_HOSTS, FOLDER_ACCESS_HOSTS,
-    PI_HOSTS,
-};
+pub(crate) use hosts::{BROWSER_CONTROL_HOSTS, CLAUDE_TELEMETRY_HOSTS};
+pub use hosts::{CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS};
 
 /// How the sandbox shows a path and everything under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

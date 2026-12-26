@@ -72,7 +72,6 @@ pub struct ApprovalCard {
 /// Why a card asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Why {
-    /// The sentence.
     pub sentence: SharedString,
     /// How loud it is.
     pub tone: WhyTone,
@@ -94,7 +93,6 @@ pub enum WhyTone {
 pub struct Choice {
     /// Handed back with the user's answer.
     pub id: SharedString,
-    /// Its label.
     pub label: SharedString,
     /// What the answer covers beyond this call: its tooltip, and the line
     /// beside it on its own row under the answers to this call.

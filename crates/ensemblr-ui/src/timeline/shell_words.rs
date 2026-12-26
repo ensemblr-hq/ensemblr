@@ -125,22 +125,18 @@ pub fn summary(command: &str) -> Option<String> {
 }
 
 /// `command` with every secret in it masked: a token-like value of a flag
-/// or a setting, what follows Bearer, and long runs of hex or base64.
+/// or a setting, what follows Bearer, and long runs of hex or base64. A
+/// value that opens with a quote is hidden to the end of its shell argument,
+/// which may run past one word. Returns the result.
 #[must_use]
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
-    // A masked value's quoting, while its argument runs on: `--password "a b"`.
     let mut in_secret: Option<Quoting> = None;
     for piece in command.split_inclusive(char::is_whitespace) {
         if let Some(mut quoting) = in_secret {
             if let Some(at) = quoting.end(piece) {
-                // Only the closing quotes show of the argument's last word.
-                let (Some(last), Some(after)) = (piece.get(..at), piece.get(at..)) else {
-                    // Not a char boundary: show nothing and keep hiding.
-                    in_secret = Some(quoting);
-                    continue;
-                };
+                let (last, after) = piece.split_at(at);
                 masked.push_str(
                     last.get(last.trim_end_matches(QUOTES).len()..)
                         .unwrap_or_default(),
@@ -154,12 +150,15 @@ pub fn mask(command: &str) -> String {
             continue;
         }
         let word = piece.trim_end();
+        if word.is_empty() {
+            masked.push_str(piece);
+            continue;
+        }
         let space = piece.strip_prefix(word).unwrap_or_default();
         let after_lead = word.trim_start_matches(QUOTES);
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
-        // Where in `piece` a masked value starts, as a flag's or a setting's.
         let (hidden, value_at) = if follows_secret_flag(before) {
             (MASKED.to_owned(), Some(0))
         } else if let Some((name, _)) = core
@@ -178,8 +177,6 @@ pub fn mask(command: &str) -> String {
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        // A value that opens with a quote is hidden to the end of its shell
-        // argument, which may run past this word.
         in_secret = value_at
             .and_then(|at| piece.get(at..))
             .filter(|value| value.starts_with(QUOTES))
@@ -190,9 +187,7 @@ pub fn mask(command: &str) -> String {
         if in_secret.is_none() {
             masked.push_str(space);
         }
-        if !word.is_empty() {
-            before = word;
-        }
+        before = word;
     }
     masked
 }
@@ -352,7 +347,7 @@ pub(crate) fn is_path(token: &str) -> bool {
 }
 
 /// Whether `before`, the word before, says the next one is a secret: a
-/// secret's flag, or Bearer.
+/// secret's flag, or an authorization scheme. Returns it.
 fn follows_secret_flag(before: &str) -> bool {
     let before = before.trim_matches(['\'', '"']).to_ascii_lowercase();
     if before == "bearer" || before == "basic" {
@@ -387,7 +382,7 @@ fn cut(text: &str) -> String {
 
 /// `description` in the call's tense: "Check the tree" reads "Checking the
 /// tree" while it is `running` and "Checked the tree" once done. One already in
-/// a tense, or not led by a verb, stays as it is.
+/// a tense, or not led by a verb of [`VERBS`], stays as it is. Returns it.
 fn tensed(description: &str, running: bool) -> String {
     let (first, rest) = description
         .split_once(' ')
@@ -400,6 +395,9 @@ fn tensed(description: &str, running: bool) -> String {
         return description.to_owned();
     }
     let base = base_form(&lower);
+    if !VERBS.split_whitespace().any(|verb| verb == base) {
+        return description.to_owned();
+    }
     let verb = if running { present(&base) } else { past(&base) };
     let capital = first.chars().next().is_some_and(char::is_uppercase);
     let verb = if capital { capitalised(&verb) } else { verb };
@@ -413,8 +411,11 @@ fn tensed(description: &str, running: bool) -> String {
 /// A verb's base from its third person: "Lists" is "list", "Fetches"
 /// "fetch".
 fn base_form(verb: &str) -> String {
-    if verb == "does" {
-        return "do".to_owned();
+    if verb == "does" || verb == "goes" {
+        return verb.trim_end_matches("es").to_owned();
+    }
+    if let Some(stem) = verb.strip_suffix("ies").filter(|stem| stem.len() > 1) {
+        return format!("{stem}y");
     }
     let third = ["ches", "shes", "sses", "xes"]
         .iter()
@@ -428,13 +429,34 @@ fn base_form(verb: &str) -> String {
     stem.unwrap_or(verb).to_owned()
 }
 
+/// The verbs a description is re-tensed for, in their base form. Any other
+/// first word may not be a verb ("Full test run"), so it is left alone.
+const VERBS: &str = "add analyze append apply archive ask assert begin bisect build bump cat \
+    change check chop clean clear clone close collect commit compare compile compress compute \
+    configure confirm connect convert copy count create cut debug decode define delete deploy \
+    describe detect diff dig disable display do download drop dump echo edit enable encode ensure \
+    enumerate evaluate examine execute expand export extract fetch filter find finish fix flush \
+    format gather generate get give go grab grep group identify ignore import initialize inspect \
+    install investigate invoke join keep kill launch let link list load locate lock log look make \
+    map mark measure merge migrate modify monitor mount move open output package parse patch pause \
+    perform pin ping plan poll prepare preview print probe process produce profile prune publish \
+    pull push put query read rebase rebuild reload remove rename render repeat replace report \
+    reproduce request rerun reset resolve restart restore retrieve retry return reverse revert \
+    review rewrite run save scaffold scan search see select send serve set ship show shut sign \
+    simulate skip sleep sort split spot stage start stash stop store strip study summarize swap \
+    switch sync tag tail take test touch trace track trigger trim try tune type uninstall unlock \
+    unpack unzip update upgrade upload use validate verify view wait walk watch wipe wrap write zip";
+
 /// Verbs whose last letter doubles before -ing and -ed.
-const DOUBLED: [&str; 9] = [
-    "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship",
+const DOUBLED: [&str; 37] = [
+    "run", "get", "set", "put", "stop", "drop", "commit", "plan", "ship", "scan", "log", "skip",
+    "grep", "tag", "trim", "zip", "unzip", "pin", "map", "strip", "wrap", "rerun", "reset", "cut",
+    "let", "swap", "chop", "dig", "spot", "debug", "begin", "split", "shut", "grab", "cat",
+    "format", "output",
 ];
 
 /// Verbs whose past isn't -ed.
-const IRREGULAR: [(&str, &str); 20] = [
+const IRREGULAR: [(&str, &str); 28] = [
     ("run", "ran"),
     ("get", "got"),
     ("set", "set"),
@@ -455,8 +477,17 @@ const IRREGULAR: [(&str, &str); 20] = [
     ("keep", "kept"),
     ("begin", "began"),
     ("split", "split"),
+    ("rebuild", "rebuilt"),
+    ("rerun", "reran"),
+    ("reset", "reset"),
+    ("rewrite", "rewrote"),
+    ("shut", "shut"),
+    ("dig", "dug"),
+    ("sleep", "slept"),
+    ("output", "output"),
 ];
 
+/// `verb`, in its base form, in the past: "run" is "ran". Returns it.
 fn past(verb: &str) -> String {
     if let Some((_, past)) = IRREGULAR.iter().find(|(base, _)| *base == verb) {
         return (*past).to_owned();
@@ -475,6 +506,7 @@ fn past(verb: &str) -> String {
     format!("{verb}ed")
 }
 
+/// `verb`, in its base form, with -ing: "run" is "running". Returns it.
 fn present(verb: &str) -> String {
     if DOUBLED.contains(&verb) {
         return format!("{verb}{}ing", last(verb));

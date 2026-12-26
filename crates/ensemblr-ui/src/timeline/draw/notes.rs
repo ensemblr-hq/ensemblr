@@ -83,13 +83,23 @@ pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut A
         .into_any_element()
 }
 
-/// The last sentence of `text`, for a thinking block that streams.
+/// The last sentence of `text`, for a thinking block that streams. A mark
+/// ends a sentence only when a blank follows it, so "main.rs" and "v1.2" stay
+/// whole. Returns that sentence, trimmed.
 fn last_sentence(text: &str) -> String {
     let text = text.trim_end();
-    let cut = text
-        .trim_end_matches(['.', '!', '?'])
-        .rfind(['.', '!', '?', '\n'])
-        .map_or(0, |at| at + 1);
+    let body = text.trim_end_matches(['.', '!', '?']);
+    let cut = body
+        .char_indices()
+        .rev()
+        .find(|&(at, c)| {
+            c == '\n'
+                || matches!(c, '.' | '!' | '?')
+                    && body
+                        .get(at + 1..)
+                        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        })
+        .map_or(0, |(at, _)| at + 1);
     text.get(cut..).unwrap_or_default().trim().to_owned()
 }
 
@@ -238,7 +248,8 @@ fn ruled(middle: Div, cx: &App) -> AnyElement {
 
 /// A failure: the triangle, one sentence in body at the medium weight, a
 /// second line on what happens next, and only the recoveries it earns. A
-/// rate limit counts down. Announced as an alert.
+/// rate limit counts down. Announced as an alert. `column` draws the line
+/// `id` of `failure`, and `cx` gives the clock and theme. Returns it.
 pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App) -> AnyElement {
     let now = crate::clock::now_ms(cx);
     let countdown = failure
@@ -283,12 +294,10 @@ pub(super) fn failure(column: &Column, id: &Id, failure: &Failure, cx: &mut App)
                         .clone()
                         .map(|next| div().text_color(cx.theme().muted_foreground).child(next)),
                 )
-                .children(
-                    failure
-                        .command
-                        .clone()
-                        .map(|command| command_chip(id, command, cx)),
-                )
+                .children(failure.command.clone().map(|command| {
+                    let id = frame::element_id("failure-copy", id);
+                    crate::parts::command_chip(id, command, cx)
+                }))
                 .children(
                     failure
                         .detail
@@ -355,11 +364,6 @@ fn continue_switch(column: &Column, id: &Id, switch: &ContinueSwitch) -> AnyElem
                 }),
         )
         .into_any_element()
-}
-
-/// A command to run, as the shared chip with its Copy.
-fn command_chip(id: &Id, command: SharedString, cx: &App) -> AnyElement {
-    crate::parts::command_chip(frame::element_id("failure-copy", id), command, cx)
 }
 
 /// The line under a prompt that wasn't sent: why, and the buttons that get
@@ -536,4 +540,20 @@ fn menu(
                 })
                 .build(menu, window, cx)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_sentence;
+
+    #[test]
+    fn a_dot_inside_a_word_does_not_end_a_sentence() {
+        assert_eq!(
+            last_sentence("Look first. Now I will open main.rs"),
+            "Now I will open main.rs"
+        );
+        assert_eq!(last_sentence("Bump to v1.2"), "Bump to v1.2");
+        assert_eq!(last_sentence("One. Two."), "Two.");
+        assert_eq!(last_sentence("One\nTwo"), "Two");
+    }
 }

@@ -44,6 +44,7 @@ fn toward(from: Hsla, to: Hsla, share: f32) -> Hsla {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::contrast;
     use serde_json::{Map, Value};
 
     use super::toward_page;
@@ -55,22 +56,6 @@ mod tests {
         let byte = |at: usize| f64::from(u8::from_str_radix(&digits[at..at + 2], 16).unwrap());
         let alpha = digits.get(6..8).map_or(1., |_| byte(6) / 255.);
         [0, 2, 4].map(|at| byte(at) * alpha + base[at / 2] * (1. - alpha))
-    }
-
-    fn contrast(one: [f64; 3], other: [f64; 3]) -> f64 {
-        let luminance = |color: [f64; 3]| {
-            let [r, g, b] = color.map(|channel| {
-                let value = channel / 255.;
-                if value <= 0.040_45 {
-                    value / 12.92
-                } else {
-                    ((value + 0.055) / 1.055).powf(2.4)
-                }
-            });
-            0.2126 * r + 0.7152 * g + 0.0722 * b
-        };
-        let (one, other) = (luminance(one), luminance(other));
-        (one.max(other) + 0.05) / (one.min(other) + 0.05)
     }
 
     /// Every theme either app can show, with its colours.

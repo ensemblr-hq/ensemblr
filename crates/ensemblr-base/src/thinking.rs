@@ -60,17 +60,7 @@ impl ThinkingLevel {
         supported
             .iter()
             .copied()
-            .min_by_key(|level| (self.rank().abs_diff(level.rank()), level.rank()))
-    }
-
-    const fn rank(self) -> u8 {
-        match self {
-            Self::Low => 0,
-            Self::Medium => 1,
-            Self::High => 2,
-            Self::Xhigh => 3,
-            Self::Max => 4,
-        }
+            .min_by_key(|level| ((self as u8).abs_diff(*level as u8), *level))
     }
 }
 

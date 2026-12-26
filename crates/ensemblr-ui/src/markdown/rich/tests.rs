@@ -13,6 +13,7 @@ use gpui_component::text::TextView;
 
 use super::plot::{self, Mark};
 use super::{Answers, Media, Resolver, Resolving, Shown, store};
+use crate::markdown::tests::settle;
 use crate::test_support::click;
 
 thread_local! {
@@ -417,6 +418,8 @@ impl Render for Answer {
     }
 }
 
+/// Opens a window showing `markdown`, its pictures through `media`, drawn until
+/// it has settled, and returns its context from `cx`.
 fn open<'a>(
     markdown: &'static str,
     media: Option<Arc<dyn Resolver>>,
@@ -427,12 +430,7 @@ fn open<'a>(
         let view = cx.new(|_| Answer { markdown, media });
         Root::new(view, window, cx)
     });
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    }
+    settle(cx, 3);
     cx
 }
 
@@ -459,6 +457,22 @@ fn copy_puts_the_charts_data_on_the_clipboard_as_tsv(cx: &mut TestAppContext) {
     click("chart-copy-0", cx);
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("m\ts\nJan\t1\nFeb\t2\n"));
+}
+
+#[gpui::test]
+fn a_charts_copied_mark_goes_when_the_pointer_leaves(cx: &mut TestAppContext) {
+    let cx = open(CHART, None, cx);
+    click("chart-copy-0", cx);
+    assert!(cx.debug_bounds("chart-copied-0").is_some());
+    cx.simulate_mouse_move(
+        gpui::point(gpui::px(900.), gpui::px(900.)),
+        None,
+        gpui::Modifiers::default(),
+    );
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    assert!(cx.debug_bounds("chart-copied-0").is_none());
 }
 
 #[test]

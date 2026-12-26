@@ -5,7 +5,7 @@
 # the household's services on the same disk, so a check builds without debug
 # info, needs 120 GB free to start and stops once less than 60 GB is left.
 #
-# Usage: scripts/linux-remote.sh preflight | check | clean
+# Usage: scripts/linux-remote.sh check | clean
 set -euo pipefail
 
 host=${ENSEMBLR_LINUX_HOST:-bigtasty}
@@ -100,11 +100,11 @@ scope_inactive() {
 }
 
 # Refuses deletion at ROOT if mountinfo is unreadable, malformed or lists
-# a mount at or below ROOT. The second argument lets fixtures supply mountinfo.
+# a mount at or below ROOT.
 check_mounts() {
     local root=$1 mountinfo line mount
     local -a fields
-    if ! mountinfo=$(cat -- "${2:-/proc/self/mountinfo}") || [[ -z $mountinfo ]]; then
+    if ! mountinfo=$(cat /proc/self/mountinfo) || [[ -z $mountinfo ]]; then
         echo "linux-remote: keeping $root (could not read mountinfo)" >&2
         return 125
     fi
@@ -344,10 +344,9 @@ run_on_host() {
 main() {
     [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || fail "'$host' isn't a plain SSH host name"
     case "${1-}" in
-        preflight) ssh "${ssh_options[@]}" "$host" bash --noprofile --norc -c true || fail "$host is unreachable" ;;
         check) run_on_host check ;;
         clean) run_on_host clean ;;
-        *) fail "usage: linux-remote.sh preflight | check | clean" ;;
+        *) fail "usage: linux-remote.sh check | clean" ;;
     esac
 }
 

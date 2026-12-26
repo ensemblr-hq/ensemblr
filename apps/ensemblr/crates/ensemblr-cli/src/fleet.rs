@@ -301,6 +301,13 @@ async fn listen(client: &Client, args: ListenArgs) -> Result<(), CliError> {
     out(&format!("Listens: {}\n", describe(&view.setting)))
 }
 
+/// Runs `fleet hostname add|remove` through `client` and prints what this
+/// Machine's hostnames are afterwards.
+///
+/// # Errors
+///
+/// [`CliError::Usage`] outside a Fleet, or when `remove` names a hostname
+/// this Machine doesn't have; otherwise what the daemon refuses.
 async fn hostname(client: &Client, command: HostnameCommand) -> Result<(), CliError> {
     let view = client.fleet_view().await?;
     let Some(me) = view.me else {
@@ -317,6 +324,12 @@ async fn hostname(client: &Client, command: HostnameCommand) -> Result<(), CliEr
             format!("Added {host}.")
         }
         HostnameCommand::Remove { host } => {
+            if !hostnames.contains(&host) {
+                return Err(CliError::Usage(format!(
+                    "{host} isn't one of this Machine's hostnames: {}",
+                    join_or_none(hostnames.into_iter())
+                )));
+            }
             hostnames.retain(|existing| *existing != host);
             format!("Removed {host}.")
         }

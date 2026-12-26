@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
-use cpal::{SampleFormat, StreamConfig};
+use cpal::{ErrorKind, SampleFormat, StreamConfig};
 
 use crate::DictationError;
 use crate::engine::audio::{WHISPER_RATE, append_mono_samples, note_failure, resample};
@@ -71,6 +71,21 @@ impl Recorded {
         }
         self.samples.extend(mono.iter().take(room));
         level
+    }
+
+    /// Takes in what `cpal` reported about the running stream, through its
+    /// error callback.
+    ///
+    /// An overload, a move to another default device and refused real-time
+    /// scheduling leave the stream running, so the take goes on. Anything
+    /// else ends it.
+    fn stream_error(&mut self, error: &cpal::Error) {
+        if !matches!(
+            error.kind(),
+            ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+        ) {
+            self.fail(error.to_string());
+        }
     }
 
     fn fail(&mut self, reason: String) {
@@ -244,7 +259,13 @@ fn run(
     }
 }
 
-/// The default input device's stream, playing.
+/// The default input device's stream, playing, feeding `shared` and keeping
+/// at most `limit` of audio.
+///
+/// # Errors
+///
+/// [`DictationError::NoMicrophone`] without a usable input device,
+/// [`DictationError::Capture`] when the stream can't be opened or started.
 fn open(shared: &Arc<Shared>, limit: Duration) -> Result<cpal::Stream, DictationError> {
     let device = cpal::default_host()
         .default_input_device()
@@ -277,7 +298,7 @@ fn open(shared: &Arc<Shared>, limit: Duration) -> Result<cpal::Stream, Dictation
             },
             move |error| {
                 if let Some(recorded) = for_error.recorded().as_mut() {
-                    recorded.fail(error.to_string());
+                    recorded.stream_error(&error);
                 }
             },
             None,
@@ -293,6 +314,8 @@ fn open(shared: &Arc<Shared>, limit: Duration) -> Result<cpal::Stream, Dictation
 mod tests {
     use std::time::Duration;
 
+    use cpal::ErrorKind;
+
     use super::Recorded;
 
     #[test]
@@ -305,6 +328,24 @@ mod tests {
         assert_eq!(recorded.samples.len(), 4);
         assert!(recorded.full);
         assert_eq!(recorded.elapsed(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_glitch_or_a_change_of_device_keeps_the_take_going() {
+        let mut recorded = Recorded::new(16_000, 1, Duration::from_secs(1));
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::DeviceChanged,
+            ErrorKind::RealtimeDenied,
+        ] {
+            recorded.stream_error(&kind.into());
+        }
+        recorded.take_in(&[0.5; 10]);
+        assert_eq!(recorded.failed, None);
+        assert_eq!(recorded.samples.len(), 10);
+
+        recorded.stream_error(&ErrorKind::DeviceNotAvailable.into());
+        assert!(recorded.failed.is_some());
     }
 
     #[test]

@@ -7,6 +7,9 @@ use super::lex::Segment;
 /// How deep `bash -c` and `nix develop -c` are followed.
 pub(super) const MAX_DEPTH: u8 = 4;
 
+/// `flock`'s options whose value is the next word.
+const FLOCK_VALUED: &[&str] = &["-w", "-E", "--timeout", "--conflict-exit-code"];
+
 /// Words that come before a segment's command without being it.
 const KEYWORDS: &[&str] = &[
     "if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
@@ -33,7 +36,7 @@ pub(super) fn basename(word: &str) -> &str {
 
 /// `words` past the wrappers that run the command after them: `env`,
 /// `time`, `nice`, `sudo`, `doas`, `timeout`, `nohup`, `exec`, `command`,
-/// `builtin`, with their options.
+/// `builtin`, with their options, and `flock` with its lock file.
 pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
     while let Some((&head, rest)) = words.split_first() {
         words = match basename(head) {
@@ -57,6 +60,7 @@ pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
                 let rest = options(rest, &["-s", "-k", "--signal", "--kill-after"]);
                 rest.get(1..).unwrap_or_default()
             }
+            "flock" => options(rest, FLOCK_VALUED).get(1..).unwrap_or_default(),
             "time" | "nohup" | "exec" | "command" | "builtin" => options(rest, &[]),
             _ => return words,
         };
@@ -65,7 +69,7 @@ pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
 }
 
 /// `words` past their leading options, `valued` ones with the word after.
-fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
+pub(super) fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
     while let Some((&word, rest)) = words.split_first() {
         if word == "--" {
             return rest;
@@ -73,7 +77,7 @@ fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
         if !word.starts_with('-') || word == "-" {
             break;
         }
-        words = if valued.contains(&word) {
+        words = if takes_next(word, valued) {
             rest.get(1..).unwrap_or_default()
         } else {
             rest
@@ -82,16 +86,34 @@ fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
     words
 }
 
+/// Whether `option`, a word starting with `-`, takes the word after it as
+/// its value: it is one of `valued`, or a cluster of short options whose
+/// first valued letter is its last. A value written onto the letter is part
+/// of the word.
+fn takes_next(option: &str, valued: &[&str]) -> bool {
+    if option.starts_with("--") {
+        return valued.contains(&option);
+    }
+    let mut letters = option.chars().skip(1);
+    let found = letters.any(|letter| {
+        valued
+            .iter()
+            .any(|flag| flag.len() == 2 && flag.ends_with(letter))
+    });
+    found && letters.next().is_none()
+}
+
 /// What a shell or a dev shell runs instead of itself.
 pub(super) enum Inner<'a, 'b> {
-    /// `bash -c '<script>'`.
+    /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
     Script(&'a str),
     /// `nix develop … -c <command…>`.
     Words(&'b [&'a str]),
 }
 
-/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …) or
-/// a dev shell (`nix develop -c`, `nix shell --command`), if they do.
+/// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …), a
+/// dev shell (`nix develop -c`, `nix shell --command`) or as `flock`'s `-c`
+/// script, which is what [`unwrap`] leaves of it, if they do.
 pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
     let (&head, rest) = words.split_first()?;
     match basename(head) {
@@ -111,6 +133,7 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             }
             None
         }
+        "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
         "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
             let at = rest
                 .iter()

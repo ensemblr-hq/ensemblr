@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::{
-    ALWAYS_ASK, AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass, allowance_key,
-    classify, decide, effective_mode,
+    AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass, allowance_key, classify,
+    decide, effective_mode,
 };
 use crate::config::{RepoLayer, RepoRule, RuleMatch, UserConfig};
 
@@ -380,17 +380,5 @@ fn a_mode_is_written_as_config_json_writes_it() {
             json!("approval-required"),
             json!("read-only")
         ]
-    );
-}
-
-#[test]
-fn the_always_ask_operations_are_distinct_snake_case_names() {
-    let distinct: BTreeSet<_> = ALWAYS_ASK.iter().collect();
-
-    assert_eq!(distinct.len(), ALWAYS_ASK.len());
-    assert!(
-        ALWAYS_ASK
-            .iter()
-            .all(|op| { !op.is_empty() && op.chars().all(|c| c == '_' || c.is_ascii_lowercase()) })
     );
 }

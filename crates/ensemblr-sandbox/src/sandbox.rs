@@ -7,10 +7,13 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ensemblr_base::AccessLevel;
 use serde_json::{Value, json};
 use tokio::fs::DirBuilder;
+use tokio::process::Command;
+use tokio::time::timeout;
 
 use crate::network::HostPattern;
 use crate::platform;
@@ -545,6 +548,34 @@ async fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
         .await?;
     file.write_all(contents).await?;
     file.flush().await
+}
+
+/// How long a probe of a sandbox gets.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Runs `probe`, a command that tries a sandbox, for at most
+/// [`PROBE_TIMEOUT`].
+///
+/// # Errors
+///
+/// What went wrong: the last line it wrote to its standard error, else how
+/// it exited, why it couldn't run, or that it took too long.
+pub(crate) async fn probed(probe: &mut Command) -> Result<(), String> {
+    match timeout(PROBE_TIMEOUT, probe.output()).await {
+        Ok(Ok(output)) if output.status.success() => Ok(()),
+        Ok(Ok(output)) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(stderr.trim().lines().last().map_or_else(
+                || format!("it exited with {}", output.status),
+                str::to_owned,
+            ))
+        }
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err(format!(
+            "it didn't finish within {} seconds",
+            PROBE_TIMEOUT.as_secs()
+        )),
+    }
 }
 
 #[cfg(test)]

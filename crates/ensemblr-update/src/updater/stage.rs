@@ -177,7 +177,9 @@ impl Updater {
 
     /// Turns a verified artifact into what the daemon swaps in:
     /// the unpacked and checked bundle on macOS, the executable AppImage with
-    /// its signature beside it on Linux.
+    /// its signature beside it on Linux. `artifact` is the verified download,
+    /// `signature` its signature and `version` the release. Returns where the
+    /// staged copy is.
     pub(super) fn unpack(
         &self,
         artifact: &Path,
@@ -189,19 +191,10 @@ impl Updater {
                 let destination = self.staged_location(version);
                 let from = self.layout.private_parent(artifact, false)?;
                 let into = self.layout.private_parent(&destination, true)?;
-                let source = artifact
-                    .file_name()
-                    .ok_or(std::io::ErrorKind::InvalidInput)
-                    .map_err(std::io::Error::from)?;
-                let name = destination
-                    .file_name()
-                    .ok_or(std::io::ErrorKind::InvalidInput)
-                    .map_err(std::io::Error::from)?;
+                let source = leaf_name(artifact)?;
+                let name = leaf_name(&destination)?;
                 let sig = signature_beside(&destination);
-                let sig = sig
-                    .file_name()
-                    .ok_or(std::io::ErrorKind::InvalidInput)
-                    .map_err(std::io::Error::from)?;
+                let sig = leaf_name(&sig)?;
                 from.file(source, rustix::fs::OFlags::RDONLY, MAX_ARTIFACT_BYTES)?
                     .set_permissions(fs::Permissions::from_mode(0o700))?;
                 into.write(sig, signature.as_bytes(), MAX_SIGNATURE_BYTES)?;
@@ -389,7 +382,8 @@ impl Updater {
 
     /// Checks the staged copy again before it goes in. On Linux the AppImage
     /// against the signature kept beside it, under its asset name; on macOS
-    /// the bundle against the requirement and the release.
+    /// the bundle against the requirement and the release. `staged` is that
+    /// copy. Returns nothing when it passes.
     pub(super) fn verify_staged(&self, staged: &Staged) -> Result<(), UpdateError> {
         match self.config.target.platform() {
             Platform::Linux => {
@@ -399,18 +393,11 @@ impl Updater {
                     .artifact_name(&staged.version, self.config.target);
                 let parent = self.layout.private_parent(&staged.path, false)?;
                 let signature = signature_beside(&staged.path);
-                let leaf = signature
-                    .file_name()
-                    .ok_or(std::io::ErrorKind::InvalidInput)
-                    .map_err(std::io::Error::from)?;
-                let signature = String::from_utf8(parent.read(leaf, MAX_SIGNATURE_BYTES)?)
-                    .map_err(|error| VerifyError::SignatureMalformed(error.to_string()))?;
-                let leaf = staged
-                    .path
-                    .file_name()
-                    .ok_or(std::io::ErrorKind::InvalidInput)
-                    .map_err(std::io::Error::from)?;
-                let mut artifact = parent.copy_file(leaf, MAX_ARTIFACT_BYTES)?;
+                let signature =
+                    String::from_utf8(parent.read(leaf_name(&signature)?, MAX_SIGNATURE_BYTES)?)
+                        .map_err(|error| VerifyError::SignatureMalformed(error.to_string()))?;
+                let mut artifact =
+                    parent.copy_file(leaf_name(&staged.path)?, MAX_ARTIFACT_BYTES)?;
                 verify::verify_reader(
                     &mut artifact,
                     &signature,
@@ -462,4 +449,13 @@ fn lift_verify(error: VerifyError) -> UpdateError {
         VerifyError::Cancelled => UpdateError::Cancelled,
         other => other.into(),
     }
+}
+
+/// The last part of `path`, for a file call relative to its open folder.
+///
+/// # Errors
+///
+/// [`std::io::ErrorKind::InvalidInput`] when `path` has no file name.
+fn leaf_name(path: &Path) -> std::io::Result<&std::ffi::OsStr> {
+    Ok(path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?)
 }
