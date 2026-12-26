@@ -91,6 +91,53 @@ const BUN_COMMANDS: &[&str] = &[
     "audit", "info", "why",
 ];
 
+/// pnpm's and Yarn's own commands: any other first word runs a package
+/// script.
+const MANAGER_COMMANDS: &[&str] = &[
+    "add",
+    "audit",
+    "bin",
+    "cache",
+    "config",
+    "create",
+    "dedupe",
+    "deploy",
+    "dlx",
+    "env",
+    "exec",
+    "fetch",
+    "global",
+    "help",
+    "i",
+    "import",
+    "info",
+    "init",
+    "install",
+    "licenses",
+    "link",
+    "list",
+    "ls",
+    "outdated",
+    "pack",
+    "patch",
+    "prune",
+    "publish",
+    "rebuild",
+    "remove",
+    "rm",
+    "root",
+    "setup",
+    "store",
+    "unlink",
+    "up",
+    "update",
+    "upgrade",
+    "version",
+    "why",
+    "workspace",
+    "workspaces",
+];
+
 /// Cargo's options before its subcommand whose value is the next word.
 const CARGO_VALUED: &[&str] = &["--manifest-path", "--config", "-Z", "--color", "-C"];
 
@@ -164,6 +211,13 @@ fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
                 && !first.starts_with('-')
                 && !first.contains(['/', '.'])
                 && !BUN_COMMANDS.contains(&first) =>
+        {
+            script(rest)
+        }
+        "pnpm" | "yarn"
+            if !first.is_empty()
+                && !first.starts_with('-')
+                && !MANAGER_COMMANDS.contains(&first) =>
         {
             script(rest)
         }
@@ -254,6 +308,17 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_script_pnpm_or_yarn_runs_without_run_is_held() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("pnpm build").as_deref(), Some("run build"));
+        assert_eq!(label("yarn lint").as_deref(), Some("run lint"));
+        assert_eq!(label("pnpm install").as_deref(), Some("pnpm install"));
+        assert_eq!(label("yarn why left-pad"), None);
     }
 
     #[test]
