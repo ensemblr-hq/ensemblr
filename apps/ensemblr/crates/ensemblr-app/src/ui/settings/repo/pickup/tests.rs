@@ -2,19 +2,21 @@
 //! pickups and scope the picked Workspace's file should hold.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use ensemblr_client::AutomationView;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::paths::Places;
 use ensemblr_ui::dialog;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use super::PickupSection;
 use super::form::{self, PickupForm};
-use crate::model::automations::testing::list;
+use crate::model::automations::testing::{list, view as command_view};
 use crate::model::pickup::Field;
 use crate::model::pickup::testing::{name, pickup, view};
 use crate::model::pickup_choices::{List, Sources};
@@ -42,7 +44,8 @@ fn held() -> PickupSettings {
         pickups: std::iter::once((name("build"), block)).collect(),
         scope: PickupScope {
             linear_teams: vec!["WEB".to_owned()],
-            ..PickupScope::default()
+            linear_projects: vec!["Site".to_owned()],
+            kaneo_projects: vec!["OPS".to_owned()],
         },
     }
 }
@@ -76,16 +79,17 @@ struct Rig<'a> {
 fn listed() -> Value {
     let held = held();
     let block = &held.pickups[&name("build")];
-    let shown = list(
-        vec![view(
-            "build",
-            block,
-            AutomationState::On,
-            held.scope.clone(),
-        )],
-        false,
-    );
-    let mut answer = to_json(shown);
+    answer_listing(view(
+        "build",
+        block,
+        AutomationState::On,
+        held.scope.clone(),
+    ))
+}
+
+/// The daemon's answer to a list of automations that holds `only`.
+fn answer_listing(only: AutomationView) -> Value {
+    let mut answer = to_json(list(vec![only], false));
     answer["type"] = json!("automation");
     answer["answer"] = json!("listed");
     json!({"ok": answer})
@@ -106,21 +110,42 @@ impl<'a> Rig<'a> {
 
     /// The rig on a daemon that answers a pickup write with `written`.
     fn answering(written: Value, cx: &'a mut TestAppContext) -> Self {
+        Self::serving(written, listed(), cx)
+    }
+
+    /// The rig on a daemon that answers a pickup write with `written` and
+    /// every automation request with `answer`.
+    fn serving(written: Value, answer: Value, cx: &'a mut TestAppContext) -> Self {
+        let read = Arc::new(Mutex::new(to_json(settings_view())));
+        Self::holding(read, Arc::new(Mutex::new(written)), answer, cx)
+    }
+
+    /// The rig on a daemon that answers a read of the settings with what
+    /// `read` holds then, a pickup write with what `written` holds then, and
+    /// every automation request with `answer`.
+    fn holding(
+        read: Arc<Mutex<Value>>,
+        written: Arc<Mutex<Value>>,
+        answer: Value,
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         FakeDaemon::allow(cx);
         cx.update(gpui_component::init);
         cx.update(ensemblr_ui::theme::init);
         cx.update(|cx| cx.set_global(Choices(Sources::default())));
-        let read = to_json(settings_view());
-        let answer = listed();
         let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
             Some("subscribe_workspaces") => subscribed(
                 &json!([to_json(project(1, "concierge"))]),
                 &json!([to_json(workspace(1, 1, "warm-otter"))]),
             ),
             Some("read_repo_settings") => {
-                json!({"ok": {"type": "repo_settings", "view": read}})
+                let read = read.lock().unwrap_or_else(PoisonError::into_inner);
+                json!({"ok": {"type": "repo_settings", "view": *read}})
             }
-            Some("write_pickup") => written.clone(),
+            Some("write_pickup") => {
+                let written = written.lock().unwrap_or_else(PoisonError::into_inner);
+                written.clone()
+            }
             Some("automation") => answer.clone(),
             _ => done(),
         });
@@ -196,6 +221,56 @@ impl<'a> Rig<'a> {
         self.window.update(|window, cx| {
             input.update(cx, |input, cx| input.set_value(text, window, cx));
         });
+    }
+
+    /// Draws a frame and gives where the element probed as `probe`, which
+    /// must be in it, was drawn.
+    fn drawn(&mut self, probe: &str) -> Bounds<Pixels> {
+        ensemblr_ui::probe::clear();
+        self.window.update(|window, _| window.refresh());
+        self.window.run_until_parked();
+        ensemblr_ui::probe::bounds(probe).expect("the element draws")
+    }
+
+    /// Clicks the element probed as `probe`.
+    fn click(&mut self, probe: &str) {
+        let at = self.drawn(probe).center();
+        self.window.simulate_click(at, gpui::Modifiers::none());
+    }
+
+    /// The automation requests sent that ask for `op`.
+    fn asked(&self, op: &str) -> Vec<Value> {
+        let sent = self.fake.requests("automation");
+        sent.into_iter()
+            .filter(|request| request["op"] == op)
+            .collect()
+    }
+
+    /// Whether a request of the section's is on its way to the daemon.
+    fn pending(&mut self) -> bool {
+        let automations = self
+            .section
+            .read_with(self.window, |section, _| section.automations.clone());
+        automations.read_with(self.window, |automations, _| automations.pending())
+    }
+
+    /// Clicks the × at the right end of the scope chip probed as `probe`.
+    fn remove_chip(&mut self, probe: &str) {
+        let chip = self.drawn(probe);
+        let at = gpui::point(chip.right() - gpui::px(10.), chip.center().y);
+        self.window.simulate_click(at, gpui::Modifiers::none());
+    }
+
+    /// The `next` of every pickup write sent, once there are `count`.
+    fn all_written(&mut self, count: usize) -> Vec<PickupSettings> {
+        let fake = &self.fake;
+        wait_until(self.window, |_| {
+            fake.requests("write_pickup").len() >= count
+        });
+        let sent = fake.requests("write_pickup");
+        let next = sent.iter().map(|sent| sent["next"].clone());
+        next.map(|next| serde_json::from_value(next).expect("next"))
+            .collect()
     }
 
     /// Presses the top dialog's button.
@@ -323,7 +398,7 @@ fn a_refused_write_is_said_over_the_rows_only(cx: &mut TestAppContext) {
 
     section.read_with(rig.window, |section, cx| {
         assert_eq!(
-            section.refused.as_deref(),
+            section.refused(cx).map(AsRef::<str>::as_ref),
             Some(crate::strings::pickup::FILE_CHANGED.get())
         );
         assert_eq!(section.settings.read(cx).failure(), None);
@@ -350,4 +425,152 @@ fn removing_a_pickup_asks_first_then_drops_its_block(cx: &mut TestAppContext) {
     let next = rig.written();
     assert!(next.pickups.is_empty());
     assert_eq!(next.scope, held().scope);
+}
+
+#[gpui::test]
+fn a_command_turned_into_a_pickup_is_not_approved_from_the_pickups_row(cx: &mut TestAppContext) {
+    let merged = command_view("build", "just audit", AutomationState::Off);
+    let done = json!({"ok": {"type": "done"}});
+    let mut rig = Rig::serving(done, answer_listing(merged), cx);
+
+    rig.click("pickup-switch-0");
+
+    assert!(!rig.pending(), "a row that isn't merged sends nothing");
+    assert_eq!(rig.asked("enable"), Vec::<Value>::new());
+    assert!(
+        ensemblr_ui::probe::bounds("pickup-run-now-0").is_none(),
+        "nor offers to run the command under it"
+    );
+}
+
+#[gpui::test]
+fn a_pickup_turned_into_a_command_is_approved_as_the_row_shows_it(cx: &mut TestAppContext) {
+    let block = held().pickups[&name("build")].clone();
+    let merged = view("audit", &block, AutomationState::Off, held().scope);
+    let done = json!({"ok": {"type": "done"}});
+    let mut rig = Rig::serving(done, answer_listing(merged), cx);
+
+    rig.click("pickup-switch-0");
+
+    wait_until(rig.window, |_| {
+        rig.fake
+            .requests("automation")
+            .iter()
+            .any(|request| request["op"] == "enable")
+    });
+    assert_eq!(
+        rig.asked("enable")[0]["shown"],
+        to_json(block.action.shown())
+    );
+}
+
+#[gpui::test]
+fn editing_each_field_of_a_pickup_writes_what_the_fields_spell(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let form = rig.open(Some("build"));
+    rig.set(&form, |form| &form.marker, "Queued");
+    let prompt = form.read_with(rig.window, |form, _| form.prompt.clone());
+    rig.window.update(|window, cx| {
+        prompt.update(cx, |input, cx| input.set_value("/build", window, cx));
+    });
+    rig.set(&form, |form| &form.every, "2h");
+    rig.set(&form, |form| &form.at_most, "5");
+
+    rig.submit();
+
+    let mut expected = pickup("Queued", "/build", "2h");
+    if let Action::Pickup { max_active, .. } = &mut expected.action {
+        *max_active = PickupLimit::new(5).expect("in range");
+    }
+    let next = rig.written();
+    assert_eq!(next.pickups.get(&name("build")), Some(&expected));
+    assert_eq!(next.scope, held().scope);
+}
+
+#[gpui::test]
+fn each_scope_list_takes_an_entry(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let lists = [List::LinearTeams, List::LinearProjects, List::KaneoProjects];
+
+    for (sent, list) in lists.into_iter().enumerate() {
+        let section = rig.section.clone();
+        section.update(rig.window, |section, cx| {
+            section.change_scope(list, cx, |entries| entries.push("NEW".to_owned()));
+        });
+        let next = rig.all_written(sent + 1).remove(sent);
+        let mut expected = list.of(&held().scope).to_vec();
+        expected.push("NEW".to_owned());
+        assert_eq!(list.of(&next.scope), expected, "{list:?}");
+        assert_eq!(next.pickups, held().pickups);
+    }
+}
+
+#[gpui::test]
+fn each_scope_chip_removes_its_entry(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let lists = [List::LinearTeams, List::LinearProjects, List::KaneoProjects];
+
+    for (sent, list) in lists.into_iter().enumerate() {
+        let settings = rig
+            .section
+            .read_with(rig.window, |section, _| section.settings.clone());
+        wait_until(rig.window, |cx| {
+            settings.read_with(cx, |settings, _| !settings.pending())
+        });
+        rig.remove_chip(&format!("pickup-chip-{list:?}-0"));
+        let next = rig.all_written(sent + 1).remove(sent);
+        assert_eq!(list.of(&next.scope), Vec::<String>::new(), "{list:?}");
+    }
+}
+
+#[gpui::test]
+fn an_edit_made_under_the_dialog_is_never_written_over(cx: &mut TestAppContext) {
+    let read = Arc::new(Mutex::new(to_json(settings_view())));
+    let written = Arc::new(Mutex::new(json!({"err": {"code": "settings_changed"}})));
+    let (file, answer) = (Arc::clone(&read), Arc::clone(&written));
+    let mut rig = Rig::holding(read, written, listed(), cx);
+    let form = rig.open(Some("build"));
+    let mut theirs = settings_view();
+    let block = pickup("Ready for agent", "/theirs", "15m");
+    theirs.pickup.pickups.insert(name("build"), block);
+    *file.lock().unwrap_or_else(PoisonError::into_inner) = to_json(&theirs);
+    rig.set(&form, |form| &form.every, "1h");
+    rig.submit();
+    let settings = rig
+        .section
+        .read_with(rig.window, |section, _| section.settings.clone());
+    wait_until(rig.window, |cx| {
+        settings.read_with(cx, |settings, _| {
+            !settings.pending() && settings.view().map(|view| &view.pickup) == Some(&theirs.pickup)
+        })
+    });
+
+    rig.submit();
+    rig.window.run_until_parked();
+
+    assert!(form.read_with(rig.window, |form, cx| form.next(cx).is_none()));
+    assert_eq!(
+        rig.fake.requests("write_pickup").len(),
+        1,
+        "no second write"
+    );
+
+    *answer.lock().unwrap_or_else(PoisonError::into_inner) = json!({"ok": {
+        "type": "workspace",
+        "summary": to_json(workspace(1, 1, "warm-otter")),
+        "notices": [],
+    }});
+    rig.window.update(|window, cx| {
+        use gpui_component::WindowExt as _;
+        window.close_dialog(cx);
+    });
+    let form = rig.open(Some("build"));
+    rig.set(&form, |form| &form.every, "1h");
+    rig.submit();
+
+    let next = rig.all_written(2).remove(1);
+    assert_eq!(
+        next.pickups.get(&name("build")),
+        Some(&pickup("Ready for agent", "/theirs", "1h"))
+    );
 }

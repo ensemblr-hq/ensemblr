@@ -5,10 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use ensemblr_core::AutomationName;
+use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::IssueSource;
+use ensemblr_core::{AutomationName, WorkspaceId};
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -55,8 +56,11 @@ pub(super) fn open(target: Target, window: &mut Window, cx: &mut App) -> Entity<
 /// The dialog.
 pub(super) struct PickupForm {
     target: Target,
-    /// The block's text when the dialog opened; `None` adds one.
-    was: Option<Draft>,
+    /// The Workspace the dialog opened on: the only one it writes to.
+    workspace: Option<WorkspaceId>,
+    /// The edited block as the file held it when the dialog opened; `None`
+    /// adds one.
+    opened: Option<Automation>,
     pub(super) name: Entity<InputState>,
     pub(super) marker: Entity<InputState>,
     pub(super) prompt: Entity<TextareaState>,
@@ -65,6 +69,18 @@ pub(super) struct PickupForm {
     /// The fields the user has left, whose problems show.
     pub(super) left: BTreeSet<Field>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// The Workspace the picked file was read from and, when a block is edited,
+/// that block as the file holds it.
+fn opened(target: &Target, cx: &App) -> (Option<WorkspaceId>, Option<Automation>) {
+    let Some(view) = target.settings.read(cx).view() else {
+        return (None, None);
+    };
+    let block = target
+        .editing
+        .and_then(|name| view.pickup.pickups.get(&name).cloned());
+    (view.workspace, block)
 }
 
 /// The draft the block `editing` of the picked file fills the form with.
@@ -125,10 +141,11 @@ impl PickupForm {
         );
         subscriptions.push(cx.observe(&target.choices, |_, _, cx| cx.notify()));
         subscriptions.push(cx.observe(&target.settings, |_, _, cx| cx.notify()));
-        let was = target.editing.map(|_| draft);
+        let (workspace, opened) = opened(&target, cx);
         Self {
             target,
-            was,
+            workspace,
+            opened,
             name,
             marker,
             prompt,
@@ -178,9 +195,25 @@ impl PickupForm {
         )
     }
 
-    /// What the file holds once the fields are written; `None` while one has
-    /// a problem.
+    /// Whether the file is no longer the one the fields were filled from:
+    /// another Workspace is picked, or the edited block changed or went.
+    fn stale(&self, cx: &App) -> bool {
+        self.target.settings.read(cx).view().is_some_and(|view| {
+            view.workspace != self.workspace
+                || self
+                    .target
+                    .editing
+                    .is_some_and(|name| view.pickup.pickups.get(&name) != self.opened.as_ref())
+        })
+    }
+
+    /// What the file holds now and what it holds once the fields are written
+    /// over that; `None` while a field has a problem, or once the form is
+    /// [`Self::stale`], so a change the user hasn't seen is never written over.
     pub(super) fn next(&self, cx: &App) -> Option<(PickupSettings, PickupSettings)> {
+        if self.stale(cx) {
+            return None;
+        }
         let was = self.target.settings.read(cx).view()?.pickup.clone();
         let (name, block) = self.draft(cx).built(&self.taken(cx))?;
         let next = pickup::with_pickup(&was, name, block);
@@ -295,12 +328,15 @@ impl PickupForm {
         )
     }
 
-    /// Whether the marker or prompt differ from what the dialog opened with.
+    /// Whether saving turns the merged pickup off once the change is merged.
     fn turns_off(&self, cx: &App) -> bool {
-        self.was.as_ref().is_some_and(|was| {
-            let now = self.draft(cx);
-            was.marker.trim() != now.marker.trim() || was.prompt.trim() != now.prompt.trim()
-        })
+        let automations = self.target.automations.read(cx);
+        let merged = automations.list().map(pickup::merged_blocks);
+        let view = self
+            .target
+            .editing
+            .and_then(|name| merged.as_ref()?.get(&name).map(|(_, view)| *view));
+        pickup::turns_off(&self.draft(cx), view)
     }
 }
 
@@ -395,6 +431,7 @@ impl Render for PickupForm {
                 v_flex()
                     .gap_1()
                     .text_color(cx.theme().muted_foreground)
+                    .children(self.stale(cx).then(|| note(words::FORM_STALE.get(), cx)))
                     .children(
                         self.turns_off(cx)
                             .then(|| note(words::FORM_TURNS_OFF.get(), cx)),

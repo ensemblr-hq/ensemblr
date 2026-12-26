@@ -223,12 +223,12 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         this.enable(name("nightly"), command("just nightly"), cx);
     });
     wait_until(cx, |cx| {
-        automations.read_with(cx, |this, _| this.changed().is_some())
+        automations.read_with(cx, |this, _| this.changed().next().is_some())
     });
 
     assert_eq!(asked(&fake, "list").len(), 1, "the list is read again");
     automations.read_with(cx, |this, _| {
-        assert_eq!(this.changed(), Some(name("nightly")));
+        assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
             this.list().map(|list| list.automations[0].action.shown()),
@@ -656,4 +656,49 @@ fn a_failed_read_after_a_changed_command_is_shown_and_not_read_again(cx: &mut Te
         "one recovery read, no second"
     );
     automations.read_with(cx, |this, _| assert!(this.failure().is_some()));
+}
+
+/// The list holding the automation `nightly`, off, running `command`.
+fn nightly_running(command: &str) -> AutomationList {
+    list(vec![view("nightly", command, AutomationState::Off)], false)
+}
+
+/// Pushes `next` to `app` as the daemon's subscription would.
+fn push(app: &Entity<AppState>, next: AutomationList, cx: &mut TestAppContext) {
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::AutomationsChanged(next)), cx);
+    });
+}
+
+#[gpui::test]
+fn a_pushed_change_of_the_shown_text_is_said_until_that_one_is_turned_on(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let on = enabled(&view("nightly", "just later", AutomationState::On));
+    let (_runtime, _fake, app, automations) = connected(
+        move |request| match request["op"].as_str() {
+            Some("enable") => on.clone(),
+            _ => answer.clone(),
+        },
+        cx,
+    );
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let mut slower = nightly_running("just nightly");
+    slower.automations[0].every =
+        ensemblr_core::automation::interval::Span::parse_every("1h").expect("a valid span");
+
+    push(&app, slower, cx);
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.changed().count(), 0, "the interval isn't approved");
+    });
+    push(&app, nightly_running("just later"), cx);
+    automations.read_with(cx, |this, _| {
+        assert_eq!(this.changed().collect::<Vec<_>>(), [name("nightly")]);
+    });
+
+    automations.update(cx, |this, cx| {
+        this.enable(name("nightly"), command("just later"), cx);
+    });
+    automations.read_with(cx, |this, _| assert_eq!(this.changed().count(), 0));
 }
