@@ -101,36 +101,17 @@ pub(crate) fn log_tail(log: &Path) -> Vec<String> {
 }
 
 /// `text`'s last `count` lines that hold something, without the terminal
-/// colour codes the daemon's log may carry.
+/// escapes, colour codes and titles, the daemon's log may carry.
 fn tail(text: &str, count: usize) -> Vec<String> {
     let mut lines: Vec<String> = text
         .lines()
         .rev()
-        .map(|line| plain(line).trim_end().to_owned())
+        .map(|line| ensemblr_harness::plain_text(line).trim_end().to_owned())
         .filter(|line| !line.is_empty())
         .take(count)
         .collect();
     lines.reverse();
     lines
-}
-
-/// `line` without ANSI escape sequences (`ESC [ … letter`).
-fn plain(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            // Skip to the sequence's final letter.
-            for next in chars.by_ref() {
-                if next.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// How long to wait before the next try: [`RETRY`] the first time and when
@@ -163,6 +144,12 @@ mod tests {
             log_tail(std::path::Path::new("/nonexistent/daemon.log")),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn a_window_title_in_the_log_is_dropped_whole() {
+        let text = "\u{1b}]0;title\u{7}the daemon stopped";
+        assert_eq!(tail(text, 1), ["the daemon stopped"]);
     }
 
     #[test]
