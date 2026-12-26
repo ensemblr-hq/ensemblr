@@ -1,6 +1,6 @@
 //! REST identity resolution and neutral row conversion.
 use super::{Arc, Failure, Shared, accounts, cache, call, comments, sync};
-use crate::control::ops::workspace::linear::Issue;
+use crate::control::ops::workspace::trackers::Issue;
 use ensemblr_core::integrations::{
     IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, KaneoStates, Person,
     TrackerAccountRef, TrackerIssue, TrackerKey,
@@ -249,7 +249,7 @@ pub(super) async fn detail(
         comments: comments
             .iter()
             .map(
-                |comment| crate::control::ops::workspace::linear::IssueComment {
+                |comment| crate::control::ops::workspace::trackers::IssueComment {
                     id: comment.id.clone(),
                     body: comment.body.clone(),
                     author: comment.author.clone(),

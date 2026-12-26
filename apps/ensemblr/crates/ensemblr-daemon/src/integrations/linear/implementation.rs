@@ -1,5 +1,5 @@
 //! Linear's implementation wraps its existing account, cache and API modules.
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::integrations::tracker::{
     AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
     TrackerAccounts,

@@ -9,7 +9,7 @@ use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
 
@@ -86,7 +86,7 @@ pub(crate) struct IssueDetail {
 #[derive(Debug)]
 pub(crate) struct IssueMetadata {
     pub(crate) wire: Option<ensemblr_protocol::IssueMetadata>,
-    pub(crate) control: crate::control::ops::workspace::linear::Metadata,
+    pub(crate) control: crate::control::ops::workspace::trackers::Metadata,
 }
 
 /// An asynchronous Tracker operation, borrowing its inputs until completion.

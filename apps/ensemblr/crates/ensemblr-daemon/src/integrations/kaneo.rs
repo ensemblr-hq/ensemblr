@@ -143,7 +143,7 @@ pub(crate) async fn update_user(
     issue: &str,
     patch: &ensemblr_protocol::IssuePatch,
 ) -> Result<Response, Failure> {
-    let change = crate::control::ops::workspace::linear::Change {
+    let change = crate::control::ops::workspace::trackers::Change {
         title: patch.title.clone(),
         description: patch.description.clone(),
         state_id: patch.state.clone(),

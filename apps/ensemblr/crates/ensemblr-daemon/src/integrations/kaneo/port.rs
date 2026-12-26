@@ -1,6 +1,6 @@
 //! The frozen control DTOs over Kaneo REST operations.
 use super::{Arc, Failure, KaneoAccountId, Shared, accounts, cache, call, changed, reads, sync};
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue};
 use ensemblr_core::integrations::KaneoStates;
 use ensemblr_protocol::{ContainerChoice, NamedChoice, StateChoice};
 use serde_json::{Value, json};
@@ -43,13 +43,13 @@ pub(super) async fn metadata_scoped(
     };
     let account = accounts::get(shared, id)?;
     let containers = containers(&tables);
-    let control = crate::control::ops::workspace::linear::Metadata {
+    let control = crate::control::ops::workspace::trackers::Metadata {
         states: containers
             .iter()
             .flat_map(|p| {
                 p.states
                     .iter()
-                    .map(|s| crate::control::ops::workspace::linear::WorkflowState {
+                    .map(|s| crate::control::ops::workspace::trackers::WorkflowState {
                         id: s.id.clone(),
                         name: s.name.clone(),
                         kind: s
@@ -62,7 +62,7 @@ pub(super) async fn metadata_scoped(
             .collect(),
         teams: containers
             .iter()
-            .map(|p| crate::control::ops::workspace::linear::Named {
+            .map(|p| crate::control::ops::workspace::trackers::Named {
                 id: p.id.clone(),
                 name: p.name.clone(),
             })
@@ -70,7 +70,7 @@ pub(super) async fn metadata_scoped(
         users: tables
             .users
             .iter()
-            .map(|u| crate::control::ops::workspace::linear::Named {
+            .map(|u| crate::control::ops::workspace::trackers::Named {
                 id: u.id.clone(),
                 name: u.name.clone(),
             })
@@ -80,7 +80,7 @@ pub(super) async fn metadata_scoped(
             .labels
             .iter()
             .take(250)
-            .map(|l| crate::control::ops::workspace::linear::Named {
+            .map(|l| crate::control::ops::workspace::trackers::Named {
                 id: l.id.clone(),
                 name: l.name.clone(),
             })

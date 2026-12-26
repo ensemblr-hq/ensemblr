@@ -7,7 +7,7 @@ use super::{
     Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, port, problem,
     reads, sync,
 };
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use ensemblr_core::{
     SessionId, Tracker,
     integrations::{IssueCapabilities, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef},

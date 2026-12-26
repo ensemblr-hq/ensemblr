@@ -1,5 +1,5 @@
 //! Shared tracker failures at protocol and control boundaries.
-use crate::control::ops::workspace::linear::Trouble;
+use crate::control::ops::workspace::trackers::Trouble;
 use ensemblr_kaneo::KaneoError;
 use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerProblem};
 /// Wraps the shared `tracker` code in the additive neutral refusal path.

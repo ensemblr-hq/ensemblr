@@ -13,7 +13,6 @@
 mod board;
 mod focus;
 pub(crate) mod trackers;
-pub(crate) use trackers as linear;
 mod review;
 mod settings;
 
@@ -37,9 +36,9 @@ use crate::shared::Shared;
 #[derive(Debug, Default)]
 pub(crate) struct State {
     /// The Linear port: its rules, its cache, its backend.
-    pub(crate) linear: linear::Port,
+    pub(crate) linear: trackers::Port,
     /// Kaneo caller memory, isolated from Linear list and metadata reads.
-    pub(crate) kaneo: linear::Port,
+    pub(crate) kaneo: trackers::Port,
     /// When each Workspace's Checks panel was last pulled forward after a
     /// comment op: one pull per batch.
     checks_pulled: Mutex<HashMap<WorkspaceId, Instant>>,
@@ -64,7 +63,7 @@ pub(crate) fn run<'a>(
         if let Some(reply) = review::route(shared, origin, &args).await {
             return reply;
         }
-        if let Some(answer) = linear::route(shared, origin, &args).await {
+        if let Some(answer) = trackers::route(shared, origin, &args).await {
             return Ok(answer);
         }
         settings::route(shared, origin, &args).await

@@ -200,7 +200,7 @@ async fn label_failure_returns_created_issue_without_second_post() {
     let created = port::create(
         shared,
         account,
-        &crate::control::ops::workspace::linear::NewIssue {
+        &crate::control::ops::workspace::trackers::NewIssue {
             team_id: "project".into(),
             title: "Keep me".into(),
             description: Some("Description".into()),
@@ -573,7 +573,7 @@ async fn create_cache_failure_keeps_created_identity() {
     let result = port::create(
         shared,
         account,
-        &crate::control::ops::workspace::linear::NewIssue {
+        &crate::control::ops::workspace::trackers::NewIssue {
             team_id: "project".into(),
             title: "Keep me".into(),
             description: None,

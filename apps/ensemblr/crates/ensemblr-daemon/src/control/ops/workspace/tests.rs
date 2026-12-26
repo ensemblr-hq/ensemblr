@@ -18,7 +18,7 @@ use ensemblr_protocol::{ControlUpdate, FocusPanel, FocusTarget};
 use serde_json::{Value, json};
 
 use self::fixture::{Fixture, updates};
-use super::linear::double::{Account, Double};
+use super::trackers::double::{Account, Double};
 use crate::config::Config;
 use crate::control::dispatch::dispatcher;
 use crate::shared::Shared;
@@ -314,7 +314,7 @@ async fn an_issue_whose_comments_overflow_the_payload_keeps_its_newest() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let mut acme = Double::account("acme", "eng", &["ENG-1"]);
-    let comment = |n: usize, body: String| super::linear::IssueComment {
+    let comment = |n: usize, body: String| super::trackers::IssueComment {
         id: format!("c-{n}"),
         body,
         author: None,
@@ -559,7 +559,7 @@ async fn tracker_state_classification_stays_with_its_account() {
         .into_iter()
         .map(|state| {
             if state.id == "eng-todo" {
-                super::linear::WorkflowState {
+                super::trackers::WorkflowState {
                     kind: Some("completed".to_owned()),
                     ..state
                 }
@@ -569,7 +569,7 @@ async fn tracker_state_classification_stays_with_its_account() {
         })
         .collect();
     let first = Account {
-        metadata: super::linear::Metadata {
+        metadata: super::trackers::Metadata {
             states,
             ..first.metadata
         },

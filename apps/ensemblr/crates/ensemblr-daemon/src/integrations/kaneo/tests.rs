@@ -522,7 +522,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
 /// Verifies seam writes update the cached list immediately, including opaque ids ending in digits.
 #[tokio::test]
 async fn writes_update_the_cached_rows() {
-    use crate::control::ops::workspace::linear::{Change, NewIssue};
+    use crate::control::ops::workspace::trackers::{Change, NewIssue};
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;
