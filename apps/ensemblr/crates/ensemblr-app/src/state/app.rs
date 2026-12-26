@@ -539,7 +539,7 @@ impl AppState {
     }
 
     /// [`Self::standing`] of the Workspace `summary` is of.
-    fn standing_of(&self, summary: &ensemblr_client::WorkspaceSummary) -> Standing {
+    fn standing_of(&self, summary: &WorkspaceSummary) -> Standing {
         let moving = self
             .moves
             .runs(self.key(summary.id))

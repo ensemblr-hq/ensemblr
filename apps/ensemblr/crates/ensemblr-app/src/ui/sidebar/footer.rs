@@ -66,7 +66,7 @@ pub(super) fn footer(
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .open(sidebar.popover == Some(OpenPopover::Health))
         .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-            this.set_popover_open(OpenPopover::Health, *open, cx)
+            this.set_popover_open(OpenPopover::Health, *open, cx);
         }))
         .trigger(trigger)
         .content(move |_, _, cx| panel(&lines, cx))

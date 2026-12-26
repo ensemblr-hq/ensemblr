@@ -72,7 +72,7 @@ fn shown(open: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     if open {
         let sidebar = main.read(cx).sidebar().clone();
         sidebar.update(cx, |sidebar, cx| {
-            sidebar.set_popover_open(OpenPopover::Inbox, true, cx)
+            sidebar.set_popover_open(OpenPopover::Inbox, true, cx);
         });
     }
     main.into()

@@ -64,7 +64,7 @@ pub(super) fn bell(
             .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
             .open(sidebar.popover == Some(OpenPopover::Inbox))
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                this.set_popover_open(OpenPopover::Inbox, *open, cx)
+                this.set_popover_open(OpenPopover::Inbox, *open, cx);
             }))
             .trigger(trigger)
             .content({
@@ -171,7 +171,7 @@ fn row(
         let sidebar = sidebar.clone();
         cx.defer(move |cx| {
             let _gone = sidebar.update(cx, |this, cx| {
-                this.set_popover_open(OpenPopover::Inbox, false, cx)
+                this.set_popover_open(OpenPopover::Inbox, false, cx);
             });
         });
     })

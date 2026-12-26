@@ -373,7 +373,7 @@ fn health_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 pub(super) fn health_open(main: Entity<MainWindow>, cx: &mut App) -> AnyView {
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_popover_open(OpenPopover::Health, true, cx)
+        sidebar.set_popover_open(OpenPopover::Health, true, cx);
     });
     main.into()
 }

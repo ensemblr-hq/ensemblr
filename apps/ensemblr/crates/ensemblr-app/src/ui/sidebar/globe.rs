@@ -80,7 +80,7 @@ pub(super) fn globe(
             .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
             .open(sidebar.popover == Some(OpenPopover::Environments))
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                this.set_popover_open(OpenPopover::Environments, *open, cx)
+                this.set_popover_open(OpenPopover::Environments, *open, cx);
             }))
             .trigger(trigger)
             .content(move |_, _, cx| panel(&rows, &app, cx))

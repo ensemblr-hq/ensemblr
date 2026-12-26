@@ -63,10 +63,6 @@ pub(crate) enum OpenPopover {
 }
 
 /// The sidebar's view.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one independent piece of view state"
-)]
 pub(crate) struct Sidebar {
     app: Entity<AppState>,
     layout: Entity<Layout>,

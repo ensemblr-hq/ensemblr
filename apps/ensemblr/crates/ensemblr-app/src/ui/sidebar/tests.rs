@@ -739,10 +739,10 @@ fn an_emptied_inbox_closes_its_popover(cx: &mut TestAppContext) {
         app.notifications_reset(None, vec![unread], cx);
     });
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_popover_open(OpenPopover::Inbox, true, cx)
+        sidebar.set_popover_open(OpenPopover::Inbox, true, cx);
     });
     sidebar.read_with(cx, |sidebar, _| {
-        assert_eq!(sidebar.popover, Some(OpenPopover::Inbox))
+        assert_eq!(sidebar.popover, Some(OpenPopover::Inbox));
     });
 
     app.update(cx, |app, cx| {

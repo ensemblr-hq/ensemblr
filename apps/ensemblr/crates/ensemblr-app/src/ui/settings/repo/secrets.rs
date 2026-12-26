@@ -257,7 +257,7 @@ impl SecretsPane {
         let state = self.state.read(cx);
         let project = self.project_index(state);
         let chosen = project.and_then(|project| self.environment_index(state, project));
-        let environments: &[ensemblr_client::integrations::InfisicalEnvironment] = project
+        let environments: &[InfisicalEnvironment] = project
             .and_then(|project| state.projects.get(project))
             .map_or(&[], |project| project.environments.as_slice());
         let shown: SharedString = chosen

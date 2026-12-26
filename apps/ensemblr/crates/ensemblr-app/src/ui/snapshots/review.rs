@@ -20,7 +20,7 @@
 use ensemblr_core::review::merge::{Blocker, SquashOption};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Entity, Window};
+use gpui::{App, AppContext as _, Entity, Window};
 
 pub(super) mod activity;
 mod agents;
@@ -42,7 +42,7 @@ use self::panels::{
     agents_working, changes, changes_empty, changes_folders, checks, files, files_icons,
     missing_worktree,
 };
-use super::{Scene, fixtures, scene};
+use super::{Chromes, Scene, fixtures, scene};
 use crate::model::layout;
 use crate::model::review::PanelTab;
 use crate::model::workspaces::testing::workspace_id;
