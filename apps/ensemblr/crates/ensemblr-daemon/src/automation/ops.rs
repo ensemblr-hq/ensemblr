@@ -18,7 +18,7 @@ use ensemblr_protocol::{
 
 use super::permit::permit;
 use super::run::{self, Mode, Refused};
-use super::{checkout, fetch, places, store, view};
+use super::{checkout, fetch, pickup, places, store, view};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -87,8 +87,8 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
-        AutomationRequest::Overview
-        | AutomationRequest::Host
+        AutomationRequest::Overview => overview(shared).map_err(Denied::Refused),
+        AutomationRequest::Host
         | AutomationRequest::SetLimit { .. }
         | AutomationRequest::SelectMachine { .. }
         | AutomationRequest::GiveUpMachine { .. }
@@ -180,6 +180,20 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
     view::list(shared, project)
         .map(AutomationResponse::Listed)
         .map_err(store_failed)
+}
+
+/// `Overview`: every Project that declares an automation, as of each last good
+/// fetch, without fetching anything.
+fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
+    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
+    let mut lists = Vec::new();
+    for project in projects {
+        let list = view::list(shared, project).map_err(store_failed)?;
+        if !list.automations.is_empty() {
+            lists.push(list);
+        }
+    }
+    Ok(AutomationResponse::Overview { projects: lists })
 }
 
 /// `Refresh`: fetches the checkout when no run holds the Project, then lists.
@@ -420,9 +434,6 @@ fn refusal(automation: AutomationName, refused: Refused) -> AutomationFailure {
         Refused::Changed | Refused::NotDue => AutomationFailure::Changed { automation },
         Refused::Fetch(reason) | Refused::Queue(reason) => AutomationFailure::NoCheckout { reason },
         Refused::Store => AutomationFailure::StoreFailed,
-        Refused::PickupNotBuilt => AutomationFailure::NoCheckout {
-            reason: "issue pickup can't run yet".to_owned(),
-        },
         Refused::Held(held) => AutomationFailure::Held {
             held,
             selected: None,
@@ -440,7 +451,8 @@ fn logs(
 ) -> Result<AutomationResponse, AutomationFailure> {
     let found: Option<AutomationRunView> =
         store::run(&shared.state.store(), project, automation, named).map_err(store_failed)?;
-    let run = found.ok_or(AutomationFailure::UnknownRun)?;
+    let mut run = found.ok_or(AutomationFailure::UnknownRun)?;
+    pickup::report::attach(&shared.state.store(), &mut run).map_err(store_failed)?;
     let path = places::run_log(&shared.config.places, project, run.id);
     let (text, truncated) = read_tail(&path).map_err(|error| {
         tracing::warn!(%project, path = %path.display(), %error, "couldn't read an automation run's log");

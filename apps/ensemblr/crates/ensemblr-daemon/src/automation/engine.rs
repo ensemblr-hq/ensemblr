@@ -28,7 +28,7 @@ use tokio::time::MissedTickBehavior;
 
 use super::run::{self, Mode, Refused};
 use super::store;
-use super::{fetch, view};
+use super::{fetch, pickup, view};
 use crate::shared::Shared;
 
 /// How often the engine looks at the Projects with an automation turned on.
@@ -65,6 +65,7 @@ pub(super) fn start(shared: &Arc<Shared>) {
 /// they must not hold their Projects.
 pub(super) fn sweep(shared: &Shared) {
     let now = shared.automations.now();
+    pickup::report::recover(shared, now);
     match store::cancel_stale(&mut shared.state.store(), now) {
         Ok(projects) => {
             for project in projects {

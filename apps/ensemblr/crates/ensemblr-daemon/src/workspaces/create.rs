@@ -16,8 +16,10 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, WorkState};
 
+mod issue;
 mod place;
 mod request_head;
+pub(crate) use issue::{IssueWorkspace, Unmade, create_for_issue};
 use place::{Placing, place};
 mod resolve;
 
@@ -129,7 +131,7 @@ pub(crate) fn adopt(
         branch,
         cut: false,
     };
-    insert(shared, id, &event, &made, settings::read(path))?;
+    insert(shared, id, &event, &made, settings::read(path), &|_| None).map_err(Unmade::failure)?;
     workspaces::publish(shared, id);
     Ok(id)
 }
@@ -229,7 +231,9 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
     };
     #[cfg(test)]
     super::pause::pause_for_test(shared, super::pause::PauseAt::AfterMake).await;
-    finish(shared, (id, project), &root, plan, made).await
+    finish(shared, (id, project), &root, plan, made, &|_| None)
+        .await
+        .map_err(Unmade::failure)
 }
 
 /// The new Workspace's id: the one the client picked, unless a Workspace
@@ -259,13 +263,42 @@ async fn plan(shared: &Arc<Shared>, root: &Path, new: NewWorkspace) -> Result<Cr
     let remote = base::remote(&shared.config, root, configured).await?;
     let teams = layers.committed.linear_teams.clone();
     let resolved = resolve(shared, root, (new.project, teams), new.source).await?;
+    let asked = (new.base, new.prompt);
+    planned(shared, root, layers, remote, explicit, asked, resolved).await
+}
+
+/// The rest of [`plan`], once the source is `resolved`: adopt or cut, and the
+/// Base branch.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `root` - the Project's clone.
+/// * `layers` - its layers, with the checkout's settings.
+/// * `remote` - its remote.
+/// * `explicit` - the name asked for.
+/// * `(base, prompt)` - the Base branch and naming prompt asked for.
+/// * `resolved` - the source.
+///
+/// # Errors
+///
+/// When the default branch can't be read.
+async fn planned(
+    shared: &Shared,
+    root: &Path,
+    layers: LayerData,
+    remote: String,
+    explicit: Option<WorkspaceName>,
+    (base, prompt): (Option<String>, Option<String>),
+    resolved: Resolved,
+) -> Result<Creation, Failure> {
     let default = base::default_branch(&shared.config, root, &remote).await?;
     let branch_plan = branch::plan_for(&resolved.source, default.as_deref());
     let adopted = match &branch_plan {
         BranchPlan::Adopt { branch } => Some(branch.clone()),
         BranchPlan::Cut { .. } => None,
     };
-    let named = [new.base, resolved.base.clone()];
+    let named = [base, resolved.base.clone()];
     let (base, fork_source) = base_for(&layers, named, default, adopted.as_ref(), &remote);
     let notices = if base.is_none() {
         vec![Notice::NoBaseBranch]
@@ -276,7 +309,7 @@ async fn plan(shared: &Arc<Shared>, root: &Path, new: NewWorkspace) -> Result<Cr
         explicit,
         layers,
         remote,
-        prompt: new.prompt.or_else(|| resolved.prompt.clone()),
+        prompt: prompt.or_else(|| resolved.prompt.clone()),
         resolved,
         plan: branch_plan,
         adopted,
@@ -369,18 +402,20 @@ async fn make(
 /// * `root` - the Project's clone.
 /// * `plan` - what the creation resolved.
 /// * `made` - the worktree git made.
+/// * `holder` - the Workspace that holds the source already, if one does.
 ///
 /// # Errors
 ///
-/// A [`Failure`] when the Workspace can't be named or recorded, or its
-/// Project is gone; the worktree is rolled back then.
+/// [`Unmade`] when the Workspace can't be named or recorded, its Project is
+/// gone or `holder` names another; the worktree is rolled back then.
 async fn finish(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
     root: &Path,
     plan: Creation,
     made: Made,
-) -> Result<Response, Failure> {
+    holder: Holder<'_>,
+) -> Result<Response, Unmade> {
     let Creation {
         explicit,
         layers,
@@ -417,7 +452,7 @@ async fn finish(
     let recorded = {
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
-        insert(shared, id, &event, &made, worktree_settings)
+        insert(shared, id, &event, &made, worktree_settings, holder)
     };
     if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;
@@ -432,7 +467,7 @@ async fn finish(
     }
     workspaces::publish(shared, id);
     setup::start(shared, id);
-    workspaces::answer(shared, id, notices)
+    Ok(workspaces::answer(shared, id, notices)?)
 }
 
 /// The Base branch: the first of the `named` ones, the Project's
@@ -519,6 +554,10 @@ fn name_for(
     ))
 }
 
+/// Which Workspace holds a source already, asked as a Workspace of it is about
+/// to be made.
+type Holder<'a> = &'a (dyn Fn(&Shared) -> Option<WorkspaceId> + Send + Sync);
+
 /// Records the new Workspace with its place and port, and adds it to the
 /// records.
 ///
@@ -532,9 +571,12 @@ fn name_for(
 /// * `event` - its `Created` event.
 /// * `made` - the worktree it lives in.
 /// * `worktree_settings` - the settings the worktree holds.
+/// * `holder` - asked under [`PORT_CHOICE`], which every creation passes, so
+///   two can't both be recorded for one source.
 ///
 /// # Errors
 ///
+/// [`Unmade::Taken`] when `holder` names a Workspace;
 /// [`Failure::UnknownProject`] when the Project is no longer in the records,
 /// [`Failure::Internal`] when every port is taken or the event doesn't fold,
 /// and a storage failure. Nothing is recorded then.
@@ -544,8 +586,12 @@ fn insert(
     event: &WorkspaceEvent,
     made: &Made,
     worktree_settings: ensemblr_core::settings::Parsed,
-) -> Result<(), Failure> {
+    holder: Holder<'_>,
+) -> Result<(), Unmade> {
     let _choosing = crate::state::lock(&PORT_CHOICE);
+    if let Some(held) = holder(shared) {
+        return Err(Unmade::Taken(held));
+    }
     let ports = shared
         .state
         .records()
@@ -569,9 +615,9 @@ fn insert(
         .projects
         .contains_key(&workspace.project)
     {
-        return Err(Failure::UnknownProject {
+        return Err(Unmade::Failed(Failure::UnknownProject {
             project: workspace.project,
-        });
+        }));
     }
     shared
         .state

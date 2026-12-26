@@ -13,10 +13,6 @@ const KEY: &str = "automations.limit";
 /// # Errors
 ///
 /// A [`StoreError`] when the read fails or the value isn't a limit.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the pickup engine and the host answer read it")
-)]
 pub(crate) fn limit(store: &Store) -> Result<Option<PickupLimit>, StoreError> {
     let Some(text) = store.read(|connection| local_setting(connection, KEY))? else {
         return Ok(None);
