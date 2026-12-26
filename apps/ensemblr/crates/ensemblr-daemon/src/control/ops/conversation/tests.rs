@@ -47,8 +47,8 @@ const RATE: f64 = 10.0;
 const SCRIPTS: [(&str, &str); 4] = [
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
     (
-        "broken",
-        "{\"step\":\"script\",\"name\":\"broken\",\"version\":1,\"start_failure\":{\"cause\":\"unready\",\"exit\":9,\"stderr\":\"No start\"}}\n{\"step\":\"text\",\"literal\":\"Never.\"}",
+        "unstartable",
+        "{\"step\":\"script\",\"name\":\"unstartable\",\"version\":1,\"start_failure\":{\"cause\":\"unready\",\"exit\":9,\"stderr\":\"No start\"},\"resume_failure\":{\"cause\":\"not_found\",\"stderr\":\"No start\"}}\n{\"step\":\"text\",\"literal\":\"Never.\"}",
     ),
     (
         "long",
@@ -1109,7 +1109,7 @@ async fn a_tab_whose_harness_failed_to_start_in_plan_mode_takes_the_conversation
     };
 
     let failed = world
-        .call(&concierge, Op::StartConversation, start("fake/broken"))
+        .call(&concierge, Op::StartConversation, start("fake/unstartable"))
         .await;
     assert!(failed.is_err(), "{failed:?}");
     world
@@ -1362,7 +1362,7 @@ async fn set_name_replaces_the_title_of_a_tab_whose_harness_first_failed_to_star
             json!({
                 "prompt": "Work.",
                 "title": "Parser",
-                "model": "fake/broken",
+                "model": "fake/unstartable",
                 "chatTabId": tab.to_string(),
             }),
         )
