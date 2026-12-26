@@ -12,6 +12,7 @@ use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestCon
 use gpui_component::input::{Enter, TextareaState};
 use serde_json::{Value, json};
 
+use super::super::actions::harness::{on_settings, settings_daemon};
 use super::ScriptsPane;
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
@@ -330,4 +331,97 @@ fn a_command_field_writes_only_a_finished_edit_and_keeps_its_lines(cx: &mut Test
     );
     focus(&name, cx);
     assert_eq!(fake.requests("write_scripts").len(), 3);
+}
+
+/// The pane on `fake` in a window of `cx`, once it has read the file, and
+/// the runtime its client runs on.
+fn pane<'a>(
+    fake: &FakeDaemon,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<ScriptsPane>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
+    let (app, runtime) = on_settings(fake, Pane::RepoScripts, cx);
+    let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
+    let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
+    wait_until(cx, |cx| {
+        pane.read_with(cx, |pane, cx| {
+            pane.scripts(cx).is_some() && !pane.state.read(cx).pending()
+        })
+    });
+    (pane, cx, runtime)
+}
+
+/// Waits in `cx` for `fake`'s `count`th write to be answered and read
+/// back into `pane`.
+fn answered(
+    fake: &FakeDaemon,
+    pane: &Entity<ScriptsPane>,
+    count: usize,
+    cx: &mut VisualTestContext,
+) {
+    wait_until(cx, |cx| {
+        fake.requests("write_scripts").len() == count
+            && !pane.read_with(cx, |pane, cx| pane.state.read(cx).pending())
+    });
+    cx.run_until_parked();
+}
+
+/// Types `web` and `npm start` into the new script's fields and adds it.
+fn add_web(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) {
+    let (name, command) = pane.read_with(cx, |pane, _| {
+        (pane.new_name.clone(), pane.new_command.clone())
+    });
+    focus(&name, cx);
+    cx.simulate_input("web");
+    focus(&command, cx);
+    cx.simulate_input("npm start");
+    cx.dispatch_action(Enter {
+        secondary: false,
+        shift: false,
+    });
+    cx.run_until_parked();
+}
+
+/// What the new script's name and command fields hold.
+fn new_script(pane: &Entity<ScriptsPane>, cx: &mut VisualTestContext) -> (String, String) {
+    pane.read_with(cx, |pane, cx| {
+        (
+            pane.new_name.read(cx).value().to_string(),
+            pane.new_command.read(cx).value().to_string(),
+        )
+    })
+}
+
+#[gpui::test]
+fn an_add_empties_its_fields_once_the_file_holds_it(cx: &mut TestAppContext) {
+    let fake = settings_daemon(true);
+    let (pane, cx, _runtime) = pane(&fake, cx);
+
+    add_web(&pane, cx);
+    answered(&fake, &pane, 1, cx);
+
+    assert_eq!(new_script(&pane, cx), (String::new(), String::new()));
+}
+
+#[gpui::test]
+fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
+    let fake = settings_daemon(false);
+    let (pane, cx, _runtime) = pane(&fake, cx);
+
+    add_web(&pane, cx);
+    answered(&fake, &pane, 1, cx);
+    assert_eq!(
+        new_script(&pane, cx),
+        ("web".to_owned(), "npm start".to_owned())
+    );
+
+    let (setup, name) = pane.read_with(cx, |pane, _| (pane.setup.clone(), pane.new_name.clone()));
+    focus(&setup, cx);
+    cx.simulate_input("just setup");
+    focus(&name, cx);
+    answered(&fake, &pane, 2, cx);
+    setup.read_with(cx, |setup, _| assert_eq!(setup.value(), "just setup"));
 }
