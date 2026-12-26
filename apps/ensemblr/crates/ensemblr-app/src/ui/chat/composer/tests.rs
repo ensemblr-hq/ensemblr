@@ -342,14 +342,7 @@ fn a_bang_alone_is_not_sent_and_says_to_type_a_command(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("enter");
 
     assert_eq!(field(&chat, cx), "!");
-    let view = composer(&chat, cx);
-    let said = cx.update(|_, cx| {
-        view.read(cx)
-            .state()
-            .read(cx)
-            .problem()
-            .map(ToString::to_string)
-    });
+    let said = said(&chat, cx);
     assert_eq!(
         said.as_deref(),
         Some(crate::strings::chat::composer::SHELL_EMPTY.get())

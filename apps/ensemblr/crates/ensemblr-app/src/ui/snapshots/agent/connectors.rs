@@ -110,7 +110,7 @@ fn with(
         cx,
         |composer, cx| {
             if open {
-                composer.update(cx, crate::ui::chat::composer::ComposerView::show_connectors);
+                composer.update(cx, crate::ui::chat::composer::ComposerView::open_connectors);
             }
         },
     )

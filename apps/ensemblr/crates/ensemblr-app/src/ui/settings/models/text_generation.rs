@@ -7,10 +7,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::text_generation::default_model;
-use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::model_picker::{ModelPicker, OnPick, Pick, PickerData, PickerHarness};
 use ensemblr_ui::model_trigger::{model_trigger, trigger_label};
@@ -40,7 +40,7 @@ use crate::strings::chat::composer::level as level_word;
 use crate::strings::settings_rows as rows;
 use crate::strings::settings_rows::text_generation as words;
 use crate::strings::setup::harness_name;
-use crate::ui::model_picks::{mark, picker_model, star};
+use crate::ui::model_picks::{by_harness, mark, picker_model, star};
 
 /// The instructions field's height, in lines: at least, at most.
 const ROWS: (usize, usize) = (3, 8);
@@ -64,17 +64,19 @@ pub(super) struct TextGeneration {
 }
 
 impl TextGeneration {
-    /// The section's state, the field holding `config`'s instructions: it
-    /// follows them while the user isn't typing in it, as they may arrive
-    /// after it is built, and writes an edit when it loses the keyboard.
+    /// The section's state, built in `window` through `cx`, the field holding
+    /// `config`'s instructions: it follows them while the user isn't typing in
+    /// it, as they may arrive after it is built, and writes an edit when it loses
+    /// the keyboard. It remembers what it last showed, so a field focused but
+    /// never edited doesn't save old text over a newer change, and draws again as
+    /// the user types, for the count under it. Returns the state and the
+    /// subscriptions that keep it so.
     pub(super) fn new(
         config: &Entity<ConfigModel>,
         window: &mut Window,
         cx: &mut Context<'_, ModelsPane>,
     ) -> (Self, Vec<gpui::Subscription>) {
         let text = current_text(config, SettingId::TitleInstructions, cx);
-        // What the field last showed, so a field focused but never edited
-        // doesn't save its old text over a newer change.
         let shown = Rc::new(RefCell::new(text.clone()));
         let instructions = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -107,7 +109,6 @@ impl TextGeneration {
                         BlurAction::Nothing => {}
                     }
                 }
-                // The count under the field follows the typing.
                 InputEvent::Change => cx.notify(),
                 _ => {}
             }
@@ -339,24 +340,7 @@ fn picker_data(
     config: &Entity<ConfigModel>,
     cx: &App,
 ) -> (PickerData, Vec<ModelEntry>) {
-    let entries: Vec<&ModelEntry> = catalogue
-        .groups
-        .iter()
-        .flat_map(|group| &group.models)
-        .collect();
-    let harnesses: Vec<HarnessId> = HarnessId::ALL
-        .into_iter()
-        .filter(|harness| entries.iter().any(|entry| entry.harness == *harness))
-        .collect();
-    let models: Vec<ModelEntry> = harnesses
-        .iter()
-        .flat_map(|harness| {
-            entries
-                .iter()
-                .filter(move |entry| entry.harness == *harness)
-        })
-        .map(|entry| (*entry).clone())
-        .collect();
+    let (harnesses, models) = by_harness(catalogue);
     let current_at = current.and_then(|id| models.iter().position(|entry| entry.id == id));
     let current_level = current_at.and_then(|at| {
         let entry = models.get(at)?;
@@ -433,7 +417,9 @@ mod tests {
     use ensemblr_core::catalogue::ModelEntry;
     use ensemblr_core::config::resolve::{Resolved, Source};
     use ensemblr_core::config::spec::SettingId;
-    use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+    use gpui::{
+        AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, Window,
+    };
     use serde_json::json;
 
     use super::super::ModelsPane;
@@ -493,7 +479,7 @@ mod tests {
                 field.update(cx, |field, cx| field.set_value(text, window, cx));
             });
         }
-        cx.update(|window, cx| window.blur(cx));
+        cx.update(Window::blur);
         cx.run_until_parked();
     }
 

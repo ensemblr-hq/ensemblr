@@ -175,7 +175,9 @@ pub(crate) struct ComposerView {
 impl EventEmitter<ComposerHeight> for ComposerView {}
 
 impl ComposerView {
-    /// The composer of `state`'s tab, its field holding the tab's draft.
+    /// The composer of `state`'s tab, built in `window` through `cx`, its field
+    /// holding the tab's draft. It follows the field's caret for the popup and,
+    /// for a draft tab's model button, config.json's defaults.
     pub(crate) fn new(
         state: Entity<ComposerState>,
         window: &mut Window,
@@ -197,7 +199,6 @@ impl ComposerView {
                     this.sync(true, cx);
                 }
             }),
-            // The caret's moves, for the popup.
             cx.observe(&input, |this, _, cx| this.sync(false, cx)),
             cx.subscribe_in(&state, window, Self::apply),
             cx.observe(&state, |this, _, cx| {
@@ -214,7 +215,6 @@ impl ComposerView {
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
         }
-        // A draft tab's model button shows config.json's defaults.
         if let Some(config) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.config.clone())
         {
             subscriptions.push(cx.observe(&config, |_, _, cx| cx.notify()));
@@ -642,16 +642,10 @@ impl ComposerView {
             .aria_label(words::FIELD)
             .token(tokens)
             .on_token_click(parts::token_click(&self.state));
-        let lit = {
-            #[cfg(any(test, feature = "ui-snapshots"))]
-            {
-                self.dropping
-            }
-            #[cfg(not(any(test, feature = "ui-snapshots")))]
-            {
-                false
-            }
-        };
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        let lit = self.dropping;
+        #[cfg(not(any(test, feature = "ui-snapshots")))]
+        let lit = false;
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
             .debug_selector(|| "chat-composer".to_owned())
@@ -793,12 +787,6 @@ impl ComposerView {
     /// Opens the gauge's popover, for the snapshots.
     pub(crate) fn show_gauge(&mut self, cx: &mut Context<'_, Self>) {
         self.gauge_open = true;
-        cx.notify();
-    }
-
-    /// Opens the Connectors panel, for the snapshots.
-    pub(crate) fn show_connectors(&mut self, cx: &mut Context<'_, Self>) {
-        self.connectors_open = true;
         cx.notify();
     }
 }
