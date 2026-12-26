@@ -26,7 +26,6 @@ pub enum ReviewRequest {
         /// The source.
         source: DiffSource,
         /// The Child worktree to read instead of the root (ADR 0205).
-        #[serde(default)]
         worktree: Option<WorktreeId>,
     },
     /// The commits on the branch since the merge base, newest first, for
@@ -37,7 +36,6 @@ pub enum ReviewRequest {
         /// The most to list.
         limit: u32,
         /// The Child worktree to read instead of the root (ADR 0205).
-        #[serde(default)]
         worktree: Option<WorktreeId>,
     },
     /// One file's diff → `file_diff`.
@@ -50,10 +48,8 @@ pub enum ReviewRequest {
         path: RepoPath,
         /// The texts the client holds already, which the answer leaves
         /// out.
-        #[serde(default)]
         have: Vec<ContentHash>,
         /// The Child worktree to read instead of the root (ADR 0205).
-        #[serde(default)]
         worktree: Option<WorktreeId>,
     },
     /// The word diffs of some hunks of a diff, those near the viewport →
@@ -159,7 +155,6 @@ pub enum ReviewRequest {
         /// The file.
         path: RepoPath,
         /// The texts the client holds already.
-        #[serde(default)]
         have: Vec<ContentHash>,
     },
     /// Follow the Workspace's comments and todos → `review_subscribed`,
@@ -282,7 +277,6 @@ pub enum ReviewRequest {
         /// The id the new Session takes when `session` is none, which no
         /// Session has; `None` lets the daemon pick. The app names it, so
         /// the draft tab in front becomes the Session's tab.
-        #[serde(default)]
         new_id: Option<SessionId>,
         /// What to ask.
         action: PromptAction,
