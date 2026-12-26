@@ -334,6 +334,9 @@ pub(super) struct Prefixed {
 /// A runner's script option, such as `flock -c`, counts only among the
 /// runner's own options and in the place of the command: further on it is
 /// the command's, as in `npx git -c`.
+///
+/// A program the reader can't name is read for its bare deleting words, where
+/// it is dispatched.
 pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<Prefixed> {
     let mut at = 0;
     let mut from_input = false;
@@ -344,8 +347,6 @@ pub(super) fn skip(words: &mut Vec<Word>, here: &mut Option<PathBuf>) -> Option<
         let name = program(&word.text);
         let (env, xargs) = (name == "env", name == "xargs");
         let prefix = PREFIXES.iter().find(|prefix| prefix.names.contains(&name));
-        // A program the reader can't name is read for its bare deleting
-        // words, where it is dispatched.
         let Some(prefix) = prefix.filter(|_| !word.dynamic) else {
             if package {
                 drop_version(words, at);
@@ -511,6 +512,8 @@ fn takes_next(option: &str, with_value: &[&str]) -> bool {
 /// Where the command after a prefix's options and assignments starts: in
 /// `words` from `from`. `with_value` are the options that take the next word,
 /// and `dash` says whether a lone `-` is an option too.
+///
+/// The prefix, not the shell, reads `NAME=value`, quoted or not.
 pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], dash: bool) -> usize {
     let mut at = from;
     while let Some(word) = words.get(at) {
@@ -518,7 +521,6 @@ pub(super) fn skip_options(words: &[Word], from: usize, with_value: &[&str], das
         if text == "--" {
             return at + 1;
         }
-        // The prefix, not the shell, reads `NAME=value`, quoted or not.
         if is_assignment(text) {
             at += 1;
             continue;

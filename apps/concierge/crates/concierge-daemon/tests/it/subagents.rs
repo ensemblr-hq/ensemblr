@@ -361,6 +361,8 @@ async fn stop_stops_a_subagent_that_runs_after_the_turn_and_the_run_for_its_repo
     );
 }
 
+/// The server hangs after the first turn, so the next message's turn is
+/// prepared and never starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn stop_while_a_turn_is_prepared_stops_the_subagent_that_runs_on() {
     let server = Server::start(open()).await;
@@ -377,7 +379,6 @@ async fn stop_while_a_turn_is_prepared_stops_the_subagent_that_runs_on() {
         .await
         .unwrap();
     updates_until(&mut subscription, nth_turn_finished(1)).await;
-    // The server hangs: the next message's turn is prepared and never starts.
     network.stall();
 
     let (sent, stopped) = tokio::join!(
