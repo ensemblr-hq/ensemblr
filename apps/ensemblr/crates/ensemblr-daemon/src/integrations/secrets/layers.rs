@@ -27,6 +27,16 @@ pub(crate) struct Layers {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RowsUnavailable;
 
+/// The Project of `workspace`, when `shared` knows the Workspace.
+fn project_of(shared: &Shared, workspace: WorkspaceId) -> Option<ProjectId> {
+    shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.project)
+}
+
 /// Puts `workspace`'s stored Secret rows into the redaction set, as a
 /// launch does, but fails when one can't be read: a reader that must not
 /// answer unredacted (an automation run's `list_tabs`) can't use
@@ -40,13 +50,7 @@ pub(crate) async fn remember_rows(
     shared: &Shared,
     workspace: WorkspaceId,
 ) -> Result<(), RowsUnavailable> {
-    let project = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| entry.workspace.project);
-    let Some(project) = project else {
+    let Some(project) = project_of(shared, workspace) else {
         return Ok(());
     };
     let _items = shared.fleet.items.lock().await;
@@ -69,13 +73,7 @@ pub(crate) async fn remember_rows(
 /// The layers of a process `workspace` launches now. Never fails: a value
 /// that can't be had is left out, with a notice for Infisical's.
 pub(crate) async fn for_process(shared: &Shared, workspace: WorkspaceId) -> Layers {
-    let project = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| entry.workspace.project);
-    let Some(project) = project else {
+    let Some(project) = project_of(shared, workspace) else {
         return Layers::default();
     };
     let infisical = infisical::resolve(shared, workspace).await;
