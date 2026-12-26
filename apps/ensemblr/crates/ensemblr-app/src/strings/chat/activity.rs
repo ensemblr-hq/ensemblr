@@ -408,11 +408,17 @@ pub(crate) const COPY_TIP: Msg = msg("chat-activity-copy-tip");
 /// retained tail only.
 pub(crate) const COPY_TAIL: Msg = msg("chat-activity-copy-tail");
 /// [`COPY_TAIL`]'s tooltip: `kept` is the note on the cut ("Showing the
-/// last 8 KB of 3 MB").
+/// last 8 KB of 3 MB"). Its full stop is dropped, since the tooltip goes on
+/// with a comma. A Chinese note ends in `。`; a Japanese one keeps it.
 pub(crate) fn copy_tail_tip(kept: &str) -> String {
+    let stop = match ensemblr_lang::current() {
+        ensemblr_lang::Language::ChineseSimplified
+        | ensemblr_lang::Language::ChineseTraditional => '。',
+        _ => '.',
+    };
     tr_with(
         "chat-activity-copy-tail-tip",
-        &[("kept", kept.trim_end_matches('.').into())],
+        &[("kept", kept.trim_end_matches(stop).into())],
     )
 }
 /// Why Copy is off.
@@ -516,6 +522,7 @@ mod label_tests {
 
     #[test]
     fn a_chinese_cut_note_is_not_followed_by_a_comma() {
+        let _language = ensemblr_lang::serial();
         for language in [
             ensemblr_lang::Language::ChineseSimplified,
             ensemblr_lang::Language::ChineseTraditional,

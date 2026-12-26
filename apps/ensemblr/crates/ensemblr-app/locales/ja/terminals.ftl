@@ -62,9 +62,6 @@ terminals-send = 送信
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = 入力が届く前にプロンプトが閉じました。
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Ensemblr はパスワードを送信できませんでした。
-
 # The bar's menu of run scripts.
 terminals-run-scripts = 実行スクリプト
 

@@ -93,17 +93,18 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
     let store = state.store();
     let summary = store.workspace(id)?;
     let standing = state.standing(id);
+    let failed = crate::model::chat::tabs::failed_session(store.sessions_of(id));
+    let mark = match store
+        .project(summary.project)
+        .and_then(|project| project.forge.as_ref())
+    {
+        Some(forge) => crate::ui::status_mark::of_workspace_on(summary, failed, Some(forge.forge)),
+        None => crate::ui::status_mark::of_workspace(summary, failed),
+    };
     Some(Face {
         id,
         name: summary.name.as_str().to_owned().into(),
-        mark: crate::ui::status_mark::of_workspace(
-            summary,
-            crate::model::chat::tabs::failed_session(store.sessions_of(id)),
-            store
-                .project(summary.project)
-                .and_then(|project| project.forge.as_ref())
-                .map(|forge| forge.forge),
-        ),
+        mark,
         busy: standing.busy(),
         unread: summary.activity.unread,
         second: crate::ui::move_to::progress::card_line(app, id, cx)

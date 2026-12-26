@@ -123,7 +123,16 @@ fn a_route_the_fleet_removed_is_not_shown_connecting_on_retry(cx: &mut TestAppCo
 fn a_fleet_member_with_nothing_to_dial_is_not_shown_connecting_on_retry(cx: &mut TestAppContext) {
     let app = cx.new(|_| {
         let reach = Reach::Fleet {
-            member: Box::new(crate::model::fleet::tests::member(1, "studio", 1, 1)),
+            member: Box::new(ensemblr_core::fleet::FleetMember {
+                key: ensemblr_core::fleet::MachineKey([1; 32]),
+                environment: env(2),
+                name: "studio".to_owned(),
+                added_by: ensemblr_core::fleet::MachineKey([1; 32]),
+                revision: 1,
+                addresses: Vec::new(),
+                hostnames: Vec::new(),
+                port: 7733,
+            }),
             ssh: None,
         };
         let mut stranded = EnvironmentConn::saved(env(2), "studio".to_owned(), reach);

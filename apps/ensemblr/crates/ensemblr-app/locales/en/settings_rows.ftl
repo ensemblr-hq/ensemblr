@@ -620,3 +620,6 @@ settings-rows-forges-account = Account
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Optional. Set it up to work with { $forge } Projects.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr couldn't send the password.

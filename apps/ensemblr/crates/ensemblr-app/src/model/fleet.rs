@@ -284,7 +284,7 @@ pub(crate) fn chosen_of(setting: &ListenSetting) -> Vec<IpAddr> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     fn key(n: u8) -> MachineKey {
@@ -295,8 +295,6 @@ pub(crate) mod tests {
         EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
-    /// Returns Fleet member `n` called `name`, added by member `by` at
-    /// `revision`.
     pub(crate) fn member(n: u8, name: &str, by: u8, revision: u64) -> FleetMember {
         FleetMember {
             key: key(n),

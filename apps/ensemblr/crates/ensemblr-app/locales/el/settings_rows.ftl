@@ -625,3 +625,6 @@ settings-rows-forges-account = Λογαριασμός
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Προαιρετικό. Ρυθμίστε το για να εργάζεστε με έργα { $forge }.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Το Ensemblr δεν μπόρεσε να στείλει τον κωδικό πρόσβασης.

@@ -62,9 +62,6 @@ terminals-send = Αποστολή
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = Το ερώτημα έκλεισε πριν φτάσει η απάντηση.
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Το Ensemblr δεν μπόρεσε να στείλει τον κωδικό πρόσβασης.
-
 # The bar's menu of run scripts.
 terminals-run-scripts = Σενάρια εκτέλεσης
 

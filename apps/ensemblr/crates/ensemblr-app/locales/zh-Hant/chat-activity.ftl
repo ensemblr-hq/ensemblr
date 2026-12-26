@@ -310,7 +310,7 @@ chat-activity-kilobytes = { $number } KB
 # Same as English.
 chat-activity-megabytes = { $number } MB
 # The Copy button's tooltip while earlier output was discarded. $kept is the note on the cut, such as "Showing the last 8 KB of 3 MB".
-chat-activity-copy-tail-tip = 複製目前顯示的輸出。{ $kept }更早的輸出已清除。
+chat-activity-copy-tail-tip = 複製目前顯示的輸出。{ $kept }，更早的輸出已清除。
 # A stale row's age: how long ago the task started. $elapsed is such as 4m.
 chat-activity-started-ago = 於 { $elapsed } 前開始
 # The Stop button's tooltip for a task. $name is the task.

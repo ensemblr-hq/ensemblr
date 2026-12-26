@@ -62,9 +62,6 @@ terminals-send = 보내기
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = 응답이 도착하기 전에 입력 요청이 닫혔어요.
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Ensemblr에서 비밀번호를 보내지 못했어요.
-
 # The bar's menu of run scripts.
 terminals-run-scripts = 실행 스크립트
 

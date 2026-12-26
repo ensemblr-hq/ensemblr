@@ -36,7 +36,7 @@ pub(super) struct Field {
     prompt: String,
     input: Entity<InputState>,
     /// Why the last answer didn't reach the script, if it didn't.
-    pub(super) failed: Option<ensemblr_lang::Msg>,
+    failed: Option<ensemblr_lang::Msg>,
     _enter: Subscription,
 }
 
@@ -89,7 +89,7 @@ pub(super) fn follow(
 impl DockView {
     /// Answers the prompt with the field's text, unless it is empty, and
     /// clears the field.
-    pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn send(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(field) = &self.prompt else {
             return;
         };
@@ -114,7 +114,7 @@ impl DockView {
             let failed = match answered.await {
                 Some(true) => None,
                 Some(false) => Some(words::PROMPT_CLOSED),
-                None => Some(words::PROMPT_UNSENT),
+                None => Some(crate::strings::settings_rows::PROMPT_UNSENT),
             };
             let _gone = this.update(cx, |this, cx| {
                 if let Some(field) = this
@@ -200,4 +200,62 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                     )
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::terminal::TerminalKind;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::DockView;
+    use crate::model::dock::DockTab;
+    use crate::model::dock::testing::{facts, terminal, terminal_id};
+    use crate::model::terminal::fixtures;
+    use crate::model::workspaces::testing::workspace_id;
+    use crate::state::layout::Layout;
+    use crate::ui::snapshots::fixtures::crowded;
+
+    #[gpui::test]
+    fn a_password_with_no_link_to_the_daemon_says_it_was_not_sent(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| crowded());
+        let layout = cx.new(|_| Layout::in_memory());
+        layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    saved.set_dock_open(workspace_id(1), true);
+                    saved.dock_tabs.insert(workspace_id(1), DockTab::Setup);
+                },
+                cx,
+            );
+        });
+        let (dock, window) =
+            cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+        let mut setup = terminal(1, TerminalKind::Setup);
+        setup.prompt = Some("[sudo] password for you:".to_owned());
+        let state = window.update(|_, cx| dock.read(cx).state().clone());
+        state.update(window, |state, cx| {
+            state.show_offline(
+                facts(workspace_id(1), vec![setup]),
+                vec![(terminal_id(1), fixtures::password())],
+                cx,
+            );
+        });
+        window.run_until_parked();
+
+        window.update(|window, cx| {
+            let input = dock
+                .read(cx)
+                .prompt
+                .as_ref()
+                .map(|field| field.input().clone())
+                .expect("a script at a prompt shows the field");
+            input.update(cx, |input, cx| input.set_value("hunter2", window, cx));
+            dock.update(cx, |dock, cx| dock.send(window, cx));
+        });
+        window.run_until_parked();
+
+        let failed = window.update(|_, cx| dock.read(cx).prompt.as_ref().and_then(|f| f.failed));
+        assert_eq!(failed, Some(crate::strings::settings_rows::PROMPT_UNSENT));
+    }
 }

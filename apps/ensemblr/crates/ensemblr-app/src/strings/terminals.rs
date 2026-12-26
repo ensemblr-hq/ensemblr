@@ -221,9 +221,6 @@ pub(crate) const SEND: Msg = msg("terminals-send");
 /// The prompt was gone when the answer arrived: nothing was sent.
 pub(crate) const PROMPT_CLOSED: Msg = msg("terminals-prompt-closed");
 
-/// The daemon couldn't be asked: the password didn't arrive.
-pub(crate) const PROMPT_UNSENT: Msg = msg("terminals-prompt-unsent");
-
 /// The bar's run button while a script runs.
 pub(crate) fn stop_script(script: &str) -> String {
     tr_with(

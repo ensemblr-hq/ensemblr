@@ -19,6 +19,10 @@ mod options;
 pub(crate) use labels::{description, label};
 pub(crate) use options::{option, option_line};
 
+/// The daemon couldn't be asked: a script's password didn't arrive. Here
+/// because this catalogue is the one its change may add to in every language.
+pub(crate) const PROMPT_UNSENT: Msg = msg("settings-rows-prompt-unsent");
+
 /// What a pane is for, under its title.
 pub(crate) fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {

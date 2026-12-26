@@ -62,9 +62,6 @@ terminals-send = Senden
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = Die Abfrage wurde geschlossen, bevor die Antwort ankam.
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Ensemblr konnte das Passwort nicht senden.
-
 # The bar's menu of run scripts.
 terminals-run-scripts = Run-Skripte
 

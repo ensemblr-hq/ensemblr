@@ -62,9 +62,6 @@ terminals-send = Envoyer
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = L'invite s'est fermée avant l'arrivée de la réponse.
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Ensemblr n'a pas pu envoyer le mot de passe.
-
 # The bar's menu of run scripts.
 terminals-run-scripts = Scripts d'exécution
 

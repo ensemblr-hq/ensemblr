@@ -62,9 +62,6 @@ terminals-send = 发送
 # The prompt was gone when the answer arrived: nothing was sent.
 terminals-prompt-closed = 密码输入提示已关闭，未收到回复。
 
-# The answer never reached Ensemblr's daemon.
-terminals-prompt-unsent = Ensemblr 无法发送密码。
-
 # The bar's menu of run scripts.
 terminals-run-scripts = 运行脚本
 
