@@ -31,6 +31,9 @@ automations-header-last-run = 마지막 실행 { $when }
 # A part of the header's line that follows the Trigger, set off by a dot. $text is the part, such as the last Run or where Runs happen.
 # Same as English.
 automations-header-dotted = · { $text }
+
+automations-header-runs-every = 모든 Machine에서 실행
+automations-header-runs-on = { $machines }에서 실행
 # A tab's name. Keep it short.
 automations-tab-prompt = 프롬프트
 # A tab's name. Keep it short.
@@ -128,6 +131,9 @@ automations-error-blank-prompt = 실행할 때마다 에이전트가 할 일을 
 automations-error-blank-schedule = 일정을 입력하세요. 매주 월요일 { $time }은 0 9 * * MON으로 설정해요.
 # The error under a schedule the app can't read. $why says what is wrong.
 automations-error-bad-schedule = Concierge에서 이 일정을 읽을 수 없어요 ({ $why }).
+
+automations-schedule-fault-blank = 비어 있습니다
+automations-schedule-fault-fields = 항목이 { $count }개이며, 분, 시, 일, 월, 요일의 5개가 아닙니다
 # The error under a Watched Folder Trigger with no Folder.
 automations-error-no-watched-folder = 감시할 폴더를 선택하세요.
 # The error under a watched Folder that isn't a full path.

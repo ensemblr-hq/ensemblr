@@ -615,3 +615,14 @@ fn task_info(n: u8) -> TaskInfo {
         ensemblr_projects: Vec::new(),
     }
 }
+
+#[test]
+fn a_schedule_with_too_few_parts_says_why_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+
+    let said = DraftError::BadSchedule(InvalidSchedule::FieldCount(4)).to_string();
+
+    assert!(said.contains("Teile"), "{said}");
+    assert!(!said.contains("parts"), "{said}");
+}

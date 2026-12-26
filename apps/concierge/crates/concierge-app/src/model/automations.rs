@@ -145,7 +145,21 @@ impl DraftError {
     }
 }
 
+/// Returns why a schedule can't be read, in the app's language. The parser's
+/// own reason for five fields it refuses is shown as it wrote it.
+fn schedule_fault(why: &InvalidSchedule) -> String {
+    match why {
+        InvalidSchedule::Blank => tr("automations-schedule-fault-blank").to_owned(),
+        InvalidSchedule::FieldCount(count) => tr_with(
+            "automations-schedule-fault-fields",
+            &[("count", (*count).into())],
+        ),
+        InvalidSchedule::Unreadable(reason) => reason.clone(),
+    }
+}
+
 impl fmt::Display for DraftError {
+    /// Writes into `f` what the editor says under the field.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BlankName => f.write_str(tr("automations-error-blank-name")),
@@ -156,7 +170,7 @@ impl fmt::Display for DraftError {
             )),
             Self::BadSchedule(why) => f.write_str(&tr_with(
                 "automations-error-bad-schedule",
-                &[("why", why.to_string().into())],
+                &[("why", schedule_fault(why).into())],
             )),
             Self::NoWatchedFolder => f.write_str(tr("automations-error-no-watched-folder")),
             Self::RelativeWatchedFolder => {

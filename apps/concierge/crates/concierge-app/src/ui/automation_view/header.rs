@@ -4,7 +4,6 @@
 //! and Delete.
 
 use chrono::Local;
-use concierge_client::{list_names, run_machines_note};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -27,6 +26,8 @@ use super::standing::Standing;
 use super::{AutomationView, FIELD_INSET, FORM_WIDTH, INSET, field_error, save_keys};
 use crate::model::automations::form::Field;
 use crate::model::automations::header::{run_now_tooltip, trigger_line};
+use crate::model::automations::machines::run_machines_note;
+use crate::model::automations::words::joined;
 use crate::model::automations::{DELETION_NOTE, deletion_question, relative, terminal_command};
 use crate::model::grants::HELD_BACK;
 use crate::state::automation::{AutomationModel, Pending};
@@ -201,7 +202,7 @@ impl AutomationView {
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id))
             .filter(|info| !info.runs_here)
-            .map(|info| list_names(&info.machine_names));
+            .map(|info| joined(&info.machine_names));
         Button::new("run-now")
             .dense()
             .outline()
