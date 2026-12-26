@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use ensemblr_client::settings::{AppFacts, Followed, LaunchEnv};
+use ensemblr_client::settings::{AppFacts, Followed, launch_env};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SetupReport};
 use serde_json::Value;
@@ -15,14 +15,6 @@ use crate::{CliError, json, out};
 
 /// How long `setup` waits for running checks to finish.
 const PATIENCE: Duration = Duration::from_secs(30);
-
-/// What a launched program takes from this terminal's session.
-const DISPLAY_VARIABLES: [&str; 4] = [
-    "WAYLAND_DISPLAY",
-    "DISPLAY",
-    "XDG_SESSION_TYPE",
-    "XDG_CURRENT_DESKTOP",
-];
 
 /// Prints `client`'s Setup checks, refreshing them with `recheck`, as JSON when
 /// `json` is true. Rechecks await fresh timestamps for retained passing forge checks.
@@ -261,7 +253,13 @@ pub(crate) async fn diagnostics(client: &Client, save: bool) -> Result<(), CliEr
     }
 }
 
-/// Opens `workspace` in `target`, or lists the targets.
+/// Opens `workspace` in `target` through `client`, or with no target prints
+/// the targets.
+///
+/// # Errors
+///
+/// The daemon's refusal or a lost connection, a `workspace` that names none,
+/// or output that can't be written.
 pub(crate) async fn open_in(
     client: &Client,
     workspace: &WorkspaceRef,
@@ -291,14 +289,7 @@ pub(crate) async fn open_in(
         }
         return out(text.trim_end());
     };
-    let launch = LaunchEnv {
-        activation_token: std::env::var("XDG_ACTIVATION_TOKEN").ok(),
-        display: DISPLAY_VARIABLES
-            .iter()
-            .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
-            .collect(),
-    };
-    client.open_in(workspace, None, target, launch).await?;
+    client.open_in(workspace, None, target, launch_env()).await?;
     Ok(())
 }
 

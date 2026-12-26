@@ -49,6 +49,18 @@ pub const FAKE_STALL_MS: &str = "ENSEMBLR_FAKE_STALL_MS";
 /// user's own agents. Unset or anything else, it looks for them.
 pub const HARNESSES: &str = "ENSEMBLR_HARNESSES";
 
+/// The session variables a program launched for the user takes from the
+/// session that asked, which a daemon under systemd may lack. The app and the
+/// CLI send these, and the daemon passes on nothing else they send.
+pub const DISPLAY_VARIABLES: [&str; 6] = [
+    "WAYLAND_DISPLAY",
+    "DISPLAY",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DESKTOP_STARTUP_ID",
+];
+
 /// Whether `name` is an `ENSEMBLR_*` variable, the overrides of
 /// [`crate::product::ProductEnvironment`] and `ENSEMBLR_CONTROL_*` included.
 /// The daemon removes every one of them from every process it starts, and

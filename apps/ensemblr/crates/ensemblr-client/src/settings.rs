@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::env::DISPLAY_VARIABLES;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootVerdict};
@@ -21,6 +22,22 @@ use crate::client::Client;
 use crate::error::ClientError;
 use crate::review::Feed;
 pub use crate::review::FeedEvent as Followed;
+
+/// What a program the daemon launches needs from this process's session: its
+/// display, from [`DISPLAY_VARIABLES`], and an activation token when the
+/// session gave one. Returns them.
+// shortcut: GPUI doesn't hand out an xdg-activation token, so on Wayland
+// KWin may not raise the app; ask GPUI for one when it can.
+#[must_use]
+pub fn launch_env() -> LaunchEnv {
+    LaunchEnv {
+        activation_token: std::env::var("XDG_ACTIVATION_TOKEN").ok(),
+        display: DISPLAY_VARIABLES
+            .iter()
+            .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
+            .collect(),
+    }
+}
 
 /// The root after a change, with what went differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
