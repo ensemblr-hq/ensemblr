@@ -380,8 +380,33 @@ fn same_place(one: &WorkspaceSummary, two: &WorkspaceSummary) -> bool {
 pub(crate) mod testing {
     use std::path::PathBuf;
 
+    #[cfg(test)]
+    use ensemblr_client::WorktreeSummary;
     use ensemblr_client::{ProjectInfo, WorkspaceSummary};
     use ensemblr_core::{BranchName, ProjectId, ProjectName, WorkspaceId, WorkspaceName};
+    #[cfg(test)]
+    use ensemblr_core::{WorktreeId, WorktreeName, WorktreeState};
+
+    /// Child worktree `id`, named `name`, in `state`, with nothing in it yet.
+    #[cfg(test)]
+    pub(crate) fn child_worktree(
+        id: WorktreeId,
+        name: &str,
+        state: WorktreeState,
+    ) -> WorktreeSummary {
+        WorktreeSummary {
+            id,
+            name: WorktreeName::new(name).unwrap(),
+            branch: BranchName::new(format!("you/alpha--{name}")).unwrap(),
+            state,
+            ahead: None,
+            behind: None,
+            dirty: None,
+            sessions: 0,
+            working: 0,
+            path: None,
+        }
+    }
 
     /// The Project numbered `n`.
     pub(crate) fn project_id(n: u128) -> ProjectId {

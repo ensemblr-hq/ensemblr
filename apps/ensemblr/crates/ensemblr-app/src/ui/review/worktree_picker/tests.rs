@@ -8,14 +8,14 @@ use std::rc::Rc;
 
 use ensemblr_client::{DirEntry, DirEntryKind, DirListing, WorkspacesEvent, WorktreeSummary};
 use ensemblr_core::bundle::GitOid;
-use ensemblr_core::{BranchName, RepoPath, WorktreeId, WorktreeName, WorktreeState};
+use ensemblr_core::{RepoPath, WorktreeId, WorktreeState};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use super::{label, picker};
 use crate::command::review::ReviewCommand;
 use crate::model::review::PanelTab;
-use crate::model::workspaces::testing::{workspace, workspace_id};
+use crate::model::workspaces::testing::{child_worktree, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
 use crate::state::fake_daemon::{FakeDaemon, wait_until};
 use crate::state::review::code_doc::CodeDoc;
@@ -31,22 +31,6 @@ fn child_id(n: u128) -> WorktreeId {
     WorktreeId::from_uuid(uuid::Uuid::from_u128(
         0x0194_0000_0000_7000_8000_0000_0000_0c00 + n,
     ))
-}
-
-/// Child worktree `n`, named `name`, in `state`.
-fn child(n: u128, name: &str, state: WorktreeState) -> WorktreeSummary {
-    WorktreeSummary {
-        id: child_id(n),
-        name: WorktreeName::new(name).unwrap(),
-        branch: BranchName::new(format!("you/alpha--{name}")).unwrap(),
-        state,
-        ahead: None,
-        behind: None,
-        dirty: None,
-        sessions: 0,
-        working: 0,
-        path: None,
-    }
 }
 
 /// Workspace 1 holding `children`.
@@ -116,7 +100,15 @@ fn the_picker_shows_on_both_tabs_only_while_a_child_is_live(cx: &mut TestAppCont
         assert!(!shown(cx, "files-worktree"));
     }
 
-    change_children(&app, vec![child(1, "docs-pass", WorktreeState::Live)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(
+            child_id(1),
+            "docs-pass",
+            WorktreeState::Live,
+        )],
+        cx,
+    );
     for tab in [PanelTab::Changes, PanelTab::AllFiles] {
         review.update(cx, |review, cx| {
             review.update_view(id, |view| view.tab = tab, cx);
@@ -126,7 +118,11 @@ fn the_picker_shows_on_both_tabs_only_while_a_child_is_live(cx: &mut TestAppCont
     }
 
     let merged = merged();
-    change_children(&app, vec![child(1, "docs-pass", merged)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(child_id(1), "docs-pass", merged)],
+        cx,
+    );
     assert!(!shown(cx, "files-worktree"), "a merged child has no picker");
 }
 
@@ -134,7 +130,15 @@ fn the_picker_shows_on_both_tabs_only_while_a_child_is_live(cx: &mut TestAppCont
 fn the_label_is_root_or_the_name_of_the_child_shown(cx: &mut TestAppContext) {
     let (app, review) = offline(cx);
     let id = workspace_id(1);
-    change_children(&app, vec![child(1, "docs-pass", WorktreeState::Live)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(
+            child_id(1),
+            "docs-pass",
+            WorktreeState::Live,
+        )],
+        cx,
+    );
     let said = |cx: &mut TestAppContext| {
         review.read_with(cx, |review, cx| {
             label(review, id, cx).map(|label| label.to_string())
@@ -154,7 +158,15 @@ fn the_label_is_root_or_the_name_of_the_child_shown(cx: &mut TestAppContext) {
 fn a_pick_starts_the_files_tree_again(cx: &mut TestAppContext) {
     let (app, review) = offline(cx);
     let id = workspace_id(1);
-    change_children(&app, vec![child(1, "docs-pass", WorktreeState::Live)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(
+            child_id(1),
+            "docs-pass",
+            WorktreeState::Live,
+        )],
+        cx,
+    );
     let listed =
         |cx: &mut TestAppContext| review.read_with(cx, |review, _| review.view().tree.listed(None));
     review.update(cx, |review, cx| {
@@ -180,7 +192,11 @@ fn all_files_follows_and_lists_the_picked_worktree_and_the_root_again_when_it_en
 ) {
     let (fake, _runtime, review) = connected_with(
         cx,
-        with_children(vec![child(1, "docs-pass", WorktreeState::Live)]),
+        with_children(vec![child_worktree(
+            child_id(1),
+            "docs-pass",
+            WorktreeState::Live,
+        )]),
         |request: &Value| match request["review"].as_str() {
             Some("subscribe_files") => {
                 json!({"ok": {"type": "review", "review": "files_subscribed"}})
@@ -211,7 +227,11 @@ fn all_files_follows_and_lists_the_picked_worktree_and_the_root_again_when_it_en
     let app = review.read_with(cx, |review, _| review.app().clone());
     let merged = merged();
     let listed_before = asked(&fake, "list_directory").len();
-    change_children(&app, vec![child(1, "docs-pass", merged)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(child_id(1), "docs-pass", merged)],
+        cx,
+    );
     wait_until(cx, |_| {
         asked(&fake, "subscribe_files").last() == Some(&None)
             && asked(&fake, "list_directory").len() > listed_before
@@ -227,7 +247,15 @@ fn all_files_follows_and_lists_the_picked_worktree_and_the_root_again_when_it_en
 fn a_child_files_view_is_read_only(cx: &mut TestAppContext) {
     let (app, review) = offline(cx);
     let id = workspace_id(1);
-    change_children(&app, vec![child(1, "docs-pass", WorktreeState::Live)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(
+            child_id(1),
+            "docs-pass",
+            WorktreeState::Live,
+        )],
+        cx,
+    );
     assert!(!review.read_with(cx, |review, _| review.read_only()));
     review.update(cx, |review, cx| {
         review.pick_worktree(id, Some(child_id(1)), cx);
@@ -239,7 +267,11 @@ fn a_child_files_view_is_read_only(cx: &mut TestAppContext) {
 fn a_file_found_in_the_root_is_the_roots_whatever_the_picker_shows(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let (app, review) = offline(cx);
-    change_children(&app, vec![child(1, "parser", WorktreeState::Live)], cx);
+    change_children(
+        &app,
+        vec![child_worktree(child_id(1), "parser", WorktreeState::Live)],
+        cx,
+    );
     review.update(cx, |review, cx| {
         review.pick_worktree(workspace_id(1), Some(child_id(1)), cx);
     });
@@ -296,7 +328,11 @@ fn a_file_found_in_the_root_is_the_roots_whatever_the_picker_shows(cx: &mut Test
 #[gpui::test]
 fn a_root_file_in_front_takes_nothing_from_the_childs_list(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
-    let summary = with_children(vec![child(1, "parser", WorktreeState::Live)]);
+    let summary = with_children(vec![child_worktree(
+        child_id(1),
+        "parser",
+        WorktreeState::Live,
+    )]);
     let (fake, _runtime, review) =
         connected_with(cx, summary, |_| json!({"err": {"code": "unsupported"}}));
     wait_until(cx, |cx| {
