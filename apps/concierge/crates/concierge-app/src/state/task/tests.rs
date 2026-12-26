@@ -270,6 +270,31 @@ fn another_refusal_of_a_task_is_an_error_and_not_a_deletion(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_task_opened_before_the_daemon_answers_is_followed_once_it_does(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| refused("unknown_task", "There's no Task."));
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    let model = cx.new(|cx| {
+        let mut model = TaskModel::new(TASK.parse::<TaskId>().unwrap(), app.clone(), cx);
+        model.follow(cx);
+        model
+    });
+
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+    });
+
+    wait_until(cx, |cx| model.read_with(cx, |model, _| model.is_deleted()));
+}
+
+#[gpui::test]
 fn a_task_deleted_while_open_is_marked_deleted(cx: &mut TestAppContext) {
     let (model, _runtime) = attached(cx);
 

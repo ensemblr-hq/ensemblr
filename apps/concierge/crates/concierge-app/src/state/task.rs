@@ -227,9 +227,11 @@ impl TaskModel {
         }
     }
 
-    /// Reads the Task's history and follows everything after it.
+    /// Reads the Task's history and follows everything after it. Before the
+    /// daemon answers there is nothing to read: following starts when it does.
     pub(crate) fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let Some(client) = self.app.read(cx).client().cloned() else {
+            self.stopped = true;
             return;
         };
         self.generation = self.app.read(cx).generation();
