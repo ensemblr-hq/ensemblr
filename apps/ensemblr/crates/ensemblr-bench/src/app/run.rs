@@ -692,7 +692,8 @@ fn launch(
 }
 
 /// The report the app writes to `file`, within `patience`; an error when
-/// the app quits without one.
+/// the app quits without one. `child` is asked whether it quit before `file`
+/// is read, so a report written just before quitting is never missed.
 async fn wait_for(
     file: &Path,
     patience: Duration,
@@ -700,12 +701,13 @@ async fn wait_for(
 ) -> Result<AppReport, BenchError> {
     let deadline = Instant::now() + patience;
     loop {
+        let quit = child.try_wait();
         if let Ok(text) = std::fs::read_to_string(file) {
             return serde_json::from_str(&text).map_err(|error| {
                 BenchError::Run(format!("the app's report {}: {error}", file.display()))
             });
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        if let Ok(Some(status)) = quit {
             return Err(BenchError::Run(format!(
                 "the app quit ({status}) without a report; its log is beside {}",
                 file.display()
