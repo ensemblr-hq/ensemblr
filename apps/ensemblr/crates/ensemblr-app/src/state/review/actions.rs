@@ -64,6 +64,32 @@ impl ReviewState {
             .spawn(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
     }
 
+    /// Runs `work` for the shown Workspace, then `done` with its answer
+    /// while that Workspace still shows; a refusal is said in `window`.
+    /// Unlike [`Self::run`], the panel isn't busy meanwhile.
+    pub(crate) fn run_while_shown<T, F>(
+        &self,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+        done: impl FnOnce(&mut Self, T, Option<AnyWindowHandle>, &mut Context<'_, Self>) + 'static,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        let asked = self.shown.workspace;
+        let answer = self.call(work, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _gone = this.update(cx, |state, cx| match answer {
+                Ok(value) if state.shown.workspace == asked => done(state, value, window, cx),
+                Ok(_) => {}
+                Err(error) => refused(&error, window, cx),
+            });
+        })
+        .detach();
+    }
+
     /// Runs `work` as [`Self::call`] does, then `done` with its answer; a
     /// refusal is said in `window`.
     pub(crate) fn run<T, F>(

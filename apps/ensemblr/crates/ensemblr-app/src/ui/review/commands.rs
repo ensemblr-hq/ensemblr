@@ -10,11 +10,11 @@ use ensemblr_core::WorktreeId;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{ChangeStatus, DiffSource};
-use gpui::{Action, App, Div, Entity, Window};
+use gpui::{Action, AnyWindowHandle, App, Div, Entity, Window};
 
 use super::{dialogs, file_search};
 use crate::command::handlers::on;
-use crate::command::review::{self as table, ReviewCommand};
+use crate::command::review::{self as table, ReviewCommand, ReviewReason};
 use crate::command::{CommandId, Ctx};
 use crate::model::review::PanelTab;
 use crate::model::review::changes::{self, ChangeRow};
@@ -210,77 +210,66 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
 /// asked once another Workspace shows: its agent isn't the one asked.
 fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
-    let asked = review.read(cx).shown().workspace;
-    let listed = review.update(cx, |review, cx| {
-        review.call_in(
-            asked,
+    review.update(cx, |review, cx| {
+        review.run_while_shown(
             |client, workspace| async move { client.list_conflicts(workspace).await },
+            handle,
             cx,
-        )
-    });
-    let review = review.clone();
-    cx.spawn(async move |cx| {
-        let Ok(conflicts) = listed.await else { return };
-        let files: Vec<RepoPath> = conflicts
-            .in_progress
-            .into_iter()
-            .chain(conflicts.against_base)
-            .collect();
-        review.update(cx, |review, cx| {
-            if review.shown().workspace != asked {
-                return;
-            }
-            if files.is_empty() {
-                if let Some(handle) = handle {
-                    crate::state::toast::push(
-                        handle,
-                        gpui_component::notification::Notification::info(
-                            crate::strings::review::said::NOTHING_CONFLICTS,
-                        ),
-                        cx,
-                    );
+            |review, conflicts, window, cx| {
+                let files: Vec<RepoPath> = conflicts
+                    .in_progress
+                    .into_iter()
+                    .chain(conflicts.against_base)
+                    .collect();
+                if files.is_empty() {
+                    say(window, crate::strings::review::said::NOTHING_CONFLICTS, cx);
+                    return;
                 }
-                return;
-            }
-            review.send_action(PromptAction::ResolveConflicts { files }, handle, cx);
-        });
-    })
-    .detach();
+                review.send_action(PromptAction::ResolveConflicts { files }, window, cx);
+            },
+        );
+    });
 }
 
-/// Asks the agent to fix the checks that fail now.
+/// Asks the agent to fix the checks that fail now for the Workspace `review`
+/// shows, using `window` for toasts and `cx`; with none failing any more,
+/// says so instead.
 fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
-    let asked = review.read(cx).shown().workspace;
-    let read = review.update(cx, |review, cx| {
-        review.call_in(
-            asked,
+    review.update(cx, |review, cx| {
+        review.run_while_shown(
             |client, workspace| async move {
                 let feed = client
                     .subscribe_checks(workspace, ChecksWant::BAND_ONLY)
                     .await?;
                 Ok(feed.start().clone())
             },
+            handle,
             cx,
-        )
+            |review, checks, window, cx| {
+                let failing: Vec<_> = checks
+                    .pr
+                    .map(|pr| pr.checks)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|check| matches!(check.state, CheckState::Fail | CheckState::Cancelled))
+                    .collect();
+                if failing.is_empty() {
+                    let none = crate::strings::review::reason(ReviewReason::NoFailingChecks);
+                    say(window, none, cx);
+                    return;
+                }
+                review.send_action(PromptAction::FixErrors { failing }, window, cx);
+            },
+        );
     });
-    let review = review.clone();
-    cx.spawn(async move |cx| {
-        let Ok(checks) = read.await else { return };
-        let failing = checks
-            .pr
-            .map(|pr| pr.checks)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|check| matches!(check.state, CheckState::Fail | CheckState::Cancelled))
-            .collect();
-        review.update(cx, |review, cx| {
-            if review.shown().workspace == asked {
-                review.send_action(PromptAction::FixErrors { failing }, handle, cx);
-            }
-        });
-    })
-    .detach();
+}
+
+/// `text` as information in `window`, when there is one, with `cx`.
+fn say(window: Option<AnyWindowHandle>, text: impl Into<gpui::SharedString>, cx: &mut App) {
+    if let Some(window) = window {
+        crate::state::toast::info(window, text, cx);
+    }
 }
 
 /// The code surface's commands; whether `command` was one.

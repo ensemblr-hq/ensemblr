@@ -73,7 +73,8 @@ fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
 }
 
 /// A preview of the worktree file at `path`.
-fn file_preview(path: &str) -> Preview {
+/// A preview of the Workspace file `path`.
+pub(super) fn file_preview(path: &str) -> Preview {
     Preview::File {
         worktree: None,
         workspace: workspace_id(1),
@@ -84,7 +85,8 @@ fn file_preview(path: &str) -> Preview {
 }
 
 /// A file read as `text`, `None` for a binary one.
-fn file_content(text: Option<&str>) -> Content {
+/// A read file holding `text`, or a binary one with `None`.
+pub(super) fn file_content(text: Option<&str>) -> Content {
     Content::File {
         answer: Box::new(ensemblr_client::TextAnswer {
             hash: ensemblr_core::review::ContentHash::from_bytes([0x42; 20]),
@@ -1043,4 +1045,56 @@ fn a_draft_written_before_any_pull_request_stays(cx: &mut TestAppContext) {
         review.receive_checks(Box::new(ensemblr_client::ChecksView::default()), cx);
     });
     review.read_with(cx, |review, _| assert_eq!(review.draft().title, "Mine"));
+}
+
+/// Runs `command` on `review` in a new window that shows toasts, and waits
+/// for one. Returns that window.
+fn toasted<'a>(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    cx: &'a mut TestAppContext,
+) -> &'a mut VisualTestContext {
+    cx.run_until_parked();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        gpui::base::Root::new(body, window, cx)
+    });
+    window.update(|window, cx| super::commands::run(command, review, window, cx));
+    let handle = window.update(|window, _| window.window_handle());
+    wait_until(window, |cx| {
+        cx.update_window(handle, |_, window, cx| window.notifications(cx).len() == 1)
+            .expect("the window stays")
+    });
+    window
+}
+
+#[gpui::test]
+fn resolve_conflicts_says_why_it_was_refused(cx: &mut TestAppContext) {
+    let (_fake, _runtime, review) = connected(cx, review_answer);
+    toasted(ReviewCommand::ResolveConflicts, &review, cx);
+}
+
+#[gpui::test]
+fn fix_errors_says_why_it_was_refused(cx: &mut TestAppContext) {
+    let (_fake, _runtime, review) = connected(cx, review_answer);
+    toasted(ReviewCommand::FixErrors, &review, cx);
+}
+
+#[gpui::test]
+fn fix_errors_with_nothing_failing_any_more_asks_no_agent(cx: &mut TestAppContext) {
+    let passing = super::fixtures::checks(PrPill::Ready);
+    let passing = serde_json::to_value(passing).expect("it serialises");
+    let (fake, _runtime, review) = connected(cx, move |request| match request["review"].as_str() {
+        Some("subscribe_checks") => {
+            json!({"ok": {"type": "review", "review": "checks_subscribed", "checks": passing}})
+        }
+        _ => review_answer(request),
+    });
+    let window = toasted(ReviewCommand::FixErrors, &review, cx);
+    window.run_until_parked();
+    assert!(
+        fake.requests("review")
+            .iter()
+            .all(|request| request["review"] != "send_action")
+    );
 }
