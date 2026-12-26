@@ -223,13 +223,6 @@ impl Player {
         self.tool_result(id, text, is_error, parent, result);
     }
 
-    /// The result of `call` the gate refused: the refusal's message, which
-    /// is what the model reads.
-    pub(super) fn refuse(&mut self, call: Call, message: &str) {
-        let result = Value::String(message.to_owned());
-        self.tool_result(call.id, message.to_owned(), true, call.parent, result);
-    }
-
     /// The user message that carries a tool's result.
     fn tool_result(
         &mut self,
