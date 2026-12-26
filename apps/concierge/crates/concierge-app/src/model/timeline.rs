@@ -456,7 +456,10 @@ impl Timeline {
                     self.answered = self.asked;
                 }
             }
-            Update::TaskChanged { task } => self.elsewhere = elsewhere_of(&task.status),
+            Update::TaskChanged { task } => {
+                self.harness = task.harness;
+                self.elsewhere = elsewhere_of(&task.status);
+            }
             Update::HeldChanged { held } => self.held = held,
             Update::TurnFinished { outcome } => self.finish_turn(outcome),
             // The Task view reads these from the Task itself, and the app

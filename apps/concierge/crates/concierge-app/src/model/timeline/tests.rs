@@ -886,3 +886,23 @@ fn a_codex_task_names_codexs_default_model() {
         ]
     );
 }
+
+#[test]
+fn a_harness_changed_while_open_names_the_new_harnesss_default_model() {
+    let mut codex = state(None, vec![]).task;
+    codex.harness = concierge_core::Harness::Codex;
+    let mut timeline = Timeline::new(Vec::new(), &state(None, vec![]));
+
+    timeline.apply(Update::TaskChanged { task: codex });
+    for entry in model_back_to_default() {
+        timeline.apply(Update::Entry { entry });
+    }
+
+    assert_eq!(
+        notices(&timeline),
+        [
+            "Model changed to Codex's default.",
+            "Thinking level changed to Codex's default."
+        ]
+    );
+}
