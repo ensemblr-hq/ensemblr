@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use autostart::Autostart;
+use crate::saved_file::xdg_base;
 #[cfg(test)]
 use render::MARKER;
 use render::{APP, ENTRIES, ICON_NAME, Target, UNIT_NAME, UnknownProgram};
@@ -105,24 +106,23 @@ impl Dirs {
         )
     }
 
-    /// The XDG variables win when they hold an absolute path, as the
-    /// specification says; otherwise the directories under `home`.
+    /// Returns the directories the `config` and `data` XDG variables name, as
+    /// [`xdg_base`] reads each, otherwise those under `home`.
+    ///
+    /// # Errors
+    ///
+    /// [`InstallError::NoHome`] when a directory can't be found.
     fn from_vars(
         home: Option<OsString>,
         config: Option<OsString>,
         data: Option<OsString>,
     ) -> Result<Self, InstallError> {
-        let absolute =
-            |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
-        let home = absolute(home);
-        let under_home = |relative: &str| {
-            home.as_ref()
-                .map(|home| home.join(relative))
-                .ok_or(InstallError::NoHome)
+        let base = |xdg, fallback| {
+            xdg_base(home.clone(), xdg, fallback).ok_or(InstallError::NoHome)
         };
         Ok(Self {
-            config: absolute(config).map_or_else(|| under_home(".config"), Ok)?,
-            data: absolute(data).map_or_else(|| under_home(".local/share"), Ok)?,
+            config: base(config, ".config")?,
+            data: base(data, ".local/share")?,
         })
     }
 
