@@ -37,6 +37,8 @@ use crate::strings::failures;
 
 mod closing;
 mod open_tab;
+#[cfg(test)]
+mod tests;
 
 /// Numbers draft tabs, once for the app's run.
 static NEXT_DRAFT: AtomicU32 = AtomicU32::new(1);
