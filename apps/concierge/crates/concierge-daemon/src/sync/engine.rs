@@ -394,10 +394,6 @@ impl Engine {
     /// Machine or the server's operator, nothing goes: the Account waits to
     /// be signed in again or removed (ADR 0097).
     async fn leave(&mut self) {
-        self.signed_in = false;
-        self.wanted = false;
-        self.retry_at = None;
-        self.debounce_at = None;
         if let Some(running) = self.round.take() {
             running.task.abort();
         }

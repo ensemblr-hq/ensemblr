@@ -66,7 +66,6 @@ pub(crate) struct ServerSession {
     pub(crate) client: SyncClient,
     /// This Machine's token.
     pub(crate) token: MachineToken,
-    /// The Account.
     pub(crate) account: AccountId,
     /// The Account's stream: the Machine id its server knows this Machine
     /// by (ADR 0097).

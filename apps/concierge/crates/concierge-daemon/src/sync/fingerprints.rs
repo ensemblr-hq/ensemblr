@@ -118,6 +118,11 @@ pub(crate) async fn collaborator_keys(
 /// Machine pinned for each, or else the one the server hands out now,
 /// pinned from here on. An Account whose key can't be had is left out, and
 /// the keys it sealed wait for a later pull.
+///
+/// The senders of the keys still waiting count too: a lookup that failed once
+/// is tried again with the next page, not only with another seal. `shared` is
+/// the daemon, `client` and `token` reach the server, `account` is the one the
+/// keys are sealed to and `events` the page.
 pub(super) async fn sender_keys(
     shared: &Shared,
     client: &SyncClient,
@@ -125,8 +130,6 @@ pub(super) async fn sender_keys(
     account: AccountId,
     events: &[SharedEvent],
 ) -> HashMap<AccountId, PublicKey> {
-    // Those of the keys still waiting count too: a lookup that failed once
-    // is tried again with the next page, not only with another seal.
     let waiting = match shared
         .store
         .read(move |reader| super::inbound::waited(reader, account))
@@ -291,12 +294,12 @@ mod tests {
         .unwrap()
     }
 
+    /// Text that isn't UTF-8 fails to read as a string.
     #[tokio::test]
     async fn a_pin_that_cant_be_read_isnt_replaced_by_the_key_the_server_gives_now() {
         let (_directory, shared, raw) = broken();
         let account = AccountId::from_uuid(Uuid::from_u128(1));
         let name = crate::sync::account_key(PINNED_KEY, account);
-        // Text that isn't UTF-8 fails to read as a string.
         raw.execute(
             "INSERT INTO meta (key, value) VALUES (?1, CAST(X'FF' AS TEXT))",
             [&name],
