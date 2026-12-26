@@ -629,6 +629,7 @@ fn daemon_with_claude_signed_out(saved: Option<&'static str>) -> FakeDaemon {
                 "outdated": false,
                 "account": null,
                 "sign_in": null,
+                "fixes": {"install_ways": [], "install": null},
                 "restarting": false,
             },
             "harnesses": [{
