@@ -53,8 +53,9 @@ pub(super) struct FleetSection {
     anchor: ScrollAnchor,
     hostname: Entity<InputState>,
     port: Entity<InputState>,
-    /// The port the field was last filled with.
-    port_shown: Option<u16>,
+    /// The port field was typed in and may hold an edit the setting doesn't
+    /// have yet (`port_unsaved`).
+    port_typed: bool,
     /// The hostname Add sent, which stays in its field until the Fleet view
     /// lists it.
     adding: Option<String>,
@@ -83,13 +84,13 @@ impl FleetSection {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let port_shown = app
-            .read(cx)
-            .fleet()
-            .view
-            .as_ref()
-            .and_then(|view| view.setting.port);
-        let port_now = port_text(port_shown);
+        let port_now = port_text(
+            app.read(cx)
+                .fleet()
+                .view
+                .as_ref()
+                .and_then(|view| view.setting.port),
+        );
         let hostname = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder_following(window, cx, || words::HOSTNAME_PLACEHOLDER)
@@ -114,18 +115,22 @@ impl FleetSection {
                     }
                 },
             ),
-            cx.subscribe_in(&port, window, |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.save_port(window, cx);
-                }
-            }),
+            cx.subscribe_in(
+                &port,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => this.port_typed = true,
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.save_port(window, cx),
+                    InputEvent::Focus => {}
+                },
+            ),
         ];
         Self {
             app,
             anchor: ScrollAnchor::for_handle(scroll),
             hostname,
             port,
-            port_shown,
+            port_typed: false,
             adding: None,
             problem: None,
             listen_focus: RadioFocus::new(cx),
@@ -173,35 +178,49 @@ impl FleetSection {
         self.listen(ListenChoice::Chosen.setting(chosen, now.port), cx);
     }
 
-    /// Shows the configured port in the field once the Fleet view has
-    /// loaded or the setting changed, unless the user is typing in it.
+    /// Whether the port field holds an edit the setting doesn't have yet.
+    /// The edit ends once no change is in flight and the setting says what the
+    /// field does, so neither a refused save nor an earlier save's answer
+    /// replaces what was typed.
+    fn port_unsaved(&mut self, cx: &App) -> bool {
+        self.port_typed = self.port_typed
+            && (self.changing(cx)
+                || self.port.read(cx).value().trim() != port_text(self.setting(cx).port));
+        self.port_typed
+    }
+
+    /// Shows the configured port in the field once the Fleet view has loaded
+    /// or the setting changed, unless the field is focused or holds an unsaved
+    /// edit.
     fn sync_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.port.read(cx).focus_handle(cx).is_focused(window) {
+        if !self.port_unsaved(cx) && !self.port.read(cx).focus_handle(cx).is_focused(window) {
+            self.show_port(window, cx);
+        }
+    }
+
+    /// Fills the field with the configured port, when it doesn't say it
+    /// already.
+    fn show_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let text = port_text(self.setting(cx).port);
+        if self.port.read(cx).value() != text {
+            self.port
+                .update(cx, |field, cx| field.set_value(&text, window, cx));
+        }
+    }
+
+    /// Saves the typed port, or says why it can't be one. A field nobody typed
+    /// in shows the setting instead, so a change made meanwhile (the CLI,
+    /// another window) isn't overwritten. While a change is in flight the edit
+    /// stays in the field, for Enter or the next blur.
+    fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).fleet().view.is_none() {
+            return;
+        }
+        if !self.port_unsaved(cx) {
             self.show_port(window, cx);
             return;
         }
-        // Typing: a port the daemon confirmed is the field's baseline now; a
-        // refused one stays the user's text, so Enter sends it again.
-        let setting = self.setting(cx).port;
-        if self.port.read(cx).value().trim() == port_text(setting) {
-            self.port_shown = setting;
-        }
-    }
-
-    /// Shows the configured port in the field, when it isn't shown already.
-    fn show_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let setting = self.setting(cx).port;
-        if setting == self.port_shown {
-            return;
-        }
-        let text = port_text(setting);
-        self.port
-            .update(cx, |field, cx| field.set_value(&text, window, cx));
-        self.port_shown = setting;
-    }
-
-    fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.changing(cx) || self.app.read(cx).fleet().view.is_none() {
+        if self.changing(cx) {
             return;
         }
         let text = self.port.read(cx).value().to_string();
@@ -216,16 +235,10 @@ impl FleetSection {
                 }
             },
         };
-        // Left as it was shown: nothing to save, and a change made meanwhile
-        // (the CLI, another window) shows instead of being overwritten.
-        if port == self.port_shown {
-            self.show_port(window, cx);
-            return;
-        }
-        // `port_shown` moves once the daemon confirms (`sync_port`).
         let now = self.setting(cx);
         if now.port == port {
-            self.port_shown = port;
+            self.port_typed = false;
+            self.show_port(window, cx);
         } else {
             self.listen(ListenSetting { port, ..now }, cx);
         }
@@ -611,54 +624,4 @@ impl Render for FleetSection {
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_core::paths::Places;
-    use gpui::{AppContext as _, ScrollHandle, TestAppContext};
-    use serde_json::json;
-
-    use super::FleetSection;
-    use crate::runtime::{self, Io};
-    use crate::state::app::AppState;
-    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
-
-    #[gpui::test]
-    fn a_refused_add_keeps_the_typed_hostname(cx: &mut TestAppContext) {
-        FakeDaemon::allow(cx);
-        let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-            Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
-            Some("fleet_set_hostnames") => json!({"err": {"code": "unsupported"}}),
-            _ => done(),
-        });
-        let dir = std::env::temp_dir().join("ensemblr-app-test-fleet-hostname");
-        let places = Places {
-            root: dir.join("root"),
-            config_dir: dir.join("config"),
-            data_dir: dir.join("data"),
-            socket: fake.socket().to_path_buf(),
-        };
-        let runtime = runtime::start().expect("the runtime starts");
-        let io = Io::new(runtime.handle().clone());
-        let app = cx.new(|cx| AppState::connect(&io, places, cx));
-        wait_until(cx, |cx| app.read_with(cx, |app, _| app.client().is_some()));
-        cx.update(ensemblr_ui::theme::init);
-        let shown = app.clone();
-        let (section, cx) = cx.add_window_view(|window, cx| {
-            FleetSection::new(shown, ScrollHandle::new(), window, cx)
-        });
-
-        section.update_in(cx, |section, window, cx| {
-            section.hostname.update(cx, |input, cx| {
-                input.set_value("box.example.com", window, cx);
-            });
-            section.add_hostname(window, cx);
-        });
-        wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| app.fleet().notice.is_some())
-        });
-        cx.run_until_parked();
-
-        section.read_with(cx, |section, cx| {
-            assert_eq!(section.hostname.read(cx).value(), "box.example.com");
-        });
-    }
-}
+mod tests;
