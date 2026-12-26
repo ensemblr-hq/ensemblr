@@ -46,6 +46,9 @@ pub(crate) struct Automations {
     /// The store's list as last adopted, so a later push is the only thing
     /// that replaces what a request's own answer put in `list`.
     adopted: Option<AutomationList>,
+    /// Pushed lists adopted so far; a request's answer is older than any
+    /// adopted since it was sent.
+    pushes: u64,
     /// The shown Project's active pickups on its Environment.
     at_work: usize,
     /// Which runner and Project the page shows, counted up each time either
@@ -57,7 +60,8 @@ pub(crate) struct Automations {
     failure: Option<String>,
     /// The automations whose command, or marker and prompt, changed under
     /// the section: their rows show the new text and the page says so, until
-    /// the user turns that one on or off.
+    /// the user turns that one on or off, or it is turned on elsewhere with
+    /// that text.
     changed: BTreeSet<AutomationName>,
     log: Option<OpenLog>,
     /// The run the panel asked for, by id, and how that run stood in the
@@ -89,8 +93,11 @@ impl Automations {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let store = cx.observe(&app, |this, _, cx| {
-            this.follow_runner(cx);
+            let read = this.follow_runner(cx);
             this.adopt_pushed(cx);
+            if read {
+                this.open(cx);
+            }
             this.count_pickups(cx);
         });
         let mut automations = Self {
@@ -100,6 +107,7 @@ impl Automations {
             project,
             list: None,
             adopted: None,
+            pushes: 0,
             at_work: 0,
             generation: 0,
             in_flight: Vec::new(),
@@ -165,14 +173,18 @@ impl Automations {
         self.runner = runner;
     }
 
-    /// Follows the runner when the selection or a connection changes: another
-    /// Project's list is shown from the start, and one that can be asked
-    /// again is read. A new runner or Project starts a new generation.
+    /// Follows the runner when the selection or a connection changes. A new
+    /// runner or Project starts a new generation.
     ///
     /// # Arguments
     ///
     /// * `cx` - The entity's context.
-    fn follow_runner(&mut self, cx: &mut Context<'_, Self>) {
+    ///
+    /// # Returns
+    ///
+    /// Whether the list is to be read: another Project is shown, the runner
+    /// can be asked again, or a new generation left no list behind.
+    fn follow_runner(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let (project, runner) = (self.project, self.runner.clone());
         self.aim(cx);
         let moved = self.project != project
@@ -187,9 +199,8 @@ impl Automations {
             self.failure = None;
             self.changed.clear();
             self.close_log(cx);
-            self.open(cx);
             cx.notify();
-            return;
+            return true;
         }
         if self.runner != runner {
             let came_back = self
@@ -197,11 +208,10 @@ impl Automations {
                 .as_ref()
                 .is_some_and(|runner| runner.off.is_none())
                 && runner.is_some_and(|runner| runner.off.is_some());
-            if came_back {
-                self.open(cx);
-            }
             cx.notify();
+            return came_back || (moved && self.list.is_none());
         }
+        false
     }
 
     /// The automations as last heard.
@@ -277,6 +287,7 @@ impl Automations {
         if let Some(list) = pushed.clone().filter(|_| pushed != self.adopted) {
             self.adopt(list);
             self.adopted = pushed;
+            self.pushes += 1;
             cx.notify();
             self.follow_latest_run(cx);
         }
@@ -287,20 +298,26 @@ impl Automations {
         }
     }
 
-    /// Shows `list`, a newer word on the same Project, and notes each
-    /// automation whose shown text it changes.
+    /// Shows `list`, a newer word on the same Project, notes each automation
+    /// whose shown text it changes and drops the note of one it turns on.
     ///
     /// # Arguments
     ///
     /// * `list` - The Project's automations as last heard.
     fn adopt(&mut self, list: AutomationList) {
-        if let Some(was) = &self.list {
-            let edited = list.automations.iter().filter(|view| {
-                was.automations.iter().any(|before| {
-                    before.name == view.name && before.action.shown() != view.action.shown()
-                })
-            });
-            self.changed.extend(edited.map(|view| view.name));
+        for view in &list.automations {
+            let Some(before) = self.list.as_ref().and_then(|was| {
+                was.automations
+                    .iter()
+                    .find(|before| before.name == view.name)
+            }) else {
+                continue;
+            };
+            if before.action.shown() != view.action.shown() {
+                self.changed.insert(view.name);
+            } else if !before.state.runs() && view.state.runs() {
+                self.changed.remove(&view.name);
+            }
         }
         self.changed
             .retain(|name| list.automations.iter().any(|view| view.name == *name));

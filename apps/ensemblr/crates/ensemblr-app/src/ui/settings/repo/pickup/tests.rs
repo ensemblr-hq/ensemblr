@@ -467,7 +467,9 @@ fn a_command_turned_into_a_pickup_is_not_approved_from_the_pickups_row(cx: &mut 
 }
 
 #[gpui::test]
-fn a_pickup_turned_into_a_command_is_approved_as_the_row_shows_it(cx: &mut TestAppContext) {
+fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
+    cx: &mut TestAppContext,
+) {
     let block = held().pickups[&name("build")].clone();
     let merged = view("audit", &block, AutomationState::Off, held().scope);
     let done = json!({"ok": {"type": "done"}});
@@ -481,10 +483,9 @@ fn a_pickup_turned_into_a_command_is_approved_as_the_row_shows_it(cx: &mut TestA
             .iter()
             .any(|request| request["op"] == "enable")
     });
-    assert_eq!(
-        rig.asked("enable")[0]["shown"],
-        to_json(block.action.shown())
-    );
+    let asked = &rig.asked("enable")[0];
+    assert_eq!(asked["automation"], to_json(name("audit")));
+    assert_eq!(asked["shown"], to_json(block.action.shown()));
 }
 
 #[gpui::test]

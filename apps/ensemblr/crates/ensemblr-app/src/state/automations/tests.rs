@@ -702,3 +702,69 @@ fn a_pushed_change_of_the_shown_text_is_said_until_that_one_is_turned_on(cx: &mu
     });
     automations.read_with(cx, |this, _| assert_eq!(this.changed().count(), 0));
 }
+
+/// Pushes `nightly` running `just later` in `state`, every `every`, and says
+/// whether the page says its text changed.
+///
+/// # Arguments
+///
+/// * `rig` - The app pushed to and the page read.
+/// * `state` - The pushed state.
+/// * `every` - The pushed interval, which makes two pushes differ.
+/// * `cx` - The test's app context.
+///
+/// # Returns
+///
+/// Whether the notice shows.
+fn said_after(
+    rig: (&Entity<AppState>, &Entity<Automations>),
+    state: AutomationState,
+    every: &str,
+    cx: &mut TestAppContext,
+) -> bool {
+    let (app, automations) = rig;
+    let mut next = list(vec![view("nightly", "just later", state)], false);
+    next.automations[0].every =
+        ensemblr_core::automation::interval::Span::parse_every(every).expect("a valid span");
+    push(app, next, cx);
+    automations.read_with(cx, |this, _| this.changed().next().is_some())
+}
+
+#[gpui::test]
+fn the_changed_notice_goes_when_the_shown_text_is_turned_on_elsewhere(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let rig = (&app, &automations);
+
+    for enabled in [AutomationState::On, AutomationState::Failing] {
+        push(&app, nightly_running("just nightly"), cx);
+
+        assert!(said_after(rig, AutomationState::Off, "1h", cx), "edited");
+        assert!(said_after(rig, AutomationState::Off, "2h", cx), "still off");
+        assert!(
+            !said_after(rig, enabled, "2h", cx),
+            "turned on: {enabled:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_text_that_changes_as_it_is_turned_on_is_still_said(cx: &mut TestAppContext) {
+    let answer = listed(&nightly_running("just nightly"));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+
+    assert!(said_after(
+        (&app, &automations),
+        AutomationState::On,
+        "1h",
+        cx
+    ));
+}
+
+mod overtaken;

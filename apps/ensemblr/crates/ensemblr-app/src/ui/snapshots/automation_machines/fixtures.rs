@@ -416,7 +416,6 @@ impl Fleet {
         app
     }
 
-    /// The SSH-only Machine's clone, host and list.
     /// Folds the SSH-only Machine's clone, host and list into `app`, in its own slot.
     fn add_rented(&self, app: &mut AppState) {
         let slot = Slot::Other(self.members.len() - 1);

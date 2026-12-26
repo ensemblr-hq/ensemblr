@@ -39,9 +39,22 @@ impl Automations {
                     answer => answer,
                 }
             },
-            Self::adopt,
+            Self::answered,
             cx,
         );
+    }
+
+    /// Shows `list`, a request's own answer, unless a push adopted since the
+    /// request was sent is newer.
+    ///
+    /// # Arguments
+    ///
+    /// * `list` - The list the daemon answered with.
+    /// * `superseded` - Whether a push was adopted while it was on its way.
+    fn answered(&mut self, list: AutomationList, superseded: bool) {
+        if !superseded {
+            self.adopt(list);
+        }
     }
 
     /// Turns `automation` on with `shown`, what the row shows of it. When the
@@ -76,15 +89,16 @@ impl Automations {
                     answer => answer.map(|view| Enabled::On(Box::new(view))),
                 }
             },
-            move |this, answer| match answer {
+            move |this, answer, superseded| match answer {
+                Enabled::Unread(error) => {
+                    tracing::warn!(%error, "the automation list couldn't be read after a changed command");
+                    this.failure = Some(failures::of(&error));
+                }
+                _ if superseded => {}
                 Enabled::On(view) => this.put(&view),
                 Enabled::Changed(list) => {
                     this.adopt(list);
                     this.changed.insert(automation);
-                }
-                Enabled::Unread(error) => {
-                    tracing::warn!(%error, "the automation list couldn't be read after a changed command");
-                    this.failure = Some(failures::of(&error));
                 }
             },
             cx,
@@ -102,7 +116,11 @@ impl Automations {
             self.changed.remove(&automation);
             self.run(
                 move |client| async move { client.disable_automation(project, automation).await },
-                |this, view| this.put(&view),
+                |this, view, superseded| {
+                    if !superseded {
+                        this.put(&view);
+                    }
+                },
                 cx,
             );
         }
@@ -126,7 +144,7 @@ impl Automations {
                 client.run_automation_now(project, automation).await?;
                 client.list_automations(project).await
             },
-            Self::adopt,
+            Self::answered,
             cx,
         );
     }
@@ -146,7 +164,7 @@ impl Automations {
         let failure = self.failure.take();
         self.send(
             move |client| async move { client.list_automations(project).await },
-            Self::adopt,
+            Self::answered,
             false,
             cx,
         );
@@ -188,17 +206,19 @@ impl Automations {
     /// Runs `work` on the client on the I/O runtime; on its answer, `done`.
     /// A refusal is kept, in words, for the section to say. Nothing runs
     /// while disconnected, and the section says so. An answer that arrives
-    /// after the runner or the Project changed is dropped.
+    /// after the runner or the Project changed is dropped; one overtaken by
+    /// a push is marked superseded.
     ///
     /// # Arguments
     ///
     /// * `work` - Builds the request from the client.
-    /// * `done` - Folds the answer into the entity.
+    /// * `done` - Folds the answer into the entity, told whether a push was
+    ///   adopted since the request was sent.
     /// * `cx` - The entity's context.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
-        done: impl FnOnce(&mut Self, T) + 'static,
+        done: impl FnOnce(&mut Self, T, bool) + 'static,
         cx: &mut Context<'_, Self>,
     ) where
         T: Send + 'static,
@@ -219,7 +239,7 @@ impl Automations {
     fn send<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
-        done: impl FnOnce(&mut Self, T) + 'static,
+        done: impl FnOnce(&mut Self, T, bool) + 'static,
         recover: bool,
         cx: &mut Context<'_, Self>,
     ) where
@@ -232,7 +252,7 @@ impl Automations {
             return;
         };
         let running = io.run(work(client));
-        let generation = self.generation;
+        let (generation, pushes) = (self.generation, self.pushes);
         self.in_flight.push(generation);
         self.failure = None;
         cx.notify();
@@ -246,7 +266,7 @@ impl Automations {
                     return;
                 }
                 match outcome {
-                    Ok(answer) => done(this, answer),
+                    Ok(answer) => done(this, answer, this.pushes != pushes),
                     Err(error) => {
                         tracing::warn!(%error, "the daemon refused an automation request");
                         this.failure = Some(failures::of(&error));

@@ -17,10 +17,32 @@ use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 use crate::state::secrets::RepoSecrets;
 
+/// Serialises `value`.
+///
+/// # Arguments
+///
+/// * `value` - What to turn into JSON.
+///
+/// # Returns
+///
+/// Its JSON form.
+///
+/// # Panics
+///
+/// When `value` can't be serialised.
 fn to_json<T: serde::Serialize>(value: T) -> Value {
     serde_json::to_value(value).expect("it serialises")
 }
 
+/// The run script `name`, running `just name`.
+///
+/// # Arguments
+///
+/// * `name` - The script's name and `just` recipe.
+///
+/// # Returns
+///
+/// The script.
 fn run_script(name: &str) -> RunScript {
     RunScript {
         name: name.to_owned(),
@@ -31,6 +53,15 @@ fn run_script(name: &str) -> RunScript {
     }
 }
 
+/// A `[scripts]` table holding a run script for each of `names`.
+///
+/// # Arguments
+///
+/// * `names` - The run scripts' names, in order.
+///
+/// # Returns
+///
+/// The table.
 fn scripts(names: &[&str]) -> Scripts {
     Scripts {
         run: names.iter().map(|name| run_script(name)).collect(),
@@ -38,6 +69,15 @@ fn scripts(names: &[&str]) -> Scripts {
     }
 }
 
+/// Workspace 1's settings file holding `scripts` and nothing else.
+///
+/// # Arguments
+///
+/// * `scripts` - The file's `[scripts]`.
+///
+/// # Returns
+///
+/// The view of the parsed file.
 fn view(scripts: Scripts) -> RepoSettingsView {
     RepoSettingsView {
         project: project_id(1),
@@ -60,7 +100,9 @@ fn saved_meanwhile() -> Value {
 
 /// An app and a `RepoSettings` for Workspace 1 of Project 1 (showing
 /// `shown`), on a daemon whose file holds `on_disk`, refuses every Infisical
-/// write as saved in between and every scripts write too when `refused`.
+/// write as saved in between and every scripts write too when `refused`. A
+/// scripts write it takes answers with the Workspace as it is now, as the
+/// daemon's does.
 fn connected(
     on_disk: Scripts,
     shown: Scripts,
@@ -79,7 +121,6 @@ fn connected(
         }
         Some("write_infisical") => saved_meanwhile(),
         Some("write_scripts") if refused => saved_meanwhile(),
-        // A write answers with the Workspace as it is now, as the daemon's does.
         Some("write_scripts") => json!({"ok": {
             "type": "workspace",
             "summary": to_json(workspace(1, 1, "scripts")),
@@ -165,6 +206,7 @@ fn a_write_refused_for_a_save_in_between_says_to_make_the_change_again(cx: &mut 
 
     let app = settings.read_with(cx, |settings, _| settings.app.clone());
     let secrets = cx.new(|cx| RepoSecrets::new(app, Some(project_id(1)), cx));
+    wait_until(cx, |cx| secrets.read_with(cx, |secrets, _| !secrets.busy));
     secrets.update(cx, |secrets, cx| {
         let link = Infisical {
             project_id: "p".to_owned(),

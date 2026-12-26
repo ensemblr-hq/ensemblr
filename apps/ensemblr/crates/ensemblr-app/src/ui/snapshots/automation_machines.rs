@@ -123,7 +123,7 @@ fn none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .scripts(chrome, window, cx)
 }
 
-/// The usual Fleet with Studio stopping, so the selection waits on it. Takes the chrome, window and app and returns the scene's view.
+/// The usual Fleet with ci-mac stopping, so Studio, selected, waits on it. Takes the chrome, window and app and returns the scene's view.
 fn waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual().stopping(1).scripts(chrome, window, cx)
 }
@@ -215,7 +215,7 @@ fn card_none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&Fleet::new().needs_selection(), chrome, window, cx)
 }
 
-/// The Environments pane over the usual Fleet with Studio stopping. Takes the chrome, window and app and returns the scene's view.
+/// The Environments pane over the usual Fleet with ci-mac stopping and Studio waiting. Takes the chrome, window and app and returns the scene's view.
 fn card_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     environments(&usual().stopping(1), chrome, window, cx)
 }

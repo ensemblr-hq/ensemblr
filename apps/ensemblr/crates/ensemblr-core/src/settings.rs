@@ -398,7 +398,8 @@ pub enum EditRefused {
         name: String,
     },
     /// The change would lose something written under `key`: a value the
-    /// parser didn't read, or a note set apart from the entry that goes.
+    /// parser didn't read, a note set apart from the entry that goes, or a
+    /// note between an entry and its comma.
     #[error("`{key}` can't be changed without losing what is written there")]
     Unwritable {
         /// The table or key, as the file names it.
@@ -437,13 +438,14 @@ pub fn edit_infisical(
 
 /// `original` with its issue pickup blocks and its three scope lists made to
 /// say `next`, every other byte kept, CRLF line endings included when every
-/// line has them. A key whose
-/// value doesn't change keeps its bytes, one that does keeps its comments. A
-/// block the parser read as a pickup and `next` leaves out is removed with
-/// its comments, those with no blank line between them and its header or
-/// keys; a command and a block with a problem are never touched. An empty
-/// list removes its key, and a limit set back to the default keeps its key
-/// when a comment is about it. `None` starts a new file with
+/// line has them. A key whose value doesn't change keeps its bytes, one that
+/// does keeps its comments. A block the parser read as a pickup and `next`
+/// leaves out is removed with its comments, those with no blank line between
+/// them and its header or keys; a command and a block with a problem are
+/// never touched. An empty list removes its whole key and the comments in
+/// it, unless a note stands on its own lines below the last entry: the array
+/// is then rebuilt, empty, around that note. A limit set back to the default
+/// keeps its key when a comment is about it. `None` starts a new file with
 /// [`SCHEMA_LINE`].
 ///
 /// # Errors

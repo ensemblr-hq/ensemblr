@@ -380,18 +380,20 @@ fn a_silent_machine_is_left_out_after_the_deadline(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_target_that_is_not_in_the_fleet_reads_nothing(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
+    let outsider = declaring(AutomationState::On, false);
     let rig = rig(
         declaring(AutomationState::Off, false),
         declaring(AutomationState::On, false),
-        &[],
+        &[&outsider],
         cx,
     );
 
-    let dialog = read(&rig, env(7), cx);
+    let dialog = read(&rig, env(3), cx);
 
     dialog.read_with(cx, |dialog, _| {
         assert!(matches!(dialog.loaded, Loaded::Failed));
     });
+    assert_eq!(turned(&outsider, "overview"), []);
 }
 
 /// The automation `implement` running `command`, in `state`.
@@ -468,13 +470,12 @@ fn a_refused_switch_is_read_again_with_the_users_other_ticks(cx: &mut TestAppCon
     });
 
     let reread = shown(&dialog, cx);
-    let boxes: Vec<(&str, ProjectId, String, bool, bool)> = reread
+    let boxes: Vec<(ProjectId, String, bool, bool)> = reread
         .offers
         .iter()
         .flat_map(|offer| {
             offer.automations.iter().map(|offered| {
                 (
-                    "box",
                     offer.project,
                     offered.view.name.to_string(),
                     offered.on,
@@ -486,9 +487,9 @@ fn a_refused_switch_is_read_again_with_the_users_other_ticks(cx: &mut TestAppCon
     assert_eq!(
         boxes,
         [
-            ("box", docs, "implement".to_owned(), true, true),
-            ("box", website, "implement".to_owned(), false, false),
-            ("box", website, "audit".to_owned(), true, false),
+            (docs, "implement".to_owned(), true, true),
+            (website, "implement".to_owned(), false, false),
+            (website, "audit".to_owned(), true, false),
         ]
     );
     dialog.read_with(cx, |dialog, _| {
