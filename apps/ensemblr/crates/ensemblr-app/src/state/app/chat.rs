@@ -8,6 +8,7 @@ use gpui::{AnyWindowHandle, App, Context, Task, WeakEntity};
 
 use crate::command::activity::Facts;
 use crate::state::chat::tabs::TabsModel;
+use crate::state::chat::timeline::SessionTimeline;
 
 use super::{AppState, changed};
 use crate::model::chat::{ChatTabs, Preferences};
@@ -40,22 +41,24 @@ impl AppState {
     }
 
     /// Returns activity command facts from the visible Workspace's front Session.
+    ///
+    /// Read through `cx`.
     pub(crate) fn focused_activity(&self, cx: &App) -> Facts {
-        self.selected()
-            .and_then(|workspace| {
-                let tabs = self.activity_tabs.get(&workspace)?.upgrade()?;
-                let tabs = tabs.read(cx);
-                let crate::model::chat::TabKey::Session(session) = tabs.front_chat_tab()? else {
-                    return None;
-                };
-                let timeline = tabs.timeline()?.read(cx);
-                (session == timeline.session()).then(|| Facts::of(timeline))
-            })
-            .unwrap_or_default()
+        self.focused(cx, Facts::of)
     }
 
     /// What the focused Session lets its failure commands do.
+    ///
+    /// Read through `cx`.
     pub(crate) fn focused_failures(&self, cx: &App) -> crate::command::failures::Facts {
+        self.focused(cx, crate::command::failures::Facts::of)
+    }
+
+    /// Reads `facts` from the timeline of the visible Workspace's front
+    /// Session tab; the default facts while there is none.
+    ///
+    /// Read through `cx`.
+    fn focused<T: Default>(&self, cx: &App, facts: impl FnOnce(&SessionTimeline) -> T) -> T {
         self.selected()
             .and_then(|workspace| {
                 let tabs = self.activity_tabs.get(&workspace)?.upgrade()?;
@@ -64,8 +67,7 @@ impl AppState {
                     return None;
                 };
                 let timeline = tabs.timeline()?.read(cx);
-                (session == timeline.session())
-                    .then(|| crate::command::failures::Facts::of(timeline))
+                (session == timeline.session()).then(|| facts(timeline))
             })
             .unwrap_or_default()
     }
