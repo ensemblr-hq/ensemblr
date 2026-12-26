@@ -360,7 +360,8 @@ async fn a_link_to_a_known_page_host_is_a_card_with_its_title_and_thumbnail() {
 
 #[tokio::test]
 async fn a_card_whose_thumbnail_another_request_is_fetching_is_pending_and_not_kept() {
-    let page = br#"<meta property="og:title" content="T"><meta property="og:image" content="/thumb.png">"#;
+    let page =
+        br#"<meta property="og:title" content="T"><meta property="og:image" content="/thumb.png">"#;
     let server = Server::start(vec![
         route("/page", "text/html", page),
         route("/thumb.png", "image/png", PNG),
@@ -393,7 +394,8 @@ async fn a_card_whose_thumbnail_another_request_is_fetching_is_pending_and_not_k
 
 #[tokio::test]
 async fn a_card_whose_thumbnail_couldnt_be_reached_is_fetched_again() {
-    let page = br#"<meta property="og:title" content="T"><meta property="og:image" content="/gone.png">"#;
+    let page =
+        br#"<meta property="og:title" content="T"><meta property="og:image" content="/gone.png">"#;
     let server = Server::start(vec![route("/page", "text/html", page)]);
     let cache = tempfile::tempdir().unwrap();
     let fetches = Fetches::default();

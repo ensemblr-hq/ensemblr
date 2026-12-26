@@ -55,11 +55,14 @@ fn closing_quote(quoted: &str) -> Option<usize> {
 }
 
 /// The mentions in `text`, in order.
+///
+/// Every index below is just past an "@", a quote or a mention, so each
+/// `get` finds a character boundary.
+///
+/// What a mention took isn't looked through for another.
 pub(crate) fn written(text: &str) -> Vec<Written<'_>> {
     let mut found = Vec::new();
     let mut from = 0;
-    // Every index below is just past an "@", a quote or a mention, so each
-    // `get` finds a character boundary.
     while let Some(offset) = text.get(from..).and_then(|rest| rest.find('@')) {
         let at = from + offset;
         from = at + 1;
@@ -90,7 +93,6 @@ pub(crate) fn written(text: &str) -> Vec<Written<'_>> {
                 )
             })
         };
-        // What a mention took isn't looked through for another.
         if let Some((mention, length)) = mention {
             found.push(mention);
             from += length;
