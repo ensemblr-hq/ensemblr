@@ -120,6 +120,26 @@ fn a_route_the_fleet_removed_is_not_shown_connecting_on_retry(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn a_fleet_member_with_nothing_to_dial_is_not_shown_connecting_on_retry(cx: &mut TestAppContext) {
+    let app = cx.new(|_| {
+        let reach = Reach::Fleet {
+            member: Box::new(crate::model::fleet::tests::member(1, "studio", 1, 1)),
+            ssh: None,
+        };
+        let mut stranded = EnvironmentConn::saved(env(2), "studio".to_owned(), reach);
+        stranded.connection = Connection::Unreachable;
+        AppState::offline().with_environments(None, vec![stranded])
+    });
+    app.update(cx, |app, cx| app.reconnect_environment(Slot::Other(0), cx));
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.environments.others[0].connection,
+            Connection::Unreachable
+        );
+    });
+}
+
+#[gpui::test]
 fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
     cx: &mut TestAppContext,
 ) {
