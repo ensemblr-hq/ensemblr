@@ -678,7 +678,9 @@ pub fn chord_text(caps: &[String]) -> String {
 /// The caps of a global shortcut's keys as the desktop describes them,
 /// such as "Ctrl+Alt+Space", or as macOS writes them, its modifier symbols
 /// run together: "⌃⌥Space". Any other description is one cap. A `+` that is
-/// the key itself, as in "Meta++", is a cap of its own. Returns the caps.
+/// the key itself, written as its separators are, as in "Meta++" or
+/// "Meta + +", is a cap of its own; "Meta+ +" holds an empty field instead.
+/// Returns the caps.
 pub fn caps_of_trigger(keys: &str) -> Vec<String> {
     if !keys.contains('+') {
         let key = keys.trim_start_matches(MAC_MODIFIERS);
@@ -692,7 +694,7 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
     }
     let plus = keys
         .strip_suffix('+')
-        .filter(|held| held.is_empty() || held.trim_end().ends_with('+'));
+        .filter(|held| held.is_empty() || held.ends_with('+') || held.ends_with(" + "));
     plus.unwrap_or(keys)
         .split('+')
         .map(str::trim)
@@ -722,6 +724,7 @@ mod tests {
     fn a_plus_key_keeps_a_cap_of_its_own() {
         assert_eq!(caps_of_trigger("Meta++"), ["Meta", "+"]);
         assert_eq!(caps_of_trigger("Meta + +"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta+ +"), ["Meta"]);
         assert_eq!(caps_of_trigger("+"), ["+"]);
         assert_eq!(caps_of_trigger("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
     }
