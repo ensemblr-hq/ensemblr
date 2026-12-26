@@ -4,50 +4,31 @@ use ensemblr_lang::Msg;
 /// Explains that Kaneo credentials can be copied without rotation.
 pub(crate) const COPY_NOTE: Msg = msg("integrations-kaneo-copy-note");
 use crate::strings::{msg, tr, tr_with};
-/// The localized name text.
 pub(crate) const NAME: Msg = msg("integrations-kaneo-name");
 /// The connect row's name while no account is listed.
 pub(crate) const NOT_CONNECTED: Msg = msg("integrations-kaneo-not-connected");
-/// The localized description text.
 pub(crate) const DESCRIPTION: Msg = msg("integrations-kaneo-description");
-/// The localized connect text.
 pub(crate) const CONNECT: Msg = msg("integrations-kaneo-connect");
-/// The localized connect key text.
 pub(crate) const CONNECT_KEY: Msg = msg("integrations-kaneo-connect-key");
-/// The localized browser text.
 pub(crate) const BROWSER: Msg = msg("integrations-kaneo-browser");
-/// The localized address text.
 pub(crate) const ADDRESS: Msg = msg("integrations-kaneo-address");
-/// The localized address help text.
 pub(crate) const ADDRESS_HELP: Msg = msg("integrations-kaneo-address-help");
-/// The localized api address text.
 pub(crate) const API_ADDRESS: Msg = msg("integrations-kaneo-api-address");
-/// The localized key text.
 pub(crate) const KEY: Msg = msg("integrations-kaneo-key");
-/// The localized key help text.
 pub(crate) const KEY_HELP: Msg = msg("integrations-kaneo-key-help");
-/// The localized key required text.
 pub(crate) const KEY_REQUIRED: Msg = msg("integrations-kaneo-key-required");
-/// The localized connected text.
 pub(crate) const CONNECTED: Msg = msg("integrations-kaneo-connected");
-/// The localized reconnect text.
 pub(crate) const RECONNECT: Msg = msg("integrations-kaneo-reconnect");
-/// The localized reconnect required text.
 pub(crate) const RECONNECT_REQUIRED: Msg = msg("integrations-kaneo-reconnect-required");
-/// The localized unreachable text.
 pub(crate) const UNREACHABLE: Msg = msg("integrations-kaneo-unreachable");
-/// The localized spec refused text.
 pub(crate) const SPEC_REFUSED: Msg = msg("integrations-kaneo-spec-refused");
-/// The localized disconnect text.
 pub(crate) const DISCONNECT: Msg = msg("integrations-kaneo-disconnect");
 /// The question the disconnect dialog asks.
 pub(crate) const DISCONNECT_TITLE: Msg = msg("integrations-kaneo-disconnect-title");
-/// The localized disconnect body text.
 pub(crate) const DISCONNECT_BODY: Msg = msg("integrations-kaneo-disconnect-body");
 
 /// What disconnecting removes, inside a Fleet.
 pub(crate) const DISCONNECT_BODY_FLEET: Msg = msg("integrations-kaneo-disconnect-body-fleet");
-/// The localized address invalid text.
 pub(crate) const ADDRESS_INVALID: Msg = msg("integrations-kaneo-address-invalid");
 
 /// Names `account` in a list of accounts: its instance, and what tells it
