@@ -40,6 +40,10 @@ const NO_DIRECTORY: Msg = msg("app-concierge-cant-find-your-cache-directory-so")
 /// later write that works takes the message away.
 const NOT_OPENED: Msg = msg("app-couldnt-open-the-prompt-in-your-editor");
 
+/// How the editor's message starts when it couldn't read what the user's
+/// editor saved, as when it isn't UTF-8. A save that reads takes it away.
+const NOT_READ: Msg = msg("app-couldnt-read-the-prompt-you-saved");
+
 /// What the editor says once it took in a save from the user's editor.
 const TAKEN: Msg = msg("app-took-in-the-prompt-you-saved-in");
 
@@ -106,11 +110,7 @@ impl AutomationModel {
                             stamp,
                             _watching: watching,
                         });
-                        if this.prompt_failure.take().is_some_and(|failure| {
-                            this.error.as_deref() == Some(failure.as_str())
-                        }) {
-                            this.error = None;
-                        }
+                        this.clear_prompt_failure();
                     }
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "couldn't write the prompt's file");
@@ -125,10 +125,17 @@ impl AutomationModel {
         .detach();
     }
 
-    /// The file changed to `text`, as `stamp` says: a prompt other than the
-    /// one it held becomes the draft's. While a save is on its way the form
-    /// takes no edits, so the file is looked at again after it.
-    fn prompt_file_changed(&mut self, text: &str, stamp: Stamp, cx: &mut Context<'_, Self>) {
+    /// The file changed, as `stamp` says, and reading it gave `read`: a prompt
+    /// other than the one it held becomes the draft's, and a file that can't
+    /// be read is said under the form until a save reads. While a save is on
+    /// its way the form takes no edits, so the file is looked at again after
+    /// it. `cx` redraws.
+    fn prompt_file_changed(
+        &mut self,
+        read: io::Result<String>,
+        stamp: Stamp,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !self.is_editable(cx) {
             return;
         }
@@ -136,19 +143,46 @@ impl AutomationModel {
             return;
         };
         file.stamp = stamp;
-        let prompt = prompt_of(text);
-        if prompt == file.held {
-            return;
+        let text = match read {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!(path = %file.path.display(), %error, "couldn't read the prompt's file");
+                let failure = failed(&NOT_READ, &error);
+                self.prompt_failure = Some(failure.clone());
+                self.error = Some(failure);
+                cx.notify();
+                return;
+            }
+        };
+        let prompt = prompt_of(&text);
+        let changed = prompt != file.held;
+        if changed {
+            file.held.clone_from(&prompt);
         }
-        file.held.clone_from(&prompt);
-        self.edit(|draft| draft.prompt = prompt, cx);
-        self.note = Some(TAKEN.to_string());
+        self.clear_prompt_failure();
+        if changed {
+            self.edit(|draft| draft.prompt = prompt, cx);
+            self.note = Some(TAKEN.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Takes the message about the prompt's file away, if it still shows.
+    fn clear_prompt_failure(&mut self) {
+        if self
+            .prompt_failure
+            .take()
+            .is_some_and(|failure| self.error.as_deref() == Some(failure.as_str()))
+        {
+            self.error = None;
+        }
     }
 }
 
 /// Looks at the file at `path` every [`POLL`] while the editor that watches
-/// it is open, and hands it what the file holds each time it changed and
-/// then stayed the same for a look.
+/// it is open, and hands it what reading the file gave each time it changed
+/// and then stayed the same for a look. `cx` runs the loop, and the returned
+/// task ends with the editor.
 fn watch(path: PathBuf, cx: &mut Context<'_, AutomationModel>) -> Task<()> {
     cx.spawn(async move |this, cx| {
         // The file as the last look found it, when that wasn't as taken in.
@@ -176,12 +210,15 @@ fn watch(path: PathBuf, cx: &mut Context<'_, AutomationModel>) -> Task<()> {
             let read = cx
                 .background_spawn({
                     let path = path.clone();
-                    async move { fs::read_to_string(&path).ok() }
+                    async move { fs::read_to_string(&path) }
                 })
                 .await;
-            if let Some(text) = read
+            let gone = read
+                .as_ref()
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+            if !gone
                 && this
-                    .update(cx, |this, cx| this.prompt_file_changed(&text, now, cx))
+                    .update(cx, |this, cx| this.prompt_file_changed(read, now, cx))
                     .is_err()
             {
                 return;

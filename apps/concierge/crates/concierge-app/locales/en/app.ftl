@@ -193,6 +193,9 @@ app-couldnt-open-the-prompt-in-your-editor = Couldn't open the prompt in your ed
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = Took in the prompt you saved in your editor. Save keeps it.
 
+# The start of a failure notice: the prompt the user saved in their editor couldn't be read. A reason follows it.
+app-couldnt-read-the-prompt-you-saved = Couldn't read the prompt you saved in your editor
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = Couldn't look for files. ({ $error })
 

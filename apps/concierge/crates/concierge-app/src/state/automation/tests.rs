@@ -805,6 +805,44 @@ fn a_prompt_saved_in_the_users_editor_comes_into_the_draft(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_prompt_saved_in_another_encoding_says_it_cant_be_read(cx: &mut TestAppContext) {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.automations_loaded(vec![receipts()], cx);
+        app.keep_prompts_in(Some(directory.path().join("prompts")));
+    });
+    let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+    editor.update(cx, |editor, cx| editor.write_prompt_file(|_, _| {}, cx));
+    cx.run_until_parked();
+
+    let path = directory.path().join("prompts/receipts.md");
+    std::fs::write(&path, b"Sort the caf\xe9 receipts\n").unwrap();
+    for _ in 0..2 {
+        cx.executor().advance_clock(prompt_file::POLL);
+        cx.run_until_parked();
+    }
+    editor.read_with(cx, |editor, _| {
+        assert!(
+            editor
+                .error()
+                .is_some_and(|error| error.starts_with("Couldn't read the prompt"))
+        );
+        assert!(!editor.has_unsaved_changes());
+    });
+
+    std::fs::write(&path, "Sort the café receipts\n").unwrap();
+    for _ in 0..2 {
+        cx.executor().advance_clock(prompt_file::POLL);
+        cx.run_until_parked();
+    }
+    editor.read_with(cx, |editor, _| {
+        assert_eq!(editor.error(), None);
+        assert_eq!(editor.draft().prompt, "Sort the café receipts");
+    });
+}
+
+#[gpui::test]
 fn a_prompt_with_nowhere_to_go_says_so(cx: &mut TestAppContext) {
     let (app, _runtime) = app(cx);
     let editor = cx.new(|cx| AutomationModel::new(app.clone(), None, cx));

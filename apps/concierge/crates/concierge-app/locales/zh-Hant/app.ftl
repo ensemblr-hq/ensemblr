@@ -190,6 +190,8 @@ app-couldnt-open-the-prompt-in-your-editor = 無法在編輯器中開啟提示�
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = 已讀取你在編輯器中儲存的提示詞。選擇「儲存」即可保留。
 
+app-couldnt-read-the-prompt-you-saved = 無法讀取你在編輯器中儲存的提示詞
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = 無法搜尋檔案。（{ $error }）
 
