@@ -8,6 +8,7 @@ use std::sync::Arc;
 use concierge_computer_use::{SERVER_NAME, wire};
 use concierge_core::{AccessLevel, Grant, Task, TaskId};
 use ensemblr_harness::SpawnSettings;
+use ensemblr_sandbox::random_token;
 use serde_json::json;
 
 use super::Broker;
