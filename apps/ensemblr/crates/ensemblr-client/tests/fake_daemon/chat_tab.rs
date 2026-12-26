@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use super::{exchange, FakeDaemon, within, workspace_id};
-use ensemblr_client::{AttachmentSource, Client, ClientError, FileMatch, IndexState};
+use super::{exchange, workspace_id};
+use ensemblr_client::{AttachmentSource, ClientError, FileMatch, IndexState};
 use ensemblr_core::SessionId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::followup::{Disposition, SendHow};

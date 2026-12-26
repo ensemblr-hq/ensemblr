@@ -8,7 +8,6 @@
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
 use ensemblr_client::{Client, FleetMember, Listen, ListenSetting};
 use ensemblr_core::paths::Places;
@@ -94,15 +93,15 @@ async fn listen_hostname_and_addresses_go_through_the_daemon() {
     let off = ensemblr(&socket, &["fleet", "listen", "off"]).await;
     let host = ensemblr(&socket, &["fleet", "hostname", "add", "mini.example.com"]).await;
     let bad = ensemblr(&socket, &["fleet", "hostname", "add", "not a host"]).await;
-    let typo = ensemblr(&socket, &["fleet", "hostname", "remove", "typo.example.com"]).await;
+    let typo = ensemblr(
+        &socket,
+        &["fleet", "hostname", "remove", "typo.example.com"],
+    )
+    .await;
     let addresses = ensemblr(&socket, &["fleet", "addresses"]).await;
 
     assert!(!typo.status.success(), "{}", stdout(&typo));
-    assert!(
-        stderr(&typo).contains("isn't one of"),
-        "{}",
-        stderr(&typo)
-    );
+    assert!(stderr(&typo).contains("isn't one of"), "{}", stderr(&typo));
     assert!(off.status.success(), "{}", stderr(&off));
     assert!(stdout(&off).contains("nowhere"), "{}", stdout(&off));
     assert!(host.status.success(), "{}", stderr(&host));

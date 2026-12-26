@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::{exchange, FakeDaemon, within};
+use super::{FakeDaemon, exchange, within};
 use ensemblr_client::{BlobChunk, BlobHash, BlobPlace, BlobStat, Client, ClientError};
 use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_protocol::{BlobRequest, Outcome, Request, Response};

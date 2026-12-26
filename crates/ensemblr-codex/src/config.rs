@@ -81,7 +81,8 @@ pub(crate) fn thread_params(
         params.insert("model".to_owned(), model.as_str().into());
     }
     let mut config = Map::new();
-    let mut features = Map::from_iter([("default_mode_request_user_input".to_owned(), true.into())]);
+    let mut features =
+        Map::from_iter([("default_mode_request_user_input".to_owned(), true.into())]);
     if !settings.native_subagents {
         features.insert("multi_agent".to_owned(), false.into());
         features.insert("multi_agent_v2".to_owned(), false.into());

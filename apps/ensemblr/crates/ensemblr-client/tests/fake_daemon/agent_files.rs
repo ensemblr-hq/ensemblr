@@ -1,5 +1,5 @@
-use super::{exchange, FakeDaemon, within, workspace_id};
-use ensemblr_client::{AgentFailure, Client, ClientError, Failure, Restored};
+use super::{exchange, workspace_id};
+use ensemblr_client::{AgentFailure, ClientError, Failure, Restored};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_protocol::{AgentRequest, AgentResponse, Outcome, Request, Response};
 

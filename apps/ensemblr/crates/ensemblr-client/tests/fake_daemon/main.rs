@@ -19,12 +19,14 @@ mod terminals;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ensemblr_client::{ProjectInfo, WorkspaceDetail, WorkspaceSummary};
+use ensemblr_client::{Client, ProjectInfo, WorkspaceDetail, WorkspaceSummary};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{BranchName, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
-use ensemblr_protocol::{ClientFrame, Failure, Outcome, RequestId, Response, ServerFrame, Update};
+use ensemblr_protocol::{
+    ClientFrame, Failure, Outcome, Request, RequestId, Response, ServerFrame, Update,
+};
 use tempfile::TempDir;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;

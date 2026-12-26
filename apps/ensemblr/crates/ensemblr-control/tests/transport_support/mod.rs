@@ -39,7 +39,8 @@ pub(crate) struct Seen {
 
 /// A dispatcher whose ops behave as the tests need: a status answers at
 /// once, `set_name` is refused as withheld, the waits wait until dropped
-/// (`wait_for_job` answers after 150 ms), and `list_models` takes 300 ms.
+/// (`wait_for_job` answers after 150 ms), `list_models` takes 300 ms and
+/// `list_run_scripts`, which has a deadline, never answers.
 #[derive(Debug, Default)]
 pub(crate) struct Stub {
     pub(crate) seen: Mutex<Seen>,
@@ -106,7 +107,7 @@ impl Dispatch for Shared {
                     tokio::time::sleep(Duration::from_millis(300)).await;
                     Ok(json!({"models": []}))
                 }
-                Op::WaitForAgents | Op::AskUserQuestion | Op::RunQueued => {
+                Op::WaitForAgents | Op::AskUserQuestion | Op::RunQueued | Op::ListRunScripts => {
                     std::future::pending::<()>().await;
                     Ok(Value::Null)
                 }

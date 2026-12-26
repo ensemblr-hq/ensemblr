@@ -30,7 +30,9 @@ impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for KaneoRequest<T> {
             .remove("organization")
             .and_then(|value| value.as_str().map(str::to_owned))
             .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| <D::Error as serde::de::Error>::custom("Name the owning organization."))?;
+            .ok_or_else(|| {
+                <D::Error as serde::de::Error>::custom("Name the owning organization.")
+            })?;
         if fields.contains_key("projectId") {
             return Err(<D::Error as serde::de::Error>::custom(
                 "Use teamId for the Kaneo numbering project; projectId is unsupported.",

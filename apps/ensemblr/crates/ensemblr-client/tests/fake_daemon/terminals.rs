@@ -278,11 +278,7 @@ async fn a_terminal_subscription_comes_back_with_a_full_frame_at_the_size_last_s
         let dropped = subscription.next().await.unwrap();
         let back = subscription.next().await.unwrap();
         let kept = subscription.first().clone();
-        (
-            first,
-            [early, next, dropped, back],
-            kept,
-        )
+        (first, [early, next, dropped, back], kept)
     };
 
     let ((asked_first, asked_again, _peer), (first, events, kept)) =

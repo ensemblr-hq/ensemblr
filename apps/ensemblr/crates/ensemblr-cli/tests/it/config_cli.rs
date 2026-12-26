@@ -1,11 +1,6 @@
 //! `ensemblr config get|set|path` against a daemon in this process (phase
 //! 15, Builder A): a change goes through the daemon's one writer, a value
 //! reads back with its source, a refusal prints its English fallback.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
-
 use std::process::Output;
 
 use ensemblr_core::paths::Places;

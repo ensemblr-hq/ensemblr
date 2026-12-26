@@ -577,18 +577,27 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
     assert_eq!(translator.user_message("first").len(), 1);
     assert_eq!(translator.user_message("second"), []);
     assert_eq!(translator.user_message("third"), []);
-    notify(&mut translator, "turn/started", json!({"turn": {"id": "t1"}}),);
-    let ended = notify(&mut translator, "turn/completed", json!({"turn": {"id": "t1", "status": "completed"}}),);
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
+    let ended = notify(
+        &mut translator,
+        "turn/completed",
+        json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
 
     let [Output::Event(Event::Result(_)), Output::Send(next)] = &ended[..] else {
         panic!("{ended:?}")
     };
     assert_eq!(next["params"]["input"][0]["text"], "second\nthird");
-    let started = notify(&mut translator, "turn/started", json!({"turn": {"id": "t2"}}),);
-    assert_eq!(
-        described(&started),
-        ["init", "replay second\nthird"]
+    let started = notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t2"}}),
     );
+    assert_eq!(described(&started), ["init", "replay second\nthird"]);
 }
 
 /// The daemon's queue sends its next message once the turn's result
@@ -598,16 +607,28 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
 fn a_message_queued_in_the_daemon_starts_a_turn_codex_takes_once_the_last_ends() {
     let mut translator = translator();
     translator.user_message("first");
-    notify(&mut translator, "turn/started", json!({"turn": {"id": "t1"}}),);
+    notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t1"}}),
+    );
 
-    let ended = notify(&mut translator, "turn/completed", json!({"turn": {"id": "t1", "status": "completed"}}),);
+    let ended = notify(
+        &mut translator,
+        "turn/completed",
+        json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
     let queued = translator.user_message("queued");
     let [Output::Send(start)] = &queued[..] else {
         panic!("{queued:?}")
     };
     let answered = json!({"id": start["id"], "result": {"turn": {"id": "t2"}}});
     let taken = translator.incoming(wire::parse(&answered.to_string()).unwrap());
-    let started = notify(&mut translator, "turn/started", json!({"turn": {"id": "t2"}}),);
+    let started = notify(
+        &mut translator,
+        "turn/started",
+        json!({"turn": {"id": "t2"}}),
+    );
 
     assert_eq!(described(&ended), ["end failed=false"]);
     assert_eq!(start["method"], "turn/start");

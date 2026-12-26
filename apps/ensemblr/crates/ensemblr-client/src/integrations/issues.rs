@@ -151,7 +151,6 @@ impl Client {
         )
     }
 
-
     /// Returns an account's teams, states, users, projects and labels.
     /// With `force`, fetches the tables even if the cache is fresh.
     ///

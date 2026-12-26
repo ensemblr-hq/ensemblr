@@ -4,6 +4,10 @@
 //!
 //! Without `sshd` and `ssh-keygen` a test skips, unless
 //! `ENSEMBLR_REQUIRE_SSHD` is set, as `just signoff` sets it.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 use std::env;
 use std::fs;

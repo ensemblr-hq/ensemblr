@@ -122,11 +122,6 @@ fn log_tail(log: &Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "a broken fixture fails the test on purpose"
-    )]
-
     use super::*;
 
     #[test]

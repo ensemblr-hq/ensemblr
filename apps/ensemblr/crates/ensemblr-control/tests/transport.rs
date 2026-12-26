@@ -268,7 +268,7 @@ async fn stopping_the_server_drops_a_call_that_outlasted_the_deadline() {
         deadline: Duration::from_millis(50),
         ..Config::default()
     });
-    let raw = post(&served, "/invoke", &json!({"op": "runQueued"}), &[]);
+    let raw = post(&served, "/invoke", &json!({"op": "listRunScripts"}), &[]);
     let answer = send(served.port(), raw.as_bytes()).await;
     assert_eq!(answer.json()["code"], "timeout");
 
@@ -281,7 +281,7 @@ async fn stopping_the_server_drops_a_call_that_outlasted_the_deadline() {
         .lock()
         .unwrap()
         .dropped
-        .contains(&Op::RunQueued)
+        .contains(&Op::ListRunScripts)
     {
         assert!(tokio::time::Instant::now() < deadline, "the call ran on");
         tokio::time::sleep(Duration::from_millis(10)).await;

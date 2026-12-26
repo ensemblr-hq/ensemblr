@@ -771,7 +771,7 @@ mod tests {
             ..Turn::default()
         };
 
-turn.entry(&text(7)).unwrap();
+        turn.entry(&text(7)).unwrap();
         assert!(!turn.started);
         turn.entry(&text(8)).unwrap();
         assert!(turn.started);
