@@ -1,7 +1,7 @@
 //! The links in a message the user typed: `http://` and `https://`
 //! addresses, bare `www.` hosts, `mailto:` addresses and bare e-mail
 //! addresses. A sentence's own punctuation after a link stays out of it:
-//! a trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)` or `]` that
+//! a trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)`, `]` or `}` that
 //! closes nothing inside the link.
 
 use std::ops::Range;
@@ -202,18 +202,20 @@ fn ends_run(c: char) -> bool {
 }
 
 /// How many bytes of `link` are the link, without the punctuation of the
-/// sentence around it.
+/// sentence around it or a closing bracket it doesn't open.
 fn trimmed(link: &str) -> usize {
     // Counted once and kept as characters drop: recounting at each one
     // makes a long run of closing brackets quadratic.
     let count = |c: char| link.matches(c).count();
     let mut parens = (count('('), count(')'));
     let mut brackets = (count('['), count(']'));
+    let mut braces = (count('{'), count('}'));
     let mut shown = link;
     while let Some(last) = shown.chars().next_back() {
         let drops = match last {
             ')' => parens.1 > parens.0,
             ']' => brackets.1 > brackets.0,
+            '}' => braces.1 > braces.0,
             _ => ".,;:!?'".contains(last),
         };
         if !drops {
@@ -222,6 +224,7 @@ fn trimmed(link: &str) -> usize {
         match last {
             ')' => parens.1 -= 1,
             ']' => brackets.1 -= 1,
+            '}' => braces.1 -= 1,
             _ => {}
         }
         shown = part(shown, 0..shown.len() - last.len_utf8());
@@ -297,6 +300,24 @@ mod tests {
             [(
                 "https://en.wikipedia.org/wiki/Rust_(programming_language)",
                 "https://en.wikipedia.org/wiki/Rust_(programming_language)".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_closing_brace_the_link_didnt_open_stays_out() {
+        assert_eq!(
+            links("{https://example.com/page}"),
+            [(
+                "https://example.com/page",
+                "https://example.com/page".to_owned()
+            )]
+        );
+        assert_eq!(
+            links("https://example.com/{id}"),
+            [(
+                "https://example.com/{id}",
+                "https://example.com/{id}".to_owned()
             )]
         );
     }
