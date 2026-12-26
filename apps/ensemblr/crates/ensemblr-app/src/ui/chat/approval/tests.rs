@@ -112,8 +112,31 @@ fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut Test
     window.update(|_, cx| {
         let card = card.read(cx);
         assert_eq!(card.answering(), None, "the buttons aren't locked");
-        assert!(card.failed, "the card says it wasn't sent");
+        assert!(card.unsent("perm-5"), "the card says it wasn't sent");
         assert_eq!(card.sent(), [("perm-5".to_owned(), ApprovalAnswer::Allow)]);
+    });
+}
+
+#[gpui::test]
+fn a_request_resolved_elsewhere_takes_its_not_sent_note_with_it(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::approvals(), cx);
+    window.update(|_, cx| {
+        card.update(cx, |card, cx| press(card, ApprovalAnswer::Allow, cx));
+    });
+    let timeline = card.read_with(window, |card, _| card.timeline.clone());
+    timeline.update(window, |timeline, cx| {
+        let mut detail = timeline.detail().expect("detail").clone();
+        detail.approvals.remove(0);
+        timeline.set_detail(detail, cx);
+    });
+    window.run_until_parked();
+
+    window.update(|_, cx| {
+        let next = shown(card.read(cx), cx).expect("the next request").0;
+        assert!(
+            !card.read(cx).unsent(&next),
+            "no answer of this one was sent"
+        );
     });
 }
 
