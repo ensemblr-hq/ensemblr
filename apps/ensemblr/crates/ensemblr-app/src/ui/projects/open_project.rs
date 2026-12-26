@@ -300,7 +300,8 @@ impl OpenProjectDialog {
     }
 
     /// Works the shown rows out again, the selection staying on the
-    /// repository the user moved it to, else on the first.
+    /// repository the user moved it to, else on the first. A picked address
+    /// a listing now covers stays on that listed repository.
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let needle = self.text.to_lowercase();
         let typed = self.typed();
@@ -332,7 +333,22 @@ impl OpenProjectDialog {
         self.selected = self
             .picked
             .as_ref()
-            .and_then(|picked| shown.iter().position(|entry| entry.same(picked)))
+            .and_then(|picked| {
+                shown
+                    .iter()
+                    .position(|entry| entry.same(picked))
+                    .or_else(|| {
+                        let typed = typed
+                            .as_ref()
+                            .filter(|_| covered && matches!(picked, Entry::Address))?;
+                        shown.iter().position(|entry| match entry {
+                            Entry::Listed { source, repository } => {
+                                typed.is(source, &repository.path)
+                            }
+                            Entry::Address => false,
+                        })
+                    })
+            })
             .unwrap_or(0);
         self.shown = Rc::from(shown);
         self.scroll

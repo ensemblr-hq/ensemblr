@@ -413,6 +413,29 @@ fn a_later_answer_keeps_the_repository_picked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_picked_address_becomes_the_listed_repository_that_covers_it(cx: &mut TestAppContext) {
+    let (mut window, dialog) = both(cx);
+    window.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.type_text("team/app", window, cx);
+            dialog.pick(0, 1, window, cx);
+            dialog.receive(
+                &Source::github(),
+                vec![project("team/app-tools"), project("team/app")],
+                cx,
+            );
+        });
+    });
+    assert_eq!(
+        window.update(|_, cx| dialog.read(cx).target(dialog.read(cx).selected)),
+        Some(Operand::Hosted {
+            host: "github.com".to_owned(),
+            path: "team/app".to_owned()
+        })
+    );
+}
+
+#[gpui::test]
 fn a_setup_feed_failing_with_no_host_is_said(cx: &mut TestAppContext) {
     let (mut window, dialog) = both(cx);
     let env = window.update(|_, cx| dialog.read(cx).env);
