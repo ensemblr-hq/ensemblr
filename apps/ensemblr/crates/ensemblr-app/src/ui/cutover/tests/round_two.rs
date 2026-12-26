@@ -373,14 +373,18 @@ fn region_shortcuts_keep_review_keys_working(cx: &mut TestAppContext) {
 }
 
 /// A replacement offer stays visible with a retry when its Settings request times out.
+///
+/// The replacement's Settings read is held until the replacement shows, which
+/// it does only once that read has timed out.
 #[gpui::test]
 fn replacement_offer_displays_its_folder_after_settings_timeout(cx: &mut TestAppContext) {
     let reads = AtomicUsize::new(0);
+    let (release, hold) = crate::state::fake_daemon::gate();
     let (_runtime, fake, app) = connected_with(
         true,
         move |request, plan| {
             if request["type"] == "subscribe_config" && reads.fetch_add(1, Ordering::Relaxed) == 1 {
-                std::thread::sleep(cutover::OFFER_WAIT + std::time::Duration::from_millis(250));
+                hold();
             }
             if request["action"] == "claim" && reads.load(Ordering::Relaxed) > 0 {
                 let mut answer = cutover_answer(request, true, plan);
@@ -410,6 +414,14 @@ fn replacement_offer_displays_its_folder_after_settings_timeout(cx: &mut TestApp
             .iter()
             .any(|req| req["token"] == "second-root")
     );
+    settle(window, |window| {
+        app.read_with(window, |app, _| {
+            app.cutover()
+                .root()
+                .is_some_and(|(root, _)| root.ends_with("second"))
+        })
+    });
+    drop(release);
     settle(window, |_| {
         fake.requests("cutover")
             .iter()

@@ -275,9 +275,11 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
 ///
 /// The edits wait for the sender to release its claim on the queue: A is
 /// recorded while the actor still holds it, and an edit then is refused.
+/// A's turn stays open, so its end can't send B under the edits.
 #[tokio::test]
 async fn a_stale_edit_applies_to_the_remaining_queue() {
-    let (fixture, feed, _) = session().await;
+    let (fixture, feed, _) =
+        session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
     let shared = &fixture.shared;
     let session = feed.id();
     let [a, b, c] = std::array::from_fn(|_| PromptId::from_uuid(uuid::Uuid::now_v7()));
@@ -562,11 +564,8 @@ async fn an_exited_delivery_keeps_direct_and_queued_prompts_retryable() {
     use ensemblr_core::followup::SendHow;
     use ensemblr_protocol::Failure;
     for (queued, steer) in [(false, false), (true, false), (false, true), (true, true)] {
-        let (fixture, feed, journal) = session_with_script(
-            "{\"step\":\"pause\",\"ms\":1000}\n{\"step\":\"text\",\"literal\":\"Hello.\"}",
-            SessionModes::OFF,
-        )
-        .await;
+        let (fixture, feed, journal) =
+            session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
         let shared = &fixture.shared;
         let session = feed.id();
         if steer {
