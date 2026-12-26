@@ -9,10 +9,10 @@
 //!   ([`SubjectKind`]) and an id.
 //! - A log holds it as a [`Recorded`]: the envelope, with the payload as
 //!   the JSON first written, `Recorded<String>`.
-//! - An app's [`Codec`] reads and writes that JSON, and [`Payload`] keeps
-//!   what this version can't read as it was (ADR 0011).
-//! - Events name blobs by their hash ([`BlobHash`], [`BlobRef`]), which an
-//!   app can write in its JSON as they are (Ensemblr does, phase 16).
+//! - An app reads and writes that JSON, with [`to_json`] and [`from_json`].
+//!   One this version can't read stays as it was (ADR 0011).
+//! - Events name blobs by their hash ([`BlobHash`], [`BlobRef`]); an app can
+//!   write a [`BlobHash`] in its JSON as it is.
 
 mod blob;
 mod blob_json;
@@ -23,7 +23,7 @@ mod id;
 mod subject;
 
 pub use blob::{BlobHash, BlobHasher, BlobRef, BlobSeal, InvalidBlobHash};
-pub use codec::{Codec, Corrupt, Payload, from_json, to_json};
+pub use codec::{Corrupt, from_json, to_json};
 pub use envelope::Recorded;
 pub use hlc::{Clock, Hlc, SystemClock};
 pub use id::EventId;

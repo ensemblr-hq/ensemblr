@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical에서 해당 클�
 integrations-secrets-failure-infisical-unreachable = Infisical에 연결할 수 없어요.
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = 이 기기에 해당 머신 ID가 더 이상 없어요.
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = 연결된 Infisical 인스턴스에 접근할 수 있는 머신 ID가 없어요.
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = 이 시크릿 연결에 사용할 머신 ID를 선택하세요.
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = API_KEY와 같은 환경 변수 이름을 사용하세요. ENSEMBLR_로 시작하는 이름은 예약되어 있어요.
 # What `notice` says. Case: infisical-fallback-used.

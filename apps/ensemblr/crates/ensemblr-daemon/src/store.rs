@@ -653,7 +653,7 @@ impl Store {
             for event in events {
                 let payload =
                     ensemblr_event::to_json(event).map_err(|error| StoreError::Encode(error.0))?;
-                write.append(Some(Subject { kind, id }), &payload, None)?;
+                write.append(Some(Subject { kind, id }), &payload)?;
             }
             local(write.sql())
         })

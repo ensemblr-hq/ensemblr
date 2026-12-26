@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr ne peut pas lire ce dossier.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Seule une copie installée d’Ensemblr peut effectuer cette opération.
-failures-cutover-unsupported-platform = Ce système d’exploitation ne permet pas d’ajouter des éléments d’Ensemblr 0.2.
 failures-cutover-legacy-running = Quittez Ensemblr 0.2, puis relancez la vérification.
 failures-cutover-stale-plan = Les fichiers d’Ensemblr 0.2 ont changé depuis la vérification. Vérifiez-les à nouveau avant d’appliquer le plan.
 failures-cutover-unsafe-source = Le chemin du dossier d’Ensemblr 0.2 présente un risque. Choisissez un autre dossier.
@@ -135,12 +134,10 @@ failures-invalid-reply = Ces réponses ne correspondent pas aux questions.
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } n'a pas pris en compte le { $setting ->
     [model] modèle
-    [thinking] niveau de réflexion
-   *[permission] mode d'autorisation
+   *[thinking] niveau de réflexion
 } { $value }.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } n'a pas pris en compte ce changement de { $setting ->
     [model] modèle
-    [thinking] niveau de réflexion
-   *[permission] mode d'autorisation
+   *[thinking] niveau de réflexion
 }.

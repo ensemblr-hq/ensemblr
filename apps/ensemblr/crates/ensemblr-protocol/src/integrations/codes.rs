@@ -164,15 +164,6 @@ pub enum IntegrationsFailure {
         /// The id named.
         account: InfisicalAccountId,
     },
-    /// No Machine Identity matches the link's instance.
-    #[error("no Machine Identity reaches that Infisical instance")]
-    InfisicalNoAccount,
-    /// Several Machine Identities match the link's instance: choose one.
-    #[error("more than one Machine Identity reaches that Infisical instance")]
-    InfisicalAmbiguousAccount {
-        /// They.
-        accounts: Vec<InfisicalAccountId>,
-    },
     /// The name can't be an environment variable's.
     #[error("that can't be an environment variable's name ({name:?})")]
     InvalidEnvName {
@@ -195,9 +186,6 @@ pub enum IntegrationsFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "notice", rename_all = "snake_case")]
 pub enum IntegrationsNotice {
-    /// The instance address is invalid.
-    #[error("Kaneo: AddressInvalid")]
-    KaneoAddressInvalid,
     /// Required REST operations are absent.
     #[error("Kaneo lacks {missing:?}; supported since {floor}")]
     KaneoSpecRefused {
@@ -208,15 +196,6 @@ pub enum IntegrationsNotice {
         #[serde(default)]
         floor: String,
     },
-    /// The credential was refused.
-    #[error("Kaneo: Unauthorized")]
-    KaneoUnauthorized,
-    /// The instance cannot be reached.
-    #[error("Kaneo: Unreachable")]
-    KaneoUnreachable,
-    /// The instance request budget is exhausted.
-    #[error("Kaneo: RateLimited")]
-    KaneoRateLimited,
     /// The browser sign-in timed out.
     #[error("Kaneo: SignInTimedOut")]
     KaneoSignInTimedOut,
@@ -229,9 +208,6 @@ pub enum IntegrationsNotice {
     /// No loopback callback port could be bound.
     #[error("Kaneo: PortsBusy")]
     KaneoPortsBusy,
-    /// The asset address is outside the instance.
-    #[error("Kaneo: AssetHostRefused")]
-    KaneoAssetHostRefused,
     /// Some accounts were left out of the result.
     #[error("Kaneo: Narrowed")]
     KaneoNarrowed {
@@ -256,9 +232,6 @@ pub enum IntegrationsNotice {
         #[serde(default)]
         key: String,
     },
-    /// The sync paused until the next refresh.
-    #[error("Kaneo: SyncPaused")]
-    KaneoSyncPaused,
     /// A merged Linear read left accounts out.
     #[error("some Linear accounts couldn't be read")]
     LinearNarrowed {

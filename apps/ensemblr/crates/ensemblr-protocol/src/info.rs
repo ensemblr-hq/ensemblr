@@ -60,11 +60,9 @@ pub struct ProjectInfo {
     /// Its `origin`, normalised (`ensemblr_core::project_key::normalize`):
     /// `github.com/owner/repo`. `None` when it has no `origin`. The app
     /// shows clones with the same one as one Project (ADR 0193).
-    #[serde(default)]
     pub origin: Option<String>,
     /// The same `origin` as `git remote get-url origin` prints it: what
     /// another Environment clones.
-    #[serde(default)]
     pub origin_url: Option<String>,
     /// Its forge, decided from its `origin`, the hosts `glab` is signed in
     /// to and its `git.forge` setting (ADR 0239). `None` when it has none.
@@ -147,13 +145,11 @@ pub struct PullRequestInfo {
     /// Whether it is a draft.
     pub draft: bool,
     /// Open, merged or closed.
-    #[serde(default)]
     pub state: PullRequestState,
     /// Its head is in another repository.
     pub cross_repository: bool,
     /// That repository's `owner/name`; `None` when the forge's list doesn't
     /// say, as GitLab's.
-    #[serde(default)]
     pub head_repository: Option<String>,
     /// When it last changed, as the forge gives it (RFC 3339).
     pub updated_at: String,
@@ -173,7 +169,6 @@ pub struct IssueInfo {
     /// Its page.
     pub url: String,
     /// Whether it is closed.
-    #[serde(default)]
     pub closed: bool,
     /// When it last changed, as the forge gives it (RFC 3339).
     pub updated_at: String,
@@ -252,24 +247,18 @@ pub struct WorktreeSummary {
     /// Its branch.
     pub branch: BranchName,
     /// Its folder on the daemon's Machine; `None` once it ended.
-    #[serde(default)]
     pub path: Option<PathBuf>,
     /// Where it stands.
     pub state: WorktreeState,
     /// Commits it holds that the root's branch doesn't; `None` until known.
-    #[serde(default)]
     pub ahead: Option<u32>,
     /// Commits the root's branch holds that it doesn't; `None` until known.
-    #[serde(default)]
     pub behind: Option<u32>,
     /// Its uncommitted paths; `None` until known.
-    #[serde(default)]
     pub dirty: Option<u32>,
     /// Its open Sessions.
-    #[serde(default)]
     pub sessions: u32,
     /// Those of them that are working.
-    #[serde(default)]
     pub working: u32,
 }
 
@@ -298,7 +287,6 @@ pub struct WorkspaceSummary {
     /// Whether it is pinned.
     pub pinned: bool,
     /// Whether bulk deletion is refused while archived.
-    #[serde(default)]
     pub locked: bool,
     /// Whether it is live or archived.
     pub lifecycle: Lifecycle,
@@ -315,7 +303,6 @@ pub struct WorkspaceSummary {
     pub activity: Activity,
     /// Its pull request's pill, so the sidebar, the title band and the
     /// Checks tab agree; `None` with no pull request (phase 10).
-    #[serde(default)]
     pub pr: Option<PrPill>,
     /// Its pull request's number, for the mark's tooltip; `None` with no
     /// pull request, or from a daemon older than the field.
@@ -323,17 +310,14 @@ pub struct WorkspaceSummary {
     pub pr_number: Option<u64>,
     /// Where it went, while this copy is archived after a Move; `None`
     /// otherwise, or from a daemon older than the field (ADR 0194).
-    #[serde(default)]
     pub moved_to: Option<MovedTo>,
     /// Its Child worktrees, in every state (ADR 0205).
-    #[serde(default)]
     pub children: Vec<WorktreeSummary>,
     /// Whether another Machine of the Fleet asked this Environment for it,
     /// as the daemon saw the request come in over the Fleet's connection;
     /// `false` for anything asked on its own socket (the app, the CLI, an
     /// agent), and from a daemon older than the field. A client uses it to
     /// leave its user where they are when it didn't ask.
-    #[serde(default)]
     pub asked_from_another_machine: bool,
     /// What runs in its dock now, in the dock's order, so its row says a
     /// dev server is up without its detail; empty from a daemon older than

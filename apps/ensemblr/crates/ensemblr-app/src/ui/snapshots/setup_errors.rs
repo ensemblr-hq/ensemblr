@@ -62,12 +62,13 @@ fn unreadable_app() -> AppState {
     app
 }
 
-/// What the daemon's report says of that Codex: a probe that timed out.
+/// What the daemon's report says of that Codex: models it couldn't read.
+/// Returns the report.
 fn unreadable_report() -> SetupReport {
     let codex = harness(
         HarnessId::Codex,
         CheckState::Failed(CheckProblem::Harness {
-            problem: HarnessProblem::ProbeTimedOut,
+            problem: HarnessProblem::ModelsUnreadable,
         }),
         Vec::new(),
     );

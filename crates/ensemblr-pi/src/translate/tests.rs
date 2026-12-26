@@ -892,11 +892,8 @@ fn other_dialogs_are_dismissed_and_a_compaction_reports_what_it_left() {
     let Some(Event::System(system)) = run.events.first() else {
         panic!()
     };
-    let compaction = system.compaction().unwrap();
-    assert_eq!(
-        (compaction.before, compaction.after),
-        (Some(150_000), Some(32_000))
-    );
+    assert_eq!(system.compaction().unwrap().after, Some(32_000));
+    assert_eq!(system.extra["compact_metadata"]["pre_tokens"], 150_000);
 }
 
 #[test]

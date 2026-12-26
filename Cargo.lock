@@ -1377,6 +1377,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-desktop",
  "ensemblr-dictation",
+ "ensemblr-host",
  "ensemblr-lang",
  "ensemblr-runtime",
  "ensemblr-ui",
@@ -1388,7 +1389,6 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
- "objc2-service-management",
  "percent-encoding",
  "raw-window-handle",
  "rustix",
@@ -1397,7 +1397,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
@@ -1430,6 +1429,7 @@ version = "0.3.4"
 dependencies = [
  "concierge-core",
  "concierge-protocol",
+ "ensemblr-base",
  "ensemblr-socket",
  "tempfile",
  "thiserror 2.0.21",
@@ -1488,12 +1488,14 @@ dependencies = [
  "concierge-published",
  "concierge-store",
  "diffy",
+ "ensemblr-base",
  "ensemblr-bridge",
  "ensemblr-chart",
  "ensemblr-claude",
  "ensemblr-codex",
  "ensemblr-crypto",
  "ensemblr-harness",
+ "ensemblr-host",
  "ensemblr-media",
  "ensemblr-pi",
  "ensemblr-sandbox",
@@ -2545,11 +2547,13 @@ version = "0.3.4"
 dependencies = [
  "block2 0.6.2",
  "chrono",
+ "ensemblr-base",
  "ensemblr-client",
  "ensemblr-control",
  "ensemblr-core",
  "ensemblr-desktop",
  "ensemblr-dictation",
+ "ensemblr-host",
  "ensemblr-lang",
  "ensemblr-runtime",
  "ensemblr-secrets",
@@ -2563,17 +2567,18 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
+ "percent-encoding",
  "rustix",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "tikv-jemalloc-sys",
  "tikv-jemallocator",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "tree-sitter",
  "unicode-width",
  "url",
@@ -2681,7 +2686,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2709,6 +2713,7 @@ name = "ensemblr-control"
 version = "0.3.4"
 dependencies = [
  "axum",
+ "ensemblr-base",
  "ensemblr-bridge",
  "ensemblr-core",
  "ensemblr-policy",
@@ -2746,6 +2751,7 @@ dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
  "base64 0.22.1",
+ "ensemblr-base",
  "getrandom 0.4.3",
  "hkdf 0.12.4",
  "hpke",
@@ -2777,6 +2783,7 @@ dependencies = [
  "ensemblr-fake-harness",
  "ensemblr-fleet",
  "ensemblr-harness",
+ "ensemblr-host",
  "ensemblr-infisical",
  "ensemblr-kaneo",
  "ensemblr-linear",
@@ -2806,6 +2813,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "thiserror 2.0.21",
  "tiff",
@@ -2839,6 +2847,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tray-icon",
+ "uuid",
  "zbus",
 ]
 
@@ -2847,6 +2856,7 @@ name = "ensemblr-dictation"
 version = "0.3.4"
 dependencies = [
  "cpal",
+ "ensemblr-base",
  "pipewire",
  "sha2 0.10.9",
  "tempfile",
@@ -2909,6 +2919,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensemblr-host"
+version = "0.3.4"
+dependencies = [
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing-subscriber",
+ "uuid",
+ "zbus",
+]
+
+[[package]]
 name = "ensemblr-infisical"
 version = "0.3.4"
 dependencies = [
@@ -2917,7 +2939,6 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "ureq",
@@ -2942,7 +2963,6 @@ dependencies = [
  "tokio",
  "ureq",
  "url",
- "zeroize",
 ]
 
 [[package]]
@@ -2972,7 +2992,6 @@ dependencies = [
  "tracing",
  "ureq",
  "url",
- "zeroize",
 ]
 
 [[package]]
@@ -3023,6 +3042,7 @@ dependencies = [
  "async-trait",
  "ensemblr-base",
  "ensemblr-harness",
+ "ensemblr-host",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3047,8 +3067,10 @@ dependencies = [
  "ensemblr-socket",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+ "url",
  "zeroize",
 ]
 
@@ -3103,6 +3125,7 @@ dependencies = [
  "clap",
  "ensemblr-base",
  "ensemblr-event",
+ "ensemblr-host",
  "ensemblr-server",
  "ensemblr-sync",
  "form_urlencoded",
@@ -3118,9 +3141,9 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
- "tracing-subscriber",
  "ureq",
  "uuid",
 ]
@@ -3145,6 +3168,7 @@ version = "0.3.4"
 dependencies = [
  "ensemblr-base",
  "ensemblr-event",
+ "ensemblr-host",
  "futures-util",
  "getrandom 0.4.3",
  "rustix",
@@ -3249,6 +3273,7 @@ dependencies = [
  "close_fds",
  "core-foundation 0.10.1",
  "ensemblr-base",
+ "ensemblr-socket",
  "libc",
  "minisign-verify",
  "rustix",

@@ -6,7 +6,7 @@ use concierge_core::{AccessLevel, AccountChoice, AccountId, ApprovalMode, Harnes
 
 use super::groups::{TopLevel, by_account, count, top_level};
 use super::{
-    Accounts, KnownAccount, LAST_MACHINE, Leaving, MovedKind, host, leaving_line, move_line,
+    Accounts, KnownAccount, LAST_MACHINE, Leaving, MovedKind, leaving_line, move_line,
     next_account, offers_account, reach_line, short_name,
 };
 use crate::model::projects::{ProjectList, sidebar};
@@ -81,7 +81,6 @@ fn an_account_is_named_by_its_address_unless_another_shares_it() {
     );
     assert_eq!(same.name(home()), "sync.home.example");
     assert_eq!(same.name(work()), "sync.work.example");
-    assert_eq!(host("https://a.example/"), "a.example");
 }
 
 #[test]

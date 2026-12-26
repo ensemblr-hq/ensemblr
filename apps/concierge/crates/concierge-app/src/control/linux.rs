@@ -333,7 +333,7 @@ mod tests {
         share_from_wire, share_to_wire,
     };
     use crate::command::{ShareRequest, ShareTarget, Source, UiCommand};
-    use crate::test_bus::PrivateBus;
+    use ensemblr_host::test_bus::PrivateBus;
 
     /// `wire` as the owner receives it.
     fn received(wire: HashMap<&str, Value<'_>>) -> HashMap<String, OwnedValue> {

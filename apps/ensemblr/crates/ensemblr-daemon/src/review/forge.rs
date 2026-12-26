@@ -109,9 +109,15 @@ fn ask_again(shared: &Shared, request: &ReviewRequest) {
     }
 }
 
-/// Answers `RefreshPullRequest`, `AppFocused`, `Push`, `SendAction`,
-/// `CompareUrl`, `MarkReady`, `PreviewMerge` and `MergePullRequest` (the
-/// last two through `merge`); anything else is `Unsupported`.
+/// Answers `request` from the daemon's state in `shared` when it is
+/// `RefreshPullRequest`, `Push`, `SendAction`, `CompareUrl`, `MarkReady`,
+/// `PreviewMerge` or `MergePullRequest` (the last two through `merge`),
+/// and returns the answer.
+///
+/// # Errors
+///
+/// [`Failure::Unsupported`] for any other request, else what the request's
+/// own work fails with.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: ReviewRequest,
@@ -120,12 +126,6 @@ pub(crate) async fn handle(
     let answer = match request {
         ReviewRequest::RefreshPullRequest { workspace } => {
             refresh(shared, workspace, false).await?;
-            return Ok(Response::Done);
-        }
-        ReviewRequest::AppFocused { workspace } => {
-            if let Some(workspace) = workspace {
-                poke(shared, workspace);
-            }
             return Ok(Response::Done);
         }
         ReviewRequest::Push { workspace } => push::push(shared, workspace).await?,
@@ -163,9 +163,9 @@ pub(crate) async fn handle(
     Ok(Response::Review(answer))
 }
 
-/// Answers what only one connection's window can say: `SetChecksWant`,
-/// `AppVisibility` and `AppFocused`, which is `AppVisibility` with the window
-/// active. The daemon forgets all of it when `connection` ends.
+/// Answers what only one connection's window can say, `request` being its
+/// `SetChecksWant` or `AppVisibility`: the daemon in `shared` keeps it for
+/// `connection`, forgets it when that ends, and returns `done`.
 ///
 /// # Errors
 ///
@@ -181,12 +181,6 @@ pub(crate) fn connection_request(
             let before = inner.set_want(connection, workspace, want);
             let before = before.unwrap_or_default();
             if (want.threads && !before.threads) || (want.deployment && !before.deployment) {
-                poke(shared, workspace);
-            }
-        }
-        ReviewRequest::AppFocused { workspace } => {
-            inner.set_shown(connection, workspace, true);
-            if let Some(workspace) = workspace {
                 poke(shared, workspace);
             }
         }

@@ -20,7 +20,6 @@ use std::time::Instant;
 
 use ensemblr_client::StartTerminal;
 use ensemblr_client::settings::Followed;
-use ensemblr_core::HarnessId;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::setup::{CheckId, CheckState, FixKind, Program, SetupReport, Way};
@@ -107,16 +106,6 @@ impl Setup {
     /// The checks, once the daemon said.
     pub(crate) const fn report(&self) -> Option<&SetupReport> {
         self.report.as_ref()
-    }
-
-    /// Whether the daemon found `harness` answering but its models
-    /// unreadable. Its Setup check says only that the probe timed out, so
-    /// the wording comes from the Harness's readiness.
-    pub(crate) fn models_unreadable(&self, harness: HarnessId, cx: &App) -> bool {
-        self.app.read(cx).store().harnesses().iter().any(|info| {
-            info.harness == harness
-                && matches!(info.readiness, ensemblr_client::Readiness::ModelsUnreadable)
-        })
     }
 
     /// Takes `report` as the daemon's latest: the one way it changes, so

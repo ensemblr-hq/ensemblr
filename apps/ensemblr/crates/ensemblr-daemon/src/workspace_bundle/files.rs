@@ -1,21 +1,18 @@
-//! The file helpers a bundle uses, copied from the former sync crate's
+//! The file helpers only a bundle uses, copied from the former sync crate's
 //! (this repository's own Apache-2.0 code), so the daemon doesn't depend on
-//! it.
+//! it. The private files and folders it makes are `ensemblr-host`'s.
 //!
 //! The directories a bundle works in are often ones an agent can write in,
 //! so a file it makes is new, under a name with random digits, readable by
 //! the user alone, and a file it places never lands outside its root.
 
 use std::collections::HashMap;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
-/// How old a leftover temporary file is before a sweep removes it: long
-/// enough that nothing is still writing it.
-const STALE: Duration = Duration::from_hours(1);
+use ensemblr_host::files::{create_private, private_directory};
 
 /// Fails when `path` is a link.
 ///
@@ -53,57 +50,12 @@ pub(super) fn refuse_links(root: &Path, entry: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// A new file at `path` only the user may read. It must not exist, and
-/// `O_EXCL` fails on a link there whatever it points at.
-///
-/// # Errors
-///
-/// What making it failed with.
-pub(super) fn create_private(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-}
-
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-///
-/// # Errors
-///
-/// What making them failed with.
-pub(super) fn private_directory(directory: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
-}
-
 /// A name in `directory` for a file that is written whole and then renamed
 /// into place, starting with `prefix`. Its digits are random, so nothing can
 /// be planted at it ahead of time, and [`create_private`] refuses a file
 /// that is there anyway.
 pub(super) fn temporary_in(directory: &Path, prefix: &str) -> PathBuf {
     directory.join(format!("{prefix}{}.part", uuid::Uuid::now_v7().simple()))
-}
-
-/// Removes the leftovers among `paths` that are old enough that nothing is
-/// still writing them. One that can't be removed stays for the next sweep.
-pub(super) fn sweep(paths: &[PathBuf]) {
-    for path in paths {
-        let stale = fs::symlink_metadata(path).is_ok_and(|metadata| {
-            metadata.is_file()
-                && metadata
-                    .modified()
-                    .ok()
-                    .and_then(|modified| modified.elapsed().ok())
-                    .is_some_and(|age| age > STALE)
-        });
-        if stale {
-            // Gone already, or tried again by the next sweep.
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 /// Writes `bytes` to `path` through a temporary file beside it, named with
@@ -200,27 +152,6 @@ pub(super) fn place_inside(root: &Path, relative: &Path) -> Result<PathBuf, Unpl
         }
     }
     Ok(current)
-}
-
-/// Files made while writing, removed when this goes.
-#[derive(Debug, Default)]
-pub(super) struct Staged(Vec<PathBuf>);
-
-impl Staged {
-    /// Notes `path` to be removed, and gives it back.
-    pub(super) fn add(&mut self, path: PathBuf) -> PathBuf {
-        self.0.push(path.clone());
-        path
-    }
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            // Gone already, or kept for the next start to find.
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 /// The names put in a directory so far, by their lower case: two that

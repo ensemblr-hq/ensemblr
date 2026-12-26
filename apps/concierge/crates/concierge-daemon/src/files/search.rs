@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use concierge_protocol::{FileMatch, Place};
+use ensemblr_base::fuzzy;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -507,55 +508,13 @@ type Score = (bool, i64);
 /// query's characters aren't all in it in order.
 fn score(query: &[char], shown: &str) -> Option<Score> {
     let name = shown.rsplit('/').next().unwrap_or(shown);
-    if let Some(points) = subsequence(query, name) {
+    if let Some(points) = fuzzy::subsequence(query, name, |_| {}) {
         let lower = name.to_lowercase();
         let typed: String = query.iter().collect();
         let prefix = if lower.starts_with(&typed) { 50 } else { 0 };
         return Some((true, points + prefix));
     }
-    subsequence(query, shown).map(|points| (false, points))
-}
-
-/// Points for finding `query`'s characters in `text` in order, taking
-/// each at the first place it fits: one per character, more for one that
-/// follows the last match directly or starts a word. `None` when not all
-/// are there.
-fn subsequence(query: &[char], text: &str) -> Option<i64> {
-    let mut points = 0_i64;
-    let mut wanted = query.iter().peekable();
-    let mut previous: Option<char> = None;
-    let mut matched_previous = false;
-    for character in text.chars() {
-        let Some(&&next) = wanted.peek() else {
-            break;
-        };
-        let matches = character.to_lowercase().eq(std::iter::once(next));
-        if matches {
-            points += 1;
-            if matched_previous {
-                points += 4;
-            }
-            if starts_word(previous, character) {
-                points += 6;
-            }
-            wanted.next();
-        }
-        matched_previous = matches;
-        previous = Some(character);
-    }
-    wanted.peek().is_none().then_some(points)
-}
-
-/// Whether `character` starts a word after `previous`: at the start, after
-/// a separator, or an upper-case letter after a lower-case one.
-fn starts_word(previous: Option<char>, character: char) -> bool {
-    match previous {
-        None => true,
-        Some(previous) => {
-            matches!(previous, '/' | '_' | '-' | '.' | ' ')
-                || (previous.is_lowercase() && character.is_uppercase())
-        }
-    }
+    fuzzy::subsequence(query, shown, |_| {}).map(|points| (false, points))
 }
 
 /// The text the UI inserts after "@" for `path`: relative to the working

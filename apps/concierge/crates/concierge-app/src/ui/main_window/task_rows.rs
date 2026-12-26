@@ -3,9 +3,9 @@
 //! file manager, the box a Task is renamed in, and dragging a Task to pin
 //! it, order a list or move it into a Project.
 
+use ensemblr_ui::parts::drag_chip;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::rc::Rc;
 
 use concierge_client::{AccountThing, TaskInfo};
@@ -16,7 +16,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, WeakEntity, Window, div, px,
+    StyleRefinement, Styled, Subscription, WeakEntity, Window, div,
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
@@ -58,26 +58,10 @@ impl DraggedTask {
 }
 
 impl Render for DraggedTask {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.title.clone(), cx)
+        drag_chip(self.title.clone(), cx)
     }
-}
-
-/// What follows the pointer while a sidebar row is dragged: its title.
-pub(super) fn drag_preview(title: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .max_w(px(220.))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .truncate()
-        .text_body()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .shadow_md()
-        .child(title)
 }
 
 /// Where a Task row sits, which says what a Task dropped on it does.

@@ -184,9 +184,6 @@ settings-rows-off-disconnected = Ensemblr がデーモンに接続されてい�
 settings-rows-off-locked = この設定は組織が管理しています。
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr はこの設定をまだ使いません。config.json の値は保持されます。
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 先に上の設定をオンにしてください。
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +191,6 @@ settings-rows-off-app-only = そのコンピューターの Ensemblr だけが�
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = config.json で設定済み
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = まだ利用できません
 
 # The tooltip on a number's − button.
 settings-rows-less = 減らす

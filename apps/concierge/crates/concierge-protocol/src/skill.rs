@@ -31,10 +31,7 @@ pub struct ConciergeSkill {
     /// Whether new Tasks get it.
     pub enabled: bool,
     /// Where it lives (ADR 0097): its Account, or This Machine only.
-    #[serde(
-        default = "wire::account_choice::this_machine_only",
-        with = "wire::account_choice"
-    )]
+    #[serde(with = "wire::account_choice")]
     pub account: AccountChoice,
 }
 
@@ -56,7 +53,6 @@ pub struct HarnessSkill {
     /// Its name.
     pub name: String,
     /// When to use it, from its front matter, if it says.
-    #[serde(default)]
     pub description: Option<String>,
     /// Its `SKILL.md`.
     pub path: PathBuf,

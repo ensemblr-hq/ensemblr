@@ -193,9 +193,8 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
                 url: PI_PROVIDERS.to_owned(),
             }],
         ),
-        Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => {
-            failed(HarnessProblem::ProbeTimedOut, Vec::new())
-        }
+        Readiness::ProbeTimedOut => failed(HarnessProblem::ProbeTimedOut, Vec::new()),
+        Readiness::ModelsUnreadable => failed(HarnessProblem::ModelsUnreadable, Vec::new()),
     }
 }
 
@@ -326,6 +325,22 @@ mod tests {
             program: Some(PathBuf::from("/bin/codex")),
             can_branch: false,
         }
+    }
+
+    #[test]
+    fn a_harness_whose_models_cant_be_read_isnt_called_timed_out() {
+        let outcome = harness(
+            HarnessId::Codex,
+            Some(&info(HarnessId::Codex, Readiness::ModelsUnreadable)),
+            Offer { brew: true },
+        );
+
+        assert_eq!(
+            outcome.state,
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::ModelsUnreadable
+            })
+        );
     }
 
     #[test]

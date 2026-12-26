@@ -170,6 +170,7 @@ impl Review {
 }
 
 /// Answers the one-off review `request` against the daemon's `shared` state.
+/// The connection sends a subscription to `subscribe` instead.
 ///
 /// # Errors
 ///
@@ -179,7 +180,6 @@ pub(crate) async fn handle(
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
     match request {
-        // The connection sends these to `subscribe`.
         ReviewRequest::SubscribeChanges { .. }
         | ReviewRequest::SubscribeFiles { .. }
         | ReviewRequest::SubscribeReview { .. }
@@ -205,7 +205,6 @@ pub(crate) async fn handle(
         | ReviewRequest::SetTodoDone { .. }
         | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
         request @ (ReviewRequest::RefreshPullRequest { .. }
-        | ReviewRequest::AppFocused { .. }
         | ReviewRequest::SetChecksWant { .. }
         | ReviewRequest::AppVisibility { .. }
         | ReviewRequest::Push { .. }

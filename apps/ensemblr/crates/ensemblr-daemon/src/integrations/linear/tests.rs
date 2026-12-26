@@ -21,7 +21,7 @@ use ensemblr_core::integrations::{
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
 use ensemblr_core::workspace::Source;
-use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
+use ensemblr_linear::fake::{FakeLinear, Issue, Organization, org};
 use ensemblr_policy::brief::{BriefFacts, Mechanism, WorktreeBrief};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{
@@ -52,22 +52,6 @@ fn issue(id: &str, identifier: &str, team: &str, state: &str, updated: u32) -> I
         state_type: state.to_owned(),
         priority: 2,
         updated_at: format!("2026-10-{:02}T00:00:00.000Z", updated % 28 + 1),
-    }
-}
-
-/// An organization `id` whose one team `team` has key `ENG`.
-fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
-    Organization {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        url_key: name.to_lowercase(),
-        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
-        teams: vec![Team {
-            id: team.to_owned(),
-            key: "ENG".to_owned(),
-            name: "Engineering".to_owned(),
-        }],
-        issues,
     }
 }
 

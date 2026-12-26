@@ -6,6 +6,8 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use ensemblr_host::files::private_directory;
+
 use super::PREFIX;
 use super::files;
 
@@ -19,7 +21,7 @@ const IGNORE: &str = ".gitignore";
 /// that ignores everything, as a new Workspace has.
 pub(super) fn ignore(worktree: &Path) -> io::Result<()> {
     let folder = worktree.join(FOLDER);
-    files::private_directory(&folder)?;
+    private_directory(&folder)?;
     let ignore = folder.join(IGNORE);
     if fs::symlink_metadata(&ignore).is_err() {
         files::write_whole(&ignore, b"*\n", PREFIX)?;

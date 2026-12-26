@@ -121,6 +121,8 @@ pub enum HarnessProblem {
     NoModels,
     /// It didn't answer in time.
     ProbeTimedOut,
+    /// It answered, but its models couldn't be read.
+    ModelsUnreadable,
     /// It runs, at a version older than any its driver was tested with: a
     /// warning. A newer one passes ([`Fact::NewerVersion`]).
     Untested {
@@ -399,8 +401,6 @@ pub enum Fact {
     Path(PathBuf),
     /// A size.
     Bytes(u64),
-    /// A count.
-    Count(u32),
     /// Who a program is signed in as: an account's email or login. The app
     /// shows it; the diagnostics bundle leaves it out (ADR 0050).
     Account(String),

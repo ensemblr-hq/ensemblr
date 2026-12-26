@@ -18,8 +18,8 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
-    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
-    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
+    McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
+    SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -522,30 +522,25 @@ async fn a_withdrawn_permission_request_can_no_longer_be_answered() {
 }
 
 #[tokio::test]
-async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
+async fn interrupts_and_model_switches_wait_for_the_clis_answer() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<
 > {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"still_queued":[]}}}}}}
 <
-> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{"mode":"plan"}}}}}}
+> {{"type":"control_response","response":{{"subtype":"success","request_id":"{{{{request_id}}}}","response":{{}}}}}}
 <
-> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"bypassPermissions needs a flag"}}}}
+> {{"type":"control_response","response":{{"subtype":"error","request_id":"{{{{request_id}}}}","error":"no such model"}}}}
 "#
     ));
     let mut session = fake.start().await;
 
     session.interrupt().await.unwrap();
-    session
-        .set_permission_mode(PermissionMode::Plan)
-        .await
-        .unwrap();
-    let refused = session
-        .set_permission_mode(PermissionMode::BypassPermissions)
-        .await;
+    session.set_model(Some("opus")).await.unwrap();
+    let refused = session.set_model(Some("nothing")).await;
     session.stop().await.unwrap();
 
     assert!(
-        matches!(refused, Err(SessionError::Refused(ref message)) if message == "bypassPermissions needs a flag"),
+        matches!(refused, Err(SessionError::Refused(ref message)) if message == "no such model"),
         "{refused:?}"
     );
     let requests: Vec<_> = fake.stdin()[1..]
@@ -556,8 +551,8 @@ async fn interrupts_and_mode_switches_wait_for_the_clis_answer() {
         requests,
         [
             json!({"subtype": "interrupt"}),
-            json!({"subtype": "set_permission_mode", "mode": "plan"}),
-            json!({"subtype": "set_permission_mode", "mode": "bypassPermissions"}),
+            json!({"subtype": "set_model", "model": "opus"}),
+            json!({"subtype": "set_model", "model": "nothing"}),
         ]
     );
 }

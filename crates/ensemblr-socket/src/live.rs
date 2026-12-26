@@ -93,19 +93,42 @@ impl<P: Protocol> Live<P> {
 /// Tries `operation` immediately, waiting between failures accepted by `transient`.
 /// Returns its value or its first permanent error. Cancellation resets the delay.
 pub(crate) async fn retry<T, E: Display, F>(
-    mut operation: impl FnMut() -> F,
+    operation: impl FnMut() -> F,
     transient: impl Fn(&E) -> bool,
 ) -> Result<T, E>
 where
     F: Future<Output = Result<T, E>>,
 {
-    let mut delay = Duration::from_millis(100);
+    retry_from(Duration::from_millis(100), operation, transient, |error| {
+        tracing::debug!(%error, "the daemon is still unreachable");
+    })
+    .await
+}
+
+/// Tries `operation` immediately, and again after each failure `transient`
+/// accepts, handing that failure to `failed` and then pausing: `pause` the
+/// first time, twice as long each time after, up to two seconds. Returns the
+/// value of the first call that succeeds. `failed` logs in the caller's
+/// module, so each caller keeps its own tracing target.
+///
+/// # Errors
+///
+/// The first failure `transient` declines.
+pub async fn retry_from<T, E, F>(
+    mut pause: Duration,
+    mut operation: impl FnMut() -> F,
+    transient: impl Fn(&E) -> bool,
+    failed: impl Fn(&E),
+) -> Result<T, E>
+where
+    F: Future<Output = Result<T, E>>,
+{
     loop {
         match operation().await {
             Err(error) if transient(&error) => {
-                tracing::debug!(%error, "the daemon is still unreachable");
-                tokio::time::sleep(delay).await;
-                delay = (delay * 2).min(Duration::from_secs(2));
+                failed(&error);
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(Duration::from_secs(2));
             }
             result => return result,
         }

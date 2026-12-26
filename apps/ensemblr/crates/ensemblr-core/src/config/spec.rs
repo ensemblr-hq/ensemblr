@@ -510,13 +510,6 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
     (S::StarredModels, HiddenWhy::ModelPicker),
 ];
 
-/// The settings nothing in this build reads yet, shown disabled with "No
-/// effect in this version" (phase 15 Q13). A phase that gives one a
-/// consumer takes it off, and the app's `inert_settings_are_listed` test
-/// holds the list honest. It assumes phases 8, 9, 10 and 11 merged with
-/// phase 15.
-pub const INERT: &[SettingId] = &[];
-
 #[cfg(test)]
 mod tests {
     use super::{SPECS, SettingId};

@@ -223,7 +223,9 @@ mod tests {
     };
 
     use super::{AppFacts, data_directory, path_entries, report};
-    use crate::model::about::{Build, Install, VersionInfo};
+    use concierge_core::Install;
+
+    use crate::model::about::{Build, VersionInfo};
 
     fn diagnostics() -> Diagnostics {
         Diagnostics {

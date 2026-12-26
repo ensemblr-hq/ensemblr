@@ -204,7 +204,7 @@ fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &m
     let listed = chart.clone();
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("outputs") => json!({"ok": {"type": "outputs", "outputs": [
-            {"path": listed, "change": "created", "elsewhere": "desktop"},
+            {"path": listed, "change": "created", "work_file": false, "elsewhere": "desktop"},
         ]}}),
         _ => refused("unsupported", "not in this test"),
     });
@@ -215,13 +215,11 @@ fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &m
     });
     draw(cx);
 
-    // The picture's tile and the panel's row, which both open nothing.
     let tile = cx.debug_bounds("elsewhere-output").unwrap();
     cx.simulate_click(tile.center(), Modifiers::none());
     cx.run_until_parked();
     let app = model.read_with(cx, |model, _| model.app().clone());
     assert_eq!(app.read_with(cx, |app, _| app.desktop_asked().to_vec()), []);
-    // What they say is where the file is: the Machine, not a folder.
     let (tooltip, line) = file_location(&chart, Some("desktop"));
     assert_eq!(tooltip, format!("On desktop: {}", chart.display()));
     assert_eq!(line, "On desktop");

@@ -103,28 +103,15 @@ impl Client {
     /// Keeps the Concierge Skill `text` is, under the `name:` its front
     /// matter gives, replacing `previous` when that names another one.
     /// `previous` is the Skill's own name to save it again; `None` makes a
-    /// new one.
+    /// new one, which goes in `account`, or the Default Account with `None`
+    /// (ADR 0097). Returns the Skills as they are now.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses, for
     /// example because `text` has no `description:`, or `previous` is
-    /// `None` and a Skill is already called so.
-    pub async fn save_skill(
-        &self,
-        previous: Option<String>,
-        text: impl Into<String>,
-    ) -> Result<SkillsList, ClientError> {
-        self.save_skill_in(previous, text, None).await
-    }
-
-    /// Keeps a Skill like [`Client::save_skill`]; a new one goes in
-    /// `account`, or the Default Account with `None` (ADR 0097).
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::save_skill`], and an Account the Machine isn't signed
-    /// in to.
+    /// `None` and a Skill is already called so, or the Machine isn't signed
+    /// in to `account`.
     pub async fn save_skill_in(
         &self,
         previous: Option<String>,

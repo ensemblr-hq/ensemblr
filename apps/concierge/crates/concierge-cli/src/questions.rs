@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use concierge_client::{
     AnsweredQuestion, FailureKind, Question, QuestionAnswer, QuestionOption, QuestionPrompt,
-    QuestionReply,
+    QuestionReply, plain_label,
 };
 
 use crate::render::visible;
@@ -91,8 +91,10 @@ fn question_block(question: &Question, index: usize, total: usize) -> String {
     text
 }
 
+/// `option` as the terminal lists it: its label, marked when Claude
+/// recommends it. Returns the line.
 fn option_line(option: &QuestionOption) -> String {
-    let label = flat(option.plain_label());
+    let label = flat(plain_label(&option.label));
     if option.recommended {
         format!("{label} (recommended)")
     } else {

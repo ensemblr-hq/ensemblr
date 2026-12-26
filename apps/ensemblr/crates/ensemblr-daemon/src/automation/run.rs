@@ -13,7 +13,7 @@ use ensemblr_core::automation::interval::{Cause, Decision, Span, decide};
 use ensemblr_core::automation::state::Approval;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
-use ensemblr_protocol::{AutomationRunView, JobState, RunOutcome};
+use ensemblr_protocol::{AutomationRunView, Failure, JobState, RunOutcome};
 use tokio::sync::watch::Receiver;
 
 use super::checkout::CheckoutError;
@@ -69,8 +69,8 @@ pub(crate) enum Refused {
     Fetch(String),
     /// The store couldn't be read or written; the daemon's log says why.
     Store,
-    /// The compute queue refused the job.
-    Queue(String),
+    /// The compute queue refused the job, with its own refusal.
+    Queue(Failure),
 }
 
 /// Starts a run of `automation` of `project` if everything allows it:
@@ -274,7 +274,7 @@ fn queue(
         Err(failure) => {
             let reason = format!("couldn't queue the run: {failure:?}");
             end(shared, project, run.id, &failed_to_queue(now, &reason));
-            Err(Refused::Queue(reason))
+            Err(Refused::Queue(failure))
         }
     }
 }

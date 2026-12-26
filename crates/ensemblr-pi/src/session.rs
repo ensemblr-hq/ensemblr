@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::future::{Future, ready};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -14,15 +14,15 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, Event, Exit, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus, PendingTitle,
-    PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError, SessionOptions,
-    SessionStart, SpawnSettings, StartError, Turns, apply_environment,
+    Backend, Event, Exit, Forget, GroupLedger, HarnessProcess, Outbox, PendingMcpStatus,
+    PendingTitle, PermissionDecision, PermissionRequestId, Session, SessionError, SessionOptions,
+    SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
+    check_working_directory,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::config::{self, Opening};
 use crate::options;
@@ -159,24 +159,22 @@ impl Backend for PiBackend {
     }
 }
 
+/// Starts `backend`'s `pi` with `settings` on the session `start` names.
+/// Returns the session; on a failure it is dropped, which kills the process.
+///
+/// The session directory is refused when a link stands in its place, as a Task
+/// below Full access can write it, and is made for a new session. A session the
+/// daemon thought was new can exist already, when Pi took a message the daemon
+/// never heard of; Pi would start a second file under the same id from another
+/// working directory, so the one there is opened instead.
 async fn start_session(
     backend: PiBackend,
     settings: SpawnSettings,
     start: SessionStart,
 ) -> Result<PiSession, StartError> {
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
     let id = start.session_id();
-    // Refused when a link stands in its place, as a Task below Full access
-    // can write it; made for a new session.
     let new = matches!(start, SessionStart::New(_));
     let sessions = config::ensure_session_directory(&backend.pi_home, id, new)
         .await
@@ -185,10 +183,6 @@ async fn start_session(
             source,
         })?;
     let file = match start {
-        // A session the daemon thought was new can exist already, when Pi
-        // took a message the daemon never heard of. Pi would start a second
-        // file under the same id from another working directory, so the
-        // one there is opened instead.
         SessionStart::New(_) => config::session_file(&backend.pi_home, id).await,
         SessionStart::Resume(_) => Some(
             config::session_file(&backend.pi_home, id)
@@ -204,7 +198,6 @@ async fn start_session(
     let mut session = spawn(&backend, &settings, id, arguments).await?;
     match handshake(&mut session, &settings).await {
         Ok(()) => Ok(session),
-        // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
         Err(Step::Exited) => Err(exited(session).await),
     }
@@ -445,8 +438,8 @@ impl PiSession {
         }
     }
 
-    /// Sends a command and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends `message`, the command `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn request(
         &mut self,
         kind: &str,
@@ -458,6 +451,8 @@ impl PiSession {
         self.send_request(id, &message, timeout)
     }
 
+    /// Sends `message`, the command `id`, and returns the wait for its answer,
+    /// up to `timeout`. The wait doesn't borrow the session.
     fn send_request(
         &mut self,
         id: String,
@@ -470,19 +465,13 @@ impl PiSession {
             .as_mut()
             .ok_or(SessionError::Exited)?
             .insert(id.clone(), sender);
-        let forget = Forget {
-            waiting: Arc::clone(&self.waiting),
-            id,
-        };
+        let forget = Forget::new(Arc::clone(&self.waiting), id);
         self.send_value(message)?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(result))) => Ok(result),
-                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-                Ok(Err(_)) => Err(SessionError::Exited),
-                Err(_) => Err(SessionError::Timeout(timeout)),
-            }
+            await_reply(answer, timeout)
+                .await?
+                .map_err(SessionError::Refused)
         })
     }
 
@@ -606,12 +595,6 @@ impl Session for PiSession {
         ))
     }
 
-    /// Pi has no permission modes: Concierge's extension asks about every
-    /// call, and the daemon decides by the Task's Approval mode.
-    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
-        Ok(())
-    }
-
     /// Switches to `model`, a `<provider>/<id>` from
     /// [`Session::options`], or back to the model the session started on.
     async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
@@ -687,20 +670,6 @@ impl Drop for PiSession {
         // The process itself goes with `process`.
         self.stdout_reader.abort();
         pipes::close(&self.waiting);
-    }
-}
-
-/// A command the session waits on, forgotten when the wait ends.
-struct Forget {
-    waiting: Arc<Mutex<Waiting>>,
-    id: String,
-}
-
-impl Drop for Forget {
-    fn drop(&mut self) {
-        if let Some(answers) = lock(&self.waiting).as_mut() {
-            answers.remove(&self.id);
-        }
     }
 }
 

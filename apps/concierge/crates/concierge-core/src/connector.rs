@@ -90,6 +90,16 @@ impl ConnectorName {
         title.unwrap_or(&self.0)
     }
 
+    /// The [`title`](Self::title) of the Connector called `name`, borrowed
+    /// from `name`; `name` itself when it isn't a valid Connector name.
+    #[must_use]
+    pub fn title_of(name: &str) -> &str {
+        Self::new(name).map_or(name, |valid| {
+            let start = name.len().saturating_sub(valid.title().len());
+            name.get(start..).unwrap_or(name)
+        })
+    }
+
     /// Where the server's definition comes from, as far as its name says.
     #[must_use]
     pub fn origin(&self) -> ConnectorOrigin<'_> {

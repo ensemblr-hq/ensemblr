@@ -185,9 +185,6 @@ settings-rows-off-disconnected = Ensemblr non è collegato al suo demone.
 settings-rows-off-locked = La tua organizzazione gestisce questa impostazione.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr non usa ancora questa impostazione. Il suo valore in config.json viene mantenuto.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = Attiva prima l’impostazione sopra.
 
 # Why a row's control is off, in its tooltip.
@@ -195,9 +192,6 @@ settings-rows-off-app-only = Questa impostazione la legge solo Ensemblr su quel 
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = Impostato in config.json
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = Non ancora disponibile
 
 # The tooltip on a number's − button.
 settings-rows-less = Diminuisci

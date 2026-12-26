@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ensemblr_control::{Code, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{AutomationName, AutomationRef, AutomationRunId, ProjectId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_policy::Spelling;
 use serde_json::{Value, json};
 
@@ -45,24 +45,7 @@ fn stranger() -> ProjectId {
 pub(super) fn run_of(project: ProjectId) -> Origin {
     let automation = AutomationName::new("factory-dispatch").unwrap();
     let run = AutomationRunId::from_uuid(uuid::Uuid::from_u128(1));
-    Origin {
-        kind: OriginKind::Automation {
-            project,
-            automation,
-            run,
-        },
-        workspace: None,
-        lineage: Lineage {
-            automation: Some(AutomationRef {
-                project,
-                automation,
-                run,
-            }),
-            ..Lineage::ROOT
-        },
-        has_chat_tab: false,
-        spelling: Spelling::Bare,
-    }
+    Origin::for_automation(project, automation, run)
 }
 
 /// A Concierge Task's origin linking the Fixture's Project.

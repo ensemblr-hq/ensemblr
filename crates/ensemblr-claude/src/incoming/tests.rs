@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_harness::{
-    AssistantError, Background, BackgroundOutcome, CommandOutput, ContentBlock, Delta, Event,
-    ResultSubtype, StreamEvent, starts_subagent,
+    AssistantError, AssistantMessage, Background, BackgroundOutcome, CommandOutput, ContentBlock,
+    Delta, Event, ResultSubtype, StreamEvent, starts_subagent,
 };
 use serde_json::{Map, Value, json};
 
@@ -397,7 +397,15 @@ fn a_resumed_session_continues_the_same_conversation() {
 fn a_user_who_is_not_logged_in_gets_a_typed_error_not_a_parse_failure() {
     let events = events(NOT_LOGGED_IN);
 
-    let Some(Event::Assistant(assistant)) = events.iter().find(|e| e.is_not_logged_in()) else {
+    let Some(Event::Assistant(assistant)) = events.iter().find(|event| {
+        matches!(
+            event,
+            Event::Assistant(AssistantMessage {
+                error: Some(AssistantError::AuthenticationFailed),
+                ..
+            })
+        )
+    }) else {
         panic!("nothing says the user isn't logged in");
     };
     assert_eq!(assistant.error, Some(AssistantError::AuthenticationFailed));

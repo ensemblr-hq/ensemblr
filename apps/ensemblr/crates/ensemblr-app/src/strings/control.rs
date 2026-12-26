@@ -14,7 +14,6 @@ use crate::strings::{msg, tr, tr_with};
 /// What `failure` says.
 pub(crate) fn failure(failure: &ControlFailure) -> String {
     match failure {
-        ControlFailure::Unavailable => tr("control-failure-unavailable").to_owned(),
         ControlFailure::UnknownConfirmation { .. } => {
             tr("control-failure-unknown-confirmation").to_owned()
         }

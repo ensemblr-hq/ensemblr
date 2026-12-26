@@ -16,6 +16,8 @@ gpui.workspace = true
 # `net`, `io-util` and `time`: the single instance's socket.
 tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
 tracing.workspace = true
+# `v7`: a temporary file name of each atomic write's own.
+uuid = { workspace = true, features = ["v7"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The tray's glyph follows the panel's light and dark through the settings

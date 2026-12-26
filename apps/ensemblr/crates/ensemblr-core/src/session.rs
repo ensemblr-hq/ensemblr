@@ -13,8 +13,7 @@ use crate::timeline::TimelineSeq;
 
 /// The Harness a Session runs on, pinned for its whole life. `Fake` is
 /// the scripted Harness the benchmark and the tests drive (phase 5); the
-/// daemon offers it only when `ENSEMBLR_FAKE_HARNESS=1`
-/// ([`crate::env::FAKE_HARNESS`]).
+/// daemon offers it only when `ENSEMBLR_FAKE_HARNESS=1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HarnessId {

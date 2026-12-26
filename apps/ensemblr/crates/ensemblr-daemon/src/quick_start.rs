@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use ensemblr_core::NameProblem;
 use ensemblr_protocol::settings::{
-    GhOwner, GhRepo, OwnerBlock, OwnerKind, PublishProblem, SettingsNotice, SettingsResponse,
+    ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeVisibility, OwnerBlock, PublishProblem,
+    SettingsNotice, SettingsResponse,
 };
 use ensemblr_protocol::{Failure, GhCommand, Notice, Response};
 use serde::Deserialize;
@@ -102,23 +103,20 @@ struct Organization {
     members_can_create_repositories: Option<bool>,
 }
 
-/// The owners → `GhOwners`.
+/// GitHub's owners in the forge-neutral shape, the user first and then their
+/// organizations by login → `ForgeOwners`, with the owner a Project was last
+/// published under when it is still listed. `shared` holds that and runs `gh`.
 ///
 /// # Errors
 ///
 /// `gh_unavailable`, `gh_failed`.
-pub(crate) async fn owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
+pub(crate) async fn github_forge_owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
     let config = &shared.config;
     let user: User = parse(&succeeded(gh(config, None, ["api", "user"]).await?)?)?;
     let memberships: Vec<Membership> = parse(&succeeded(
         gh(config, None, ["api", "--paginate", "user/memberships/orgs"]).await?,
     )?)?;
-    let mut owners = vec![GhOwner {
-        login: user.login,
-        kind: OwnerKind::User,
-        blocked: None,
-    }];
-    let mut organizations: Vec<GhOwner> = Vec::new();
+    let mut organizations: Vec<ForgeOwner> = Vec::new();
     for membership in memberships.into_iter().filter(|m| m.state == "active") {
         let login = membership.organization.login;
         let blocked = if membership.role == "admin" {
@@ -126,13 +124,10 @@ pub(crate) async fn owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
         } else {
             blocked(config, &login).await
         };
-        organizations.push(GhOwner {
-            login,
-            kind: OwnerKind::Organization,
-            blocked,
-        });
+        organizations.push(github_owner(login, ForgeOwnerKind::Group, blocked));
     }
-    organizations.sort_by_key(|owner| owner.login.to_lowercase());
+    organizations.sort_by_key(|owner| owner.path.to_lowercase());
+    let mut owners = vec![github_owner(user.login, ForgeOwnerKind::User, None)];
     owners.extend(organizations);
     let last = shared
         .state
@@ -142,11 +137,22 @@ pub(crate) async fn owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
             tracing::warn!(%error, "couldn't read the last GitHub owner");
             None
         })
-        .filter(|last| owners.iter().any(|owner| owner.login == *last));
-    Ok(Response::Settings(SettingsResponse::GhOwners {
+        .filter(|last| owners.iter().any(|owner| owner.path == *last));
+    Ok(Response::Settings(SettingsResponse::ForgeOwners {
         owners,
         last,
     }))
+}
+
+/// The GitHub account `login` as an owner of `kind`, which `blocked` keeps a
+/// new repository from when set. GitHub's name and path are both the login.
+fn github_owner(login: String, kind: ForgeOwnerKind, blocked: Option<OwnerBlock>) -> ForgeOwner {
+    ForgeOwner {
+        name: login.clone(),
+        path: login,
+        kind,
+        blocked,
+    }
 }
 
 /// Why a member who isn't an admin can't create repositories in
@@ -182,13 +188,15 @@ struct Reachable {
     updated_at: Option<String>,
 }
 
-/// `owner`'s repositories, or every one the user reaches → `GhRepositories`.
+/// GitHub's repositories of `owner`, or every one the user reaches, newest
+/// updated first → `ForgeRepositories`; `shared` runs `gh`. The order comes from GitHub's ISO 8601
+/// times, which sort as text.
 ///
 /// # Errors
 ///
 /// `gh_unavailable`, `gh_failed`; `invalid_request` for an owner `gh`
 /// would read as an option.
-pub(crate) async fn repositories(
+pub(crate) async fn github_forge_repositories(
     shared: &Arc<Shared>,
     owner: Option<String>,
 ) -> Result<Response, Failure> {
@@ -201,15 +209,37 @@ pub(crate) async fn repositories(
         Some(owner) => owned(&shared.config, &owner).await?,
         None => reachable(&shared.config).await?,
     };
-    // ISO 8601 times sort as text.
     repositories.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));
-    Ok(Response::Settings(SettingsResponse::GhRepositories {
+    Ok(Response::Settings(SettingsResponse::ForgeRepositories {
         repositories,
     }))
 }
 
-/// `owner`'s repositories, from `gh repo list <owner>`.
-async fn owned(config: &Config, owner: &str) -> Result<Vec<GhRepo>, Failure> {
+/// One GitHub repository in the forge-neutral shape, from its `owner/name`
+/// `path`, its `description`, whether it is `private` and when it was last
+/// `updated_at`. GitHub has no `internal` repositories here: a private one is
+/// `Private`.
+fn github_repository(
+    path: String,
+    description: Option<String>,
+    private: bool,
+    updated_at: Option<String>,
+) -> ForgeRepoInfo {
+    ForgeRepoInfo {
+        path,
+        description: described(description),
+        visibility: if private {
+            ForgeVisibility::Private
+        } else {
+            ForgeVisibility::Public
+        },
+        updated_at,
+    }
+}
+
+/// The repositories of `owner`, from `gh repo list <owner>`, as `config` runs
+/// `gh`. Returns them in the order `gh` gives.
+async fn owned(config: &Config, owner: &str) -> Result<Vec<ForgeRepoInfo>, Failure> {
     let limit = REPOSITORIES.to_string();
     let args = [
         "repo",
@@ -223,11 +253,13 @@ async fn owned(config: &Config, owner: &str) -> Result<Vec<GhRepo>, Failure> {
     let listed: Vec<Listed> = parse(&succeeded(gh(config, None, args).await?)?)?;
     Ok(listed
         .into_iter()
-        .map(|listed| GhRepo {
-            name_with_owner: listed.name_with_owner,
-            description: described(listed.description),
-            private: listed.is_private,
-            updated_at: listed.updated_at,
+        .map(|listed| {
+            github_repository(
+                listed.name_with_owner,
+                listed.description,
+                listed.is_private,
+                listed.updated_at,
+            )
         })
         .collect())
 }
@@ -235,8 +267,9 @@ async fn owned(config: &Config, owner: &str) -> Result<Vec<GhRepo>, Failure> {
 /// Every repository the user reaches, their own, their organizations' and
 /// those they collaborate on, newest updated first. `gh repo list` with no
 /// owner lists only the user's own, so this reads `user/repos` a page at a
-/// time and stops at a short page or at `REPOSITORIES`.
-async fn reachable(config: &Config) -> Result<Vec<GhRepo>, Failure> {
+/// time and stops at a short page or at `REPOSITORIES`. `config` is how `gh`
+/// runs; the answer is the repositories of the pages read.
+async fn reachable(config: &Config) -> Result<Vec<ForgeRepoInfo>, Failure> {
     let mut repositories = Vec::new();
     for page in 1..=REPOSITORIES.div_ceil(PAGE) {
         let path = format!(
@@ -246,11 +279,13 @@ async fn reachable(config: &Config) -> Result<Vec<GhRepo>, Failure> {
         let listed: Vec<Reachable> =
             parse(&succeeded(gh(config, None, ["api", path.as_str()]).await?)?)?;
         let short = listed.len() < PAGE;
-        repositories.extend(listed.into_iter().map(|listed| GhRepo {
-            name_with_owner: listed.full_name,
-            description: described(listed.description),
-            private: listed.private,
-            updated_at: listed.updated_at,
+        repositories.extend(listed.into_iter().map(|listed| {
+            github_repository(
+                listed.full_name,
+                listed.description,
+                listed.private,
+                listed.updated_at,
+            )
         }));
         if short {
             break;
@@ -259,7 +294,8 @@ async fn reachable(config: &Config) -> Result<Vec<GhRepo>, Failure> {
     Ok(repositories)
 }
 
-/// A description worth showing: none when GitHub's is blank.
+/// Returns `description` when it is worth showing: none when GitHub's is
+/// blank.
 fn described(description: Option<String>) -> Option<String> {
     description.filter(|text| !text.trim().is_empty())
 }
@@ -614,11 +650,7 @@ async fn group_paths(
 /// # Returns
 ///
 /// The group as a `ForgeOwner`, blocked when its creation level is above `level`.
-fn group_owner(
-    group: &serde_json::Value,
-    level: u64,
-) -> Result<ensemblr_protocol::settings::ForgeOwner, Failure> {
-    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
+fn group_owner(group: &serde_json::Value, level: u64) -> Result<ForgeOwner, Failure> {
     let path = str_field(group, "full_path").ok_or(Failure::Internal)?;
     Ok(ForgeOwner {
         name: str_field(group, "name").unwrap_or(path).to_owned(),
@@ -640,10 +672,7 @@ fn group_owner(
 /// # Returns
 ///
 /// One `ForgeOwner` per group, in listing order.
-async fn group_owners(
-    shared: &Arc<Shared>,
-    host: &str,
-) -> Result<Vec<ensemblr_protocol::settings::ForgeOwner>, Failure> {
+async fn group_owners(shared: &Arc<Shared>, host: &str) -> Result<Vec<ForgeOwner>, Failure> {
     let maintainers = group_paths(shared, host, 40).await?;
     let owners = group_paths(shared, host, 50).await?;
     let level_of = |group: &serde_json::Value| {
@@ -675,74 +704,9 @@ async fn group_owners(
     Ok(found)
 }
 
-/// GitHub's owners in the forge-neutral shape → `ForgeOwners`: the user,
-/// then each organization, named by their login.
-///
-/// # Errors
-///
-/// What [`owners`] returns.
-pub(crate) async fn github_forge_owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
-    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
-    match owners(shared).await? {
-        Response::Settings(SettingsResponse::GhOwners { owners, last }) => {
-            let owners = owners
-                .into_iter()
-                .map(|owner| ForgeOwner {
-                    name: owner.login.clone(),
-                    path: owner.login,
-                    kind: match owner.kind {
-                        OwnerKind::User => ForgeOwnerKind::User,
-                        OwnerKind::Organization => ForgeOwnerKind::Group,
-                    },
-                    blocked: owner.blocked,
-                })
-                .collect();
-            Ok(Response::Settings(SettingsResponse::ForgeOwners {
-                owners,
-                last,
-            }))
-        }
-        other => Ok(other),
-    }
-}
-
-/// GitHub's repositories in the forge-neutral shape → `ForgeRepositories`.
-/// GitHub has no `internal` repositories here: a private one is `Private`.
-///
-/// # Errors
-///
-/// What [`repositories`] returns.
-pub(crate) async fn github_forge_repositories(
-    shared: &Arc<Shared>,
-    owner: Option<String>,
-) -> Result<Response, Failure> {
-    use ensemblr_protocol::settings::{ForgeRepoInfo, ForgeVisibility};
-    match repositories(shared, owner).await? {
-        Response::Settings(SettingsResponse::GhRepositories { repositories }) => {
-            let repositories = repositories
-                .into_iter()
-                .map(|repo| ForgeRepoInfo {
-                    path: repo.name_with_owner,
-                    description: repo.description,
-                    visibility: if repo.private {
-                        ForgeVisibility::Private
-                    } else {
-                        ForgeVisibility::Public
-                    },
-                    updated_at: repo.updated_at,
-                })
-                .collect();
-            Ok(Response::Settings(SettingsResponse::ForgeRepositories {
-                repositories,
-            }))
-        }
-        other => Ok(other),
-    }
-}
-
-/// Lists creation namespaces on `host`, returning the user and groups with their permission blocks.
+/// Lists creation namespaces on `host` with `shared`'s `glab`, returning the
+/// user and groups with their permission blocks.
 pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<Response, Failure> {
-    use ensemblr_protocol::settings::{ForgeOwner, ForgeOwnerKind};
     let user: serde_json::Value = gitlab_json(shared, &host, "user").await?;
     let username = str_field(&user, "username")
         .ok_or(Failure::Internal)?
@@ -771,13 +735,13 @@ pub(crate) async fn forge_owners(shared: &Arc<Shared>, host: String) -> Result<R
     }))
 }
 
-/// Lists visible projects on `host`, optionally restricted to the namespace `owner`.
+/// Lists visible projects on `host` with `shared`'s `glab`, optionally
+/// restricted to the namespace `owner`; returns them.
 pub(crate) async fn forge_repositories(
     shared: &Arc<Shared>,
     host: String,
     owner: Option<String>,
 ) -> Result<Response, Failure> {
-    use ensemblr_protocol::settings::{ForgeRepoInfo, ForgeVisibility};
     let mut repositories = Vec::new();
     for page in 1..=REPOSITORIES.div_ceil(PAGE) {
         let listed: Vec<serde_json::Value> = gitlab_json(shared, &host, &format!("projects?membership=true&order_by=last_activity_at&sort=desc&per_page={PAGE}&page={page}")).await?;

@@ -7,8 +7,7 @@
 use std::collections::BTreeMap;
 
 use ensemblr_client::{
-    AutomationList, HarnessInfo, ProjectInfo, SessionState, SessionSummary, WorkspaceSummary,
-    WorkspacesEvent,
+    AutomationList, HarnessInfo, ProjectInfo, SessionSummary, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
@@ -88,7 +87,7 @@ impl Store {
         let running = self
             .sessions
             .values()
-            .filter(|session| in_turn(&session.state));
+            .filter(|session| session.state.in_turn());
         u32::try_from(running.count()).unwrap_or(u32::MAX)
     }
 
@@ -96,21 +95,8 @@ impl Store {
     /// user inside one: nothing merges under it.
     pub(crate) fn turns_running(&self, workspace: WorkspaceId) -> bool {
         self.sessions_of(workspace)
-            .any(|session| in_turn(&session.state))
+            .any(|session| session.state.in_turn())
     }
-}
-
-/// Whether a Session in `state` is inside a turn: starting, running, or
-/// waiting for the user to answer. The one rule the chat's Stop, its
-/// follow-up disposition and its under-way line read.
-pub(crate) const fn in_turn(state: &SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    )
 }
 
 /// Which of `stores` the merged Store shows `workspace` and its Sessions
@@ -394,12 +380,8 @@ fn same_place(one: &WorkspaceSummary, two: &WorkspaceSummary) -> bool {
 pub(crate) mod testing {
     use std::path::PathBuf;
 
-    use ensemblr_client::{ProjectInfo, SetupState, WorkState, WorkspaceSummary};
-    use ensemblr_core::activity::Activity;
-    use ensemblr_core::{
-        BoardColumn, BranchName, Lifecycle, NameState, Ownership, PermissionMode, ProjectId,
-        ProjectName, WorkspaceId, WorkspaceName,
-    };
+    use ensemblr_client::{ProjectInfo, WorkspaceSummary};
+    use ensemblr_core::{BranchName, ProjectId, ProjectName, WorkspaceId, WorkspaceName};
 
     /// The Project numbered `n`.
     pub(crate) fn project_id(n: u128) -> ProjectId {
@@ -430,7 +412,7 @@ pub(crate) mod testing {
     }
 
     /// Workspace `n` of Project `project`, called `name`, idle, In
-    /// progress, never moved.
+    /// progress, never moved. Returns its summary.
     pub(crate) fn workspace(n: u128, project: u128, name: &str) -> WorkspaceSummary {
         let slug: String = name
             .chars()
@@ -442,32 +424,12 @@ pub(crate) mod testing {
                 }
             })
             .collect();
-        WorkspaceSummary {
-            id: workspace_id(n),
-            project: project_id(project),
-            name: WorkspaceName::new(name).unwrap(),
-            naming: NameState::default(),
-            branch: BranchName::new(format!("you/{slug}")).unwrap(),
-            ownership: Ownership::Cut,
-            base: None,
-            column: BoardColumn::InProgress,
-            rank: String::new(),
-            pinned: false,
-            locked: false,
-            lifecycle: Lifecycle::Live,
-            state: WorkState::Ready,
-            setup: SetupState::NotRun,
-            changes: None,
-            permission_mode: PermissionMode::default(),
-            activity: Activity::default(),
-            pr: None,
-            pr_number: None,
-            moved_to: None,
-            children: Vec::new(),
-            asked_from_another_machine: false,
-            running: Vec::new(),
-            linear_issue: None,
-        }
+        ensemblr_client::testing::workspace_summary(
+            workspace_id(n),
+            project_id(project),
+            WorkspaceName::new(name).unwrap(),
+            BranchName::new(format!("you/{slug}")).unwrap(),
+        )
     }
 }
 

@@ -157,9 +157,10 @@ async fn the_server_holds_no_task_text_project_name_or_skill_text() {
         .await
         .unwrap();
     client
-        .save_skill(
+        .save_skill_in(
             None,
             format!("---\nname: fold\ndescription: Folds receipts\n---\n{SKILL_TEXT}\n"),
+            None,
         )
         .await
         .unwrap();

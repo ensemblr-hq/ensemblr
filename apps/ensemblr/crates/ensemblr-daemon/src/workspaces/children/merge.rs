@@ -151,7 +151,8 @@ fn ahead(repo: &gix::Repository, child: &GitOid, root: &GitOid) -> gix::Result<u
     read::ahead_behind(repo, child, root).map(|(ahead, _)| ahead)
 }
 
-/// The Sessions of the child that run a turn now.
+/// The open Sessions of the child `worktree` in `workspace` whose live feeds in
+/// `shared` report a turn under way. Returns their ids.
 fn busy_sessions(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) -> Vec<SessionId> {
     let open: Vec<SessionId> = shared
         .state
@@ -174,7 +175,7 @@ fn busy_sessions(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) 
                 .live
                 .hub
                 .session(*session)
-                .is_some_and(|feed| crate::moves::turn_runs(&feed.summary().state))
+                .is_some_and(|feed| feed.summary().state.in_turn())
         })
         .collect()
 }

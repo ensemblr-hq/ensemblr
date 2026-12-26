@@ -84,9 +84,10 @@ fn carried(workspace: WorkspaceId, name: &str) -> bool {
         || name == format!("{REF_ROOT}archived/{workspace}")
 }
 
-/// The record for the bundle `header` describes, given the WIP commit's
-/// parent `head`, which only git can say once the bundle's objects are in
-/// the clone.
+/// The record for the bundle `header` describes, given the WIP commit's parent
+/// `head`, which only git can say once the bundle's objects are in the clone.
+/// `workspace` picks the header's refs, `branch` is the record's Owned branch and
+/// `size` the bundle's length in bytes. Returns the record, part 0 of its chain.
 ///
 /// # Errors
 ///
@@ -118,7 +119,7 @@ pub(super) fn from_header(
         wip,
         prerequisites: header.prerequisites,
         refs,
-        chunks: Vec::new(),
+        chunks: [],
         size,
     })
 }

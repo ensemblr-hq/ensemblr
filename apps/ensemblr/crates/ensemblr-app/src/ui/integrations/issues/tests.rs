@@ -166,18 +166,7 @@ fn one_connected_account(
         keyring: KeyringState::Memory,
         linear_client_id: true,
         linear: vec![LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
             id: account.linear().unwrap(),
             organization: LinearOrganizationId::new("org-a"),
             organization_name: "Acme".to_owned(),
@@ -196,7 +185,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
     use ensemblr_core::integrations::{
-        IssueAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
+        IssueAccountId, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
     };
     use gpui::AppContext as _;
 
@@ -208,7 +197,7 @@ fn the_workspace_button_says_creating_open_or_new(cx: &mut gpui::TestAppContext)
     use crate::strings::integrations::{linear as words, trackers};
 
     cx.update(ensemblr_ui::theme::init);
-    let account = IssueAccountId::from_uuid(uuid::Uuid::from_u128(42));
+    let account: IssueAccountId = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42)).into();
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(

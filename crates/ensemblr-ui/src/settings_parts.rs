@@ -617,9 +617,13 @@ pub fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
     StyledText::new(plain).with_runs(runs)
 }
 
-/// A disclosure: a chevron and `label`, in the muted ink, that show or
-/// hide what follows it. It is pulled out by its own padding, so its
-/// chevron starts on the text edge of what stands above it.
+/// The one disclosure of settings, rows, notices, the sign-in run, the start
+/// block and the popovers: a chevron and `label`, in the muted ink with no
+/// underline and no accent, that show or hide what follows it, `open` saying
+/// which. It is pulled out by its own padding, so its chevron starts on the
+/// text edge of what stands above it and its quiet hover fill doesn't end
+/// flush on the label. The theme in `cx` gives the button its ink and fills.
+/// Returns the button, `id` its id; the caller adds `on_click`.
 pub fn disclosure(
     id: impl Into<gpui::ElementId>,
     open: bool,

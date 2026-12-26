@@ -17,6 +17,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use ensemblr_core::BranchName;
+use ensemblr_core::env::GIT_ELSEWHERE;
 mod worktrees;
 use ensemblr_protocol::{Failure, GitCommand};
 use tokio::io::AsyncWriteExt as _;
@@ -28,19 +29,6 @@ pub(crate) use worktrees::{
 
 use crate::config::Config;
 use crate::spawn;
-
-/// Variables that would point git somewhere other than the directory it
-/// runs in, which the daemon may have inherited from a hook.
-const ELSEWHERE: [&str; 8] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_PREFIX",
-    "GIT_NAMESPACE",
-];
 
 /// Who Ensemblr's own commits are by (archive snapshots, child worktree
 /// merges, checkpoints), unless `Config::git_env` says.
@@ -61,11 +49,11 @@ struct Ran {
     stderr: String,
 }
 
-/// `git` in `dir`, with `defaults` under `Config::git_env` (phase 10's
-/// commands start here too, through `review::run`).
+/// Returns `config`'s `git` in `dir`, with `defaults` under `Config::git_env`
+/// (phase 10's commands start here too, through `review::run`).
 pub(crate) fn git(config: &Config, dir: &Path, defaults: &[(&str, &str)]) -> Command {
     let mut command = spawn::command(config, &config.git);
-    for name in ELSEWHERE {
+    for name in GIT_ELSEWHERE {
         command.env_remove(name);
     }
     command

@@ -12,9 +12,10 @@ use ensemblr_core::bundle::BundleRecord;
 use ensemblr_core::paths::Places;
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{BaseBranch, BranchName, WorkspaceId};
+use ensemblr_host::files::{Staged, private_directory};
 
 use super::bundle::{self, Written};
-use super::files::{self, Staged, Unplaceable};
+use super::files::{self, Unplaceable};
 use super::git::Git;
 use super::transcripts::{Homes, place};
 use crate::config::Config;
@@ -148,8 +149,9 @@ fn files_of(dir: &Path) -> Vec<(String, Vec<u8>)> {
     found
 }
 
-/// Writes the bundle of the clone at `from` on `branch`, applies it to the
-/// clone at `to` and checks it out there.
+/// Writes the bundle of `workspace`'s clone at `from` on `branch` under `top`,
+/// applies it to the clone at `to` and checks it out there. Returns the
+/// bundle's record.
 async fn carry(
     top: &Path,
     (from, to): (&Path, &Path),
@@ -158,7 +160,7 @@ async fn carry(
 ) -> BundleRecord {
     let config = config(top);
     let staging = top.join("bundle-tmp");
-    files::private_directory(&staging).unwrap();
+    private_directory(&staging).unwrap();
     let source = Git {
         config: &config,
         dir: from,

@@ -184,9 +184,6 @@ settings-rows-off-disconnected = Ensemblr가 데몬에 연결되어 있지 않�
 settings-rows-off-locked = 조직에서 관리하는 설정이에요.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr는 아직 이 설정을 사용하지 않아요. config.json에 있는 값은 그대로 유지돼요.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 먼저 위의 설정을 켜세요.
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +191,6 @@ settings-rows-off-app-only = 해당 기기의 Ensemblr에서만 읽으므로 이
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = config.json에서 설정됨
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = 아직 사용할 수 없음
 
 # The tooltip on a number's − button.
 settings-rows-less = 줄이기

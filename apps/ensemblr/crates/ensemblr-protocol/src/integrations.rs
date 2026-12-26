@@ -166,7 +166,6 @@ pub enum IntegrationsRequest {
     /// Write the Ensemblr command → `Integrations(LinearScript)`.
     SetUpLinearScript {
         /// Allow replacing another program's custom script.
-        #[serde(default)]
         replace: bool,
     },
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
@@ -528,10 +527,6 @@ pub enum SignInExport {
     Gh {
         /// The token.
         token: SecretValue,
-        /// The token came from the login shell's environment, not from
-        /// `gh`'s own store.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        from_environment: bool,
     },
     /// What `ImportGlabToken` takes.
     Glab {
@@ -539,14 +534,6 @@ pub enum SignInExport {
         host: String,
         /// The token.
         token: SecretValue,
-        /// The token came from the login shell's environment, not from
-        /// `glab`'s own store.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        from_environment: bool,
-        /// It is a browser (OAuth) sign-in's token, which expires and which
-        /// `glab` refreshes only where it was issued: the copy says so.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        oauth: bool,
     },
 }
 

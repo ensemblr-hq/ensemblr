@@ -13,7 +13,7 @@ use ensemblr_sync::client::ServerAddress;
 use ensemblr_sync::wire::MachineToken;
 use serde::{Deserialize, Serialize};
 
-use crate::replace::write_replacing;
+use ensemblr_host::replace::write_replacing;
 
 /// The version of `accounts.json` this daemon writes.
 const VERSION: u32 = 2;

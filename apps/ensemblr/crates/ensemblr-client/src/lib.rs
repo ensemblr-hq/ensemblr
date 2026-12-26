@@ -78,6 +78,8 @@ pub use dial::{
 pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
+#[cfg(feature = "test-support")]
+pub use ensemblr_protocol::testing;
 pub use ensemblr_protocol::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
     BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,

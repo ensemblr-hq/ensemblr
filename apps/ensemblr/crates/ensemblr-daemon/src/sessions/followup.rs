@@ -245,20 +245,27 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
     Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
 }
 
-/// `EditQueue`: `queue` replaces the Session's, held as it was, but only
-/// with what is still queued. A message the client names by `prompt_ids`
-/// and the timeline already records is refused. One it names and the queue has is an edit, which keeps the
-/// id. A message with no id is new, or the first one equal to it in order
-/// keeps its own, so a reordered queue still pairs with the prompts its
-/// client shows. With `base`, the ids of the queue the client edited, a
-/// message queued since under another id stays, after the client's. It
-/// reads and replaces in one transaction, so a turn that ends meanwhile
-/// can't take a message the edit then puts back.
+/// `EditQueue`: `queue` replaces the queue of `session`, held as it was, but only
+/// with what is still queued. A message the client names by `prompt_ids` and the
+/// timeline already records is refused. One it names and the queue has is an
+/// edit, which keeps the id. A message with no id is new, or the first one equal
+/// to it in order keeps its own, so a reordered queue still pairs with the
+/// prompts its client shows. `base` holds the ids of the queue the client edited:
+/// a message queued since under another id stays, after the client's. It reads
+/// and replaces in one transaction, so a turn that ends meanwhile can't take a
+/// message the edit then puts back. Publishes the new queue to the Session's
+/// feed, found through `shared`, and returns [`Response::Done`].
+///
+/// # Errors
+///
+/// A message that doesn't pass the check, `prompt_ids` of another length than
+/// `queue` or naming a recorded message, [`Failure::TurnRunning`] while a turn
+/// has claimed the queue, a Session with no open feed, or a store failure.
 pub(super) fn edit(
     shared: &Arc<Shared>,
     session: SessionId,
     (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
-    base: Option<&[PromptId]>,
+    base: &[PromptId],
 ) -> Result<Response, Failure> {
     for message in queue {
         super::open::checked(message)?;
@@ -324,16 +331,17 @@ pub(super) fn edit(
 }
 
 /// What the queue becomes: `queue` against the part of `before`, what is
-/// queued now, that the client saw (`base`; all of it without one), then
-/// the rest of `before`, queued since, in its order.
+/// queued now, that the client saw (the ids in `base`, and any row without
+/// one), then the rest of `before`, queued since, in its order. Returns the
+/// messages with their prompt ids.
 fn edited(
     before: Vec<QueuedMessage>,
     (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
-    base: Option<&[PromptId]>,
+    base: &[PromptId],
 ) -> Vec<(Message, Option<PromptId>)> {
-    let (seen, since): (Vec<_>, Vec<_>) = before.into_iter().partition(|queued| {
-        base.is_none_or(|base| queued.prompt_id.is_none_or(|id| base.contains(&id)))
-    });
+    let (seen, since): (Vec<_>, Vec<_>) = before
+        .into_iter()
+        .partition(|queued| queued.prompt_id.is_none_or(|id| base.contains(&id)));
     reconciled(&seen, queue, prompt_ids)
         .into_iter()
         .chain(
@@ -545,13 +553,12 @@ mod tests {
 
     #[test]
     fn an_edit_keeps_a_message_queued_after_the_client_saw_the_queue() {
-        // The client saw [A] and edits it; B was queued meanwhile.
         let before = vec![queued("A", 1), queued("B", 2)];
 
         let kept = edited(
             before,
             (&[Message::text("A'")][..], &[Some(id(1))][..]),
-            Some(&[id(1)][..]),
+            &[id(1)],
         );
 
         assert_eq!(

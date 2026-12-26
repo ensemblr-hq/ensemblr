@@ -86,7 +86,6 @@ pub struct AutomationSpec {
     pub project: Option<ProjectId>,
     /// Folders each Run's Task gets on top of its Project's, as absolute
     /// paths.
-    #[serde(default)]
     pub folders: Vec<PathBuf>,
     /// The Folders each Run's Task gets read only, from `folders` or its
     /// Project's (ADR 0093).
@@ -146,7 +145,6 @@ pub struct AutomationInfo {
     pub spec: AutomationSpec,
     /// What the Account's Machines call its Run machines, in the order
     /// picked. Empty when it runs on every Machine.
-    #[serde(default)]
     pub machine_names: Vec<String>,
     /// Whether this Machine is one of its Run machines, so "Run now"
     /// starts the Run here.
@@ -168,10 +166,7 @@ pub struct AutomationInfo {
     /// Its webhook, for an Automation with a webhook Trigger.
     pub webhook: Option<WebhookInfo>,
     /// Where it lives (ADR 0097): its Account, or This Machine only.
-    #[serde(
-        default = "wire::account_choice::this_machine_only",
-        with = "wire::account_choice"
-    )]
+    #[serde(with = "wire::account_choice")]
     pub account: AccountChoice,
 }
 
@@ -296,25 +291,17 @@ pub struct RunInfo {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
+    use crate::message::tests::round_trip;
 
     const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
     const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
     const RUN: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000c1";
 
-    fn round_trip<T>(value: &T) -> Value
-    where
-        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-    {
-        let json = serde_json::to_value(value).unwrap();
-        let back: T = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(&back, value);
-        json
-    }
-
+    /// An Automation spec that `trigger` starts. Returns it.
     fn spec(trigger: TriggerSpec) -> AutomationSpec {
         AutomationSpec {
             name: "Receipts".to_owned(),
@@ -349,23 +336,6 @@ mod tests {
                 "trigger": {"type": "schedule", "cron": "0 9 * * MON"},
             })
         );
-    }
-
-    #[test]
-    fn a_spec_without_project_folders_or_grants_gets_none() {
-        let spec: AutomationSpec = serde_json::from_value(json!({
-            "name": "Hello",
-            "prompt": "Say hello",
-            "access": "sandboxed",
-            "approval_mode": "ask",
-            "trigger": {"type": "terminal_command"},
-        }))
-        .unwrap();
-
-        assert_eq!(spec.project, None);
-        assert_eq!(spec.folders, Vec::<PathBuf>::new());
-        assert_eq!(spec.grants, Vec::<Grant>::new());
-        assert_eq!(spec.trigger, TriggerSpec::TerminalCommand);
     }
 
     #[test]

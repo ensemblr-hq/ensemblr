@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local};
-use ensemblr_ui::parts::extension;
 use gpui::Image;
 
 /// The directory under the user's cache directory that holds pasted
@@ -30,15 +29,19 @@ pub(super) fn directory() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join(PASTED))
 }
 
-/// Writes `image` into `directory` as a file of its own, named for when it
-/// was pasted, readable by the user alone, and returns its path.
+/// Writes `image` into `directory` as a file of its own, named for `now`, when
+/// it was pasted, readable by the user alone, and returns its path.
+///
+/// # Errors
+///
+/// What making the folder or writing the file failed with.
 pub(super) fn keep(directory: &Path, image: &Image, now: DateTime<Local>) -> io::Result<PathBuf> {
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(directory)?;
     let stem = format!("pasted-image-{}", now.format("%Y-%m-%d-%H%M%S"));
-    let extension = extension(image.format);
+    let extension = image.format.extension();
     for count in 1..=MAX_SAME_SECOND {
         let path = directory.join(if count == 1 {
             format!("{stem}.{extension}")

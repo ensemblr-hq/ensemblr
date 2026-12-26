@@ -147,11 +147,8 @@ fn the_presets_differ_only_where_the_spec_says() {
     assert_eq!(ensemblr.changes, ChangesShown::Diff);
     assert_eq!(concierge.durations, Durations::Hover);
     assert_eq!(ensemblr.durations, Durations::Always);
-    assert_eq!(concierge.sub_agents, SubAgents::Folded);
-    assert_eq!(ensemblr.sub_agents, SubAgents::OpenWhileRunning);
     assert_eq!(concierge.sending, Sending::WorkingRow);
     assert_eq!(ensemblr.sending, Sending::Under);
-    // Rich answers (ADR 0132): Ensemblr has no link cards.
     assert!(concierge.images && ensemblr.images);
     assert!(concierge.video && ensemblr.video);
     assert!(concierge.link_cards && !ensemblr.link_cards);
@@ -468,26 +465,14 @@ impl gpui::Render for ApprovalReplacement {
     }
 }
 
-/// Sends a mouse press and release of `count` to `selector` in `window`.
+/// Clicks what `selector` names in `window` as the `count`th click of a run,
+/// then draws.
 fn approval_click(window: &mut gpui::VisualTestContext, selector: &'static str, count: usize) {
     let position = window
         .debug_bounds(selector)
         .expect("answer button")
         .center();
-    window.simulate_event(gpui::MouseDownEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-        ..Default::default()
-    });
-    window.simulate_event(gpui::MouseUpEvent {
-        button: gpui::MouseButton::Left,
-        position,
-        modifiers: gpui::Modifiers::none(),
-        click_count: count,
-    });
-    window.run_until_parked();
+    crate::test_support::click_as(position, count, window);
     window.update(|window, cx| window.draw(cx).clear(cx));
 }
 

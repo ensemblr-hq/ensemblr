@@ -9,6 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::{DecidedBy, LoginItems, OpenAtLogin};
+use crate::files::write_atomically;
 
 /// The user's autostart folder: `$XDG_CONFIG_HOME/autostart`, or
 /// `~/.config/autostart`.
@@ -70,25 +71,32 @@ pub fn entry(name: &str, program: &Path, args: &[&str]) -> Result<String, String
 }
 
 /// `argument` as `Exec` takes it: quoted when it holds a reserved
-/// character, then with the format's own escapes (a backslash doubled, a
-/// `%` doubled so it isn't a field code).
+/// character, else with a `%` doubled so it isn't a field code.
 fn exec_argument(argument: &str) -> String {
     const RESERVED: [char; 18] = [
         ' ', '\t', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`',
     ];
-    let quoted = if argument.contains(RESERVED) {
-        let mut quoted = String::from('"');
-        for character in argument.chars() {
-            if matches!(character, '"' | '`' | '$' | '\\') {
-                quoted.push('\\');
-            }
-            quoted.push(character);
-        }
-        quoted.push('"');
-        quoted
+    if argument.contains(RESERVED) {
+        quoted_exec_argument(argument)
     } else {
-        argument.to_owned()
-    };
+        argument.replace('%', "%%")
+    }
+}
+
+/// `argument` quoted as one argument of a desktop entry's `Exec`. The
+/// specification quotes first, then escapes the result as a string value, so
+/// a backslash in it ends up as four; a `%` is doubled so it isn't a field
+/// code.
+#[must_use]
+pub fn quoted_exec_argument(argument: &str) -> String {
+    let mut quoted = String::from('"');
+    for character in argument.chars() {
+        if matches!(character, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
     quoted.replace('\\', "\\\\").replace('%', "%%")
 }
 
@@ -121,30 +129,23 @@ impl LoginItems for XdgAutostart {
         })
     }
 
+    /// Writes or removes the autostart entry so it matches `on`, and answers
+    /// what it then reads.
+    ///
+    /// # Errors
+    ///
+    /// The entry's path and why, when it can't be read, written or removed.
     fn set(&self, on: bool) -> Result<OpenAtLogin, String> {
         let failed = |error: std::io::Error| format!("{}: {error}", self.path.display());
         match (self.read()?.on, on) {
-            (false, true) => write(&self.path, &self.contents).map_err(failed)?,
+            (false, true) => {
+                write_atomically(&self.path, self.contents.as_bytes()).map_err(failed)?;
+            }
             (true, false) => fs::remove_file(&self.path).map_err(failed)?,
             (true, true) | (false, false) => {}
         }
         self.read()
     }
-}
-
-/// Writes `contents` to `path` whole: to a file beside it first, then
-/// renamed over it.
-fn write(path: &Path, contents: &str) -> std::io::Result<()> {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(ErrorKind::InvalidInput.into());
-    };
-    fs::create_dir_all(parent)?;
-    let mut temporary = std::ffi::OsString::from(".");
-    temporary.push(name);
-    temporary.push(".new");
-    let temporary = parent.join(temporary);
-    fs::write(&temporary, contents)?;
-    fs::rename(&temporary, path)
 }
 
 #[cfg(test)]

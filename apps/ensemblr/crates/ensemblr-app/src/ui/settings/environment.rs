@@ -11,6 +11,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_core::config::spec::SettingId;
+use ensemblr_core::is_variable_name;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, note, section};
@@ -108,29 +109,20 @@ fn save(config: &Entity<ConfigModel>, variables: Map<String, Value>, cx: &mut Ap
     });
 }
 
-/// Whether `name` is a variable name (the schema's `^[A-Za-z_][A-Za-z0-9_]*$`).
-/// Why Add refuses `name` beside the `existing` variables, if it does.
+/// Why Add refuses `name` beside the `existing` variables, if it does. Add
+/// never replaces: a variable's own row changes its value.
 fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
-    if !is_name(name) {
+    if !is_variable_name(name) {
         Some(words::BAD_NAME.get())
     } else if is_secret(name) {
         Some(words::SECRET_WAITS.get())
     } else if RESERVED.contains(&name) {
         Some(words::RESERVED_NAME.get())
     } else if existing.contains_key(name) {
-        // Add never replaces: the variable's own row changes its value.
         Some(words::ALREADY_SET.get())
     } else {
         None
     }
-}
-
-fn is_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 impl EnvironmentPane {
@@ -430,7 +422,7 @@ impl Render for EnvironmentPane {
 mod tests {
     use serde_json::{Map, Value, json};
 
-    use super::{is_name, refusal};
+    use super::refusal;
     use crate::model::settings::panes::is_secret;
     use crate::strings::settings_rows::environment as words;
 
@@ -444,15 +436,6 @@ mod tests {
             refusal("1X", &Map::<String, Value>::new()),
             Some(words::BAD_NAME.get())
         );
-    }
-
-    #[test]
-    fn a_name_is_letters_digits_and_underscores() {
-        assert!(is_name("DEBUG"));
-        assert!(is_name("_x1"));
-        assert!(!is_name("1X"));
-        assert!(!is_name("MY-VAR"));
-        assert!(!is_name(""));
     }
 
     #[test]

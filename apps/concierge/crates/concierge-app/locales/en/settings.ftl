@@ -244,6 +244,12 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Only files in your Folders or home directory are left: remove them one by one.
 
+# Line under the list of Tasks. { $count } is how many deleted Tasks it leaves out.
+settings-m-storage-hidden-tasks = { $count ->
+    [one] { $count } deleted Task with nothing left on disk is hidden.
+   *[other] { $count } deleted Tasks with nothing left on disk are hidden.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } Task, { $size }
@@ -371,6 +377,7 @@ settings-m-network-reached-folder-access-through = Folder access reaches `{ $hos
 settings-m-about-development-build = Development build
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac app
 settings-m-about-install-source = Built from source
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

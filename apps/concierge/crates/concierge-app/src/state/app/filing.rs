@@ -480,6 +480,7 @@ mod tests {
         let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
             Some("task_storage") => task_storage(&json!({
                 "id": OTHER, "title": "Receipts", "created": 0, "last_activity": 0,
+                "removable_from_server": false,
                 "size": 400,
                 "items": [storage_item(
                     notes,

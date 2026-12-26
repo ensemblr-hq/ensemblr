@@ -16,8 +16,8 @@
 use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
-    Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
-    SessionError, mcp_tool_prefix,
+    Event, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
+    QuestionRequest, SessionError, mcp_tool_prefix,
 };
 use serde_json::{Map, Value, json};
 
@@ -367,10 +367,6 @@ fn permission(
         extra: Map::new(),
     }
 }
-
-/// The name of Claude Code's Questions tool, which the daemon records a
-/// Question's call under.
-const QUESTION_TOOL: &str = "AskUserQuestion";
 
 /// The tool an MCP approval is named after when it names none.
 const UNKNOWN_TOOL: &str = "unknown_tool";

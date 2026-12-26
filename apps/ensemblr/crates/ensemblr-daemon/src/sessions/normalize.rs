@@ -37,7 +37,7 @@ use ensemblr_core::timeline::{
 use ensemblr_harness::{
     AssistantMessage, Background, BackgroundEnded, BackgroundKind, BackgroundOutcome,
     BackgroundTask, CompactionPhase, ContentBlock, Delta, Event, Init, StreamEvent, SystemMessage,
-    TurnResult, UserMessage, starts_subagent,
+    TurnResult, UserMessage, background_kind, starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
@@ -550,18 +550,6 @@ fn tasks(input: &Value) -> Option<Vec<TaskItem>> {
         active_form: todo.active_form,
     });
     Some(items.collect())
-}
-
-/// Maps a Harness's task type to the protocol's background kind.
-pub(super) fn background_kind(raw: &str) -> BackgroundKind {
-    match raw {
-        "local_agent" | "subagent" => BackgroundKind::Subagent,
-        "local_bash" | "shell" => BackgroundKind::Shell,
-        "local_monitor" | "monitor" | "monitor_mcp" | "monitor_ws" => BackgroundKind::Monitor,
-        "local_workflow" | "workflow" => BackgroundKind::Workflow,
-        "mcp_task" => BackgroundKind::McpTask,
-        other => BackgroundKind::Other(other.to_owned()),
-    }
 }
 
 /// Creates the lifecycle entry for `ended`, using the known task and Subagent correlation.

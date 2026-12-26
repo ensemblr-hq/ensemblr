@@ -235,6 +235,8 @@ settings-m-storage-trashed = 항목 { $count }개 ({ $size })를 휴지통으로
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = 첨부 폴더나 홈 폴더에 있는 파일만 남았어요. 하나씩 제거하세요.
 
+settings-m-storage-hidden-tasks = 디스크에 남은 파일이 없는 삭제된 작업 { $count }개는 숨겨져 있습니다.
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = 작업 { $count }개, { $size }
 
@@ -354,6 +356,7 @@ settings-m-network-reached-folder-access-through = 폴더 접근에서는 이미
 settings-m-about-development-build = 개발 빌드
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac 앱
 settings-m-about-install-source = 소스에서 빌드
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

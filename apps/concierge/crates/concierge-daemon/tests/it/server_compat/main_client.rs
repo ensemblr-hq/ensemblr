@@ -106,8 +106,9 @@ pub(crate) fn answered_as_main_was(answers: &[(&'static str, Value)]) {
     assert_eq!(payloads(&pulled["events"]), payloads(&pushed["events"]));
 }
 
-/// The events Machine 1 pushes: a Task started, its message and transcript,
-/// a Project, and an event of a kind no Concierge knows yet.
+/// The events Machine 1 pushes: a Task started, its message and transcript, a
+/// Project, and an event of a kind no Concierge knows yet. Returns the batch and
+/// the hash of the transcript's blob.
 fn batch() -> (EventBatch, BlobHash) {
     let task = TaskId::from_uuid(Uuid::from_u128(9));
     let transcript = BlobHash::of(b"transcript");
@@ -128,7 +129,7 @@ fn batch() -> (EventBatch, BlobHash) {
             subagent: None,
         }
         .into(),
-        FilesEvent::SessionStored {
+        Event::Files(FilesEvent::SessionStored {
             task,
             session: SessionId::from_uuid(Uuid::from_u128(10)),
             part: 0,
@@ -137,8 +138,7 @@ fn batch() -> (EventBatch, BlobHash) {
                 size: 10,
                 seal: None,
             },
-        }
-        .into(),
+        }),
         ProjectEvent::Created(Project::new(
             ProjectId::from_uuid(Uuid::from_u128(11)),
             Name::new("Journal").unwrap(),

@@ -861,6 +861,14 @@ pub enum Request {
         /// What new Tasks start with from now on.
         defaults: NewTaskDefaults,
     },
+    /// Makes `account` the Default Account (ADR 0097) and leaves every
+    /// other default as it is stored. Answered with
+    /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
+    SetDefaultAccount {
+        /// The Default Account from now on.
+        #[serde(with = "wire::account_choice")]
+        account: AccountChoice,
+    },
     /// Stars a model or takes its star off (ADR 0144). Answered with
     /// [`Response::NewTaskDefaults`](crate::Response::NewTaskDefaults).
     StarModel(crate::StarModel),

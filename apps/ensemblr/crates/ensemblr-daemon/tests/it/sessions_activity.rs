@@ -296,7 +296,7 @@ async fn a_refused_codex_goal_keeps_its_place_in_the_queue() {
             session,
             queue: vec![Message::text("/goal ship"), Message::text("next")],
             prompt_ids: Vec::new(),
-            base: None,
+            base: Vec::new(),
         })
         .await
         .unwrap();

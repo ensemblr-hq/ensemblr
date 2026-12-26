@@ -156,10 +156,9 @@ fn foreign(n: u128, sequence: u64, millis: u64, about: Option<Subject>) -> Recor
     }
 }
 
+/// Appends `payload` about `about` to `log`. Returns the event.
 fn append(log: &mut Log, about: Option<Subject>, payload: &str) -> Recorded<String> {
-    log.write(|write| write.append(about, payload, None))
-        .unwrap()
-        .0
+    log.write(|write| write.append(about, payload)).unwrap().0
 }
 
 fn insert(
@@ -284,22 +283,6 @@ fn own_events_are_numbered_without_gaps_stamped_in_order_and_stored_as_written()
 }
 
 #[test]
-fn an_own_event_keeps_its_seal() {
-    for layout in LAYOUTS {
-        let (_directory, mut log) = open(layout);
-
-        log.write(|write| write.append(None, "{}", Some("key:7")))
-            .unwrap();
-
-        let seal: Option<String> = log
-            .connection()
-            .query_row("SELECT seal FROM events", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(seal.as_deref(), Some("key:7"), "{layout:?}");
-    }
-}
-
-#[test]
 fn a_machine_out_of_numbers_writes_nothing_more() {
     for layout in LAYOUTS {
         let (directory, log) = open(layout);
@@ -313,9 +296,7 @@ fn a_machine_out_of_numbers_writes_nothing_more() {
         drop(log);
         let mut log = reopen(&directory, layout);
 
-        let error = log
-            .write(|write| write.append(None, "{}", None))
-            .unwrap_err();
+        let error = log.write(|write| write.append(None, "{}")).unwrap_err();
 
         assert!(matches!(error, LogError::SequenceExhausted), "{error:?}");
     }
@@ -488,7 +469,7 @@ fn a_subject_the_table_has_no_place_for_is_never_written() {
         let other = subject(SubjectKind::new("test/other"), 1);
 
         let own = log
-            .write(|write| write.append(Some(other), "{}", None))
+            .write(|write| write.append(Some(other), "{}"))
             .unwrap_err();
         let foreign =
             insert(&mut log, &[foreign(9, 1, 5, Some(other))], Continuity::Gaps).unwrap_err();
@@ -531,7 +512,7 @@ fn a_failed_write_changes_nothing() {
         append(&mut log, None, "1");
 
         let failed: Result<(), LogError> = log.write(|write| {
-            write.append(None, "2", None)?;
+            write.append(None, "2")?;
             write
                 .sql()
                 .execute_batch("CREATE TABLE notes (id INTEGER PRIMARY KEY);")?;

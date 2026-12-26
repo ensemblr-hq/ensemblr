@@ -3,7 +3,7 @@
 //! context outranks the same chord in one (`docs/gpui.md` §Shortcuts), so
 //! a test holds that no global chord shadows a context chord.
 
-use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate};
+use gpui::{Action, App, KeyBinding};
 
 use super::{Command, Keys, action, all};
 
@@ -49,20 +49,7 @@ pub(super) fn binding(command: &Command, cx: &App) -> Option<KeyBinding> {
             }),
         ),
     };
-    let predicate = match context {
-        Some(context) => Some(
-            KeyBindingContextPredicate::parse(context)
-                .inspect_err(
-                    |error| tracing::error!(%error, context, "a key context doesn't parse"),
-                )
-                .ok()?
-                .into(),
-        ),
-        None => None,
-    };
-    KeyBinding::load(chord, target, predicate, false, None, cx)
-        .inspect_err(|error| tracing::error!(%error, chord, "a chord doesn't parse"))
-        .ok()
+    ensemblr_ui::keys::load(chord, target, context, cx)
 }
 
 #[cfg(test)]

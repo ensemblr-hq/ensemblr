@@ -30,8 +30,7 @@ pub use config::{AppFacts, ConfigDiagnostic, ConfigSnapshot, FileState};
 pub use open_in::{LaunchEnv, OpenTarget, RemoteFolder};
 pub use palette::{FilesIndex, Hit, MatchedOn, PaletteResults};
 pub use projects::{
-    CloneLine, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, GhOwner,
-    GhRepo, OwnerBlock, OwnerKind,
+    CloneLine, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, OwnerBlock,
 };
 pub use repo::{
     DiffLine, DiffLineKind, LayerValue, MergePreview, MergeToken, RepoFile, RepoKey, RepoKeyView,
@@ -144,14 +143,6 @@ pub enum SettingsRequest {
         remote: RemoteFolder,
         /// The app's display, for the launched program.
         launch: LaunchEnv,
-    },
-    /// The user and the organizations `gh` can create a repository under →
-    /// `GhOwners`.
-    ListGhOwners,
-    /// Repositories to open, the user's or one owner's → `GhRepositories`.
-    ListGhRepositories {
-        /// The owner; `None` for the signed-in user.
-        owner: Option<String>,
     },
     /// The user and the groups `glab` can create a project under on `host`
     /// → `ForgeOwners`.
@@ -303,13 +294,6 @@ pub enum SettingsResponse {
         /// The primary's id: the last one used.
         primary: Option<String>,
     },
-    /// The owners a repository can be created under.
-    GhOwners {
-        /// The user, then their organizations.
-        owners: Vec<GhOwner>,
-        /// The owner used last.
-        last: Option<String>,
-    },
     /// The namespaces a project can be created under on a forge.
     ForgeOwners {
         /// The user, then their groups.
@@ -322,11 +306,6 @@ pub enum SettingsResponse {
     ForgeRepositories {
         /// The projects, most recently updated first.
         repositories: Vec<ForgeRepoInfo>,
-    },
-    /// Repositories to open.
-    GhRepositories {
-        /// The repositories, most recently updated first.
-        repositories: Vec<GhRepo>,
     },
     /// An owner's avatar.
     GhAvatar {

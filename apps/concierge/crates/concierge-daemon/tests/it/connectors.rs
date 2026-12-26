@@ -1117,6 +1117,8 @@ fn triage(project: Option<ProjectId>) -> AutomationSpec {
     }
 }
 
+/// An update without Connectors keeps them; one with them replaces what the
+/// Automation said.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automation_is_created_and_updated_with_its_connectors_in_one_request() {
     let harness = harness(false);
@@ -1130,7 +1132,7 @@ async fn an_automation_is_created_and_updated_with_its_connectors_in_one_request
     ];
 
     let automation = client
-        .create_automation_with_connectors(triage(None), limited)
+        .create_automation_in(triage(None), Some(limited), None)
         .await
         .unwrap()
         .id;
@@ -1145,14 +1147,12 @@ async fn an_automation_is_created_and_updated_with_its_connectors_in_one_request
     );
     assert_eq!(said.others, Some(ConnectorSetting::Off));
 
-    // An update without Connectors keeps them.
     client
         .update_automation(automation, triage(None))
         .await
         .unwrap();
     assert_eq!(client.connectors(scope).await.unwrap(), said);
 
-    // An update with them replaces what it said.
     client
         .update_automation_with_connectors(
             automation,
@@ -1179,7 +1179,7 @@ async fn an_automation_with_a_name_no_connector_can_have_is_not_made_or_changed(
     let invalid = || vec![change(Some("bad\nname"), Some(ConnectorSetting::Off))];
 
     let created = client
-        .create_automation_with_connectors(triage(None), invalid())
+        .create_automation_in(triage(None), Some(invalid()), None)
         .await
         .unwrap_err();
 

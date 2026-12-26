@@ -14,12 +14,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
-    GhOwner, OwnerBlock, OwnerKind, PublishProblem, SettingsNotice, SettingsRequest,
-    SettingsResponse,
+    ForgeOwner, ForgeOwnerKind, ForgeVisibility, OwnerBlock, PublishProblem, SettingsNotice,
+    SettingsRequest, SettingsResponse,
 };
 use ensemblr_protocol::{Failure, Notice, Request, Response};
 
@@ -98,38 +99,53 @@ async fn settings(
     }
 }
 
+/// The request for GitHub's owners.
+///
+/// Takes nothing and returns it.
+fn list_owners() -> SettingsRequest {
+    SettingsRequest::ListForgeOwners {
+        forge: Forge::Github,
+        host: "github.com".to_owned(),
+    }
+}
+
+/// The request for GitHub's repositories of `owner`, or all the user
+/// reaches when `None`. Returns it.
+fn list_repositories(owner: Option<&str>) -> SettingsRequest {
+    SettingsRequest::ListForgeRepositories {
+        forge: Forge::Github,
+        host: "github.com".to_owned(),
+        owner: owner.map(str::to_owned),
+    }
+}
+
 #[tokio::test]
 async fn the_owners_are_the_user_then_the_organizations_with_their_blocks() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, _) = daemon(directory.path());
 
-    let answer = settings(&daemon, SettingsRequest::ListGhOwners)
-        .await
-        .unwrap();
+    let answer = settings(&daemon, list_owners()).await.unwrap();
 
-    let SettingsResponse::GhOwners { owners, last } = answer else {
+    let SettingsResponse::ForgeOwners { owners, last } = answer else {
         panic!("{answer:?}");
     };
-    let owner = |login: &str, kind, blocked| GhOwner {
-        login: login.to_owned(),
+    let owner = |login: &str, kind, blocked| ForgeOwner {
+        name: login.to_owned(),
+        path: login.to_owned(),
         kind,
         blocked,
     };
     assert_eq!(
         owners,
         [
-            owner("octocat", OwnerKind::User, None),
-            owner(
-                "Acme",
-                OwnerKind::Organization,
-                Some(OwnerBlock::OwnersOnly)
-            ),
+            owner("octocat", ForgeOwnerKind::User, None),
+            owner("Acme", ForgeOwnerKind::Group, Some(OwnerBlock::OwnersOnly)),
             owner(
                 "saml-corp",
-                OwnerKind::Organization,
+                ForgeOwnerKind::Group,
                 Some(OwnerBlock::NoAccess)
             ),
-            owner("zeta-admins", OwnerKind::Organization, None),
+            owner("zeta-admins", ForgeOwnerKind::Group, None),
         ]
     );
     assert_eq!(last, None);
@@ -141,20 +157,18 @@ async fn the_repositories_include_the_organizations_newest_first() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, _) = daemon(directory.path());
 
-    let answer = settings(&daemon, SettingsRequest::ListGhRepositories { owner: None })
-        .await
-        .unwrap();
+    let answer = settings(&daemon, list_repositories(None)).await.unwrap();
 
-    let SettingsResponse::GhRepositories { repositories } = answer else {
+    let SettingsResponse::ForgeRepositories { repositories } = answer else {
         panic!("{answer:?}");
     };
     let names: Vec<&str> = repositories
         .iter()
-        .map(|repository| repository.name_with_owner.as_str())
+        .map(|repository| repository.path.as_str())
         .collect();
     assert_eq!(names.len(), 101, "both pages are read");
     assert_eq!(names[..3], ["Acme/platform", "octocat/new", "octocat/old"]);
-    assert!(repositories[1].private);
+    assert_eq!(repositories[1].visibility, ForgeVisibility::Private);
     assert_eq!(repositories[1].description.as_deref(), Some("Fresh"));
     assert_eq!(repositories[2].description, None);
     daemon.close();
@@ -165,20 +179,15 @@ async fn an_owners_repositories_come_from_gh_repo_list() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, _) = daemon(directory.path());
 
-    let answer = settings(
-        &daemon,
-        SettingsRequest::ListGhRepositories {
-            owner: Some("Acme".to_owned()),
-        },
-    )
-    .await
-    .unwrap();
+    let answer = settings(&daemon, list_repositories(Some("Acme")))
+        .await
+        .unwrap();
 
-    let SettingsResponse::GhRepositories { repositories } = answer else {
+    let SettingsResponse::ForgeRepositories { repositories } = answer else {
         panic!("{answer:?}");
     };
     assert_eq!(repositories.len(), 1);
-    assert_eq!(repositories[0].name_with_owner, "Acme/platform");
+    assert_eq!(repositories[0].path, "Acme/platform");
     daemon.close();
 }
 
@@ -199,9 +208,7 @@ async fn quick_start_makes_a_project_and_publishes_it() {
     )
     .await
     .unwrap();
-    let owners = settings(&daemon, SettingsRequest::ListGhOwners)
-        .await
-        .unwrap();
+    let owners = settings(&daemon, list_owners()).await.unwrap();
 
     let SettingsResponse::ProjectCreated { project, notices } = answer else {
         panic!("{answer:?}");
@@ -229,7 +236,7 @@ async fn quick_start_makes_a_project_and_publishes_it() {
     );
     assert!(matches!(
         owners,
-        SettingsResponse::GhOwners { last: Some(last), .. } if last == "Acme"
+        SettingsResponse::ForgeOwners { last: Some(last), .. } if last == "Acme"
     ));
     daemon.close();
 }

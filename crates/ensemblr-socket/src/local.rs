@@ -6,10 +6,14 @@ use std::os::unix::fs::{
     DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt as _, PermissionsExt,
 };
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket};
 
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio::time::sleep;
 
 /// The socket's directory: the user alone may list or enter it.
 const DIRECTORY_MODE: u32 = 0o700;
@@ -97,6 +101,9 @@ struct LockedPath {
 pub struct DataLock {
     _lock: Lock,
 }
+
+/// How long [`Listening::accept_until`] waits after a failed accept.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 /// A listener that removes only its own socket before releasing its claim.
 #[derive(Debug)]
@@ -198,6 +205,40 @@ impl Listening {
                 return Ok((stream, pid));
             }
         }
+    }
+
+    /// Serves every stream accepted until `stopping` changes, then closes the
+    /// listener and waits for the connections to end.
+    ///
+    /// `serve` makes one connection's task from its stream and the peer's
+    /// process id. A failed accept, as when descriptors run out, is logged as
+    /// `couldn't accept a {kind}` and retried after [`ACCEPT_BACKOFF`].
+    pub async fn accept_until<F>(
+        self,
+        mut stopping: watch::Receiver<bool>,
+        kind: &str,
+        mut serve: impl FnMut(UnixStream, Option<i32>) -> F,
+    ) where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let mut connections = JoinSet::new();
+        loop {
+            tokio::select! {
+                accepted = self.accept() => match accepted {
+                    Ok((stream, pid)) => {
+                        connections.spawn(serve(stream, pid));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't accept a {kind}");
+                        sleep(ACCEPT_BACKOFF).await;
+                    }
+                },
+                Some(_) = connections.join_next(), if !connections.is_empty() => {}
+                _ = stopping.changed() => break,
+            }
+        }
+        drop(self);
+        while connections.join_next().await.is_some() {}
     }
 }
 impl Drop for Listening {

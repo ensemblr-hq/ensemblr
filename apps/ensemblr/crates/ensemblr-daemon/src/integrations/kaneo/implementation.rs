@@ -80,7 +80,7 @@ impl TrackerAccounts for Implementation {
                 account: a.id.into(),
                 local_id: TrackerAccountRef::Kaneo(a.id).to_string(),
                 owner: IssueOwner {
-                    name: a.label().to_owned(),
+                    name: a.label(),
                     id: a.address.clone(),
                 },
                 viewer: a.user,
@@ -153,7 +153,10 @@ impl TrackerAccounts for Implementation {
             })
             .collect()
     }
-    /// Reads `filter` in `shared`, optionally refreshing and preserving omitted account notices.
+    /// Reads the issues `filter` selects from the Kaneo accounts in `shared`, returning the merged
+    /// rows and a notice for each account that failed. When `refresh` is `Some`, each account is
+    /// refreshed first, its value saying whether to force it. `quiet` suppresses the
+    /// `KaneoNarrowed` notice, while newly omitted accounts are still recorded.
     /// # Errors
     /// Returns selector, cache or interpretation failures.
     fn issues<'a>(
@@ -189,7 +192,7 @@ impl TrackerAccounts for Implementation {
                 if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
                         account: account.id.into(),
-                        organization_name: account.label().to_owned(),
+                        organization_name: account.label(),
                         problem,
                     });
                     if !problem::paced(problem) {

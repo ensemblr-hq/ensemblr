@@ -23,7 +23,7 @@ use super::{
     Action, DesktopError, Kind, Ran, answered, file_uri, off_the_runtime, open_once, perform_on,
     run_xdg_open,
 };
-use crate::test_bus::PrivateBus;
+use ensemblr_host::test_bus::PrivateBus;
 
 /// An opener that isn't there: what the tests pass where Open must not
 /// reach one. Were it reached, the portal would be asked to open the file,

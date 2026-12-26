@@ -98,7 +98,11 @@ async fn block_refuses_a_message_while_a_turn_runs_but_a_steer_goes_in() {
         .await;
 
     let refused = world.client.send_message(session, "not now").await;
-    let steered = world.client.steer(session, "but this").await.unwrap();
+    let steered = world
+        .client
+        .send(session, Message::text("but this"), SendHow::Steer)
+        .await
+        .unwrap();
 
     assert!(
         matches!(refused, Err(ClientError::Daemon(Failure::TurnRunning))),
@@ -159,12 +163,20 @@ async fn a_stop_holds_the_queue() {
     );
     assert_eq!(plain(&follow.view.detail.queue), queued(&["later"], true));
     assert_eq!(prompts(&follow.view.entries).len(), 1);
+    let seen = follow
+        .view
+        .detail
+        .queue
+        .iter()
+        .filter_map(|queued| queued.prompt_id)
+        .collect();
     world
         .client
-        .edit_queue(
+        .edit_queue_from(
             session,
             vec![Message::text("sooner"), Message::text("later")],
             Vec::new(),
+            seen,
         )
         .await
         .unwrap();
@@ -178,6 +190,8 @@ async fn a_stop_holds_the_queue() {
     world.shutdown().await;
 }
 
+/// The turn runs the `slow` script, which ends by itself, so the queued
+/// message goes next.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
     let world = World::new(
@@ -188,14 +202,17 @@ async fn a_steer_the_harness_cant_take_goes_into_the_queue() {
         None,
     )
     .await;
-    // A turn that ends by itself, so the queued message goes next.
     let session = world.open("slow", "go").await.id;
     let mut follow = world.follow(session).await;
     follow
         .until(|view| view.summary.state == SessionState::Running)
         .await;
 
-    let sent = world.client.steer(session, "now").await.unwrap();
+    let sent = world
+        .client
+        .send(session, Message::text("now"), SendHow::Steer)
+        .await
+        .unwrap();
 
     assert_eq!(sent, Disposition::Queue);
     let notice = EntryKind::Notice {

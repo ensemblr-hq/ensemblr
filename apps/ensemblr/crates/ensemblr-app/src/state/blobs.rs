@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_client::{BlobPlace, BlobStat, Client, ClientError};
+use ensemblr_desktop::files::write_atomically;
 use gpui::{App, Global};
 use tokio::sync::OnceCell;
 
@@ -179,7 +180,12 @@ impl Blobs {
     }
 }
 
-/// Reads `place` into `dir` unless its hash is there already.
+/// Reads `place` through `client` into `dir` unless its hash is there already,
+/// and answers the file's path.
+///
+/// # Errors
+///
+/// A [`BlobError`] when the read or the write fails.
 async fn fetch(client: &Client, dir: &Path, place: BlobPlace) -> Result<PathBuf, BlobError> {
     let stat = client.stat_blob(place.clone()).await?;
     let target = dir.join(file_name(&stat));
@@ -189,7 +195,7 @@ async fn fetch(client: &Client, dir: &Path, place: BlobPlace) -> Result<PathBuf,
     }
     let (read, bytes) = client.read_blob_all(place).await?;
     let target = dir.join(file_name(&read));
-    write_atomically(dir, &target, &bytes).map_err(|error| BlobError::Cache(error.to_string()))?;
+    write_atomically(&target, &bytes).map_err(|error| BlobError::Cache(error.to_string()))?;
     Ok(target)
 }
 
@@ -229,15 +235,6 @@ fn touch(path: &Path) {
     }
 }
 
-fn write_atomically(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let partial = target.with_extension(format!("part{}", uuid::Uuid::now_v7().simple()));
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, target).inspect_err(|_| {
-        let _gone = std::fs::remove_file(&partial);
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use ensemblr_client::BlobHash;
@@ -258,19 +255,6 @@ mod tests {
         assert_eq!(file_name(&stat("ab12", None)), "ab12");
         // A hash that isn't plain hex can't climb out of the folder.
         assert_eq!(file_name(&stat("../x", None)), "x");
-    }
-
-    #[test]
-    fn a_write_lands_whole_or_not_at_all() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("blobs").join("h.png");
-        write_atomically(&dir.path().join("blobs"), &target, b"png").unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), b"png");
-        let names: Vec<_> = std::fs::read_dir(dir.path().join("blobs"))
-            .unwrap()
-            .flatten()
-            .collect();
-        assert_eq!(names.len(), 1);
     }
 
     #[test]

@@ -25,7 +25,8 @@ fn connected(
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("list_projects") => {
             let projects = if flag.load(Ordering::SeqCst) {
-                json!([{"id": PROJECT, "name": "Taxes", "folders": [], "places": [], "conflicts": []}])
+                json!([{"id": PROJECT, "name": "Taxes", "folders": [], "read_only": [], "places": [],
+                    "conflicts": [], "account": "this-machine", "ensemblr_projects": []}])
             } else {
                 json!([])
             };

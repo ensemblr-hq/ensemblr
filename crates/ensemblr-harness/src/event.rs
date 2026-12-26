@@ -29,7 +29,8 @@ use crate::question::QuestionRequest;
 
 pub use background::{
     Background, BackgroundEnded, BackgroundKind, BackgroundOutcome, BackgroundOutput,
-    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, starts_subagent,
+    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, background_kind,
+    starts_subagent,
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
 pub use goal::{Goal, GoalChange, GoalStatus};
@@ -220,21 +221,6 @@ pub enum HarnessWarningSource {
     Config,
     /// The Harness itself.
     Harness,
-}
-
-impl Event {
-    /// Whether this event says the user isn't logged in to Claude Code. The
-    /// UIs turn it into "run `claude /login`".
-    #[must_use]
-    pub fn is_not_logged_in(&self) -> bool {
-        matches!(
-            self,
-            Self::Assistant(AssistantMessage {
-                error: Some(AssistantError::AuthenticationFailed),
-                ..
-            })
-        )
-    }
 }
 
 /// The `system` message with subtype `init`.

@@ -129,7 +129,6 @@ pub enum Response {
         files_changed: u32,
         /// The files it changed, the first few hundred, as paths in the
         /// root.
-        #[serde(default)]
         files: Vec<String>,
     },
     /// A Child worktree was discarded.

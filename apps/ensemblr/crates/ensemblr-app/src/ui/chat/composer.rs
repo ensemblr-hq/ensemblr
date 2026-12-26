@@ -35,6 +35,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::parts::position_of;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
@@ -406,6 +407,8 @@ impl ComposerView {
         }
     }
 
+    /// What the composer reads from its state and the app, through `cx`, to draw.
+    /// Returns those facts.
     fn facts(&self, cx: &App) -> Facts {
         let state = self.state.read(cx);
         let app = state.app().read(cx);
@@ -414,8 +417,7 @@ impl ComposerView {
             TabKey::Session(session) => app.store().sessions.get(&session),
             TabKey::Draft(_) => None,
         };
-        let running =
-            summary.is_some_and(|summary| crate::model::workspaces::in_turn(&summary.state));
+        let running = summary.is_some_and(|summary| summary.state.in_turn());
         let detail = state
             .timeline()
             .and_then(|timeline| timeline.read(cx).detail());
@@ -799,23 +801,6 @@ impl ComposerView {
 /// the free room around the pair, and the heading's.
 fn centred_room(free: f32, heading: f32) -> f32 {
     (free - heading) / 2. + heading
-}
-
-/// The line and character of byte `at` of `text`, as a field's caret
-/// counts them.
-fn position_of(text: &str, at: usize) -> (u32, u32) {
-    let before = text.get(..at).unwrap_or(text);
-    let line = before.matches('\n').count();
-    let column = before
-        .rsplit('\n')
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .count();
-    (
-        u32::try_from(line).unwrap_or(u32::MAX),
-        u32::try_from(column).unwrap_or(u32::MAX),
-    )
 }
 
 #[cfg(test)]

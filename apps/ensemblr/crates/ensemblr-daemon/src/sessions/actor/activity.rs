@@ -8,12 +8,12 @@ use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
 use ensemblr_harness::{
     AssistantError, Background, BackgroundEnded, BackgroundKind, BackgroundStarted,
     BackgroundStatus, BackgroundTask, Event, Goal, GoalCapability, GoalStatus, SessionCapabilities,
+    background_kind,
 };
 use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProblem};
 use tokio::time::Instant;
 
 use super::{Actor, Reply};
-use crate::sessions::normalize::background_kind;
 pub(crate) use ops::ActivityCommand;
 pub(super) use ops::ClearReply;
 use ops::OutputReads;

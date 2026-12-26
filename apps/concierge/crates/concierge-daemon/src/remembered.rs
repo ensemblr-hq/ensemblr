@@ -11,7 +11,7 @@
 //! changes leave them alone. Grants, the model and the thinking level never
 //! follow a Task: they change only when the user sets the defaults.
 
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, Grant, Harness};
 use concierge_protocol::{Failure, FailureKind, NewTaskDefaults};
 
 use crate::grants;
@@ -259,6 +259,28 @@ pub(crate) async fn set(
         account: Some(account::default_account(shared).await?),
         ..stored
     })
+}
+
+/// Makes `choice` the Default Account of the daemon whose state is `shared` and
+/// leaves every other default as it is stored, so a change another client made
+/// meanwhile stays. Answers the defaults as they are stored afterwards.
+///
+/// # Errors
+///
+/// When `choice` names an Account this Machine isn't signed in to, or the store
+/// fails.
+pub(crate) async fn set_default_account(
+    shared: &Shared,
+    choice: AccountChoice,
+) -> Result<NewTaskDefaults, Failure> {
+    let pairs = account::set(shared, choice).await?;
+    let _writing = shared.defaults.lock().await;
+    shared
+        .store
+        .append_with_meta(Vec::new(), pairs)
+        .await
+        .map_err(|error| internal(&error))?;
+    read(shared).await
 }
 
 /// The meta pairs that store the defaults that aren't about the model: the

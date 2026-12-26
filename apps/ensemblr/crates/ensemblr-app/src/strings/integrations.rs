@@ -52,8 +52,6 @@ pub(crate) fn failure(failure: &IntegrationsFailure) -> String {
         | F::InfisicalAuthFailed
         | F::InfisicalUnreachable
         | F::UnknownInfisicalAccount { .. }
-        | F::InfisicalNoAccount
-        | F::InfisicalAmbiguousAccount { .. }
         | F::InvalidEnvName { .. } => secrets::failure(failure),
         F::LinearClientIdMissing
         | F::LinearNotConnected
@@ -99,20 +97,14 @@ pub(crate) const fn about_kaneo(notice: &IntegrationsNotice) -> bool {
     use IntegrationsNotice as N;
     matches!(
         notice,
-        N::KaneoAddressInvalid
-            | N::KaneoSpecRefused { .. }
-            | N::KaneoUnauthorized
-            | N::KaneoUnreachable
-            | N::KaneoRateLimited
+        N::KaneoSpecRefused { .. }
             | N::KaneoSignInTimedOut
             | N::KaneoSignInDenied
             | N::KaneoSignInCanceled
             | N::KaneoPortsBusy
-            | N::KaneoAssetHostRefused
             | N::KaneoNarrowed { .. }
             | N::KaneoCloseOutSkipped { .. }
             | N::KaneoProjectKeyAmbiguous { .. }
-            | N::KaneoSyncPaused
     )
 }
 
@@ -126,8 +118,6 @@ pub(crate) const fn kaneo_failed(notice: &IntegrationsNotice) -> bool {
             N::KaneoNarrowed { .. }
                 | N::KaneoCloseOutSkipped { .. }
                 | N::KaneoProjectKeyAmbiguous { .. }
-                | N::KaneoRateLimited
-                | N::KaneoSyncPaused
                 | N::KaneoSignInCanceled
         )
 }
@@ -136,20 +126,14 @@ pub(crate) const fn kaneo_failed(notice: &IntegrationsNotice) -> bool {
 pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
     use IntegrationsNotice as N;
     match notice {
-        N::KaneoAddressInvalid
-        | N::KaneoSpecRefused { .. }
-        | N::KaneoUnauthorized
-        | N::KaneoUnreachable
-        | N::KaneoRateLimited
+        N::KaneoSpecRefused { .. }
         | N::KaneoSignInTimedOut
         | N::KaneoSignInDenied
         | N::KaneoSignInCanceled
         | N::KaneoPortsBusy
-        | N::KaneoAssetHostRefused
         | N::KaneoNarrowed { .. }
         | N::KaneoCloseOutSkipped { .. }
-        | N::KaneoProjectKeyAmbiguous { .. }
-        | N::KaneoSyncPaused => kaneo::notice(notice),
+        | N::KaneoProjectKeyAmbiguous { .. } => kaneo::notice(notice),
         N::InfisicalFallbackUsed { .. }
         | N::InfisicalUnavailable
         | N::InfisicalNoAccountForLink

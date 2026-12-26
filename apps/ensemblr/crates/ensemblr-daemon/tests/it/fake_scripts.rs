@@ -4,8 +4,8 @@
 use crate::support::PATIENCE;
 use std::path::{Path, PathBuf};
 
-use ensemblr_fake_harness::harness::{Backend, Event, Session, SessionStart, SpawnSettings};
 use ensemblr_fake_harness::{FakeBackend, FakeConfig, Script, Step, load_dir};
+use ensemblr_harness::{Backend, Event, Session, SessionStart, SpawnSettings};
 
 /// Fast enough that the longest turn plays in a few milliseconds.
 const RATE: f64 = 1000.0;

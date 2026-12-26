@@ -101,13 +101,18 @@ fn refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         .or_else(|| work_refusal(request, running))
 }
 
-/// [`refusal`] for every request but those about pictures from the web.
+/// [`refusal`] for every request but those about pictures from the web: what
+/// `request` is refused with while the session of `running` runs, or `None`.
+///
+/// The session's own Task takes messages as before. A message could start a
+/// turn in a Task that runs in Auto or Never ask, and a Run, or a saved or
+/// enabled Automation, starts one. Claude's pointer could read a Recovery key
+/// off the screen or replace the one the user wrote down (ADR 0098), share a
+/// Task with another Account, or put a Task where anyone with the address
+/// reads it or take one off the server for good (ADR 0095).
 fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
     Some(match request {
-        // The session's own Task works as before.
         Request::SendMessage { task, .. } if *task == running => return None,
-        // A message could start a turn in a Task that runs in Auto or Never
-        // ask; a Run, or a saved or enabled Automation, starts one.
         Request::SendMessage { .. }
         | Request::CreateTask { .. }
         | Request::RunAutomationNow { .. }
@@ -121,7 +126,7 @@ fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         | Request::SetFolderMode {
             read_only: false, ..
         } => NO_WIDENING,
-        Request::SetNewTaskDefaults { .. } => NO_NEW_DEFAULTS,
+        Request::SetNewTaskDefaults { .. } | Request::SetDefaultAccount { .. } => NO_NEW_DEFAULTS,
         Request::SetNetworkSettings { .. } => NO_NEW_HOSTS,
         Request::SetConnectors(_) | Request::SetEnsemblrTask { .. } => NO_NEW_CONNECTORS,
         Request::SaveSkill { .. }
@@ -137,13 +142,8 @@ fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         | Request::SignInAccount { .. }
         | Request::AccountKey(AccountKeyRequest::SignInAccountWithKey { .. }) => NO_ACCOUNT_SIGN_IN,
         Request::SignOutAccount { .. } | Request::SignOutMachine { .. } => NO_ACCOUNT_SIGN_OUT,
-        // Claude's pointer could read a Recovery key off the screen, or
-        // replace the one the user wrote down (ADR 0098).
         Request::AccountKey(_) => NO_ACCOUNT_KEYS,
-        // Claude's pointer could share a Task with another Account.
         Request::InviteCollaborator { .. } => NO_INVITING,
-        // It could put a Task where anyone with the address reads it, or
-        // take one off the server for good (ADR 0095).
         Request::Publish { .. } => NO_PUBLISHING,
         Request::RemoveFromServer { .. } => NO_REMOVING,
         Request::MoveToAccount(_) => NO_MOVING,

@@ -20,7 +20,6 @@ mod git;
 mod tests;
 mod transcripts;
 
-use std::fs::File;
 use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -30,11 +29,13 @@ use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 pub(crate) use self::bundle::allowed;
-use self::files::Staged;
 use self::git::Git;
 pub(crate) use self::transcripts::Homes;
 use crate::shared::Shared;
 use crate::workspaces;
+use ensemblr_host::files::Staged;
+use ensemblr_host::files::sweep;
+pub(crate) use ensemblr_host::files::{create_private, private_directory};
 
 /// What the name of every temporary file a bundle makes starts with.
 const PREFIX: &str = ".ensemblr-bundle.";
@@ -80,14 +81,19 @@ fn disk_failed(error: &io::Error, path: &Path) -> BundleError {
     BundleError::Failed(format!("couldn't use {}", path.display()))
 }
 
-/// The staging directory, made private, its stale leftovers swept.
+/// The staging directory of the daemon whose state is `shared`, made private,
+/// its stale leftovers swept.
+///
+/// # Errors
+///
+/// When it can't be made private or swept.
 fn staging(shared: &Shared) -> Result<PathBuf, BundleError> {
     let directory = shared.config.places.data_dir.join(STAGING);
-    files::private_directory(&directory).map_err(|error| disk_failed(&error, &directory))?;
+    private_directory(&directory).map_err(|error| disk_failed(&error, &directory))?;
     let leftovers: Vec<PathBuf> = std::fs::read_dir(&directory)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
-    files::sweep(&leftovers);
+    sweep(&leftovers);
     Ok(directory)
 }
 
@@ -441,7 +447,6 @@ pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
                     mode: metadata.mode() & 0o777,
                 });
             } else {
-                // A link, a socket or a pipe.
                 walked.skipped.push(named);
             }
         }
@@ -449,22 +454,4 @@ pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
     walked.files.sort_by(|one, two| one.name.cmp(&two.name));
     walked.skipped.sort();
     Ok(walked)
-}
-
-/// A new file at `path` only the user may read; it must not exist.
-///
-/// # Errors
-///
-/// What making it failed with.
-pub(crate) fn create_private(path: &Path) -> io::Result<File> {
-    files::create_private(path)
-}
-
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-///
-/// # Errors
-///
-/// What making them failed with.
-pub(crate) fn private_directory(directory: &Path) -> io::Result<()> {
-    files::private_directory(directory)
 }

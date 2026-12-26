@@ -42,9 +42,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::SessionId;
-/// The Harness traits and events this crate implements, for a caller that
-/// drives a fake session without depending on `ensemblr-harness` itself.
-pub use ensemblr_harness as harness;
 use ensemblr_harness::{
     Backend, BranchPoint, GoalCapability, HarnessWarning, SessionStart, SpawnSettings, StartError,
 };

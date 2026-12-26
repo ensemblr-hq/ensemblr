@@ -19,9 +19,6 @@ pub(super) const MODEL_KEY: &str = "new_task_model";
 /// empty for Claude Code's default.
 pub(super) const THINKING_LEVEL_KEY: &str = "new_task_thinking_level";
 
-/// The model value Claude Code lists for its own pick.
-const CLAUDE_CODE_DEFAULT: &str = "default";
-
 /// The stored default model, `None` for Claude Code's default or a value
 /// this version can't read.
 pub(super) async fn stored_model(store: &StoreHandle) -> Result<Option<Model>, Failure> {
@@ -106,25 +103,14 @@ pub(crate) fn starting(
     (model, level)
 }
 
-/// `level` narrowed to what `model` (Claude Code's default for none) takes,
-/// as `shown` says: the closest level it lists, none for a model that lists
-/// none, so `claude` gets no `--effort` it would refuse, and `level` as it is
-/// when `shown` doesn't say, as for a model it doesn't list.
+/// [`ModelOption::fit_level`] for the daemon's `model` (Claude Code's
+/// default for none): `level` narrowed to what `shown` says it takes.
 pub(crate) fn fit_level(
     model: Option<&Model>,
     level: Option<ThinkingLevel>,
     shown: &[ModelOption],
 ) -> Option<ThinkingLevel> {
-    let value = model.map_or(CLAUDE_CODE_DEFAULT, Model::as_str);
-    let supported = shown
-        .iter()
-        .find(|option| option.value == value)
-        .and_then(|option| option.thinking_levels.as_deref());
-    match (level, supported) {
-        (Some(level), Some(supported)) => level.closest_supported(supported),
-        (level, None) => level,
-        (None, Some(_)) => None,
-    }
+    ModelOption::fit_level(shown, model.map(Model::as_str), level)
 }
 
 /// A stored choice that is readable: `None` inside for Claude Code's

@@ -11,19 +11,12 @@ use ensemblr_protocol::{
 };
 use serde_json::{Value, json};
 
+use super::agent::round_trip;
+
 const ACCOUNT: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 
 fn account() -> LinearAccountId {
     ACCOUNT.parse().unwrap()
-}
-
-fn round_trip<T>(value: &T) -> Value
-where
-    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    assert_eq!(&serde_json::from_value::<T>(json.clone()).unwrap(), value);
-    json
 }
 
 #[test]
@@ -133,15 +126,6 @@ fn work_on_issue_requests_and_answers_round_trip() {
         wire_round_trip::<Request>(&wire);
     }
 
-    let legacy: Request = serde_json::from_value(
-        json!({"type": "integrations", "integrations": "set_up_linear_script"}),
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(legacy).unwrap(),
-        json!({"type": "integrations", "integrations": "set_up_linear_script", "replace": false}),
-    );
-
     wire_round_trip::<Response>(&json!({
         "type": "integrations", "integrations": "linear_issue_opened", "workspace": ACCOUNT,
         "created": true, "shown": false
@@ -182,8 +166,6 @@ fn work_on_issue_failures_round_trip() {
 /// Checks the live and held Linear updates, including a subscription without a held update.
 #[test]
 fn work_on_issue_control_events_round_trip() {
-    use ensemblr_protocol::ControlResponse;
-
     for update in [
         json!({"kind": "opened", "workspace": ACCOUNT, "seed": true}),
         json!({
@@ -198,19 +180,6 @@ fn work_on_issue_control_events_round_trip() {
             "type": "control", "control": "subscribed", "pending": [], "notifications": [], "work_on_issue": update
         }));
     }
-
-    let response: Response = serde_json::from_value(json!({
-        "type": "control", "control": "subscribed", "pending": []
-    }))
-    .unwrap();
-    assert_eq!(
-        response,
-        Response::Control(ControlResponse::Subscribed {
-            pending: Vec::new(),
-            notifications: Vec::new(),
-            work_on_issue: None,
-        })
-    );
 }
 
 /// Pins the bytes of one account's editor tables. The Rust names are

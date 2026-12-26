@@ -22,8 +22,6 @@ pub(crate) mod folders;
 pub(crate) mod grants;
 pub(crate) mod harness;
 pub(crate) mod keys;
-#[cfg(target_os = "linux")]
-pub(crate) mod motion;
 pub(crate) mod names;
 pub(crate) mod network;
 pub(crate) mod open_at_login;

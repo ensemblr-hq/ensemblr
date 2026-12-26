@@ -2,6 +2,7 @@
 //! badges' words (phase 15, Builder C). The settings' labels and the
 //! lines under them are in `labels`, their choices' names in `options`.
 
+use ensemblr_base::Install;
 use ensemblr_core::config::spec::{Kind, SettingId as S};
 use ensemblr_core::product::Product;
 use ensemblr_core::setup::SettingsPane;
@@ -157,13 +158,13 @@ pub(crate) fn badge(badge: Badge) -> &'static str {
     }
 }
 
-/// Why a row's control is off, in its tooltip.
+/// Why a row's control is off, as `off` says, for its tooltip. Returns the
+/// words.
 pub(crate) fn off(off: Off) -> &'static str {
     match off {
         Off::Unparseable => tr("settings-rows-off-unparseable"),
         Off::Disconnected => tr("settings-rows-off-disconnected"),
         Off::Locked => tr("settings-rows-off-locked"),
-        Off::Inert => tr("settings-rows-off-inert"),
         Off::NeedsAnother => tr("settings-rows-off-needs-another"),
         Off::AppOnly => tr("settings-rows-off-app-only"),
     }
@@ -171,9 +172,6 @@ pub(crate) fn off(off: Off) -> &'static str {
 
 /// The tooltip of the mark after a label whose value config.json sets.
 pub(crate) const SET_IN_CONFIG: Msg = msg("settings-rows-set-in-config");
-
-/// What an inert setting shows in place of its control.
-pub(crate) const INERT: Msg = msg("settings-rows-inert");
 
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: Msg = msg("settings-rows-less");
@@ -430,19 +428,6 @@ pub(crate) fn installed(kind: Install) -> &'static str {
         Install::MacApp => tr("settings-rows-install-mac-app"),
         Install::Source => tr("settings-rows-install-source"),
     }
-}
-
-/// How the running program was installed, as About says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Install {
-    /// An AppImage.
-    AppImage,
-    /// A Nix package.
-    Nix,
-    /// The Mac app's bundle.
-    MacApp,
-    /// A build from this checkout.
-    Source,
 }
 
 /// Models' words.

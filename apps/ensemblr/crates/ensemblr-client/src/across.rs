@@ -45,8 +45,6 @@ pub enum AcrossError {
 pub struct SettingsCopied {
     /// How many values.
     pub count: usize,
-    /// The target's config revision after the write.
-    pub revision: u64,
 }
 
 /// Returns the Project with `origin` on `to`. If unregistered, asks `to` to
@@ -126,14 +124,14 @@ pub async fn issue_source(
         TrackerKey::Linear {
             organization,
             issue: id,
-        } => linear_account(&to.integrations_info().await?, organization).map(|account| {
+        } => linear_account(&to.integrations_overview().await?, organization).map(|account| {
             SourceRequest::LinearIssue {
                 account,
                 issue: id.clone(),
             }
         }),
         TrackerKey::Kaneo { organization, .. } => {
-            let info = to.integrations_info().await?;
+            let info = to.integrations_overview().await?;
             let Some(account) = kaneo_account(&info, organization, issue.viewer.as_deref()) else {
                 return Ok(None);
             };
@@ -249,7 +247,7 @@ async fn require_untouched(from: &Client, workspace: WorkspaceId) -> Result<(), 
 /// "Copy settings to…": every [`ensemblr_core::config::copy::copyable`]
 /// value the user set on `from`, in one `patch_config` on `to`. A value the
 /// target's `managed.locked` locks is left out, as the daemon would refuse
-/// the whole patch for it.
+/// the whole patch for it. Returns how many values were written.
 ///
 /// # Errors
 ///
@@ -274,12 +272,10 @@ pub async fn copy_settings(from: &Client, to: &Client) -> Result<SettingsCopied,
         })
         .collect();
     let count = changes.len();
-    let revision = if changes.is_empty() {
-        target.start().revision
-    } else {
-        to.patch_config(changes).await?
-    };
-    Ok(SettingsCopied { count, revision })
+    if !changes.is_empty() {
+        to.patch_config(changes).await?;
+    }
+    Ok(SettingsCopied { count })
 }
 
 /// Copies an Infisical account: `ExportSignIn` on `from`,

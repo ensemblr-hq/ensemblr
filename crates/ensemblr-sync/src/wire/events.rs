@@ -264,7 +264,6 @@ pub struct SharedEvent {
     #[serde(with = "super::id")]
     pub account: AccountId,
     /// That Account's email address.
-    #[serde(with = "super::email")]
     pub email: EmailAddress,
 }
 

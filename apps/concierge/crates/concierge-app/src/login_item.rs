@@ -18,7 +18,7 @@
 //!
 //! The rules build on Linux too, for their tests.
 
-use crate::app_service::{Registration, Status};
+use crate::app_service::{Registration, Status, agent_refusal};
 use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
 use crate::saved_file::SavedFile;
 
@@ -44,7 +44,10 @@ pub(crate) fn registered_file() -> Option<SavedFile> {
 /// runs from its bundle.
 #[cfg(target_os = "macos")]
 pub(crate) fn start() {
-    use crate::app_service::{DAEMON_AGENT, SystemService, from_bundle};
+    use ensemblr_desktop::launchd::SystemRegistration;
+    use ensemblr_desktop::login::main_app::MainApp;
+
+    use crate::app_service::{DAEMON_AGENT, from_bundle};
 
     if !from_bundle() {
         return;
@@ -59,8 +62,8 @@ pub(crate) fn start() {
         .name("concierge-login-item".to_owned())
         .spawn(move || {
             register(
-                &SystemService::agent(DAEMON_AGENT),
-                &SystemService::main_app(),
+                &SystemRegistration::new(DAEMON_AGENT),
+                &MainApp::new(),
                 &registered,
             );
         });
@@ -77,7 +80,8 @@ pub(crate) fn register(agent: &dyn Registration, app: &dyn Registration, registe
         Status::Enabled => {}
         Status::NotRegistered => match agent.register() {
             Ok(()) => tracing::info!("registered the daemon's launchd agent; it starts at login"),
-            Err(error) => {
+            Err(refusal) => {
+                let error = agent_refusal(refusal.code, &refusal.said);
                 tracing::warn!(%error, "couldn't register the daemon's launchd agent");
             }
         },
@@ -102,7 +106,8 @@ pub(crate) fn register(agent: &dyn Registration, app: &dyn Registration, registe
 fn register_app(app: &dyn Registration, registered: &SavedFile) {
     let status = app.status();
     if status == Status::NotRegistered {
-        if let Err(error) = app.register() {
+        if let Err(refusal) = app.register() {
+            let error = agent_refusal(refusal.code, &refusal.said);
             tracing::warn!(%error, "couldn't register Concierge as a login item");
             return;
         }
@@ -154,10 +159,11 @@ pub(crate) fn set_open_at_login(
     on: bool,
 ) -> Result<OpenAtLogin, String> {
     match (app.status(), on) {
-        (Status::NotRegistered, true) => app.register()?,
-        (Status::Enabled, false) => app.unregister()?,
-        _ => {}
+        (Status::NotRegistered, true) => app.register(),
+        (Status::Enabled, false) => app.unregister(),
+        _ => Ok(()),
     }
+    .map_err(|refusal| agent_refusal(refusal.code, &refusal.said))?;
     if let Some(registered) = registered {
         remember(registered);
     }
@@ -199,6 +205,8 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::{register, set_open_at_login};
+    use ensemblr_desktop::launchd::Refusal;
+
     use crate::app_service::{Registration, Status};
     use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
     use crate::saved_file::SavedFile;
@@ -215,6 +223,7 @@ mod tests {
     }
 
     impl Fake {
+        /// A registration with `status` that does what it is asked.
         fn new(status: Status) -> Self {
             Self {
                 status: Cell::new(status),
@@ -223,6 +232,7 @@ mod tests {
             }
         }
 
+        /// A registration with `status` that the system refuses to change.
         fn refusing(status: Status) -> Self {
             Self {
                 refuse: true,
@@ -230,14 +240,19 @@ mod tests {
             }
         }
 
+        /// What was asked of it, in order.
         fn calls(&self) -> Vec<&'static str> {
             self.calls.borrow().clone()
         }
 
-        fn change(&self, call: &'static str, status: Status) -> Result<(), String> {
+        /// Records `call` and, unless refusing, takes `status`.
+        fn change(&self, call: &'static str, status: Status) -> Result<(), Refusal> {
             self.calls.borrow_mut().push(call);
             if self.refuse {
-                return Err("Operation not permitted".to_owned());
+                return Err(Refusal {
+                    code: None,
+                    said: "Operation not permitted".to_owned(),
+                });
             }
             self.status.set(status);
             Ok(())
@@ -245,19 +260,23 @@ mod tests {
     }
 
     impl Registration for Fake {
+        /// Its status now.
         fn status(&self) -> Status {
             self.status.get()
         }
 
-        fn register(&self) -> Result<(), String> {
+        /// Records a registration, which enables it.
+        fn register(&self) -> Result<(), Refusal> {
             self.change("register", Status::Enabled)
         }
 
-        fn unregister(&self) -> Result<(), String> {
+        /// Records an unregistration.
+        fn unregister(&self) -> Result<(), Refusal> {
             self.change("unregister", Status::NotRegistered)
         }
     }
 
+    /// A temporary folder and the login item's file in it.
     fn state() -> (tempfile::TempDir, SavedFile) {
         let directory = tempfile::tempdir().unwrap();
         let file = SavedFile::at(directory.path().join("concierge/login-item"));

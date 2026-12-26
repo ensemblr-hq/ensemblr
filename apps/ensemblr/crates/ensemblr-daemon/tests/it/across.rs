@@ -302,6 +302,7 @@ async fn ensure_project_adopts_a_checkout_in_the_target_environment() {
     daemon.shutdown().await;
 }
 
+/// The theme is bound to its Machine, so it stays where it was set.
 #[tokio::test]
 async fn copy_settings_carries_only_what_the_user_set() {
     let (first, second) = pair().await;
@@ -313,7 +314,6 @@ async fn copy_settings_carries_only_what_the_user_set() {
         .client
         .patch_config(vec![
             set(SettingId::Language, json!("el")),
-            // Machine-bound: stays where it was set.
             set(SettingId::Theme, json!("light")),
         ])
         .await
@@ -325,7 +325,6 @@ async fn copy_settings_carries_only_what_the_user_set() {
 
     assert_eq!(copied.count, 1);
     let snapshot = second.client.subscribe_config().await.unwrap();
-    assert_eq!(snapshot.start().revision, copied.revision);
     let value = |id| {
         snapshot
             .start()

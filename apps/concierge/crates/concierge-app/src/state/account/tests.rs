@@ -126,8 +126,8 @@ fn daemon(start: Value) -> FakeDaemon {
     })
 }
 
-/// The defaults as the daemon answers with no Default Account picked: the
-/// first Account signed in to, or This Machine only. The starred model
+/// The defaults as the daemon answers with no Default Account picked: the first
+/// Account of the accounts `status`, or This Machine only. The starred model
 /// repeats it, so a test can tell when the app took in a read.
 fn defaults_answer(status: &Value) -> Value {
     let account = status["accounts"][0]["account"]
@@ -143,7 +143,9 @@ fn defaults_answer(status: &Value) -> Value {
             "account": account,
         },
         "models": [],
+        "installed_harnesses": [],
         "starred_models": [account],
+        "harness_models": [],
     }})
 }
 
@@ -697,5 +699,42 @@ fn a_local_refusal_doesnt_discard_a_read_on_its_way(cx: &mut TestAppContext) {
                 .status()
                 .is_some_and(|status| status.signing_in.is_some())
         );
+    });
+}
+
+#[gpui::test]
+fn changing_the_default_account_sends_only_the_account(cx: &mut TestAppContext) {
+    let fake = daemon(signed_out(None));
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.set_default_account(AccountChoice::ThisMachineOnly, cx);
+    });
+    settled(&model, cx);
+
+    let sent = fake.requests("set_default_account");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["account"], "this-machine");
+    assert_eq!(fake.requests("set_new_task_defaults").len(), 0);
+}
+
+#[gpui::test]
+fn a_refused_default_change_outlives_a_read_asked_before_it(cx: &mut TestAppContext) {
+    let (fake, release) = holding_a_read();
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, AccountModel::load);
+    wait_until(cx, |_| fake.requests("accounts").len() == 3);
+    model.update(cx, |model, cx| {
+        model.set_default_account(AccountChoice::ThisMachineOnly, cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.busy().is_none())
+    });
+    release.send(()).unwrap();
+    settled(&model, cx);
+
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.failure().unwrap().action, Action::SetDefaultAccount);
     });
 }

@@ -19,7 +19,7 @@ use crate::scope::Entry;
 use crate::seal;
 use crate::streams::{self, Streams};
 use concierge_event::codec::{StoredEvent, to_json};
-use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock, subject};
+use concierge_event::{Clock, Event, EventId, Hlc, Recorded, SystemClock, subject};
 
 mod accounts;
 mod copy;
@@ -382,42 +382,6 @@ impl Store {
             .next
             .get(&stream)
             .map_or(0, |next| next.saturating_sub(1))
-    }
-
-    /// The events of This Machine only's stream above `after`; see
-    /// [`Store::stream_events_after`]. Before [`Store::adopt_stream`] that
-    /// stream is the one a Machine signed in to one Account sends it.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::stream_events_after`].
-    pub fn own_events_after(
-        &self,
-        after: u64,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Vec<Replicated>, StoreError> {
-        self.stream_events_after(self.streams.local, after, max_events, max_bytes)
-    }
-
-    /// The events of `stream` with a sequence number above `after`, in
-    /// sequence order, for the daemon to send to the stream's Sync server:
-    /// at most `max_events` (none for 0), and as many as fit in `max_bytes`
-    /// of payload. An event bigger than `max_bytes` is still sent when it is
-    /// the first, so a batch never stalls on one. Empty when there are none.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] when SQLite fails, and
-    /// [`StoreError::Corrupt`] for a row that doesn't read back.
-    pub fn stream_events_after(
-        &self,
-        stream: MachineId,
-        after: u64,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, stream, after, max_events, max_bytes)
     }
 
     /// Removes `task` for good (ADR 0079, 0095), as the Sync server did: the

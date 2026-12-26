@@ -39,11 +39,6 @@ use gpui::{
 };
 use gpui_component::{Theme, TitleBar};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 use crate::clipboard;
 use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
@@ -108,14 +103,25 @@ struct Startup {
 }
 
 /// Runs the UI until the user quits, or hands this launch to the UI already
-/// running.
+/// running. It reads the launch from the process's arguments and returns the
+/// process's exit code: failure when the launch is refused, the I/O runtime
+/// can't start, or the running app didn't take the request.
+///
+/// A refused launch prints its reason last and plain, since `concierge share`
+/// shows the last line. On macOS every start launches into the menu bar
+/// without a Dock icon, and the Main window turns it on when it opens. So a
+/// start that opens no window never shows one: `--hidden`, `--quick-panel`,
+/// and a login item, which macOS starts with no arguments, so the app learns
+/// what it is only once it runs (ADR 0067). Only macOS asks a running app to
+/// show itself again, on a click on its Dock icon or on opening it from
+/// Finder. The bus name is given up before the runtime it runs on stops, and
+/// tasks still waiting on the daemon are dropped, not waited for.
 pub(crate) fn run() -> ExitCode {
     let started = Instant::now();
-    init_logging();
+    ensemblr_host::logging::to_stderr("CONCIERGE_LOG");
     let launch = match read_launch() {
         Ok(launch) => launch,
         Err(refusal) => {
-            // Plain, and last: `concierge share` shows the last line.
             eprintln!("concierge-app: {refusal}");
             return ExitCode::FAILURE;
         }
@@ -162,7 +168,6 @@ pub(crate) fn run() -> ExitCode {
             (None, None)
         }
     };
-    // This process is the app now, and starts with what it was given.
     announce(launch.json, "opened");
     if launch.json {
         let_go_of_stdio();
@@ -188,20 +193,11 @@ pub(crate) fn run() -> ExitCode {
     let application = gpui::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::Explicit);
-    // Every start launches into the menu bar without a Dock icon, and the
-    // Main window turns it on when it opens. So a start that opens no window
-    // never shows one: `--hidden`, `--quick-panel`, and a login item, which
-    // macOS starts with no arguments, so the app learns what it is only once
-    // it runs (ADR 0067).
     #[cfg(target_os = "macos")]
     let application = application.with_windowing(gpui::WindowingRequest::Headless);
-    // A click on the Dock icon, or opening the app again from Finder, while
-    // it runs. Only macOS asks.
     application.on_reopen(show_main_window);
     application.run(move |cx| start(&io, startup, commands, cx));
-    // Gives up the bus name before the runtime it runs on stops.
     drop(control);
-    // Tasks still waiting on the daemon are dropped, not waited for.
     runtime.shutdown_background();
     ExitCode::SUCCESS
 }
@@ -919,17 +915,6 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// Plain lines on stderr, filtered by `CONCIERGE_LOG` like the daemon's.
-fn init_logging() {
-    let filter = env::var("CONCIERGE_LOG")
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
 }
 
 #[cfg(test)]

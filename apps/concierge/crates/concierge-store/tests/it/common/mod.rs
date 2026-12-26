@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Folder, FolderMode, Name, Project, ProjectId, SessionId,
-    Task, TaskId,
+    Access, AccessLevel, ApprovalMode, Folder, FolderMode, MachineId, Name, Project, ProjectId,
+    SessionId, Task, TaskId,
 };
-use concierge_event::Clock;
-use concierge_store::Store;
+use concierge_event::{Clock, Replicated};
+use concierge_store::{Store, StoreError};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -89,8 +89,8 @@ pub(crate) fn store_at(millis: u64) -> (TempDir, Store, TestClock) {
     (directory, store, clock)
 }
 
-/// Hands `to` the events of `from` it doesn't hold yet, as the Sync server
-/// would.
+/// Hands `to` the events of `from` it doesn't hold yet, as the Sync server would.
+/// Returns what `to` took in.
 pub(crate) fn deliver(from: &Store, to: &mut Store) -> concierge_store::Ingested {
     let held = to
         .holds()
@@ -98,7 +98,7 @@ pub(crate) fn deliver(from: &Store, to: &mut Store) -> concierge_store::Ingested
         .into_iter()
         .find_map(|(machine, sequence)| (machine == from.machine()).then_some(sequence))
         .unwrap_or(0);
-    let events = from.own_events_after(held, usize::MAX, usize::MAX).unwrap();
+    let events = own_after(from, held, usize::MAX, usize::MAX).unwrap();
     to.ingest(events).unwrap()
 }
 
@@ -134,4 +134,35 @@ pub(crate) fn folder(path: &str) -> Folder {
 /// Read only or read and write, at random.
 pub(crate) fn folder_mode(rng: &mut Rng) -> FolderMode {
     FolderMode::read_only_if(rng.chance())
+}
+
+/// This Machine only's events of `store` above `after`, at most `max_events`
+/// that fit in `max_bytes`. Returns them.
+pub(crate) fn own_after(
+    store: &Store,
+    after: u64,
+    max_events: usize,
+    max_bytes: usize,
+) -> Result<Vec<Replicated>, StoreError> {
+    store
+        .reader()?
+        .own_events_after(after, max_events, max_bytes)
+}
+
+/// The events of `store`'s `stream` above `after`, at most `max_events` that
+/// fit in `max_bytes`. Returns them.
+pub(crate) fn stream_after(
+    store: &Store,
+    stream: MachineId,
+    after: u64,
+    max_events: usize,
+    max_bytes: usize,
+) -> Result<Vec<Replicated>, StoreError> {
+    let outgoing = store
+        .reader()?
+        .outgoing_after(stream, after, max_events, max_bytes)?;
+    Ok(outgoing
+        .into_iter()
+        .map(|outgoing| outgoing.event)
+        .collect())
 }

@@ -62,6 +62,8 @@ mod session;
 pub mod settings;
 pub mod start;
 mod terminals;
+#[cfg(feature = "test-support")]
+pub mod testing;
 mod upload;
 
 pub use activity::{

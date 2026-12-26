@@ -44,21 +44,18 @@ pub(crate) async fn choice(
     )))
 }
 
-/// Shows the Default Account, after making `account` it when given.
+/// Shows the Default Account on `client`'s daemon, after making `account` it
+/// when given.
+///
+/// # Errors
+///
+/// What the daemon refused, or a name no Account answers to.
 pub(crate) async fn default_account(
     client: &Client,
     account: Option<String>,
 ) -> Result<(), CliError> {
     let answer = match choice(client, account.as_deref()).await? {
-        Some(account) => {
-            let current = client.new_task_defaults().await?.defaults;
-            client
-                .set_new_task_defaults(concierge_client::NewTaskDefaults {
-                    account: Some(account),
-                    ..current
-                })
-                .await?
-        }
+        Some(account) => client.set_default_account(account).await?,
         None => client.new_task_defaults().await?,
     };
     let status = client.accounts().await?;

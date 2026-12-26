@@ -20,6 +20,7 @@ fn file() -> Value {
         "servers": [{
             "name": "notes",
             "read": ["/home/ada/Notes"],
+            "write": [],
             "hosts": ["api.notes.app"],
         }],
     })
@@ -204,6 +205,9 @@ fn a_read_only_or_invalid_file_takes_no_changes(cx: &mut TestAppContext) {
         "file": "/home/ada/.config/concierge/sandbox.json",
         "problem": "expected `,` or `}` at line 4 column 3",
         "claude_hosts": ["anthropic.com"],
+        "folder_access_hosts": [],
+        "allow": [],
+        "servers": [],
     });
 
     for start in [read_only, invalid] {

@@ -11,10 +11,9 @@ use concierge_client::{
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, FolderMode, Grant, InvalidSchedule,
-    NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId,
+    NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId, marked_paths,
 };
 
-use crate::model::folder_mode::marked;
 use crate::model::tasks::TaskList;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -364,10 +363,10 @@ impl AutomationDraft {
         self.project = project;
     }
 
-    /// Makes `folder`, one of the draft's or its Project's, read only or
-    /// read and write for each Run.
+    /// Sets `folder`, one of the draft's or its Project's, to `mode`, read
+    /// only or read and write, for each Run.
     pub(crate) fn set_folder_mode(&mut self, folder: &Path, mode: FolderMode) {
-        self.read_only = marked(&self.read_only, folder, mode);
+        self.read_only = marked_paths(&self.read_only, folder, mode);
     }
 
     /// Changes the Access level, dropping the Grants it doesn't permit, as

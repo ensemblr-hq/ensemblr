@@ -578,7 +578,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
 
 /// The account `n` as the integrations feed names it.
 fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
-    ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n))
+    ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n)).into()
 }
 
 /// The feed's answer with each of `accounts` in the state given.
@@ -946,6 +946,23 @@ fn two_instances_of_one_name_add_the_host_and_port() {
             kaneo_account(8, "Grace", "https://tasks.example:9443", Some("Team")),
         ]),
         ["Team · tasks.example:8443", "Team · tasks.example:9443"]
+    );
+}
+
+/// A stored address that holds userinfo never puts it in the picker.
+#[test]
+fn two_instances_of_one_name_never_show_an_addresses_userinfo() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(
+                7,
+                "Ada",
+                "https://user:secret@example.org/team",
+                Some("Team")
+            ),
+            kaneo_account(8, "Grace", "https://two.example.test", Some("Team")),
+        ]),
+        ["Team · example.org", "Team · two.example.test"]
     );
 }
 

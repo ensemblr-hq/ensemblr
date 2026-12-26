@@ -1,5 +1,6 @@
 use concierge_client::{AccountEntry, ProjectInfo};
 use concierge_core::{AccountChoice, ProjectId};
+use ensemblr_ui::test_support::draw;
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::MainWindow;
@@ -213,13 +214,6 @@ fn signed_in_to_two(app: &Entity<AppState>, cx: &mut TestAppContext) -> [Account
         AccountChoice::Account(home.parse().unwrap()),
         AccountChoice::Account(work.parse().unwrap()),
     ]
-}
-
-fn draw(cx: &mut gpui::VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 #[gpui::test]

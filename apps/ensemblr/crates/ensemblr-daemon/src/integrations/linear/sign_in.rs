@@ -18,6 +18,7 @@ use ensemblr_linear::{Endpoints, LinearError, client, oauth, queries};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, IssueScope, Response,
 };
+use subtle::ConstantTimeEq as _;
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
@@ -160,9 +161,13 @@ fn relayable(uri: &str, ports: &[u16]) -> bool {
         .is_some_and(|port| ports.contains(&port))
 }
 
-/// `FinishLinearSignIn` → `LinearSignedIn`: the code the app's callback
-/// caught, for a relayed attempt. The `state` is compared in constant time;
-/// the attempt is used up whatever the answer.
+/// `FinishLinearSignIn` → `LinearSignedIn`: the `code` the app's callback
+/// caught, for the relayed `attempt`, finished in `shared`. The `state` is
+/// compared in constant time; the attempt is used up whatever the answer.
+///
+/// # Errors
+///
+/// Returns typed sign-in, callback or service failures.
 pub(super) async fn finish_relayed(
     shared: &Arc<Shared>,
     attempt: SignInId,
@@ -184,22 +189,11 @@ pub(super) async fn finish_relayed(
     if started.elapsed() >= TIMEOUT {
         return Err(failure(IntegrationsFailure::LinearSignInTimedOut));
     }
-    if !same(relayed.state.as_bytes(), state.as_bytes()) {
+    if !bool::from(relayed.state.as_bytes().ct_eq(state.as_bytes())) {
         return Err(failure(IntegrationsFailure::LinearSignInDenied));
     }
     let verifier = Zeroizing::new(pkce.verifier.clone());
     finish(shared, code.expose(), &relayed.redirect_uri, &verifier).await
-}
-
-/// Whether two byte strings are equal, taking as long for any pair of the
-/// same length.
-fn same(one: &[u8], two: &[u8]) -> bool {
-    one.len() == two.len()
-        && one
-            .iter()
-            .zip(two)
-            .fold(0_u8, |different, (a, b)| different | (a ^ b))
-            == 0
 }
 
 /// `CancelLinearSignIn` → `Done`; its wait fails with

@@ -239,18 +239,7 @@ mod tests {
             problem: None,
         };
         let linear = |name: &str| LinearAccountInfo {
-            capabilities: IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
+            capabilities: IssueCapabilities::LINEAR,
             id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(2)),
             organization: LinearOrganizationId::new("org"),
             organization_name: name.to_owned(),

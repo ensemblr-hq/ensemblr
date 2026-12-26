@@ -17,7 +17,6 @@ mod readiness;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -495,8 +494,10 @@ impl Harnesses {
         shared.live.hub.put_harnesses(self.infos());
     }
 
-    /// The backend that runs `program`, its process groups on the daemon's
-    /// ledger (ADR 0203); `None` when Pi's extension can't be written.
+    /// The backend that runs `program`, its process groups on the ledger of the
+    /// daemon in `shared` (ADR 0203). Claude Code's context meter reads against the
+    /// window it compacts at (ADR 0176); `home` is where Pi looks for its own folder.
+    /// Returns `None` when Pi's extension can't be written.
     async fn backend_for(
         &self,
         shared: &Arc<Shared>,
@@ -505,8 +506,6 @@ impl Harnesses {
     ) -> Option<HarnessBackend> {
         let ledger = crate::leftovers::ledger(shared);
         match program {
-            // The context meter reads against the window Claude Code
-            // compacts at (ADR 0176).
             Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
                 CliBackend::new(cli.clone())
                     .reading_compact_window()
@@ -517,7 +516,7 @@ impl Harnesses {
             )),
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
-                match pi_extension(&directory).await {
+                match ensemblr_pi::install_extension(&directory).await {
                     Ok(extension) => Some(HarnessBackend::Pi(
                         PiBackend::new(pi.clone(), extension, pi.home_directory(home))
                             .with_ledger(ledger),
@@ -566,8 +565,9 @@ impl Harnesses {
         );
     }
 
-    /// Records what was found of `harness`, and the backend that runs it,
-    /// if it runs.
+    /// Records what was `found` of `harness`, and the `backend` that runs it,
+    /// if it runs. `found` is written last, so that a waiter that sees the
+    /// Harness probed finds its backend already in place.
     fn put(&self, harness: HarnessId, found: Found, backend: Option<HarnessBackend>) {
         {
             let mut backends = lock(&self.backends);
@@ -577,8 +577,6 @@ impl Harnesses {
                 backends.sort_by_key(HarnessBackend::harness);
             }
         }
-        // `found` last: a waiter that sees the Harness probed finds its
-        // backend already in place.
         lock(&self.found).insert(harness, found);
         self.changed.send_replace(());
     }
@@ -695,34 +693,6 @@ pub(super) fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> 
         .filter(|name| is_scrubbed(name))
         .map(|name| (name, None))
         .collect()
-}
-
-/// Writes the Pi extension into `directory` unless it holds exactly that
-/// already, and returns its path. It is the approval gate of every Pi
-/// session, so one that changed is replaced; the new content is renamed
-/// into place, so a Pi starting meanwhile never reads half of it.
-async fn pi_extension(directory: &Path) -> io::Result<PathBuf> {
-    let path = directory.join(ensemblr_pi::EXTENSION_FILE);
-    let wanted = ensemblr_pi::EXTENSION.as_bytes();
-    let is_file = tokio::fs::symlink_metadata(&path)
-        .await
-        .is_ok_and(|metadata| metadata.is_file());
-    if is_file
-        && tokio::fs::read(&path)
-            .await
-            .is_ok_and(|held| held == wanted)
-    {
-        return Ok(path);
-    }
-    tokio::fs::create_dir_all(directory).await?;
-    let temporary = directory.join(format!(
-        ".{}.{}",
-        ensemblr_pi::EXTENSION_FILE,
-        uuid::Uuid::now_v7()
-    ));
-    tokio::fs::write(&temporary, wanted).await?;
-    tokio::fs::rename(&temporary, &path).await?;
-    Ok(path)
 }
 
 #[cfg(test)]

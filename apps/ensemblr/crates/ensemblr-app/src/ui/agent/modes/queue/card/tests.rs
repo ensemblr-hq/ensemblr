@@ -51,7 +51,7 @@ fn full() -> Detail {
             runs: 4,
             typical_ms: Some(100_000),
             last: Some(PastRun {
-                outcome: Outcome::Exited(Some(0)),
+                outcome: Outcome::Exited { code: Some(0) },
                 duration_ms: 98_000,
                 ended_at: 0,
             }),
@@ -293,14 +293,14 @@ fn the_last_run_tells_how_it_ended() {
     };
 
     assert_eq!(
-        ended(Outcome::Exited(Some(0))),
+        ended(Outcome::Exited { code: Some(0) }),
         Value::Ended {
             text: "Passed in 3:02 \u{b7} 4 min ago".into(),
             tone: Tone::Passed
         }
     );
     assert_eq!(
-        ended(Outcome::Exited(Some(101))),
+        ended(Outcome::Exited { code: Some(101) }),
         Value::Ended {
             text: "Failed after 3:02 (exit 101) \u{b7} 4 min ago".into(),
             tone: Tone::Failed
@@ -314,7 +314,7 @@ fn the_last_run_tells_how_it_ended() {
         }
     );
     assert_eq!(
-        ended(Outcome::Exited(None)),
+        ended(Outcome::Exited { code: None }),
         Value::Ended {
             text: "Stopped by a signal after 3:02 \u{b7} 4 min ago".into(),
             tone: Tone::Quiet

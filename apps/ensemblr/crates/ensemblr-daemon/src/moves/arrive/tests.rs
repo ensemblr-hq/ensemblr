@@ -605,7 +605,6 @@ async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
     let mut world = world(false).await;
     let top = fs::canonicalize(world.directory.path()).unwrap();
     let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
-    // The manifest and the folded Workspace say `feature`; only the record differs.
     let mut state = moved_state((world.workspace, world.session, world.conversation), false);
     state.bundle = Some(ensemblr_core::bundle::BundleRecord {
         part: 0,
@@ -615,7 +614,7 @@ async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
         wip: head,
         prerequisites: Vec::new(),
         refs: Vec::new(),
-        chunks: Vec::new(),
+        chunks: [],
         size: 0,
     });
     world.package = package_of(
@@ -668,7 +667,7 @@ async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_
             name: "refs/heads/main".to_owned(),
             tip: head,
         }],
-        chunks: Vec::new(),
+        chunks: [],
         size: 0,
     });
     world.package = package_of(

@@ -724,15 +724,10 @@ const EXPLANATION_LENGTH: usize = 500;
 /// A mount that stopped answering leaves every file in the list.
 pub(crate) const OUTPUTS_PATIENCE: Duration = Duration::from_secs(5);
 
-/// `error` and every cause under it, in one line a client can show.
+/// `error` and every cause under it, in one line a client can show, cut at
+/// [`EXPLANATION_LENGTH`] characters. Returns the line.
 pub(crate) fn explain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(source) = cause {
-        text.push_str(": ");
-        text.push_str(&source.to_string());
-        cause = source.source();
-    }
+    let text = ensemblr_base::describe(error);
     let mut chars = text.chars();
     let shown: String = chars.by_ref().take(EXPLANATION_LENGTH).collect();
     if chars.next().is_some() {

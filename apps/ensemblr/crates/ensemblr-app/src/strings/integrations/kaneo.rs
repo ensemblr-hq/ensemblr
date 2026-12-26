@@ -63,7 +63,7 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
         .then(|| account.user.name.clone());
     let host = others()
         .any(|other| other.address != account.address && other.label() == account.label())
-        .then(|| authority(&account.address));
+        .then(|| account.authority());
     let name = ("name", account.label().into());
     match (host, person) {
         (Some(host), Some(person)) => tr_with(
@@ -74,19 +74,7 @@ pub(crate) fn account_name(account: &KaneoAccountInfo, all: &[KaneoAccountInfo])
             "integrations-kaneo-account-name",
             &[name, ("detail", detail.into())],
         ),
-        (None, None) => account.label().to_owned(),
-    }
-}
-
-/// The host and, when it isn't the scheme's own, the port of `address`; the
-/// whole address when it has no host.
-fn authority(address: &str) -> String {
-    let parsed = url::Url::parse(address).ok();
-    let host = parsed.as_ref().and_then(url::Url::host_str);
-    match (host, parsed.as_ref().and_then(url::Url::port)) {
-        (Some(host), Some(port)) => format!("{host}:{port}"),
-        (Some(host), None) => host.to_owned(),
-        _ => address.to_owned(),
+        (None, None) => account.label(),
     }
 }
 
@@ -175,21 +163,15 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
                 ("floor", floor.as_str().into()),
             ],
         ),
-        N::KaneoAddressInvalid => tr("integrations-kaneo-address-invalid").to_owned(),
-        N::KaneoUnauthorized => tr("integrations-kaneo-unauthorized").to_owned(),
-        N::KaneoUnreachable => tr("integrations-kaneo-unreachable").to_owned(),
-        N::KaneoRateLimited => tr("integrations-kaneo-rate-limited").to_owned(),
         N::KaneoSignInTimedOut => tr("integrations-kaneo-sign-in-timed-out").to_owned(),
         N::KaneoSignInDenied => tr("integrations-kaneo-sign-in-denied").to_owned(),
         N::KaneoSignInCanceled => tr("integrations-kaneo-sign-in-canceled").to_owned(),
         N::KaneoPortsBusy => tr("integrations-kaneo-ports-busy").to_owned(),
-        N::KaneoAssetHostRefused => tr("integrations-kaneo-asset-host-refused").to_owned(),
         N::KaneoNarrowed { .. } => tr("integrations-kaneo-narrowed").to_owned(),
         N::KaneoCloseOutSkipped { .. } => tr("integrations-kaneo-close-out-skipped").to_owned(),
         N::KaneoProjectKeyAmbiguous { .. } => {
             tr("integrations-kaneo-project-key-ambiguous").to_owned()
         }
-        N::KaneoSyncPaused => tr("integrations-kaneo-sync-paused").to_owned(),
         _ => crate::strings::integrations::notice(notice),
     }
 }
@@ -239,6 +221,14 @@ mod tests {
                 "b.example · Grace",
             ]
         );
+    }
+    #[test]
+    fn a_shared_name_adds_the_host_as_a_url_parser_writes_it() {
+        let all = [
+            at("EXAMPLE.org:0443/team", "Ada", "Team"),
+            at("other.example", "Ada", "Team"),
+        ];
+        assert_eq!(account_name(&all[0], &all), "Team · example.org");
     }
     /// Verifies expiry names its local day in the system's date format.
     #[test]

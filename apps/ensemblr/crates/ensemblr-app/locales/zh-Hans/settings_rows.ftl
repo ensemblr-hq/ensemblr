@@ -184,9 +184,6 @@ settings-rows-off-disconnected = Ensemblr 未连接到守护进程。
 settings-rows-off-locked = 此设置由你的组织管理。
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr 尚未使用此设置，config.json 中的值会保留。
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 请先开启上方的设置。
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +191,6 @@ settings-rows-off-app-only = 只有那台计算机上的 Ensemblr 会读取此�
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = 在 config.json 中设置
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = 暂不可用
 
 # The tooltip on a number's − button.
 settings-rows-less = 减小

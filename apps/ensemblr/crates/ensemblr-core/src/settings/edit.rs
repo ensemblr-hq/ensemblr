@@ -258,8 +258,9 @@ fn run_mode_name(mode: RunMode) -> &'static str {
     }
 }
 
-/// The schema's name for `icon`.
-fn icon_name(icon: RunIcon) -> String {
+/// The name settings.toml's schema gives `icon`, such as `shield-check`.
+#[must_use]
+pub fn icon_name(icon: RunIcon) -> String {
     match serde_json::to_value(icon) {
         Ok(serde_json::Value::String(name)) => name,
         _ => "play".to_owned(),

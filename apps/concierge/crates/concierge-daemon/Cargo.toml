@@ -9,6 +9,7 @@ publish.workspace = true
 license = "Apache-2.0"
 
 [dependencies]
+ensemblr-host.workspace = true
 ensemblr-socket.workspace = true
 tempfile.workspace = true
 ensemblr-update = { workspace = true, features = ["daemon"] }
@@ -20,6 +21,7 @@ chrono.workspace = true
 ensemblr-bridge.workspace = true
 # The line that tells a Task how a `chart` block draws a chart (ADR 0132).
 ensemblr-chart.workspace = true
+ensemblr-base.workspace = true
 ensemblr-claude.workspace = true
 # Runs Codex Tasks through the user's `codex app-server` (ADR 0087).
 ensemblr-codex.workspace = true
@@ -91,6 +93,8 @@ zbus.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+# `test_bus`, a private session bus for the D-Bus tests.
+ensemblr-host = { workspace = true, features = ["test-support"] }
 ensemblr-update = { workspace = true, features = ["test-support"] }
 # A fake Ensemblr control server on loopback for the Bridge's tests.
 axum.workspace = true

@@ -449,7 +449,7 @@ async fn a_queued_steer_the_user_removes_commits_nothing() {
         session: root,
         queue: Vec::new(),
         prompt_ids: Vec::new(),
-        base: None,
+        base: vec![prompt],
     };
     ops::handle(&world.shared, removed).await.unwrap();
 

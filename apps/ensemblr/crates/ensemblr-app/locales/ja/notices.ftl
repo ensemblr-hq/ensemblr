@@ -8,8 +8,6 @@ notices-forked-from-local-base = アップストリームより進んでいる�
 notices-no-base-branch = ベースブランチが不明なため、まだ変更を比較できません。
 # A toast when archiving kept a branch the Workspace adopted.
 notices-branch-kept-adopted = ワークスペースが引き継いだブランチなので、ブランチは残ります。
-# A toast when setup didn't run again.
-notices-setup-skipped = 依存するものが変わっていないため、セットアップは再実行されませんでした。
 # A toast when the archive script failed. $status is its exit status.
 notices-archive-script-failed = アーカイブスクリプトがステータス { $status } で失敗しました。
 # A toast when the archive script was cut short without a status.
@@ -30,6 +28,4 @@ notices-forked-because-replay-conflicted = リクエストの先頭より後の�
 notices-refresh-skip-offline = オフラインです
 notices-refresh-skip-no-upstream = アップストリームがありません
 notices-refresh-skip-diverged = アップストリームと分岐しています
-notices-refresh-skip-dirty = チェックアウトに変更があります
-notices-refresh-skip-checked-out = 別の場所でチェックアウトされています
 notices-refresh-skip-fetch-failed = フェッチに失敗しました

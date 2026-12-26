@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ensemblr_harness::{
     Background, BackgroundKind, BackgroundStatus, BackgroundTask, Event, Goal, GoalStatus,
-    TaskUsage,
+    TaskUsage, background_kind,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -111,14 +111,7 @@ struct SnapshotEntry {
 
 /// Maps a live wire task to its row. Only shell and Monitor tasks have output.
 fn task(wire: SnapshotEntry) -> BackgroundTask {
-    let kind = match wire.task_type.as_str() {
-        "local_agent" => BackgroundKind::Subagent,
-        "local_bash" => BackgroundKind::Shell,
-        "monitor" | "monitor_mcp" | "monitor_ws" => BackgroundKind::Monitor,
-        "local_workflow" => BackgroundKind::Workflow,
-        "mcp_task" => BackgroundKind::McpTask,
-        _ => BackgroundKind::Other(wire.task_type),
-    };
+    let kind = background_kind(&wire.task_type);
     BackgroundTask {
         id: wire.task_id,
         run_id: wire.run_id,

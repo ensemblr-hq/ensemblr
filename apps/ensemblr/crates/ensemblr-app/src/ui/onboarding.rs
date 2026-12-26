@@ -18,9 +18,9 @@ use ensemblr_ui::chrome;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -78,8 +78,10 @@ impl OnboardingView {
         }
     }
 
-    /// The header: the brand's wordmark on Welcome, the progress on the
-    /// others, then the step's title and its sentence.
+    /// The header of `onboarding`'s step: the brand's wordmark on Welcome,
+    /// the progress on the steps that show it, then the step's title and its
+    /// sentence. Ready shows neither: its tally sits in its card, and dots
+    /// there would read as step 1 again.
     fn header(&self, onboarding: &Onboarding, cx: &App) -> AnyElement {
         let wizard = onboarding.wizard();
         let step = wizard.step;
@@ -91,8 +93,6 @@ impl OnboardingView {
                     .into_any_element(),
             ),
             step if shows_progress(step) => Some(progress(onboarding, cx)),
-            // Ready's tally sits in its card: dots here would read as
-            // step 1 again.
             _ => None,
         };
         v_flex()
@@ -101,12 +101,7 @@ impl OnboardingView {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title(step, onboarding)),
-                    )
+                    .child(div().text_title().child(title(step, onboarding)))
                     .child(
                         div()
                             .text_body()

@@ -57,22 +57,16 @@ pub enum ReviewGlab {
     MergeRequest,
     /// Reading its pipeline, jobs, bridges and statuses.
     Pipeline,
-    /// Merging it.
-    Merge,
     /// Taking it out of draft.
     Ready,
     /// Retargeting it.
     Edit,
-    /// Closing an issue.
-    IssueClose,
     /// Reading its discussions.
     Discussions,
     /// Reading its deployments.
     Deployments,
     /// Reading the project and its merge settings.
     Project,
-    /// A cheap change probe.
-    Probe,
 }
 
 /// Why the forge refused a merge.

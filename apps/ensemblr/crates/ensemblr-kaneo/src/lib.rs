@@ -6,9 +6,8 @@ pub mod model;
 pub mod oauth;
 pub mod pacing;
 pub mod spec;
-mod token;
+pub use ensemblr_oauth::token::Token;
 pub use ensemblr_oauth::{callback, pkce};
-pub use token::Token;
 
 /// Validated browser and REST base addresses.
 #[derive(Debug, Clone, PartialEq, Eq)]

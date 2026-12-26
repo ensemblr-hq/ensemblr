@@ -8,6 +8,8 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 
+use ensemblr_harness::discover_for_cwd;
+
 use crate::support::cutover::legacy_root::{ConfigCase, LegacyRoot, WorkspaceShape};
 
 #[test]
@@ -95,26 +97,26 @@ fn the_fixture_is_complete_read_only_and_isolated_from_the_process_environment()
     );
 
     assert_eq!(
-        ensemblr_claude::transcripts_for_cwd(
-            &fixture.harness.claude_home,
-            workspace(&fixture, "schubert")
-        )
+        discover_for_cwd(workspace(&fixture, "schubert"), |budget| {
+            ensemblr_claude::transcripts_by_cwd(&fixture.harness.claude_home, budget)
+        })
         .unwrap()[0]
             .path,
         fixture.harness.claude
     );
     assert_eq!(
-        ensemblr_codex::rollouts_for_cwd(
-            &fixture.harness.codex_home,
-            workspace(&fixture, "chopin")
-        )
+        discover_for_cwd(workspace(&fixture, "chopin"), |budget| {
+            ensemblr_codex::rollouts_by_cwd(&fixture.harness.codex_home, budget)
+        })
         .unwrap()[0]
             .path,
         fixture.harness.codex
     );
     assert_eq!(
-        ensemblr_pi::sessions_for_cwd(&fixture.harness.pi_home, workspace(&fixture, "bach"))
-            .unwrap()[0]
+        discover_for_cwd(workspace(&fixture, "bach"), |budget| {
+            ensemblr_pi::sessions_by_cwd(&fixture.harness.pi_home, budget)
+        })
+        .unwrap()[0]
             .path,
         fixture.harness.pi
     );

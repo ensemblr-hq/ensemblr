@@ -48,7 +48,6 @@ pub struct ClaudeCheck {
     pub sign_in: Option<SignInProgress>,
     /// Installing it from here, and the Install the daemon started
     /// (ADR 0199).
-    #[serde(default)]
     pub fixes: Fixes,
     /// The daemon started without a `claude`, has found this one, and
     /// restarts as soon as no Task is busy to run Tasks with it. Clients
@@ -117,7 +116,6 @@ pub enum SignInProgress {
         /// What it signs in to.
         method: SignInMethod,
         /// The last lines it printed, oldest first, for "Show details".
-        #[serde(default)]
         lines: Vec<String>,
     },
     /// It ended without signing in.
@@ -127,7 +125,6 @@ pub enum SignInProgress {
         /// Why, in words a person can act on.
         message: String,
         /// The last lines it printed, oldest first.
-        #[serde(default)]
         lines: Vec<String>,
     },
 }

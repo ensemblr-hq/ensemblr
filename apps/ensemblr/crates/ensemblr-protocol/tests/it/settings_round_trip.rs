@@ -32,11 +32,10 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
-    FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, GhOwner,
-    GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget,
-    OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey,
-    RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
-    SettingsResponse, SettingsUpdate,
+    FilesIndex, ForgeOwner, ForgeOwnerKind, ForgeRepoInfo, ForgeTarget, ForgeVisibility, Hit,
+    IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview, MergeToken, OpenTarget, OwnerBlock,
+    PaletteResults, PublishProblem, RemoteFolder, RepoFile, RepoKey, RepoKeyView, RepoSettingsView,
+    SettingsFailure, SettingsNotice, SettingsRequest, SettingsResponse, SettingsUpdate,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
 use serde::Serialize;
@@ -96,6 +95,8 @@ fn snapshot() -> Box<ConfigSnapshot> {
     })
 }
 
+/// Returns a setup report of two sample checks: a Codex warning with a version
+/// and a program fact, and a failed root check with a size and a path fact.
 fn report() -> SetupReport {
     SetupReport {
         ready: true,
@@ -132,7 +133,7 @@ fn report() -> SetupReport {
                 role: Role::Needed,
                 relevant: true,
                 fixes: vec![Fix::ChooseRoot],
-                facts: vec![Fact::Bytes(10), Fact::Count(2), Fact::Path(path())],
+                facts: vec![Fact::Bytes(10), Fact::Path(path())],
                 checked_at_ms: None,
             },
         ],
@@ -186,7 +187,8 @@ fn repo_view() -> Box<RepoSettingsView> {
     })
 }
 
-/// The wire tag of a `SettingsRequest`, written by hand so a new variant fails to compile here.
+/// The wire tag of `request`, written by hand so a new variant fails to
+/// compile here. Returns the tag.
 const fn request_tag(request: &SettingsRequest) -> &'static str {
     match request {
         SettingsRequest::SubscribeConfig => "subscribe_config",
@@ -203,34 +205,11 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::StartFix { .. } => "start_fix",
         SettingsRequest::StopFix { .. } => "stop_fix",
         SettingsRequest::DiagnosticsBundle { .. } => "diagnostics_bundle",
-        rest => request_tag_rest(rest),
-    }
-}
-
-/// The tags of the `SettingsRequest` variants `request_tag` leaves to this one.
-const fn request_tag_rest(request: &SettingsRequest) -> &'static str {
-    match request {
-        SettingsRequest::SubscribeConfig
-        | SettingsRequest::PatchConfig { .. }
-        | SettingsRequest::ListForgeOwners { .. }
-        | SettingsRequest::ListForgeRepositories { .. }
-        | SettingsRequest::ForgeAvatar { .. }
-        | SettingsRequest::ForgeProjectAvatar { .. }
-        | SettingsRequest::FinishOnboarding
-        | SettingsRequest::CheckRoot { .. }
-        | SettingsRequest::SetRoot { .. }
-        | SettingsRequest::SubscribeSetup
-        | SettingsRequest::RecheckSetup { .. }
-        | SettingsRequest::StartFix { .. }
-        | SettingsRequest::StopFix { .. }
-        | SettingsRequest::DiagnosticsBundle { .. } => request_tag(request),
         SettingsRequest::CompactStore => "compact_store",
         SettingsRequest::PaletteSearch { .. } => "palette_search",
         SettingsRequest::ListOpenTargets { .. } => "list_open_targets",
         SettingsRequest::OpenIn { .. } => "open_in",
         SettingsRequest::OpenRemote { .. } => "open_remote",
-        SettingsRequest::ListGhOwners => "list_gh_owners",
-        SettingsRequest::ListGhRepositories { .. } => "list_gh_repositories",
         SettingsRequest::CreateProject { .. } => "create_project",
         SettingsRequest::GhAvatar { .. } => "gh_avatar",
         SettingsRequest::ReadRepoSettings { .. } => "read_repo_settings",
@@ -240,7 +219,8 @@ const fn request_tag_rest(request: &SettingsRequest) -> &'static str {
     }
 }
 
-/// The wire tag of a `SettingsResponse`, written by hand so a new variant fails to compile here.
+/// Returns the wire tag of `response`, written by hand so a new variant fails
+/// to compile here.
 const fn response_tag(response: &SettingsResponse) -> &'static str {
     match response {
         SettingsResponse::ConfigSubscribed { .. } => "config_subscribed",
@@ -254,8 +234,6 @@ const fn response_tag(response: &SettingsResponse) -> &'static str {
         SettingsResponse::Compacted { .. } => "compacted",
         SettingsResponse::PaletteResults { .. } => "palette_results",
         SettingsResponse::OpenTargets { .. } => "open_targets",
-        SettingsResponse::GhOwners { .. } => "gh_owners",
-        SettingsResponse::GhRepositories { .. } => "gh_repositories",
         SettingsResponse::GhAvatar { .. } => "gh_avatar",
         SettingsResponse::ProjectCreated { .. } => "project_created",
         SettingsResponse::RepoSettings { .. } => "repo_settings",
@@ -393,10 +371,6 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
             },
             launch: LaunchEnv::default(),
         },
-        SettingsRequest::ListGhOwners,
-        SettingsRequest::ListGhRepositories {
-            owner: Some("theswisscheese".to_owned()),
-        },
         SettingsRequest::CreateProject {
             name: "notes".to_owned(),
             parent: Some(path()),
@@ -445,10 +419,6 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
 }
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one entry per response, listed so a new one cannot be forgotten"
-)]
 fn every_settings_response_reads_back_through_the_shared_enum() {
     let info = ProjectInfo {
         id: project(),
@@ -502,7 +472,7 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
                 path: "group/sub".to_owned(),
                 name: "Sub".to_owned(),
                 kind: ForgeOwnerKind::Group,
-                blocked: None,
+                blocked: Some(OwnerBlock::OwnersOnly),
             }],
             last: Some("group/sub".to_owned()),
         },
@@ -512,22 +482,6 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
                 description: None,
                 visibility: ForgeVisibility::Internal,
                 updated_at: Some("2026-12-11T10:00:00Z".to_owned()),
-            }],
-        },
-        SettingsResponse::GhOwners {
-            owners: vec![GhOwner {
-                login: "theswisscheese".to_owned(),
-                kind: OwnerKind::Organization,
-                blocked: Some(OwnerBlock::OwnersOnly),
-            }],
-            last: None,
-        },
-        SettingsResponse::GhRepositories {
-            repositories: vec![GhRepo {
-                name_with_owner: "ensemblr-hq/ensemblr".to_owned(),
-                description: None,
-                private: true,
-                updated_at: Some("2026-10-24T12:00:00Z".to_owned()),
             }],
         },
         SettingsResponse::GhAvatar { path: Some(path()) },
@@ -620,22 +574,6 @@ fn every_settings_notice_reads_back_through_the_shared_enum() {
         SettingsNotice::UnregisteredClonesFound { count: 1 },
     ];
     check_all(samples, "code", notice_tag, Notice::Settings);
-}
-
-#[test]
-fn a_clone_without_a_destination_still_reads() {
-    let read: Request = serde_json::from_value(json!({
-        "type": "clone_project",
-        "repository": "ensemblr-hq/ensemblr",
-    }))
-    .unwrap();
-    assert_eq!(
-        read,
-        Request::CloneProject {
-            repository: "ensemblr-hq/ensemblr".to_owned(),
-            destination: None,
-        }
-    );
 }
 
 #[test]

@@ -11,14 +11,18 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use ensemblr_core::env::{
-    FAKE_HARNESS, FAKE_RATE, FAKE_SCRIPTS, FAKE_SEED, FAKE_STALL_MS, FAKE_STAMP_EVERY,
-};
 use ensemblr_core::paths::Places;
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_daemon::{Config, FakeEnvError, fake_from_env};
 use ensemblr_protocol::{Failure, NewSession, Request};
+
+const FAKE_HARNESS: &str = "ENSEMBLR_FAKE_HARNESS";
+const FAKE_SCRIPTS: &str = "ENSEMBLR_FAKE_SCRIPTS";
+const FAKE_RATE: &str = "ENSEMBLR_FAKE_RATE";
+const FAKE_SEED: &str = "ENSEMBLR_FAKE_SEED";
+const FAKE_STAMP_EVERY: &str = "ENSEMBLR_FAKE_STAMP_EVERY";
+const FAKE_STALL_MS: &str = "ENSEMBLR_FAKE_STALL_MS";
 
 /// The scripts the daemon's tests and the bench play.
 fn scripts() -> String {

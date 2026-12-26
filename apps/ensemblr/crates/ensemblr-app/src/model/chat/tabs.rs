@@ -347,10 +347,10 @@ pub(crate) const fn slot_width(kind: Kind, active: bool, label: f32, divider: bo
     shown_width(kind, active, label) + if divider { DIVIDER_ROOM } else { 0. }
 }
 
-/// Whether `state` is a Session working or waiting on the user.
+/// Whether `state` is a Session working or waiting on the user: a plan waiting
+/// for review still holds its turn for the tab strip. Returns the answer.
 pub(crate) const fn is_working(state: &SessionState) -> bool {
-    // A plan waiting for review still holds its turn for the tab strip.
-    crate::model::workspaces::in_turn(state) || matches!(state, SessionState::AwaitingPlanReview)
+    state.in_turn() || matches!(state, SessionState::AwaitingPlanReview)
 }
 
 /// Whether `summary`'s tab can be closed: a root's always (it asks first

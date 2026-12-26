@@ -574,6 +574,8 @@ fn daemon_with_both_harnesses() -> FakeDaemon {
             },
             "models": [],
             "installed_harnesses": ["claude-code", "codex"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         Some("create_task") => json!({"ok": {
             "type": "task",
@@ -615,6 +617,8 @@ fn daemon_with_claude_signed_out(saved: Option<&'static str>) -> FakeDaemon {
             },
             "models": [],
             "installed_harnesses": ["claude-code", "codex"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         Some("check_setup") => json!({"ok": {"type": "setup", "check": {
             "claude": {
@@ -625,6 +629,7 @@ fn daemon_with_claude_signed_out(saved: Option<&'static str>) -> FakeDaemon {
                 "outdated": false,
                 "account": null,
                 "sign_in": null,
+                "fixes": {"install_ways": [], "install": null},
                 "restarting": false,
             },
             "harnesses": [{

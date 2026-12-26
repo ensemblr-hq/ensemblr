@@ -2,22 +2,18 @@
 //! this machine, what only the app knows, and the report "Copy
 //! diagnostics" builds from both (ADR 0040).
 
-use std::time::Duration;
-
 use concierge_client::Diagnostics;
 use concierge_client::report::Report;
-use gpui::{App, ClipboardItem, Context, Entity, Subscription, Task};
+use ensemblr_ui::copied;
+use gpui::{App, Context, Entity, Subscription, Task};
 
 use crate::app::APP_ID;
 #[cfg(target_os = "linux")]
 use crate::layer_shell;
-use crate::model::about::{Build, Install, VersionInfo};
+use crate::model::about::{Build, VersionInfo, current_install};
 use crate::model::diagnostics::{AppFacts, LayerShell, connection_text, portal_text, report};
 use crate::model::status::Connection;
 use crate::state::app::AppState;
-
-/// How long "Copied" shows after a copy.
-pub(crate) const COPIED_FOR: Duration = Duration::from_secs(2);
 
 /// The daemon's diagnostics, read when the pane opens and on Refresh.
 pub(crate) struct DiagnosticsModel {
@@ -166,19 +162,11 @@ impl DiagnosticsModel {
         report(&self.app_facts(cx), daemon, now_ms)
     }
 
-    /// Puts the report on the clipboard and says so for a moment.
+    /// Puts the report, dated `now_ms`, on the clipboard through `cx` and says
+    /// so for a moment.
     pub(crate) fn copy_report(&mut self, now_ms: u64, cx: &mut Context<'_, Self>) {
         let text = self.report(now_ms, cx).to_text();
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.copied = true;
-        self.clearing = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.clearing = Some(copied::copy(self, text, |this| &mut this.copied, cx));
     }
 }
 
@@ -186,7 +174,7 @@ impl DiagnosticsModel {
 pub(crate) fn version_info(app: &AppState) -> VersionInfo {
     VersionInfo {
         build: Build::current(),
-        install: Install::current(),
+        install: current_install(),
         app_id: APP_ID,
         daemon: app.client().and(app.daemon_version()).map(str::to_owned),
     }

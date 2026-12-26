@@ -1,6 +1,5 @@
 //! How things look in a terminal.
 
-use std::error::Error;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -38,24 +37,7 @@ pub(crate) const fn access_level(level: AccessLevel) -> &'static str {
     }
 }
 
-pub(crate) use ensemblr_base::visible;
-
-/// An error and its sources, one after the other. The daemon's messages
-/// are in it, so it's made [`visible`].
-pub(crate) fn error_chain(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        let cause_text = cause.to_string();
-        // thiserror's `transparent` repeats the inner message.
-        if !text.ends_with(&cause_text) {
-            text.push_str(": ");
-            text.push_str(&cause_text);
-        }
-        source = cause.source();
-    }
-    visible(&text)
-}
+pub(crate) use ensemblr_base::{error_chain, visible};
 
 /// Milliseconds since the Unix epoch, now.
 pub(crate) fn now_millis() -> u64 {

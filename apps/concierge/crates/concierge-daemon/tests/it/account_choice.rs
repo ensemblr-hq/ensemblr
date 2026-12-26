@@ -75,19 +75,13 @@ async fn default_account(client: &Client) -> AccountChoice {
         .unwrap()
 }
 
-/// Makes `account` the Default Account.
+/// Makes `account` the Default Account through `client`, and returns the
+/// defaults or the refusal.
 async fn set_default(
     client: &Client,
     account: AccountChoice,
 ) -> Result<NewTaskDefaults, ClientError> {
-    let current = client.new_task_defaults().await?.defaults;
-    let set = client
-        .set_new_task_defaults(NewTaskDefaults {
-            account: Some(account),
-            ..current
-        })
-        .await?;
-    Ok(set.defaults)
+    Ok(client.set_default_account(account).await?.defaults)
 }
 
 /// A daemon signed in to two Accounts, A first, and a Machine of each.

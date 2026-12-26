@@ -1,4 +1,5 @@
 use concierge_client::TaskListEvent;
+use ensemblr_ui::test_support::draw;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -18,6 +19,7 @@ fn daemon() -> FakeDaemon {
                 "name": "tax-prep",
                 "description": "Prepares taxes.",
                 "enabled": true,
+                "account": "this-machine",
             }],
             "directory": "/data/concierge/skills",
             "harnesses": [{
@@ -32,14 +34,6 @@ fn daemon() -> FakeDaemon {
         }}}),
         _ => refused("unsupported", "not in this test"),
     })
-}
-
-/// Lays the window out again, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// Settings open on the Skills section in a window of its own, connected

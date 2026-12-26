@@ -123,18 +123,15 @@ pub(crate) fn settings(
     ))
 }
 
-/// The plain variables of the layers, lowest first as the settings pane
+/// Returns the plain variables of `layers`, lowest first as the settings pane
 /// shows them: the defaults in `config.json`, `repositoryDefaults`, the last
 /// matching rule, the personal layer, the committed one. Terminals, scripts
 /// and Sessions all start from it.
 pub(crate) fn plain_variables(layers: &LayerData) -> BTreeMap<String, String> {
     let config = &layers.config;
-    let rule = config
-        .repository_rules
-        .iter()
-        .rev()
-        .filter(|rule| rule.applies_to(&layers.project_path))
-        .find_map(|rule| rule.settings.environment_variables.as_ref());
+    let rule = config.rule_value(&layers.project_path, |settings| {
+        settings.environment_variables.as_ref()
+    });
     let mut variables = config.environment.clone();
     for layer in [
         config.repository_defaults.environment_variables.as_ref(),

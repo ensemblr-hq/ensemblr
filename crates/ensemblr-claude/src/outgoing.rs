@@ -5,7 +5,7 @@
 //! and which the live smoke test sends.
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_harness::{PermissionDecision, PermissionMode, TOOL_GATE_TIMEOUT};
+use ensemblr_harness::{PermissionDecision, TOOL_GATE_TIMEOUT};
 use serde_json::{Map, Value, json};
 
 use crate::control::GATE_CALLBACK;
@@ -25,8 +25,6 @@ pub(crate) enum Request {
     },
     /// Stops the turn in progress.
     Interrupt,
-    /// Switches the permission mode for the rest of the session.
-    SetPermissionMode(PermissionMode),
     /// Switches the model from the next turn on; `None` goes back to the
     /// default.
     SetModel(Option<String>),
@@ -70,7 +68,8 @@ pub(crate) fn user_message(text: &str) -> String {
     .to_string()
 }
 
-/// Encodes the session's control `request` with its correlation id for stdin.
+/// Encodes the session's control `request` with its correlation id
+/// `request_id` for stdin, and returns the line.
 ///
 /// The SDK's `PreToolUse` hook omits the matcher so it applies to every tool.
 /// Claude Code 2.1.310 accepts a string or an absent matcher. Its timeout
@@ -114,9 +113,6 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
             Value::Object(body)
         }
         Request::Interrupt => json!({"subtype": "interrupt"}),
-        Request::SetPermissionMode(mode) => {
-            json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
-        }
         Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
         Request::SetModel(None) => json!({"subtype": "set_model"}),
         Request::SetEffort(level) => json!({
@@ -206,7 +202,7 @@ pub(crate) fn error_answer(request_id: &str, error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use ensemblr_base::ThinkingLevel;
-    use ensemblr_harness::{PermissionDecision, PermissionMode};
+    use ensemblr_harness::PermissionDecision;
     use serde_json::Value;
 
     use super::{
@@ -218,23 +214,11 @@ mod tests {
     /// mode switches and two interrupts.
     const RECORDED: &str = include_str!("../tests/fixtures/session.input.jsonl");
 
-    fn mode(name: &str) -> PermissionMode {
-        [
-            PermissionMode::Default,
-            PermissionMode::AcceptEdits,
-            PermissionMode::Plan,
-            PermissionMode::DontAsk,
-            PermissionMode::Auto,
-            PermissionMode::BypassPermissions,
-        ]
-        .into_iter()
-        .find(|mode| mode.as_str() == name)
-        .unwrap()
-    }
-
-    /// Rebuilds a recorded line from its own fields with this module.
-    fn rebuild(recorded: &Value) -> String {
-        match recorded["type"].as_str().unwrap() {
+    /// Rebuilds the line `recorded` from its own fields with this module.
+    /// Returns it, `None` for a permission mode switch, which the driver no
+    /// longer sends.
+    fn rebuild(recorded: &Value) -> Option<String> {
+        Some(match recorded["type"].as_str().unwrap() {
             "user" => user_message(recorded["message"]["content"][0]["text"].as_str().unwrap()),
             "control_request" => {
                 let request = &recorded["request"];
@@ -244,9 +228,7 @@ mod tests {
                         per_task_stop: false,
                     },
                     "interrupt" => Request::Interrupt,
-                    "set_permission_mode" => {
-                        Request::SetPermissionMode(mode(request["mode"].as_str().unwrap()))
-                    }
+                    "set_permission_mode" => return None,
                     other => panic!("unexpected request {other}"),
                 };
                 control_request(recorded["request_id"].as_str().unwrap(), request)
@@ -265,7 +247,7 @@ mod tests {
                 permission_answer(response["request_id"].as_str().unwrap(), decision, &asked)
             }
             other => panic!("unexpected line type {other}"),
-        }
+        })
     }
 
     #[test]
@@ -273,11 +255,14 @@ mod tests {
         let mut lines = 0;
         for line in RECORDED.lines() {
             let recorded: Value = serde_json::from_str(line).unwrap();
-            let ours: Value = serde_json::from_str(&rebuild(&recorded)).unwrap();
+            let Some(rebuilt) = rebuild(&recorded) else {
+                continue;
+            };
+            let ours: Value = serde_json::from_str(&rebuilt).unwrap();
             assert_eq!(ours, recorded, "{line}");
             lines += 1;
         }
-        assert_eq!(lines, 11);
+        assert_eq!(lines, 9);
     }
 
     #[test]

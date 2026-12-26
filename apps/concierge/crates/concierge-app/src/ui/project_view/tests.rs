@@ -32,8 +32,8 @@ fn taxes(name: &str) -> ProjectInfo {
     }
 }
 
-/// What the fake daemon answers the screen's reads with, and a renamed
-/// Project for a rename.
+/// What the fake daemon answers `request` with: the screen's reads, and a
+/// renamed Project for a rename.
 fn answer(request: &Value) -> Value {
     match request["type"].as_str() {
         Some("project_outputs") => json!({"ok": {"type": "project_outputs", "outputs": [{
@@ -51,7 +51,8 @@ fn answer(request: &Value) -> Value {
         Some("rename_project") => json!({"ok": {"type": "project",
             "project": serde_json::to_value(taxes(request["name"].as_str().unwrap_or_default())).unwrap()}}),
         Some("detach_project_folder") => json!({"ok": {"type": "project",
-            "project": {"id": project_id().to_string(), "name": "Taxes", "folders": []}}}),
+            "project": {"id": project_id().to_string(), "name": "Taxes", "folders": [], "read_only": [],
+                "places": [], "conflicts": [], "account": "this-machine", "ensemblr_projects": []}}}),
         Some("list_projects") => json!({"ok": {"type": "projects", "projects": [taxes("Taxes")]}}),
         _ => refused("unsupported", "not in this test"),
     }
@@ -187,6 +188,7 @@ fn with_ensemblr(state: &Value) -> FakeDaemon {
             "name": "ensemblr",
             "kind": "app_on_this_computer",
             "status": "failed",
+            "tools": [],
             "default": "off",
             "inherited": "off",
             "effective": "off",

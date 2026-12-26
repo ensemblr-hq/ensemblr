@@ -232,7 +232,7 @@ mod tests {
 
     use ensemblr_base::SessionId;
     use ensemblr_harness::{
-        Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
+        Backend, Event, Exit, PendingMcpStatus, PendingTitle, PermissionDecision,
         PermissionRequestId, Session, SessionError, SessionOptions, SessionStart, SpawnSettings,
         StartError,
     };
@@ -317,11 +317,6 @@ mod tests {
 
         /// Stops background work identified by `id`, or returns the control failure.
         async fn stop_background(&mut self, _id: &str) -> Result<(), SessionError> {
-            Ok(())
-        }
-
-        /// Applies `mode` to subsequent operations, or returns the control failure.
-        async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
             Ok(())
         }
 

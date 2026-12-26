@@ -520,7 +520,8 @@ pub fn candidates(paths: &[&OsStr]) -> Vec<PathBuf> {
     platform::candidates(paths)
 }
 
-async fn is_executable(path: &Path) -> bool {
+/// Whether `path` is a file someone can run.
+pub async fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     tokio::fs::metadata(path)
         .await

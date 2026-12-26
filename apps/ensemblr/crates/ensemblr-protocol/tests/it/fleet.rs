@@ -15,19 +15,11 @@ use ensemblr_protocol::{
     ListenSetting, MachineKey, Removal, Request, Response, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
     TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
 };
-use serde_json::{Value, json};
+use serde_json::json;
+
+use super::agent::round_trip;
 
 const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
-
-fn round_trip<T>(value: &T) -> Value
-where
-    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    let back: T = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(&back, value);
-    json
-}
 
 fn key(byte: u8) -> MachineKey {
     MachineKey([byte; 32])
@@ -120,19 +112,6 @@ fn every_fleet_answer_reads_back_under_its_name() {
     let framed = round_trip(&Response::Fleet(FleetResponse::View(view())));
     assert_eq!(framed["type"], "fleet");
     assert_eq!(framed["answer"], "view");
-}
-
-#[test]
-fn a_view_before_the_machine_joins_has_no_entry() {
-    let view = FleetView {
-        me: None,
-        list: FleetList::default(),
-        listening: Vec::new(),
-        setting: ListenSetting::default(),
-        listen_problem: None,
-    };
-
-    assert_eq!(round_trip(&view)["me"], Value::Null);
 }
 
 #[test]

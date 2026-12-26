@@ -7,6 +7,8 @@
 
 use std::collections::BTreeSet;
 
+use ensemblr_base::capitalised;
+
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -215,11 +217,7 @@ fn slug_words(label: &str, words: &[&str]) -> String {
 /// Joins `words` with spaces and capitalises the first character if it is
 /// a letter, of any script: "über cool" is "Über cool".
 fn capitalised_words(words: &[&str]) -> String {
-    let name = words.join(" ");
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+    capitalised(&words.join(" "))
 }
 
 /// The longest start of `text` that is at most `max` characters and ends

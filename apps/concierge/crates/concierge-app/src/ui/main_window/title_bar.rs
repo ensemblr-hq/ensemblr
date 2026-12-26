@@ -16,11 +16,10 @@
 // The band's geometry, shared with Ensemblr (ADR 0119).
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::state::Fill;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
-use ensemblr_ui::title_bar::{Chrome, HEIGHT};
+use ensemblr_ui::title_bar::{Chrome, HEIGHT, control_surface, double_click};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -174,7 +173,7 @@ impl MainWindow {
             }))
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {
-                    double_click(window);
+                    double_click(Chrome::of(window), window);
                 }
             })
             .when(decorated, |bar| {
@@ -338,19 +337,6 @@ impl MainWindow {
     }
 }
 
-/// What a double click on the title bar does: maximize on Linux, and on
-/// macOS what the system setting says.
-///
-/// # Parameters
-/// - `window`: the window the click landed in.
-fn double_click(window: &Window) {
-    if cfg!(target_os = "macos") {
-        window.titlebar_double_click();
-    } else {
-        window.zoom_window();
-    }
-}
-
 /// A title bar control that runs `press`, square with the corners the app's
 /// buttons have, drawn at `scale`. Close turns red under the pointer; the
 /// others only light up, as far as a selected row. `id` also probes it, for
@@ -375,32 +361,9 @@ fn control(
     press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Reachable {
-    let theme = cx.theme();
-    let (hover, hover_text) = if close {
-        ensemblr_ui::state::danger_hover(cx)
-    } else {
-        (Fill::Selected.color(cx), theme.foreground)
-    };
-    div()
-        .probe(id)
-        .id(id)
+    control_surface(div().probe(id).id(id), close, press, cx)
         .reachable()
         .size(px(side))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme.radius)
-        .text_color(theme.muted_foreground)
-        .hover(move |style| style.bg(hover).text_color(hover_text))
-        .active(|style| style.opacity(0.8))
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            press(window, cx);
-        })
         .child(match glyph {
             Glyph::Mark => Icon::new(icon).xsmall(),
             Glyph::Row => Icon::new(icon).medium(),

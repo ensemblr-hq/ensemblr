@@ -77,9 +77,7 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
         AutomationRequest::RunNow {
             project,
             automation,
-        } => run_now(shared, project, automation)
-            .await
-            .map_err(Denied::Refused),
+        } => run_now(shared, project, automation).await,
         AutomationRequest::Logs {
             project,
             automation,
@@ -91,6 +89,7 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
         .map_err(|denied| match denied {
             Denied::Removed(project) => Failure::UnknownProject { project },
             Denied::Refused(failure) => Failure::Automation(failure),
+            Denied::Queue(failure) => failure,
         })
 }
 
@@ -100,6 +99,8 @@ enum Denied {
     Removed(ProjectId),
     /// An [`AutomationFailure`] says why.
     Refused(AutomationFailure),
+    /// The compute queue refused the run's job, with its own refusal.
+    Queue(Failure),
 }
 
 impl From<AutomationFailure> for Denied {
@@ -353,13 +354,17 @@ fn one(
         .ok_or(AutomationFailure::Unknown { automation })
 }
 
-/// `RunNow`: queues a run of an enabled, unchanged automation while no run
-/// holds the Project.
+/// `RunNow`: queues in `shared` a run of `project`'s `automation`, if it is
+/// enabled and unchanged and no run holds the Project.
+///
+/// # Errors
+///
+/// [`Denied`] when the run can't be queued.
 async fn run_now(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<AutomationResponse, AutomationFailure> {
+) -> Result<AutomationResponse, Denied> {
     check_runnable(shared, project, automation)?;
     let now = shared.automations.now();
     match run::start(shared, project, automation, Mode::RunNow, now).await {
@@ -408,16 +413,20 @@ fn check_runnable(
     }
 }
 
-/// What the user is told when [`run::start`] refused.
-fn refusal(automation: AutomationName, refused: Refused) -> AutomationFailure {
-    match refused {
+/// What the user is told when [`run::start`] refused `automation` with
+/// `refused`: the compute queue's own refusal as it is, anything else as an
+/// [`AutomationFailure`].
+fn refusal(automation: AutomationName, refused: Refused) -> Denied {
+    let failure = match refused {
         Refused::Busy { running } => AutomationFailure::Busy { running },
         Refused::Unknown => AutomationFailure::Unknown { automation },
         Refused::Off => AutomationFailure::Off { automation },
         Refused::Changed | Refused::NotDue => AutomationFailure::Changed { automation },
-        Refused::Fetch(reason) | Refused::Queue(reason) => AutomationFailure::NoCheckout { reason },
+        Refused::Fetch(reason) => AutomationFailure::NoCheckout { reason },
         Refused::Store => AutomationFailure::StoreFailed,
-    }
+        Refused::Queue(failure) => return Denied::Queue(failure),
+    };
+    Denied::Refused(failure)
 }
 
 /// `Logs`: a run's record and the end of its log.

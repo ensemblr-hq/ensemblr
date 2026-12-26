@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr가 해당 폴더를 읽을 수 없어요.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = 설치된 Ensemblr에서만 이 작업을 할 수 있습니다.
-failures-cutover-unsupported-platform = 이 운영체제에서는 Ensemblr 0.2의 항목을 추가할 수 없습니다.
 failures-cutover-legacy-running = Ensemblr 0.2를 종료한 뒤 다시 확인하세요.
 failures-cutover-stale-plan = 검토한 뒤 Ensemblr 0.2의 파일이 변경되었습니다. 계획을 적용하기 전에 다시 확인하세요.
 failures-cutover-unsafe-source = Ensemblr 0.2 폴더의 경로가 안전하지 않습니다. 다른 폴더를 선택하세요.
@@ -120,14 +119,12 @@ failures-invalid-reply = 답변이 질문에 맞지 않아요.
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } 하네스가 { $setting ->
     [model] 모델을
-    [thinking] 사고 수준을
-    *[permission] 권한 모드를
+   *[thinking] 사고 수준을
     } { $value }(으)로 바꾸지 못했어요.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } 하네스가 { $setting ->
     [model] 모델
-    [thinking] 사고 수준
-    *[permission] 권한 모드
+   *[thinking] 사고 수준
     } 변경을 적용하지 못했어요.
 
 # Toast: git, GitHub, branches and names.

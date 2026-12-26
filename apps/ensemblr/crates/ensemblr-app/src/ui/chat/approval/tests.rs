@@ -2,6 +2,7 @@
 //! one at a time, and only by its buttons.
 
 use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_ui::test_support::draw as drawn;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::ApprovalCard;
@@ -141,13 +142,6 @@ fn rooted(
     (made.expect("the window built its card"), window)
 }
 
-fn drawn(window: &mut VisualTestContext) {
-    window.run_until_parked();
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
-}
-
 #[gpui::test]
 fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut TestAppContext) {
     let (card, window) = rooted(fixtures::approvals(), cx);
@@ -169,26 +163,14 @@ fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut Te
     );
 }
 
-/// Clicks the shown request's Allow button with `count` in `window`.
+/// Clicks the Allow button of `request`, the shown one, in `window` as the
+/// `count`th click of a run.
 fn click_allow(request: &str, count: usize, window: &mut VisualTestContext) {
     window.update(|window, cx| window.draw(cx).clear(cx));
     let position = ensemblr_ui::probe::bounds(&format!("approval-allow-{request}"))
         .expect("Allow is drawn")
         .center();
-    window.simulate_event(gpui::MouseDownEvent {
-        position,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: count,
-        first_mouse: false,
-    });
-    window.simulate_event(gpui::MouseUpEvent {
-        position,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: count,
-    });
-    window.run_until_parked();
+    ensemblr_ui::test_support::click_as(position, count, window);
 }
 
 #[gpui::test]

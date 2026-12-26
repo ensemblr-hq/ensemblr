@@ -1,7 +1,8 @@
-//! How well a path matches what the user typed after `@`: Concierge's
-//! subsequence scorer (`concierge-daemon`'s `files/search.rs`, same owner,
-//! ADR 0102), ported, with the matched characters' positions for the
-//! popup to bold.
+//! How well a path matches what the user typed after `@`: the subsequence
+//! scorer both apps share ([`fuzzy`]), with the matched characters'
+//! positions for the popup to bold.
+
+use ensemblr_base::fuzzy;
 
 /// How well a path matches: whether the query is in its last name, then
 /// how tightly. Higher is better.
@@ -32,48 +33,14 @@ fn starts_with(text: &str, query: &[char]) -> bool {
     query.iter().all(|wanted| lower.next() == Some(*wanted))
 }
 
-/// Points for finding `query`'s characters in `text` in order, taking each
-/// at the first place it fits: one per character, more for one that
-/// follows the last match directly or starts a word; and the positions,
-/// in characters, where they were found. `None` when not all are there.
+/// [`fuzzy::subsequence`]'s points and the positions, in characters, where
+/// `query` was found in `text`. `None` when not all of it is there.
 fn subsequence(query: &[char], text: &str) -> Option<(i64, Vec<u32>)> {
-    let mut points = 0_i64;
     let mut positions = Vec::with_capacity(query.len());
-    let mut wanted = query.iter().peekable();
-    let mut previous: Option<char> = None;
-    let mut matched_previous = false;
-    for (index, character) in text.chars().enumerate() {
-        let Some(&&next) = wanted.peek() else {
-            break;
-        };
-        let matches = character.to_lowercase().eq(std::iter::once(next));
-        if matches {
-            points += 1;
-            if matched_previous {
-                points += 4;
-            }
-            if starts_word(previous, character) {
-                points += 6;
-            }
-            positions.push(u32::try_from(index).unwrap_or(u32::MAX));
-            wanted.next();
-        }
-        matched_previous = matches;
-        previous = Some(character);
-    }
-    wanted.peek().is_none().then_some((points, positions))
-}
-
-/// Whether `character` starts a word after `previous`: at the start, after
-/// a separator, or an upper-case letter after a lower-case one.
-fn starts_word(previous: Option<char>, character: char) -> bool {
-    match previous {
-        None => true,
-        Some(previous) => {
-            matches!(previous, '/' | '_' | '-' | '.' | ' ')
-                || (previous.is_lowercase() && character.is_uppercase())
-        }
-    }
+    let points = fuzzy::subsequence(query, text, |index| {
+        positions.push(u32::try_from(index).unwrap_or(u32::MAX));
+    })?;
+    Some((points, positions))
 }
 
 #[cfg(test)]

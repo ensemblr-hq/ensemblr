@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::common::own_after;
 use crate::common::{
     Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
 };
@@ -405,13 +406,14 @@ fn forged(rng: &mut Rng) -> Vec<Replicated> {
         .collect()
 }
 
+/// A random event of any group, drawn from `rng`. Returns it.
 fn event(rng: &mut Rng) -> Event {
     match rng.below(10) {
         0..=1 => project_event(rng).into(),
         2..=4 => task_event(rng).into(),
         5..=6 => activity(rng).into(),
         7 => automation_event(rng).into(),
-        _ => files_event(rng).into(),
+        _ => Event::Files(files_event(rng)),
     }
 }
 
@@ -640,17 +642,12 @@ fn trade_everything(writers: &mut [Writer]) {
     }
 }
 
-/// Each Machine's own events, in the order it wrote them, and the forged
-/// ones as one more Machine's.
+/// The events of each of `writers`, its own in the order it wrote them, and the
+/// `forged` ones as one more Machine's. Returns one list per Machine.
 fn logs(writers: &[Writer], forged: &[Replicated]) -> Vec<Vec<Replicated>> {
     writers
         .iter()
-        .map(|writer| {
-            writer
-                .store
-                .own_events_after(0, usize::MAX, usize::MAX)
-                .unwrap()
-        })
+        .map(|writer| own_after(&writer.store, 0, usize::MAX, usize::MAX).unwrap())
         .chain([forged.to_vec()])
         .collect()
 }

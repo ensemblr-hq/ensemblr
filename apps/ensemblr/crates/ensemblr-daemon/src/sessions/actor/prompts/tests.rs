@@ -227,7 +227,7 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
             &fixture.shared,
             session,
             (&[Message::text("edit")], &[Some(id)]),
-            Some(&[id]),
+            &[id],
         )
         .is_err()
     );
@@ -251,7 +251,7 @@ async fn recovering_a_prepared_prompt_removes_its_queue_row_before_edits() {
         &shared,
         session,
         (&[Message::text("edit")], &[Some(id)]),
-        Some(&[id]),
+        &[id],
     )
     .unwrap();
     assert_eq!(feed.detail().queue, queue);
@@ -314,7 +314,7 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
             &[first.clone(), changed.clone(), third.clone()],
             &base.map(Some),
         ),
-        Some(&base),
+        &base,
     )
     .unwrap();
     assert_eq!(
@@ -329,7 +329,7 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
             &[first.clone(), third.clone(), changed.clone()],
             &[Some(a), Some(c), Some(b)],
         ),
-        Some(&base),
+        &base,
     )
     .unwrap();
     assert_eq!(queue(), [(c, third.text.clone()), (b, changed.text)]);
@@ -338,7 +338,7 @@ async fn a_stale_edit_applies_to_the_remaining_queue() {
         shared,
         session,
         (&[first, third.clone()], &[Some(a), Some(c)]),
-        Some(&base),
+        &base,
     )
     .unwrap();
     assert_eq!(queue(), [(c, third.text)]);
@@ -546,7 +546,7 @@ async fn a_claimed_queue_row_refuses_edits_until_delivery_resolves() {
             shared,
             feed.id(),
             (&[Message::text("new")], &[Some(id)]),
-            Some(&[id]),
+            &[id],
         )
     };
     assert_eq!(text.text, "old");

@@ -235,6 +235,8 @@ settings-m-storage-trashed = 已将 { $count } 项（{ $size }）移至废纸篓
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = 剩余文件都在你的文件夹或主目录中，请逐个移除。
 
+settings-m-storage-hidden-tasks = 已隐藏 { $count } 个磁盘上没有任何内容的已删除任务。
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count } 个任务，{ $size }
 
@@ -354,6 +356,7 @@ settings-m-network-reached-folder-access-through = 文件夹访问已能通过 `
 settings-m-about-development-build = 开发版
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac 应用
 settings-m-about-install-source = 从源代码构建
 
 # Copied version info line. { $build } is a commit and date, or the development build text.

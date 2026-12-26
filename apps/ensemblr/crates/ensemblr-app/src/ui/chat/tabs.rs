@@ -22,6 +22,7 @@ use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::language::FollowsLanguage as _;
+use ensemblr_ui::measure::advance_width;
 use ensemblr_ui::nested::Inner;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
@@ -789,27 +790,20 @@ fn worktree_line(
     ))
 }
 
-/// How wide a tab labelled `label` is, its label measured in the tab's
-/// own type: body size at the medium weight, with an `unread` dot's room
-/// after it. The estimate stands in only where the font can't be found.
+/// How wide a tab labelled `label` is, its label measured in the tab's own
+/// type, as `cx`'s theme gives it: body size at the medium weight, with an
+/// `unread` dot's room after it. The estimate stands in only where the font
+/// can't be found.
+///
+/// Shaping kerns and rounds past the sum of advances, so a word's room is
+/// added and the title never ends in an ellipsis it doesn't need.
 fn measured_width(label: &str, unread: bool, cx: &gpui::App) -> f32 {
     let font = gpui::Font {
         weight: gpui::FontWeight::MEDIUM,
         ..gpui::font(cx.theme().font_family.clone())
     };
-    let text = cx.text_system();
-    let id = text.resolve_font(&font);
     let size = gpui::px(ensemblr_ui::type_ramp::BODY.size);
-    let advances: Option<f32> = label
-        .chars()
-        .map(|ch| {
-            text.advance(id, size, ch)
-                .ok()
-                .map(|advance| f32::from(advance.width))
-        })
-        .sum();
-    // Shaping kerns and rounds past the sum of advances: a word's room, so
-    // the title never ends in an ellipsis it doesn't need.
+    let advances = advance_width(label, &font, size, cx);
     let dot = if unread {
         tab_strip::UNREAD_DOT + ensemblr_ui::space::TIGHT
     } else {

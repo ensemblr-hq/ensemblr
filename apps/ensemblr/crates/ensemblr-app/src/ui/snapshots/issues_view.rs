@@ -105,18 +105,7 @@ pub(super) fn issues_view_mixed_chosen(
 fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {
-        capabilities: ensemblr_core::integrations::IssueCapabilities {
-            label_filter: true,
-            assignee_filter: true,
-            search: true,
-            create: true,
-            update_state: true,
-            container_filter: true,
-            update_assignee: true,
-            update_priority: true,
-            comments: true,
-            assets: true,
-        },
+        capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
         id: format!("00000000-0000-0000-0000-{n:012}").parse().unwrap(),
         organization: LinearOrganizationId::new(format!("org-{n}")),
         organization_name: organization_name.to_owned(),

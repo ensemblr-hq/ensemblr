@@ -1,7 +1,5 @@
 ## Agent control: failure notices and the confirmation card an agent's request opens.
 
-# What the daemon says when agents can't reach Ensemblr's control layer.
-control-failure-unavailable = Gli agenti al momento non possono raggiungere Ensemblr.
 # A confirmation answered or withdrawn before the user's answer arrived.
 control-failure-unknown-confirmation = La richiesta ha già ricevuto una risposta o è stata ritirata.
 

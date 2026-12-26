@@ -29,6 +29,7 @@ use rusqlite::types::ValueRef;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
+use crate::common::own_after;
 use crate::common::{TestClock, deliver, name, project_id, store_at, task, task_id};
 use crate::every_variant::every_variant;
 
@@ -168,8 +169,7 @@ fn replication(store: &Store) -> Json {
         .into_iter()
         .map(|(machine, sequence)| json!([machine.to_string(), sequence]))
         .collect();
-    let own: Vec<Json> = store
-        .own_events_after(0, usize::MAX, usize::MAX)
+    let own: Vec<Json> = own_after(store, 0, usize::MAX, usize::MAX)
         .unwrap()
         .into_iter()
         .map(|event| {

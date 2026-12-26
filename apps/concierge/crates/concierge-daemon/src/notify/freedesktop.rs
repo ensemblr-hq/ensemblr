@@ -15,20 +15,14 @@ use std::future::Future;
 use std::time::Duration;
 
 use concierge_core::TaskId;
+use ensemblr_host::notify;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use zbus::message::Type;
 use zbus::zvariant::Value;
-use zbus::{Connection, MatchRule, Message, MessageStream};
+use zbus::{Connection, Message, MessageStream};
 
 use super::{Notice, Notifier};
-
-/// The notification server's well-known name and interface.
-const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
-
-/// Where the notification server serves it.
-const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
 /// The app id (ADR 0216): the Linux UI's desktop entry, and the name the
 /// running UI owns on the session bus (ADR 0020).
@@ -174,12 +168,7 @@ impl Bus {
         F: Future<Output = zbus::Result<Connection>>,
     {
         let connection = connect().await?;
-        let rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .interface(NOTIFICATIONS)?
-            .path(NOTIFICATIONS_PATH)?
-            .build();
-        let signals = MessageStream::for_match_rule(rule, &connection, None).await?;
+        let signals = notify::signals(&connection).await?;
         Ok(Self {
             connection,
             signals,
@@ -190,21 +179,7 @@ impl Bus {
     /// Raises `notice` and remembers which Task it is for.
     async fn raise(&mut self, notice: &Notice) -> Result<(), String> {
         let arguments = notify_arguments(notice);
-        let call = self.connection.call_method(
-            Some(NOTIFICATIONS),
-            NOTIFICATIONS_PATH,
-            Some(NOTIFICATIONS),
-            "Notify",
-            &arguments,
-        );
-        let reply = timeout(ANSWER_TIMEOUT, call)
-            .await
-            .map_err(|_elapsed| "the notification server didn't answer in time".to_owned())?
-            .map_err(|error| error.to_string())?;
-        let id: u32 = reply
-            .body()
-            .deserialize()
-            .map_err(|error| format!("the notification server's answer isn't an id: {error}"))?;
+        let id = notify::notify(&self.connection, &arguments, ANSWER_TIMEOUT).await?;
         self.raised.raised(id, notice.task);
         Ok(())
     }

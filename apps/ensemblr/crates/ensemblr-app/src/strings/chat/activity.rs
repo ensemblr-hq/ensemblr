@@ -1,6 +1,7 @@
 //! The activity strip above the composer (phase 22): the goal, the
 //! background work and the two popovers they open.
 
+use ensemblr_base::capitalised;
 use ensemblr_client::{BackgroundKind, BackgroundStatus, Failure, GoalStatus};
 use ensemblr_lang::Msg;
 
@@ -165,14 +166,6 @@ pub(crate) fn goal_status(status: &GoalStatus) -> String {
         GoalStatus::Complete => tr("chat-activity-goal-complete").to_owned(),
         GoalStatus::Other(word) => capitalised(word),
     }
-}
-
-/// `word` with its first letter in capitals.
-fn capitalised(word: &str) -> String {
-    let mut letters = word.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
 }
 
 /// What a goal status means, for its tooltip.

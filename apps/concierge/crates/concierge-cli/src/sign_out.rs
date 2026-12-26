@@ -9,7 +9,9 @@ use concierge_client::{AccountEntry, AccountsStatus, Client};
 use concierge_core::AccountChoice;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::account::{listed_refs, server_host};
+use concierge_client::server_host;
+
+use crate::account::listed_refs;
 use crate::{CliError, out};
 
 /// The Account `wanted` names exactly: its email address or its Sync

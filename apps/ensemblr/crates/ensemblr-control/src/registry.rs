@@ -20,9 +20,7 @@ use std::time::Duration;
 
 use ensemblr_bridge::ops::{CONCIERGE_LEASE_MS, LIVE_TOKENS_MAX, SETTINGS_PERMIT_MS};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{
-    AutomationName, AutomationRef, AutomationRunId, ProjectId, SessionId, WorkspaceId,
-};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
 use tokio::time::Instant;
@@ -220,24 +218,7 @@ impl Registry {
             .retain(|entry| entry.origin.automation() != Some(run));
         inner.live.push(Entry {
             token,
-            origin: Arc::new(Origin {
-                kind: OriginKind::Automation {
-                    project,
-                    automation,
-                    run,
-                },
-                workspace: None,
-                lineage: Lineage {
-                    automation: Some(AutomationRef {
-                        project,
-                        automation,
-                        run,
-                    }),
-                    ..Lineage::ROOT
-                },
-                has_chat_tab: false,
-                spelling: Spelling::Bare,
-            }),
+            origin: Arc::new(Origin::for_automation(project, automation, run)),
             expires: None,
         });
         Some(token)

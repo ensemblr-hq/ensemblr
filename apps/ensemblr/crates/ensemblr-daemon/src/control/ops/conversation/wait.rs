@@ -23,7 +23,7 @@ use ensemblr_protocol::{Response, SessionState};
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep_until};
 
-use super::read::{self, status_word, usage};
+use super::read::{self, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
 use crate::control::bridge;
@@ -270,8 +270,11 @@ fn agent_summary(completed: &[Value], pending: &[Value]) -> Value {
     summary
 }
 
-/// One target as a wait reports it; `report` is the budget of a settled
-/// one's last message, which a pending one doesn't have yet.
+/// Returns `target`, as `shared` holds it, the way a wait reports it;
+/// `report` is the budget of a settled one's last message, which a pending
+/// one doesn't have yet. A pending one carries its live line instead,
+/// redacted: it may hold a secret the agent printed, as a read's text may, so
+/// every Workspace's secrets are taken out, as `read` does.
 async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -> Value {
     let summary = shared.live.hub.session(target).map(|feed| feed.summary());
     let state = summary
@@ -282,7 +285,7 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         "agentSessionId": scope::id(target),
         "chatTabId": scope::id(target),
         "title": summary.as_ref().and_then(|summary| summary.name.clone()),
-        "status": status_word(&state),
+        "status": state.word(),
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
     });
     if let Some(budget) = report {
@@ -293,8 +296,6 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
             scope::put(&mut entry, "reportTruncated", json!(true));
         }
     } else {
-        // The live line may hold a secret the agent printed, as a read's
-        // text may: every Workspace's, like `read`'s.
         let line = summary.map(|summary| summary.last_line).unwrap_or_default();
         let (line, _) = secrets::redact_text(shared, None, &line);
         scope::put(&mut entry, "lastMessage", json!(line));

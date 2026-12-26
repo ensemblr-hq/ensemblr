@@ -1,10 +1,6 @@
 //! Phase 12's wire: every `control` request, answer, update and code
 //! survives a round trip through its shared enum, under the tags step 0
 //! froze.
-#![expect(
-    clippy::expect_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken sample"
-)]
 
 use std::path::PathBuf;
 
@@ -16,25 +12,9 @@ use ensemblr_protocol::{
     ControlUpdate, Failure, FocusPanel, FocusTarget, OpenView, PendingConfirmation, Request,
     Response, Update,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 
-fn id<T: std::str::FromStr>(last: u8) -> T
-where
-    T::Err: std::fmt::Debug,
-{
-    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{last:02x}")
-        .parse()
-        .expect("a sample id")
-}
-
-fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
-    let written = serde_json::to_value(value).expect("it serializes");
-    let read: T = serde_json::from_value(written.clone()).expect("it reads back");
-    assert_eq!(&read, value);
-    written
-}
+use super::agent::{id, round_trip};
 
 fn pending() -> PendingConfirmation {
     PendingConfirmation {
@@ -103,16 +83,6 @@ fn every_answer_update_and_code_reads_back() {
             confirmation: PendingConfirmation { kind, ..pending() },
         }));
     }
-    // A daemon that predates `changes` still reads.
-    let old: ConfirmationKind =
-        serde_json::from_str(r#"{"kind":"app_settings","sections":["git"]}"#).unwrap();
-    assert_eq!(
-        old,
-        ConfirmationKind::AppSettings {
-            sections: vec!["git".to_owned()],
-            changes: Vec::new(),
-        }
-    );
     round_trip(&Update::Control(ControlUpdate::ConfirmationResolved {
         confirmation: id(0x70),
     }));
@@ -148,5 +118,4 @@ fn every_answer_update_and_code_reads_back() {
             "confirmation": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70",
         })
     );
-    round_trip(&Failure::Control(ControlFailure::Unavailable));
 }

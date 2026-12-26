@@ -2,12 +2,14 @@
 //! window, Settings and the Quick panel, a row the keyboard is on wears the
 //! ring, and no control is smaller than the 28 px floor.
 
+use ensemblr_ui::test_support::{draw, walks_both_ways};
 use std::path::Path;
 
 use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use ensemblr_ui::parts::DENSE_CONTROL;
-use gpui::{AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext};
+use ensemblr_ui::source_scan::{rust_files, small_controls};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
 use super::{RING, bind_keys};
@@ -52,13 +54,6 @@ fn task() -> TaskInfo {
         can_change_account: false,
         ensemblr_projects: Vec::new(),
     }
-}
-
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// The Main window on a Task, with Settings open when `settings`.
@@ -110,80 +105,22 @@ fn quick_panel(
     (cx, runtime, app, panel.unwrap())
 }
 
-fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
-    cx.update(|window, cx| window.focused(cx))
-}
-
-/// Presses `key` until focus comes back round, and returns each stop in
-/// order. A control that steps through its own parts on Tab, as the
-/// Question card does, keeps the keyboard for a few presses; the walk goes
-/// on until the keyboard leaves it.
-fn walk(key: &str, cx: &mut VisualTestContext) -> Vec<FocusHandle> {
-    let mut stops: Vec<FocusHandle> = Vec::new();
-    for _ in 0..PRESSES {
-        cx.simulate_keystrokes(key);
-        draw(cx);
-        let now = focused(cx).expect("a press of Tab leaves the keyboard on a control");
-        if stops.last() == Some(&now) {
-            continue;
-        }
-        // Where the keyboard started needn't be a stop: the cycle is what
-        // Tab comes back round to.
-        if let Some(start) = stops.iter().position(|stop| stop == &now) {
-            return stops.split_off(start);
-        }
-        stops.push(now);
-    }
-    stops
-}
-
-/// Tab and Shift+Tab visit the same stops, in opposite orders, and each
-/// press moves the keyboard on.
-fn walks_both_ways(cx: &mut VisualTestContext, least: usize) {
-    let forward = walk("tab", cx);
-    assert!(
-        forward.len() >= least,
-        "Tab reached {} controls, expected at least {least}",
-        forward.len()
-    );
-    let order: Vec<usize> = forward
-        .iter()
-        .map(|stop| forward.iter().position(|other| other == stop).unwrap())
-        .collect();
-    for (at, stop) in forward.iter().enumerate() {
-        assert!(
-            !forward[at + 1..].contains(stop),
-            "Tab visited a control twice: {order:?}"
-        );
-    }
-    let backward = walk("shift-tab", cx);
-    assert_eq!(
-        forward.len(),
-        backward.len(),
-        "Shift+Tab visits another number of controls"
-    );
-    assert!(
-        forward.iter().all(|stop| backward.contains(stop)),
-        "Shift+Tab visits other controls"
-    );
-}
-
 #[gpui::test]
 fn tab_and_shift_tab_reach_every_control_in_the_main_window(cx: &mut TestAppContext) {
     let (cx, _runtime) = main_window(false, cx);
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }
 
 #[gpui::test]
 fn tab_and_shift_tab_reach_every_control_in_settings(cx: &mut TestAppContext) {
     let (cx, _runtime) = main_window(true, cx);
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }
 
 #[gpui::test]
 fn tab_stays_on_the_empty_quick_panels_box(cx: &mut TestAppContext) {
     let (cx, _runtime, _, _) = quick_panel(cx);
-    walks_both_ways(cx, 1);
+    walks_both_ways(PRESSES, 1, cx);
 }
 
 #[gpui::test]
@@ -197,7 +134,7 @@ fn tab_and_shift_tab_reach_every_control_in_the_quick_panel(cx: &mut TestAppCont
         });
     });
     draw(cx);
-    walks_both_ways(cx, 2);
+    walks_both_ways(PRESSES, 2, cx);
 }
 
 #[gpui::test]
@@ -222,21 +159,8 @@ fn a_row_the_keyboard_is_on_wears_the_ring(cx: &mut TestAppContext) {
 /// The dense size is the hit target floor.
 const _: () = assert!(DENSE_CONTROL >= 28.);
 
-/// The controls that take a size, and the sizes under the 28 px floor.
-const CONTROLS: [&str; 9] = [
-    "Button::new",
-    "Input::new",
-    "Switch::new",
-    "Checkbox::new",
-    "Select::new",
-    "ButtonGroup",
-    "Clipboard",
-    "DropdownButton",
-    "Toggle",
-];
-const UNDER_THE_FLOOR: [&str; 4] = [".xsmall()", ".small()", "Size::XSmall", "Size::Small"];
-/// What else takes those sizes: the nearest of these before a size means
-/// the size is the icon's, the tag's or the spinner's, not a control's.
+/// What else takes a control's sizes: the nearest of these before a size
+/// means the size is the icon's, the tag's or the spinner's, not a control's.
 const NOT_CONTROLS: [&str; 6] = [
     "Icon::new",
     "Tag::",
@@ -246,50 +170,20 @@ const NOT_CONTROLS: [&str; 6] = [
     "Kbd",
 ];
 
-/// Every place in `source` where a control is set under the floor.
-fn small_controls(source: &str) -> Vec<usize> {
-    let mut found = Vec::new();
-    for size in UNDER_THE_FLOOR {
-        for (at, _) in source.match_indices(size) {
-            let before = &source[at.saturating_sub(600)..at];
-            let nearest = |names: &[&str]| names.iter().filter_map(|name| before.rfind(name)).max();
-            let control = nearest(&CONTROLS);
-            let other = nearest(&NOT_CONTROLS);
-            if control.is_some() && control > other {
-                found.push(source[..at].lines().count());
-            }
-        }
-    }
-    found
-}
-
-fn sources(dir: &Path, into: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                sources(&path, into);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") && !path.ends_with("tests.rs") {
-            into.push(path);
-        }
-    }
-}
-
 #[test]
 fn no_control_is_set_under_the_28_px_floor() {
-    // Concierge's views, and the shared parts it draws through.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&manifest.join("src/ui"), &mut files);
-    sources(
-        &manifest.join("../../../../crates/ensemblr-ui/src"),
-        &mut files,
-    );
+    let files = [
+        manifest.join("src/ui"),
+        manifest.join("../../../../crates/ensemblr-ui/src"),
+    ]
+    .iter()
+    .flat_map(|dir| rust_files(dir, &["snapshots", "tests"], &["tests.rs"]).unwrap())
+    .collect::<Vec<_>>();
     let mut misses = Vec::new();
     for file in files {
         let source = std::fs::read_to_string(&file).unwrap();
-        for line in small_controls(&source) {
+        for line in small_controls(&source, &NOT_CONTROLS, None) {
             misses.push(format!("{}:{line}", file.display()));
         }
     }

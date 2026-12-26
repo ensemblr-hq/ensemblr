@@ -340,7 +340,7 @@ mod tests {
 
     use super::{PORTAL_NAME, merged, portal_took_over, watch_portal};
     use crate::model::status::Trigger;
-    use crate::test_bus::PrivateBus;
+    use ensemblr_host::test_bus::PrivateBus;
 
     fn trigger(id: &str, keys: &str) -> Trigger {
         Trigger {

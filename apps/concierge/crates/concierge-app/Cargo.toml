@@ -27,6 +27,7 @@ concierge-core.workspace = true
 # socket, shared with Ensemblr (Ensemblr ADR 0105).
 ensemblr-desktop.workspace = true
 # The language the UI is in, and every string in each (ADR 0212).
+ensemblr-host.workspace = true
 ensemblr-lang.workspace = true
 ensemblr-dictation.workspace = true
 dirs.workspace = true
@@ -51,7 +52,6 @@ thiserror.workspace = true
 # and tests build on Linux too (ADR 0063).
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
-tracing-subscriber.workspace = true
 tempfile = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -89,13 +89,11 @@ objc2-app-kit = { workspace = true, features = [
   "block2",
 ] }
 # `NSAppleEvent*` and `objc2-core-services`: the launch's Apple event says
-# whether the app started as a login item. `NSBundle`: whether it runs from
-# its bundle.
+# whether the app started as a login item.
 objc2-foundation = { workspace = true, features = [
   "NSAppleEventDescriptor",
   "NSAppleEventManager",
   "NSArray",
-  "NSBundle",
   "NSData",
   "NSDictionary",
   "NSError",
@@ -107,9 +105,10 @@ objc2-foundation = { workspace = true, features = [
   "block2",
   "objc2-core-services",
 ] }
-objc2-service-management.workspace = true
 
 [dev-dependencies]
+# `test_bus`, a private session bus for the D-Bus tests.
+ensemblr-host = { workspace = true, features = ["test-support"] }
 # `snapshots`, the headless app the UI snapshots render in.
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }

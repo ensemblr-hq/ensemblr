@@ -273,7 +273,7 @@ fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Pi
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
         &|name| name.eq_ignore_ascii_case(typed),
-        &|name| title_of(name).eq_ignore_ascii_case(typed),
+        &|name| ConnectorName::title_of(name).eq_ignore_ascii_case(typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog
@@ -344,7 +344,7 @@ fn closest(catalog: &ConnectorsReport, typed: &str) -> Vec<String> {
         .connectors
         .iter()
         .filter_map(|info| {
-            let title = title_of(&info.name).to_lowercase();
+            let title = ConnectorName::title_of(&info.name).to_lowercase();
             let name = info.name.to_lowercase();
             let distance = distance(&typed, &title).min(distance(&typed, &name));
             let contains = title.contains(&typed) || (!title.is_empty() && typed.contains(&title));
@@ -356,7 +356,7 @@ fn closest(catalog: &ConnectorsReport, typed: &str) -> Vec<String> {
         .into_iter()
         .take(SUGGESTIONS)
         .map(|(_, name)| {
-            let title = title_of(name);
+            let title = ConnectorName::title_of(name);
             if title == name {
                 render::visible(name)
             } else {
@@ -428,16 +428,6 @@ pub(crate) fn limit_to(names: &[String]) -> Vec<ConnectorChangeSpec> {
             setting: Some(ConnectorSetting::Off),
         }])
         .collect()
-}
-
-/// The title of a Connector by name, or the name when it isn't valid.
-fn title_of(name: &str) -> &str {
-    // `ConnectorName::title` borrows from the name it holds, so work on the
-    // text itself.
-    ConnectorName::new(name).map_or(name, |valid| {
-        let start = name.len().saturating_sub(valid.title().len());
-        name.get(start..).unwrap_or(name)
-    })
 }
 
 /// What a scope is called in a sentence: `None` for the defaults.
@@ -531,8 +521,13 @@ fn listing(report: &ConnectorsReport, scope: ConnectorScope, tools: bool) -> Str
     text
 }
 
-/// One Connector's lines: title, what it is and whether it works, and the
-/// settings.
+/// Appends one Connector's lines to `text`: title, what it is and whether it
+/// works, and the settings. `info` is the Connector, `report` what each layer
+/// says, `scope` the layer asked about, and `tools` adds a line per tool.
+///
+/// Below the defaults it also says what the layers below give: the defaults,
+/// or for a Task its Automation's or its Project's say over them. Writing to a
+/// `String` can't fail, so each write's result is dropped.
 fn block(
     text: &mut String,
     info: &ConnectorInfo,
@@ -540,8 +535,7 @@ fn block(
     scope: ConnectorScope,
     tools: bool,
 ) {
-    // Writing to a String can't fail.
-    let title = title_of(&info.name);
+    let title = ConnectorName::title_of(&info.name);
     if title == info.name {
         let _infallible = writeln!(text, "{}", render::visible(title));
     } else {
@@ -560,8 +554,6 @@ fn block(
         tool_count(info.tools.len())
     );
     if let Some(noun) = scope_noun(scope) {
-        // What the layers below give: the defaults, or for a Task its
-        // Automation's or its Project's say over them.
         let _infallible = writeln!(text, "  Without a choice here: {}", info.inherited);
         let said = match says(report, &info.name) {
             Says::Named(setting) => setting.to_string(),

@@ -479,15 +479,16 @@ mod tests {
         stream.write_all(&body)
     }
 
-    /// Accepts a client, welcomes it and answers its Subscribe with no
-    /// confirmations waiting.
+    /// Accepts a client on `listener`, welcomes it and answers its Subscribe with no
+    /// confirmations waiting. Returns the connected stream, or `None` when a step of
+    /// the exchange fails.
     fn serve_subscribe(listener: &UnixListener) -> Option<UnixStream> {
         let (mut stream, _addr) = listener.accept().ok()?;
         read_frame(&mut stream)?;
         let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
         write_frame(&mut stream, &welcome).ok()?;
         let request = read_frame(&mut stream)?;
-        let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": []}});
+        let outcome = json!({"ok": {"type": "control", "control": "subscribed", "pending": [], "notifications": []}});
         let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
         write_frame(&mut stream, &response).ok()?;
         Some(stream)

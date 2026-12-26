@@ -5,6 +5,7 @@
 //! on screen, so the window's own next stop may not be drawn yet).
 
 use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_ui::focus::step;
 use gpui::{Context, KeyDownEvent, Window};
 
 use super::Sidebar;
@@ -41,21 +42,16 @@ pub(super) fn keep(focus: &mut RowFocus, rows: &[Row]) {
 }
 
 impl Sidebar {
-    /// ↑ or ↓: moves the keyboard from the row holding it to the row
-    /// before or after it.
+    /// ↑ or ↓, as `event` says: moves the keyboard in `window` from the row
+    /// holding it to the row before or after it, redrawing through `cx`.
     pub(super) fn arrow(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if event.keystroke.modifiers.modified() {
+        let Some(forward) = step(event) else {
             return;
-        }
-        let forward = match event.keystroke.key.as_str() {
-            "down" => true,
-            "up" => false,
-            _ => return,
         };
         let Some(from) = self.focused_row(window, cx) else {
             return;

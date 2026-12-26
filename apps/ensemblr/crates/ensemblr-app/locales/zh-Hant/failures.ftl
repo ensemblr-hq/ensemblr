@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr 無法讀取該資料夾。
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = 只有已安裝的 Ensemblr 才能執行此操作。
-failures-cutover-unsupported-platform = 此作業系統無法新增 Ensemblr 0.2 中的內容。
 failures-cutover-legacy-running = 請結束 Ensemblr 0.2，再重新檢查。
 failures-cutover-stale-plan = 核對後，Ensemblr 0.2 的檔案已變更。請在套用前重新檢查。
 failures-cutover-unsafe-source = Ensemblr 0.2 的資料夾路徑不安全。請選擇其他資料夾。
@@ -131,12 +130,10 @@ failures-invalid-reply = 這些回答與問題不符。
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } 未接受{ $setting ->
     [model] 模型
-    [thinking] 思考程度
-    *[permission] 權限模式
+   *[thinking] 思考程度
     }「{ $value }」。
 # The same, when the value isn't known.
 failures-change-refused = { $harness } 未接受{ $setting ->
     [model] 模型
-    [thinking] 思考程度
-    *[permission] 權限模式
+   *[thinking] 思考程度
     }的變更。

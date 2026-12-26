@@ -421,8 +421,8 @@ fn mapping_a_project_folder_reads_the_projects_again(cx: &mut TestAppContext) {
 fn files_only_another_machine_has_are_read_from_the_daemons_outputs(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("outputs") => json!({"ok": {"type": "outputs", "outputs": [
-            {"path": "/home/ada/Taxes/a.pdf", "change": "created", "elsewhere": "desktop"},
-            {"path": "/s/report.md", "change": "created"},
+            {"path": "/home/ada/Taxes/a.pdf", "change": "created", "work_file": false, "elsewhere": "desktop"},
+            {"path": "/s/report.md", "change": "created", "work_file": false},
         ]}}),
         _ => refused("unsupported", "not in this test"),
     });
@@ -551,7 +551,7 @@ fn a_held_answer_to_a_message_that_goes_back_to_the_draft_also_withdraws_it(
 fn outputs_daemon() -> FakeDaemon {
     FakeDaemon::start(|request| match request["type"].as_str() {
         Some("outputs") => json!({"ok": {"type": "outputs", "outputs": [
-            {"path": "/home/ada/Taxes/a.pdf", "change": "created", "elsewhere": "desktop"},
+            {"path": "/home/ada/Taxes/a.pdf", "change": "created", "work_file": false, "elsewhere": "desktop"},
         ]}}),
         _ => refused("unsupported", "not in this test"),
     })

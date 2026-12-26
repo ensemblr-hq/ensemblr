@@ -23,9 +23,8 @@ use refresh::{ProjectPlaces, Refresh};
 pub(crate) use sharing::Invited;
 
 /// The first pause before asking the daemon again after a transient
-/// failure. It doubles up to [`RETRY_MAX`].
+/// failure.
 const RETRY_START: Duration = Duration::from_millis(200);
-const RETRY_MAX: Duration = Duration::from_secs(2);
 
 /// What following a Task reports.
 #[derive(Debug)]
@@ -686,22 +685,20 @@ fn failed_feed(error: &ClientError) -> TaskFeed {
 }
 
 /// Runs `call` until it succeeds or fails in a way waiting won't fix,
-/// pausing longer each time, as the client's own subscriptions do.
-pub(crate) async fn retrying<T, F>(mut call: impl FnMut() -> F) -> Result<T, ClientError>
+/// pausing longer each time, as the client's own subscriptions do, and
+/// returns what it answered.
+///
+/// # Errors
+///
+/// The first failure that isn't transient.
+pub(crate) async fn retrying<T, F>(call: impl FnMut() -> F) -> Result<T, ClientError>
 where
     F: Future<Output = Result<T, ClientError>>,
 {
-    let mut pause = RETRY_START;
-    loop {
-        match call().await {
-            Err(error) if error.is_transient() => {
-                tracing::debug!(%error, "the daemon didn't answer; trying again");
-                tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(RETRY_MAX);
-            }
-            result => return result,
-        }
-    }
+    concierge_client::retry_from(RETRY_START, call, ClientError::is_transient, |error| {
+        tracing::debug!(%error, "the daemon didn't answer; trying again");
+    })
+    .await
 }
 
 #[cfg(test)]

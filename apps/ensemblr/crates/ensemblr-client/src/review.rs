@@ -13,9 +13,9 @@ use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, ReplyId, TodoId};
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    ChecksWant, CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview,
-    DiscardScope, DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request,
-    Response, ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef, Update,
+    ChecksWant, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview, DiscardScope,
+    DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request, Response,
+    ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef, Update,
 };
 
 pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, FilesFeed, ReviewFeed};
@@ -73,16 +73,6 @@ impl Client {
         self.subscribe_changes_in(workspace, None, source).await
     }
 
-    /// Follows `workspace`'s files and folders appearing, going and being
-    /// renamed; hold it only while All files shows.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn subscribe_files(&self, workspace: WorkspaceId) -> Result<FilesFeed, ClientError> {
-        self.subscribe_files_in(workspace, None).await
-    }
-
     /// Follows `workspace`'s comments and todos.
     ///
     /// # Errors
@@ -131,19 +121,6 @@ impl Client {
             },
         )
         .await
-    }
-
-    /// The branch's commits since the merge base, newest first.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_commits(
-        &self,
-        workspace: WorkspaceId,
-        limit: u32,
-    ) -> Result<Vec<CommitInfo>, ClientError> {
-        self.list_commits_in(workspace, None, limit).await
     }
 
     /// One file's diff, with the texts not in `have`.
@@ -292,19 +269,6 @@ impl Client {
             ReviewResponse::Ignored { paths } => Ok(paths),
             _ => Err(ClientError::Unexpected),
         }
-    }
-
-    /// Returns the regular files among `paths` (up to 500) in `workspace`'s root worktree.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn existing_files(
-        &self,
-        workspace: WorkspaceId,
-        paths: Vec<RepoPath>,
-    ) -> Result<Vec<RepoPath>, ClientError> {
-        self.existing_files_in(workspace, None, paths).await
     }
 
     /// Returns the regular files among `paths` (up to 500) in `workspace`'s selected
@@ -533,16 +497,6 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn refresh_pull_request(&self, workspace: WorkspaceId) -> Result<(), ClientError> {
         self.review_done(ReviewRequest::RefreshPullRequest { workspace })
-            .await
-    }
-
-    /// The app's window became active, showing `workspace`.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn app_focused(&self, workspace: Option<WorkspaceId>) -> Result<(), ClientError> {
-        self.review_done(ReviewRequest::AppFocused { workspace })
             .await
     }
 

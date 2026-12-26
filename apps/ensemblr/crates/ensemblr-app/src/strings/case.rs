@@ -200,24 +200,15 @@ const OTHERS: [&str; 4] = [
     "login session",
 ];
 
-/// Every `.rs` file under `dir`, but tests and snapshot scenes.
-fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            if !path.ends_with("snapshots") && !path.ends_with("tests") {
-                sources(&path, into);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs")
-            && !path.ends_with("tests.rs")
-            && !path.ends_with("fixtures.rs")
-            && !path.ends_with("case.rs")
-            // The keyboard walk's own test module.
-            && !path.ends_with("tab_order.rs")
-        {
-            into.push(path);
-        }
-    }
+/// Every `.rs` file under `dir`, but tests, snapshot scenes, fixtures, this
+/// module and the keyboard walk's own test module.
+fn sources(dir: &Path) -> Vec<PathBuf> {
+    ensemblr_ui::source_scan::rust_files(
+        dir,
+        &["snapshots", "tests"],
+        &["tests.rs", "fixtures.rs", "case.rs", "tab_order.rs"],
+    )
+    .unwrap()
 }
 
 /// A variable `{ $name }` in a catalogue message, written the way the
@@ -239,28 +230,6 @@ fn without_variables(text: &str) -> String {
     out
 }
 
-/// The words a catalogue line carries, if it carries any: a message's
-/// value, or one line of a multi-line value or of a plural's variant.
-fn catalogue_words_of(line: &str) -> Option<String> {
-    if line.starts_with('#') || line.trim().is_empty() {
-        return None;
-    }
-    let value = if line.starts_with(' ') {
-        line.trim()
-    } else {
-        line.split_once(" =")?.1.trim()
-    };
-    let value = match value.strip_prefix("*[").or_else(|| value.strip_prefix('[')) {
-        Some(variant) => variant.split_once(']')?.1.trim(),
-        None => value,
-    };
-    let value = value
-        .strip_suffix("->")
-        .and_then(|head| head.rsplit_once('{'))
-        .map_or(value, |(head, _)| head.trim());
-    (!value.is_empty() && value != "}").then(|| without_variables(value))
-}
-
 /// The words of every English catalogue file, as [`literals`] gives the
 /// source's: `(file:line, text)`.
 fn catalogue_words() -> Vec<(String, String)> {
@@ -280,8 +249,12 @@ fn catalogue_words() -> Vec<(String, String)> {
                 .lines()
                 .enumerate()
                 .filter_map(|(at, line)| {
-                    catalogue_words_of(line)
-                        .map(|text| (format!("locales/en/{name}:{}", at + 1), text))
+                    ensemblr_ui::source_scan::catalogue_value(line).map(|text| {
+                        (
+                            format!("locales/en/{name}:{}", at + 1),
+                            without_variables(text),
+                        )
+                    })
                 })
                 .collect::<Vec<_>>()
         })
@@ -292,10 +265,10 @@ fn catalogue_words() -> Vec<(String, String)> {
 /// each file's tests: `(path:line, text)`.
 fn literals(dirs: &[&str]) -> Vec<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    for dir in dirs {
-        sources(&src.join(dir), &mut files);
-    }
+    let files: Vec<PathBuf> = dirs
+        .iter()
+        .flat_map(|dir| sources(&src.join(dir)))
+        .collect();
     let catalogue = if dirs.contains(&"strings") {
         catalogue_words()
     } else {
@@ -305,7 +278,7 @@ fn literals(dirs: &[&str]) -> Vec<(String, String)> {
         .into_iter()
         .flat_map(|file| {
             let source = std::fs::read_to_string(&file).unwrap();
-            let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
+            let code = ensemblr_ui::source_scan::code_of(&source);
             let name = file
                 .strip_prefix(&src)
                 .unwrap_or(&file)
@@ -318,6 +291,24 @@ fn literals(dirs: &[&str]) -> Vec<(String, String)> {
         })
         .chain(catalogue)
         .collect()
+}
+
+#[test]
+fn a_label_after_a_gated_item_is_read_and_one_in_a_files_tests_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("words.rs"),
+        "#[cfg(test)]\nconst SEEN: u8 = 0;\nconst SHOWN: &str = \"Open workspace\";\n\
+         #[cfg(test)]\nmod tests {\n    const HIDDEN: &str = \"Close workspace\";\n}\n",
+    )
+    .unwrap();
+
+    let read: Vec<String> = literals(&[dir.path().to_str().unwrap()])
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+
+    assert_eq!(read, ["Open workspace"]);
 }
 
 #[test]

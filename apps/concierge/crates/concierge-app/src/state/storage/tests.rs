@@ -26,23 +26,26 @@ fn report() -> Value {
     json!({
         "totals": {
             "scratch": 5_000, "attachments": 0, "outputs_elsewhere": 300,
-            "claude_sessions": 2_000, "speech_models": 0, "database": 100,
+            "claude_sessions": 2_000, "codex_sessions": 0, "pi_sessions": 0,
+            "speech_models": 0, "database": 100,
         },
         "tasks": [
             {
                 "id": LIVE, "title": "Receipts", "project": PROJECT,
                 "project_name": "Taxes", "created": 0, "last_activity": 10,
+                "removable_from_server": false,
                 "size": 1_000,
                 "items": [storage_item(
                     "/home/ada/.local/share/concierge/scratch/01",
-                    &json!({"type": "scratch"}), 1_000, false,
+                    &json!({"type": "scratch", "attachments": 0}), 1_000, false,
                 )],
             },
             {
                 "id": DELETED, "title": null, "created": 0, "last_activity": 5,
+                "removable_from_server": false,
                 "deleted": 20, "size": 6_300,
                 "items": [
-                    storage_item(DELETED_SCRATCH, &json!({"type": "scratch"}), 4_000, true),
+                    storage_item(DELETED_SCRATCH, &json!({"type": "scratch", "attachments": 0}), 4_000, true),
                     storage_item(DELETED_NOTES, &output, 300, false),
                     storage_item(DELETED_SESSION, &json!({"type": "claude_code"}), 2_000, true),
                 ],
@@ -50,7 +53,7 @@ fn report() -> Value {
         ],
         "orphans": [storage_item(
             "/home/ada/.local/share/concierge/scratch/03",
-            &json!({"type": "scratch"}), 0, false,
+            &json!({"type": "scratch", "attachments": 0}), 0, false,
         )],
     })
 }

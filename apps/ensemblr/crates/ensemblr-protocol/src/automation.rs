@@ -97,12 +97,6 @@ pub enum RunOutcome {
 }
 
 impl RunOutcome {
-    /// Whether the run ended in a way that leaves the automation `failing`.
-    #[must_use]
-    pub const fn failed(self) -> bool {
-        matches!(self, Self::Failed | Self::TimedOut | Self::FetchFailed)
-    }
-
     /// Whether the run is over.
     #[must_use]
     pub const fn ended(self) -> bool {

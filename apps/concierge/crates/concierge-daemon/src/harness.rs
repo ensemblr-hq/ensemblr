@@ -9,9 +9,9 @@ use ensemblr_codex::{CodexBackend, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_pi::{PiBackend, session_not_found};
 
-use crate::describe::describe;
 use crate::options::Offered;
 use crate::registry::Shared;
+use ensemblr_base::describe;
 
 impl Shared {
     /// What the latest session on `harness` offered.
