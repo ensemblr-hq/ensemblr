@@ -588,6 +588,8 @@ fn a_command_env_splits_out_of_a_string_is_read() {
         "env --split-string 'codex exec x'",
         "env -iS'codex exec x'",
         "env -S 'A=1 codex' exec x",
+        "env -S 'sh -c' 'codex exec x'",
+        "env -iu HOME -S 'codex exec x'",
     ] {
         assert_eq!(
             refused(&root, command),
@@ -608,6 +610,8 @@ fn the_command_flock_runs_is_read() {
         "flock /tmp/l codex exec x",
         "flock -w 5 /tmp/l -c 'codex exec x'",
         "flock /tmp/l --command 'codex exec x'",
+        "flock -xw 5 /tmp/l codex exec x",
+        "flock -xw5 /tmp/l codex exec x",
     ] {
         assert_eq!(
             refused(&root, command),

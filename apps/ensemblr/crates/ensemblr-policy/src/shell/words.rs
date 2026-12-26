@@ -76,7 +76,7 @@ pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
 }
 
 /// `words` past their leading options, `valued` ones with the word after.
-fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
+pub(super) fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
     while let Some((&word, rest)) = words.split_first() {
         if word == "--" {
             return rest;
@@ -84,13 +84,30 @@ fn options<'a, 'b>(mut words: &'b [&'a str], valued: &[&str]) -> &'b [&'a str] {
         if !word.starts_with('-') || word == "-" {
             break;
         }
-        words = if valued.contains(&word) {
+        words = if takes_next(word, valued) {
             rest.get(1..).unwrap_or_default()
         } else {
             rest
         };
     }
     words
+}
+
+/// Whether `option`, a word starting with `-`, takes the word after it as
+/// its value: it is one of `valued`, or a cluster of short options whose
+/// first valued letter is its last. A value written onto the letter is part
+/// of the word.
+fn takes_next(option: &str, valued: &[&str]) -> bool {
+    if option.starts_with("--") {
+        return valued.contains(&option);
+    }
+    let mut letters = option.chars().skip(1);
+    let found = letters.any(|letter| {
+        valued
+            .iter()
+            .any(|flag| flag.len() == 2 && flag.ends_with(letter))
+    });
+    found && letters.next().is_none()
 }
 
 /// The command line `env`'s `-S` (`--split-string`) holds among the options
@@ -118,7 +135,7 @@ fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])>
             Some(line) => return Some((line, rest)),
             None => {}
         }
-        args = if ENV_VALUED.contains(&word) {
+        args = if takes_next(word, ENV_VALUED) {
             rest.get(1..).unwrap_or_default()
         } else {
             rest
@@ -131,8 +148,9 @@ fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])>
 pub(super) enum Inner<'a, 'b> {
     /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
     Script(&'a str),
-    /// The command line `env -S '<line>'` splits and runs.
-    Split(String),
+    /// `env` and the words it runs for `env -S '<line>' <args…>`: the line
+    /// split, then the arguments as they are.
+    Split(Vec<String>),
     /// `nix develop … -c <command…>`.
     Words(&'b [&'a str]),
 }
@@ -161,11 +179,17 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             None
         }
         "env" => split_string(rest).map(|(line, after)| {
-            let words: Vec<&str> = ["env", line]
+            let split = lex(line, LexMode::Tolerant)
+                .unwrap_or_default()
                 .into_iter()
-                .chain(after.iter().copied())
-                .collect();
-            Inner::Split(words.join(" "))
+                .flat_map(|segment| segment.words)
+                .map(|word| word.text);
+            Inner::Split(
+                std::iter::once("env".to_owned())
+                    .chain(split)
+                    .chain(after.iter().map(|&word| word.to_owned()))
+                    .collect(),
+            )
         }),
         "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
         "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
@@ -202,7 +226,9 @@ pub(super) fn dispatch<T>(
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return nested(script, depth + 1),
-            Some(Inner::Split(line)) => return nested(&line, depth + 1),
+            Some(Inner::Split(split)) => {
+                return dispatch(&borrowed(&split), depth + 1, nested, program);
+            }
             Some(Inner::Words(words)) => return dispatch(words, depth + 1, nested, program),
             None => {}
         }
@@ -211,17 +237,18 @@ pub(super) fn dispatch<T>(
     program(basename(head), rest)
 }
 
+/// `words` as the readers take them.
+pub(super) fn borrowed(words: &[String]) -> Vec<&str> {
+    words.iter().map(String::as_str).collect()
+}
+
 /// Whether a heredoc opened by `words` is read as commands: they run a
 /// shell with no `-c` script, directly or inside a wrapper or dev shell.
 fn feeds_shell(words: &[&str]) -> bool {
     let words = unwrap(words);
     match inner(words) {
         Some(Inner::Script(_)) => false,
-        Some(Inner::Split(line)) => lex(&line, LexMode::Tolerant).is_ok_and(|segments| {
-            segments
-                .first()
-                .is_some_and(|segment| starts_shell(unwrap(&self::words(segment))))
-        }),
+        Some(Inner::Split(split)) => starts_shell(unwrap(&borrowed(&split))),
         Some(Inner::Words(words)) => feeds_shell(words),
         None => starts_shell(words),
     }

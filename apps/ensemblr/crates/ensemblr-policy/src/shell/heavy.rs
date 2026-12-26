@@ -11,7 +11,7 @@
 use ensemblr_core::queue::QueueSettings;
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, unwrap, words};
+use super::words::{Inner, MAX_DEPTH, basename, borrowed, inner, options, unwrap, words};
 
 /// A command the queue holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,25 +163,30 @@ fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMat
 /// What the command `words` start matches under `settings`, past its
 /// wrappers, and inside the shell it opens unless `depth` is at the limit.
 ///
-/// A pnpm or Yarn command is matched as typed too, so a user's pattern such
-/// as `pnpm dev` still holds or frees it.
+/// A pnpm or Yarn command is matched as typed too, but for its directory, so
+/// a user's pattern such as `pnpm dev` still holds or frees it.
 fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
     let words = unwrap(words);
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return within(script, settings, depth + 1),
-            Some(Inner::Split(line)) => return within(&line, settings, depth + 1),
+            Some(Inner::Split(split)) => return run(&borrowed(&split), settings, depth + 1),
             Some(Inner::Words(words)) => return run(words, settings, depth + 1),
             None => {}
         }
     }
     let normalised = normalise(words);
-    let typed = words
-        .first()
-        .is_some_and(|&head| matches!(basename(head), "pnpm" | "yarn"))
-        .then_some(words);
+    let typed = words.split_first().and_then(|(&head, rest)| {
+        let head = basename(head);
+        matches!(head, "pnpm" | "yarn").then(|| {
+            std::iter::once(head)
+                .chain(rest.iter().copied())
+                .collect::<Vec<_>>()
+        })
+    });
     let found = |pattern: &str| {
-        matches(pattern, &normalised).or_else(|| typed.and_then(|words| matches(pattern, words)))
+        matches(pattern, &normalised)
+            .or_else(|| typed.as_deref().and_then(|words| matches(pattern, words)))
     };
     if normalised.is_empty()
         || settings
@@ -199,14 +204,55 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
         .map(|label| HeavyMatch { label })
 }
 
+/// The options of npm, pnpm or Yarn, before the command or script, whose
+/// value is the next word; none for another `head`.
+fn manager_valued(head: &str) -> &'static [&'static str] {
+    match head {
+        "npm" => &[
+            "--prefix",
+            "-w",
+            "--workspace",
+            "--loglevel",
+            "--registry",
+            "--cache",
+            "--userconfig",
+        ],
+        "pnpm" => &[
+            "-F",
+            "--filter",
+            "--filter-prod",
+            "-C",
+            "--dir",
+            "--reporter",
+            "--loglevel",
+            "--workspace-concurrency",
+        ],
+        "yarn" => &[
+            "--cwd",
+            "--mutex",
+            "--cache-folder",
+            "--modules-folder",
+            "--registry",
+            "--network-timeout",
+        ],
+        _ => &[],
+    }
+}
+
 /// `words` as the patterns read them: the head without its directory,
-/// runners unwrapped, package scripts as `run <script>`, cargo without its
-/// toolchain and options before the subcommand.
+/// runners unwrapped, package scripts as `run <script>` past the manager's
+/// leading options, cargo without its toolchain and options before the
+/// subcommand.
 fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
     let Some((&head, rest)) = words.split_first() else {
         return Vec::new();
     };
     let head = basename(head);
+    let rest = if matches!(head, "npm" | "pnpm" | "yarn") {
+        options(rest, manager_valued(head))
+    } else {
+        rest
+    };
     let first = rest.first().copied().unwrap_or_default();
     let tail = rest.get(1..).unwrap_or_default();
     let script = |rest: &[&'a str]| -> Vec<&'a str> {
@@ -341,7 +387,24 @@ mod tests {
         let label = |command: &str| heavy(command, &typed).map(|found| found.label);
 
         assert_eq!(label("pnpm dev").as_deref(), Some("pnpm dev"));
+        assert_eq!(label("/opt/bin/pnpm dev").as_deref(), Some("pnpm dev"));
         assert_eq!(label("yarn lint"), None);
+        assert_eq!(label("/opt/bin/yarn lint"), None);
+    }
+
+    #[test]
+    fn a_managers_leading_options_do_not_hide_the_script() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        for command in [
+            "pnpm --filter web build",
+            "pnpm -r --filter=web run build",
+            "yarn --cwd web build",
+            "npm --prefix web run build",
+        ] {
+            assert_eq!(label(command).as_deref(), Some("run build"), "{command}");
+        }
     }
 
     #[test]
