@@ -21,7 +21,8 @@ fn skill(name: &str, description: &str, enabled: bool) -> Skill {
 fn list(skills: &[Skill]) -> Value {
     json!({
         "concierge": skills.iter().map(|(name, description, enabled)| {
-            json!({"name": name, "description": description, "enabled": enabled})
+            json!({"name": name, "description": description, "enabled": enabled,
+                "account": "this-machine"})
         }).collect::<Vec<_>>(),
         "directory": "/data/concierge/skills",
         "harnesses": [{

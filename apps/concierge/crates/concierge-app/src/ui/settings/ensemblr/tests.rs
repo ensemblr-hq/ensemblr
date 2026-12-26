@@ -16,6 +16,7 @@ fn daemon(state: &Value, default: &str) -> FakeDaemon {
             "name": "ensemblr",
             "kind": "app_on_this_computer",
             "status": "failed",
+            "tools": [],
             "error": "Ensemblr isn't running",
             "default": default,
             "inherited": "allowed",

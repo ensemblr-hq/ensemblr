@@ -143,7 +143,9 @@ fn defaults_answer(status: &Value) -> Value {
             "account": account,
         },
         "models": [],
+        "installed_harnesses": [],
         "starred_models": [account],
+        "harness_models": [],
     }})
 }
 

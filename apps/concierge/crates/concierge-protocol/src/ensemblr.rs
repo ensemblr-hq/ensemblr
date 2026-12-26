@@ -187,7 +187,8 @@ mod tests {
 
     #[test]
     fn a_report_without_the_bridge_reads_as_none() {
-        let report: ConnectorsReport = serde_json::from_value(json!({"connectors": []})).unwrap();
+        let report: ConnectorsReport =
+            serde_json::from_value(json!({"connectors": [], "named": []})).unwrap();
         assert_eq!(report.ensemblr, None);
     }
 

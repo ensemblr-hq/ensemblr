@@ -29,7 +29,7 @@ fn answer(defaults: &Value) -> Value {
     json!({"ok": {"type": "new_task_defaults", "defaults": defaults, "models": [
         {"value": "default", "display_name": "Default (recommended)"},
         {"value": "opus", "display_name": "Opus 5.5", "thinking_levels": ["low", "max"]},
-    ]}})
+    ], "installed_harnesses": [], "starred_models": [], "harness_models": []}})
 }
 
 /// A daemon that stores what it is sent, unless `refusal` says otherwise.
@@ -410,12 +410,16 @@ fn a_saved_default_harness_reaches_the_new_task_picker(cx: &mut TestAppContext) 
             "defaults": stored(),
             "models": [],
             "installed_harnesses": ["claude-code", "codex"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         Some("set_new_task_defaults") => json!({"ok": {
             "type": "new_task_defaults",
             "defaults": request["defaults"],
             "models": [],
             "installed_harnesses": ["claude-code", "codex", "pi"],
+            "starred_models": [],
+            "harness_models": [],
         }}),
         _ => refused("unsupported", "not in this test"),
     });

@@ -122,7 +122,7 @@ pub(crate) fn trashed(
 }
 
 /// A `StorageItem` as the daemon sends it: `kind` is its tagged kind, such
-/// as `{"type": "scratch"}`.
+/// as `{"type": "scratch", "attachments": 0}`.
 pub(crate) fn storage_item(path: &str, kind: &Value, size: u64, cleanup: bool) -> Value {
     json!({
         "path": path,

@@ -21,7 +21,7 @@ fn connector(name: &str, kind: &str, default: &str) -> Value {
         "name": name,
         "kind": kind,
         "status": "connected",
-        "tools": [{"name": "list_threads", "read_only": true}],
+        "tools": [{"name": "list_threads", "read_only": true, "destructive": false}],
         "default": default,
         "inherited": default,
         "effective": default,

@@ -19,6 +19,7 @@ fn daemon() -> FakeDaemon {
                 "name": "tax-prep",
                 "description": "Prepares taxes.",
                 "enabled": true,
+                "account": "this-machine",
             }],
             "directory": "/data/concierge/skills",
             "harnesses": [{

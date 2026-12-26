@@ -239,42 +239,26 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_from_before_harnesses_lists_none_installed() {
+    fn a_harness_this_build_does_not_know_is_left_out_of_the_installed_list() {
         let answer: Response = serde_json::from_value(json!({
             "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
-        }))
-        .unwrap();
-        let newer: Response = serde_json::from_value(json!({
-            "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
+            "defaults": {"access": "full_access", "approval_mode": "ask", "grants": [], "follow_last_choice": true},
+            "models": [],
             "installed_harnesses": ["codex", "vibe", "pi"],
+            "starred_models": [],
+            "harness_models": [],
         }))
         .unwrap();
 
         assert!(matches!(
             answer,
-            Response::NewTaskDefaults { ref installed_harnesses, .. } if installed_harnesses.is_empty()
-        ));
-        assert!(matches!(
-            newer,
             Response::NewTaskDefaults { ref installed_harnesses, .. }
                 if installed_harnesses == &[Harness::Codex, Harness::Pi]
         ));
     }
 
     #[test]
-    fn an_answer_from_before_stars_has_none_and_a_star_round_trips() {
-        let answer: Response = serde_json::from_value(json!({
-            "type": "new_task_defaults",
-            "defaults": {"access": "full_access", "approval_mode": "ask", "follow_last_choice": true},
-        }))
-        .unwrap();
-        assert!(matches!(
-            answer,
-            Response::NewTaskDefaults { ref starred_models, ref harness_models, .. }
-                if starred_models.is_empty() && harness_models.is_empty()
-        ));
+    fn a_star_request_round_trips() {
         let frame = ClientFrame {
             id: RequestId(4),
             request: Request::StarModel(crate::StarModel {
@@ -282,8 +266,10 @@ mod tests {
                 starred: true,
             }),
         };
+
         let back: ClientFrame =
             serde_json::from_value(serde_json::to_value(&frame).unwrap()).unwrap();
+
         assert_eq!(back, frame);
     }
 

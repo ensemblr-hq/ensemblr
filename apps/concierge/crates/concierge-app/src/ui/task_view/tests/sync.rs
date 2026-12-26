@@ -204,7 +204,7 @@ fn an_output_only_another_machine_has_shows_where_it_is_and_opens_nothing(cx: &m
     let listed = chart.clone();
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("outputs") => json!({"ok": {"type": "outputs", "outputs": [
-            {"path": listed, "change": "created", "elsewhere": "desktop"},
+            {"path": listed, "change": "created", "work_file": false, "elsewhere": "desktop"},
         ]}}),
         _ => refused("unsupported", "not in this test"),
     });

@@ -30,6 +30,7 @@ fn report() -> Value {
             "name": name,
             "kind": kind,
             "status": status,
+            "tools": [],
             "default": "off",
             "inherited": "allowed",
             "effective": "allowed",

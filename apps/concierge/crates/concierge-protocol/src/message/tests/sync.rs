@@ -128,17 +128,12 @@ fn a_folder_place_says_where_it_is_here_and_where_it_came_from() {
 }
 
 #[test]
-fn projects_tasks_outputs_and_automations_from_before_syncing_read_without_the_new_fields() {
-    let project: ProjectInfo =
-        serde_json::from_value(json!({"id": PROJECT, "name": "Taxes", "folders": []})).unwrap();
-    let output: OutputInfo =
-        serde_json::from_value(json!({"path": "/a.md", "change": "created"})).unwrap();
+fn a_task_from_before_syncing_reads_without_places() {
     let mut task = serde_json::to_value(failed_task_info()).unwrap();
     task.as_object_mut().unwrap().remove("places");
+
     let task: TaskInfo = serde_json::from_value(task).unwrap();
 
-    assert!(project.places.is_empty() && project.conflicts.is_empty());
-    assert_eq!(output.elsewhere, None);
     assert_eq!(task.places, Vec::<FolderPlace>::new());
 }
 

@@ -160,16 +160,12 @@ fn a_tasks_directories_survive_the_wire_and_a_missing_project_reads_as_none() {
 }
 
 #[test]
-fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
-    let info: OutputInfo =
-        serde_json::from_value(json!({"path": "/home/ada/report.md", "change": "created"}))
-            .unwrap();
+fn an_output_entry_without_a_work_file_judgement_is_an_output() {
     let kind: EntryKind = serde_json::from_value(
         json!({"type": "output", "path": "/home/ada/report.md", "change": "changed"}),
     )
     .unwrap();
 
-    assert!(!info.work_file);
     assert!(
         matches!(
             kind,
@@ -180,17 +176,4 @@ fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
         ),
         "{kind:?}"
     );
-}
-
-#[test]
-fn a_project_from_a_daemon_from_before_links_has_no_ensemblr_project() {
-    let json = json!({
-        "id": project().to_string(),
-        "name": "Taxes",
-        "folders": []
-    });
-
-    let read: ProjectInfo = serde_json::from_value(json).unwrap();
-
-    assert_eq!(read.ensemblr_projects, []);
 }
