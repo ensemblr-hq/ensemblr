@@ -195,7 +195,7 @@ pub(super) fn work(index: usize, turn: usize, summary: &WorkSummary, open: bool)
             worked: summary.took.map(Duration::from_millis),
             calls: summary.tools,
             failed_calls: 0,
-            failure: summary.failure().map(|failure| failure.to_owned().into()),
+            failure: summary.failure.clone().map(Into::into),
             open,
         }),
     )

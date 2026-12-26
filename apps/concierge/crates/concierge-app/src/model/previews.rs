@@ -6,12 +6,11 @@ use concierge_client::readable_size as size;
 use std::path::Path;
 
 use concierge_core::OutputChange;
+use ensemblr_ui::timeline::SNIPPET_LINES;
 
 use crate::model::files::FileKind;
 use crate::words::tr;
 
-/// How many lines of a text file its card shows.
-pub(crate) const SNIPPET_LINES: usize = 6;
 
 /// How many lines of a Markdown file its opened card reads as a document.
 pub(crate) const MARKDOWN_LINES: usize = 60;
@@ -215,6 +214,7 @@ mod tests {
     use std::path::Path;
 
     use concierge_core::OutputChange;
+use ensemblr_ui::timeline::SNIPPET_LINES;
 
     use super::{
         Found, MARKDOWN_LINES, PreviewKind, copies_as_image, file_line, is_markdown,

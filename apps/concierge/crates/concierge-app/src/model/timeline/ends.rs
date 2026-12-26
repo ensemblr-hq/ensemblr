@@ -17,15 +17,7 @@ impl Timeline {
     /// first item when the user sent none.
     pub(super) fn turn_of(&self, n: usize) -> usize {
         let asked: Vec<usize> = (0..self.items.len())
-            .filter(|&index| {
-                matches!(
-                    self.items.get(index),
-                    Some(Item::Message {
-                        author: Author::User,
-                        ..
-                    })
-                )
-            })
+            .filter(|&index| self.items.get(index).is_some_and(is_users))
             .collect();
         asked
             .get(n)

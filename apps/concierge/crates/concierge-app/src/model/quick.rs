@@ -126,15 +126,7 @@ fn question_index(items: &[Item], question: usize) -> Option<usize> {
     items
         .iter()
         .enumerate()
-        .filter(|(_, item)| {
-            matches!(
-                item,
-                Item::Message {
-                    author: Author::User,
-                    ..
-                }
-            )
-        })
+        .filter(|(_, item)| is_users(item))
         .nth(question.checked_sub(1)?)
         .map(|(index, _)| index)
 }

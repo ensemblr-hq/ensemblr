@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::latency;
 use crate::model::grants::HELD_BACK;
 use crate::model::sharing::TypingThrottle;
-use crate::model::timeline::{Timeline, is_on_a_turn};
+use crate::model::timeline::Timeline;
 use crate::state::app::{AppState, NOT_CONNECTED, failed};
 use refresh::{ProjectPlaces, Refresh};
 pub(crate) use sharing::Invited;
@@ -581,7 +581,7 @@ impl TaskModel {
     pub(crate) fn is_on_a_turn(&self) -> bool {
         self.info
             .as_ref()
-            .is_some_and(|info| is_on_a_turn(&info.status))
+            .is_some_and(|info| info.status.is_busy())
     }
 
     /// Whether the history ends with the row that says Claude is at work:
