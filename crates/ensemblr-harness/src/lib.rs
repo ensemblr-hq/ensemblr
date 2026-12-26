@@ -70,7 +70,8 @@ pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, R
 pub use context_window::{Compaction, context_window};
 pub use discovery::{
     DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
-    bounded_directories, directory_entries, discover_for_cwd, first_json_record, sort_newest_first,
+    bounded_directories, directory_entries,
+    index_directory, discover_for_cwd, first_json_record, sort_newest_first,
 };
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{

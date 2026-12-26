@@ -13,8 +13,8 @@ use std::time::SystemTime;
 use chrono::DateTime;
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
-    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, directory_entries,
-    discover_for_cwd, first_json_record, sort_newest_first,
+    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, first_json_record,
+    index_directory, sort_newest_first,
 };
 
 /// Where Codex keeps its rollouts, below its home directory.
@@ -49,20 +49,6 @@ impl DiscoveryItem for Rollout {
     }
 }
 
-/// Finds Codex rollouts whose session metadata records `cwd`.
-///
-/// `codex_home` is explicit (normally `$CODEX_HOME` or `~/.codex`); no
-/// environment variable or user default is read. The result is newest first
-/// and then stable by id.
-///
-/// # Errors
-///
-/// Returns an error when `cwd` cannot be resolved or a date directory exists
-/// but cannot be read. Missing stores yield an empty result.
-pub fn rollouts_for_cwd(codex_home: &Path, cwd: &Path) -> io::Result<Vec<Rollout>> {
-    discover_for_cwd(cwd, |budget| rollouts_by_cwd(codex_home, budget))
-}
-
 /// Indexes every Codex rollout by its canonical recorded CWD in one bounded
 /// store walk.
 ///
@@ -79,34 +65,10 @@ pub fn rollouts_by_cwd(
     for year in bounded_directories(&sessions, budget)? {
         for month in bounded_directories(&year, budget)? {
             for day in bounded_directories(&month, budget)? {
-                for entry in directory_entries(&day)? {
-                    let Ok(kind) = entry.file_type() else {
-                        budget.visit(0)?;
-                        continue;
-                    };
-                    let metadata = entry.metadata().ok();
-                    budget.visit(
-                        metadata
-                            .as_ref()
-                            .filter(|_| kind.is_file())
-                            .map_or(0, fs::Metadata::len),
-                    )?;
-                    if !kind.is_file() {
-                        continue;
-                    }
-                    let path = entry.path();
-                    let Some((id, recorded)) = rollout_metadata(&path) else {
-                        continue;
-                    };
-                    let Some(modified) = metadata.and_then(|metadata| metadata.modified().ok())
-                    else {
-                        continue;
-                    };
-                    indexed
-                        .entry(recorded)
-                        .or_default()
-                        .push(Rollout { id, path, modified });
-                }
+                index_directory(&day, budget, &mut indexed, |path, modified| {
+                    let (id, recorded) = rollout_metadata(&path)?;
+                    Some((recorded, Rollout { id, path, modified }))
+                })?;
             }
         }
     }
@@ -253,8 +215,10 @@ mod tests {
 
     use ensemblr_base::SessionId;
 
+    use ensemblr_harness::discover_for_cwd;
+
     use super::{
-        find_rollout, restored_rollout, rollout_path, rollouts_by_thread, rollouts_for_cwd,
+        find_rollout, restored_rollout, rollout_path, rollouts_by_cwd, rollouts_by_thread,
         sessions_directory,
     };
 
@@ -353,7 +317,9 @@ mod tests {
         )
         .unwrap();
 
-        let found = rollouts_for_cwd(&fixture.path().join("codex"), &cwd).unwrap();
+        let found = discover_for_cwd(&cwd, |budget| {
+            rollouts_by_cwd(&fixture.path().join("codex"), budget)
+        }).unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(

@@ -9,8 +9,8 @@ use std::time::SystemTime;
 
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
-    DiscoveryBudget, DiscoveryError, DiscoveryItem, directory_entries, discover_for_cwd,
-    first_json_record, sort_newest_first,
+    DiscoveryBudget, DiscoveryError, DiscoveryItem, directory_entries, first_json_record,
+    index_directory, sort_newest_first,
 };
 
 /// Enough for Claude Code's first transcript record, without trusting an
@@ -42,19 +42,6 @@ impl DiscoveryItem for Transcript {
     }
 }
 
-/// Finds Claude Code transcripts whose recorded working directory is `cwd`.
-///
-/// `claude_home` is explicit (normally `~/.claude`); no environment variable
-/// or user default is read. The result is newest first and then stable by id.
-///
-/// # Errors
-///
-/// Returns an error when `cwd` cannot be resolved or the projects directory
-/// exists but cannot be read. Missing stores yield an empty result.
-pub fn transcripts_for_cwd(claude_home: &Path, cwd: &Path) -> io::Result<Vec<Transcript>> {
-    discover_for_cwd(cwd, |budget| transcripts_by_cwd(claude_home, budget))
-}
-
 /// Indexes every Claude Code transcript by its canonical recorded CWD in
 /// one bounded store walk.
 ///
@@ -77,36 +64,11 @@ pub fn transcripts_by_cwd(
         if !project_kind.is_dir() {
             continue;
         }
-        for entry in directory_entries(&project.path())? {
-            let Ok(kind) = entry.file_type() else {
-                budget.visit(0)?;
-                continue;
-            };
-            let metadata = entry.metadata().ok();
-            budget.visit(
-                metadata
-                    .as_ref()
-                    .filter(|_| kind.is_file())
-                    .map_or(0, fs::Metadata::len),
-            )?;
-            if !kind.is_file() {
-                continue;
-            }
-            let path = entry.path();
-            let Some(id) = transcript_id(&path) else {
-                continue;
-            };
-            let Some(recorded) = recorded_cwd(&path) else {
-                continue;
-            };
-            let Some(modified) = metadata.and_then(|metadata| metadata.modified().ok()) else {
-                continue;
-            };
-            indexed
-                .entry(recorded)
-                .or_default()
-                .push(Transcript { id, path, modified });
-        }
+        index_directory(&project.path(), budget, &mut indexed, |path, modified| {
+            let id = transcript_id(&path)?;
+            let recorded = recorded_cwd(&path)?;
+            Some((recorded, Transcript { id, path, modified }))
+        })?;
     }
     for found in indexed.values_mut() {
         sort_newest_first(found);
@@ -133,7 +95,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
 
-    use super::transcripts_for_cwd;
+    use ensemblr_harness::discover_for_cwd;
+
+    use super::transcripts_by_cwd;
 
     const HERE: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
     const COLLISION: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f";
@@ -162,7 +126,9 @@ mod tests {
         )
         .unwrap();
 
-        let found = transcripts_for_cwd(&fixture.path().join("claude"), &cwd).unwrap();
+        let found = discover_for_cwd(&cwd, |budget| {
+            transcripts_by_cwd(&fixture.path().join("claude"), budget)
+        }).unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id.to_string(), HERE);
@@ -176,7 +142,9 @@ mod tests {
         fs::create_dir(&cwd).unwrap();
 
         assert_eq!(
-            transcripts_for_cwd(&fixture.path().join("claude"), &cwd).unwrap(),
+            discover_for_cwd(&cwd, |budget| {
+            transcripts_by_cwd(&fixture.path().join("claude"), budget)
+        }).unwrap(),
             Vec::<super::Transcript>::new()
         );
     }

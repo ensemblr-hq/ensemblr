@@ -13,8 +13,8 @@ use std::time::SystemTime;
 
 use ensemblr_base::SessionId;
 use ensemblr_harness::{
-    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, directory_entries,
-    discover_for_cwd, first_json_record, sort_newest_first,
+    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, first_json_record,
+    index_directory, sort_newest_first,
 };
 
 /// How much of a session file's start is read for its header.
@@ -48,20 +48,6 @@ impl DiscoveryItem for DiscoveredSession {
     }
 }
 
-/// Finds Pi sessions whose header records `cwd`.
-///
-/// `pi_home` is explicit (normally `$PI_CODING_AGENT_DIR` or `~/.pi/agent`);
-/// no environment variable or user default is read. The result is newest
-/// first and then stable by id.
-///
-/// # Errors
-///
-/// Returns an error when `cwd` cannot be resolved or the sessions directory
-/// exists but cannot be read. Missing stores yield an empty result.
-pub fn sessions_for_cwd(pi_home: &Path, cwd: &Path) -> io::Result<Vec<DiscoveredSession>> {
-    discover_for_cwd(cwd, |budget| sessions_by_cwd(pi_home, budget))
-}
-
 /// Indexes every Pi session by its canonical recorded CWD in one bounded
 /// store walk.
 ///
@@ -75,36 +61,11 @@ pub fn sessions_by_cwd(
 ) -> Result<BTreeMap<PathBuf, Vec<DiscoveredSession>>, DiscoveryError> {
     let mut indexed = BTreeMap::<PathBuf, Vec<DiscoveredSession>>::new();
     for directory in bounded_directories(&pi_home.join("sessions"), budget)? {
-        for entry in directory_entries(&directory)? {
-            let Ok(kind) = entry.file_type() else {
-                budget.visit(0)?;
-                continue;
-            };
-            let metadata = entry.metadata().ok();
-            budget.visit(
-                metadata
-                    .as_ref()
-                    .filter(|_| kind.is_file())
-                    .map_or(0, fs::Metadata::len),
-            )?;
-            if !kind.is_file() {
-                continue;
-            }
-            let path = entry.path();
-            let Some((id, recorded)) = session_header(&path) else {
-                continue;
-            };
-            if !file_names_session(&path, id) {
-                continue;
-            }
-            let Some(modified) = metadata.and_then(|metadata| metadata.modified().ok()) else {
-                continue;
-            };
-            indexed
-                .entry(recorded)
-                .or_default()
-                .push(DiscoveredSession { id, path, modified });
-        }
+        index_directory(&directory, budget, &mut indexed, |path, modified| {
+            let (id, recorded) = session_header(&path)?;
+            file_names_session(&path, id)
+                .then_some((recorded, DiscoveredSession { id, path, modified }))
+        })?;
     }
     for found in indexed.values_mut() {
         sort_newest_first(found);
@@ -183,7 +144,9 @@ mod tests {
 
     use ensemblr_base::SessionId;
 
-    use super::{find_session_file, session_file_name, sessions_for_cwd};
+    use ensemblr_harness::discover_for_cwd;
+
+    use super::{find_session_file, session_file_name, sessions_by_cwd};
     use crate::session_directory;
 
     const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
@@ -263,7 +226,9 @@ mod tests {
         )
         .unwrap();
 
-        let found = sessions_for_cwd(&home.path().join("pi"), &cwd).unwrap();
+        let found = discover_for_cwd(&cwd, |budget| {
+            sessions_by_cwd(&home.path().join("pi"), budget)
+        }).unwrap();
 
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id.to_string(), ID);

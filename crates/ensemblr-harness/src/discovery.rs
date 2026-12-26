@@ -146,6 +146,49 @@ pub fn sort_newest_first<T: DiscoveryItem>(items: &mut [T]) {
     });
 }
 
+/// Indexes the transcript files in `directory` into `indexed`, by the working
+/// directory each records.
+///
+/// Every entry counts against `budget`, a regular file with its size; links
+/// and directories are skipped. `read` takes a file's path and modification
+/// time and answers its working directory and item, or `None` for a file that
+/// is no transcript.
+///
+/// # Errors
+///
+/// [`DiscoveryError`] when the directory cannot be read or `budget` is
+/// exceeded.
+pub fn index_directory<T>(
+    directory: &Path,
+    budget: &mut DiscoveryBudget,
+    indexed: &mut BTreeMap<PathBuf, Vec<T>>,
+    read: impl Fn(PathBuf, SystemTime) -> Option<(PathBuf, T)>,
+) -> Result<(), DiscoveryError> {
+    for entry in directory_entries(directory)? {
+        let Ok(kind) = entry.file_type() else {
+            budget.visit(0)?;
+            continue;
+        };
+        let metadata = entry.metadata().ok();
+        budget.visit(
+            metadata
+                .as_ref()
+                .filter(|_| kind.is_file())
+                .map_or(0, fs::Metadata::len),
+        )?;
+        if !kind.is_file() {
+            continue;
+        }
+        let Some(modified) = metadata.and_then(|metadata| metadata.modified().ok()) else {
+            continue;
+        };
+        if let Some((recorded, item)) = read(entry.path(), modified) {
+            indexed.entry(recorded).or_default().push(item);
+        }
+    }
+    Ok(())
+}
+
 /// Reads one directory without following entries. A missing directory is an
 /// empty store.
 ///

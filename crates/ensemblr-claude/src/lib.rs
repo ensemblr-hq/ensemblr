@@ -47,7 +47,7 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use cli::{Build, Cli};
-pub use discovery::{Transcript, transcripts_by_cwd, transcripts_for_cwd};
+pub use discovery::{Transcript, transcripts_by_cwd};
 pub use install::{INSTALL_PLAN, install};
 pub use session::{CliBackend, CliSession, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod, sign_in_end};
