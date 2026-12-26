@@ -6,6 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+mod across;
 mod agent_files;
 mod agent_modes;
 mod blobs;

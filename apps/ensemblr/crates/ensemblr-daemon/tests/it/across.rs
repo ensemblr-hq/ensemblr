@@ -29,7 +29,6 @@ use ensemblr_infisical::fake::FakeInfisical;
 use ensemblr_linear::fake::{FakeLinear, Organization};
 use ensemblr_protocol::{NewWorkspace, SecretValue, SourceRequest};
 use serde_json::json;
-use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
 /// A test route: connects the daemon's socket and copies bytes through an
@@ -494,108 +493,6 @@ async fn a_session_arriving_between_the_picker_check_and_delete_is_kept() {
     assert!(matches!(refused, Err(AcrossError::Touched)), "{refused:?}");
     assert_eq!(live(&first.client).await, [made.id]);
     assert_eq!(live(&second.client).await, Vec::new());
-    first.daemon.shutdown().await;
-    second.daemon.shutdown().await;
-}
-
-/// Passes the picker's final delete to the daemon at `socket`, then hangs up
-/// instead of delivering the answer.
-struct LostReply {
-    socket: PathBuf,
-}
-
-impl Dial for LostReply {
-    /// Returns the two ends of a forwarded connection that ends where the
-    /// delete's answer would arrive.
-    fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            use ensemblr_protocol::frame::{read_message, write_message};
-            use ensemblr_protocol::{ClientFrame, Request, ServerFrame};
-            let stream =
-                UnixStream::connect(&self.socket)
-                    .await
-                    .map_err(|source| DialError::Socket {
-                        socket: self.socket.clone(),
-                        source,
-                    })?;
-            let (mut remote_in, mut remote_out) = stream.into_split();
-            let (near, far) = tokio::io::duplex(64 * 1024);
-            let (mut far_in, mut far_out) = tokio::io::split(far);
-            let (asked, mut delete) = tokio::sync::watch::channel(None);
-            tokio::spawn(async move {
-                let Some(hello) = read_message::<serde_json::Value, _>(&mut far_in)
-                    .await
-                    .unwrap()
-                else {
-                    return;
-                };
-                write_message(&mut remote_out, &hello).await.unwrap();
-                while let Ok(Some(frame)) = read_message::<ClientFrame, _>(&mut far_in).await {
-                    if matches!(frame.request, Request::DeleteUntouchedWorkspace { .. }) {
-                        asked.send_replace(Some(frame.id));
-                    }
-                    if write_message(&mut remote_out, &frame).await.is_err() {
-                        break;
-                    }
-                }
-            });
-            tokio::spawn(async move {
-                while let Ok(Some(frame)) =
-                    read_message::<serde_json::Value, _>(&mut remote_in).await
-                {
-                    let lost = *delete.borrow_and_update();
-                    let answers_delete = matches!(
-                        serde_json::from_value::<ServerFrame>(frame.clone()),
-                        Ok(ServerFrame::Response { id, .. }) if Some(id) == lost
-                    );
-                    if answers_delete || write_message(&mut far_out, &frame).await.is_err() {
-                        break;
-                    }
-                }
-                drop(far_out.shutdown().await);
-            });
-            let (read, write) = tokio::io::split(near);
-            Ok((
-                Box::new(read) as ensemblr_client::Reader,
-                Box::new(write) as ensemblr_client::Writer,
-            ))
-        })
-    }
-    /// Names the route in errors.
-    fn describe(&self) -> String {
-        "lost picker reply".to_owned()
-    }
-}
-
-#[tokio::test]
-async fn a_switch_whose_delete_reply_is_lost_keeps_the_new_workspace() {
-    let (first, second) = pair().await;
-    let made = first
-        .client
-        .create_workspace(new_workspace(first.project))
-        .await
-        .unwrap()
-        .summary;
-    let from = Client::dial(
-        Arc::new(LostReply {
-            socket: first.daemon.socket().to_owned(),
-        }),
-        "picker-lost-reply",
-    )
-    .await
-    .unwrap();
-
-    let lost = across::recreate_on(
-        &from,
-        made.id,
-        &second.client,
-        new_workspace(second.project),
-    )
-    .await;
-
-    assert!(matches!(lost, Err(AcrossError::Client(_))), "{lost:?}");
-    assert_eq!(live(&first.client).await, Vec::new());
-    assert_eq!(live(&second.client).await.len(), 1);
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
 }
