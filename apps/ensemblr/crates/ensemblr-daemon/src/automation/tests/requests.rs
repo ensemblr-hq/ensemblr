@@ -4,12 +4,13 @@
 use ensemblr_core::AutomationRunId;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, AutomationResponse, AutomationUpdate, LOG_MAX,
-    RunOutcome, Update,
+    AutomationFailure, AutomationRequest, AutomationResponse, AutomationUpdate, Failure, LOG_MAX,
+    RunOutcome, Update, UpdateState,
 };
+use ensemblr_update::daemon::InstallAction;
 
 use super::fixture::{Fixture, MINUTE, T0, git, name, settings};
-use crate::automation::places;
+use crate::automation::{handle, places};
 use crate::hub::tests::{subscriber, updates};
 
 /// A settings file with one automation, `job`, every minute.
@@ -302,6 +303,36 @@ async fn a_command_reverted_after_a_change_stays_changed_until_the_user_enables_
     );
     fixture.enable_declared("job").await;
     assert_eq!(fixture.view("job").await.state, AutomationState::On);
+}
+
+#[tokio::test]
+async fn run_now_while_an_update_installs_names_the_update() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let updates = &fixture.shared.updates;
+    updates.set_enabled(true);
+    updates.set_state_for_test(UpdateState::Ready {
+        version: "0.3.1".into(),
+    });
+    let restart = InstallAction::Restart {
+        approved: 0,
+        desktop: None,
+    };
+    assert_eq!(updates.reserve_for_test("0.3.1", restart, || 0), Ok(true));
+
+    let refused = handle(
+        &fixture.shared,
+        AutomationRequest::RunNow {
+            project: fixture.project,
+            automation: name("job"),
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(refused, Err(Failure::UpdateInProgress)),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]
