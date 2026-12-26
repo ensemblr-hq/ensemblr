@@ -173,18 +173,6 @@ pub enum ApprovalAnswer {
     Deny,
 }
 
-/// The control-layer operations that always ask, whatever the mode (ADR
-/// 0109): merging, changing the app's settings, removing a Project,
-/// moving the root, and deleting an archive for good. Phase 12's ports
-/// enforce them; this is their list.
-pub const ALWAYS_ASK: [&str; 5] = [
-    "merge_pull_request",
-    "write_app_settings",
-    "remove_project",
-    "set_root_directory",
-    "delete_archive",
-];
-
 /// Tools that read files.
 const READS: [&str; 5] = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
 /// Tools that touch only the agent's own state: its task list, its plan
@@ -414,7 +402,8 @@ pub fn allowance_key(tool: &str, input: &Value, class: &ToolClass, place: &Place
     }
 }
 
-/// The mode a Workspace of the Project at `project` runs in: its own
+/// The mode a Workspace of the Project at `project` runs in under `config`,
+/// config.json's fields: its own
 /// (`workspace`, from `PermissionModeChanged`), else the last matching
 /// `repositoryRules` entry's, else `repositoryDefaults`', else config.json's
 /// `security.permissionMode`, else Workspace trusted.
@@ -425,14 +414,7 @@ pub fn effective_mode(
     project: &Path,
 ) -> PermissionMode {
     workspace
-        .or_else(|| {
-            config
-                .repository_rules
-                .iter()
-                .rev()
-                .filter(|rule| rule.applies_to(project))
-                .find_map(|rule| rule.settings.permission_mode)
-        })
+        .or_else(|| config.rule_value(project, |layer| layer.permission_mode))
         .or(config.repository_defaults.permission_mode)
         .or(config.permission_mode)
         .unwrap_or_default()
