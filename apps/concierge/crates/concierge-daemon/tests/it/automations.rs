@@ -52,8 +52,8 @@ fn message_of(error: &ClientError) -> String {
     }
 }
 
-/// The Run `run` as the Automation's history lists it, once it has an
-/// outcome.
+/// Polls `automation`'s history through `client` for the Run with `run`'s id,
+/// and returns the first outcome it has there.
 pub(crate) async fn ended(client: &Client, automation: AutomationId, run: &RunInfo) -> RunOutcome {
     timeout(PATIENCE, async {
         loop {

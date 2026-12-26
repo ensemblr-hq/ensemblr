@@ -54,7 +54,8 @@ async fn synced(client: &Client) {
     .await;
 }
 
-/// The user's messages in `client`'s history of `task`.
+/// The text of every message in `client`'s history of `task`, the user's and
+/// Claude's, in history order. Empty when the attach fails.
 pub(crate) async fn messages(client: &Client, task: TaskId) -> Vec<String> {
     let Ok((entries, _subscription)) = client.attach(task).await else {
         return Vec::new();

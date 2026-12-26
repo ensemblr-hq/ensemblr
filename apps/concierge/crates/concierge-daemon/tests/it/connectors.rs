@@ -61,8 +61,8 @@ fn named<'a>(report: &'a ConnectorsReport, name: &str) -> &'a ConnectorInfo {
         .unwrap_or_else(|| panic!("no {name} in {report:#?}"))
 }
 
-/// Starts a Task's `claude` at `level` with one message, and waits for its
-/// turn to end.
+/// Creates a Task through `client` at `level` and `mode`, sends its `claude`
+/// one message, waits for the turn to end and returns the Task's ID.
 async fn run_task(client: &Client, level: AccessLevel, mode: ApprovalMode) -> TaskId {
     let task = client
         .create_task_at(level, mode, None, Vec::new())
@@ -181,9 +181,10 @@ async fn a_claudes_report_of_its_mcp_servers_lands_in_the_connectors() {
     .expect("the Task list to hear the Connectors changed");
 }
 
-/// Makes a Project with a Task and an Automation in it, and has the
-/// defaults, the Project, the Automation and the Task each say something
-/// about Connectors.
+/// Makes a Project with a Task and an Automation in it through `client`, and
+/// has the defaults, the Project, the Automation and the Task each say
+/// something about Connectors. Returns the Project, Task and Automation IDs,
+/// in that order.
 async fn every_scope_says_something(client: &Client) -> (ProjectId, TaskId, AutomationId) {
     let project = client.create_project("Mail", Vec::new()).await.unwrap().id;
     let task = client
