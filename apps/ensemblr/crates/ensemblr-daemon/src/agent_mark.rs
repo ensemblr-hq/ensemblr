@@ -316,14 +316,11 @@ fn procargs_environment(arguments: &[u8]) -> Vec<u8> {
     let count = usize::try_from(i32::from_ne_bytes(*count)).unwrap_or(0);
     let mut strings = rest.split(|&byte| byte == 0).skip(1);
     let first = strings.by_ref().find(|string| !string.is_empty());
-    let environment: Vec<&[u8]> = first
+    first
         .into_iter()
         .chain(strings)
         .skip(count)
         .take_while(|string| !string.is_empty())
-        .collect();
-    environment
-        .iter()
         .flat_map(|string| string.iter().copied().chain([0]))
         .collect()
 }

@@ -613,34 +613,18 @@ fn answer(path: Option<PathBuf>) -> Response {
 mod tests {
     use serde_json::json;
 
-    use std::io::{Read as _, Write as _};
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use super::super::tests::{PNG, serve_once};
     use super::{
         Lookup, Source, Subject, cache_key, direct_url, first_image, from_project, from_user,
         is_path,
     };
 
-    /// The smallest start of a PNG `is_image` takes.
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-
     /// Serves `body` once on a local port; its URL.
-    fn serve_once(body: &'static [u8]) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/a.png", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0_u8; 1024];
-            let _read = stream.read(&mut request).unwrap();
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            stream.write_all(head.as_bytes()).unwrap();
-            stream.write_all(body).unwrap();
-        });
-        url
+    fn picture(body: &'static [u8]) -> String {
+        format!("{}/a.png", serve_once(body))
     }
 
     #[tokio::test]
@@ -651,7 +635,7 @@ mod tests {
             Some(b"GIF89a signed in".to_vec())
         };
 
-        let bytes = first_image(Some(serve_once(PNG)), signed_in).await;
+        let bytes = first_image(Some(picture(PNG)), signed_in).await;
 
         assert_eq!(bytes.as_deref(), Some(PNG));
         assert!(!called.load(Ordering::SeqCst));
@@ -662,7 +646,7 @@ mod tests {
         let unreachable = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/a.png", unreachable.local_addr().unwrap());
         drop(unreachable);
-        let page = serve_once(b"<html>sign in</html>");
+        let page = picture(b"<html>sign in</html>");
 
         for direct in [Some(url), Some(page), None] {
             let signed_in = async || Some(b"GIF89a signed in".to_vec());

@@ -31,6 +31,7 @@ use serde_json::Value;
 
 use crate::shared::Shared;
 use crate::store::StoreError;
+use crate::user_config::write::write_failed;
 use crate::{files, sessions, setup};
 
 /// How much of `daemon.log` the bundle carries.
@@ -82,24 +83,8 @@ fn write(shared: &Shared, app: &AppFacts, models: &Models) -> Result<Response, F
     ));
     std::fs::create_dir_all(&folder)
         .and_then(|()| files::write_atomic(&saved, text.as_bytes()))
-        .map_err(|error| {
-            tracing::warn!(%error, path = %saved.display(), "couldn't save the diagnostics bundle");
-            Failure::Settings(ensemblr_protocol::settings::SettingsFailure::WriteFailed {
-                path: saved.clone(),
-                kind: io_kind(&error),
-            })
-        })?;
+        .map_err(|error| write_failed(&saved, &error, "save the diagnostics bundle"))?;
     Ok(Response::Settings(SettingsResponse::Bundle { text, saved }))
-}
-
-fn io_kind(error: &std::io::Error) -> ensemblr_protocol::settings::IoKind {
-    use ensemblr_protocol::settings::IoKind;
-    match error.kind() {
-        std::io::ErrorKind::PermissionDenied => IoKind::PermissionDenied,
-        std::io::ErrorKind::StorageFull => IoKind::NoSpace,
-        std::io::ErrorKind::ReadOnlyFilesystem => IoKind::ReadOnly,
-        _ => IoKind::Other,
-    }
 }
 
 /// The bundle before redaction.
