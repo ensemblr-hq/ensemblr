@@ -725,14 +725,20 @@ fn tabs_rekeyed_to_a_remade_workspace_still_answer_for_its_commands(cx: &mut Tes
     use crate::command::failures::FailureCommand;
     use crate::state::chat::tabs::TabsModel;
 
-    let app = offline(cx);
+    let remote = remote(cx);
+    let app = remote.app.clone();
     let tabs = cx.new(|cx| TabsModel::new(workspace_id(1), app.clone(), cx));
     tabs.update(cx, |tabs, cx| tabs.rekey(workspace_id(2), cx));
     app.update(cx, |app, cx| {
         app.select(workspace_id(2), cx);
-        app.session_changed(session_in(9, 2, ensemblr_client::SessionState::Idle), cx);
     });
     cx.run_until_parked();
+    tabs.update(cx, |tabs, cx| tabs.activate(tab(9), cx));
+    let timeline = tabs
+        .read_with(cx, |tabs, _| tabs.timeline().cloned())
+        .expect("the Session's tab in front");
+    let summary = crate::state::chat::timeline::tests::view(Vec::new(), Vec::new(), false);
+    crate::state::chat::timeline::tests::feed(&timeline, summary, cx);
 
     assert!(app.read_with(cx, |app, cx| {
         app.focused_failures(cx).permits(FailureCommand::Restart)
