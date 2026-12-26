@@ -10,6 +10,7 @@ use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::automation::state::{Approval, state_of};
 use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
 
+use super::pickup;
 use super::store;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -74,24 +75,33 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
     let cached = shared.automations.cached(shared, project);
     let (enabled, fired, failing, latest, active) = {
         let store = shared.state.store();
+        let mut latest = store::latest(&store, project)?;
+        for run in latest.values_mut() {
+            pickup::report::attach(&store, run)?;
+        }
         (
             store::enabled(&store, project)?,
             store::last_fired(&store, project)?,
             store::failing(&store, project)?,
-            store::latest(&store, project)?,
+            latest,
             store::active(&store, project)?,
         )
     };
+    let mut automations = cached
+        .declared
+        .as_deref()
+        .map_or_else(Vec::new, |declared| {
+            views(declared, &enabled, &fired, &failing, &latest)
+        });
+    for view in &mut automations {
+        let report = view.latest.as_ref().and_then(|run| run.pickup.as_ref());
+        view.pickup = pickup::status(shared, project, &view.action, report);
+    }
     Ok(AutomationList {
         project,
-        automations: cached
-            .declared
-            .as_deref()
-            .map_or_else(Vec::new, |declared| {
-                views(declared, &enabled, &fired, &failing, &latest)
-            }),
+        automations,
         busy: active.is_some(),
-        active_pickups: 0,
+        active_pickups: u32::try_from(pickup::active(shared, project).len()).unwrap_or(u32::MAX),
         fetch_error: cached
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
@@ -115,6 +125,22 @@ pub(crate) fn push(shared: &Shared, project: ProjectId) {
         Ok(list) => shared.live.hub.automations_changed(&list),
         Err(error) => tracing::warn!(%project, %error, "couldn't read the automations to push"),
     }
+}
+
+/// [`push`] for every Project whose checkout declares something, after a
+/// change that touched them all.
+pub(crate) fn push_all(shared: &Shared) {
+    let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
+    projects
+        .into_iter()
+        .filter(|project| {
+            shared
+                .automations
+                .cached(shared, *project)
+                .declared
+                .is_some()
+        })
+        .for_each(|project| push(shared, project));
 }
 
 /// The views of `declared`, in name order.

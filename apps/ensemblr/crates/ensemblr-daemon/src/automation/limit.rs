@@ -13,10 +13,6 @@ const KEY: &str = "automations.limit";
 /// # Errors
 ///
 /// A [`StoreError`] when the read fails or the value isn't a limit.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the pickup engine and the host answer read it")
-)]
 pub(crate) fn limit(store: &Store) -> Result<Option<PickupLimit>, StoreError> {
     let Some(text) = store.read(|connection| local_setting(connection, KEY))? else {
         return Ok(None);
@@ -33,10 +29,6 @@ pub(crate) fn limit(store: &Store) -> Result<Option<PickupLimit>, StoreError> {
 /// # Errors
 ///
 /// A [`StoreError`] when the write fails.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`SetLimit` writes it once it is answered")
-)]
 pub(crate) fn set_limit(store: &mut Store, limit: Option<PickupLimit>) -> Result<(), StoreError> {
     let value = limit.map(|limit| limit.get().to_string());
     store.local(|sql| put_local_setting(sql, KEY, value.as_deref()))

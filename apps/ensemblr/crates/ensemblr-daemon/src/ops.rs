@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ensemblr_core::Lifecycle;
-use ensemblr_protocol::{Failure, Request, Response, AutomationRequest};
+use ensemblr_protocol::{AutomationRequest, Failure, Request, Response};
 
 use crate::shared::Shared;
 use crate::{

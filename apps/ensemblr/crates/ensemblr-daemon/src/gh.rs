@@ -422,14 +422,7 @@ pub(crate) async fn label_list(
     }
     let limit = limit.to_string();
     let args = [
-        "label",
-        "list",
-        "--limit",
-        &limit,
-        "--json",
-        "name",
-        "--repo",
-        repository,
+        "label", "list", "--limit", &limit, "--json", "name", "--repo", repository,
     ];
     let ran = run(config, Some(dir), args).await?;
     let listed: Vec<Label> = parse(&succeeded(ran, GhCommand::IssueList)?, GhCommand::IssueList)?;

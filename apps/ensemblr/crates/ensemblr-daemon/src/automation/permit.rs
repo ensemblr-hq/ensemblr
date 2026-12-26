@@ -7,10 +7,11 @@ use ensemblr_core::{AutomationName, ProjectId};
 
 use super::run::{Refused, logged};
 use super::store;
+use crate::fleet::runner;
 use crate::shared::Shared;
 
-/// The approval `automation` of `project` may start under: the Project is
-/// still there, the user has the automation on and, with `declared`, what they
+/// The approval `automation` of `project` may start under: this Environment is
+/// the one that runs automations (ADR 0276), the Project is still there, the user has the automation on and, with `declared`, what they
 /// approved is what is declared.
 ///
 /// # Arguments
@@ -22,6 +23,7 @@ use crate::shared::Shared;
 ///
 /// # Errors
 ///
+/// [`Refused::Held`] when this Environment starts nothing now,
 /// [`Refused::Unknown`] without the Project, [`Refused::Off`] when the
 /// automation isn't on, [`Refused::Changed`] when the approval doesn't cover
 /// `declared` and [`Refused::Store`] when the store fails.
@@ -31,6 +33,7 @@ pub(super) fn permit(
     automation: AutomationName,
     declared: Option<[u8; 32]>,
 ) -> Result<Approval, Refused> {
+    runner::allowed(shared).map_err(Refused::Held)?;
     if !shared.state.records().projects.contains_key(&project) {
         return Err(Refused::Unknown);
     }

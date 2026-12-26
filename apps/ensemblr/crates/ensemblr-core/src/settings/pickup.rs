@@ -16,7 +16,9 @@ use crate::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 /// [`super::edit_pickup`].
 pub(super) fn write(original: Option<&str>, next: &PickupSettings) -> Result<String, EditRefused> {
     let mut document = open(original)?;
-    let read = original.map(|text| parse(text).settings).unwrap_or_default();
+    let read = original
+        .map(|text| parse(text).settings)
+        .unwrap_or_default();
     let before = PickupSettings::of(&read);
     let root = document.as_table_mut();
     write_blocks(root, &before.pickups, &next.pickups)?;
@@ -90,7 +92,12 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
         put(table, "prompt", Some(Value::from(prompt.as_str())), false);
     }
     if old.map(|old| old.every) != Some(next.every) {
-        put(table, "every", Some(Value::from(next.every.to_string())), false);
+        put(
+            table,
+            "every",
+            Some(Value::from(next.every.to_string())),
+            false,
+        );
     }
     if was.map(|was| was.2) != Some(max_active) {
         let value = Value::from(i64::from(max_active.get()));

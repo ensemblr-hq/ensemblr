@@ -592,3 +592,5 @@ async fn workspace_create_linear_conflicts_with_branch_pr_and_issue_flags() {
     let connected = timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(connected.is_err(), "the CLI connected");
 }
+
+mod pickup;

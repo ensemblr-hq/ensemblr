@@ -10,6 +10,7 @@ use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
 use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
 
@@ -199,6 +200,9 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
         facts: &BriefFacts<'_>,
         preamble: Option<String>,
     ) -> Option<String>;
+    /// Asks the accounts in `shared` for the open issues `ask` names, for
+    /// issue pickup: read from the service, never from a cache.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready>;
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem>;
     /// Returns the implementation's supported operations and controls.
@@ -553,6 +557,18 @@ impl TrackerAccounts for TrackerRegistry {
             .into_iter()
             .fold(preamble, |p, i| i.directive(shared, session, facts, p))
     }
+    /// Asks every account implementation and joins what they answer.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
+        Box::pin(async move {
+            let mut joined = Ready::default();
+            for implementation in Self::implementations() {
+                let found = implementation.ready(shared, ask).await;
+                joined.issues.extend(found.issues);
+                joined.notices.extend(found.notices);
+            }
+            joined
+        })
+    }
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
         super::linear::Implementation.check(shared)
@@ -684,6 +700,10 @@ impl TrackerAccounts for &'static dyn TrackerAccounts {
         preamble: Option<String>,
     ) -> Option<String> {
         (**self).directive(shared, session, facts, preamble)
+    }
+    /// Asks the accounts in `shared` for the issues `ask` names.
+    fn ready<'a>(&'a self, shared: &'a Arc<Shared>, ask: &'a Ask<'a>) -> Answer<'a, Ready> {
+        (**self).ready(shared, ask)
     }
     /// Returns advisory Setup problems from `shared`; never blocks Setup.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {

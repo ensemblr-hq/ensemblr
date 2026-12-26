@@ -23,10 +23,7 @@ const PAGE: usize = 100;
 ///
 /// What the forge's CLI failed with, or `NotGithub` when no repository can be
 /// verified.
-pub(crate) async fn forge_labels(
-    shared: &Shared,
-    project: ProjectId,
-) -> Result<Response, Failure> {
+pub(crate) async fn forge_labels(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
     let (root, _) = create::project_place(shared, project)?;
     let repo = own_repository(shared, &root, project).await?;
     let mut names = match repo.forge {

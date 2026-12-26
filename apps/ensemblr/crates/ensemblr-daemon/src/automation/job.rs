@@ -26,6 +26,7 @@ use tokio::sync::watch;
 use super::permit::permit;
 use crate::compute_queue::{self, Deferred, Prepared, Progress, Unstarted};
 use crate::control::{launch, server};
+use crate::fleet::runner;
 use crate::shared::Shared;
 use crate::terminals::{self, ProjectEnvironment};
 use crate::{agent_mark, integrations};
@@ -108,6 +109,7 @@ pub(crate) fn submit(
         settings,
     };
     let job = Deferred {
+        run,
         owner: JobOwner::Automation {
             project,
             automation,
@@ -128,10 +130,11 @@ pub(crate) fn submit(
 }
 
 /// Builds the run's environment outside the Project's gate, then takes the
-/// gate and checks that the user still has the automation on with the queued
-/// command. The gate goes to the queue with the environment and is held until
-/// the process has its watcher, so a disable either lands before the check, and
-/// nothing starts, or after the process exists.
+/// gate and the Fleet's change lock and checks that this Machine still runs
+/// automations and the user still has this one on with the queued command.
+/// Both go to the queue with the environment and are held until the process
+/// has its watcher, so a disable, a move to another Machine or a leave either
+/// lands before the check, and nothing starts, or after the process exists.
 ///
 /// # Arguments
 ///
@@ -151,7 +154,14 @@ async fn prepare(
         .upgrade()
         .ok_or_else(|| Unstarted::Cancelled("the daemon stopped".to_owned()))?;
     let (env, redactor) = environment(&shared, &pending, &cancelling).await?;
-    let held = shared.automations.gate(pending.project).lock_owned().await;
+    runner::ask(&shared).await;
+    let gate = shared.automations.gate(pending.project).lock_owned().await;
+    let elsewhere = |held| {
+        Unstarted::Cancelled(format!(
+            "this Machine stopped running automations before it started: {held:?}"
+        ))
+    };
+    let turn = runner::turn(&shared).await.map_err(elsewhere)?;
     let allowed = permit(
         &shared,
         pending.project,
@@ -166,7 +176,7 @@ async fn prepare(
     Ok(Prepared {
         env,
         redactor,
-        held,
+        held: vec![gate, turn],
     })
 }
 

@@ -17,6 +17,10 @@ use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use crate::store::{Store, StoreError};
 
+mod open_runs;
+
+pub(crate) use open_runs::{any_enabled, cancel_stale, disable_all, unfinished};
+
 /// The tables, appended to the store's migrations: what is on and approved
 /// (and whether a fetch saw the approved command change), when each
 /// automation last fired and whether its runs are failing, every retained run,
@@ -515,6 +519,9 @@ pub(crate) fn record_run(
             ],
         )?;
         upsert_last_fired(sql, project, run.automation, fired_at)?;
+        if let Some(report) = &run.pickup {
+            super::pickup::report::insert(sql, project, run.id, report)?;
+        }
         if run.outcome == RunOutcome::FetchFailed {
             sql.execute(
                 "UPDATE automation_state SET failing = 1 WHERE project = ?1 AND automation = ?2",
@@ -717,7 +724,8 @@ pub(crate) fn run(
 }
 
 /// The automation whose run is queued or running for `project`, with the
-/// run: the one that holds the Project.
+/// run: the one that holds the Project. A run whose command an earlier daemon
+/// left, and which nothing could tell is gone, holds it too.
 ///
 /// # Errors
 ///
@@ -730,7 +738,9 @@ pub(crate) fn active(
         let found = connection
             .query_row(
                 "SELECT automation, id FROM automation_runs
-                 WHERE project = ?1 AND outcome IN ('queued', 'running')
+                 WHERE project = ?1 AND (outcome IN ('queued', 'running')
+                     OR id IN (SELECT run FROM automation_groups
+                               JOIN process_groups USING (grp, started)))
                  ORDER BY rowid LIMIT 1",
                 params![project.to_string()],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
@@ -763,37 +773,5 @@ pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), 
             )?;
         }
         Ok(())
-    })
-}
-
-/// Marks every run left queued or running by a daemon that stopped
-/// `cancelled`, reason [`STOPPED_REASON`]: its job is gone, so it no longer
-/// holds its Project.
-///
-/// # Returns
-///
-/// The Projects that had such a run.
-///
-/// # Errors
-///
-/// A [`StoreError`] when the write fails.
-pub(crate) fn cancel_stale(store: &mut Store, at: i64) -> Result<Vec<ProjectId>, StoreError> {
-    store.local(|sql| {
-        let mut query = sql.prepare_cached(
-            "UPDATE automation_runs
-             SET outcome = 'cancelled', ended_at = ?1, reason = ?2
-             WHERE outcome IN ('queued', 'running')
-             RETURNING project",
-        )?;
-        let rows = query.query_map(params![at, STOPPED_REASON], |row| row.get::<_, String>(0))?;
-        let mut projects = Vec::new();
-        for row in rows {
-            let text = row?;
-            let project: ProjectId = text.parse().map_err(|_| corrupt("project", &text))?;
-            if !projects.contains(&project) {
-                projects.push(project);
-            }
-        }
-        Ok(projects)
     })
 }
