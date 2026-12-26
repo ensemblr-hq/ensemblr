@@ -125,7 +125,6 @@ pub fn sign_in_end(end: &ChildEnd) -> SignInEnd {
         EndKind::Lost(error) => {
             SignInEnd::Failed(format!("Concierge lost track of the sign-in: {error}"))
         }
-        EndKind::Stopped => SignInEnd::Failed("The sign-in was stopped.".to_owned()),
     }
 }
 

@@ -195,13 +195,13 @@ fn colour_codes_and_carriage_returns_are_left_out_of_a_line() {
 #[test]
 fn a_problem_names_how_a_run_ended_without_an_exit_code() {
     let ended = ChildEnd {
-        kind: EndKind::Stopped,
+        kind: EndKind::Lost("its task is gone".to_owned()),
         lines: Vec::new(),
     };
 
     assert_eq!(
         ended.problem("the sign-in").as_deref(),
-        Some("the sign-in was stopped.")
+        Some("Lost track of the sign-in: its task is gone")
     );
     assert!(!ended.succeeded());
 }

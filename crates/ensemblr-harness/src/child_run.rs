@@ -124,8 +124,6 @@ pub enum EndKind {
     WaitFailed(String),
     /// The task waiting for it was lost. Why.
     Lost(String),
-    /// It was stopped, and this is asked for after.
-    Stopped,
 }
 
 /// A run's end, and the last lines the program printed.
@@ -161,7 +159,6 @@ impl ChildEnd {
             )),
             EndKind::WaitFailed(error) => Some(format!("Couldn't wait for {what}: {error}")),
             EndKind::Lost(error) => Some(format!("Lost track of {what}: {error}")),
-            EndKind::Stopped => Some(format!("{what} was stopped.")),
         }
     }
 }
@@ -201,7 +198,7 @@ impl Printed {
 /// A program, running. Dropping it stops it.
 #[derive(Debug)]
 pub struct ChildRun {
-    waiting: Option<JoinHandle<EndKind>>,
+    waiting: JoinHandle<EndKind>,
     printed: Arc<Printed>,
 }
 
@@ -253,7 +250,7 @@ impl ChildRun {
             .map(GroupGuard::new);
         let waiting = tokio::spawn(wait(child, options.limit, Arc::clone(&printed), group));
         Self {
-            waiting: Some(waiting),
+            waiting,
             printed,
         }
     }
@@ -265,30 +262,23 @@ impl ChildRun {
         self.printed.snapshot()
     }
 
-    /// Whether it has ended, so [`ChildRun::end`] answers at once.
+    /// Whether it has ended, so [`ChildRun::end`] answers at once. Returns
+    /// the answer.
     #[must_use]
     pub fn is_finished(&self) -> bool {
-        self.waiting.as_ref().is_none_or(JoinHandle::is_finished)
+        self.waiting.is_finished()
     }
 
-    /// Stops it, and returns once the program has been killed.
+    /// Stops it, and returns once the program has been killed. A cancelled
+    /// wait is the expected way for it to end.
     pub async fn stop(mut self) {
-        if let Some(waiting) = self.waiting.take() {
-            waiting.abort();
-            // Cancelled is the expected way for it to end.
-            let _stopped = waiting.await;
-        }
+        self.waiting.abort();
+        let _stopped = (&mut self.waiting).await;
     }
 
-    /// How it ended, once it has.
+    /// How it ended, once it has. Returns the end and the last lines.
     pub async fn end(mut self) -> ChildEnd {
-        let Some(waiting) = self.waiting.take() else {
-            return ChildEnd {
-                kind: EndKind::Stopped,
-                lines: Vec::new(),
-            };
-        };
-        let kind = waiting
+        let kind = (&mut self.waiting)
             .await
             .unwrap_or_else(|error| EndKind::Lost(error.to_string()));
         ChildEnd {
@@ -299,11 +289,11 @@ impl ChildRun {
 }
 
 impl Drop for ChildRun {
+    /// Stops the program if it still runs.
+    ///
+    /// The child is killed on drop, with the task that holds it.
     fn drop(&mut self) {
-        if let Some(waiting) = self.waiting.take() {
-            // The child is killed on drop, with the task that holds it.
-            waiting.abort();
-        }
+        self.waiting.abort();
     }
 }
 
