@@ -11,9 +11,9 @@
 
 use std::sync::Arc;
 
-use ensemblr_protocol::{AgentRequest, AgentResponse, Failure, RequestId, Response};
+use ensemblr_protocol::{AgentRequest, AgentResponse, Failure, Response};
 
-use crate::outbox::{ConnectionId, Subscriber};
+use crate::outbox::Subscriber;
 use crate::sessions::modes::Modes;
 use crate::shared::Shared;
 use crate::{checkpoints, compute_queue, continued, links, plans, power, sessions};
@@ -101,29 +101,9 @@ pub(crate) fn subscribe(
     }
 }
 
-/// Ends the subscription `subscription` on `connection`, if it is one of
-/// phase 11's. Whether it was.
-pub(crate) fn unsubscribe(
-    shared: &Shared,
-    connection: ConnectionId,
-    subscription: RequestId,
-) -> bool {
-    compute_queue::unsubscribe(shared, connection, subscription)
-}
-
-/// Ends every phase 11 subscription of `connection`, which has gone.
-pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
-    compute_queue::disconnected(shared, connection);
-}
-
 /// Runs once the daemon's state is open.
 pub(crate) fn started(shared: &Arc<Shared>) {
     compute_queue::follow_updates(shared);
     power::started(shared);
     links::started(shared);
-}
-
-/// Runs as the daemon stops: the queue's jobs end with it.
-pub(crate) fn stopping(shared: &Shared) {
-    compute_queue::stopping(shared);
 }

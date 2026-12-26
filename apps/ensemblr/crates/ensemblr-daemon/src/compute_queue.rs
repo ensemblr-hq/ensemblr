@@ -474,21 +474,19 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
     })
 }
 
-/// Ends the queue subscription `subscription` on `connection`. Whether
-/// there was one.
+/// Ends the queue subscription `subscription` on `connection` in `shared`.
+/// Whether there was one.
 pub(crate) fn unsubscribe(
     shared: &Shared,
     connection: ConnectionId,
     subscription: RequestId,
 ) -> bool {
     let mut inner = lock(&shared.agent.queue.inner);
-    let mut ended = false;
-    inner.followers.retain(|follower| {
-        let keep = !follower.subscriber.is(connection, subscription);
-        ended |= !keep;
-        keep
-    });
-    ended
+    let followed = inner.followers.len();
+    inner
+        .followers
+        .retain(|follower| !follower.subscriber.is(connection, subscription));
+    inner.followers.len() != followed
 }
 
 /// Ends every queue subscription of `connection`.
