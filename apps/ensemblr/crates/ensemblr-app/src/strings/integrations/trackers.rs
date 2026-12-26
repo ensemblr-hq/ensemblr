@@ -24,6 +24,22 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
     }
 }
 
+/// Returns `names` as one phrase in the app's language: "a", "a and b",
+/// "a, b and c".
+fn joined(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => tr_with(
+            "integrations-list-and",
+            &[
+                ("rest", rest.join(tr("integrations-list-comma")).into()),
+                ("last", last.as_str().into()),
+            ],
+        ),
+    }
+}
+
 /// What `notice` says.
 pub(super) fn notice(notice: &IntegrationsNotice) -> String {
     match notice {
@@ -33,7 +49,7 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
             "integrations-trackers-notice-team-key-ambiguous",
             &[
                 ("key", key.into()),
-                ("organizations", organizations.join(" and ").into()),
+                ("organizations", joined(organizations).into()),
             ],
         ),
         other => other.to_string(),
@@ -329,8 +345,18 @@ mod tests {
     use ensemblr_client::integrations::SourceProblem;
     use ensemblr_core::integrations::TrackerKey;
 
-    use super::{banner, origin, priority};
+    use super::{banner, notice, origin, priority};
     use crate::model::trackers::Banner;
+
+    #[test]
+    fn a_shared_team_key_lists_its_organizations_as_a_sentence_does() {
+        let said = notice(&ensemblr_client::integrations::IntegrationsNotice::LinearTeamKeyAmbiguous {
+            project: ensemblr_core::ProjectId::from_uuid(uuid::Uuid::from_u128(1)),
+            key: "ENG".to_owned(),
+            organizations: vec!["Acme".to_owned(), "Globex".to_owned(), "Initech".to_owned()],
+        });
+        assert!(said.contains("Acme, Globex and Initech"), "{said}");
+    }
 
     #[test]
     fn a_banner_names_one_source_and_counts_several() {

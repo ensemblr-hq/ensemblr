@@ -24,3 +24,8 @@ integrations-reason-no-linked-issue = Este espacio de trabajo no se creó a part
 integrations-reason-no-issue-selected = Selecciona primero una incidencia en el tablero.
 
 integrations-fleet-shared = Estas cuentas se comparten con todos los equipos de tu flota.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } y { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

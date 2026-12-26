@@ -24,3 +24,8 @@ integrations-reason-no-linked-issue = 이 워크스페이스는 이슈에서 생
 integrations-reason-no-issue-selected = 먼저 보드에서 이슈를 선택해 주세요.
 
 integrations-fleet-shared = 이 계정들은 플릿의 모든 기기와 공유돼요.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } 및 { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

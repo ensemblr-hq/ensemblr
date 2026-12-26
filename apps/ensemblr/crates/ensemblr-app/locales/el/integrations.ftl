@@ -24,3 +24,8 @@ integrations-reason-no-linked-issue = Αυτός ο χώρος εργασίας 
 integrations-reason-no-issue-selected = Επιλέξτε πρώτα ένα ζήτημα στον πίνακα εργασιών.
 
 integrations-fleet-shared = Αυτοί οι λογαριασμοί μοιράζονται με κάθε μηχάνημα του Fleet σας.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } και { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

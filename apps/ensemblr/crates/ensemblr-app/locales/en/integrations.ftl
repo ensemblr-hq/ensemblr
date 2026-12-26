@@ -25,3 +25,8 @@ integrations-reason-no-issue-selected = Select an issue on the Board first.
 
 # Above the setup wizard's trackers, only inside a Fleet.
 integrations-fleet-shared = These accounts are shared with every Machine in your Fleet.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } and { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}
