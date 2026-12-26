@@ -729,13 +729,7 @@ impl Lexer<'_> {
         let start = self.pos;
         match self.at(1) {
             Some(byte) if byte == b'_' || byte.is_ascii_alphabetic() => {
-                self.pos += 2;
-                while self
-                    .peek()
-                    .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
-                {
-                    self.pos += 1;
-                }
+                self.pos += 1 + parameter::name_len(self.slice(self.pos + 1..));
             }
             Some(byte) if byte.is_ascii_digit() || b"@*#?$!-".contains(&byte) => self.pos += 2,
             _ => {
