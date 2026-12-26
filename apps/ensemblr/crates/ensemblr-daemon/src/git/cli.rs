@@ -548,10 +548,35 @@ pub(crate) async fn fed(
     output
 }
 
+/// The git commands that, run in order on a temporary index, leave it holding
+/// a worktree's tracked changes and untracked files, but no ignored file and
+/// nothing in `.context/`, then write its tree; the last one prints the tree's
+/// id.
+///
+/// `.context/` is removed after the add, not excluded from it: git fails a
+/// pathspec that names a path .gitignore ignores, and many repositories
+/// ignore `.context/`.
+pub(crate) const TREE_STEPS: [&[&str]; 3] = [
+    &["add", "--all", "--", "."],
+    &[
+        "rm",
+        "--cached",
+        "-r",
+        "-q",
+        "--ignore-unmatch",
+        "--",
+        ".context",
+    ],
+    &["write-tree"],
+];
+
 /// Commits everything in `worktree`, tracked changes and untracked files
 /// but not `.context/`, onto its `HEAD`, without touching its index: the
 /// work goes through `index`, a copy of `git_dir`'s, then a tree and a
-/// commit with `message`. The commit's id.
+/// commit with `message`, on the git `config` names. The commit's id.
+///
+/// The copied index has the files' stat data, so the add hashes only what
+/// changed; with no index to copy it starts from `HEAD`'s tree.
 pub(crate) async fn snapshot(
     config: &Config,
     worktree: &Path,
@@ -575,8 +600,6 @@ pub(crate) async fn snapshot(
         command.env("GIT_INDEX_FILE", index).args(args);
         command
     };
-    // The Workspace's index has the files' stat data, so `add` hashes only
-    // what changed; without one, start from HEAD's tree.
     match fs::copy(git_dir.join("index"), index) {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -584,29 +607,10 @@ pub(crate) async fn snapshot(
         }
         Err(error) => return Err(failed(error)),
     }
-    succeeded(
-        output(indexed(&["add", "--all", "--", "."]), what).await?,
-        what,
-    )?;
-    // Not `:(exclude).context` on the add: git fails a pathspec that names a
-    // path .gitignore ignores, and many repositories ignore `.context/`.
-    succeeded(
-        output(
-            indexed(&[
-                "rm",
-                "--cached",
-                "-r",
-                "-q",
-                "--ignore-unmatch",
-                "--",
-                ".context",
-            ]),
-            what,
-        )
-        .await?,
-        what,
-    )?;
-    let tree = succeeded(output(indexed(&["write-tree"]), what).await?, what)?;
+    let mut tree = Vec::new();
+    for step in TREE_STEPS {
+        tree = succeeded(output(indexed(step), what).await?, what)?;
+    }
     let tree = String::from_utf8_lossy(&tree).trim().to_owned();
     let mut commit = git(config, worktree, &IDENTITY);
     commit.args([

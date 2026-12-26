@@ -37,8 +37,6 @@ pub(crate) struct GitFailed;
 pub(crate) struct Listed {
     /// The ref.
     pub(crate) name: String,
-    /// Its commit.
-    pub(crate) commit: String,
     /// That commit's tree.
     pub(crate) tree: String,
     /// The commit's subject.
@@ -164,20 +162,10 @@ impl Repo<'_> {
             command.env("GIT_INDEX_FILE", &index.0).args(args);
             command
         };
-        Self::run(indexed(&["add", "--all", "--", "."]), None, false).await?;
-        // Not `:(exclude).context` on the add: git fails a pathspec naming a
-        // path .gitignore ignores, as phase 4's snapshot found.
-        let untrack = [
-            "rm",
-            "--cached",
-            "-r",
-            "-q",
-            "--ignore-unmatch",
-            "--",
-            ".context",
-        ];
-        Self::run(indexed(&untrack), None, false).await?;
-        let tree = Self::run(indexed(&["write-tree"]), None, false).await?;
+        let mut tree = Vec::new();
+        for step in cli::TREE_STEPS {
+            tree = Self::run(indexed(step), None, false).await?;
+        }
         Ok(String::from_utf8_lossy(&tree).trim().to_owned())
     }
 
@@ -224,22 +212,21 @@ impl Repo<'_> {
             .map(|_| ())
     }
 
-    /// The refs under `prefix`, with their commits, trees and subjects.
+    /// The refs under `prefix`, each with its commit's tree and subject.
     pub(crate) async fn refs(&self, prefix: &str) -> Result<Vec<Listed>, GitFailed> {
         let text = self
             .line([
                 "for-each-ref",
-                "--format=%(refname)%09%(objectname)%09%(tree)%09%(subject)",
+                "--format=%(refname)%09%(tree)%09%(subject)",
                 prefix,
             ])
             .await?;
         Ok(text
             .lines()
             .filter_map(|line| {
-                let mut fields = line.splitn(4, '\t');
+                let mut fields = line.splitn(3, '\t');
                 Some(Listed {
                     name: fields.next()?.to_owned(),
-                    commit: fields.next()?.to_owned(),
                     tree: fields.next()?.to_owned(),
                     subject: fields.next().unwrap_or_default().to_owned(),
                 })
