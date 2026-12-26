@@ -151,11 +151,9 @@ impl ComposerState {
         now_at(&self.ids(cx), row)
     }
 
-    /// The prompt ids of the Session's queue as it is now, in order.
+    /// Returns the prompt ids of the Session's queue as `cx` has it, in order.
     fn ids(&self, cx: &gpui::App) -> Vec<Option<PromptId>> {
-        self.timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
+        self.detail(cx)
             .map(|detail| detail.queue.iter().map(|queued| queued.prompt_id).collect())
             .unwrap_or_default()
     }
@@ -180,21 +178,19 @@ impl ComposerState {
         }
     }
 
-    /// The prompt id queued message `index` was sent under, if it has one.
+    /// Returns the prompt id queued message `index` was sent under, if it has
+    /// one, read in `cx`.
     fn queued_prompt_id(&self, index: usize, cx: &gpui::App) -> Option<PromptId> {
-        self.timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
+        self.detail(cx)
             .and_then(|detail| detail.queue.get(index))
             .and_then(|queued| queued.prompt_id)
     }
 
-    /// The Session's queue as it is now, each message with the prompt id it
-    /// was queued under, which the daemon checks is still queued.
+    /// Returns the Session's queue as `cx` has it, each message with the
+    /// prompt id it was queued under, which the daemon checks is still
+    /// queued.
     fn queue(&self, cx: &gpui::App) -> Vec<(Message, Option<PromptId>)> {
-        self.timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
+        self.detail(cx)
             .map(|detail| {
                 detail
                     .queue
