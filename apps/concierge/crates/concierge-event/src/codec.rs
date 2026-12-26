@@ -481,17 +481,6 @@ pub fn tombstone_of(task: Option<TaskId>) -> String {
     task.map_or_else(|| BARE_TOMBSTONE.to_owned(), tombstone)
 }
 
-/// The Task `payload` is the tombstone of, if it is a Task's tombstone.
-/// [`BARE_TOMBSTONE`] names no Task, so it reads as `None` here; see
-/// [`is_tombstone`].
-#[must_use]
-pub fn tombstoned(payload: &str) -> Option<TaskId> {
-    match from_json::<StoredEvent>(payload) {
-        Ok(StoredEvent::Tombstone { task }) => task.map(TaskId::from_uuid),
-        _ => None,
-    }
-}
-
 /// Whether `payload` is a tombstone, a Task's or [`BARE_TOMBSTONE`].
 #[must_use]
 pub fn is_tombstone(payload: &str) -> bool {
