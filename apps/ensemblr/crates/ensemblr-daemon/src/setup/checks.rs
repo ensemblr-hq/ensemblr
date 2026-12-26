@@ -97,7 +97,6 @@ pub(super) enum Group {
     Config,
     Store,
     Root,
-    Shell,
     Git,
     Gh,
     Glab,
@@ -107,12 +106,12 @@ pub(super) enum Group {
 }
 
 impl Group {
-    /// Every group.
-    pub(super) const ALL: [Self; 10] = [
+    /// Every group that runs something: the shell, the keyring and Linear
+    /// wait for their phases.
+    pub(super) const ALL: [Self; 9] = [
         Self::Config,
         Self::Store,
         Self::Root,
-        Self::Shell,
         Self::Git,
         Self::Gh,
         Self::Glab,
@@ -132,7 +131,6 @@ impl Group {
             (Self::Config, CheckId::Config)
                 | (Self::Store, CheckId::Store | CheckId::Keyring)
                 | (Self::Root, CheckId::Root)
-                | (Self::Shell, CheckId::Shell)
                 | (Self::Git, CheckId::Git)
                 | (Self::Harnesses, CheckId::Harness(_))
                 | (Self::Linear, CheckId::Linear)
@@ -161,7 +159,6 @@ impl Group {
                 found
             }
             Self::Root => vec![(CheckId::Root, root(shared).await)],
-            Self::Shell => vec![(CheckId::Shell, shell(shared).await)],
             Self::Git => vec![(CheckId::Git, git(config).await)],
             Self::Gh => gh(config, offer(config).await).await,
             Self::Glab => glab(shared, offer(config).await, probe).await,
@@ -285,19 +282,6 @@ async fn root(shared: &Arc<Shared>) -> Outcome {
             facts: vec![Fact::Path(path)],
             ..Outcome::failed(CheckProblem::Root { problem }, vec![Fix::ChooseRoot])
         },
-    }
-}
-
-/// Whether the login shell's `PATH` reaches what `shared` starts: a warning
-/// when the shell wouldn't say, as agents then get the daemon's.
-async fn shell(shared: &Shared) -> Outcome {
-    if crate::terminals::login_shell_readable(shared).await {
-        Outcome::passed(Vec::new())
-    } else {
-        Outcome {
-            state: CheckState::Warning(CheckProblem::ShellFallback),
-            ..Outcome::pending()
-        }
     }
 }
 

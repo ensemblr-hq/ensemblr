@@ -27,7 +27,9 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{self as rules, Check, CheckId, CheckState, Program, Role, SetupReport};
+use ensemblr_core::setup::{
+    self as rules, Check, CheckId, CheckProblem, CheckState, Program, Role, SetupReport,
+};
 use ensemblr_protocol::settings::{SettingsResponse, SettingsUpdate};
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use tokio::runtime::Handle;
@@ -318,6 +320,9 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
         return;
     };
     let wanted = |id: &CheckId| only.is_none_or(|only| only.contains(id));
+    if wanted(&CheckId::Shell) {
+        check_shell(shared, &runtime);
+    }
     let refreshed = Arc::new(tokio::sync::OnceCell::new());
     for group in checks::Group::ALL {
         let ids: Vec<CheckId> = shared
@@ -350,6 +355,31 @@ fn run(shared: &Arc<Shared>, only: Option<&[CheckId]>, probe: bool) {
         });
         shared.state.keep_task(task.abort_handle());
     }
+}
+
+/// Checks on `runtime` whether the login shell's `PATH` reaches what
+/// `shared` starts: a warning when the shell wouldn't say, as agents then get
+/// the daemon's.
+fn check_shell(shared: &Arc<Shared>, runtime: &Handle) {
+    let run = begin(shared, &[CheckId::Shell])
+        .get(&CheckId::Shell)
+        .copied();
+    let weak = Arc::downgrade(shared);
+    let task = runtime.spawn(async move {
+        let Some(shared) = weak.upgrade() else {
+            return;
+        };
+        let outcome = if crate::terminals::login_shell_readable(&shared).await {
+            Outcome::passed(Vec::new())
+        } else {
+            Outcome {
+                state: CheckState::Warning(CheckProblem::ShellFallback),
+                ..Outcome::pending()
+            }
+        };
+        finish(&shared, CheckId::Shell, run, outcome);
+    });
+    shared.state.keep_task(task.abort_handle());
 }
 
 /// Starts new runs of `ids` for `shared`, returning their run numbers.
