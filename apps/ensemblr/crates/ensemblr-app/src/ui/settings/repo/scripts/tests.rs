@@ -4,30 +4,22 @@
 //! one it makes. A command field writes only what the user changed, on Enter
 //! or on leaving it, and keeps a script's lines.
 
-use std::sync::{Arc, Mutex};
-
-use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext, VisualTestContext};
 use gpui_component::input::{Enter, TextareaState};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::super::actions::harness::{on_settings, settings_daemon};
+use super::super::actions::harness::{file_daemon, focus, on_settings, settings_daemon, to_json};
 use super::ScriptsPane;
 use crate::model::View;
-use crate::model::settings::{Pane, Route};
+use crate::model::settings::Pane;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
-use crate::runtime::{self, Io};
 use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 use crate::state::repo_settings::RepoSettings;
 
 /// The Project whose create the daemon refuses.
 const REFUSED: u128 = 3;
-
-fn to_json<T: serde::Serialize>(value: T) -> Value {
-    serde_json::to_value(value).expect("it serialises")
-}
 
 /// A daemon with Projects 1 to 3 and no Workspaces; it makes Workspace `n`
 /// in Project `n`, except in [`REFUSED`].
@@ -58,8 +50,9 @@ fn daemon() -> FakeDaemon {
     })
 }
 
-/// An app on `fake`, on Settings › Scripts for `project`, with the pane in
-/// a window.
+/// The pane in a window of `cx`, on an app on `fake` on Settings › Scripts
+/// for Project `project`. Returns the app, the pane, its window and the
+/// runtime the app's client runs on.
 fn on_scripts<'a>(
     fake: &FakeDaemon,
     project: u128,
@@ -70,22 +63,7 @@ fn on_scripts<'a>(
     &'a mut VisualTestContext,
     tokio::runtime::Runtime,
 ) {
-    FakeDaemon::allow(cx);
-    let runtime = runtime::start().expect("the runtime starts");
-    let io = Io::new(runtime.handle().clone());
-    let app =
-        cx.new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
-    wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| {
-            app.store().project(project_id(project)).is_some()
-        })
-    });
-    cx.update(ensemblr_ui::theme::init);
-    let route = Route {
-        pane: Pane::RepoScripts,
-        project: Some(project_id(project)),
-    };
-    app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+    let (app, runtime) = on_settings(fake, Pane::RepoScripts, project, cx);
     let state = cx.new(|cx| RepoSettings::new(app.clone(), Some(project_id(project)), cx));
     let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
     (app, pane, cx, runtime)
@@ -164,44 +142,6 @@ fn a_commit_repeating_the_write_on_its_way_is_not_sent_again() {
     assert!(!super::repeats(None, true, &sent));
 }
 
-/// A daemon with Workspace 1 of Project 1, whose settings file holds
-/// `scripts` until a write replaces them.
-fn with_file(scripts: Scripts) -> FakeDaemon {
-    let file = Arc::new(Mutex::new(scripts));
-    FakeDaemon::start(move |request| {
-        let mut file = file.lock().expect("no test thread panicked holding it");
-        match request["type"].as_str() {
-            Some("subscribe_workspaces") => subscribed(
-                &json!([to_json(project(1, "concierge"))]),
-                &json!([to_json(workspace(1, 1, "scripts"))]),
-            ),
-            Some("read_repo_settings") => json!({"ok": {
-                "type": "repo_settings",
-                "view": to_json(RepoSettingsView {
-                    project: project_id(1),
-                    workspace: Some(workspace_id(1)),
-                    path: "/code/api/.ensemblr/settings.toml".into(),
-                    file: RepoFile::Parsed,
-                    keys: Vec::new(),
-                    scripts: file.clone(),
-                    infisical: None,
-                    diagnostics: Vec::new(),
-                    stranded: false,
-                }),
-            }}),
-            Some("write_scripts") => {
-                *file = serde_json::from_value(request["scripts"].clone()).expect("scripts");
-                json!({"ok": {
-                    "type": "workspace",
-                    "summary": to_json(workspace(1, 1, "scripts")),
-                    "notices": [],
-                }})
-            }
-            _ => done(),
-        }
-    })
-}
-
 /// Waits for the pane's `count`th write to have landed, and returns what it
 /// wrote.
 fn written(
@@ -216,17 +156,6 @@ fn written(
     });
     let request = fake.requests("write_scripts").swap_remove(count - 1);
     serde_json::from_value(request["scripts"].clone()).expect("scripts")
-}
-
-/// Focuses `field`, which leaves whichever had the focus: an active window
-/// tells the fields as it draws.
-fn focus<T: gpui::Focusable>(field: &Entity<T>, cx: &mut VisualTestContext) {
-    cx.update(|window, cx| {
-        window.activate_window();
-        field.read(cx).focus_handle(cx).focus(window, cx);
-        window.draw(cx).clear(cx);
-    });
-    cx.run_until_parked();
 }
 
 /// Presses `keys` in the focused field.
@@ -252,17 +181,20 @@ fn text(field: &Entity<TextareaState>, cx: &mut VisualTestContext) -> String {
 
 #[gpui::test]
 fn a_command_field_writes_only_a_finished_edit_and_keeps_its_lines(cx: &mut TestAppContext) {
-    let fake = with_file(Scripts {
-        setup: Some("echo a\necho b".to_owned()),
-        run: vec![RunScript {
-            name: "dev".to_owned(),
-            command: "a\nb\n".to_owned(),
-            icon: RunIcon::default(),
-            default: false,
-            available_in: None,
-        }],
-        ..Scripts::default()
-    });
+    let fake = file_daemon(
+        Scripts {
+            setup: Some("echo a\necho b".to_owned()),
+            run: vec![RunScript {
+                name: "dev".to_owned(),
+                command: "a\nb\n".to_owned(),
+                icon: RunIcon::default(),
+                default: false,
+                available_in: None,
+            }],
+            ..Scripts::default()
+        },
+        true,
+    );
     let (_app, pane, cx, _runtime) = on_scripts(&fake, 1, cx);
     wait_until(cx, |cx| {
         pane.read_with(cx, |pane, _| pane.commands.len() == 1)
@@ -333,8 +265,8 @@ fn a_command_field_writes_only_a_finished_edit_and_keeps_its_lines(cx: &mut Test
     assert_eq!(fake.requests("write_scripts").len(), 3);
 }
 
-/// The pane on `fake` in a window of `cx`, once it has read the file, and
-/// the runtime its client runs on.
+/// [`on_scripts`] for Project 1 on `fake`, once the pane in `cx` has read
+/// the file. Returns the pane, its window and the client's runtime.
 fn pane<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
@@ -343,9 +275,7 @@ fn pane<'a>(
     &'a mut VisualTestContext,
     tokio::runtime::Runtime,
 ) {
-    let (app, runtime) = on_settings(fake, Pane::RepoScripts, cx);
-    let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
-    let (pane, cx) = cx.add_window_view(|window, cx| ScriptsPane::new(state, window, cx));
+    let (_app, pane, cx, runtime) = on_scripts(fake, 1, cx);
     wait_until(cx, |cx| {
         pane.read_with(cx, |pane, cx| {
             pane.scripts(cx).is_some() && !pane.state.read(cx).pending()

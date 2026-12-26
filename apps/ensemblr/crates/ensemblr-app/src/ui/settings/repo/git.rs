@@ -379,7 +379,7 @@ mod tests {
     #[gpui::test]
     fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
         let fake = settings_daemon(false);
-        let (app, _runtime) = on_settings(&fake, Pane::RepoGit, cx);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoGit, 1, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| GitPane::new(state, window, cx));
         wait_until(cx, |cx| {

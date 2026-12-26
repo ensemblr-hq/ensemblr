@@ -264,7 +264,7 @@ mod tests {
         Entity<EnvironmentPane>,
         &'a mut VisualTestContext,
     ) {
-        let (app, runtime) = on_settings(fake, Pane::RepoEnvironment, cx);
+        let (app, runtime) = on_settings(fake, Pane::RepoEnvironment, 1, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| EnvironmentPane::new(state, window, cx));
         wait_until(cx, |cx| idle(&pane, cx));

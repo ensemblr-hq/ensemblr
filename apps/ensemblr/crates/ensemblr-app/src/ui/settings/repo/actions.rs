@@ -279,7 +279,7 @@ pub(super) mod harness {
     use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 
     /// `value` as it goes on the wire.
-    fn to_json<T: serde::Serialize>(value: T) -> Value {
+    pub(in super::super) fn to_json<T: serde::Serialize>(value: T) -> Value {
         serde_json::to_value(value).expect("it serialises")
     }
 
@@ -313,11 +313,17 @@ pub(super) mod harness {
         }
     }
 
-    /// A daemon with Workspace 1 of Project 1, whose settings file starts
-    /// empty. Unless `writable`, it refuses every write of that file or of
-    /// the user's own settings.
+    /// [`file_daemon`] with a settings file that starts empty; `writable` and
+    /// the daemon returned are its.
     pub(in super::super) fn settings_daemon(writable: bool) -> FakeDaemon {
-        let file = Mutex::new(Scripts::default());
+        file_daemon(Scripts::default(), writable)
+    }
+
+    /// A daemon with Workspace 1 of Project 1, whose settings file holds
+    /// `scripts` until a write replaces them. Unless `writable`, it refuses
+    /// every write of that file or of the user's own settings.
+    pub(in super::super) fn file_daemon(scripts: Scripts, writable: bool) -> FakeDaemon {
+        let file = Mutex::new(scripts);
         FakeDaemon::start(move |request| {
             let mut file = file.lock().expect("no test thread panicked holding it");
             if let Some(answer) = read_answer(request, Vec::new(), &file) {
@@ -340,11 +346,12 @@ pub(super) mod harness {
         })
     }
 
-    /// An app on `fake`, on Settings' `pane` for Project 1, once the Project
-    /// is known, with the runtime its client runs on.
+    /// An app on `fake`, on Settings' `pane` for Project `project`, once that
+    /// Project is known, with the runtime its client runs on.
     pub(in super::super) fn on_settings(
         fake: &FakeDaemon,
         pane: Pane,
+        project: u128,
         cx: &mut TestAppContext,
     ) -> (Entity<AppState>, tokio::runtime::Runtime) {
         FakeDaemon::allow(cx);
@@ -359,12 +366,14 @@ pub(super) mod harness {
         let io = Io::new(runtime.handle().clone());
         let app = cx.new(|cx| AppState::connect(&io, places, cx));
         wait_until(cx, |cx| {
-            app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+            app.read_with(cx, |app, _| {
+                app.store().project(project_id(project)).is_some()
+            })
         });
         cx.update(ensemblr_ui::theme::init);
         let route = Route {
             pane,
-            project: Some(project_id(1)),
+            project: Some(project_id(project)),
         };
         app.update(cx, |app, cx| app.show(View::Settings(route), cx));
         (app, runtime)
@@ -447,7 +456,7 @@ mod tests {
     fn types_over_a_held_read(left_first: bool, cx: &mut TestAppContext) {
         let (release, hold) = gate();
         let fake = one_write_daemon(hold);
-        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, cx);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, 1, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| ActionsPane::new(state, window, cx));
         let idle = |cx: &mut TestAppContext| {
@@ -501,7 +510,7 @@ mod tests {
     #[gpui::test]
     fn a_refused_write_keeps_what_was_typed(cx: &mut TestAppContext) {
         let fake = settings_daemon(false);
-        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, cx);
+        let (app, _runtime) = on_settings(&fake, Pane::RepoActions, 1, cx);
         let state = cx.new(|cx| RepoSettings::new(app, Some(project_id(1)), cx));
         let (pane, cx) = cx.add_window_view(|window, cx| ActionsPane::new(state, window, cx));
         wait_until(cx, |cx| {
