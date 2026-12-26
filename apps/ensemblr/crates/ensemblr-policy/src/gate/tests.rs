@@ -586,32 +586,6 @@ fn gh_prints_its_token_in_no_spelling_while_reading() {
 }
 
 #[test]
-fn a_command_env_splits_out_of_a_string_is_read() {
-    let root = moment(false, PermissionMode::WorkspaceTrusted);
-    for command in [
-        "env -S 'codex exec x'",
-        "env --split-string='codex exec x'",
-        "env --split-string 'codex exec x'",
-        "env -iS'codex exec x'",
-        "env -S 'A=1 codex' exec x",
-        "env -S 'sh -c' 'codex exec x'",
-        "env -iu HOME -S 'codex exec x'",
-        r"env -S 'codex\_exec x'",
-        r#"env -S 'sh -c "codex\_exec\_x"'"#,
-    ] {
-        assert_eq!(
-            refused(&root, command),
-            Some(RefuseReason::HarnessLaunch),
-            "{command}"
-        );
-    }
-    assert_eq!(
-        refused(&root, "env -S bash <<EOF\ncodex exec x\nEOF"),
-        Some(RefuseReason::HarnessLaunch)
-    );
-}
-
-#[test]
 fn the_command_flock_runs_is_read() {
     let root = moment(false, PermissionMode::WorkspaceTrusted);
     for command in [

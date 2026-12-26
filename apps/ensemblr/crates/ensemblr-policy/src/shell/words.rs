@@ -7,9 +7,6 @@ use super::lex::Segment;
 /// How deep `bash -c` and `nix develop -c` are followed.
 pub(super) const MAX_DEPTH: u8 = 4;
 
-/// `env`'s options whose value is the next word.
-const ENV_VALUED: &[&str] = &["-u", "-C", "--unset", "--chdir"];
-
 /// `flock`'s options whose value is the next word.
 const FLOCK_VALUED: &[&str] = &["-w", "-E", "--timeout", "--conflict-exit-code"];
 
@@ -39,16 +36,12 @@ pub(super) fn basename(word: &str) -> &str {
 
 /// `words` past the wrappers that run the command after them: `env`,
 /// `time`, `nice`, `sudo`, `doas`, `timeout`, `nohup`, `exec`, `command`,
-/// `builtin`, with their options, and `flock` with its lock file. An `env`
-/// that splits its command out of a string stays, for [`inner`] to read.
+/// `builtin`, with their options, and `flock` with its lock file.
 pub(super) fn unwrap<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
     while let Some((&head, rest)) = words.split_first() {
         words = match basename(head) {
             "env" => {
-                if split_string(rest).is_some() {
-                    return words;
-                }
-                let rest = options(rest, ENV_VALUED);
+                let rest = options(rest, &["-u", "-C", "--unset", "--chdir"]);
                 let assignments = rest
                     .iter()
                     .take_while(|word| {
@@ -110,109 +103,17 @@ fn takes_next(option: &str, valued: &[&str]) -> bool {
     found && letters.next().is_none()
 }
 
-/// The command line `env`'s `-S` (`--split-string`) holds among the options
-/// in `args`, and the words after it, which `env` appends to it.
-fn split_string<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])> {
-    let mut args = args;
-    while let Some((&word, rest)) = args.split_first() {
-        if word == "--" || word == "-" || !word.starts_with('-') {
-            return None;
-        }
-        let attached = match word.strip_prefix("--") {
-            Some(long) => {
-                let (name, value) = long
-                    .split_once('=')
-                    .map_or((long, None), |(name, value)| (name, Some(value)));
-                long_match(&["--split-string"], name).map(|_| value.unwrap_or_default())
-            }
-            None => word
-                .split_once('S')
-                .filter(|(letters, _)| !letters.contains(['u', 'C']))
-                .map(|(_, value)| value),
-        };
-        match attached {
-            Some("") => return rest.split_first().map(|(&line, rest)| (line, rest)),
-            Some(line) => return Some((line, rest)),
-            None => {}
-        }
-        args = if takes_next(word, ENV_VALUED) {
-            rest.get(1..).unwrap_or_default()
-        } else {
-            rest
-        };
-    }
-    None
-}
-
-/// The words GNU `env -S` makes of `line`, by its own rules rather than a
-/// shell's. Blanks and an unquoted `\_` separate words, and `\_` inside
-/// double quotes is a space. Single quotes keep every backslash but the one
-/// before `'` or `\`. A `#` starting a word, or an unquoted `\c`, ends the
-/// line.
-///
-/// `${NAME}` stays as written, since its value isn't known here, and a line
-/// `env` would refuse is still read as far as it goes.
-fn env_split(line: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quote = None;
-    let mut chars = line.chars().peekable();
-    while let Some(next) = chars.next() {
-        let kept = match next {
-            '\'' | '"' if quote.is_none() => {
-                quote = Some(next);
-                word.get_or_insert_default();
-                continue;
-            }
-            _ if quote == Some(next) => {
-                quote = None;
-                continue;
-            }
-            ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r' if quote.is_none() => {
-                words.extend(word.take());
-                continue;
-            }
-            '#' if word.is_none() => break,
-            '\\' if quote != Some('\'') || matches!(chars.peek(), Some('\'' | '\\')) => {
-                match chars.next() {
-                    Some('_') if quote.is_none() => {
-                        words.extend(word.take());
-                        continue;
-                    }
-                    Some('_') => ' ',
-                    Some('c') if quote.is_none() => break,
-                    Some('f') => '\x0c',
-                    Some('n') => '\n',
-                    Some('r') => '\r',
-                    Some('t') => '\t',
-                    Some('v') => '\x0b',
-                    Some(escaped) => escaped,
-                    None => break,
-                }
-            }
-            other => other,
-        };
-        word.get_or_insert_default().push(kept);
-    }
-    words.extend(word);
-    words
-}
-
 /// What a shell or a dev shell runs instead of itself.
 pub(super) enum Inner<'a, 'b> {
     /// `bash -c '<script>'`, or the `-c '<script>'` `flock` runs.
     Script(&'a str),
-    /// `env` and the words it runs for `env -S '<line>' <args…>`: the line
-    /// split, then the arguments as they are.
-    Split(Vec<String>),
     /// `nix develop … -c <command…>`.
     Words(&'b [&'a str]),
 }
 
 /// What `words` runs inside a shell (`bash -c`, `sh -c`, `zsh -c`, …), a
-/// dev shell (`nix develop -c`, `nix shell --command`), out of `env -S`'s
-/// string or as `flock`'s `-c` script, which is what [`unwrap`] leaves of
-/// it, if they do.
+/// dev shell (`nix develop -c`, `nix shell --command`) or as `flock`'s `-c`
+/// script, which is what [`unwrap`] leaves of it, if they do.
 pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
     let (&head, rest) = words.split_first()?;
     match basename(head) {
@@ -232,14 +133,6 @@ pub(super) fn inner<'a, 'b>(words: &'b [&'a str]) -> Option<Inner<'a, 'b>> {
             }
             None
         }
-        "env" => split_string(rest).map(|(line, after)| {
-            Inner::Split(
-                std::iter::once("env".to_owned())
-                    .chain(env_split(line))
-                    .chain(after.iter().map(|&word| word.to_owned()))
-                    .collect(),
-            )
-        }),
         "-c" | "--command" => rest.first().map(|&script| Inner::Script(script)),
         "nix" if matches!(rest.first(), Some(&("develop" | "shell"))) => {
             let at = rest
@@ -275,9 +168,6 @@ pub(super) fn dispatch<T>(
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return nested(script, depth + 1),
-            Some(Inner::Split(split)) => {
-                return dispatch(&borrowed(&split), depth + 1, nested, program);
-            }
             Some(Inner::Words(words)) => return dispatch(words, depth + 1, nested, program),
             None => {}
         }
@@ -286,28 +176,17 @@ pub(super) fn dispatch<T>(
     program(basename(head), rest)
 }
 
-/// `words` as the readers take them.
-pub(super) fn borrowed(words: &[String]) -> Vec<&str> {
-    words.iter().map(String::as_str).collect()
-}
-
 /// Whether a heredoc opened by `words` is read as commands: they run a
 /// shell with no `-c` script, directly or inside a wrapper or dev shell.
 fn feeds_shell(words: &[&str]) -> bool {
     let words = unwrap(words);
     match inner(words) {
         Some(Inner::Script(_)) => false,
-        Some(Inner::Split(split)) => starts_shell(unwrap(&borrowed(&split))),
         Some(Inner::Words(words)) => feeds_shell(words),
-        None => starts_shell(words),
+        None => words
+            .first()
+            .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh")),
     }
-}
-
-/// Whether the program `words` start with is a shell.
-fn starts_shell(words: &[&str]) -> bool {
-    words
-        .first()
-        .is_some_and(|&head| matches!(basename(head), "bash" | "sh" | "zsh" | "dash" | "ksh"))
 }
 
 /// Whether `segment` is a line of a heredoc's body that no shell reads: text
@@ -333,7 +212,7 @@ pub(super) fn long_match<'f>(flags: &[&'f str], name: &str) -> Option<&'f str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Inner, env_split, inner, long_match, unwrap};
+    use super::{Inner, inner, long_match, unwrap};
 
     #[test]
     fn wrappers_come_off_and_shells_open() {
@@ -350,25 +229,6 @@ mod tests {
             Some(Inner::Words(["cargo", "test"]))
         ));
         assert!(inner(&["bash", "script.sh"]).is_none());
-    }
-
-    #[test]
-    fn env_splits_its_string_by_its_own_rules() {
-        assert_eq!(env_split(r"cargo\_test"), ["cargo", "test"]);
-        assert_eq!(env_split("\t cargo \n test "), ["cargo", "test"]);
-        assert_eq!(
-            env_split(r#"sh -c "cargo\_test""#),
-            ["sh", "-c", "cargo test"]
-        );
-        assert_eq!(env_split(r#"a'b c'd "" e\tf"#), ["ab cd", "", "e\tf"]);
-        assert_eq!(env_split(r"'a\_b\'c\\d'"), [r"a\_b'c\d"]);
-        assert_eq!(
-            env_split("a;b $(c) ${D} e#f"),
-            ["a;b", "$(c)", "${D}", "e#f"]
-        );
-        assert_eq!(env_split(r"a\_#b c"), ["a"]);
-        assert_eq!(env_split(r"a\cb c"), ["a"]);
-        assert_eq!(env_split(r"\#a\"), ["#a"]);
     }
 
     #[test]

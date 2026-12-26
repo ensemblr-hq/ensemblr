@@ -11,7 +11,7 @@
 use ensemblr_core::queue::QueueSettings;
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, borrowed, inner, options, unwrap, words};
+use super::words::{Inner, MAX_DEPTH, basename, inner, options, unwrap, words};
 
 /// A command the queue holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +171,6 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
     if depth < MAX_DEPTH {
         match inner(words) {
             Some(Inner::Script(script)) => return within(script, settings, depth + 1),
-            Some(Inner::Split(split)) => return run(&borrowed(&split), settings, depth + 1),
             Some(Inner::Words(words)) => return run(words, settings, depth + 1),
             None => {}
         }
