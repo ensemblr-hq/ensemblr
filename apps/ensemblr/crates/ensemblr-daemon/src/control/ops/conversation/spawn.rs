@@ -77,6 +77,12 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     let caller = Caller::of(shared, origin)?;
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let peer = args.peer == Some(true);
+    if peer && args.chat_tab_id.is_some() && caller.session.is_some() {
+        return Err(invalid(
+            "A tab you opened is your sub-agent's, so no peer starts in it. Leave out \
+             `chatTabId` to start a peer, or leave out `peer`.",
+        ));
+    }
     let picked = pick(
         shared,
         origin,

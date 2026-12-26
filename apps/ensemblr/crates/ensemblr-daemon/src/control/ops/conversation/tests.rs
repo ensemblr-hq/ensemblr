@@ -1186,3 +1186,27 @@ async fn a_conversation_started_in_an_empty_tab_takes_the_modes_the_concierge_as
     }
     world.close();
 }
+
+#[tokio::test]
+async fn a_peer_is_refused_the_callers_own_empty_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world
+        .call(&me, Op::SpawnChatTab, json!({}))
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+
+    let refused = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Work.", "title": "Peer", "peer": true, "chatTabId": tab.to_string()}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::InvalidArgs), "{refused:?}");
+    assert_eq!(sessions::timeline_end(&world.shared, tab).seq, 0);
+    world.close();
+}
