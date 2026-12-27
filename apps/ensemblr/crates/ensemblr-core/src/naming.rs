@@ -255,8 +255,9 @@ pub fn with_prefix(prefix: &str, slug: &str) -> String {
 /// What a new name must not collide with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Taken {
-    /// Every local branch, by its full name (`octocat/bach`). A slug is
-    /// taken when any `/`-segment of one equals it.
+    /// Every local branch, and every branch a Workspace record of the Project
+    /// holds, archived ones included, by its full name (`octocat/bach`). A
+    /// slug is taken when any `/`-segment of one equals it.
     pub branches: BTreeSet<String>,
     /// Every folder under the Project's `workspaces/<project>/`, and every
     /// slug a Workspace record of the Project holds, archived ones

@@ -191,6 +191,10 @@ pub(super) async fn set_branch_name(
         Err(Failure::InvalidBranchName { .. } | Failure::InvalidName { .. }) => Err(invalid(
             format!("`{name}` can't name a branch. Use words, digits and hyphens."),
         )),
+        Err(Failure::BranchExists { branch }) => Err(Envelope::new(
+            Code::Conflict,
+            format!("A branch `{branch}` exists already. Pick another name."),
+        )),
         Err(failure) => Err(failed(origin, &failure)),
     }
 }

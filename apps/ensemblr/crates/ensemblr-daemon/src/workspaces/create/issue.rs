@@ -70,8 +70,7 @@ impl From<Failure> for Unmade {
 /// under the Project's lock, and again where the Workspace is recorded.
 ///
 /// Every batch of a block starts from the same name, so each adds its folder's,
-/// which no other Workspace of the Project has, an archived one included: the
-/// branch may be deleted with an archive, and a restore needs its name back.
+/// which no other Workspace of the Project has, an archived one included.
 ///
 /// # Arguments
 ///

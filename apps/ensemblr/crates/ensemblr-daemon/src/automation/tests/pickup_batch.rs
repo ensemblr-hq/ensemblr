@@ -1,7 +1,7 @@
 //! A batch block's start step by step (ADR 0281): every issue of the batch is
 //! recorded, left out and settled with the others.
 
-use ensemblr_core::{SessionId, Source, WorkspaceId};
+use ensemblr_core::{BranchName, SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_protocol::{
     AutomationRunView, LeftOutReason, PickedUpState, PickupReport, RunOutcome, SessionState,
@@ -10,8 +10,8 @@ use ensemblr_protocol::{
 
 use super::fixture::{Fixture, git, name};
 use super::pickup::{
-    DONE, ended, entry, from_issues, labelled, leave_running, pause_at, picking, picking_with,
-    playing, ready, run, stored, wait_until_sent,
+    DONE, PICKUP, ended, entry, from_issues, labelled, leave_running, pause_at, picking,
+    picking_with, playing, ready, run, stored, wait_until_sent,
 };
 use super::pickup_starts::by_hand;
 use crate::PATIENCE;
@@ -178,9 +178,10 @@ async fn one_session_in_one_workspace_takes_every_free_issue() {
     assert!(!holds_an_issue(&fixture.shared).await);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_batch_never_takes_the_branch_an_archived_one_deleted() {
-    let settings = format!("[git]\ndelete_local_branch_on_archive = true\n\n{BATCH}");
+/// Runs `block` on one issue, archives its Workspace with its branch deleted and
+/// runs it again. Returns the branch of each run's Workspace.
+async fn branches_of_two_runs(block: &str) -> [BranchName; 2] {
+    let settings = format!("[git]\ndelete_local_branch_on_archive = true\n\n{block}");
     let fixture = picking(&settings).await;
     let branch_of = |workspace| {
         let records = fixture.shared.state.records();
@@ -197,12 +198,18 @@ async fn a_batch_never_takes_the_branch_an_archived_one_deleted() {
     let branches = git(&fixture.users_checkout(), &["branch", "--list"]);
     assert!(!branches.contains(archived.as_str()), "{branches}");
 
-    ready(&fixture, &[(2, "Two")]);
     fixture.run_now("build").await.unwrap();
     let (_, report) = ended(&fixture).await;
+    [archived, branch_of(report.started[0].workspace)]
+}
 
-    assert_eq!(started(&report), ["#2"]);
-    assert_ne!(branch_of(report.started[0].workspace), archived);
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pickup_never_takes_the_branch_an_archived_workspace_deleted() {
+    for block in [BATCH, PICKUP] {
+        let [archived, next] = branches_of_two_runs(block).await;
+
+        assert_ne!(archived, next, "{block}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
