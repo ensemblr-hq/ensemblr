@@ -56,6 +56,7 @@ fn implement(latest: Option<AutomationRunView>) -> AutomationView {
             issues: "Ready for agent".to_owned(),
             prompt: "/go".to_owned(),
             max_active: PickupLimit::DEFAULT,
+            batch: false,
         },
         every: Span::parse("15m").unwrap(),
         state: AutomationState::Off,
@@ -72,6 +73,15 @@ fn implement(latest: Option<AutomationRunView>) -> AutomationView {
             notices: Vec::new(),
         }),
     }
+}
+
+/// [`implement`] taking its issues as a batch.
+fn batching() -> AutomationView {
+    let mut view = implement(None);
+    if let Action::Pickup { batch, .. } = &mut view.action {
+        *batch = true;
+    }
+    view
 }
 
 /// A list of [`implement`] that takes the issues of the Linear project `name` in
@@ -173,6 +183,39 @@ async fn enable_of_a_pickup_prints_its_marker_prompt_and_scope() {
             ..
         })
     )));
+}
+
+#[tokio::test]
+async fn a_batch_is_named_in_the_list_and_before_it_is_enabled() {
+    let batches = || {
+        serve(answer_with(|request| match request {
+            Request::Automation(AutomationRequest::Host) => {
+                ok(AutomationResponse::Host(host(None)))
+            }
+            Request::Automation(AutomationRequest::Enable { .. }) => {
+                ok(AutomationResponse::Enabled {
+                    automation: Box::new(batching()),
+                })
+            }
+            _ => ok(AutomationResponse::Listed(list(batching()))),
+        }))
+    };
+    let (_first, socket, _daemon) = batches();
+    let listed = ensemblr(&socket, &["automation", "list", "--project", "demo"]).await;
+    let (_second, socket, _daemon) = batches();
+    let enable = ["automation", "enable", "implement", "--project", "demo"];
+    let enabled = ensemblr(&socket, &enable).await;
+
+    let rows = stdout(&listed);
+    let row = rows.lines().find(|line| line.starts_with("implement"));
+    assert_eq!(
+        row.and_then(|row| row.split_whitespace().nth(1)),
+        Some("batch"),
+        "{rows}"
+    );
+    let text = stdout(&enabled);
+    let line = "batch    one Session for all ready issues, up to 20";
+    assert!(text.contains(line), "{text}{}", stderr(&enabled));
 }
 
 #[tokio::test]

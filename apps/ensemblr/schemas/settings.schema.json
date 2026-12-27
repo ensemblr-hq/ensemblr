@@ -386,6 +386,11 @@
 							"maximum": 10,
 							"default": 2,
 							"description": "The most picked-up Sessions of the repository at work at once. 2 when unset; an Environment's own limit replaces it there. A number outside 1 to 10 drops the block."
+						},
+						"batch": {
+							"type": "boolean",
+							"default": false,
+							"description": "Start one Session in one Workspace for all free ready issues, at most 20, instead of one for each. While that Session is at work the block starts nothing, and new issues wait for the next run. Changing it leaves the automation on. A value that is no boolean drops the block."
 						}
 					}
 				}

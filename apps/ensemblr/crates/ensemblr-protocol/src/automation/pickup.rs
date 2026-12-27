@@ -66,12 +66,13 @@ pub struct PickupIssue {
     pub url: String,
 }
 
-/// An issue a run made a Workspace and a Session for.
+/// An issue a run made a Workspace and a Session for. The issues of a batch
+/// share theirs (ADR 0281).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedUp {
     /// The issue.
     pub issue: PickupIssue,
-    /// The Workspace made from it.
+    /// The Workspace made for it.
     pub workspace: WorkspaceId,
     /// The Session started in it.
     pub session: SessionId,
@@ -112,7 +113,8 @@ pub enum LeftOutReason {
         /// That Workspace.
         workspace: WorkspaceId,
     },
-    /// As many Sessions were at work as the limit allows.
+    /// As many Sessions were at work as the limit allows, or, for a batch block,
+    /// it waits for the next run.
     OverLimit,
     /// Its Workspace couldn't be made.
     NotCreated {
