@@ -544,7 +544,6 @@ Where the pack's guide (`PACK.md` and its job files) differs, this repo wins:
   no `scripts/capture.sh` and no driver.
 - The run script `app` starts Concierge. Ensemblr's app is
   `just ensemblr-app`.
-- GPUI comes from crates.io, not from a Git commit.
 
 A `.out-of-scope/` file:
 

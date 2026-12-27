@@ -11,7 +11,7 @@ Answer every line that applies as `PASS`, `FAIL: <reason>` or `UNVERIFIABLE: <re
 
 ## UI
 
-- V10: The changed view is captured at every width and theme of the matrix, per reachable state, opened and passes. Ensemblr: `ENSEMBLR_PACK=review ENSEMBLR_SCENES=<prefix> just ui-snapshots-fast ensemblr`. Concierge: `CONCIERGE_SCENES=<names> just ui-snapshots-fast concierge`, whose scenes have one size of their own, so the widths don't apply. A reachable state without a scene gets one. Proof: screenshots and `verdict.md`.
+- V10: The changed view is captured at every width and theme of the matrix, per reachable state, opened and passes. Ensemblr: `ENSEMBLR_PACK=review ENSEMBLR_SCENES=<prefix> just ui-snapshots-fast ensemblr`; leave `ENSEMBLR_PACK` out for a scene that is Linux-only or has a fixed size, which the review pack skips. Concierge: `CONCIERGE_SCENES=<names> just ui-snapshots-fast concierge`. A scene with a fixed size, as most of Concierge's have, is captured at that size alone; Concierge's `ensemblr-connector` scenes come in every size. A reachable state without a scene gets one. Proof: screenshots and `verdict.md`.
 - V11: Every new action works from the keyboard and shows focus. Proof: a `focus` capture or the UI test that presses the keys.
 - V12: Colors and sizes come from the theme and component sizes, with no literal color. Proof: the diff.
 
