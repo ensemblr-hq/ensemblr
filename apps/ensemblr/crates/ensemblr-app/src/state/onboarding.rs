@@ -23,9 +23,12 @@ pub(crate) struct Onboarding {
     setup: Entity<Setup>,
     wizard: Wizard,
     report: SetupReport,
-    /// The start's look at `completedAt` happened: on its own the wizard
+    /// What the start's look at `completedAt` found: whether an earlier run
+    /// finished the wizard. `None` until it looked; on its own the wizard
     /// shows once a run at most.
-    looked: bool,
+    finished_before: Option<bool>,
+    /// The wizard showed in this run, on its own or from Settings and Help.
+    shown: bool,
     /// The connection and review generation for the latest Settings request.
     refresh_attempt: Option<(u64, u64)>,
     _subscriptions: Vec<Subscription>,
@@ -62,7 +65,8 @@ impl Onboarding {
             setup,
             wizard: Wizard::default(),
             report: SetupReport::default(),
-            looked: false,
+            finished_before: None,
+            shown: false,
             refresh_attempt: None,
             _subscriptions: subscriptions,
         }
@@ -71,6 +75,13 @@ impl Onboarding {
     /// Where the wizard is.
     pub(crate) const fn wizard(&self) -> &Wizard {
         &self.wizard
+    }
+
+    /// Whether an earlier run of the app finished the wizard and this one
+    /// hasn't shown it. False until the start has looked, and from the moment
+    /// the wizard shows until the app quits.
+    pub(crate) fn done_before_this_run(&self) -> bool {
+        self.finished_before == Some(true) && !self.shown
     }
 
     /// The setup checks the steps' gates read.
@@ -88,7 +99,7 @@ impl Onboarding {
     /// Opens setup once `cx` observes both local Settings and the cutover decision.
     fn look(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        if self.looked || app.client().is_none() {
+        if self.finished_before.is_some() || app.client().is_none() {
             return;
         }
         match app.onboarding_after_cutover() {
@@ -143,8 +154,9 @@ impl Onboarding {
 
     /// Records the first setup decision and opens the wizard if `unset`.
     fn show_if_unset(&mut self, unset: bool, cx: &mut Context<'_, Self>) {
-        if !self.looked {
-            self.looked = true;
+        if self.finished_before.is_none() {
+            self.finished_before = Some(!unset);
+            cx.notify();
             if unset {
                 self.show(false, cx);
             }
@@ -153,6 +165,7 @@ impl Onboarding {
 
     /// Shows the wizard from its first step, with the checks run again.
     fn show(&mut self, rerun: bool, cx: &mut Context<'_, Self>) {
+        self.shown = true;
         self.wizard = Wizard::new(rerun);
         self.setup.update(cx, |setup, cx| setup.recheck(None, cx));
         self.app

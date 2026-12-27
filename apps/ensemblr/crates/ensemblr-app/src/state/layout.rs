@@ -1,8 +1,10 @@
 //! The app's own view state, kept between runs in the layout file
 //! (`Places::app_layout`; ADR 0105: the app keeps only view state): which
 //! regions are open, the sidebar's width, order and collapse (phase 7 Q3),
-//! the window's size, and whether the tray was explained (phase 7,
-//! Builder A; B and C change their fields through [`Layout::update`]).
+//! the window's size, whether the tray was explained, and the last answer to
+//! the star invite (phase 7, Builder A; B and C change their fields through
+//! [`Layout::update`]). A file that is there as the app starts also says that
+//! this isn't the app's first launch.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -12,6 +14,7 @@ use std::time::Duration;
 
 use ensemblr_core::{EnvironmentId, WorkspaceId};
 use ensemblr_desktop::files::write_atomically;
+use ensemblr_ui::star_invite;
 use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
@@ -62,6 +65,9 @@ pub(crate) struct SavedLayout {
     /// The app has said once that it stays in the tray when its window
     /// closes (phase 7, Builder C).
     pub(crate) told_about_tray: bool,
+    /// The round of the star invite the user last answered, 0 for none
+    /// ([`star_invite::ROUND`]).
+    pub(crate) star_invite: u32,
     /// The Main window's size and place, where the platform gives one.
     pub(crate) window: Option<SavedWindow>,
     /// The dock's open tab in each Workspace (phase 9, Builder C).
@@ -94,6 +100,7 @@ impl Default for SavedLayout {
             collapsed: BTreeSet::new(),
             last_environment: BTreeMap::new(),
             told_about_tray: false,
+            star_invite: 0,
             window: None,
             dock_tabs: BTreeMap::new(),
             docks_open: BTreeSet::new(),
@@ -183,12 +190,16 @@ pub(crate) struct Layout {
     file: Option<PathBuf>,
     /// The save waiting for changes to pause; a newer change replaces it.
     saving: Option<Task<()>>,
+    /// The file was there when this launch read it, so an earlier launch
+    /// left it. False for a layout kept in memory.
+    launched_before: bool,
 }
 
 impl Layout {
     /// The layout kept in `file`, or the defaults when there is none or it
     /// doesn't read.
     pub(crate) fn load(file: PathBuf) -> Self {
+        let launched_before = file.exists();
         let saved = fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str::<SavedLayout>(&text).ok())
@@ -207,6 +218,7 @@ impl Layout {
             saved,
             file: Some(file),
             saving: None,
+            launched_before,
         }
     }
 
@@ -216,6 +228,37 @@ impl Layout {
             saved: SavedLayout::default(),
             file: None,
             saving: None,
+            launched_before: false,
+        }
+    }
+
+    /// Writes the file on the app's first launch, through `cx`, even if the
+    /// user changes nothing, so that the next launch finds it.
+    pub(crate) fn note_launch(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.launched_before {
+            self.save(cx);
+        }
+    }
+
+    /// Whether the user is still to be asked for a star: they haven't
+    /// answered this round, and this isn't the app's first launch.
+    pub(crate) const fn star_invite_due(&self) -> bool {
+        self.launched_before && star_invite::due(self.saved.star_invite)
+    }
+
+    /// Keeps, through `cx`, that the user answered the star invite. The file
+    /// is written before this returns, not once changes pause: an app quit
+    /// right after the answer must not ask again.
+    pub(crate) fn star_invite_answered(&mut self, cx: &mut Context<'_, Self>) {
+        self.update(|saved| saved.star_invite = star_invite::ROUND, cx);
+        let Some(file) = &self.file else {
+            return;
+        };
+        let written = serde_json::to_string_pretty(&self.saved)
+            .map_err(io::Error::other)
+            .and_then(|text| write_atomically(file, text.as_bytes()));
+        if let Err(error) = written {
+            tracing::warn!(%error, file = %file.display(), "couldn't save the star invite's answer");
         }
     }
 
@@ -247,6 +290,12 @@ impl Layout {
         if !only_window {
             cx.notify();
         }
+        self.save(cx);
+    }
+
+    /// Writes the layout to its file, if it has one, through `cx` once
+    /// changes pause.
+    fn save(&mut self, cx: &mut Context<'_, Self>) {
         // shortcut: quitting drops the last half second's changes; flush on quit if that matters.
         let Some(file) = self.file.clone() else {
             return;
@@ -415,6 +464,30 @@ mod tests {
         assert_eq!(redraws.get(), 0);
         let again = Layout::load(dir.path().join("app/layout.json"));
         assert_eq!(again.saved().window, Some(moved));
+    }
+
+    #[gpui::test]
+    fn the_star_invite_waits_for_the_second_launch_and_stays_answered(cx: &mut TestAppContext) {
+        let due = |layout: &Entity<Layout>, cx: &mut TestAppContext| {
+            layout.read_with(cx, |layout, _| layout.star_invite_due())
+        };
+        let (first, dir) = kept(cx);
+        first.update(cx, Layout::note_launch);
+        settle(cx);
+        assert!(!due(&first, cx), "the first launch asks nothing");
+
+        let again = || Layout::load(dir.path().join("app/layout.json"));
+        let second = cx.new(|_| again());
+        assert!(due(&second, cx));
+        second.update(cx, Layout::star_invite_answered);
+
+        assert!(!due(&second, cx));
+        assert!(
+            !again().star_invite_due(),
+            "quitting before the changes pause lost the answer"
+        );
+        settle(cx);
+        assert!(!again().star_invite_due(), "a later launch asks again");
     }
 
     #[test]

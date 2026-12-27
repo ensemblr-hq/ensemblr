@@ -302,7 +302,11 @@ fn start(
     let layout = if bench.is_some() {
         cx.new(|_| Layout::in_memory())
     } else {
-        cx.new(|_| Layout::load(places.app_layout()))
+        cx.new(|cx| {
+            let mut layout = Layout::load(places.app_layout());
+            layout.note_launch(cx);
+            layout
+        })
     };
     command::handlers::app_actions(&app, cx);
     app_actions(cx);

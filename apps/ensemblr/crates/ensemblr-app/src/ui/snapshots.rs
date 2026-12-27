@@ -41,6 +41,7 @@ mod setup_errors;
 mod shell;
 mod shortcuts;
 mod sidebar;
+mod star_invite;
 mod states_sheet;
 mod surface;
 mod surfaces;
@@ -166,6 +167,7 @@ fn scenes() -> Vec<Scene> {
         agent::scenes(),
         control::scenes(),
         cutover::scenes(),
+        star_invite::scenes(),
         updates::scenes(),
         issues_view::scenes(),
         integrations_secrets::scenes(),

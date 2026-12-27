@@ -1,10 +1,12 @@
 //! How [`AppState`] lays out the Main window: the sidebar and each Task's
 //! Outputs panel, shown or hidden, each Project collapsed or expanded, and
-//! the tab each Automation shows, kept in the layout file between runs.
+//! the tab each Automation shows, kept in the layout file between runs with
+//! the last answer to the star invite.
 
 use std::sync::Arc;
 
 use concierge_core::{AutomationId, ProjectId, TaskId};
+use ensemblr_ui::star_invite;
 use gpui::{AppContext as _, Context};
 
 use super::AppState;
@@ -50,7 +52,8 @@ impl AppState {
 
     /// Lays the Main window out as `file` says, and keeps every change there
     /// from now on. A file the UI can't read leaves the default layout, and
-    /// the next change writes over it.
+    /// the next change writes over it. A missing one is the app's first
+    /// launch, and is written at once so that the next launch finds it.
     pub(crate) fn restore_layout(&mut self, file: LayoutFile, cx: &mut Context<'_, Self>) {
         match file.load() {
             Ok(layout) => self.layout = layout,
@@ -60,8 +63,29 @@ impl AppState {
                 "couldn't read the Main window's layout; starting with everything shown"
             ),
         }
+        self.launched_before = file.path().exists();
         self.layout_file = Some(Arc::new(file));
-        cx.notify();
+        if self.launched_before {
+            cx.notify();
+        } else {
+            self.change_layout(self.layout.clone(), cx);
+        }
+    }
+
+    /// Whether the user is to be asked for a star now: they haven't answered
+    /// this round, this isn't the app's first launch, and the daemon has said
+    /// that nothing needs setting up, with no Setup screen in this run
+    /// (ADR 0286).
+    pub(crate) const fn star_invite_due(&self) -> bool {
+        self.launched_before
+            && self.claude.is_some()
+            && !self.showed_setup
+            && star_invite::due(self.layout.star_invite())
+    }
+
+    /// Keeps, through `cx`, that the user answered the star invite.
+    pub(crate) fn star_invite_answered(&mut self, cx: &mut Context<'_, Self>) {
+        self.change_layout(self.layout.answer_star_invite(star_invite::ROUND), cx);
     }
 
     /// How the Main window is laid out.

@@ -18,10 +18,12 @@
 //! - `panels`: the right panel, whose tabs arrive with phase 10. The dock
 //!   is `ui::dock`'s, a region of its own (phase 9).
 //! - `overlay`: Settings and the wizard, which cover the body (phase 15).
+//! - `star`: when the invite to star the repository opens (ADR 0286).
 
 mod centre;
 mod overlay;
 mod panels;
+mod star;
 #[cfg(test)]
 mod tests;
 mod title_band;
@@ -207,6 +209,10 @@ impl MainWindow {
         app.update(cx, |app, cx| {
             app.set_window_active(window.is_window_active(), cx);
         });
+        let subscriptions = subscriptions
+            .into_iter()
+            .chain(Self::watch_for_star_invite(&app, window, cx))
+            .collect();
         Self {
             app,
             layout,

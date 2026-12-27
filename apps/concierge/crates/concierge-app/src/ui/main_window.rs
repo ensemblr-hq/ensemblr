@@ -12,6 +12,7 @@ mod keys;
 mod projects;
 mod setup;
 mod sidebar_row;
+mod star;
 mod task_rows;
 mod title_bar;
 #[cfg(feature = "ui-snapshots")]
@@ -197,6 +198,9 @@ impl MainWindow {
         Self::with_chrome(app, Some(chrome), window, cx)
     }
 
+    /// A Main window on `app`, whose title band draws `snapshot_chrome` or,
+    /// with none, the real `window`'s own. Subscribes through `cx` to what it
+    /// shows, and returns it with the selected view open.
     fn with_chrome(
         app: Entity<AppState>,
         snapshot_chrome: Option<Chrome>,
@@ -210,6 +214,7 @@ impl MainWindow {
         let mut subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
                 this.open_selected(window, cx);
+                this.invite_to_star(window, cx);
             }),
             cx.subscribe_in(&app, window, |_, _, _: &CloseMain, window, _| {
                 window.remove_window();
@@ -283,6 +288,7 @@ impl MainWindow {
             _subscriptions: subscriptions,
         };
         this.open_selected(window, cx);
+        cx.defer_in(window, Self::watch_for_star_invite);
         this
     }
 

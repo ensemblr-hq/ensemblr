@@ -5,12 +5,13 @@
 //! (ADR 0213) in two blues `svg()` can't paint, so both are renders, one
 //! per display scale, each drawn at exactly its size so no pixel is
 //! resampled.
+//! The app's icon is here too.
 //! The dark wordmark wears the guide's CRT bloom and scanlines (ADR 0149).
 
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, App, Context, Image, ImageFormat, IntoElement, ParentElement as _, Render,
+    AnyElement, App, Context, Image, ImageFormat, IntoElement, ParentElement as _, Pixels, Render,
     Styled as _, Window, div, img, px,
 };
 use gpui_component::ActiveTheme as _;
@@ -64,6 +65,22 @@ static PICTURES: LazyLock<[[Arc<Image>; 9]; 2]> = LazyLock::new(|| {
         renders.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
     })
 });
+
+/// The app's icon, as the desktop shows it.
+static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../../../../../packaging/linux/ensemblr-icons/256.png").to_vec(),
+    ))
+});
+
+/// The app's icon drawn `side` big, for About and the star invite.
+pub(crate) fn app_icon(side: Pixels) -> AnyElement {
+    img(APP_ICON.clone())
+        .flex_none()
+        .size(side)
+        .into_any_element()
+}
 
 /// The room a theme's wordmark takes on every side of the letters.
 const fn room(dark: bool) -> f32 {

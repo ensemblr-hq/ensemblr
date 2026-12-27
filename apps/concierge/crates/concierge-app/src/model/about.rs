@@ -24,7 +24,7 @@ const COMMIT_LENGTH: usize = 12;
 pub(crate) const CREATOR: &str = "Philipp Soldunov";
 
 /// Concierge's source on GitHub.
-pub(crate) const SOURCE: &str = "https://github.com/ensemblr-hq/ensemblr";
+pub(crate) const SOURCE: &str = ensemblr_ui::star_invite::REPOSITORY;
 
 /// The creator's profile and the source, as (shown, link).
 pub(crate) const LINKS: [(&str, &str); 2] = [

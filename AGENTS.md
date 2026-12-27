@@ -220,7 +220,10 @@ Admin-only GitHub rulesets protect the release tags and the `release` branch.
 A branch named `ci/release-dry-run/**` runs with read-only tokens and no secrets,
 signs ad hoc, skips notarization and skips creating the release. Every
 third-party action is pinned to a commit SHA. Bump `version` in `Cargo.toml`
-for each release.
+for each release. Both apps ask each user once for a star on GitHub; to have a
+release ask everybody again, raise `ROUND` in
+`crates/ensemblr-ui/src/star_invite.rs` by one (ADR 0286), and only when the
+user asks for it.
 
 The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
