@@ -185,6 +185,7 @@ pub(super) fn list_of(automations: Vec<AutomationView>) -> AutomationList {
         active_pickups: 0,
         links: Vec::new(),
         links_shown: [0; 32],
+        repository: None,
     }
 }
 

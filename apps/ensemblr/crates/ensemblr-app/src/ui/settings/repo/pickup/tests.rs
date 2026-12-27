@@ -478,6 +478,8 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
     let mut answer = answer_listing(merged);
     answer["ok"]["links"] = to_json([picked(LinkTracker::Linear, vec![ops])]);
     answer["ok"]["links_shown"] = to_json(links_shown);
+    let repository = "github.com/octocat/upstream";
+    answer["ok"]["repository"] = json!({"state": "read", "name": repository});
     let done = json!({"ok": {"type": "done"}});
     let mut rig = Rig::serving(done, answer, cx);
 
@@ -491,7 +493,8 @@ fn enabling_a_merged_pickup_the_workspace_list_lacks_sends_what_the_row_shows(
     });
     let asked = &rig.asked("enable")[0];
     assert_eq!(asked["automation"], to_json(name("audit")));
-    assert_eq!(asked["shown"], to_json(block.action.shown(links_shown)));
+    let shown = block.action.shown(links_shown, Some(repository));
+    assert_eq!(asked["shown"], to_json(shown));
 }
 
 #[gpui::test]

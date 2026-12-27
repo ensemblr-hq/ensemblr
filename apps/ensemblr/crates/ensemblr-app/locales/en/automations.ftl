@@ -125,6 +125,7 @@ automations-failure-no-checkout = The Project's automation checkout isn't ready:
 
 # The daemon refused: what it does changed since it was shown. $name.
 automations-failure-command-changed = { $name } changed since it was shown.
+automations-failure-repository-unknown = { $name } wasn't turned on, because the repository it would read can't be identified. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } is off. Turn it on first.

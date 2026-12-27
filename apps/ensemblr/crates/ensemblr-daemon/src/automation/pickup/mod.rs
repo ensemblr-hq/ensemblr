@@ -22,14 +22,14 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, PickedLinks};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::setup::{Check, CheckProblem, CheckState};
-use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
 
 pub(crate) use hold::holds_an_issue;
 
-use super::limit;
+use super::{limit, store};
 use crate::control::ops::conversation::turn_open;
 use crate::integrations::links::Links;
 use crate::integrations::trackers::ready;
@@ -140,12 +140,14 @@ pub(crate) fn active(shared: &Shared, project: ProjectId) -> Vec<SessionId> {
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
+/// * `automation` - the automation.
 /// * `action` - what the automation does.
 /// * `picked` - the Issue links picked in the app.
 /// * `latest` - its latest run's report.
 pub(super) fn status(
     shared: &Shared,
     project: ProjectId,
+    automation: AutomationName,
     action: &Action,
     picked: &[PickedLinks],
     latest: Option<&PickupReport>,
@@ -167,7 +169,8 @@ pub(super) fn status(
             .filter(|notice| match notice {
                 PickupNotice::NoScope { .. }
                 | PickupNotice::NotConnected { .. }
-                | PickupNotice::LinksUnreadable { .. } => false,
+                | PickupNotice::LinksUnreadable { .. }
+                | PickupNotice::RepositoryChanged { .. } => false,
                 PickupNotice::Unread { tracker, .. } => !matches!(
                     &sign_in,
                     Some(PickupNotice::Unread { tracker: current, .. }) if current == tracker
@@ -181,11 +184,25 @@ pub(super) fn status(
             .cloned(),
     );
     notices.extend(sign_in);
+    notices.extend(moved_notice(shared, project, automation));
     Some(PickupStatus {
         scope: PickupScope::of(&settings),
         limit,
         notices,
     })
+}
+
+/// The notice for a pickup that is off because its forge issues come from
+/// another repository than the one it was turned on for.
+fn moved_notice(
+    shared: &Shared,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Option<PickupNotice> {
+    let moved = store::moved_repository(&shared.state.store(), project, automation)
+        .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the repository"));
+    let (approved, now) = moved.ok()??;
+    Some(PickupNotice::RepositoryChanged { approved, now })
 }
 
 /// The limit on a Project's active pickups here: this Environment's, else the

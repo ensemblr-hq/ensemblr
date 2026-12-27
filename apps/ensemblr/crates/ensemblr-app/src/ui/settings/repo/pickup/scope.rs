@@ -1,6 +1,6 @@
 //! "Issues from": the teams and projects every pickup of the repository
 //! reads, those picked in the app by name, each list of the file with its chips
-//! and Add menu, and the forge repository.
+//! and Add menu, and the forge repository the daemon reads.
 
 use ensemblr_client::PickupLinks;
 use ensemblr_core::automation::pickup::PickupScope;
@@ -8,7 +8,7 @@ use ensemblr_core::integrations::LinkTracker;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
-use ensemblr_ui::settings_parts::{code, group, note, row};
+use ensemblr_ui::settings_parts::{group, note, row};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -60,7 +60,7 @@ impl PickupSection {
                     .map(|list| Self::list_row(list, sources, &scope, page, cx)),
             );
         }
-        rows.extend(self.forge_row(cx));
+        rows.extend(self.forge_row(page, cx));
         (!rows.is_empty()).then(|| {
             v_flex()
                 .gap_2()
@@ -270,19 +270,19 @@ impl PickupSection {
         }
     }
 
-    /// The forge's row: its name and the repository, when the Project has one.
-    fn forge_row(&self, cx: &App) -> Option<AnyElement> {
+    /// The forge's row: its name and the repository the daemon reads there,
+    /// which turning a pickup on approves.
+    fn forge_row(&self, page: &Page<'_>, cx: &App) -> Option<AnyElement> {
+        let repository = issue_links::repository(page.list.repository.as_ref()?, cx)?;
         let settings = self.settings.read(cx);
         let project = settings.project()?;
-        let info = settings
-            .app()
-            .read(cx)
-            .store()
-            .project(project)?
-            .forge
-            .clone()?;
-        let repository = code(format!("{}/{}", info.host, info.path), cx).into_any_element();
-        Some(row(info.forge.name(), None, repository, None, cx))
+        let app = settings.app().read(cx);
+        let forge = app.store().project(project)?.forge.as_ref();
+        let label = forge.map_or_else(
+            || words::REPOSITORY.get().to_owned(),
+            |info| info.forge.name().to_owned(),
+        );
+        Some(row(label, None, repository, None, cx))
     }
 }
 

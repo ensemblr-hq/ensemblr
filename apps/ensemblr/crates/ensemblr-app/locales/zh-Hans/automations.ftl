@@ -125,6 +125,7 @@ automations-failure-no-checkout = 项目的自动化检出尚未就绪：{ $reas
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } 在显示之后发生了变化。
+automations-failure-repository-unknown = 无法确定 { $name } 要读取的仓库，因此未开启。{ $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } 已关闭。请先开启。

@@ -44,6 +44,8 @@ pickup-scope-picked = Nicht verwendet: Stattdessen gilt die Auswahl für { $trac
 pickup-scope-from-app = Ausgewählt unter { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Kein verbundenes Konto kennt diesen Eintrag.
+# Same as English.
+pickup-scope-repository = Repository
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Issues mit Markierung
@@ -58,6 +60,9 @@ pickup-row-latest-none = Zuletzt vor { $ago }: kein Issue war bereit
 pickup-row-changed = Status oder Prompt hat sich seit dem Einschalten geändert. Prüfen Sie beides und schalten Sie die Übernahme erneut ein.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Die Auswahl unter { settings-pane-issues } hat sich seit dem Einschalten geändert. Prüfen Sie sie und schalten Sie die Übernahme erneut ein.
+pickup-repository-changed = Beim Einschalten kamen die Issues aus { $approved }. Jetzt kommen sie aus { $now }. Schalten Sie die Übernahme erneut ein, um das zu übernehmen.
+pickup-repository-gone = Beim Einschalten kamen die Issues aus { $approved }. Jetzt wird kein Repository gelesen. Schalten Sie die Übernahme erneut ein.
+pickup-repository-new = Beim Einschalten wurde kein Repository gelesen. Jetzt kommen die Issues aus { $now }. Schalten Sie die Übernahme erneut ein, um das zu übernehmen.
 pickup-row-not-merged = Nicht gemergt
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Nach dem Merge von { $branch }:

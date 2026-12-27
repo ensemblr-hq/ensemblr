@@ -44,6 +44,7 @@ pickup-scope-picked = Не используется: вместо этого д�
 pickup-scope-from-app = Выбрано в разделе «{ settings-pane-issues }».
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ни одному подключённому аккаунту этот элемент не известен.
+pickup-scope-repository = Репозиторий
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Задачи с отметкой
@@ -58,6 +59,9 @@ pickup-row-latest-none = Последний запуск { $ago } назад: г
 pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
+pickup-repository-changed = При включении задачи брались из { $approved }. Теперь они берутся из { $now }. Включите снова, чтобы использовать его.
+pickup-repository-gone = При включении задачи брались из { $approved }. Теперь ни один репозиторий не читается. Включите снова.
+pickup-repository-new = При включении ни один репозиторий не читался. Теперь задачи берутся из { $now }. Включите снова, чтобы использовать его.
 pickup-row-not-merged = Merge не выполнен
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = После merge ветки { $branch }:

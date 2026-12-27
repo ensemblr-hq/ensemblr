@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::setup::TokenSource;
 use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
-use ensemblr_protocol::{AutomationResponse, PickupNotice, Response, RunOutcome, SourceProblem};
+use ensemblr_protocol::{
+    AutomationResponse, AutomationRunView, PickupNotice, PickupReport, Response, RunOutcome,
+    SourceProblem,
+};
 
 use super::fixture::{Fixture, git};
 use super::pickup::{
@@ -68,6 +71,12 @@ async fn labels(fixture: &Fixture) -> Vec<String> {
     }
 }
 
+/// Runs `build`, already turned on, and returns its run and report.
+async fn run_enabled(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+    fixture.run_now("build").await.unwrap();
+    ended(fixture).await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repository_behind_an_ssh_alias_is_read() {
     let fixture = picking(PICKUP).await;
@@ -99,6 +108,7 @@ async fn a_forge_that_is_turned_off_is_not_asked_and_says_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repository_that_cannot_be_named_fails_the_run() {
     let fixture = picking(PICKUP).await;
+    fixture.enable_declared("build").await;
     on_an_alias(&fixture);
     script(
         &fixture.temp.path().join("gh/more"),
@@ -106,7 +116,7 @@ async fn a_repository_that_cannot_be_named_fails_the_run() {
     );
     ready(&fixture, &[(1, "One")]);
 
-    let (run, report) = run(&fixture).await;
+    let (run, report) = run_enabled(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
     assert_eq!(report.started, []);
@@ -116,10 +126,11 @@ async fn a_repository_that_cannot_be_named_fails_the_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forge_the_settings_name_that_gh_does_not_know_fails_the_run() {
     let fixture = picking(&format!("{PICKUP}[git]\nforge = \"github\"\n")).await;
+    fixture.enable_declared("build").await;
     origin_at(&fixture, "", "https://git.example.org/o/r.git");
     gh_answers(&fixture, NO_GITHUB_HOST);
 
-    let (run, report) = run(&fixture).await;
+    let (run, report) = run_enabled(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
     assert_eq!(
@@ -270,13 +281,14 @@ async fn an_unknown_forge_starts_linear_work_and_fails_the_run() {
         })
         .await;
         sign_in(&fixture.shared, &fake, "org-a").await;
+        fixture.enable_declared("build").await;
         origin_at(&fixture, "", "https://git.example.org/o/r.git");
         match gh {
             Some(body) => gh_answers(&fixture, body),
             None => std::fs::remove_file(fixture.temp.path().join("bin/gh")).unwrap(),
         }
 
-        let (run, report) = run(&fixture).await;
+        let (run, report) = run_enabled(&fixture).await;
 
         assert_eq!(run.outcome, RunOutcome::Failed, "{gh:?}");
         assert_eq!(
@@ -300,7 +312,7 @@ async fn an_unknown_forge_starts_linear_work_and_fails_the_run() {
         assert_eq!(report.notices, [PickupNotice::ForgeUnknown], "{gh:?}");
 
         fixture.merge(&format!("{linear}[git]\nforge = \"none\"\n"));
-        fixture.refresh().await;
+        fixture.enable_declared("build").await;
         fixture.run_now("build").await.unwrap();
         let (run, report) = ended(&fixture).await;
         assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
@@ -390,7 +402,7 @@ async fn settings_lists_the_labels_of_the_repository_a_run_reads() {
             );
         }
         fixture.merge(&format!("{PICKUP}[git]\nshow_upstream_issues = {flag}\n"));
-        fixture.refresh().await;
+        fixture.enable_declared("build").await;
         std::fs::remove_file(gh.join("log")).unwrap_or_default();
         fixture.run_now("build").await.unwrap();
         let (run, _) = ended(&fixture).await;

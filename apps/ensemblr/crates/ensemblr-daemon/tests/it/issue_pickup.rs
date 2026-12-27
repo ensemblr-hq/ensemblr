@@ -3,6 +3,7 @@
 
 mod names;
 mod picks;
+mod repository;
 mod rig;
 mod scopes;
 

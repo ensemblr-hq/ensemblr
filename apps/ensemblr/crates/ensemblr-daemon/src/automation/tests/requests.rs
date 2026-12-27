@@ -208,6 +208,7 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         active_pickups: 0,
         links: Vec::new(),
         links_shown: [0; 32],
+        repository: None,
     };
 
     hub.automations_changed(&list(false));

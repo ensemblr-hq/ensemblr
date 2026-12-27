@@ -79,7 +79,7 @@ pub use automation::{
     AutomationFailure, AutomationHost, AutomationList, AutomationRequest, AutomationResponse,
     AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut, LeftOutReason,
     MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport,
-    PickupStatus, RunOutcome, StartProblem, Stopping,
+    PickupRepository, PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,

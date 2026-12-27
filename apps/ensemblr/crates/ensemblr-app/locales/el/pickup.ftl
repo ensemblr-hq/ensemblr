@@ -44,6 +44,7 @@ pickup-scope-picked = Δεν χρησιμοποιείται: ισχύει η ε�
 pickup-scope-from-app = Επιλέχθηκαν στα { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Κανένας συνδεδεμένος λογαριασμός δεν γνωρίζει αυτό το στοιχείο.
+pickup-scope-repository = Αποθετήριο
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Ζητήματα με σήμανση
@@ -58,6 +59,9 @@ pickup-row-latest-none = Τελευταία εκτέλεση πριν από { $
 pickup-row-changed = Η κατάσταση ή το prompt άλλαξε από την ενεργοποίηση. Ελέγξτε τα και ενεργοποιήστε ξανά την ανάληψη.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Η επιλογή στα { settings-pane-issues } άλλαξε από την ενεργοποίηση. Ελέγξτε την και ενεργοποιήστε ξανά την ανάληψη.
+pickup-repository-changed = Όταν την ενεργοποιήσατε, τα ζητήματα προέρχονταν από το { $approved }. Τώρα προέρχονται από το { $now }. Ενεργοποιήστε ξανά την ανάληψη για να χρησιμοποιηθεί αυτό.
+pickup-repository-gone = Όταν την ενεργοποιήσατε, τα ζητήματα προέρχονταν από το { $approved }. Τώρα δεν διαβάζεται κανένα αποθετήριο. Ενεργοποιήστε ξανά την ανάληψη.
+pickup-repository-new = Όταν την ενεργοποιήσατε, δεν διαβαζόταν κανένα αποθετήριο. Τώρα τα ζητήματα προέρχονται από το { $now }. Ενεργοποιήστε ξανά την ανάληψη για να χρησιμοποιηθεί αυτό.
 pickup-row-not-merged = Δεν έχει γίνει merge
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Μετά το merge του { $branch }:

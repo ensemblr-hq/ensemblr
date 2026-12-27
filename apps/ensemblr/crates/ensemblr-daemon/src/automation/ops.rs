@@ -9,11 +9,11 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ensemblr_core::automation::declaration::{Automation, Shown};
+use ensemblr_core::automation::declaration::{Action, Automation, Shown};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
-    Failure, LOG_MAX, Response,
+    Failure, LOG_MAX, PickupRepository, Response,
 };
 
 use super::permit::permit;
@@ -65,7 +65,10 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
         ensure_project(shared, project)?;
     }
     let answer = match request {
-        AutomationRequest::List { project } => list(shared, project).map_err(Denied::Refused),
+        AutomationRequest::List { project } => {
+            view::name_repository(shared, project).await;
+            list(shared, project).map_err(Denied::Refused)
+        }
         AutomationRequest::Refresh { project } => refresh(shared, project).await,
         AutomationRequest::Enable {
             project,
@@ -87,7 +90,7 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
             automation,
             run,
         } => logs(shared, project, automation, run).map_err(Denied::Refused),
-        AutomationRequest::Overview => overview(shared).map_err(Denied::Refused),
+        AutomationRequest::Overview => overview(shared).await.map_err(Denied::Refused),
         AutomationRequest::Host
         | AutomationRequest::SetLimit { .. }
         | AutomationRequest::SelectMachine { .. }
@@ -192,11 +195,17 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
 }
 
 /// `Overview`: every Project that declares an automation, as of each last good
-/// fetch, without fetching anything.
-fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
+/// fetch, without fetching anything. The repository of each that declares a
+/// pickup is worked out anew.
+async fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
     let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
     let mut lists = Vec::new();
     for project in projects {
+        let declared = shared.automations.cached(shared, project).declared;
+        let mut actions = declared.iter().flat_map(|declared| declared.values());
+        if actions.any(|declared| matches!(declared.action, Action::Pickup { .. })) {
+            view::name_repository(shared, project).await;
+        }
         let list = view::list(shared, project).map_err(store_failed)?;
         if !list.automations.is_empty() {
             lists.push(list);
@@ -226,6 +235,7 @@ async fn refresh(shared: &Arc<Shared>, project: ProjectId) -> Result<AutomationR
     {
         drop(fetch::refresh(shared, project).await);
     }
+    view::name_repository(shared, project).await;
     Ok(list(shared, project)?)
 }
 
@@ -264,8 +274,9 @@ fn declared_of(
 
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
 /// was shown. The checkout is fetched first when the Project is idle, and what is
-/// declared and the Issue links in effect are compared after the last wait, so
-/// one changed since the user saw it is refused rather than approved unseen, and
+/// declared, the Issue links in effect and, for a pickup, the repository its
+/// issues come from are compared after the last wait, so one changed since the
+/// user saw it is refused rather than approved unseen, and
 /// the apps are told how it stands now. So is one that this Machine joined or
 /// left a Fleet during: leaving turned everything off, and this mustn't turn it
 /// on again. It works on a Machine that isn't the one that runs automations (ADR
@@ -309,13 +320,25 @@ async fn enable(
         {
             return Err(AutomationFailure::NoCheckout { reason }.into());
         }
+        let repository = match shown {
+            Shown::Pickup { .. } => view::name_repository(shared, project).await,
+            Shown::Command { .. } => None,
+        };
         let _turn = runner::still(shared, membership)
             .await
             .ok_or_else(|| runner::moved_on(shared))?;
         let declared = declared_of(shared, project, automation)
             .ok_or(AutomationFailure::Unknown { automation })?;
         let links = view::ProjectLinks::of(shared, project);
-        if declared.action.shown(links.shown()) != *shown {
+        let repository = match repository {
+            Some(PickupRepository::Unknown { why }) => {
+                view::push(shared, project);
+                return Err(AutomationFailure::RepositoryUnknown { automation, why }.into());
+            }
+            Some(PickupRepository::Read { name }) => name,
+            None => None,
+        };
+        if declared.action.shown(links.shown(), repository.as_deref()) != *shown {
             view::push(shared, project);
             return Err(AutomationFailure::CommandChanged { automation }.into());
         }
@@ -325,6 +348,7 @@ async fn enable(
             project,
             automation,
             declared.action.fingerprint(&links.picked),
+            repository.as_deref(),
             now,
         )
         .map_err(store_failed)?;

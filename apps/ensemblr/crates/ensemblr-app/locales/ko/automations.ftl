@@ -125,6 +125,7 @@ automations-failure-no-checkout = 프로젝트의 자동화 체크아웃이 준�
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name }이(가) 표시된 뒤에 바뀌었습니다.
+automations-failure-repository-unknown = 읽을 저장소를 확인할 수 없어 { $name }을(를) 켜지 않았습니다. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name }이(가) 꺼져 있습니다. 먼저 켜세요.

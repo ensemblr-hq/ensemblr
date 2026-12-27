@@ -11,7 +11,7 @@ use crate::integrations::linear::accounts;
 use crate::integrations::linear::tests::{follow, sign_in};
 use crate::integrations::links::tests::{container, damage, pick};
 use crate::integrations::links::{Links, picked};
-use crate::integrations::trackers::ready;
+use crate::integrations::trackers::{ready, source};
 
 /// The thing `id` of `organization`, a Linear project for an empty `key`.
 fn choice(id: &str, key: &str, organization: &str) -> LinkChoice {
@@ -274,7 +274,8 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
     }];
     assert_eq!(notices(), unreadable);
     let links = Links::over(&picked(shared, project), &committed);
-    let found = ready::find(shared, project, &root, &committed, &links, "Todo").await;
+    let reading = source::reading(shared, project, &root, &committed).await;
+    let found = ready::find(shared, &root, reading, &links, "Todo").await;
     assert_eq!(found.issues.len(), 0);
     assert!(found.notices.contains(&unreadable[0]));
 }

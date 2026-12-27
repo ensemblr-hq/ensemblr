@@ -44,6 +44,7 @@ pickup-scope-picked = 未使用：改用在「{ settings-pane-issues }」中為 
 pickup-scope-from-app = 在「{ settings-pane-issues }」中選擇。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 沒有已連線的帳號包含此項目。
+pickup-scope-repository = 儲存庫
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = 帶有以下標記的議題
@@ -58,6 +59,9 @@ pickup-row-latest-none = 最近一次在 { $ago } 前：沒有已就緒的議題
 pickup-row-changed = 狀態或提示詞在開啟後已變更。請檢查並重新開啟。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 在「{ settings-pane-issues }」中所做的選擇在開啟後已變更。請檢查並重新開啟。
+pickup-repository-changed = 開啟時議題來自 { $approved }，現在來自 { $now }。如需使用，請重新開啟。
+pickup-repository-gone = 開啟時議題來自 { $approved }，現在不讀取任何儲存庫。請重新開啟。
+pickup-repository-new = 開啟時未讀取任何儲存庫，現在議題來自 { $now }。如需使用，請重新開啟。
 pickup-row-not-merged = 尚未合併
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合併後：

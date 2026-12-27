@@ -313,6 +313,7 @@ fn listed(views: Vec<AutomationView>) -> AutomationList {
         active_pickups: 1,
         links: Vec::new(),
         links_shown: [0; 32],
+        repository: None,
     }
 }
 

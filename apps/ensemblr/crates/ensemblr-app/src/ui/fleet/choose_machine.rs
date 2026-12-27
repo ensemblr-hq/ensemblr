@@ -156,7 +156,7 @@ impl ChooseMachine {
     }
 
     /// What the pickups of `offer` take issues from at the Machine, when any
-    /// tracker is linked there.
+    /// tracker is linked or a repository is read there.
     fn links(&self, offer: &Offer, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let project = offer.project;
         let toggle = cx.listener(move |this, _, _, cx| {
@@ -165,17 +165,25 @@ impl ChooseMachine {
             }
             cx.notify();
         });
-        (!offer.links.is_empty()).then(|| {
+        let repository = offer
+            .repository
+            .as_ref()
+            .and_then(|repository| crate::ui::issue_links::repository(repository, cx));
+        let links = (!offer.links.is_empty()).then(|| {
+            crate::ui::issue_links::list(
+                format!("choose-machine-links-{project}"),
+                &offer.links,
+                self.open_links.contains(&project),
+                toggle,
+                cx,
+            )
+        });
+        (links.is_some() || repository.is_some()).then(|| {
             v_flex()
                 .gap_1()
                 .child(note(crate::strings::pickup::SCOPE_TITLE.get(), cx))
-                .child(crate::ui::issue_links::list(
-                    format!("choose-machine-links-{project}"),
-                    &offer.links,
-                    self.open_links.contains(&project),
-                    toggle,
-                    cx,
-                ))
+                .children(links)
+                .children(repository)
                 .into_any_element()
         })
     }

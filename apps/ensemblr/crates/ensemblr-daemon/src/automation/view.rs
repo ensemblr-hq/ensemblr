@@ -9,11 +9,14 @@ use ensemblr_core::ProjectId;
 use ensemblr_core::automation::declaration::{Automation, links_fingerprint};
 use ensemblr_core::automation::state::{Approval, state_of};
 use ensemblr_core::integrations::PickedLinks;
-use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView, PickupLinks};
+use ensemblr_protocol::{
+    AutomationList, AutomationRunView, AutomationView, PickupLinks, PickupRepository,
+};
 
 use super::pickup;
 use super::store;
 use crate::integrations::links::{self, Links};
+use crate::integrations::trackers::source::{self, Reading};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -106,6 +109,34 @@ pub(crate) fn automation_view(
     }
 }
 
+/// Works out which repository the pickups of `project` read now, from the
+/// verified settings, and keeps it for the lists pushed later, which run neither
+/// git nor `gh`. `None` while the checkout was never fetched or the Project is
+/// gone.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+pub(super) async fn name_repository(
+    shared: &Shared,
+    project: ProjectId,
+) -> Option<PickupRepository> {
+    let settings = shared.automations.cached(shared, project).settings?;
+    let root = links::root_of(shared, project).ok()?;
+    let read = source::reading(shared, project, &root, &settings).await;
+    let repository = match read {
+        Ok(read) => PickupRepository::Read {
+            name: read.as_ref().map(Reading::name),
+        },
+        Err(why) => PickupRepository::Unknown { why },
+    };
+    shared
+        .automations
+        .put_repository(project, repository.clone());
+    Some(repository)
+}
+
 /// `project`'s automations as they stand: the declarations of its checkout's
 /// last fetch with their state, whether a run holds the Project, the last
 /// fetch's error and the Issue links in effect.
@@ -144,7 +175,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
         });
     for view in &mut automations {
         let report = view.latest.as_ref().and_then(|run| run.pickup.as_ref());
-        view.pickup = pickup::status(shared, project, &view.action, picked, report);
+        view.pickup = pickup::status(shared, project, view.name, &view.action, picked, report);
     }
     Ok(AutomationList {
         project,
@@ -155,6 +186,7 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
         links_shown: links.shown(),
+        repository: shared.automations.repository(project),
         links: links.listed(shared),
     })
 }

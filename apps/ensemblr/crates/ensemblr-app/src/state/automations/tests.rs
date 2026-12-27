@@ -233,7 +233,7 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
             this.list()
-                .map(|list| list.automations[0].action.shown(list.links_shown)),
+                .map(|list| list.shown_of(&list.automations[0].action)),
             Some(command("just nightly --fast"))
         );
     });
@@ -756,6 +756,7 @@ fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppC
     let block = pickup("Ready", "/go", "15m");
     let with = |state, links: u8| AutomationList {
         links_shown: [links; 32],
+        repository: None,
         ..list(
             vec![pickup_view("build", &block, state, PickupScope::default())],
             false,

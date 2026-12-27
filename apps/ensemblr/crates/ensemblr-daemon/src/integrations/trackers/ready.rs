@@ -10,13 +10,12 @@ use std::sync::Arc;
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueLink, IssueSource, LinearAccountId, TrackerAccountRef};
-use ensemblr_core::settings::RepoSettings;
-use ensemblr_core::{ProjectId, Source, Tracker};
+use ensemblr_core::{Source, Tracker};
 use ensemblr_protocol::{PickupNotice, SourceProblem};
 
 use super::github::{self, GhIssue};
 use super::gitlab;
-use super::source::source;
+use super::source::Reading;
 use crate::integrations::links::Links;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
 use crate::integrations::{kaneo, linear};
@@ -137,22 +136,20 @@ pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
-/// * `project` - the Project.
-/// * `root` - its checkout.
-/// * `committed` - the verified settings: the forge, the remote and whether
-///   upstream issues count are read from these, never from the checkout.
+/// * `root` - the Project's checkout.
+/// * `reading` - the repository on its forge, as
+///   [`reading`](super::source::reading) answered from the verified settings.
 /// * `links` - the Issue links the user approved.
 /// * `marker` - the ready marker.
 pub(crate) async fn find(
     shared: &Arc<Shared>,
-    project: ProjectId,
     root: &Path,
-    committed: &RepoSettings,
+    reading: Result<Option<Reading>, PickupNotice>,
     links: &Links,
     marker: &str,
 ) -> Ready {
     let ask = Ask { marker, links };
-    let mut found = forge(shared, project, root, committed, marker).await;
+    let mut found = forge(shared, root, reading, marker).await;
     found.merge(TrackerRegistry.ready(shared, &ask).await);
     let mut pages = HashSet::new();
     found.issues.retain(|issue| match &issue.source {
@@ -227,21 +224,20 @@ pub(crate) async fn still_ready(
 }
 
 /// The forge's part of [`find`]: nothing for a Project whose forge is off or
-/// that is on none, and a notice when that can't be told.
+/// that is on none, and the notice when that can't be told.
 async fn forge(
     shared: &Shared,
-    project: ProjectId,
     root: &Path,
-    committed: &RepoSettings,
+    reading: Result<Option<Reading>, PickupNotice>,
     marker: &str,
 ) -> Ready {
-    let asked = match source(shared, project, root, committed).await {
-        Ok(Some(asked)) => asked,
+    let Reading { repo, parent } = match reading {
+        Ok(Some(reading)) => reading,
         Ok(None) => return Ready::default(),
-        Err(unnamed) => return Ready::unasked(Some(unnamed.notice())),
+        Err(notice) => return Ready::unasked(Some(notice)),
     };
-    match asked.repo.forge {
-        Forge::Gitlab => match gitlab::ready(shared, &asked.repo, asked.upstream, marker).await {
+    match repo.forge {
+        Forge::Gitlab => match gitlab::ready(shared, &repo, parent, marker).await {
             Ok((rows, cut, labelled)) => {
                 let tracker = IssueSource::Gitlab;
                 answered(tracker, Ok((rows, cut)), Searched::Told(tracker, labelled))
@@ -249,7 +245,7 @@ async fn forge(
             Err(problem) => unread(IssueSource::Gitlab, problem),
         },
         Forge::Github => {
-            let repo = asked.repo.prompt_argument();
+            let repo = repo.prompt_argument();
             answered(
                 IssueSource::Github,
                 github::ready(shared, root, repo, marker).await,

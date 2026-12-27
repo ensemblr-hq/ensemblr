@@ -125,6 +125,7 @@ automations-failure-no-checkout = プロジェクトのオートメーション�
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } は、表示されたあとで変更されました。
+automations-failure-repository-unknown = 読み込むリポジトリを特定できないため、{ $name } はオンになりませんでした。{ $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } はオフです。先にオンにしてください。

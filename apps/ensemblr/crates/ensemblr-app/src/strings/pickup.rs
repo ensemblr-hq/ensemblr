@@ -37,6 +37,7 @@ pub(crate) const ADD_KANEO_PROJECT: Msg = msg("pickup-scope-add-kaneo-project");
 pub(crate) const FROM_APP: Msg = msg("pickup-scope-from-app");
 pub(crate) const MERGED_NONE: Msg = msg("pickup-scope-merged-none");
 pub(crate) const UNKNOWN: Msg = msg("pickup-scope-unknown");
+pub(crate) const REPOSITORY: Msg = msg("pickup-scope-repository");
 pub(crate) const MARKED: Msg = msg("pickup-row-marked");
 pub(crate) const CHANGED: Msg = msg("pickup-row-changed");
 pub(crate) const LINKS_CHANGED: Msg = msg("pickup-row-links-changed");
@@ -173,6 +174,7 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
         PickupNotice::ForgeUnknown => tr("pickup-forge-unknown").to_owned(),
         PickupNotice::NotConnected { .. }
         | PickupNotice::Unread { .. }
+        | PickupNotice::RepositoryChanged { .. }
         | PickupNotice::Truncated { .. } => return None,
     })
 }
@@ -186,6 +188,7 @@ pub(crate) fn run_notice(notice: &PickupNotice) -> String {
         | PickupNotice::UnknownLink { .. }
         | PickupNotice::UnknownMarker { .. }
         | PickupNotice::ForgeUnknown => skip(notice).unwrap_or_default(),
+        PickupNotice::RepositoryChanged { .. } => repository_changed(notice).unwrap_or_default(),
         PickupNotice::NotConnected { tracker: source } => tr_with(
             "pickup-run-not-connected",
             &[("tracker", source.name().into())],
@@ -198,6 +201,31 @@ pub(crate) fn run_notice(notice: &PickupNotice) -> String {
             problem,
         } => unread(*source, problem),
     }
+}
+
+/// What a pickup that is off for its repository says: the one it was turned on
+/// for and the one there is now. `None` for any other notice.
+pub(crate) fn repository_changed(notice: &PickupNotice) -> Option<String> {
+    let PickupNotice::RepositoryChanged { approved, now } = notice else {
+        return None;
+    };
+    Some(match (approved, now) {
+        (Some(approved), Some(now)) => tr_with(
+            "pickup-repository-changed",
+            &[
+                ("approved", approved.as_str().into()),
+                ("now", now.as_str().into()),
+            ],
+        ),
+        (Some(approved), None) => tr_with(
+            "pickup-repository-gone",
+            &[("approved", approved.as_str().into())],
+        ),
+        (None, now) => tr_with(
+            "pickup-repository-new",
+            &[("now", now.as_deref().unwrap_or_default().into())],
+        ),
+    })
 }
 
 /// Why `source` couldn't be read.

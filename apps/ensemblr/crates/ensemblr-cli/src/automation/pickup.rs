@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use ensemblr_client::{
-    ForgeInfo, LeftOutReason, PickedUp, PickedUpState, PickupLinks, PickupNotice, PickupReport,
-    StartProblem, WorkspaceSummary,
+    LeftOutReason, PickedUp, PickedUpState, PickupLinks, PickupNotice, PickupReport,
+    PickupRepository, StartProblem, WorkspaceSummary,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
@@ -13,13 +13,20 @@ use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use crate::render::visible;
 
 /// What a pickup takes issues from, a line each: every one of the Issue `links` in
-/// effect with the teams that narrow it, and the repository `forge` is. A tracker
-/// linked to nothing says so.
-pub(super) fn scope_lines(links: &[PickupLinks], forge: Option<&ForgeInfo>) -> Vec<String> {
+/// effect with the teams that narrow it, and the forge `repository` the daemon
+/// reads. A tracker linked to nothing says so.
+pub(super) fn scope_lines(
+    links: &[PickupLinks],
+    repository: Option<&PickupRepository>,
+) -> Vec<String> {
+    let repository = repository.and_then(|repository| match repository {
+        PickupRepository::Read { name } => name.as_deref().map(visible),
+        PickupRepository::Unknown { why } => Some(skipped(why)),
+    });
     links
         .iter()
         .flat_map(tracker_lines)
-        .chain(forge.map(|forge| visible(&format!("{}/{}", forge.host, forge.path))))
+        .chain(repository)
         .collect()
 }
 
@@ -119,12 +126,23 @@ fn ending(picked: &PickedUp) -> String {
 }
 
 /// What `notice` says wasn't read whole, and why.
-fn skipped(notice: &PickupNotice) -> String {
+pub(super) fn skipped(notice: &PickupNotice) -> String {
     let (tracker, why) = match notice {
         PickupNotice::ForgeUnknown => {
             return "Couldn't identify the repository's forge. If you only use Linear or Kaneo, \
                     set git.forge = \"none\"."
                 .to_owned();
+        }
+        PickupNotice::RepositoryChanged { approved, now } => {
+            let named = |name: &Option<String>| {
+                name.as_deref()
+                    .map_or_else(|| "no repository".to_owned(), visible)
+            };
+            return format!(
+                "The repository changed from {} to {}. Turn it on again.",
+                named(approved),
+                named(now)
+            );
         }
         PickupNotice::UnknownMarker { marker, trackers } => {
             let trackers: Vec<&str> = trackers.iter().map(|tracker| tracker.name()).collect();
@@ -197,6 +215,32 @@ mod tests {
         assert_eq!(
             scope_lines(&[links(LinkTracker::Kaneo, true, None)], None),
             ["Kaneo: no issues, the links picked in the app can't be read"]
+        );
+    }
+
+    #[test]
+    fn the_scope_ends_with_the_repository_the_daemon_reads() {
+        let read = |name: Option<&str>| PickupRepository::Read {
+            name: name.map(str::to_owned),
+        };
+        let lines = |repository| scope_lines(&[], Some(&repository));
+        assert_eq!(
+            lines(read(Some("github.com/up/stream"))),
+            ["github.com/up/stream"]
+        );
+        assert_eq!(lines(read(None)), Vec::<String>::new());
+        let why = PickupNotice::ForgeUnknown;
+        assert_eq!(
+            lines(PickupRepository::Unknown { why: why.clone() }),
+            [skipped(&why)]
+        );
+        let moved = PickupNotice::RepositoryChanged {
+            approved: Some("github.com/a/b".to_owned()),
+            now: None,
+        };
+        assert_eq!(
+            skipped(&moved),
+            "The repository changed from github.com/a/b to no repository. Turn it on again."
         );
     }
 }

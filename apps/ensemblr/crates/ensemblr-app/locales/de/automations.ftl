@@ -125,6 +125,7 @@ automations-failure-no-checkout = Der Automatisierungs-Checkout des Projekts ist
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } hat sich geändert, seit es angezeigt wurde.
+automations-failure-repository-unknown = { $name } wurde nicht eingeschaltet, weil nicht feststellbar ist, welches Repository gelesen würde. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } ist aus. Schalten Sie sie zuerst ein.

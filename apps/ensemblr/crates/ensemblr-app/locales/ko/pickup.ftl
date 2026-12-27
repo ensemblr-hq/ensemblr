@@ -44,6 +44,7 @@ pickup-scope-picked = 사용하지 않습니다. 대신 { settings-pane-issues }
 pickup-scope-from-app = { settings-pane-issues }에서 골랐습니다.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 연결된 계정 중 이 항목을 가진 계정이 없습니다.
+pickup-scope-repository = 저장소
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = 다음 표시가 있는 이슈
@@ -58,6 +59,9 @@ pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
+pickup-repository-changed = 켤 때는 { $approved }에서 이슈를 가져왔지만 지금은 { $now }에서 가져옵니다. 이대로 쓰려면 다시 켜세요.
+pickup-repository-gone = 켤 때는 { $approved }에서 이슈를 가져왔지만 지금은 읽는 저장소가 없습니다. 다시 켜세요.
+pickup-repository-new = 켤 때는 읽는 저장소가 없었지만 지금은 { $now }에서 이슈를 가져옵니다. 이대로 쓰려면 다시 켜세요.
 pickup-row-not-merged = 병합되지 않음
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 병합 후:

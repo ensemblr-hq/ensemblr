@@ -212,6 +212,7 @@ fn list() -> AutomationList {
             rows: None,
         }],
         links_shown: [7; 32],
+        repository: None,
     }
 }
 

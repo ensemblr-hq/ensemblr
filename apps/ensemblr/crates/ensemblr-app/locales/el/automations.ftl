@@ -125,6 +125,7 @@ automations-failure-no-checkout = Το checkout αυτοματισμών του 
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = Το { $name } άλλαξε από τότε που εμφανίστηκε.
+automations-failure-repository-unknown = Το { $name } δεν ενεργοποιήθηκε, επειδή δεν μπορεί να εντοπιστεί το αποθετήριο που θα διάβαζε. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = Ο { $name } είναι ανενεργός. Ενεργοποιήστε τον πρώτα.

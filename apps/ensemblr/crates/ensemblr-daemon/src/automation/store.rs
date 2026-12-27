@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ensemblr_core::automation::declaration::repository_fingerprint;
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::{Approval, Fingerprint};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -200,6 +201,8 @@ fn runs_where(
 /// * `project` - the Project the automation belongs to.
 /// * `automation` - the automation to turn on.
 /// * `fingerprint` - of what the user was shown.
+/// * `repository` - for a pickup, the repository its forge issues come from,
+///   `None` when none is read; a command keeps none.
 /// * `enabled_at` - when they turned it on, in milliseconds since the Unix
 ///   epoch.
 ///
@@ -211,6 +214,7 @@ pub(crate) fn enable(
     project: ProjectId,
     automation: AutomationName,
     fingerprint: Fingerprint,
+    repository: Option<&str>,
     enabled_at: i64,
 ) -> Result<(), StoreError> {
     store.local(|sql| {
@@ -235,6 +239,17 @@ pub(crate) fn enable(
                 "INSERT INTO automation_approved_links (project, automation, fingerprint)
                  VALUES (?1, ?2, ?3)",
                 params![project.to_string(), automation.as_str(), &links[..]],
+            )?;
+        }
+        sql.execute(
+            "DELETE FROM automation_approved_repository WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str()],
+        )?;
+        if fingerprint.links.is_some() {
+            sql.execute(
+                "INSERT INTO automation_approved_repository (project, automation, repository)
+                 VALUES (?1, ?2, ?3)",
+                params![project.to_string(), automation.as_str(), repository],
             )?;
         }
         sql.execute(
@@ -284,9 +299,11 @@ pub(crate) fn enabled(
 ) -> Result<BTreeMap<AutomationName, Approval>, StoreError> {
     store.read(|connection| {
         let mut query = connection.prepare_cached(
-            "SELECT automation, approved.fingerprint, enabled_at, invalidated, links.fingerprint
+            "SELECT automation, approved.fingerprint, enabled_at, invalidated, links.fingerprint,
+                    named.automation IS NOT NULL, named.repository, named.moved
              FROM automation_enabled AS approved
              LEFT JOIN automation_approved_links AS links USING (project, automation)
+             LEFT JOIN automation_approved_repository AS named USING (project, automation)
              WHERE project = ?1",
         )?;
         let rows = query.query_map(params![project.to_string()], |row| {
@@ -296,17 +313,21 @@ pub(crate) fn enabled(
                 row.get::<_, i64>(2)?,
                 row.get::<_, bool>(3)?,
                 row.get::<_, Option<Vec<u8>>>(4)?,
+                row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, Option<bool>>(7)?,
             ))
         })?;
         let mut found = BTreeMap::new();
         for row in rows {
-            let (name, action, enabled_at, invalidated, links) = row?;
+            let (name, action, enabled_at, invalidated, links, named, repository, moved) = row?;
             let print = |bytes: Vec<u8>| {
                 <[u8; 32]>::try_from(bytes).map_err(|_| corrupt("fingerprint", &name))
             };
             let fingerprint = Fingerprint {
                 action: print(action)?,
                 links: links.map(print).transpose()?,
+                repository: named.then(|| repository_fingerprint(repository.as_deref())),
             };
             found.insert(
                 name_of(&name)?,
@@ -314,10 +335,87 @@ pub(crate) fn enabled(
                     fingerprint,
                     enabled_at,
                     invalidated,
+                    moved: moved == Some(true),
                 },
             );
         }
         Ok(found)
+    })
+}
+
+/// Turns off the approval of `automation` when it is for another repository
+/// than `read`, the one its pickup is about to search, and keeps both names.
+/// It stays off until turned on again (ADR 0280).
+///
+/// # Arguments
+///
+/// * `store` - the store to write.
+/// * `project` - the Project.
+/// * `automation` - the pickup.
+/// * `read` - the repository it would read, `None` for none.
+///
+/// # Returns
+///
+/// The approved repository when it is another one, `None` when it is the same
+/// or nothing is approved.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the transaction fails.
+pub(crate) fn turn_off_if_moved(
+    store: &mut Store,
+    project: ProjectId,
+    automation: AutomationName,
+    read: Option<&str>,
+) -> Result<Option<Option<String>>, StoreError> {
+    let ids = params![project.to_string(), automation.as_str()];
+    store.local(|sql| {
+        let approved: Option<Option<String>> = sql
+            .query_row(
+                "SELECT repository FROM automation_approved_repository
+                 WHERE project = ?1 AND automation = ?2",
+                ids,
+                |row| row.get(0),
+            )
+            .optional()?;
+        let other = approved.filter(|approved| approved.as_deref() != read);
+        if other.is_some() {
+            sql.execute(
+                "UPDATE automation_approved_repository SET moved = 1, found = ?3
+                 WHERE project = ?1 AND automation = ?2",
+                params![project.to_string(), automation.as_str(), read],
+            )?;
+            sql.execute(
+                "UPDATE automation_enabled SET invalidated = 1
+                 WHERE project = ?1 AND automation = ?2",
+                ids,
+            )?;
+        }
+        Ok(other)
+    })
+}
+
+/// The repository `automation` was turned on for and the other one a run found,
+/// while it is off for that.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the read fails.
+pub(crate) fn moved_repository(
+    store: &Store,
+    project: ProjectId,
+    automation: AutomationName,
+) -> Result<Option<(Option<String>, Option<String>)>, StoreError> {
+    store.read(|connection| {
+        Ok(connection
+            .query_row(
+                "SELECT repository, found FROM automation_approved_repository
+                 JOIN automation_enabled USING (project, automation)
+                 WHERE project = ?1 AND automation = ?2 AND moved = 1",
+                params![project.to_string(), automation.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     })
 }
 
@@ -777,6 +875,7 @@ pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), 
         for table in [
             "automation_enabled",
             "automation_approved_links",
+            "automation_approved_repository",
             "automation_state",
             "automation_runs",
             "automation_checkout",

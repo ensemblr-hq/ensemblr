@@ -125,6 +125,7 @@ automations-failure-no-checkout = La copie d'automatisation du projet n'est pas 
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } a changé depuis son affichage.
+automations-failure-repository-unknown = { $name } n'a pas été activée, car le dépôt qu'elle lirait ne peut pas être identifié. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } est désactivée. Activez-la d'abord.

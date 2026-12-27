@@ -125,6 +125,7 @@ automations-failure-no-checkout = Копия автоматизаций прое
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } изменилась с тех пор, как её показали.
+automations-failure-repository-unknown = Автоматизация { $name } не включена: не удаётся определить, какой репозиторий она будет читать. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } выключена. Сначала включите её.

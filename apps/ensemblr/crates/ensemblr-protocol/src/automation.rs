@@ -29,7 +29,7 @@ mod pickup;
 pub use host::{AutomationHost, MachineRef, Stopping};
 pub use pickup::{
     LeftOut, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    PickupStatus, StartProblem,
+    PickupRepository, PickupStatus, StartProblem,
 };
 
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
@@ -54,9 +54,9 @@ pub enum AutomationRequest {
     },
     /// Turns an automation on and records the fingerprint of `shown`
     /// → `Enabled`. `shown` is what the user was shown; the daemon refuses
-    /// with `CommandChanged` when the checkout declares something else now, or
-    /// other Issue links are in effect, so the user never enables what they
-    /// didn't see.
+    /// with `CommandChanged` when the checkout declares something else now,
+    /// other Issue links are in effect or its issues come from another
+    /// repository, so the user never enables what they didn't see.
     Enable {
         /// The Project.
         project: ProjectId,
@@ -224,6 +224,27 @@ pub struct AutomationList {
     pub links: Vec<PickupLinks>,
     /// The fingerprint of `links`, which turning a pickup on sends back.
     pub links_shown: [u8; 32],
+    /// The repository a pickup's forge issues come from, which turning it on
+    /// sends back too; `None` until a request worked it out.
+    pub repository: Option<PickupRepository>,
+}
+
+impl AutomationList {
+    /// The repository's name, when one was read.
+    #[must_use]
+    pub fn repository_name(&self) -> Option<&str> {
+        match &self.repository {
+            Some(PickupRepository::Read { name }) => name.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// What the user is shown of `action` beside this list's links and
+    /// repository, which turning it on sends back.
+    #[must_use]
+    pub fn shown_of(&self, action: &Action) -> Shown {
+        action.shown(self.links_shown, self.repository_name())
+    }
 }
 
 /// What a Project's pickups take the issues of one tracker from.
@@ -365,4 +386,13 @@ pub enum AutomationFailure {
     /// No member of the Fleet has the key.
     #[error("no such member of the Fleet")]
     NotAMember,
+    /// It can't be told which repository a pickup's issues come from, so the
+    /// user can't be shown what they would approve.
+    #[error("it can't be told which repository {automation} would read")]
+    RepositoryUnknown {
+        /// The automation.
+        automation: AutomationName,
+        /// The notice a run would record.
+        why: PickupNotice,
+    },
 }

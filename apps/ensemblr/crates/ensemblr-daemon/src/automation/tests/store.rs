@@ -3,6 +3,7 @@
 
 use ensemblr_core::AutomationRunId;
 use ensemblr_core::automation::interval::Cause;
+use ensemblr_core::automation::state::Fingerprint;
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
 
 use super::fixture::{Fixture, T0, name, settings};
@@ -58,6 +59,7 @@ fn the_migration_makes_the_automation_tables_in_a_fresh_store() {
         tables,
         [
             "automation_approved_links",
+            "automation_approved_repository",
             "automation_checkout",
             "automation_enabled",
             "automation_groups",
@@ -272,12 +274,20 @@ async fn an_invalidation_stays_until_the_user_enables_the_automation_again() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
 
     store::put_checkout(&mut guard, fixture.project, "abc", "", &[name("job")]).unwrap();
     assert!(store::enabled(&guard, fixture.project).unwrap()[&name("job")].invalidated);
 
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0 + 1).unwrap();
+    store::enable(
+        &mut guard,
+        fixture.project,
+        name("job"),
+        approved,
+        None,
+        T0 + 1,
+    )
+    .unwrap();
     assert!(!store::enabled(&guard, fixture.project).unwrap()[&name("job")].invalidated);
 }
 
@@ -286,7 +296,7 @@ async fn enabling_again_keeps_failing_until_a_run_succeeds() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
     let failed = a_run(T0 + 1, RunOutcome::FetchFailed);
     store::record_run(&mut guard, fixture.project, &failed, T0 + 1).unwrap();
     assert!(
@@ -295,7 +305,15 @@ async fn enabling_again_keeps_failing_until_a_run_succeeds() {
             .contains(&name("job"))
     );
 
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0 + 2).unwrap();
+    store::enable(
+        &mut guard,
+        fixture.project,
+        name("job"),
+        approved,
+        None,
+        T0 + 2,
+    )
+    .unwrap();
 
     assert!(
         store::failing(&guard, fixture.project)
@@ -311,7 +329,7 @@ async fn a_failure_that_lands_after_the_state_row_went_still_sets_failing() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
     let run = a_run(T0 + 1, RunOutcome::Running);
     store::record_run(&mut guard, fixture.project, &run, T0 + 1).unwrap();
     guard
@@ -342,7 +360,7 @@ async fn the_verified_settings_and_the_invalidated_approvals_are_kept_together()
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
 
     store::put_checkout(
         &mut guard,
@@ -365,10 +383,36 @@ async fn an_invalidated_approval_does_not_keep_the_engine_awake() {
     let fixture = fixture().await;
     let mut guard = fixture.shared.state.store();
     let approved = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
-    store::enable(&mut guard, fixture.project, name("job"), approved, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("job"), approved, None, T0).unwrap();
     assert_eq!(store::enabled_projects(&guard).unwrap(), [fixture.project]);
 
     store::put_checkout(&mut guard, fixture.project, "abc", "", &[name("job")]).unwrap();
 
     assert_eq!(store::enabled_projects(&guard).unwrap(), []);
+}
+
+#[tokio::test]
+async fn a_commands_approval_needs_no_repository_and_a_pickups_does() {
+    let fixture = fixture().await;
+    let mut guard = fixture.shared.state.store();
+    let command = ensemblr_core::automation::declaration::command_fingerprint("echo hello");
+    let pickup = Fingerprint {
+        links: Some([1; 32]),
+        ..command
+    };
+    store::enable(&mut guard, fixture.project, name("job"), command, None, T0).unwrap();
+    store::enable(&mut guard, fixture.project, name("work"), pickup, None, T0).unwrap();
+    let approvals = store::enabled(&guard, fixture.project).unwrap();
+    assert_eq!(approvals[&name("job")].fingerprint, command);
+    assert!(approvals[&name("work")].approves(pickup));
+
+    guard
+        .local(|sql| {
+            sql.execute("DELETE FROM automation_approved_repository", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let approvals = store::enabled(&guard, fixture.project).unwrap();
+    assert!(approvals[&name("job")].approves(command));
+    assert!(!approvals[&name("work")].approves(pickup));
 }
