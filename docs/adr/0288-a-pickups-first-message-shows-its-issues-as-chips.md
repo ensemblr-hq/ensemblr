@@ -8,7 +8,7 @@ A pickup's first message held each issue's link as text, and the same issues aga
 
 **Each issue of a pickup is a chip in its first message, after the prompt, as a `#` pick puts one there.** The chip is named after the identifier (`ENG-1`, `#42`) and opens the issue's page. Nothing is attached beside the text. The title is still cut from a Linear link. The protocol doesn't change, and a message recorded before this one keeps its links.
 
-**In a slash command an issue or a pull request reaches the Harness as its URL.** Its `<attached_link>` follows the command with the other attachments. This holds for every message that starts with `/`, also for a `#` pick the user typed into one. In any other message the chip becomes its `<attached_link>` in place, as before. `/goal` commands are sent as they were.
+**In a slash command an issue or a pull request reaches the Harness as its URL.** Its `<attached_link>` follows the command with the other attachments. This holds for every message that starts with `/`, also for a `#` pick the user typed into one. In any other message the chip becomes its `<attached_link>` in place, as before. A plain `/goal` command, with no chip or attachment, is sent as it was.
 
 So a command a pickup sends reads the same arguments as before.
 
