@@ -65,6 +65,7 @@ impl ComposerState {
         }
         self.problem = None;
         self.popup = None;
+        self.claim(cx);
         self.tray.clear();
         let tab = self.tab;
         self.app.update(cx, |app, _| {

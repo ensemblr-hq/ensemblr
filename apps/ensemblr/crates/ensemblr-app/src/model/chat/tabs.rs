@@ -215,35 +215,74 @@ impl ChatTabs {
             })
     }
 
-    /// Takes away each automatic draft tab still blank whose Workspace
-    /// `store` now holds an open root Session in, from whichever client,
-    /// automation or agent started it. The first of them is open instead
-    /// when the draft tab was. A sub-agent alone leaves the draft tab, the
-    /// one place to type.
+    /// The user acted in `tab`: when it is the draft tab Ensemblr opened on
+    /// its own, it is theirs now, and nothing replaces it.
+    ///
+    /// # Arguments
+    ///
+    /// * `tab` - the tab acted in.
+    pub(crate) fn claim(&mut self, tab: TabKey) {
+        for tabs in self.workspaces.values_mut() {
+            if tabs.auto.map(TabKey::Draft) == Some(tab) {
+                tabs.auto = None;
+            }
+        }
+    }
+
+    /// Takes `workspace`'s automatic draft tab away while it is untouched:
+    /// still the app's own ([`Self::claim`]) and blank. The open tab is left
+    /// as it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - whose tabs.
+    ///
+    /// # Returns
+    ///
+    /// The draft tab taken; `None` when there is no untouched one.
+    pub(crate) fn drop_untouched(&mut self, workspace: WorkspaceId) -> Option<u32> {
+        let held = self.workspaces.get(&workspace)?;
+        let draft = held.auto.filter(|draft| {
+            held.drafts.contains(draft) && self.is_blank_draft(workspace, *draft)
+        })?;
+        self.discard(TabKey::Draft(draft));
+        let tabs = self.workspaces.get_mut(&workspace)?;
+        tabs.drafts.retain(|kept| *kept != draft);
+        tabs.auto = None;
+        Some(draft)
+    }
+
+    /// Takes away each untouched automatic draft tab
+    /// ([`Self::drop_untouched`]) whose Workspace `store` now holds an open
+    /// root Session in, from whichever client, automation or agent started
+    /// it. The first of them is open instead when the draft tab was. A
+    /// sub-agent alone leaves the draft tab, the one place to type.
+    ///
+    /// # Arguments
+    ///
+    /// * `store` - the Sessions there are.
     pub(crate) fn replace_auto_drafts(&mut self, store: &Store) {
-        let replaced: Vec<(WorkspaceId, u32, SessionId)> = self
+        let arrived: Vec<(WorkspaceId, SessionId)> = self
             .workspaces
             .iter()
-            .filter_map(|(&workspace, tabs)| {
-                let draft = tabs.auto.filter(|draft| tabs.drafts.contains(draft))?;
+            .filter(|(_, tabs)| tabs.auto.is_some())
+            .filter_map(|(&workspace, _)| {
                 let (first, _) = tree(store, self, workspace).into_iter().find(|(id, _)| {
                     store
                         .sessions
                         .get(id)
                         .is_some_and(|session| session.depth == 0)
                 })?;
-                self.is_blank_draft(workspace, draft)
-                    .then_some((workspace, draft, first))
+                Some((workspace, first))
             })
             .collect();
-        for (workspace, draft, first) in replaced {
-            self.discard(TabKey::Draft(draft));
-            let Some(tabs) = self.workspaces.get_mut(&workspace) else {
+        for (workspace, first) in arrived {
+            let Some(draft) = self.drop_untouched(workspace) else {
                 continue;
             };
-            tabs.drafts.retain(|kept| *kept != draft);
-            tabs.auto = None;
-            if tabs.active == Some(TabKey::Draft(draft)) {
+            if let Some(tabs) = self.workspaces.get_mut(&workspace)
+                && tabs.active == Some(TabKey::Draft(draft))
+            {
                 tabs.active = Some(TabKey::Session(first));
             }
         }

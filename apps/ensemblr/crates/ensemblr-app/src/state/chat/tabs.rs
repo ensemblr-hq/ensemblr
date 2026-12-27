@@ -433,7 +433,10 @@ impl TabsModel {
     }
 
     /// Follows the summaries and `AppState`'s chat tabs: a tab always, the
-    /// one it says is open, its unread cleared while the user sees it.
+    /// one it says is open, its unread cleared while the user sees it. An
+    /// Environment reconnecting, after its Machine or this one slept, lists
+    /// none of its Sessions for a while: the tabs wait for it rather than
+    /// giving way to a new chat. `cx` is the tabs'.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let (order, remembered, arrived, waiting) = {
             let app = self.app.read(cx);
@@ -456,9 +459,6 @@ impl TabsModel {
             });
         }
         if order.is_empty() {
-            // An Environment reconnecting, after its Machine or this one
-            // slept, lists none of its Sessions for a while: the tabs wait
-            // for it rather than giving way to a new chat.
             if waiting && !self.order.is_empty() {
                 return;
             }

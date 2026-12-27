@@ -77,11 +77,13 @@ impl ChatTabsView {
         }
     }
 
-    /// Asks for files to attach, then attaches them to the open tab.
+    /// Asks for files to attach, then attaches them to the open tab, which is
+    /// the user's from now ([`ComposerState::claim`]). `cx` shows the picker.
     fn attach_files(&self, cx: &mut Context<'_, Self>) {
         let Some(state) = self.composer_state(cx) else {
             return;
         };
+        state.update(cx, ComposerState::claim);
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: true,

@@ -472,6 +472,13 @@ impl ComposerState {
         content
     }
 
+    /// The user acted in this composer: an automatic draft tab is theirs now
+    /// (`ChatTabs::claim`). `cx` reaches the app.
+    pub(crate) fn claim(&mut self, cx: &mut Context<'_, Self>) {
+        let tab = self.tab;
+        self.app.update(cx, |app, _| app.chat_mut().claim(tab));
+    }
+
     /// The field changed to `content`, the caret at byte `cursor`: the
     /// draft is saved, telling nobody through `cx`, and the popup follows the
     /// caret. A token whose file the draft can't keep is taken out of the field
@@ -489,9 +496,14 @@ impl ComposerState {
         self.disown_deleted(content);
         let tab = self.tab;
         self.app.update(cx, |app, _| {
-            let draft = app.chat_mut().drafts.entry(tab).or_default();
+            let chat = app.chat_mut();
+            let draft = chat.drafts.entry(tab).or_default();
+            let typed = draft.message != message;
             draft.message = message;
             draft.cursor = cursor;
+            if typed {
+                chat.claim(tab);
+            }
         });
         let tokens: Vec<Range<usize>> = content
             .tokens()

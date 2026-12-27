@@ -283,6 +283,7 @@ pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window
     // Linked directories are on the disk of the Environment that holds the
     // Workspace, so the picker shows that one's.
     let env = app.read(cx).key(workspace).env;
+    composer.update(cx, ComposerState::claim);
     let what = Pick {
         folders: true,
         files: false,

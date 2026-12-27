@@ -20,7 +20,6 @@ use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
-use crate::model::chat::TabKey;
 use crate::model::environment::ProjectAt;
 use crate::model::environment_picker::environment_name;
 use crate::model::trackers::{Backlog, Standing, seed_message};
@@ -688,26 +687,20 @@ fn fold_created(
     }
 }
 
-/// Puts `seed` in a new draft tab of `workspace` in `app`, the one it opens
-/// on, in place of the blank draft the tab strip may have opened already: the
-/// daemon tells every client of a new Workspace before it answers, and the
-/// Workspace opens on an empty tab by then.
+/// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
+/// place of the untouched automatic draft the tab strip may have opened
+/// already (`ChatTabs::drop_untouched`): the daemon tells every client of a
+/// new Workspace before it answers, and the Workspace opens on that tab by
+/// then. A tab the user opened or acted in stays.
+///
+/// # Arguments
+///
+/// * `app` - the app.
+/// * `workspace` - the Workspace made.
+/// * `seed` - the issue's prompt and attachments.
 pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
     let chat = app.chat_mut();
-    let replaced: Vec<u32> = chat
-        .workspaces
-        .get(&workspace)
-        .into_iter()
-        .flat_map(|tabs| &tabs.drafts)
-        .copied()
-        .filter(|&number| chat.is_blank_draft(workspace, number))
-        .collect();
-    for number in replaced {
-        chat.discard(TabKey::Draft(number));
-        if let Some(tabs) = chat.workspaces.get_mut(&workspace) {
-            tabs.drafts.retain(|kept| *kept != number);
-        }
-    }
+    chat.drop_untouched(workspace);
     chat.open_new_session_draft(
         workspace,
         seed_message(&seed.prompt, &seed.attachments),

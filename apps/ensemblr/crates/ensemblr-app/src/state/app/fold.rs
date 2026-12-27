@@ -215,7 +215,26 @@ impl AppState {
         self.fold_slot(Slot::Own, feed)
     }
 
-    /// `feed` folded into `slot`'s connection.
+    /// Folds `feed` into `slot`'s connection, the merged Store and the chat
+    /// tabs: a draft tab whose Session arrived becomes its tab, which may be
+    /// before the daemon's answer to it, and an untouched automatic draft
+    /// gives way to a root Session.
+    ///
+    /// An Environment that is another's folds nothing. A failed start reads
+    /// a few KB of its log, once, and starts back off to one every 30 s.
+    /// Only versions that differ make it Incompatible: a refusal on the same
+    /// version means the hello arrived garbled, which no update fixes, so it
+    /// reads as a route that didn't work. An event that folded in place goes
+    /// into the merged Store the same way.
+    ///
+    /// # Arguments
+    ///
+    /// * `slot` - the connection the feed is of.
+    /// * `feed` - what it said.
+    ///
+    /// # Returns
+    ///
+    /// What of the slot's Store changed.
     pub(super) fn fold_slot(&mut self, slot: Slot, feed: Feed) -> Changed {
         if let Feed::Status(status) = feed {
             self.environments.identify(slot, status);
@@ -224,7 +243,6 @@ impl AppState {
         let Some(conn) = self.environments.slot_mut(slot) else {
             return Changed::Nothing;
         };
-        // An Environment that is another's folds nothing.
         let duplicate = conn.duplicate_of.is_some();
         let mut incremental = None;
         let changed = match feed {
@@ -241,15 +259,12 @@ impl AppState {
                 match &event {
                     WorkspacesEvent::Disconnected => conn.connection = Connection::Connecting,
                     WorkspacesEvent::Resubscribed { .. } => conn.connection = Connection::Ready,
-                    // These fold in place, so the merged Store can too.
                     _ => incremental = Some(event.clone()),
                 }
                 conn.store.apply(event)
             }
             Feed::Failed(error) => {
                 conn.down = DaemonDown::of(&error);
-                // A few KB, read once per failed start, which backs off
-                // to one every 30 s.
                 conn.down_log = conn.down.log().map_or_else(
                     || crate::model::environment_picker::dial_details(&error),
                     crate::model::daemon_down::log_tail,
@@ -261,10 +276,6 @@ impl AppState {
                         .unwrap_or(crate::strings::environments::THIS_MACHINE.get()),
                     &error,
                 ));
-                // Only versions that differ need an update, the daemon's or
-                // the Fleet's. A refusal on the same version means the hello
-                // arrived garbled, which no update fixes: it reads as a route
-                // that didn't work.
                 conn.connection = if conn.older.is_some() {
                     Connection::Incompatible
                 } else {
@@ -275,11 +286,17 @@ impl AppState {
         };
         self.sync_merged(incremental);
         self.forget_the_gone();
-        // A draft tab's Session may land here before its answer does.
         let store = self.merged.as_ref().unwrap_or(&self.environments.own.store);
         self.chat.adopt(store);
-        self.chat.replace_auto_drafts(store);
+        self.replace_auto_drafts();
         changed
+    }
+
+    /// Takes away each untouched automatic draft tab whose Workspace holds a
+    /// root Session (`ChatTabs::replace_auto_drafts`).
+    pub(crate) fn replace_auto_drafts(&mut self) {
+        let store = self.merged.as_ref().unwrap_or(&self.environments.own.store);
+        self.chat.replace_auto_drafts(store);
     }
 
     /// Keeps `merged` equal to the Ready Environments' Stores together:
