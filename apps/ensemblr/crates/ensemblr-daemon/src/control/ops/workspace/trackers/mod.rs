@@ -684,6 +684,11 @@ pub(super) async fn update_issue(
     }
     let message = if updated.is_some() {
         format!("Updated {}.", issue.identifier)
+    } else if args.parent_id.as_deref() == Some("") {
+        format!(
+            "{} has no parent to detach; nothing was written.",
+            issue.identifier
+        )
     } else {
         format!(
             "{} already has that parent; nothing was written.",
@@ -725,26 +730,29 @@ async fn parent_change(
     wanted: &str,
     origin: &Origin,
 ) -> Result<Option<String>, Value> {
-    let read = async |id: &str, depth| match backend.read(shared, account, id, depth).await {
-        Ok(found) => Ok(found),
-        Err(Trouble::NotFound) => Ok(None),
-        Err(problem) => Err(trouble(problem, origin)),
+    let current = match backend.parent(shared, account, &issue.id).await {
+        Ok(current) => current,
+        Err(Trouble::NotFound) if backend.1 => {
+            return Err(answer(
+                "failed",
+                "This Kaneo instance answers no task relations, so a parent can't be read or \
+                 set there. Nothing in the call was applied.",
+            ));
+        }
+        Err(problem) => return Err(trouble(problem, origin)),
     };
-    let held = read(&issue.id, ReadDepth::WithParent)
-        .await?
-        .ok_or_else(|| trouble(Trouble::NotFound, origin))?;
-    if held.parent_unavailable {
-        return Err(answer(
-            "failed",
-            "This Kaneo instance answers no task relations, so a parent can't be read or set \
-             there. Nothing in the call was applied.",
-        ));
-    }
-    let current = held.parent;
     if wanted.is_empty() {
         return Ok(current.map(|_| String::new()));
     }
-    let Some(parent) = read(wanted, ReadDepth::Lookup).await? else {
+    let found = match backend
+        .read(shared, account, wanted, ReadDepth::Lookup)
+        .await
+    {
+        Ok(found) => found,
+        Err(Trouble::NotFound) => None,
+        Err(problem) => return Err(trouble(problem, origin)),
+    };
+    let Some(parent) = found else {
         return Err(answer(
             "not-found",
             format!(

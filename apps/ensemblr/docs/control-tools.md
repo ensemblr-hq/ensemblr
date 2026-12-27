@@ -658,7 +658,7 @@ Requires the owning `organization`. Files a Kaneo issue in numbering project `te
 
 Op `kaneoUpdateIssue`. Gate: write. Withheld from sub-agents.
 
-Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_kaneo_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_kaneo_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. On an instance without task relations, a call naming `parentId` fails and writes nothing. Answers `{status, message, issue?}`. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
