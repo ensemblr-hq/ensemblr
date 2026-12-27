@@ -28,7 +28,7 @@ projects = ["Website"]
 - A block that mixes the two actions, or has neither, is skipped with a diagnostic. So is one whose `max_active` is out of range. Falling back to 2 would start agents for someone who wrote `0`.
 - `prompt` can't be a `/goal` command, which only the user may send. Such a block is skipped with a diagnostic too.
 
-A Project may declare several pickup blocks, usually one for each status.
+A Project may declare several pickup blocks, usually one for each status. With `batch = true`, a block hands all its ready issues to one Session in one Workspace ([ADR 0281](0281-a-pickup-can-hand-all-its-ready-issues-to-one-session.md)).
 
 **A pickup calls the daemon's own functions.** It has no Control token, is not a Compute queue job and holds no slot. Its run takes the Project's one place for a run, as a command's does, so interval, catch-up, skipped ticks, Run now and retention stay as ADR 0250 has them. When several automations are due at the same tick, the one whose last run is oldest goes first. Going by name, the second of two blocks with the same `every` would be skipped at every tick and never run.
 

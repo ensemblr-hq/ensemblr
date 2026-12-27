@@ -4787,3 +4787,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** a changed remote counts only at the next run, and one changed and changed back between two runs goes unnoticed. A late row can show a repository that has changed since. Turning the pickup on checks again and refuses it.
 - **How to undo:** the approved repository is its own table, so the store's `user_version` didn't move. The comparison is `turn_off_if_moved`, and the notices are in `ensemblr-daemon/src/automation/pickup/`.
 - **ADR:** 0280.
+
+### 2026-12-27 · One Session for all ready issues of a pickup
+
+- **Decision:** the user asked for one triage Workspace for many issues. Chosen without the user:
+  - A batch holds at most 20 issues.
+  - The block waits for its Session before it starts another one, and the report calls a waiting issue over the limit.
+  - `batch` is outside the approval, like `every` and `max_active`.
+  - The Backlog goes on showing a batch's issues.
+- **Why:** issues judged side by side need one Session. A batch of one at every interval would undo that.
+- **Known limits:** a release rolled back past this one starts a Session for each issue that is still marked. A failed batch holds its issues until its Workspace is archived.
+- **How to undo:** without the key every pickup works as before. The list is an optional field of the `Created` event, so the store needs no migration back.
+- **ADR:** 0281.
