@@ -245,11 +245,11 @@ async fn forge(
             Err(problem) => unread(IssueSource::Gitlab, problem),
         },
         Forge::Github => {
-            let repo = repo.prompt_argument();
+            let repo = repo.host_path();
             answered(
                 IssueSource::Github,
-                github::ready(shared, root, repo, marker).await,
-                Searched::Github(repo.to_owned()),
+                github::ready(shared, root, &repo, marker).await,
+                Searched::Github(repo),
             )
         }
     }

@@ -6,11 +6,11 @@ Two faults in issue pickup were found before its first release. A mistyped statu
 
 ## Decision
 
-**The repository is part of what the user approves.** The daemon names the repository a pickup's forge issues come from, as `host/path`. It uses the finder's own code and the settings verified on the Base branch. On GitLab with upstream on, that is the project the clone's was forked from. No repository, because the forge is off or the remote is nowhere, is a value of its own and is approved as one. Turning a pickup on sends back the repository that was shown. It is refused when the repository is another one by then, and refused with the reason when it can't be told.
+**The repository is part of what the user approves.** The daemon names the repository a pickup's forge issues come from, as `host/path`. It uses the finder's own code and the settings verified on the Base branch. `gh` is given the host with the repository, so `GH_HOST` can't send the read to another one. On GitLab with upstream on, that is the project the clone's was forked from. No repository, because the forge is off or the remote is nowhere, is a value of its own and is approved as one. Turning a pickup on sends back the repository that was shown. It is refused when the repository is another one by then, and refused with the reason when it can't be told.
 
-**A run compares before it searches.** It reads the repository once, compares it with the approved one and searches exactly what it read. With another one, no issue of any tracker starts. The pickup turns off and stays off until the user turns it on again, also when the remote is changed back, and its state names both repositories. A repository that can't be told is no change: the run fails with its notice as before, the other trackers are searched, and the approval stands.
+**A run compares before it searches.** It reads the repository once, compares it with the approved one and searches exactly what it read. It does so only while the approval the run started under is still in force. A run that finds another one, because the pickup was turned off or on again meanwhile, stops and writes nothing. With another repository, no issue of any tracker starts. The pickup turns off and stays off until the user turns it on again, also when the remote is changed back, and its state names both repositories. A repository that can't be told is no change: the run fails with its notice as before, the other trackers are searched, and the approval stands.
 
-**The repository is worked out when the automations are asked for, and kept.** A pushed list carries what was last worked out and runs neither git nor `gh`. The one check every start asks still reads local state only.
+**The repository is worked out when the automations are asked for, and kept.** A pushed list carries what was last worked out and runs neither git nor `gh`, and a request that works out another repository pushes the list again. The overview of every Project names all the repositories at once, within 3 s, and calls what isn't done by then unknown. The one check every start asks still reads local state only.
 
 **The approved repository is kept by name**, in a table of its own that is made when the store opens, as ADR 0275's are. `user_version` stays. A command's approval is untouched. A pickup's approval recorded without a repository no longer holds; no release has had pickups.
 
@@ -30,6 +30,7 @@ Two faults in issue pickup were found before its first release. A mistyped statu
 - A remote changed and changed back between two runs goes unnoticed. Nothing was read from it.
 - A merged change of `git.forge` or `git.remote_origin` that changes the repository turns the pickup off too.
 - Asking for the automations asks GitLab for a fork's upstream, or `gh` for the default repository, once for each Project.
+- A pickup turned on from an overview row whose repository is unknown is refused, since turning it on checks afresh. Where the lookup takes longer than 3 s every time, Settings is the place to turn it on.
 - A notice about a name stands until the next run, also after the name was corrected.
 - A repository with 1,000 labels or more says nothing about a marker that isn't among the first 1,000, and only a Linear project's first 50 teams are asked about its statuses.
 - A renamed block whose old name a new block takes with another marker hands on the Workspaces of the old runs whose reports are gone.

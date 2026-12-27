@@ -12,9 +12,11 @@ use std::sync::Arc;
 use ensemblr_core::automation::declaration::{Action, Automation, Shown};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, AutomationResponse, AutomationRunView, AutomationView,
-    Failure, LOG_MAX, PickupRepository, Response,
+    AutomationFailure, AutomationList, AutomationRequest, AutomationResponse, AutomationRunView,
+    AutomationView, Failure, LOG_MAX, PickupNotice, PickupRepository, Response,
 };
+use futures_util::future::join_all;
+use tokio::time::{Instant, timeout_at};
 
 use super::permit::permit;
 use super::run::{self, Mode, Refused};
@@ -195,23 +197,51 @@ fn list(shared: &Shared, project: ProjectId) -> Result<AutomationResponse, Autom
 }
 
 /// `Overview`: every Project that declares an automation, as of each last good
-/// fetch, without fetching anything. The repository of each that declares a
-/// pickup is worked out anew.
+/// fetch, without fetching anything. The repositories of those that declare a
+/// pickup are worked out anew, all at once, within `Config::survey_patience`.
 async fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailure> {
     let projects: Vec<ProjectId> = shared.state.records().projects.keys().copied().collect();
-    let mut lists = Vec::new();
-    for project in projects {
-        let declared = shared.automations.cached(shared, project).declared;
-        let mut actions = declared.iter().flat_map(|declared| declared.values());
-        if actions.any(|declared| matches!(declared.action, Action::Pickup { .. })) {
-            view::name_repository(shared, project).await;
-        }
-        let list = view::list(shared, project).map_err(store_failed)?;
-        if !list.automations.is_empty() {
-            lists.push(list);
-        }
-    }
+    let deadline = Instant::now() + shared.config.survey_patience;
+    let lists = join_all(
+        projects
+            .into_iter()
+            .map(|project| surveyed(shared, project, deadline)),
+    )
+    .await;
+    let mut lists = lists
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(store_failed)?;
+    lists.retain(|list| !list.automations.is_empty());
     Ok(AutomationResponse::Overview { projects: lists })
+}
+
+/// The list of `project` as an Overview answers it: the repository of one that
+/// declares a pickup is the one named by `deadline`, else unknown.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the store can't be read.
+async fn surveyed(
+    shared: &Shared,
+    project: ProjectId,
+    deadline: Instant,
+) -> Result<AutomationList, StoreError> {
+    let declared = shared.automations.cached(shared, project).declared;
+    let mut actions = declared.iter().flat_map(|declared| declared.values());
+    let late = actions.any(|declared| matches!(declared.action, Action::Pickup { .. }))
+        && timeout_at(deadline, view::name_repository(shared, project))
+            .await
+            .is_err();
+    let list = view::list(shared, project)?;
+    if !late {
+        return Ok(list);
+    }
+    let why = PickupNotice::ForgeUnknown;
+    Ok(AutomationList {
+        repository: Some(PickupRepository::Unknown { why }),
+        ..list
+    })
 }
 
 /// `Refresh`: fetches the checkout when no run holds the Project, then lists.

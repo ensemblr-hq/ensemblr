@@ -227,9 +227,11 @@ impl Automations {
         lock(&self.repositories).get(&project).cloned()
     }
 
-    /// Keeps `repository` as the one the pickups of `project` read.
-    pub(crate) fn put_repository(&self, project: ProjectId, repository: PickupRepository) {
-        lock(&self.repositories).insert(project, repository);
+    /// Keeps `repository` as the one the pickups of `project` read, and says
+    /// whether that is another than before.
+    pub(crate) fn put_repository(&self, project: ProjectId, repository: PickupRepository) -> bool {
+        let before = lock(&self.repositories).insert(project, repository.clone());
+        before != Some(repository)
     }
 
     /// Caches what the checkout declares after a fetch, and that fetch's

@@ -47,6 +47,9 @@ const WITHOUT_SESSION: &str = "a Workspace was left without its Session";
 /// The same when the limit was lowered in between.
 const LIMIT_LOWERED: &str = "the limit was lowered, and a Workspace was left without its Session";
 
+/// Why a run stopped that this Machine may not go on with.
+const HELD: &str = "this Machine starts no automation now";
+
 /// The run a pass makes.
 pub(super) struct Pass {
     /// Its Project.
@@ -148,7 +151,7 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
     let reading = source::reading(shared, pass.project, &root, &pass.declared.settings).await;
     if let Ok(read) = &reading {
         let name = read.as_ref().map(Reading::name);
-        hold_to(shared, pass, name.as_deref(), &mut done.report)?;
+        hold_to(shared, pass, name.as_deref(), &mut done.report).await?;
     }
     let found = ready::find(
         shared,
@@ -171,21 +174,30 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
     start(shared, pass, &picked, issues, done).await
 }
 
-/// Holds `pass` to the repository `read`, the one it is about to search. When
-/// its automation was turned on for another, that is turned off and the pass
-/// stops before any issue is looked for (ADR 0280). The pass's fingerprint takes
-/// the repository, so every later start asks for an approval of the same one.
+/// Holds `pass` to the repository `read`, the one it is about to search. Under
+/// the Project's gate it first asks whether the approval the run started under
+/// is still in force: with another one it stops and writes nothing, since what
+/// it read may be older than that approval. When its automation was turned on
+/// for another repository, that is turned off and the pass stops before any
+/// issue is looked for (ADR 0280). The pass's fingerprint takes the repository,
+/// so every later start asks for an approval of the same one.
 ///
 /// # Errors
 ///
-/// [`Stop::Cancelled`] for another repository, noted in `report`, and
-/// [`Stop::Failed`] when the store fails.
-fn hold_to(
+/// [`Stop::Cancelled`] for another repository, noted in `report`, or another
+/// approval, and [`Stop::Failed`] when the store fails.
+async fn hold_to(
     shared: &Shared,
     pass: &mut Pass,
     read: Option<&str>,
     report: &mut PickupReport,
 ) -> Result<(), Stop> {
+    let gate = shared.automations.gate(pass.project);
+    let _held = gate.lock().await;
+    let approvals = store::enabled(&shared.state.store(), pass.project).map_err(store_failed)?;
+    if approvals.get(&pass.automation) != Some(&pass.declared.approved) {
+        return Err(Stop::Cancelled(None));
+    }
     let moved = store::turn_off_if_moved(
         &mut shared.state.store(),
         pass.project,
@@ -282,7 +294,8 @@ async fn start(
 /// an update's admission the caller holds, with `used` places taken before it.
 /// Each of the two steps asks [`allowed`] right before it, so a change made while
 /// git or the trackers were at work counts, and the Session is recorded only in a
-/// transaction that finds the approved picks still in effect ([`still_picked`]).
+/// transaction that finds this Machine still allowed to start and the approved
+/// picks still in effect ([`still_picked`]).
 /// No lock of the Fleet's is held: a
 /// Machine confirms no stop while one of its runs is open, and this one is until
 /// the Session has its first message (ADR 0276).
@@ -404,7 +417,8 @@ async fn start_one(
 ///
 /// # Errors
 ///
-/// [`Barred`] when it may not start, or the picks changed before it was recorded.
+/// [`Barred`] when it may not start, or this Machine's permission or the picks
+/// changed before it was recorded.
 async fn open_session(
     shared: &Arc<Shared>,
     pass: &Pass,
@@ -413,13 +427,23 @@ async fn open_session(
 ) -> Result<Result<(), Failure>, Barred> {
     allowed(shared, pass, used)?;
     let checkout = root_of(shared, pass)?;
-    let mut others = false;
-    let may = |sql: &Transaction<'_>| still_picked(sql, pass, &checkout, &mut others);
+    let mut stopped = None;
+    let may = |sql: &Transaction<'_>| {
+        stopped = if runner::allowed(shared).is_err() {
+            Some(cancelled(HELD))
+        } else {
+            (!still_picked(sql, pass, &checkout)?).then_some(Stop::Cancelled(None))
+        };
+        match stopped {
+            None => Ok(()),
+            Some(_) => Err(StoreError::Refused("the pickup may not start by now")),
+        }
+    };
     let started = Box::pin(start_unattended(shared, root, may)).await;
-    if others {
-        return Err(Barred::Stop(Stop::Cancelled(None)));
+    match stopped {
+        Some(stop) => Err(Barred::Stop(stop)),
+        None => Ok(started),
     }
-    Ok(started)
 }
 
 /// Reports why the Workspace of `issue` wasn't made. One that was recorded
@@ -493,7 +517,7 @@ fn allowed(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
     permit(shared, project, pass.automation, Some(declared.fingerprint)).map_err(|refused| {
         match refused {
             Refused::Store => Stop::Failed("the automation's store couldn't be read".to_owned()),
-            Refused::Held(_) => cancelled("this Machine starts no automation now"),
+            Refused::Held(_) => cancelled(HELD),
             _ => Stop::Cancelled(None),
         }
     })?;
@@ -513,25 +537,16 @@ fn root_of(shared: &Shared, pass: &Pass) -> Result<PathBuf, Stop> {
     links::root_of(shared, pass.project).map_err(|_| Stop::Cancelled(None))
 }
 
-/// Lets the transaction `sql` record a Session of `pass`, whose Project's checkout
-/// is at `root`, only while the Issue links picked in it are the ones its approval
-/// covers, and sets `others` when they aren't.
+/// Whether the Issue links picked for `pass`'s Project, whose checkout is at
+/// `root`, are still the ones its approval covers, as the transaction `sql` that
+/// is about to record a Session reads them.
 ///
 /// # Errors
 ///
-/// A [`StoreError`] when they are others, or can't be read.
-fn still_picked(
-    sql: &Transaction<'_>,
-    pass: &Pass,
-    root: &Path,
-    others: &mut bool,
-) -> Result<(), StoreError> {
+/// A [`StoreError`] when they can't be read.
+fn still_picked(sql: &Transaction<'_>, pass: &Pass, root: &Path) -> Result<bool, StoreError> {
     let now = links_fingerprint(&links::picked_in(sql, pass.project, root)?);
-    *others = pass.declared.fingerprint.links != Some(now);
-    if *others {
-        return Err(StoreError::Refused("other Issue links are picked by now"));
-    }
-    Ok(())
+    Ok(pass.declared.fingerprint.links == Some(now))
 }
 
 /// How a pass stops for `reason`, which is no failure.

@@ -33,10 +33,11 @@ pub(super) fn blocking(
     marker: &str,
 ) -> Result<Taken, StoreError> {
     let elsewhere = |other: AutomationName| other != automation;
-    let unstarted: HashSet<WorkspaceId> = report::kept(&shared.state.store(), Some(project))?
-        .into_iter()
+    let kept = report::kept(&shared.state.store(), Some(project))?;
+    let unstarted: HashSet<WorkspaceId> = kept
+        .iter()
         .filter(|kept| elsewhere(kept.automation) && !marks(marker, &kept.report.marker))
-        .flat_map(|kept| kept.report.started)
+        .flat_map(|kept| &kept.report.started)
         .filter(|picked| matches!(picked.state, PickedUpState::NotStarted { .. }))
         .map(|picked| picked.workspace)
         .collect();
@@ -46,7 +47,7 @@ pub(super) fn blocking(
         .filter(|picked| picked.by.project == project && elsewhere(picked.by.automation))
         .filter(|picked| !at_work(shared, picked.session))
         .filter(|picked| {
-            let known = hold::markers(shared, picked);
+            let known = hold::markers(shared, picked, &kept);
             known.is_some_and(|known| !known.iter().any(|known| marks(marker, known)))
         })
         .map(|picked| picked.workspace)

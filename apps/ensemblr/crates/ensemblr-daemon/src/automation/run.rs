@@ -62,7 +62,7 @@ enum Verified {
         timeout: Span,
     },
     /// A pickup block.
-    Pickup(Declared),
+    Pickup(Box<Declared>),
 }
 
 /// Why no run was started.
@@ -152,7 +152,7 @@ pub(crate) async fn start(
             run.started_at = Some(now);
             run.pickup = Some(pickup::report::empty(&declared.issues));
             record(shared, project, &run, now)?;
-            pickup::begin(shared, project, &run, declared);
+            pickup::begin(shared, project, &run, *declared);
             view::push(shared, project);
             Ok(run)
         }
@@ -239,7 +239,7 @@ fn verified(
     let fingerprint = declared
         .as_ref()
         .map(|declared| declared.action.fingerprint(&picked));
-    permit(shared, project, automation, fingerprint)?;
+    let approved = permit(shared, project, automation, fingerprint)?;
     let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {
         Mode::RunNow => Cause::RunNow,
@@ -253,14 +253,15 @@ fn verified(
             max_active,
         } => {
             let settings = cached.settings.ok_or(Refused::Unknown)?;
-            Verified::Pickup(Declared {
+            Verified::Pickup(Box::new(Declared {
                 issues,
                 prompt,
                 max_active,
+                approved,
                 fingerprint: fingerprint.ok_or(Refused::Unknown)?,
                 links: Links::over(&picked, &settings),
                 settings,
-            })
+            }))
         }
     };
     Ok((verified, cause))

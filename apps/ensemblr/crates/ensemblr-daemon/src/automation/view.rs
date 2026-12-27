@@ -111,7 +111,8 @@ pub(crate) fn automation_view(
 
 /// Works out which repository the pickups of `project` read now, from the
 /// verified settings, and keeps it for the lists pushed later, which run neither
-/// git nor `gh`. `None` while the checkout was never fetched or the Project is
+/// git nor `gh`. A change is pushed, since an app drops an answer that a push of
+/// the list overtook, one without this repository too. `None` while the checkout was never fetched or the Project is
 /// gone.
 ///
 /// # Arguments
@@ -131,9 +132,12 @@ pub(super) async fn name_repository(
         },
         Err(why) => PickupRepository::Unknown { why },
     };
-    shared
+    if shared
         .automations
-        .put_repository(project, repository.clone());
+        .put_repository(project, repository.clone())
+    {
+        push(shared, project);
+    }
     Some(repository)
 }
 

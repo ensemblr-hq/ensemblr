@@ -99,7 +99,7 @@ case "$1 $2" in
 "issue view")
     repo="" previous=""
     for argument in "$@"; do
-        case "$previous" in --repo) repo="$argument" ;; esac
+        case "$previous" in --repo) repo="${argument#github.com/}" ;; esac
         previous="$argument"
     done
     name=$(printf '%s' "$repo" | tr '/' '-')
@@ -128,7 +128,7 @@ case "$1 $2" in
     repo="" search="" label="" previous=""
     for argument in "$@"; do
         case "$previous" in
-        --repo) repo="$argument" ;;
+        --repo) repo="${argument#github.com/}" ;;
         --search) search="$argument" ;;
         --label) label="$argument" ;;
         esac

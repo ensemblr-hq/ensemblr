@@ -204,7 +204,8 @@ pub(super) async fn carries_marker(
 ) -> Option<bool> {
     let page = parse_issue_url(url)?;
     let anywhere = &shared.config.places.root;
-    let asked = gh::issue_view(&shared.config, anywhere, &page.path, page.number).await;
+    let repo = format!("{}/{}", page.host, page.path);
+    let asked = gh::issue_view(&shared.config, anywhere, &repo, page.number).await;
     let issue = asked.ok()?;
     let open = issue.state? == "OPEN";
     Some(open && issue.labels?.iter().any(|label| carries(&label.name)))
@@ -218,7 +219,7 @@ pub(super) async fn carries_marker(
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Project's checkout, where `gh` runs.
-/// * `repo` - the repository, as `gh --repo` takes it.
+/// * `repo` - the repository as `host/owner/name`, so `GH_HOST` picks no other.
 /// * `marker` - the ready marker.
 ///
 /// # Errors
