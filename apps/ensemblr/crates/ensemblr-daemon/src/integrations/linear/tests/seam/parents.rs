@@ -148,7 +148,7 @@ async fn a_refused_parent_says_the_other_changes_were_applied() {
         let alone = world.parent("ENG-1", "ENG-2").await;
         assert_eq!(alone["status"], "failed", "{alone}");
         let message = alone["message"].as_str().unwrap();
-        assert!(!message.contains("applied:"), "{message}");
+        assert!(!message.contains("other changes were applied"), "{message}");
         assert!(!message.contains("couldn't be reached"), "{message}");
     }
 }
