@@ -9,7 +9,7 @@
 //!   confirmation lands in between.
 //! - `settle`: stopping for a pick this Machine no longer holds.
 //! - `host`: the socket's requests and what the apps are told.
-//! - [`handshaken`]: who turns this Machine away (ADR 0279).
+//! - [`note`]: who turns this Machine away (ADR 0279).
 //!
 //! Lock order: a Project's gate, the change lock, the Project's lock, the
 //! store. Nothing that holds the change lock waits for a gate.
@@ -25,9 +25,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, may_fire};
-use ensemblr_protocol::{AutomationFailure, Failure};
+use ensemblr_core::fleet::{FleetMember, MachineKey};
+use ensemblr_protocol::{AutomationFailure, Failure, TunnelFailure};
 use rustix::time::{ClockId, clock_gettime};
 use tokio::sync::{Notify, OwnedMutexGuard};
 
@@ -74,9 +74,6 @@ pub(super) struct Runner {
     /// The members whose last handshake with this Machine ended in "not
     /// admitted", as the store holds them (ADR 0279).
     turned_away: Mutex<BTreeSet<MachineKey>>,
-    /// Held while that set is changed and written down, so the two stay alike.
-    /// Reading the set never waits for the store.
-    noting: Mutex<()>,
     /// Told that an owed stop may be settled.
     settle: Notify,
     /// Counts the Fleets it joined and left.
@@ -110,7 +107,6 @@ impl Default for Runner {
             }),
             asking: tokio::sync::Mutex::default(),
             turned_away: Mutex::default(),
-            noting: Mutex::default(),
             settle: Notify::new(),
             membership: AtomicU64::new(0),
             started,
@@ -140,9 +136,8 @@ impl Runner {
     }
 
     /// Forgets who turned this Machine away: it left the Fleet they are of.
-    /// What the store holds goes with the list.
+    /// What the store holds goes with the list. Call it holding the change lock.
     pub(super) fn forget_turned_away(&self) {
-        let _noting = lock(&self.noting);
         lock(&self.turned_away).clear();
     }
 
@@ -205,59 +200,75 @@ pub(crate) fn allowed(shared: &Shared) -> Result<(), Held> {
     )
 }
 
-/// Notes how a handshake with the member `key` ended and keeps it over a
-/// restart. A member that takes this Machine again makes it ask its Fleet anew
-/// before it starts anything (ADR 0279).
+/// What the end of a dial says of whether the member admits this Machine:
+/// `Some(true)` when it did, `Some(false)` when it ended in "not admitted" and
+/// `None` when it says nothing.
+pub(super) fn admission<T>(dialed: &Result<T, TunnelFailure>) -> Option<bool> {
+    match dialed {
+        Ok(_) => Some(true),
+        Err(TunnelFailure::NotAdmitted) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// Notes how a handshake with `member` ended and keeps it over a restart. A
+/// member that takes this Machine again makes it ask its Fleet anew before it
+/// starts anything, and one that turns it away is dialed again with those
+/// still to be told (ADR 0279). Nothing else writes such a note.
 ///
 /// # Arguments
 ///
 /// * `shared` - The daemon.
-/// * `key` - Whom it dialed. Only a member of the list counts as turning it
-///   away.
-/// * `dialed` - The membership it dialed under; a handshake of a Fleet this
-///   Machine left since says nothing.
+/// * `_turn` - The change lock, taken for the membership the dial was made
+///   under: a handshake of a Fleet this Machine left since says nothing.
+/// * `member` - Whom it dialed. Only a member of the list now counts as turning
+///   it away.
 /// * `admitted` - Whether the handshake passed; `false` when it ended in "not
 ///   admitted".
-///
-/// # Returns
-///
-/// Whether the member turns it away and didn't before.
-pub(super) fn handshaken(
-    shared: &Shared,
-    key: MachineKey,
-    dialed: Membership,
-    admitted: bool,
-) -> bool {
+fn note(shared: &Shared, _turn: &Turn, member: &FleetMember, admitted: bool) {
     let runner = &shared.fleet.runner;
-    {
-        let _noting = lock(&runner.noting);
-        if membership(shared) != dialed {
-            return false;
-        }
-        let held = {
-            let mut turned_away = lock(&runner.turned_away);
-            let news = if admitted {
-                turned_away.contains(&key)
-            } else {
-                !turned_away.contains(&key) && shared.fleet.list().members.contains_key(&key)
-            };
-            if !news {
-                return false;
-            }
-            if admitted {
-                *lock(&runner.asked) = None;
-                turned_away.remove(&key);
-            } else {
-                turned_away.insert(key);
-            }
-            turned_away.clone()
+    let held = {
+        let mut turned_away = lock(&runner.turned_away);
+        let news = if admitted {
+            turned_away.contains(&member.key)
+        } else {
+            !turned_away.contains(&member.key)
+                && shared.fleet.list().members.contains_key(&member.key)
         };
-        if let Err(error) = store::write_turned_away(&shared.state, &held) {
-            tracing::warn!(%error, "couldn't keep who turns this Machine away over a restart");
+        if !news {
+            return;
         }
+        if admitted {
+            *lock(&runner.asked) = None;
+            turned_away.remove(&member.key);
+        } else {
+            turned_away.insert(member.key);
+        }
+        turned_away.clone()
+    };
+    if let Err(error) = store::write_turned_away(&shared.state, &held) {
+        tracing::warn!(%error, "couldn't keep who turns this Machine away over a restart");
+    }
+    if !admitted {
+        shared.fleet.gossip.changed([member.clone()]);
     }
     changed(shared);
-    !admitted
+}
+
+/// [`note`]s what a dial of `member` under the membership `dialed` showed, under
+/// the change lock, so it never lands under a start. Call it not holding that
+/// lock. `admitted` is [`admission`]'s answer.
+pub(super) async fn note_dial(
+    shared: &Shared,
+    dialed: Membership,
+    member: &FleetMember,
+    admitted: Option<bool>,
+) {
+    if let Some(admitted) = admitted
+        && let Some(turn) = still(shared, dialed).await
+    {
+        note(shared, &turn, member, admitted);
+    }
 }
 
 /// The Fleet's change lock, once [`allowed`] holds under it. Take the Project's
@@ -319,7 +330,8 @@ async fn hear(shared: &Arc<Shared>) -> Result<Membership, Failure> {
     heard.unwrap_or(Err(Failure::Internal))
 }
 
-/// Installs the lists of `heard`, which were asked for as `asked`, and notes that
+/// Notes who of `heard`, which was asked as `asked`, admitted this Machine or
+/// turned it away, installs their lists, and notes that
 /// this Machine asked, as of when it had slept for `slept`. That counts once a
 /// member answered, or none did for [`REACHING`]. A membership has one key, so
 /// it stands for the key it was asked with.
@@ -332,13 +344,19 @@ async fn take_in(
     shared: &Arc<Shared>,
     asked: Membership,
     slept: Duration,
-    heard: gossip::Lists,
+    heard: gossip::Replies,
 ) -> Result<(), Failure> {
     let current = async || {
         still(shared, asked)
             .await
             .ok_or_else(|| Failure::Automation(moved_on(shared)))
     };
+    {
+        let turn = current().await?;
+        for (member, admitted) in &heard.admissions {
+            note(shared, &turn, member, *admitted);
+        }
+    }
     for list in &heard.lists {
         let _turn = current().await?;
         requests::merge_held(shared, list)

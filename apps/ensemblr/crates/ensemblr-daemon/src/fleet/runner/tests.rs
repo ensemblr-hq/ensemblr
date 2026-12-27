@@ -3,7 +3,7 @@
 //! the automations are in `automation::tests::machine`.
 
 use std::future::Future;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::Arc;
@@ -17,15 +17,19 @@ use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply, PROTOCOL_MISMATCH};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationUpdate, ClientFrame, Failure, FleetRequest,
-    FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response, ServerFrame, Update,
+    FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response, ServerFrame,
+    TunnelAnswer, TunnelFailure, TunnelRequest, Update, parse_tunnel_line, tunnel_line,
 };
-use tokio::io::{ReadHalf, WriteHalf};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::time::Instant;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
+use tokio::net::{TcpListener, TcpStream, UnixStream, lookup_host};
+use tokio::time::{Instant, timeout};
 
-use super::{allowed, answer, ask, hear, membership, reason, settle, sleep, still, turn, up_for};
+use super::{
+    allowed, answer, ask, hear, membership, note_dial, reason, settle, sleep, still, turn, up_for,
+};
+use crate::PATIENCE;
 use crate::config::Config;
-use crate::fleet::{gossip, key, requests};
+use crate::fleet::{gossip, key, requests, tunnel};
 use crate::hub::tests::{subscriber, updates};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -360,7 +364,7 @@ fn turned_away_by(peer: &Peer) -> Result<(), Held> {
 /// test answers for `peer` with `answering`.
 async fn round(shared: &Arc<Shared>, answering: impl Future<Output = ()>) {
     crate::fleet::share_soon(shared);
-    tokio::join!(gossip::pass_on(shared, false), answering);
+    tokio::join!(gossip::pass_on(shared, true), answering);
 }
 
 /// Has `peer` take the next caller and answer it with the list of `shared`.
@@ -379,7 +383,7 @@ async fn a_member_that_turns_it_away_holds_it_until_it_takes_it_again() {
 
     assert_eq!(allowed(&shared), turned_away_by(&peer));
     assert_eq!(shared.fleet.gossip.pending_len(), 1, "it is tried again");
-    tokio::join!(gossip::pass_on(&shared, false), takes(&peer, &shared));
+    tokio::join!(gossip::pass_on(&shared, true), takes(&peer, &shared));
     assert_eq!(
         allowed(&shared),
         Err(Held::Unasked),
@@ -666,5 +670,299 @@ async fn every_reason_reads_as_a_sentence_that_names_machines_and_no_key() {
             assert!(!text.contains(leaked), "{text}");
         }
     }
+    shared.close();
+}
+
+/// A loopback listener that takes connections into its backlog and never says
+/// a word, on the port `beside` has, at `address`.
+async fn silent(address: impl Into<std::net::IpAddr>, beside: &Peer) -> TcpListener {
+    let port = beside.listener.local_addr().unwrap().port();
+    TcpListener::bind((address.into(), port)).await.unwrap()
+}
+
+/// The request that dials `peer`'s key at `addresses` and `hostnames`.
+fn dialing(peer: &Peer, addresses: Vec<SocketAddr>, hostnames: Vec<String>) -> TunnelRequest {
+    let port = peer.listener.local_addr().unwrap().port();
+    let hostnames = hostnames.into_iter().map(|host| (host, port)).collect();
+    TunnelRequest::new(peer.secret.public(), addresses, hostnames)
+}
+
+/// How a dial of `request` by a stranger to it ends.
+async fn dialed(shared: &Shared, request: &TunnelRequest) -> Result<(), TunnelFailure> {
+    let secret = Arc::new(MachineSecret::generate().unwrap());
+    let channel = shared.config.product.channel;
+    let patience = Duration::from_secs(2);
+    let opened = tunnel::dial(&secret, channel, request, |_| false, patience).await;
+    opened.map(drop)
+}
+
+#[tokio::test]
+async fn a_refusal_by_one_address_holds_it_while_another_never_answers() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let _silent = silent(Ipv6Addr::LOCALHOST, &peer).await;
+    let shared = open(top.path());
+    let me = join(&shared).await;
+    let mut entry = peer.entry();
+    entry.addresses.insert(0, Ipv6Addr::LOCALHOST.into());
+    add_and_select(&shared, entry, me).await;
+    up_for(&shared, TRYING);
+
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_dials_deadline_keeps_the_refusal_an_address_gave() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let peer = Peer::new().await;
+    let never = silent(Ipv6Addr::LOCALHOST, &peer).await;
+    let request = dialing(
+        &peer,
+        vec![
+            never.local_addr().unwrap(),
+            peer.listener.local_addr().unwrap(),
+        ],
+        Vec::new(),
+    );
+
+    let (ended, ()) = tokio::join!(dialed(&shared, &request), peer.refuse(&shared));
+
+    assert_eq!(ended, Err(TunnelFailure::NotAdmitted));
+    shared.close();
+}
+
+#[tokio::test]
+async fn the_second_address_of_one_hostname_is_heard_while_the_first_never_answers() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let found: Vec<SocketAddr> = lookup_host(("localhost", 0)).await.unwrap().collect();
+    let [first, .., second] = found[..] else {
+        panic!("localhost has one address: {found:?}");
+    };
+    assert_ne!(first.ip(), second.ip(), "{found:?}");
+    let peer = Peer {
+        secret: MachineSecret::generate().unwrap(),
+        listener: TcpListener::bind((second.ip(), 0)).await.unwrap(),
+    };
+    let _silent = silent(first.ip(), &peer).await;
+    let request = dialing(&peer, Vec::new(), vec!["localhost".to_owned()]);
+    let both = async { tokio::join!(dialed(&shared, &request), peer.refuse(&shared)) };
+
+    let (ended, ()) = timeout(PATIENCE, both)
+        .await
+        .expect("the second address was never dialed");
+
+    assert_eq!(ended, Err(TunnelFailure::NotAdmitted));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_connection_or_a_version_mismatch_wins_over_a_refusal() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    for connects in [true, false] {
+        let peer = Peer::new().await;
+        let second = silent(Ipv6Addr::LOCALHOST, &peer).await;
+        let request = dialing(
+            &peer,
+            vec![
+                peer.listener.local_addr().unwrap(),
+                second.local_addr().unwrap(),
+            ],
+            Vec::new(),
+        );
+        let channel = shared.config.product.channel;
+        let other = async {
+            let (stream, _) = second.accept().await.unwrap();
+            if connects {
+                ensemblr_fleet::accept(stream, &peer.secret, channel, |_| true)
+                    .await
+                    .is_ok()
+            } else {
+                let version = ensemblr_fleet::WIRE_VERSION + 1;
+                ensemblr_fleet::accept_with_version(
+                    stream,
+                    &peer.secret,
+                    channel,
+                    |_| true,
+                    version,
+                )
+                .await
+                .is_err()
+            }
+        };
+
+        let (ended, (), as_said) =
+            tokio::join!(dialed(&shared, &request), peer.refuse(&shared), other);
+
+        assert!(as_said);
+        match ended {
+            Ok(()) => assert!(connects),
+            Err(TunnelFailure::FleetVersion { .. }) => assert!(!connects),
+            Err(failure) => panic!("connects {connects}: {failure}"),
+        }
+    }
+    shared.close();
+}
+
+#[tokio::test]
+async fn its_own_listener_in_a_members_entry_turns_nobody_away() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let setting = ListenSetting {
+        mode: Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]),
+        port: Some(0),
+    };
+    for request in [FleetRequest::SetListen { setting }, FleetRequest::Join] {
+        requests::handle(&shared, request).await.unwrap();
+    }
+    let me = shared.fleet.secret().unwrap().public();
+    let mut entry = member(MachineKey([9; 32]));
+    entry.addresses = vec![Ipv4Addr::LOCALHOST.into()];
+    entry.hostnames = vec!["localhost".to_owned()];
+    entry.port = shared.fleet.list().members[&me].port;
+    add_and_select(&shared, entry, me).await;
+    up_for(&shared, TRYING);
+
+    ask(&shared).await;
+
+    assert_eq!(allowed(&shared), Ok(()));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_refusal_of_a_fleet_it_left_notes_nothing() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let channel = shared.config.product.channel;
+    crate::fleet::share_soon(&shared);
+    let passing = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { gossip::pass_on(&shared, true).await }
+    });
+    let (stream, _) = peer.listener.accept().await.unwrap();
+
+    change_fleet(&shared, peer.entry()).await;
+    let refused = ensemblr_fleet::accept(stream, &peer.secret, channel, |_| false).await;
+    passing.await.unwrap();
+
+    assert!(refused.is_err());
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    shared.close();
+}
+
+/// Asks the tunnel of `shared` for `request`, as the app does → its answer.
+/// The tunnel is let go of once it answered.
+async fn app_tunnel(shared: &Arc<Shared>, request: TunnelRequest) -> TunnelAnswer {
+    let (mut app, daemon) = UnixStream::pair().unwrap();
+    let serving = tokio::spawn(tunnel::serve(Arc::clone(shared), daemon));
+    app.write_all(&tunnel_line(&request).unwrap())
+        .await
+        .unwrap();
+    let mut line = Vec::new();
+    BufReader::new(&mut app)
+        .read_until(b'\n', &mut line)
+        .await
+        .unwrap();
+    drop(app);
+    serving.await.unwrap();
+    parse_tunnel_line(&line).unwrap()
+}
+
+/// The request the app makes for `peer`'s entry.
+fn for_entry(peer: &Peer) -> TunnelRequest {
+    dialing(peer, vec![peer.listener.local_addr().unwrap()], Vec::new())
+}
+
+#[tokio::test]
+async fn a_tunnel_a_member_refuses_holds_it_and_one_it_lets_in_releases_it() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let channel = shared.config.product.channel;
+
+    let (answer, ()) = tokio::join!(app_tunnel(&shared, for_entry(&peer)), peer.refuse(&shared));
+
+    assert!(matches!(answer, TunnelAnswer::Failed { .. }), "{answer:?}");
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+
+    let lets_in = async {
+        let (stream, _) = peer.listener.accept().await.unwrap();
+        ensemblr_fleet::accept(stream, &peer.secret, channel, |_| true)
+            .await
+            .unwrap();
+    };
+    let (answer, ()) = tokio::join!(app_tunnel(&shared, for_entry(&peer)), lets_in);
+
+    assert!(matches!(answer, TunnelAnswer::Open { .. }), "{answer:?}");
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_tunnel_of_a_stale_key_or_to_other_endpoints_notes_nothing() {
+    let top = tempfile::tempdir().unwrap();
+    let (peer, elsewhere) = (Peer::new().await, Peer::new().await);
+    let shared = selected_beside(top.path(), &peer).await;
+    up_for(&shared, TRYING);
+    tokio::join!(ask(&shared), takes(&peer, &shared));
+    let stale = for_entry(&elsewhere);
+    let mut other_endpoints = for_entry(&elsewhere);
+    other_endpoints.key = peer.secret.public();
+
+    for request in [stale, other_endpoints] {
+        let (_, ()) = tokio::join!(app_tunnel(&shared, request), elsewhere.refuse(&shared));
+
+        assert_eq!(allowed(&shared), Ok(()));
+    }
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_machine_that_left_by_itself_isnt_told_it_was_removed() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let key = peer.secret.public();
+    let left = ensemblr_fleet::remove(&shared.fleet.list(), key, key);
+
+    requests::merge(&shared, &left).await.unwrap();
+
+    assert!(shared.fleet.list().removed.contains_key(&key));
+    assert_eq!(to_tell(&shared), Vec::new());
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_refusal_waits_for_the_command_that_holds_the_change_lock() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    up_for(&shared, TRYING);
+    tokio::join!(ask(&shared), takes(&peer, &shared));
+    let starting = turn(&shared).await.unwrap();
+
+    let refusing = peer.entry();
+    let mut noting = pin!(note_dial(
+        &shared,
+        membership(&shared),
+        &refusing,
+        Some(false)
+    ));
+    tokio::select! {
+        biased;
+        () = &mut noting => panic!("it didn't wait for the start"),
+        () = std::future::ready(()) => {}
+    }
+
+    assert_eq!(allowed(&shared), Ok(()), "it landed under a start");
+    drop(starting);
+    noting.await;
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
     shared.close();
 }

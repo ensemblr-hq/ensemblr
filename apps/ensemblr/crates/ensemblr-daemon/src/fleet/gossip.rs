@@ -24,7 +24,7 @@ use std::time::Duration;
 use ensemblr_core::fleet::refresh::Asked;
 use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
-use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
+use ensemblr_fleet::{FleetReader, FleetStream, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
@@ -37,7 +37,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep, timeout};
 
-use super::{items, requests, runner, store, tunnel};
+use super::{items, listen, requests, runner, store, tunnel};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -46,6 +46,10 @@ const QUIET: Duration = Duration::from_millis(500);
 
 /// How long each step with a member gets: dialing, `Hello`, each answer.
 pub(super) const EACH: Duration = Duration::from_secs(5);
+
+/// How long one member's addresses get together, inside [`EACH`], so that
+/// [`ask_lists`], which drops what takes longer, still hears how the dial ended.
+const DIAL: Duration = Duration::from_secs(4);
 
 /// How often every member exchanges with the others, so a change reaches even
 /// a Machine nobody can dial.
@@ -168,8 +172,9 @@ pub(super) async fn run(shared: Arc<Shared>) {
 /// Tells each waiting member the list as it is now, reached by the entry the
 /// list holds, and, with `exchange`, exchanges what is shared with it. A
 /// member that couldn't be told is tried again; a newer entry added meanwhile
-/// wins, and a Machine that left meanwhile retries nothing. Without `exchange` it takes no lock, so a
-/// caller that holds the Fleet's change lock may call it.
+/// wins, and a Machine that left meanwhile retries nothing. Without `exchange`
+/// it takes no lock and notes nothing of who admits this Machine, so a caller
+/// that holds the Fleet's change lock may call it.
 pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let fleet = &shared.fleet;
     let Some(secret) = fleet.secret() else {
@@ -322,9 +327,12 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
 
 /// What came of asking every other member for its list.
 #[derive(Debug, Default)]
-pub(super) struct Lists {
+pub(super) struct Replies {
     /// The list of each that sent one in time.
     pub(super) lists: Vec<FleetList>,
+    /// Each member whose handshake said whether it admits this Machine, for the
+    /// caller to note (ADR 0279).
+    pub(super) admissions: Vec<(FleetMember, bool)>,
     /// Whether asking again would bring nothing: a member answered, if only to
     /// turn this Machine away, or there is no other one. Who turned it away is
     /// kept apart, and holds it all the same.
@@ -336,25 +344,34 @@ pub(super) struct Lists {
 ///
 /// # Returns
 ///
-/// What they answered; the caller merges the lists.
+/// What they answered; the caller notes the admissions and merges the lists.
 pub(super) async fn ask_lists(
     shared: &Arc<Shared>,
     secret: &Arc<MachineSecret>,
     list: &FleetList,
-) -> Lists {
+) -> Replies {
     let me = secret.public();
     let mut asked = JoinSet::new();
     for member in list.members.values().filter(|member| member.key != me) {
         let (secret, member, list) = (Arc::clone(secret), member.clone(), list.clone());
         let shared = Arc::clone(shared);
-        asked.spawn(async move { meet(&shared, &secret, &member, list).await });
+        asked.spawn(async move {
+            let (admitted, met) = meet(&shared, &secret, &member, list).await;
+            (member, admitted, met)
+        });
     }
     let deadline = Instant::now() + EACH;
-    let mut heard = Lists {
+    let mut heard = Replies {
         answered: asked.is_empty(),
-        ..Lists::default()
+        ..Replies::default()
     };
     while let Ok(Some(met)) = tokio::time::timeout_at(deadline, asked.join_next()).await {
+        let met = met.map(|(member, admitted, met)| {
+            heard
+                .admissions
+                .extend(admitted.map(|admitted| (member, admitted)));
+            met
+        });
         match met {
             Ok(Ok((_, _, answer))) => {
                 heard.answered = true;
@@ -498,42 +515,45 @@ type Met = (
 );
 
 /// Dials `member`, says hello and sends it one `Merge` of `list`. Every
-/// contact with a member goes through here, so here is where how its handshake
-/// ended is noted (ADR 0279).
+/// contact this daemon makes with a member goes through here.
 ///
 /// # Returns
 ///
-/// The connection and what it answered, which nothing has taken in yet.
+/// What the handshake said of whether it admits this Machine
+/// ([`runner::admission`]), for the caller to note (ADR 0279), and the
+/// connection with what it answered, which nothing has taken in yet.
 ///
-/// # Errors
-///
-/// Why the member wasn't told, and whether it turned this Machine away.
+/// The second is why the member wasn't told, and whether it turned this
+/// Machine away.
 async fn meet(
     shared: &Shared,
     secret: &Arc<MachineSecret>,
     member: &FleetMember,
     list: FleetList,
-) -> Result<Met, Missed> {
+) -> (Option<bool>, Result<Met, Missed>) {
     let request = tunnel::request_for(member);
-    let dialed = runner::membership(shared);
+    let own = listen::own(shared);
     let channel = shared.config.product.channel;
-    let (stream, _via) = match timeout(EACH, tunnel::dial(secret, channel, &request))
-        .await
-        .map_err(|_| "dialing it took too long".to_owned())?
-    {
-        Ok(open) => open,
-        Err(failure @ TunnelFailure::NotAdmitted) => {
-            if runner::handshaken(shared, member.key, dialed, false) {
-                shared.fleet.gossip.changed([member.clone()]);
-            }
-            return Err(Missed::TurnedAway(failure.to_string()));
-        }
+    let opened = tunnel::dial(secret, channel, &request, own, DIAL).await;
+    let admitted = runner::admission(&opened);
+    let met = match opened {
+        Ok((stream, _via)) => send(stream, list).await,
+        Err(failure @ TunnelFailure::NotAdmitted) => Err(Missed::TurnedAway(failure.to_string())),
         Err(failure @ TunnelFailure::FleetVersion { .. }) => {
-            return Err(Missed::Refused(failure.to_string()));
+            Err(Missed::Refused(failure.to_string()))
         }
-        Err(failure) => return Err(Missed::Silent(failure.to_string())),
+        Err(failure) => Err(Missed::Silent(failure.to_string())),
     };
-    runner::handshaken(shared, member.key, dialed, true);
+    (admitted, met)
+}
+
+/// Says hello over `stream`, which is open to a member, and sends it one
+/// `Merge` of `list`.
+///
+/// # Errors
+///
+/// Why the member wasn't told.
+async fn send(stream: FleetStream<TcpStream>, list: FleetList) -> Result<Met, Missed> {
     let (mut reader, mut writer) = stream.into_split();
     greet(&mut reader, &mut writer).await?;
     let merge = FleetRequest::Merge { list };
@@ -541,7 +561,8 @@ async fn meet(
     Ok((reader, writer, answer))
 }
 
-/// [`meet`]s `member` and takes in the list it answers with; then, with `exchange` and while each still has the
+/// [`meet`]s `member`; with `exchange`, notes whether it admits this Machine,
+/// takes in the list it answers with and then, while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
 /// tells it so, and nothing else; it counts as told once it was sent that,
 /// though it hangs up to leave before it answers. Answers the items the member left out or this
@@ -558,7 +579,11 @@ async fn tell(
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
     let removed = list.removed.contains_key(&member.key);
-    let met = meet(shared, secret, member, list).await;
+    let dialed = runner::membership(shared);
+    let (admitted, met) = meet(shared, secret, member, list).await;
+    if exchange {
+        runner::note_dial(shared, dialed, member, admitted).await;
+    }
     if removed && matches!(met, Ok(_) | Err(Missed::HungUp(_))) {
         #[cfg(test)]
         shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
