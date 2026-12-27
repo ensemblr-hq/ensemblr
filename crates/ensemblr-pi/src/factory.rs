@@ -90,7 +90,7 @@ pub(crate) fn message(text: &str, aliases: &[(String, String)], listed: &[String
     else {
         return text.to_owned();
     };
-    let rest = trimmed[token.len()..].trim_start();
+    let rest = trimmed.strip_prefix(token).unwrap_or_default().trim_start();
     if rest.is_empty() {
         format!("/{name}")
     } else {

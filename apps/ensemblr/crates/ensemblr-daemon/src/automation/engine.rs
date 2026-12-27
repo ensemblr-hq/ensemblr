@@ -378,7 +378,7 @@ async fn check_finished(shared: &Arc<Shared>, project: ProjectId, now: i64) {
             return;
         }
     };
-    for name in facts.enabled.keys().copied() {
+    for (&name, enabled) in &facts.enabled {
         let Some(declared) = shared.automations.cached(shared, project).declared else {
             continue;
         };
@@ -386,15 +386,14 @@ async fn check_finished(shared: &Arc<Shared>, project: ProjectId, now: i64) {
             continue;
         };
         if !matches!(block.action, Action::Pickup { .. })
-            || !facts.enabled[&name]
-                .approves(block.action.fingerprint(&links::picked(shared, project)))
+            || !enabled.approves(block.action.fingerprint(&links::picked(shared, project)))
         {
             continue;
         }
         let Some(latest) = latest.get(&name) else {
             continue;
         };
-        let since = facts.enabled[&name].since(facts.fired.get(&name).copied());
+        let since = enabled.since(facts.fired.get(&name).copied());
         if !pickup::stopped_here(shared, project, name, latest, now) {
             continue;
         }

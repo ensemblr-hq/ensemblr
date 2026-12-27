@@ -37,7 +37,9 @@ fn is_factory(directory: &Path) -> bool {
     std::fs::read_to_string(directory.join(".claude-plugin/plugin.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .is_some_and(|manifest| manifest["name"] == "factory")
+        .is_some_and(|manifest| {
+            manifest.get("name").and_then(|name| name.as_str()) == Some("factory")
+        })
 }
 
 #[cfg(test)]
