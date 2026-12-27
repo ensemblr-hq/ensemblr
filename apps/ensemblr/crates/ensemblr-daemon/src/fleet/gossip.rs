@@ -177,6 +177,7 @@ pub(super) async fn run(shared: Arc<Shared>) {
 /// that holds the Fleet's change lock may call it.
 pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let fleet = &shared.fleet;
+    let known = runner::Known::now(shared);
     let Some(secret) = fleet.secret() else {
         return;
     };
@@ -199,8 +200,9 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         }
         let member = list.members.get(&key).cloned().unwrap_or(held);
         let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
+        let known = known.clone();
         tellings.spawn(async move {
-            match tell(&shared, &secret, &member, list, exchange).await {
+            match tell(&shared, &known, &secret, &member, list, exchange).await {
                 Ok(_) => None,
                 Err(reason) => {
                     tracing::debug!(
@@ -288,6 +290,7 @@ impl Heard {
 /// takes longer isn't cut off: what it brings is still taken in.
 pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     let fleet = &shared.fleet;
+    let known = runner::Known::now(shared);
     let list = fleet.list();
     let Some(me) = items::me(shared) else {
         return Heard::default();
@@ -309,10 +312,11 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
         .into_iter()
         .map(|member| {
             let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
+            let known = known.clone();
             shared
                 .tasks
                 .clone()
-                .spawn(async move { tell(&shared, &secret, &member, list, true).await })
+                .spawn(async move { tell(&shared, &known, &secret, &member, list, true).await })
         })
         .collect();
     let deadline = Instant::now() + EACH;
@@ -573,16 +577,16 @@ async fn send(stream: FleetStream<TcpStream>, list: FleetList) -> Result<Met, Mi
 /// Why the member wasn't told, or why the exchange didn't complete.
 async fn tell(
     shared: &Arc<Shared>,
+    known: &runner::Known,
     secret: &Arc<MachineSecret>,
     member: &FleetMember,
     list: FleetList,
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
     let removed = list.removed.contains_key(&member.key);
-    let dialed = runner::membership(shared);
     let (admitted, met) = meet(shared, secret, member, list).await;
     if exchange {
-        runner::note_dial(shared, dialed, member, admitted).await;
+        runner::note_dial(shared, known, member, admitted).await;
     }
     if removed && matches!(met, Ok(_) | Err(Missed::HungUp(_))) {
         #[cfg(test)]

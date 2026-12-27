@@ -94,7 +94,10 @@ async fn admit(shared: Arc<Shared>, stream: UnixStream, pid: Option<i32>) {
 }
 
 /// One tunnel: the request, the dial, the answer, then the bytes. How the dial
-/// of a member at its own endpoints ended is noted before the answer (ADR 0279).
+/// of a member at its own endpoints ended is noted: a refusal before the answer,
+/// a passed handshake beside the answer and the bytes. The app sends its `Hello`
+/// only once answered, and the member hangs up when none comes within a second,
+/// so the answer never waits for the change lock (ADR 0279).
 ///
 /// # Arguments
 ///
@@ -112,6 +115,7 @@ pub(super) async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
             return;
         }
     };
+    let known = runner::Known::now(&shared);
     let Some(secret) = shared.fleet.secret() else {
         answer(
             &mut stream,
@@ -122,21 +126,27 @@ pub(super) async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
         .await;
         return;
     };
-    let asked = runner::membership(&shared);
     let member = member_dialed(&shared, &request);
     let own = listen::own(&shared);
     let channel = shared.config.product.channel;
     let opened = dial(&secret, channel, &request, own, DIAL_DEADLINE).await;
-    if let Some(member) = member {
-        runner::note_dial(&shared, asked, &member, runner::admission(&opened)).await;
-    }
+    let admitted = runner::admission(&opened);
+    let noting = async {
+        if let Some(member) = &member {
+            runner::note_dial(&shared, &known, member, admitted).await;
+        }
+    };
     match opened {
         Ok((remote, via)) => {
-            if answer(&mut stream, &TunnelAnswer::Open { via }).await {
-                relay(stream, remote).await;
-            }
+            let carrying = async move {
+                if answer(&mut stream, &TunnelAnswer::Open { via }).await {
+                    relay(stream, remote).await;
+                }
+            };
+            tokio::join!(noting, carrying);
         }
         Err(failure) => {
+            noting.await;
             tracing::debug!(%failure, "a tunnel didn't open");
             answer(&mut stream, &TunnelAnswer::Failed { failure }).await;
         }
@@ -333,7 +343,6 @@ pub(super) async fn dial(
                     Ok(Attempt::Failed) => {}
                     Err(error) => tracing::debug!(%error, "a dial attempt failed to finish"),
                 }
-                // One that ended gives way to the next at once.
                 launch(&mut attempts, &mut waiting);
                 stagger.as_mut().reset(Instant::now() + STAGGER);
             }

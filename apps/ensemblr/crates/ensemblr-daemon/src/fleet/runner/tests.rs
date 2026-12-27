@@ -20,12 +20,14 @@ use ensemblr_protocol::{
     FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response, ServerFrame,
     TunnelAnswer, TunnelFailure, TunnelRequest, Update, parse_tunnel_line, tunnel_line,
 };
+use futures_util::FutureExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream, UnixStream, lookup_host};
 use tokio::time::{Instant, timeout};
 
 use super::{
-    allowed, answer, ask, hear, membership, note_dial, reason, settle, sleep, still, turn, up_for,
+    Known, allowed, answer, ask, hear, membership, note_dial, reason, settle, sleep, still, turn,
+    up_for,
 };
 use crate::PATIENCE;
 use crate::config::Config;
@@ -856,22 +858,39 @@ async fn a_refusal_of_a_fleet_it_left_notes_nothing() {
     shared.close();
 }
 
-/// Asks the tunnel of `shared` for `request`, as the app does → its answer.
-/// The tunnel is let go of once it answered.
-async fn app_tunnel(shared: &Arc<Shared>, request: TunnelRequest) -> TunnelAnswer {
+/// Sends `request` to a tunnel of `shared`, as the app does.
+///
+/// # Returns
+///
+/// The app's end and the task that serves the other one.
+async fn open_tunnel(
+    shared: &Arc<Shared>,
+    request: &TunnelRequest,
+) -> (UnixStream, tokio::task::JoinHandle<()>) {
     let (mut app, daemon) = UnixStream::pair().unwrap();
     let serving = tokio::spawn(tunnel::serve(Arc::clone(shared), daemon));
-    app.write_all(&tunnel_line(&request).unwrap())
-        .await
-        .unwrap();
+    app.write_all(&tunnel_line(request).unwrap()).await.unwrap();
+    (app, serving)
+}
+
+/// The answer `app` gets from its tunnel.
+async fn answered(app: &mut UnixStream) -> TunnelAnswer {
     let mut line = Vec::new();
-    BufReader::new(&mut app)
+    BufReader::new(app)
         .read_until(b'\n', &mut line)
         .await
         .unwrap();
+    parse_tunnel_line(&line).unwrap()
+}
+
+/// Asks the tunnel of `shared` for `request`, as the app does → its answer.
+/// The tunnel is let go of once it answered.
+async fn app_tunnel(shared: &Arc<Shared>, request: TunnelRequest) -> TunnelAnswer {
+    let (mut app, serving) = open_tunnel(shared, &request).await;
+    let answer = answered(&mut app).await;
     drop(app);
     serving.await.unwrap();
-    parse_tunnel_line(&line).unwrap()
+    answer
 }
 
 /// The request the app makes for `peer`'s entry.
@@ -948,12 +967,8 @@ async fn a_refusal_waits_for_the_command_that_holds_the_change_lock() {
     let starting = turn(&shared).await.unwrap();
 
     let refusing = peer.entry();
-    let mut noting = pin!(note_dial(
-        &shared,
-        membership(&shared),
-        &refusing,
-        Some(false)
-    ));
+    let known = Known::now(&shared);
+    let mut noting = pin!(note_dial(&shared, &known, &refusing, Some(false)));
     tokio::select! {
         biased;
         () = &mut noting => panic!("it didn't wait for the start"),
@@ -965,4 +980,136 @@ async fn a_refusal_waits_for_the_command_that_holds_the_change_lock() {
     noting.await;
     assert_eq!(allowed(&shared), turned_away_by(&peer));
     shared.close();
+}
+
+/// Has `peer` turn the app's tunnel of `shared` away.
+async fn refuses_the_tunnel(shared: &Arc<Shared>, peer: &Peer) {
+    let (answer, ()) = tokio::join!(app_tunnel(shared, for_entry(peer)), peer.refuse(shared));
+    assert!(matches!(answer, TunnelAnswer::Failed { .. }), "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_survey_that_ends_after_a_refusal_leaves_it_held() {
+    let top = tempfile::tempdir().unwrap();
+    let (peer, slow) = (Peer::new().await, Peer::new().await);
+    let shared = selected_beside(top.path(), &peer).await;
+    let me = shared.fleet.secret().unwrap().public();
+    add_and_select(&shared, slow.entry(), me).await;
+    let asking = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { ask(&shared).await }
+    });
+    let waiting = slow.called(&shared).await;
+    takes(&peer, &shared).await;
+
+    refuses_the_tunnel(&shared, &peer).await;
+    waiting.answer(shared.fleet.list()).await;
+    asking.await.unwrap();
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_refusal_repeated_while_an_older_pass_is_under_way_keeps_it_held() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+    crate::fleet::share_soon(&shared);
+    let passing = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { gossip::pass_on(&shared, true).await }
+    });
+    let passed = peer.called(&shared).await;
+
+    refuses_the_tunnel(&shared, &peer).await;
+    assert_eq!(shared.fleet.gossip.pending_len(), 0, "it is no news");
+    passed.answer(shared.fleet.list()).await;
+    passing.await.unwrap();
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_pass_queued_before_it_joined_again_notes_no_refusal_of_its_old_key() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    crate::fleet::share_soon(&shared);
+    let mut passing = pin!(gossip::pass_on(&shared, true));
+    assert!(
+        (&mut passing).now_or_never().is_none(),
+        "the pass is queued"
+    );
+    std::thread::scope(|scope| {
+        let elsewhere = scope.spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(change_fleet(&shared, peer.entry()))
+        });
+        elsewhere.join().unwrap();
+    });
+
+    tokio::join!(passing, peer.refuse(&shared));
+
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_tunnel_that_passes_carries_the_apps_hello_while_the_change_lock_is_held() {
+    let top = tempfile::tempdir().unwrap();
+    for held in [false, true] {
+        let peer = Peer::new().await;
+        let shared = selected_beside(&top.path().join(held.to_string()), &peer).await;
+        if held {
+            tokio::join!(peer.refuse(&shared), ask(&shared));
+        }
+        let changing = shared.fleet.change.lock().await;
+        let (mut app, serving) = open_tunnel(&shared, &for_entry(&peer)).await;
+        let channel = shared.config.product.channel;
+        let member = async {
+            let (stream, _) = peer.listener.accept().await.unwrap();
+            let (_, stream) = ensemblr_fleet::accept(stream, &peer.secret, channel, |_| true)
+                .await
+                .unwrap();
+            let (mut reader, _writer) = stream.into_split();
+            let hello: Option<Hello> = read_message(&mut reader).await.unwrap();
+            assert!(hello.is_some());
+        };
+        let greeting = async {
+            let answer = answered(&mut app).await;
+            let hello = Hello {
+                protocol: PROTOCOL_VERSION,
+                client: "app".to_owned(),
+                offer_cutover_review: false,
+            };
+            write_message(&mut app, &hello).await.unwrap();
+            answer
+        };
+
+        let (answer, ()) = timeout(PATIENCE, async { tokio::join!(greeting, member) })
+            .await
+            .expect("the tunnel waited for the change lock");
+
+        assert!(matches!(answer, TunnelAnswer::Open { .. }), "{answer:?}");
+        drop(app);
+        if held {
+            assert_eq!(allowed(&shared), turned_away_by(&peer), "not noted yet");
+            drop(changing);
+            serving.await.unwrap();
+            assert_eq!(allowed(&shared), Err(Held::Unasked));
+        } else {
+            timeout(PATIENCE, serving)
+                .await
+                .expect("it had nothing to note")
+                .unwrap();
+            drop(changing);
+        }
+        shared.close();
+    }
 }
