@@ -72,6 +72,8 @@ pub(crate) struct Translator {
     windows: HashMap<String, u64>,
     /// The slash commands each turn's [`Event::Init`](ensemblr_harness::Event::Init) names.
     commands: Vec<String>,
+    /// Verified public-to-Pi Factory command aliases.
+    factory: Vec<(String, String)>,
     /// The ids of the commands this side sends.
     ids: RequestIds,
     turn: Turn,
@@ -133,6 +135,7 @@ impl Translator {
             model: String::new(),
             windows: HashMap::new(),
             commands: Vec::new(),
+            factory: Vec::new(),
             ids: RequestIds::new(),
             turn: Turn::Idle,
             waiting: Vec::new(),
@@ -160,6 +163,11 @@ impl Translator {
         self.commands = commands;
     }
 
+    /// Sets the verified Factory aliases from a successful command listing.
+    pub(crate) fn set_factory(&mut self, aliases: Vec<(String, String)>) {
+        self.factory = aliases;
+    }
+
     /// The model the session runs on now.
     pub(crate) fn set_model(&mut self, model: String) {
         self.model = model;
@@ -178,7 +186,10 @@ impl Translator {
         if self.is_idle() {
             return None;
         }
-        Some(self.command("steer", json!({"message": text})))
+        Some(self.command(
+            "steer",
+            json!({"message": crate::factory::message(text, &self.factory)}),
+        ))
     }
 
     /// Pi took the Steer of `text`: it is replayed when Pi adds it to the
@@ -437,12 +448,12 @@ impl Turns for Translator {
         &mut self.waiting
     }
 
+    /// Sends the translated wire prompt for `text`, retaining its original for replay in `out`.
+    /// Follow-up delivery lets a run Pi started itself accept the prompt.
     fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
-        // A follow-up, so a run Pi started by itself takes it after what
-        // it does instead of refusing it.
         let (request, command) = self.command(
             "prompt",
-            json!({"message": text, "streamingBehavior": "followUp"}),
+            json!({"message": crate::factory::message(&text, &self.factory), "streamingBehavior": "followUp"}),
         );
         self.turn = Turn::Starting { request, text };
         out.push(Output::Send(command));

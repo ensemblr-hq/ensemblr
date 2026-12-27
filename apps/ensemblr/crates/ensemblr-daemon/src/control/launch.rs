@@ -144,7 +144,9 @@ fn wire(
     if matches!(caller.harness, HarnessId::ClaudeCode | HarnessId::Fake) {
         settings.native_plan_mode = !policy::listed(&audience, Op::ExitPlanMode);
     }
-    settings.skills = stage::plugin(shared);
+    settings
+        .skills
+        .extend(stage::plugins(shared, caller.harness));
     let mut tools_file = None;
     match caller.harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {

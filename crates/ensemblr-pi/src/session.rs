@@ -114,12 +114,14 @@ impl PiBackend {
         &self,
         settings: &SpawnSettings,
     ) -> Result<SessionOptions, StartError> {
-        let arguments = vec!["--mode".into(), "rpc".into(), "--no-session".into()];
+        let mut arguments = vec!["--mode".into(), "rpc".into(), "--no-session".into()];
+        for root in settings.skill_roots() {
+            arguments.extend(["--skill".into(), root.into()]);
+        }
         let id = SessionStart::new_session().session_id();
         let mut session = spawn(self, settings, id, arguments).await?;
         let offer = match read_offer(&mut session, settings).await {
             Ok(offer) => offer,
-            // Dropping the session kills the process.
             Err(Step::Failed(error)) => return Err(error),
             Err(Step::Exited) => return Err(exited(session).await),
         };
@@ -302,13 +304,12 @@ async fn read_offer(session: &mut PiSession, settings: &SpawnSettings) -> Result
     let commands = session.request("get_commands", json!({}), FIRST_ANSWER_TIMEOUT)?;
     let (state, models, commands) = tokio::join!(state, models, commands);
     let (state, models) = (state?, options::models(&models?));
-    let commands = commands.map_or_else(
-        |error| {
-            tracing::warn!(%error, "couldn't list Pi's slash commands");
-            Vec::new()
-        },
-        |answer| options::commands(&answer),
-    );
+    let answer = commands.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't list Pi's slash commands");
+        json!({})
+    });
+    let (commands, aliases) = crate::factory::commands(&answer, settings)?;
+    session.translator.set_factory(aliases);
     let mut windows: HashMap<String, u64> = models.windows;
     let current = state
         .get("model")

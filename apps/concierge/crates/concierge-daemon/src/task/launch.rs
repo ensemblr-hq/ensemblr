@@ -579,7 +579,8 @@ async fn run_origin(shared: &Shared, task: &Task) -> Option<RunOrigin> {
 /// What `task` reaches, as its sandbox shows it, for the `claude` that
 /// `settings` describe, which only reads the Folders at `read_only`: the
 /// one description both its sandbox and the files "@" lists come from
-/// (ADR 0026).
+/// (ADR 0026). Uses `shared` for host paths, `scratch` and `project_directory` for work,
+/// and `memory` for the Task's memory. The control file stays private because its token mints Task tokens.
 fn reachable(
     shared: &Shared,
     task: &Task,
@@ -606,7 +607,7 @@ fn reachable(
             .then(|| ensemblr_pi::session_directory(&files::pi_home(shared), task.session())),
         pi_extension: (task.harness() == Harness::Pi).then(|| shared.layout.pi_extension()),
         memory,
-        skills: settings.skills.clone(),
+        skills: settings.skills.first().cloned(),
         project: project_directory,
         folders: settings
             .additional_directories
@@ -616,7 +617,6 @@ fn reachable(
             .collect(),
         read_only,
         mandatory_read_only: Vec::new(),
-        // Ensemblr's control file holds the token that mints Task tokens.
         private: private_directories(
             shared.layout.data(),
             &shared.sandboxing,

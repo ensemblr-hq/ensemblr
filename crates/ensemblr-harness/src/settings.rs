@@ -65,13 +65,10 @@ pub struct SpawnSettings {
     /// sandbox never writes the databases every other Codex reads
     /// (ADR 0087).
     pub state_directory: Option<PathBuf>,
-    /// A plugin directory of the caller's, which every Harness loads beside
-    /// its own (Concierge's Skills, ADR 0090; Ensemblr's staged plugin): a
-    /// Claude Code plugin directory whose `skills` holds one
-    /// `<name>/SKILL.md` per enabled Skill. Claude Code takes the plugin
-    /// with `--plugin-dir`, Codex the `skills` directory as an extra root,
-    /// and Pi with `--skill`. `None` gives none.
-    pub skills: Option<PathBuf>,
+    /// Plugin directories to load beside the user's own skills. Claude Code
+    /// takes each plugin, while Codex and Pi take each plugin's skills root.
+    /// An empty list adds none.
+    pub skills: Vec<PathBuf>,
     /// The setting each app of the user's Codex account gets, by the app's
     /// id (ADR 0096). Only Codex reads it; an app it doesn't name keeps
     /// what Codex gives it.
@@ -209,7 +206,7 @@ impl SpawnSettings {
             chrome: false,
             mcp_configs: Vec::new(),
             state_directory: None,
-            skills: None,
+            skills: Vec::new(),
             codex_apps: Vec::new(),
             environment: Vec::new(),
             setting_sources: None,
@@ -220,18 +217,19 @@ impl SpawnSettings {
         }
     }
 
-    /// The directory of [`SpawnSettings::skills`] that holds one
+    /// The directories of [`SpawnSettings::skills`] that each hold one
     /// `<name>/SKILL.md` per Skill, the root Codex and Pi load them from.
     #[must_use]
-    pub fn skill_root(&self) -> Option<PathBuf> {
+    pub fn skill_roots(&self) -> Vec<PathBuf> {
         self.skills
-            .as_ref()
+            .iter()
             .map(|plugin| plugin.join(SKILLS_DIRECTORY))
+            .collect()
     }
 }
 
 /// The directory of a Claude Code plugin that holds its skills, which
-/// [`SpawnSettings::skill_root`] names.
+/// [`SpawnSettings::skill_roots`] names.
 pub const SKILLS_DIRECTORY: &str = "skills";
 
 /// A program that starts `claude` for the daemon, such as an OS sandbox.
@@ -334,6 +332,21 @@ impl fmt::Display for PermissionMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// Keeps every supplied plugin root in caller order, including the empty case.
+#[test]
+fn skill_roots_keep_every_plugin() {
+    let settings = SpawnSettings::new("/workspace");
+    assert_eq!(settings.skill_roots(), Vec::<PathBuf>::new());
+    let settings = SpawnSettings {
+        skills: vec!["/one".into(), "/two".into()],
+        ..settings
+    };
+    assert_eq!(
+        settings.skill_roots(),
+        vec![PathBuf::from("/one/skills"), PathBuf::from("/two/skills")]
+    );
 }
 
 #[cfg(test)]

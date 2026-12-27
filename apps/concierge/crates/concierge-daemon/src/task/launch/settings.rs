@@ -35,6 +35,8 @@ pub(super) struct Places<'a> {
 ///   and may do, and names the Scratch, so the files Claude makes land
 ///   where the daemon looks for Outputs. `surroundings` adds the terminal
 ///   client and the Run.
+/// - The daemon decides approval requests, so Claude asks wherever the user's rules
+///   leave a decision open, regardless of their default mode.
 /// - A Codex Task below Full access keeps its databases and logs in a
 ///   directory of its own, since its sandbox doesn't show those in Codex's
 ///   home; at Full access it uses the user's (ADR 0087).
@@ -66,13 +68,8 @@ pub(super) fn settings(
             places.scratch,
             surroundings,
         )),
-        // The daemon decides every permission request by the Approval
-        // mode, so `claude` asks about everything the user's own rules
-        // don't settle, whatever mode their settings pick.
         permission_mode: Some(PermissionMode::Default),
         chrome: task.access().grants().contains(Grant::BrowserControl),
-        // Checked when it was picked, and passed as `--model=<model>`, so
-        // it stays a value whatever it holds.
         model: task.model().map(ToString::to_string),
         effort: task.thinking_level(),
         state_directory: places
@@ -81,7 +78,7 @@ pub(super) fn settings(
                 task.harness() == Harness::Codex && task.access().level() != AccessLevel::FullAccess
             })
             .map(Path::to_owned),
-        skills: places.skills.map(Path::to_owned),
+        skills: places.skills.map(Path::to_owned).into_iter().collect(),
         ..SpawnSettings::new(working_directory)
     })
 }

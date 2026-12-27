@@ -107,10 +107,10 @@ impl CodexBackend {
         let mut session = spawn(&self.codex, self.ledger.clone(), settings, id).await?;
         match handshake(&mut session).await {
             Ok(()) => {}
-            // Dropping the session kills the process.
             Err(Step::Failed(error)) => return Err(error),
             Err(Step::Exited(why)) => return Err(exited(session, why).await),
         }
+        register_skills(&mut session, settings).await;
         list_skills(&mut session, &settings.working_directory).await;
         let options = std::mem::take(&mut session.options);
         if let Err(error) = session.stop().await {
@@ -424,6 +424,20 @@ async fn handshake(session: &mut CodexSession) -> Result<(), Step> {
     Ok(())
 }
 
+/// Registers every plugin in `settings` before listing skills on `session`.
+/// Logs a registration refusal while preserving the user's ordinary skills.
+async fn register_skills(session: &mut CodexSession, settings: &SpawnSettings) {
+    if !settings.skills.is_empty() {
+        let roots = json!({"extraRoots": settings.skill_roots()});
+        if let Err(error) = session
+            .call("skills/extraRoots/set", roots, REQUEST_TIMEOUT)
+            .await
+        {
+            tracing::warn!(%error, "Codex didn't take the additional skills roots; going ahead without them");
+        }
+    }
+}
+
 /// Lists the skills Codex offers in `directory` as the session's slash
 /// commands, for the translator to load the one a message names. A Codex
 /// that can't list them still runs, with none.
@@ -451,15 +465,7 @@ async fn open_thread(
     opening: &Opening,
     mcp_servers: serde_json::Map<String, Value>,
 ) -> Result<(), Step> {
-    if let Some(root) = settings.skill_root() {
-        let roots = json!({"extraRoots": [root.to_string_lossy()]});
-        if let Err(error) = session
-            .call("skills/extraRoots/set", roots, REQUEST_TIMEOUT)
-            .await
-        {
-            tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
-        }
-    }
+    register_skills(session, settings).await;
     list_skills(session, &settings.working_directory).await;
     let effective = user_config(session, settings).await?;
     let servers = config::layer_servers(config::ask_on_users_servers(&effective), mcp_servers);

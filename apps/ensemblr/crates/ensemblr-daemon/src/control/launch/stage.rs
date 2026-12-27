@@ -1,5 +1,5 @@
 //! The files a launch points at, under the daemon's data directory's
-//! `control/`: the `ensemblr` skill's plugin and the Pi extension, each in
+//! `control/`: the `ensemblr` and Factory plugins and the Pi extension, each in
 //! a directory named by its content's hash (written once, through a
 //! temporary directory and a rename, so a running process never sees one
 //! half written); a Pi Session's tools file, written `0600`. Nothing goes into the user's own setup.
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_control::audience::Audience;
 use ensemblr_control::{plugin, server as control};
-use ensemblr_core::SessionId;
+use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_host::files::write_private;
 use ensemblr_policy::Spelling;
 use serde_json::Value;
@@ -27,10 +27,34 @@ fn root(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("control")
 }
 
-/// The staged `ensemblr` plugin, for `SpawnSettings::skills`; `None` when it
-/// can't be written.
-pub(super) fn plugin(shared: &Shared) -> Option<PathBuf> {
-    logged(stage(&root(shared).join("plugin"), plugin::FILES), "plugin")
+/// Stages both plugins below the control root in `shared`, independently for `harness`.
+/// Returns every plugin that could be written, without making one failure hide the other.
+pub(super) fn plugins(shared: &Shared, harness: HarnessId) -> Vec<PathBuf> {
+    plugins_at(&root(shared), harness)
+}
+
+/// Stages the bundled plugins under `directory` for `harness`, deriving Pi's variant from the table.
+/// Returns successful directories in plugin order.
+fn plugins_at(directory: &Path, harness: HarnessId) -> Vec<PathBuf> {
+    let pi_files;
+    let pi_refs;
+    let factory = if harness == HarnessId::Pi {
+        pi_files = ensemblr_pi::factory::files(ensemblr_control::factory::FILES);
+        pi_refs = pi_files
+            .iter()
+            .map(|(path, text)| (*path, text.as_str()))
+            .collect::<Vec<_>>();
+        pi_refs.as_slice()
+    } else {
+        ensemblr_control::factory::FILES
+    };
+    [
+        logged(stage(&directory.join("plugin"), plugin::FILES), "plugin"),
+        logged(stage(&directory.join("factory"), factory), "factory"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The staged Pi extension, for `SpawnSettings::extensions`.
@@ -83,7 +107,11 @@ fn logged<T>(result: io::Result<T>, what: &str) -> Option<T> {
 }
 
 /// `files` in a directory of `parent` named by their hash, written if it
-/// isn't there yet.
+/// isn't there yet. Concurrent writers use separate temporary directories; the first rename wins.
+///
+/// # Errors
+///
+/// Returns the filesystem error if writing the files or renaming their directory fails.
 fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
     let mut hasher = Sha256::new();
     for (name, text) in files {
@@ -104,8 +132,6 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
     if target.is_dir() {
         return Ok(target);
     }
-    // One per attempt: two starts staging the same files at once each
-    // write their own, and the first rename wins.
     let temporary = parent.join(format!(".{name}.{}", uuid::Uuid::now_v7().simple()));
     for (file, text) in files {
         let path = temporary.join(file);
@@ -116,13 +142,39 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
     }
     match fs::rename(&temporary, &target) {
         Ok(()) => Ok(target),
-        // Another start staged the same files first.
         Err(_) if target.is_dir() => {
             fs::remove_dir_all(&temporary)?;
             Ok(target)
         }
         Err(error) => Err(error),
     }
+}
+
+/// Proves either staging failure leaves the other plugin available.
+#[test]
+fn plugins_stage_independently() {
+    for failed in ["plugin", "factory"] {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(failed), "blocked").unwrap();
+        let staged = plugins_at(root.path(), HarnessId::ClaudeCode);
+        assert_eq!(staged.len(), 1);
+        assert!(staged[0].join(".claude-plugin/plugin.json").is_file());
+        assert!(!staged[0].starts_with(root.path().join(failed)));
+    }
+}
+
+/// Proves Pi's derived content gets a separate hash while the other plugin stays identical.
+#[test]
+fn pi_factory_staging_preserves_sibling_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let native = plugins_at(root.path(), HarnessId::ClaudeCode);
+    let pi = plugins_at(root.path(), HarnessId::Pi);
+    assert_eq!(native[0], pi[0]);
+    assert_ne!(native[1], pi[1]);
+    let original = fs::read_to_string(native[1].join("skills/build/SKILL.md")).unwrap();
+    let derived = fs::read_to_string(pi[1].join("skills/build/SKILL.md")).unwrap();
+    assert_ne!(original, derived);
+    assert!(pi[1].join("packs/generic/PACK.md").is_file());
 }
 
 #[cfg(test)]
