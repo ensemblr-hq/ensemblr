@@ -59,6 +59,28 @@ async fn a_new_issue_waits_until_the_batchs_session_is_done() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_batch_block_waits_for_the_session_of_its_old_name() {
+    let rig = Rig::new("pickup-long", &batch_block("work", "ready")).await;
+    on_github(&rig, &[github_issue(1, "ready")]);
+    rig.enable(rig.project, "work").await;
+    let first = one_batch(&rig.pick("work").await, &["#1"]);
+    rig.running(&first).await;
+    rig.fixture.write_settings(&batch_block("job", "Ready"));
+    rig.fixture.push_main("rename the block");
+    rig.enable(rig.project, "job").await;
+    on_github(&rig, &[github_issue(1, "ready"), github_issue(2, "ready")]);
+
+    let busy = rig.run_now("job").await;
+
+    assert_eq!(busy.started, [], "{busy:#?}");
+    assert_taken(&busy, &first);
+
+    rig.interrupt(&first).await;
+    one_batch(&rig.run_now("job").await, &["#2"]);
+    rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_idle_batch_hands_its_issues_on_and_keeps_them_from_its_own_block() {
     let settings = batch_block("triage", "Todo")
         + &block("build", "Build", PROMPT)

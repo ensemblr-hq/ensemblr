@@ -563,19 +563,26 @@ fn not_made(
 }
 
 /// [`allowed`], for a Workspace about to be made: a batch block also makes none
-/// while a Session it started is at work, so issues that come in meanwhile wait
-/// to be taken together (ADR 0281).
+/// while a Session it started is at work, under an earlier name too, so issues
+/// that come in meanwhile wait to be taken together (ADR 0281).
 ///
 /// # Errors
 ///
-/// What [`allowed`] fails with, and [`Barred::Full`] for such a Session.
+/// What [`allowed`] fails with, [`Barred::Stop`] when the reports can't be read,
+/// and [`Barred::Full`] for such a Session.
 fn may_create(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
     allowed(shared, pass, used)?;
+    if !pass.declared.batch {
+        return Ok(());
+    }
+    let block = (pass.automation, pass.declared.issues.as_str());
+    let kept = report::kept(&shared.state.store(), Some(pass.project)).map_err(store_failed)?;
     let own = |picked: &PickedSession| {
-        (picked.by.project, picked.by.automation) == (pass.project, pass.automation)
+        picked.by.project == pass.project
             && at_work(shared, picked.session)
+            && !taken::of_another_block(shared, picked, block, &kept)
     };
-    if pass.declared.batch && picked_sessions(shared).iter().any(own) {
+    if picked_sessions(shared).iter().any(own) {
         return Err(Barred::Full);
     }
     Ok(())

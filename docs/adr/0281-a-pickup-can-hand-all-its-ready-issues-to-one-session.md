@@ -21,7 +21,7 @@ batch = true
 - A batch takes one place of the Project's limit.
 - The issues past the twentieth are left out as over the limit, and a later run takes them.
 
-**A batch block starts nothing while a Session it started is at work.** Issues that become ready meanwhile are left out as over the limit and are taken together once that Session is idle. Otherwise every interval would open a batch of one. This is checked under the Project's gate before the creation and again right before the Workspace is recorded.
+**A batch block starts nothing while a Session it started is at work.** Its own Sessions are told by the ready marker as well as the name, as ADR 0280 has it, so renaming the block opens no second batch. Issues that become ready meanwhile are left out as over the limit and are taken together once that Session is idle. Otherwise every interval would open a batch of one. This is checked under the Project's gate before the creation and again right before the Workspace is recorded.
 
 **The Workspace is made from the default branch and lists its issues.** Its source is `DefaultBranch`, since no single issue is what it came from. It is first named after the automation. The issues, each its link and its tracker's identity, are in a new field, `issues`, of the `Created` event and of the Workspace.
 
