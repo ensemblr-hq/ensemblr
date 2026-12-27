@@ -11,7 +11,7 @@ Answer every line that applies as `PASS`, `FAIL: <reason>` or `UNVERIFIABLE: <re
 
 ## UI
 
-- V10: The changed view is captured at every width and theme of the matrix, per reachable state, opened and passes. Ensemblr: `ENSEMBLR_PACK=review ENSEMBLR_SCENES=<prefix> just ui-snapshots-fast ensemblr`; leave `ENSEMBLR_PACK` out for a scene that is Linux-only or has a fixed size, which the review pack skips. Concierge: `CONCIERGE_SCENES=<names> just ui-snapshots-fast concierge`. A scene with a fixed size, as most of Concierge's have, is captured at that size alone; Concierge's `ensemblr-connector` scenes come in every size. A reachable state without a scene gets one. Proof: screenshots and `verdict.md`.
+- V10: The changed view is captured in both themes, per reachable state, opened and passes: an Ensemblr view at every width of the matrix, a Concierge view at the sizes its scenes have. Ensemblr: `ENSEMBLR_PACK=review ENSEMBLR_SCENES=<prefix> just ui-snapshots-fast ensemblr`; leave `ENSEMBLR_PACK` out for a scene that is Linux-only or has a fixed size, which the review pack skips. Concierge: `CONCIERGE_SCENES=<names> just ui-snapshots-fast concierge`. A reachable state without a scene gets one. Proof: screenshots and `verdict.md`.
 - V11: Every new action works from the keyboard and shows focus. Proof: a `focus` capture or the UI test that presses the keys.
 - V12: Colors and sizes come from the theme and component sizes, with no literal color. Proof: the diff.
 
@@ -28,6 +28,6 @@ Answer every line that applies as `PASS`, `FAIL: <reason>` or `UNVERIFIABLE: <re
 A change that touches one of these paths is a UI change: every width, state and theme it can reach gets a screenshot and a verdict.
 
 - Paths: `apps/ensemblr/crates/ensemblr-app/src/ui/**`, `apps/ensemblr/crates/ensemblr-app/src/strings/**`, `apps/ensemblr/crates/ensemblr-app/locales/**`, `apps/ensemblr/crates/ensemblr-app/assets/**`, `apps/concierge/crates/concierge-app/src/ui/**`, `apps/concierge/crates/concierge-app/locales/**`, `crates/ensemblr-ui/src/**`, `crates/ensemblr-ui/locales/**`, `crates/ensemblr-ui/assets/**`
-- Widths: 960, 1440, 2560
+- Widths: 960, 1440, 2560 for Ensemblr; a Concierge scene has its own sizes
 - States: default, hover, focus, open, loading, empty, error
 - Themes: light, dark
