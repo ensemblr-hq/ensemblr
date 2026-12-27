@@ -25,7 +25,7 @@ An issue whose author can't write to the repository goes under no master: you wr
 
   One line per sub-issue, in build order; "Needs" only where it does. Criteria and assumptions stay in the sub-issue's triage comment.
 
-**It is a master** when it is open and has both the title prefix and the body heading, and on GitHub and GitLab your own account wrote it. Linear's and Kaneo's tools name no author, so there an issue with an [outside origin](trackers.md#who-decides) is no master.
+**It is a master** when it is open and has both the title prefix and the body heading, and on GitHub and GitLab your own account wrote it. Linear's and Kaneo's tools name no author, so there an issue with [outside intake](trackers.md#who-decides) is no master.
 
 **It is marked ready** once, on Linear and Kaneo, its state is neither parked nor the triage marker, or, on GitHub and GitLab, its label events show that the `implement` label was set.
 
