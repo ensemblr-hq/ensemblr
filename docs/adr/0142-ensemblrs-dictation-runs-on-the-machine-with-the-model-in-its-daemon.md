@@ -1,5 +1,7 @@
 # Ensemblr's dictation runs on the Machine, with the model in its daemon
 
+Amended by ADR 0288: transcribe.cpp replaces whisper.cpp, Cohere Transcribe 2 Nano is the default model and Whisper base.en stays as a choice.
+
 Partly supersedes ADR 0107 and ADR 0027. Ensemblr 0.2 dictated through an OpenAI-compatible transcription endpoint: `config.json` held `app.dictation.baseUrl`, `app.dictation.model` and `app.dictation.language`, and an API key was to live in the keychain. The new Ensemblr copied the keys (ADR 0107) and had no microphone yet. The owner wants what Concierge does instead: a local Whisper model, so speech never leaves the Machine and there is no account or key to keep. Concierge records and transcribes in its Linux UI (ADR 0027) and leaves macOS to the system's dictation. Ensemblr runs on both, and its daemon owns behaviour (ADR 0105).
 
 ## Decision

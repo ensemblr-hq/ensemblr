@@ -363,10 +363,10 @@ unicode-normalization = "0.1.26"
 # Core only parses and formats ids, so no default features and no randomness.
 # A crate that generates ids turns on `v4` or `v7` itself.
 uuid = { version = "1.27.0", default-features = false, features = ["std"] }
-# Dictation (ADR 0027, 0142). whisper.cpp, built from source by
-# whisper-rs-sys with CMake, a C++ compiler and bindgen; CPU only, so no GPU
-# features. `.cargo/config.toml` sets the instruction set GGML targets.
-whisper-rs = "0.16.0"
+# Dictation (ADR 0027, 0142, 0288). transcribe.cpp, built from source by
+# transcribe-cpp-sys with CMake and a C++ compiler; CPU only, so no GPU
+# toolkit. `.cargo/config.toml` pins the instruction set it is built for.
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 # Dictation's microphone on macOS, through Core Audio (ADR 0142). Linux
 # records through PipeWire instead.
 cpal = "0.18.2"
@@ -461,6 +461,12 @@ debug = false
 # The bundled SQLite is C compiled by a build script. Optimise it in debug
 # builds too, or tests and a dev daemon search at a fraction of real speed.
 [profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+# Dictation hashes its model, up to 503 MB, before every load: over ten
+# seconds at -O0, well under one optimised. (transcribe.cpp's C++ is built
+# Release by its own build script in every profile.)
+[profile.dev.package.sha2]
 opt-level = 3
 
 # jemalloc's `configure` probes with -Werror, and at -O0 the Nix shell's

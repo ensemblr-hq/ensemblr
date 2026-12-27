@@ -25,6 +25,7 @@ use gpui_component::{
 };
 
 use crate::parts::Dense as _;
+use ensemblr_base::SpeechModelId;
 use ensemblr_lang::Msg;
 
 use crate::tooltip::Tipped as _;
@@ -32,9 +33,6 @@ use crate::type_ramp::TypeRamp as _;
 use crate::words::{msg, tr, tr_with};
 
 pub use hold::{Hold, Stage};
-
-/// What the composer asks before the first download.
-pub const DOWNLOAD_QUESTION: Msg = msg("ui-dictation-download-question");
 
 /// What the composer says while a recording is transcribed.
 pub const TRANSCRIBING: Msg = msg("ui-dictation-transcribing");
@@ -61,7 +59,10 @@ pub enum Voice {
     /// Nothing going on.
     Idle,
     /// Asking before the model downloads.
-    Confirming,
+    Confirming {
+        /// The model's size in bytes.
+        size: u64,
+    },
     /// The model is downloading; `ours` is false while a download this
     /// composer didn't start runs.
     Downloading {
@@ -235,13 +236,13 @@ pub fn status(voice: &Voice, actions: &Actions, cx: &App) -> Option<AnyElement> 
         .text_body();
     let element = match voice {
         Voice::Idle => return None,
-        Voice::Confirming => line
+        Voice::Confirming { size } => line
             .child(
                 Icon::new(IconName::Mic)
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(words(DOWNLOAD_QUESTION))
+            .child(words(download_question(*size)))
             .child(
                 h_flex()
                     .flex_none()
@@ -275,6 +276,31 @@ pub fn status(voice: &Voice, actions: &Actions, cx: &App) -> Option<AnyElement> 
         } => failure(message, *notice, *retry, actions, cx),
     };
     Some(element)
+}
+
+/// What the composer asks before downloading a model of `size` bytes.
+#[must_use]
+pub fn download_question(size: u64) -> String {
+    let args = [("size", size_label(size).into())];
+    tr_with("ui-dictation-download-question", &args)
+}
+
+/// What Settings calls the speech model `id` names.
+#[must_use]
+pub const fn model_name(id: SpeechModelId) -> Msg {
+    match id {
+        SpeechModelId::CohereTranscribe2Nano => msg("ui-dictation-model-cohere"),
+        SpeechModelId::WhisperBaseEn => msg("ui-dictation-model-whisper"),
+    }
+}
+
+/// The one line that says which languages the model `id` names hears.
+#[must_use]
+pub const fn model_description(id: SpeechModelId) -> Msg {
+    match id {
+        SpeechModelId::CohereTranscribe2Nano => msg("ui-dictation-model-cohere-about"),
+        SpeechModelId::WhisperBaseEn => msg("ui-dictation-model-whisper-about"),
+    }
 }
 
 /// The time recorded, as `m:ss`.
@@ -504,8 +530,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        DOT, dot_size, elapsed_label, progress_fraction, progress_label, ring_opacity, size_label,
-        spaced_insert,
+        DOT, dot_size, download_question, elapsed_label, progress_fraction, progress_label,
+        ring_opacity, size_label, spaced_insert,
     };
 
     const MIB: u64 = 1024 * 1024;
@@ -525,6 +551,14 @@ mod tests {
         assert!((progress_fraction(50, 100) - 0.5).abs() < f32::EPSILON);
         assert!((progress_fraction(200, 100) - 1.).abs() < f32::EPSILON);
         assert!(progress_fraction(1, 0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_download_question_names_the_size_of_the_model_it_would_fetch() {
+        assert_eq!(
+            download_question(527_797_280),
+            "Download the 503 MB speech model? It stays on this machine."
+        );
     }
 
     #[test]

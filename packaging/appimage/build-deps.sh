@@ -38,8 +38,8 @@ packages=(
     libclang-dev
     libpipewire-0.3-dev
     libspa-0.2-dev
-    # Dictation (ADR 0027): whisper-rs-sys builds whisper.cpp from source
-    # with CMake and build-essential's g++, and bindgen over its headers.
+    # Dictation (ADR 0027, 0288): transcribe-cpp-sys builds transcribe.cpp
+    # from source with CMake and build-essential's g++.
     cmake
 )
 

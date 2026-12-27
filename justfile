@@ -338,7 +338,7 @@ test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_pi::/)' --no-capture
 
 # Needs a microphone and downloads the speech model, so `check` and CI never
-# run it. Record five seconds of speech and transcribe it with whisper.cpp.
+# run it. Record five seconds of speech and transcribe it with transcribe.cpp.
 [linux]
 test-live-dictation:
     CONCIERGE_LIVE_DICTATION=1 cargo nextest run -p ensemblr-dictation --locked --test live --no-capture

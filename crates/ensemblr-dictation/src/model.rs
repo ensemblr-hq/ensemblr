@@ -1,13 +1,17 @@
-//! The speech model: which one, where it comes from, where it's kept and
-//! whether it's there yet.
+//! The speech models: where each comes from, where it's kept and whether
+//! it's there yet.
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// A whisper.cpp model in GGML format, pinned by URL, size and checksum.
+use ensemblr_base::SpeechModelId;
+
+/// A speech model transcribe.cpp runs, pinned by URL, size and checksum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Model {
+    /// Which of the models it is.
+    pub id: SpeechModelId,
     /// The file name it's kept under.
     pub file_name: &'static str,
     /// Where it downloads from: a fixed revision, so the bytes never change
@@ -19,22 +23,50 @@ pub struct Model {
     pub sha256: &'static str,
 }
 
-/// The model dictation uses: Whisper base, English only, quantised to 8
-/// bits. 78 MiB, within a word error rate or so of the full-precision
-/// model at half the size, and fast enough on a laptop CPU to transcribe
-/// a minute of speech in a few seconds.
+/// Whisper base, English only, quantised to 8 bits, as whisper.cpp's GGML
+/// file, which transcribe.cpp reads. 78 MB, within a word error rate or so
+/// of the full-precision model at half the size.
 ///
 /// To change it, take the file's size and its `lfs.oid` (the SHA-256) from
 /// <https://huggingface.co/api/models/ggerganov/whisper.cpp/tree/main>, and
 /// the repository's current commit from
 /// <https://huggingface.co/api/models/ggerganov/whisper.cpp> for the URL.
 pub const BASE_EN: Model = Model {
+    id: SpeechModelId::WhisperBaseEn,
     file_name: "ggml-base.en-q8_0.bin",
     url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/\
           5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q8_0.bin",
     size: 81_781_811,
     sha256: "a4d4a0768075e13cfd7e19df3ae2dbc4a68d37d36a7dad45e8410c9a34f8c87e",
 };
+
+/// Cohere Transcribe 2 Nano, quantised to 8 bits, the default: fourteen
+/// languages in 503 MB.
+///
+/// To change it, take the file's size and its `lfs.oid` (the SHA-256) from
+/// <https://huggingface.co/api/models/handy-computer/cohere-transcribe-2.0-nano-gguf/tree/main>,
+/// and the repository's current commit from
+/// <https://huggingface.co/api/models/handy-computer/cohere-transcribe-2.0-nano-gguf>
+/// for the URL.
+pub const COHERE_TRANSCRIBE_2_NANO: Model = Model {
+    id: SpeechModelId::CohereTranscribe2Nano,
+    file_name: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+    url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/\
+          e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
+    size: 527_797_280,
+    sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+};
+
+impl Model {
+    /// The pinned model `id` names.
+    #[must_use]
+    pub const fn of(id: SpeechModelId) -> Self {
+        match id {
+            SpeechModelId::CohereTranscribe2Nano => COHERE_TRANSCRIBE_2_NANO,
+            SpeechModelId::WhisperBaseEn => BASE_EN,
+        }
+    }
+}
 
 /// Whether the model is on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +131,9 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{BASE_EN, ModelState, models_directory, partial_path, state};
+    use ensemblr_base::SpeechModelId;
+
+    use super::{Model, ModelState, models_directory, partial_path, state};
 
     #[test]
     fn models_live_under_xdg_data_home_when_it_is_absolute() {
@@ -162,16 +196,20 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_model_names_a_fixed_revision_and_a_full_checksum() {
-        assert!(BASE_EN.url.starts_with("https://huggingface.co/"));
-        assert!(BASE_EN.url.ends_with(BASE_EN.file_name));
-        assert!(!BASE_EN.url.contains("/resolve/main/"));
-        assert_eq!(BASE_EN.sha256.len(), 64);
-        assert!(
-            BASE_EN
-                .sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        );
+    fn each_pinned_model_names_a_fixed_revision_and_a_full_checksum() {
+        for id in SpeechModelId::ALL {
+            let model = Model::of(id);
+            assert_eq!(model.id, id);
+            assert!(model.url.starts_with("https://huggingface.co/"));
+            assert!(model.url.ends_with(model.file_name));
+            assert!(!model.url.contains("/resolve/main/"));
+            assert_eq!(model.sha256.len(), 64);
+            assert!(
+                model
+                    .sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            );
+        }
     }
 }
