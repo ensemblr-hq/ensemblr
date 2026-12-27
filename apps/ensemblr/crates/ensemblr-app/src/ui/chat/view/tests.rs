@@ -1086,6 +1086,17 @@ fn the_strip_keeps_a_gap_before_n_more_and_new_tab_on_the_labels_line(cx: &mut T
 }
 
 #[gpui::test]
+fn the_closed_tabs_button_sits_in_the_middle_of_the_strip(cx: &mut TestAppContext) {
+    let mut closed = session(2, SessionState::Closed, 0);
+    closed.closed_at = Some(1);
+    let app = offline(vec![session(1, SessionState::Idle, 0), closed], cx);
+    let (_chat, cx) = window(&app, cx);
+    let button = bounds_of("chat-tabs-closed-button", cx);
+    let tab = bounds_of("chat-tab-0", cx);
+    assert_eq!(button.top() - tab.top(), tab.bottom() - button.bottom());
+}
+
+#[gpui::test]
 fn a_preview_tab_is_the_strips_tab_with_its_close_where_a_chat_tabs_is(cx: &mut TestAppContext) {
     let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
     let (chat, cx) = window(&app, cx);

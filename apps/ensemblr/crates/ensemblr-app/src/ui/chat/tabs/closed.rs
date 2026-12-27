@@ -44,8 +44,9 @@ const ROW_INSET: f32 = 32.;
 const ROW_GROUP: &str = "chat-tabs-closed-row";
 
 impl TabStrip {
-    /// The Closed tabs button, a strip control as + and "N more" are, its
-    /// list dropping under it below the strip, right-aligned.
+    /// The Closed tabs button, sized as + and "N more" are but alone at the
+    /// strip's end, so centred in the strip rather than on the labels' line;
+    /// its list drops under it below the strip, right-aligned.
     /// `cx` reads the strip.
     pub(super) fn closed_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let open = self.closed_menu.clone();
@@ -77,7 +78,7 @@ impl TabStrip {
             .when_some(open, |popover, menu| {
                 popover.content(move |_, _, _| menu.clone())
             });
-        tab_strip::control_slot().child(popover)
+        tab_strip::control_slot().pb_0().child(popover)
     }
 
     /// Opens the Closed tabs list under its button.
