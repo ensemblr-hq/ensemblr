@@ -7,6 +7,7 @@ struct World {
     fake: Fake,
     fixture: Fixture,
     origin: Origin,
+    account: TrackerAccountRef,
 }
 
 impl World {
@@ -27,7 +28,7 @@ impl World {
             ],
         ));
         let shared = &fixture.shared;
-        case.sign_in(shared, &fake, "org-a").await;
+        let account = case.sign_in(shared, &fake, "org-a").await;
         let workspace = &shared.control.policy.workspace;
         workspace.linear.connect(case.implementation());
         workspace.kaneo.connect(case.implementation());
@@ -37,6 +38,7 @@ impl World {
             fake,
             fixture,
             origin,
+            account,
         }
     }
 
@@ -174,4 +176,46 @@ async fn a_linear_issue_read_names_its_project() {
             .unwrap()
             .contains_key("project")
     );
+}
+
+/// The app's own issue read shows no parent, so it spends no request of
+/// Kaneo's window on one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_that_shows_no_parent_asks_for_no_relations() {
+    let world = World::start(Case::Kaneo).await;
+
+    let read = world
+        .case
+        .implementation()
+        .issue(
+            &world.fixture.shared,
+            Some(world.account),
+            "a-1",
+            ReadDepth::Detail,
+        )
+        .await;
+
+    assert!(read.is_ok(), "{read:?}");
+    assert_eq!(world.fake.relation_reads(), 0);
+}
+
+/// On a Kaneo instance without task relations `get_issue` still answers, with
+/// no `parent` to claim, and naming a parent fails before anything is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kaneo_without_relations_keeps_reading_and_fails_the_parent() {
+    let world = World::start(Case::Kaneo).await;
+    world.fake.drop_relations();
+
+    let read = world.read("ENG-1").await;
+    assert!(!read.as_object().unwrap().contains_key("parent"), "{read}");
+    let writes = world.fake.writes();
+    let reply = world
+        .run(
+            Op::LinearUpdateIssue,
+            json!({"issueId": "ENG-2", "parentId": "ENG-1", "title": "Unwritten"}),
+        )
+        .await;
+
+    assert_eq!(reply["status"], "failed", "{reply}");
+    assert_eq!(world.fake.writes(), writes);
 }

@@ -69,6 +69,7 @@ pub(super) fn issue(
             .as_deref()
             .map(|text| strip_signatures_in(text, &host)),
         cycle: found.cycle.as_ref().and_then(|cycle| cycle.name.clone()),
+        parent_unavailable: false,
         parent: found.parent.as_ref().map(|parent| Parent {
             id: parent.id.clone(),
             identifier: parent.identifier.clone(),

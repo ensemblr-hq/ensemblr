@@ -229,6 +229,24 @@ impl Fake {
             pair.0.rate_limit(10_000);
         }
     }
+    /// Counts the relation reads the first Kaneo organization was asked for.
+    pub(super) fn relation_reads(&self) -> usize {
+        match self {
+            Self::Linear(_) => 0,
+            Self::Kaneo(pair) => pair
+                .0
+                .requests()
+                .iter()
+                .filter(|r| r.starts_with("GET /task-relation/"))
+                .count(),
+        }
+    }
+    /// Takes the relation read away from the first Kaneo instance.
+    pub(super) fn drop_relations(&self) {
+        if let Self::Kaneo(pair) = self {
+            pair.0.drop_operation("GET", "/task-relation/{taskId}");
+        }
+    }
     /// Counts the writes the first organization was asked for that change an
     /// issue or its relations.
     pub(super) fn writes(&self) -> usize {

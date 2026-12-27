@@ -77,6 +77,16 @@ fn relations(d: &mut Data, method: &str, clean: &str, body: Option<Value>) -> (S
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    let gone = d
+        .dropped
+        .iter()
+        .any(|op| op == "GET /task-relation/{taskId}");
+    if method == "GET" && gone {
+        return (
+            StatusCode::NOT_FOUND,
+            json!({"message":"not found","code":"NOT_FOUND"}),
+        );
+    }
     let answer = match method {
         "GET" => {
             let related = |id: &Value| {

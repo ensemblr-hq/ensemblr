@@ -602,7 +602,7 @@ Requires the owning `organization`. Searches that organization's issues by `quer
 
 Op `kaneoGetIssue`. Gate: read. Withheld from nobody.
 
-Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. Check `status` first: `not-connected` isn't an empty answer.
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. The answer has no `parent` on an instance without task relations. Check `status` first: `not-connected` isn't an empty answer.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

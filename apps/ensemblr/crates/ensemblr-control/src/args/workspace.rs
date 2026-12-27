@@ -582,7 +582,7 @@ fn new_issue(args: &LinearCreateIssue) -> Result<(), Envelope> {
 }
 
 /// Refuses an issue update in `args` that changes nothing or passes a limit.
-/// 
+///
 /// # Errors
 /// Returns the invalid-arguments answer.
 fn issue_change(args: &LinearUpdateIssue) -> Result<(), Envelope> {

@@ -8,7 +8,9 @@ pub struct Operation {
     pub method: &'static str,
     pub path: &'static str,
 }
-/// Operations actually used by Ensemblr.
+/// Operations actually used by Ensemblr, without the `/task-relation` routes:
+/// only the parent tools call them, and an instance lacking them stays
+/// connected.
 pub const REQUIRED: &[Operation] = &[
     Operation {
         method: "GET",
@@ -85,18 +87,6 @@ pub const REQUIRED: &[Operation] = &[
     Operation {
         method: "POST",
         path: "/comment/{taskId}",
-    },
-    Operation {
-        method: "GET",
-        path: "/task-relation/{taskId}",
-    },
-    Operation {
-        method: "POST",
-        path: "/task-relation",
-    },
-    Operation {
-        method: "DELETE",
-        path: "/task-relation/{id}",
     },
 ];
 /// Checks parsed `OpenAPI` paths for every required operation.

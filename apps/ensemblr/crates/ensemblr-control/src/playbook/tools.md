@@ -205,7 +205,7 @@ The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `
 Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `{tool:kaneo_get_issue}` reads one issue whole; `{tool:kaneo_get_metadata}` has the ids of teams, states, users, projects and labels.
 
 ## kaneoGetIssue
-Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. Check `status` first: `not-connected` isn't an empty answer.
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. The answer has no `parent` on an instance without task relations. Check `status` first: `not-connected` isn't an empty answer.
 
 ## kaneoGetMetadata
 Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `teams` are numbering projects and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.

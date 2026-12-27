@@ -34,6 +34,9 @@ pub(crate) struct Issue {
     /// Its parent, as a detail read finds it; `get_issue` alone answers it.
     #[serde(skip)]
     pub(crate) parent: Option<Parent>,
+    /// The instance answers no task relations, so `parent` says nothing.
+    #[serde(skip)]
+    pub(crate) parent_unavailable: bool,
 }
 
 /// The issue another one is a sub-issue of.

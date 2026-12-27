@@ -225,6 +225,7 @@ pub(super) fn control(
     }
 }
 /// Reads `id`'s full detail through `account` in `shared` at `depth`.
+/// `WithParent` also reads its parent, unless the instance has no task relations.
 /// # Errors
 /// Returns service or metadata interpretation failures.
 pub(super) async fn detail(
@@ -239,7 +240,8 @@ pub(super) async fn detail(
         sync::refresh(shared, account, true).await?;
         tables = cache::tables(shared, account)?;
     }
-    let comments = if depth == super::super::tracker::ReadDepth::Detail {
+    let detailed = depth != super::super::tracker::ReadDepth::Lookup;
+    let comments = if detailed {
         if task.description_deferred == Some(true) {
             let description: serde_json::Value = call::request(
                 shared,
@@ -258,14 +260,23 @@ pub(super) async fn detail(
     } else {
         Vec::new()
     };
-    let parent = if depth == super::super::tracker::ReadDepth::Detail {
-        relations::parent(shared, account, &task.id, &tables).await?
+    let (parent, parent_unavailable) = if depth == super::super::tracker::ReadDepth::WithParent {
+        match relations::parent(shared, account, &task.id, &tables).await {
+            Ok(parent) => (parent, false),
+            Err(error)
+                if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound =>
+            {
+                (None, true)
+            }
+            Err(error) => return Err(error),
+        }
     } else {
-        None
+        (None, false)
     };
     let row = row(&accounts::get(shared, account)?, &tables, &task)?;
     let control = Issue {
         parent,
+        parent_unavailable,
         comments: comments
             .iter()
             .map(
@@ -287,7 +298,7 @@ pub(super) async fn detail(
             state_id: control.state_id.clone(),
             description: task.description.clone(),
             comments,
-            labels: if depth == super::super::tracker::ReadDepth::Detail {
+            labels: if detailed {
                 call::request::<Vec<ensemblr_kaneo::model::Label>>(
                     shared,
                     account,

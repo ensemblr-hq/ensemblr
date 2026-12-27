@@ -396,7 +396,7 @@ pub(super) async fn get_issue(
         }
     };
     let mut issue = match backend
-        .read(shared, &account, &issue_id, ReadDepth::Detail)
+        .read(shared, &account, &issue_id, ReadDepth::WithParent)
         .await
     {
         Ok(Some(issue)) => issue,
@@ -426,7 +426,9 @@ pub(super) async fn get_issue(
 /// project too; a Kaneo issue's `teamId` already is one.
 fn issue_reply(issue: &Issue, omitted: usize, organization: Option<&str>) -> Value {
     let mut shown = json!(issue);
-    shown["parent"] = json!(issue.parent);
+    if !issue.parent_unavailable {
+        shown["parent"] = json!(issue.parent);
+    }
     if organization.is_none() {
         shown["project"] = json!(issue.project.as_ref().and_then(|project| {
             project
@@ -728,10 +730,17 @@ async fn parent_change(
         Err(Trouble::NotFound) => Ok(None),
         Err(problem) => Err(trouble(problem, origin)),
     };
-    let current = read(&issue.id, ReadDepth::Detail)
+    let held = read(&issue.id, ReadDepth::WithParent)
         .await?
-        .ok_or_else(|| trouble(Trouble::NotFound, origin))?
-        .parent;
+        .ok_or_else(|| trouble(Trouble::NotFound, origin))?;
+    if held.parent_unavailable {
+        return Err(answer(
+            "failed",
+            "This Kaneo instance answers no task relations, so a parent can't be read or set \
+             there. Nothing in the call was applied.",
+        ));
+    }
+    let current = held.parent;
     if wanted.is_empty() {
         return Ok(current.map(|_| String::new()));
     }
