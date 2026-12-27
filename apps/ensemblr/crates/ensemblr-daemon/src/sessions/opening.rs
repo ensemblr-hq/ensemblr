@@ -1,4 +1,4 @@
-//! A Session's first turn: the repository's `prompts.general` goes before its
+//! A Session's turn text: the repository's `prompts.general` goes before its
 //! message, and a message that is a slash command goes ahead of everything
 //! else.
 
@@ -47,12 +47,16 @@ pub(super) fn of(
     })
 }
 
-/// What the Harness is sent for a turn: `prompt` after `preamble` as every
-/// turn is, unless the turn is an `opening`.
-pub(super) fn turn_text(opening: Option<&Opening>, preamble: Option<&str>, prompt: &str) -> String {
+/// Composes `message` for the Harness with `preamble` and any first-turn `opening`.
+/// A slash command precedes both context and attachments on every turn.
+pub(super) fn turn_text(
+    opening: Option<&Opening>,
+    preamble: Option<&str>,
+    message: &Message,
+) -> String {
     match opening {
         Some(opening) => first_turn(&opening.message, preamble, opening.general.as_deref()),
-        None => compose_turn(preamble, prompt),
+        None => first_turn(message, preamble, None),
     }
 }
 

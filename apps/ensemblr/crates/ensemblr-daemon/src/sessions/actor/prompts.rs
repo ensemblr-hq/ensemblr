@@ -309,7 +309,7 @@ impl Actor {
         let slash = self.slash_message(&message);
         let opening = opening::of(&shared, workspace, id, turn_number, &message);
         let pending = self
-            .prepare_turn_prompt(message, started, turn_number, check_plan)
+            .prepare_turn_prompt(message.clone(), started, turn_number, check_plan)
             .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
@@ -324,7 +324,7 @@ impl Actor {
         let text = if slash.is_some() {
             prompt
         } else {
-            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &prompt)
+            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &message)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
@@ -434,7 +434,7 @@ impl Actor {
             self.claimed(prompt_id),
             message.clone(),
         );
-        let text = briefed.compose();
+        let text = opening::turn_text(None, None, &briefed);
         let started = Started {
             linked: crate::links::dirs(&self.out.shared, self.out.id),
             checkpoint: None,

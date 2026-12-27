@@ -58,6 +58,7 @@ pub(crate) async fn handle(
             let commands = harness
                 .map(|harness| harnesses.commands(workspace, harness))
                 .unwrap_or_default();
+            let commands = sessions::factory::merge(commands);
             Ok(Response::ChatTab(ChatTabResponse::Commands { commands }))
         }
     }

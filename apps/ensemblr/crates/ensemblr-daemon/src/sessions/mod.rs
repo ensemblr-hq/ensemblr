@@ -47,6 +47,7 @@ mod edit;
 mod feeds;
 mod followup;
 pub(crate) use followup::recover_queues;
+pub(crate) mod factory;
 mod gate;
 mod harness;
 mod harnesses;
