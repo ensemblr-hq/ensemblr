@@ -16,10 +16,6 @@ pub enum RefreshSkip {
     NoUpstream,
     /// The local Base branch and its upstream have diverged.
     Diverged,
-    /// The Project's checkout has uncommitted changes.
-    Dirty,
-    /// Another worktree has the Base branch checked out.
-    CheckedOut,
     /// The fetch failed otherwise.
     FetchFailed,
 }
@@ -70,9 +66,6 @@ pub enum Notice {
         /// Why.
         reason: KeptBecause,
     },
-    /// The setup script didn't run: its fingerprint is unchanged.
-    #[error("setup skipped: nothing it depends on changed")]
-    SetupSkipped,
     /// The archive script failed; archiving went on.
     #[error("the archive script failed with status {status:?}")]
     ArchiveScriptFailed {

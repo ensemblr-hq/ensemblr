@@ -35,7 +35,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, v_flex};
 
-use crate::command::{Ctx, SIDEBAR_CONTEXT};
+use crate::command::SIDEBAR_CONTEXT;
 use crate::model::project::AppProject;
 use crate::model::sidebar::{self, Row};
 use crate::state::app::{AppState, Ask};
@@ -51,11 +51,18 @@ const ROW_INSET: f32 = 8.;
 /// Between a row's right edge and the menu it opens.
 const MENU_GAP: f32 = 4.;
 
+/// The sidebar's popovers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenPopover {
+    /// The footer's health summary.
+    Health,
+    /// The nav's Environments.
+    Environments,
+    /// The message bell's.
+    Inbox,
+}
+
 /// The sidebar's view.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one independent piece of view state"
-)]
 pub(crate) struct Sidebar {
     app: Entity<AppState>,
     layout: Entity<Layout>,
@@ -78,14 +85,11 @@ pub(crate) struct Sidebar {
     /// Each reachable row's focus, for ↑ and ↓ and the controls a row
     /// shows while the keyboard is on it.
     row_focus: keys::RowFocus,
-    health_open: bool,
-    /// The message bell's popover is open.
-    inbox_open: bool,
+    /// Which popover is open; one is open at a time.
+    popover: Option<OpenPopover>,
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
-    /// The Environments popover is open.
-    environments_open: bool,
     /// The Project the open menu is for: its header's.
     project_menu_for: Option<ensemblr_core::ProjectId>,
     /// Kept for as long as the view lives.
@@ -109,14 +113,23 @@ pub(crate) struct Sidebar {
 }
 
 impl Sidebar {
-    /// The sidebar of `app`, in `layout`'s order and collapse.
+    /// Returns the sidebar of `app`, in `layout`'s order and collapse, which
+    /// follows both through `cx`.
+    ///
+    /// With nothing unread the message bell is gone, and so is its popover,
+    /// which can no longer report that it closed, so the sidebar closes it. A
+    /// Workspace that arrived in a folded Project unfolds it, so its row
+    /// shows. The footer's phrase reads the setup checks too.
     pub(crate) fn new(
         app: Entity<AppState>,
         layout: Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let subscriptions = vec![
-            cx.observe(&app, |this, _, cx| {
+            cx.observe(&app, |this, app, cx| {
+                if app.read(cx).notifications().unread().is_empty() {
+                    this.set_popover_open(OpenPopover::Inbox, false, cx);
+                }
                 this.refresh(false, cx);
                 cx.notify();
             }),
@@ -130,8 +143,6 @@ impl Sidebar {
                     this.focus_asked = true;
                     cx.notify();
                 }
-                // A Workspace arrived in a folded Project: unfold it, so
-                // its row shows.
                 Ask::LastEnvironment(made) => {
                     let held = this
                         .projects
@@ -160,7 +171,6 @@ impl Sidebar {
             }),
         ];
         let mut subscriptions = subscriptions;
-        // The footer's phrase reads the setup checks too.
         if let Some(setup) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
             subscriptions.push(cx.observe(&setup, |_, _, cx| cx.notify()));
         }
@@ -184,11 +194,9 @@ impl Sidebar {
             focus_asked: false,
             focus: cx.focus_handle(),
             row_focus: keys::RowFocus::default(),
-            health_open: false,
-            inbox_open: false,
+            popover: None,
             menu: None,
             menu_for: None,
-            environments_open: false,
             project_menu_for: None,
             subscriptions,
         };
@@ -297,27 +305,16 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(pinned) = self
-            .app
-            .read(cx)
-            .store()
-            .workspace(workspace)
-            .map(|summary| summary.pinned)
+        let Some(build) =
+            menu::workspace_menu(&self.app, self.layout.read(cx).saved(), workspace, cx)
         else {
             return;
         };
-        let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
-        let app = self.app.clone();
         self.menu = Some(OpenMenu::open(
             self.beside_row(at),
             window,
             cx,
-            move |menu, window, cx| {
-                let run = menu::runner(app.clone());
-                crate::command::menus::workspace_items(
-                    menu, &ctx, workspace, pinned, &run, window, cx,
-                )
-            },
+            build,
             |this: &mut Self, cx| {
                 this.menu = None;
                 this.menu_for = None;
@@ -383,14 +380,14 @@ impl Sidebar {
         }
     }
 
-    /// What hides the rows under the open health popover, so none shows
+    /// What hides the rows under whichever popover is open, so none shows
     /// half drawn above it or peeks out below it: a fade above the
-    /// popover's top, then the sidebar's chrome down to the footer.
+    /// popover's top, then the sidebar's chrome, in `cx`'s theme, down to
+    /// the footer. `None` with no popover open, or before both the popover's
+    /// top and the list's bottom are measured.
     fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
         let (top, bottom) = (self.popover_top?, self.bottom.get()?);
-        if !(self.health_open || self.environments_open || self.inbox_open) {
-            return None;
-        }
+        self.popover?;
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
         let fade = px(ensemblr_ui::chrome::OVERLAY_FADE);
         Some(
@@ -446,40 +443,17 @@ impl Sidebar {
         .size_full()
     }
 
-    /// Opens or closes the Environments popover; one popover is open at a time.
-    pub(crate) fn set_environments_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.environments_open != open {
-            self.environments_open = open;
-            if open {
-                self.health_open = false;
-                self.inbox_open = false;
-            }
-            self.popover_top = None;
-            cx.notify();
-        }
-    }
-
-    /// Opens or closes the message bell's popover; one popover is open at a time.
-    pub(crate) fn set_inbox_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.inbox_open != open {
-            self.inbox_open = open;
-            if open {
-                self.health_open = false;
-                self.environments_open = false;
-            }
-            self.popover_top = None;
-            cx.notify();
-        }
-    }
-
-    /// Opens or closes the health popover.
-    pub(crate) fn set_health_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
-        if self.health_open != open {
-            self.health_open = open;
-            if open {
-                self.environments_open = false;
-                self.inbox_open = false;
-            }
+    /// Opens `popover` or closes it, redrawing through `cx`; opening one
+    /// closes whichever other is open, and closing one that isn't open does
+    /// nothing.
+    pub(crate) fn set_popover_open(
+        &mut self,
+        popover: OpenPopover,
+        open: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if (self.popover == Some(popover)) != open {
+            self.popover = open.then_some(popover);
             self.popover_top = None;
             cx.notify();
         }

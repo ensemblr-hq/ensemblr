@@ -14,6 +14,7 @@ pub(super) struct Script {
 }
 
 impl Script {
+    /// The script `words` make, joined with spaces, each as `part` gives it.
     fn of(words: &[Word], part: impl Fn(&Word) -> &str) -> Self {
         Self {
             text: joined(words, part),
@@ -22,14 +23,26 @@ impl Script {
     }
 }
 
-/// The script a program that runs one is given: `su -c`, `runuser -c`,
-/// `script -c`, `flock -c`, `npx -c`, `nix-shell --run`, `trap`'s action,
-/// the command after `nix ... -c`, or what `watch` runs.
-pub(super) fn script_of(name: &str, args: &[Word]) -> Option<Script> {
+/// The scripts a program that runs one is given: `su -c`, `runuser -c`,
+/// `script -c`, `npm -c`, `nix-shell --run`, `trap`'s action, the command
+/// after `nix ... -c`, or what `watch` runs. `name` is the program and `args`
+/// its arguments; returns none for any other program. A prefix that can run
+/// a script, such as `flock`, is read with the prefixes.
+pub(super) fn scripts_of(name: &str, args: &[Word]) -> Vec<Script> {
     match name {
-        "su" | "runuser" | "script" | "flock" => option_value(args, &["-c", "--command"]),
-        "npx" | "npm" => option_value(args, &["-c", "--call"]),
-        "nix-shell" => option_value(args, &["--run", "--command"]),
+        "su" | "runuser" | "script" => option_values(args, &["-c", "--command"]),
+        "npm" => option_values(args, &["-c", "--call"]),
+        "nix-shell" => option_values(args, &["--run", "--command"]),
+        name => command_script(name, args).into_iter().collect(),
+    }
+}
+
+/// The script the program `name` makes of its own `args`: `trap`'s action,
+/// the command after `nix ... -c`, `parallel`'s template or what `watch`
+/// runs. `parallel` fills `{}` in and runs its template through a shell, so
+/// that script is dynamic. `None` for any other program, or without one.
+fn command_script(name: &str, args: &[Word]) -> Option<Script> {
+    match name {
         "trap" => {
             let action = args.iter().find(|word| word.text != "--")?;
             (!action.text.starts_with('-')).then(|| Script::of(std::slice::from_ref(action), text))
@@ -42,7 +55,6 @@ pub(super) fn script_of(name: &str, args: &[Word]) -> Option<Script> {
             Some(Script::of(command, |word| &word.raw))
         }
         "parallel" => {
-            // Its quoted template runs through a shell, with `{}` filled in.
             let start = args
                 .iter()
                 .take_while(|word| word.text.starts_with('-'))
@@ -66,35 +78,34 @@ pub(super) fn script_of(name: &str, args: &[Word]) -> Option<Script> {
     }
 }
 
+/// `word` as the shell reads it.
 fn text(word: &Word) -> &str {
     &word.text
 }
 
-/// The value of the first of `names` among `args`: the word after it, or
-/// what follows `=` in a long option.
-fn option_value(args: &[Word], names: &[&str]) -> Option<Script> {
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
+/// Every value of the options `names` among `args`: the word after one, or
+/// what follows `=` in a long one. `-c` also counts in a cluster of short
+/// options, its value written onto it (`-c'rm x'`) or after it (`-lc 'rm x'`).
+pub(super) fn option_values(args: &[Word], names: &[&str]) -> Vec<Script> {
+    let value = |(at, word): (usize, &Word)| {
         let text = word.text.as_str();
-        if names.contains(&text) {
-            return words
-                .next()
-                .map(|value| Script::of(std::slice::from_ref(value), self::text));
+        let attached = if text.starts_with("--") {
+            let (name, value) = text.split_once('=').unwrap_or((text, ""));
+            names.contains(&name).then_some(value)
+        } else {
+            let cluster = text.strip_prefix('-').filter(|_| names.contains(&"-c"))?;
+            cluster.split_once('c').map(|(_, value)| value)
+        }?;
+        if attached.is_empty() {
+            let next = args.get(at + 1)?;
+            return Some(Script::of(std::slice::from_ref(next), self::text));
         }
-        let long = names.iter().filter(|name| name.starts_with("--"));
-        for name in long {
-            if let Some(value) = text
-                .strip_prefix(name)
-                .and_then(|rest| rest.strip_prefix('='))
-            {
-                return Some(Script {
-                    text: value.to_owned(),
-                    dynamic: word.dynamic,
-                });
-            }
-        }
-    }
-    None
+        Some(Script {
+            text: attached.to_owned(),
+            dynamic: word.dynamic,
+        })
+    };
+    args.iter().enumerate().filter_map(value).collect()
 }
 
 /// What a shell runs.

@@ -2,6 +2,8 @@
 //! notation's `CTRL+ALT+space`. Plain text, so its tests run anywhere; only
 //! macOS shows it.
 
+use concierge_core::capitalised;
+
 /// The modifiers in the order macOS lists them: each one's symbol and the
 /// names the XDG notation gives it.
 const MODIFIERS: [(&str, &[&str]); 4] = [
@@ -28,18 +30,8 @@ pub(super) fn mac_keys(trigger: &str) -> String {
     });
     modifiers
         .map(|(symbol, _)| (*symbol).to_owned())
-        .chain([key_name(key)])
+        .chain([capitalised(key)])
         .collect()
-}
-
-/// What a key cap says for the key `key`: a letter in upper case, a named
-/// key with a capital, such as `Space`.
-fn key_name(key: &str) -> String {
-    let mut letters = key.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().chain(letters).collect(),
-        None => String::new(),
-    }
 }
 
 #[cfg(test)]

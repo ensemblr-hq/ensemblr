@@ -225,6 +225,10 @@ impl TaskModel {
     /// out as `sent`. A message the daemon holds for another Machine's turn
     /// leaves the pending ones at once: from then on the daemon's list of
     /// held messages is what shows (ADR 0077).
+    ///
+    /// `id` names the pending message, `outcome` is the daemon's answer,
+    /// `refused` says where a refused message goes, and `sent` is its text
+    /// and files, which go back into the draft in case its box closed.
     fn delivered(
         &mut self,
         id: u64,
@@ -234,37 +238,33 @@ impl TaskModel {
         cx: &mut Context<'_, Self>,
     ) {
         self.sending = false;
-        match (outcome, refused) {
-            (Ok(outcome), Refused::StaysInHistory) => {
+        match outcome {
+            Ok(outcome) => {
                 self.unmapped_refusal = None;
                 self.hold_if_held(id, outcome);
-            }
-            (Ok(outcome), Refused::BackToDraft) => {
-                self.hold_if_held(id, outcome);
-                self.unmapped_refusal = None;
-                cx.emit(Sent);
-            }
-            (Err(rejection), Refused::StaysInHistory) => {
-                self.turn_started = None;
-                if rejection.unmapped {
-                    self.unmapped_refusal = Some(rejection.reason.clone());
-                    self.timeline.refuse_unmapped(id, rejection.reason);
-                } else {
-                    self.timeline.refuse(id, rejection.reason);
+                if matches!(refused, Refused::BackToDraft) {
+                    cx.emit(Sent);
                 }
             }
-            (Err(rejection), Refused::BackToDraft) => {
+            Err(rejection) => {
                 self.turn_started = None;
                 if rejection.unmapped {
                     self.unmapped_refusal = Some(rejection.reason.clone());
                 }
-                self.error = Some(rejection.reason);
-                self.timeline.withdraw(id);
-                // Back into the draft, in case its box closed.
-                let (text, files) = sent;
-                let task = self.id;
-                self.app
-                    .update(cx, |app, _| app.give_back_draft(task, text, files));
+                match refused {
+                    Refused::StaysInHistory if rejection.unmapped => {
+                        self.timeline.refuse_unmapped(id, rejection.reason);
+                    }
+                    Refused::StaysInHistory => self.timeline.refuse(id, rejection.reason),
+                    Refused::BackToDraft => {
+                        self.error = Some(rejection.reason);
+                        self.timeline.withdraw(id);
+                        let (text, files) = sent;
+                        let task = self.id;
+                        self.app
+                            .update(cx, |app, _| app.give_back_draft(task, text, files));
+                    }
+                }
             }
         }
         cx.notify();

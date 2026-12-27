@@ -128,6 +128,10 @@ fn a_new_change_page_names_both_branches() {
         "https://github.com/octocat/hello/compare/feat/x?expand=1"
     );
     assert_eq!(
+        new_change_url(&github(), Some("release#2"), "feat/#12-a%41"),
+        "https://github.com/octocat/hello/compare/release%232...feat/%2312-a%2541?expand=1"
+    );
+    assert_eq!(
         new_change_url(&gitlab(), Some("main"), "feat/x y"),
         "https://git.example.test/a/b/c/-/merge_requests/new?merge_request[source_branch]=feat/x%20y&merge_request[target_branch]=main"
     );
@@ -155,7 +159,10 @@ fn a_change_page_parses_on_both_forges() {
     assert!(merge, "a trailing path is no change page");
     let merge = parse_change_url("https://GitLab.com/g/s/p/-/merge_requests/9?x=1#note_2").unwrap();
     assert_eq!(merge.forge, Forge::Gitlab);
-    assert_eq!(merge.repo().web_url, "https://gitlab.com/g/s/p");
+    assert_eq!(
+        (merge.host.as_str(), merge.path.as_str()),
+        ("gitlab.com", "g/s/p")
+    );
     assert_eq!(merge.number, 9);
 
     assert!(parse_change_url("https://github.com/o/r/pull/0").is_none());

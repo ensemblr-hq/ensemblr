@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use ensemblr_client::{
-    AutomationFailure, AutomationHost, AutomationList, AutomationView, Client, ClientError, Failure,
+    AutomationFailure, AutomationHost, AutomationList, Client, ClientError, Failure,
 };
 use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
@@ -15,7 +15,7 @@ use gpui::{Context, SharedString, Task};
 
 use super::{ChooseMachine, Loaded};
 use crate::model::automation_machines::card::card;
-use crate::model::automation_machines::choice::{Plan, Repo, Survey, plan};
+use crate::model::automation_machines::choice::{Offered, Plan, Repo, Survey, plan};
 use crate::model::workspaces::Store;
 use crate::strings::failures;
 
@@ -71,15 +71,14 @@ async fn apply(
     target: Client,
     chooser: Client,
     machine: MachineKey,
-    changes: Vec<(ProjectId, AutomationView, bool)>,
+    changes: Vec<(ProjectId, Offered)>,
 ) -> Result<AutomationHost, Refused> {
-    for (project, view, on) in changes {
-        let turned = if on {
-            target
-                .enable_automation(project, view.name, view.action.shown())
-                .await
+    for (project, offered) in changes {
+        let name = offered.view.name;
+        let turned = if offered.ticked {
+            target.enable_automation(project, name, offered.shown).await
         } else {
-            target.disable_automation(project, view.name).await
+            target.disable_automation(project, name).await
         };
         turned.map_err(|error| (Some(project), error))?;
     }

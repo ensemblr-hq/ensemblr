@@ -6,6 +6,7 @@ use std::time::Duration;
 use ensemblr_base::build::UpdatePolicy;
 
 use super::*;
+use crate::daemon::tests::point_at_stub;
 use crate::marker;
 use crate::{App, Arch, Config, Platform, Target};
 
@@ -101,14 +102,7 @@ fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
             "{first:?}"
         );
         assert!(installed.matches_candidate().unwrap());
-        assert_eq!(
-            marker::read(&installed.layout.marker())
-                .unwrap()
-                .unwrap()
-                .attempt
-                .as_deref(),
-            Some("fixture boot")
-        );
+        assert_eq!(attempt(&installed).as_deref(), Some("fixture boot"));
         let second = run();
         assert!(second.status.success(), "{second:?}");
         assert!(String::from_utf8_lossy(&second.stdout).contains("1.0.0"));
@@ -120,6 +114,15 @@ fn a_real_candidate_crash_or_hang_rolls_back_on_its_next_start() {
         assert!(!installed.layout.marker().exists());
         assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
     }
+}
+
+/// The attempt the marker of `installed` records, which must be there.
+/// Returns it.
+fn attempt(installed: &Installed) -> Option<String> {
+    marker::read(&installed.layout.marker())
+        .unwrap()
+        .unwrap()
+        .attempt
 }
 
 #[test]
@@ -172,13 +175,7 @@ fn probation_fixture_child() {
 fn only_the_owner_claims_or_rolls_back_its_unconfirmed_candidate() {
     let (_scratch, installed, owner, foreign) = fixture(true);
     assert!(start(&foreign, "boot-a").is_none());
-    assert!(
-        marker::read(&installed.layout.marker())
-            .unwrap()
-            .unwrap()
-            .attempt
-            .is_none()
-    );
+    assert!(attempt(&installed).is_none());
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
     assert!(start(&foreign, "boot-a").is_none());
@@ -199,13 +196,7 @@ fn reboot_and_clean_stop_each_allow_another_start() {
     drop(owner.gate().probation.take());
     assert!(start(&owner, "boot-b").is_none());
     owner.confirm_started(true);
-    assert!(
-        marker::read(&installed.layout.marker())
-            .unwrap()
-            .unwrap()
-            .attempt
-            .is_none()
-    );
+    assert!(attempt(&installed).is_none());
     assert!(start(&owner, "boot-b").is_none());
     owner.confirm_started(false);
     assert!(!installed.layout.marker().exists());
@@ -217,13 +208,7 @@ fn different_formats_never_start_probation_or_roll_back() {
     for _ in 0..2 {
         assert!(start(&owner, "boot-a").is_none());
         assert!(owner.gate().probation.take().unwrap().timer.is_none());
-        assert!(
-            marker::read(&installed.layout.marker())
-                .unwrap()
-                .unwrap()
-                .attempt
-                .is_none()
-        );
+        assert!(attempt(&installed).is_none());
         assert!(installed.matches_candidate().unwrap());
     }
 }
@@ -272,20 +257,7 @@ fn startup_serves_without_touching_untrusted_staging_records() {
                 _ => unreachable!(),
             }
             let before = entry.symlink_metadata().unwrap();
-            assert!(
-                owner
-                    .prepare_start(|| panic!("untrusted staging cannot swap"))
-                    .unwrap()
-                    .is_none()
-            );
-            owner.confirm_started(false);
-            assert!(matches!(
-                owner.snapshot().state,
-                UpdateState::Blocked {
-                    reason: UpdateBlocked::NotWritable,
-                    ..
-                }
-            ));
+            refuses_staging(&owner);
             assert_eq!(
                 marker::identity(&entry).unwrap().1,
                 std::os::unix::fs::MetadataExt::ino(&before)
@@ -294,6 +266,25 @@ fn startup_serves_without_touching_untrusted_staging_records() {
             assert!(installed.matches_candidate().unwrap());
         }
     }
+}
+
+/// Starts `owner` over staging it can't trust: nothing may swap, and the
+/// confirmed start reports the staging as not writable.
+fn refuses_staging(owner: &Updates) {
+    assert!(
+        owner
+            .prepare_start(|| panic!("untrusted staging cannot swap"))
+            .unwrap()
+            .is_none()
+    );
+    owner.confirm_started(false);
+    assert!(matches!(
+        owner.snapshot().state,
+        UpdateState::Blocked {
+            reason: UpdateBlocked::NotWritable,
+            ..
+        }
+    ));
 }
 
 /// A lock with unexpected contents is never acquired or used as recovery evidence.
@@ -305,20 +296,7 @@ fn startup_ignores_a_nonempty_staging_lock() {
         let marker = installed.layout.marker();
         let before = fs::read(&marker).unwrap();
         fs::write(&lock, "leave me").unwrap();
-        assert!(
-            owner
-                .prepare_start(|| panic!("untrusted staging cannot swap"))
-                .unwrap()
-                .is_none()
-        );
-        owner.confirm_started(false);
-        assert!(matches!(
-            owner.snapshot().state,
-            UpdateState::Blocked {
-                reason: UpdateBlocked::NotWritable,
-                ..
-            }
-        ));
+        refuses_staging(&owner);
         assert_eq!(fs::read_to_string(&lock).unwrap(), "leave me");
         assert_eq!(fs::read(&marker).unwrap(), before);
     }
@@ -443,15 +421,7 @@ fn checking_an_up_to_date_feed_preserves_unresolved_rollback_error() {
         Reply::ok(r#"[{"tag_name":"v2.0.0","draft":false,"prerelease":false,"assets":[]}]"#)
             .with_etag(etag),
     );
-    let installation = Arc::get_mut(&mut owner)
-        .unwrap()
-        .installation
-        .as_mut()
-        .unwrap();
-    installation.config = installation
-        .config
-        .clone()
-        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+    point_at_stub(&mut owner, &server);
     owner.set_enabled(true);
     assert!(start(&owner, "boot-a").is_none());
     drop(owner.gate().probation.take());
@@ -503,7 +473,7 @@ fn a_backup_check_setup_failure_keeps_the_due_rollback() {
     }
     assert!(owner.enabled_generation().is_some());
     let updater = owner.installation.as_ref().unwrap().updater().unwrap();
-    updater.discard_staged().unwrap();
+    assert!(updater.staged().unwrap().is_none());
     assert!(installed.layout.marker().exists());
     assert_eq!(fs::read(backup).unwrap(), original);
     assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
@@ -560,13 +530,7 @@ fn a_writable_marker_is_required_to_attempt_but_not_to_confirm() {
             START_LIMIT,
         );
         assert_eq!(first.is_err(), compatible);
-        assert!(
-            marker::read(&installed.layout.marker())
-                .unwrap()
-                .unwrap()
-                .attempt
-                .is_none()
-        );
+        assert!(attempt(&installed).is_none());
         fs::set_permissions(stage, fs::Permissions::from_mode(0o700)).unwrap();
         if compatible {
             assert!(start(&owner, "boot").is_none());
@@ -576,14 +540,7 @@ fn a_writable_marker_is_required_to_attempt_but_not_to_confirm() {
         assert!(owner.gate().probation.is_none());
         fs::set_permissions(stage, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(installed.matches_candidate().unwrap());
-        assert_eq!(
-            marker::read(&installed.layout.marker())
-                .unwrap()
-                .unwrap()
-                .attempt
-                .is_some(),
-            compatible
-        );
+        assert_eq!(attempt(&installed).is_some(), compatible);
         assert_eq!(start(&owner, "boot").is_some(), compatible);
     }
 }
@@ -687,15 +644,7 @@ fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
     let (_scratch, installed, mut owner, _) = fixture(true);
     let server = Stub::start();
     server.route("/repos/o/r/releases?per_page=30", Reply::ok("[]"));
-    let installation = Arc::get_mut(&mut owner)
-        .unwrap()
-        .installation
-        .as_mut()
-        .unwrap();
-    installation.config = installation
-        .config
-        .clone()
-        .with_source(crate::Source::custom(&server.base, &server.base, "o/r"));
+    point_at_stub(&mut owner, &server);
     owner.set_enabled(true);
     let lock = installed.layout.lock().unwrap();
     installed.exchange(&lock).unwrap();
@@ -708,7 +657,7 @@ fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
         r#"{{"{}":null}}"#,
         "x".repeat(usize::try_from(crate::layout::STATE_LIMIT).unwrap() - 9)
     );
-    fs::write(installed.layout.rolled_back_file(), full).unwrap();
+    fs::write(installed.layout.staging().join("rolled-back.json"), full).unwrap();
     drop(lock);
 
     assert!(start(&owner, "boot").is_none());
@@ -720,7 +669,7 @@ fn a_restored_original_serves_when_rollback_history_cannot_be_written() {
     assert!(installed.layout.marker().exists());
     assert!(!crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 
-    fs::write(installed.layout.rolled_back_file(), "{}").unwrap();
+    fs::write(installed.layout.staging().join("rolled-back.json"), "{}").unwrap();
     owner.check(owner.enabled_generation().unwrap(), None);
     assert!(!installed.layout.marker().exists());
     assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
@@ -740,12 +689,13 @@ enum RecoveryPoint {
     Restored,
 }
 
+use RecoveryPoint::{
+    Confirm, FirstStart, ManualReinstall, MissingBackup, MissingForwardCandidate,
+    MissingForwardSignature, NewBoot, Restored, SameBoot, Stop,
+};
+
 #[test]
 fn recovery_uses_the_durable_state_and_not_the_update_preference_for_probation() {
-    use RecoveryPoint::{
-        Confirm, FirstStart, ManualReinstall, MissingBackup, MissingForwardCandidate,
-        MissingForwardSignature, NewBoot, Restored, SameBoot, Stop,
-    };
     let cases = [
         MissingForwardCandidate,
         MissingForwardSignature,
@@ -796,10 +746,6 @@ fn recover_at(
     point: RecoveryPoint,
     compatible: bool,
 ) -> (bool, (bool, bool), bool, bool, bool) {
-    use RecoveryPoint::{
-        Confirm, FirstStart, ManualReinstall, MissingBackup, MissingForwardCandidate,
-        MissingForwardSignature, NewBoot, Restored, SameBoot, Stop,
-    };
     if matches!(
         point,
         MissingForwardCandidate | MissingForwardSignature | Restored

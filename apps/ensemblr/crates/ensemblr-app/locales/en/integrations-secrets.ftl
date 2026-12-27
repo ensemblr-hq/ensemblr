@@ -20,10 +20,6 @@ integrations-secrets-failure-infisical-auth-failed = Infisical refused that clie
 integrations-secrets-failure-infisical-unreachable = Infisical could not be reached.
 # What `failure` says. Case: unknown-infisical-account.
 integrations-secrets-failure-unknown-infisical-account = That Machine Identity is no longer on this computer.
-# What `failure` says. Case: infisical-no-account.
-integrations-secrets-failure-infisical-no-account = No Machine Identity reaches the linked Infisical instance.
-# What `failure` says. Case: infisical-ambiguous-account.
-integrations-secrets-failure-infisical-ambiguous-account = Choose which Machine Identity should resolve this Secrets link.
 # What `failure` says. Case: invalid-env-name.
 integrations-secrets-failure-invalid-env-name = Use an environment variable name such as API_KEY. ENSEMBLR_ names are reserved.
 # What `notice` says. Case: infisical-fallback-used.

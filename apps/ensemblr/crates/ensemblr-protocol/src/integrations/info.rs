@@ -7,6 +7,7 @@ use ensemblr_core::integrations::{
 };
 use ensemblr_core::settings::Infisical;
 use serde::{Deserialize, Serialize};
+use url::{Position, Url};
 
 /// The keyring, the Linear accounts and the Machine Identities on this
 /// Machine: what the Integrations pane shows.
@@ -246,6 +247,10 @@ pub struct ContainerChoice {
     pub key: String,
     /// Its name.
     pub name: String,
+    /// The name of the Kaneo organization it is in, when its account knows
+    /// it; `None` for a Linear team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
     /// Its states, by position.
     pub states: Vec<StateChoice>,
 }
@@ -614,13 +619,33 @@ impl KaneoAccountInfo {
     /// What to call this account.
     ///
     /// Returns its instance's trimmed name, or, when that is absent, empty,
-    /// Kaneo's default or an address (it holds `://`), the authority of its
-    /// web address: the host, and the port if it has one, with no path.
+    /// Kaneo's default or an address (it holds `://`), [`Self::authority`].
     #[must_use]
-    pub fn label(&self) -> &str {
+    pub fn label(&self) -> String {
         match self.instance_name.as_deref().map(str::trim) {
-            Some(name) if is_name(name) => name,
-            _ => authority(&self.address),
+            Some(name) if is_name(name) => name.to_owned(),
+            _ => self.authority(),
+        }
+    }
+
+    /// Returns the host of the account's web address as a URL parser writes it,
+    /// with its port if that isn't the scheme's default, and nothing else of
+    /// the address.
+    ///
+    /// A stored or synced address isn't checked, so it may hold a password.
+    /// One with no host to parse is cut before its path, query and fragment,
+    /// and is empty when it holds an `@`.
+    #[must_use]
+    pub fn authority(&self) -> String {
+        match Url::parse(&self.address) {
+            Ok(url) if url.has_host() => url[Position::BeforeHost..Position::AfterPort].to_owned(),
+            _ if self.address.contains('@') => String::new(),
+            _ => {
+                let address = self.address.as_str();
+                let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+                let host = rest.split(['/', '\\', '?', '#']).next();
+                host.unwrap_or_default().to_owned()
+            }
         }
     }
 }
@@ -629,14 +654,6 @@ impl KaneoAccountInfo {
 /// empty, not Kaneo's default and holds no address.
 fn is_name(name: &str) -> bool {
     !name.is_empty() && name != DEFAULT_INSTANCE_NAME && !name.contains("://")
-}
-
-/// Returns the host of the web `address`, with its port if it has one, without
-/// the scheme and the path.
-fn authority(address: &str) -> &str {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    rest.split_once('/')
-        .map_or(rest, |(authority, _)| authority)
 }
 
 /// The health of a Kaneo account.
@@ -700,6 +717,33 @@ mod label_tests {
             account("http://localhost:5173/kaneo", None).label(),
             "localhost:5173"
         );
+    }
+
+    #[test]
+    fn a_host_leaves_out_userinfo_query_fragment_and_the_default_port() {
+        for address in [
+            "https://user:secret@a.test/kaneo",
+            "https://a.test:443",
+            "http://a.test:80/",
+            "https://a.test?key=secret",
+            "https://a.test#secret",
+        ] {
+            assert_eq!(account(address, None).authority(), "a.test", "{address}");
+        }
+        assert_eq!(account("https://a.test:80", None).authority(), "a.test:80");
+    }
+
+    #[test]
+    fn a_host_is_written_as_a_url_parser_writes_it() {
+        for (address, host) in [
+            ("https://A.TEST:0443/team", "a.test"),
+            ("https://127.1/", "127.0.0.1"),
+            ("http://[::1]:5173", "[::1]:5173"),
+            ("a.test:8080", "a.test:8080"),
+            ("https://user:pa/ss@a.test", ""),
+        ] {
+            assert_eq!(account(address, None).authority(), host, "{address}");
+        }
     }
 
     #[test]

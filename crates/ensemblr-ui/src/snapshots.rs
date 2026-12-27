@@ -2,7 +2,7 @@
 //! snapshots the same way. Behind the `test-support` feature: GPUI's
 //! headless app is test-support only.
 //!
-//! [`headless`] is the plain app Concierge's scenes open. [`shoot`] is the
+//! [`headless`] is the plain app Concierge's scenes open. [`shoot_with`] is the
 //! deterministic runner Ensemblr's scenes go through (phase 7 §4.2): the
 //! clock frozen at [`FROZEN_AT`], motion reduced, the simulated executor
 //! alone running tasks, the window opened at its final size, and every
@@ -37,11 +37,11 @@ use crate::clock;
 use crate::theme::{self, Look};
 use crate::title_bar::Chrome;
 
-/// Where [`shoot`] records each file's sha256, in the snapshots'
+/// Where [`shoot_with`] records each file's sha256, in the snapshots'
 /// directory.
 pub const MANIFEST: &str = "manifest.json";
 
-/// The instant the clock is frozen at in [`shoot`]: a fixed moment of
+/// The instant the clock is frozen at in [`shoot_with`]: a fixed moment of
 /// 2026, so relative times read the same in every run.
 pub const FROZEN_AT: u64 = 1_792_000_000_000;
 
@@ -79,17 +79,9 @@ pub struct Shot<'a> {
 /// shard, the manifest left to the process that started it. A shot that
 /// fails, here or in `build`, is recorded for [`runner::finish`] and
 /// answers an empty hash.
-pub fn shoot<V: Render + 'static>(
-    dir: &Path,
-    shot: &Shot<'_>,
-    look: Look,
-    build: impl Fn(&mut Window, &mut App) -> Entity<V>,
-) -> String {
-    shoot_with(dir, shot, look, build, |_, _| {})
-}
-
-/// [`shoot`], with `act` run on the window once it has drawn, before the
-/// shot: to move the pointer onto what shows only under it.
+///
+/// `act` runs on the window once it has drawn, before the shot: to move the
+/// pointer onto what shows only under it. Returns the hash.
 pub fn shoot_with<V: Render + 'static>(
     dir: &Path,
     shot: &Shot<'_>,
@@ -129,7 +121,7 @@ fn shoot_now<V: Render + 'static>(
 }
 
 /// Records a PNG an app's own renderer saved as `file` in `dir` the way
-/// [`shoot`] records its shots: in this run's count of what changed and,
+/// [`shoot_with`] records its shots: in this run's count of what changed and,
 /// outside a shard, in `dir`'s manifest.
 ///
 /// # Errors

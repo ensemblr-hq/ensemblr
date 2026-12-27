@@ -61,12 +61,6 @@ impl Report {
         }
     }
 
-    /// The report's title.
-    #[must_use]
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
     /// Adds `section` after the ones already there.
     pub fn push(&mut self, section: Section) {
         self.sections.push(section);
@@ -75,12 +69,6 @@ impl Report {
     /// Adds every one of `sections`, in order.
     pub fn extend(&mut self, sections: impl IntoIterator<Item = Section>) {
         self.sections.extend(sections);
-    }
-
-    /// The sections, in the order they were added.
-    #[must_use]
-    pub fn sections(&self) -> &[Section] {
-        &self.sections
     }
 
     /// The report as plain text for a bug report: the title, then for each
@@ -549,6 +537,7 @@ mod tests {
         diagnostics.claude.sign_in = Some(SignInProgress::Failed {
             method: SignInMethod::Console,
             message: "claude auth login exited with code 1.".to_owned(),
+            why: None,
             lines: Vec::new(),
         });
         let sections = daemon_sections(&diagnostics, STARTED);
@@ -655,8 +644,6 @@ mod tests {
             report.to_text(),
             "Concierge diagnostics\n\nCLI\nVersion: 0.1.0\n\nEmpty\n"
         );
-        assert_eq!(report.sections().len(), 2);
-        assert_eq!(report.title(), "Concierge diagnostics");
     }
 
     #[test]

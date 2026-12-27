@@ -74,16 +74,12 @@ fn push(out: &mut Vec<CloneLine>, bytes: &[u8], open: bool) {
     out.push(line(text, open));
 }
 
-/// `text` as a line, cut to [`LINE_MAX`].
+/// `text` as a line, cut to [`LINE_MAX`] on a character boundary. `open`
+/// says whether the line is still being written.
 pub(crate) fn line(text: &str, open: bool) -> CloneLine {
-    // The last whole character that fits.
-    let end = text
-        .char_indices()
-        .map(|(at, c)| at + c.len_utf8())
-        .take_while(|end| *end <= LINE_MAX)
-        .last()
-        .unwrap_or(0);
-    let text = text.get(..end).unwrap_or_default();
+    let text = text
+        .get(..text.floor_char_boundary(LINE_MAX))
+        .unwrap_or_default();
     CloneLine {
         text: text.to_owned(),
         open,

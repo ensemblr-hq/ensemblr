@@ -49,7 +49,7 @@ pub(crate) fn kind_icon(kind: ConnectorKind) -> Icon {
 
 /// The glyph of the Task header's Connectors button. Its SVG must be one
 /// `crate::ui::assets` serves, or the icon draws nothing.
-pub(crate) const CONNECTORS_GLYPH: Lucide = ensemblr_ui::connectors::GLYPH;
+pub(crate) use ensemblr_ui::connectors::GLYPH as CONNECTORS_GLYPH;
 
 /// Ensemblr's symbolic e (ADR 0137), as `ensemblr_ui::assets::Assets`
 /// serves it: the Ensemblr Bridge's icon wherever Concierge shows it.

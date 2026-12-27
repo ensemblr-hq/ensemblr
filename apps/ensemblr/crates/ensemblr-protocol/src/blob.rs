@@ -19,6 +19,7 @@ use ensemblr_core::integrations::LinearAccountId;
 use ensemblr_core::review::ContentHash;
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 use crate::review::FileRef;
 
@@ -105,6 +106,14 @@ pub enum BlobRequest {
 /// The SHA-256 of a whole file, in lowercase hex.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BlobHash(pub String);
+
+impl BlobHash {
+    /// The hash of `bytes`.
+    #[must_use]
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(format!("{:x}", Sha256::digest(bytes)))
+    }
+}
 
 /// What a [`BlobPlace`] is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

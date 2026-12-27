@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ensemblr_ui::timeline::{
     CallState, Entry, Id, Line, OUTPUT_HEAD, ReadImage, SubAgent, SubAgentResult, ToolCall,
-    WorkLine, Working, image_read, read_pictures,
+    WorkLine, Working, cut, image_read, read_pictures,
 };
 use gpui::{App, Entity};
 
@@ -19,8 +19,9 @@ use crate::ui::parts::now_ms;
 use crate::ui::task_view::{TaskView, elsewhere_label};
 use crate::words::tr;
 
-/// The tool call at `item`, the history's row `index`: `open` when the user
-/// opened it, `cut_off` when its turn or its Subagent ended first.
+/// The line `view` draws for the tool call at `item`, the history's row
+/// `index`: `open` when the user opened it, `cut_off` when its turn or its
+/// Subagent ended first. `cx` is the app's context.
 pub(super) fn tool(
     view: &Entity<TaskView>,
     (index, item): (usize, usize),
@@ -48,7 +49,10 @@ pub(super) fn tool(
     let (output_head, output_cut) = call
         .result
         .as_ref()
-        .map(|result| head(&result.output))
+        .map(|result| {
+            let (head, cut) = cut(&result.output, OUTPUT_HEAD);
+            (head.to_owned(), cut)
+        })
         .map_or((None, false), |(head, cut)| (Some(head.into()), cut));
     Line::new(
         id,
@@ -115,19 +119,6 @@ fn ended(result: &ToolResult) -> CallState {
     } else {
         CallState::Done
     }
-}
-
-/// The start of `output`, at most [`OUTPUT_HEAD`] bytes cut on a character,
-/// and whether it was cut.
-fn head(output: &str) -> (String, bool) {
-    if output.len() <= OUTPUT_HEAD {
-        return (output.to_owned(), false);
-    }
-    let end = (0..=OUTPUT_HEAD)
-        .rev()
-        .find(|&at| output.is_char_boundary(at))
-        .unwrap_or_default();
-    (output.get(..end).unwrap_or_default().to_owned(), true)
 }
 
 /// The card of the Subagent started at `item`.
@@ -204,7 +195,7 @@ pub(super) fn work(index: usize, turn: usize, summary: &WorkSummary, open: bool)
             worked: summary.took.map(Duration::from_millis),
             calls: summary.tools,
             failed_calls: 0,
-            failure: summary.failure().map(|failure| failure.to_owned().into()),
+            failure: summary.failure.clone().map(Into::into),
             open,
         }),
     )
@@ -225,12 +216,15 @@ pub(super) fn elsewhere(index: usize, machine: &str, by: Option<&str>) -> Line {
 
 /// The row under everything while Claude is at work: what it is doing and
 /// for how long the turn has run, so a quiet minute reads as work going on.
+///
+/// `view` supplies the timeline, `index` identifies the line and `cx` supplies
+/// the clock.
 pub(super) fn working(view: &Entity<TaskView>, index: usize, cx: &App) -> Line {
     let model = view.read(cx).model.read(cx);
     let live = model.is_on_a_turn();
     let activity = activity(model.timeline(), live);
     let began = turn_began(model.timeline()).filter(|_| live);
-    let now = ensemblr_ui::clock::now_ms(cx);
+    let now = now_ms(cx);
     Line::new(
         Id::new("working", index),
         Entry::Working(Working {

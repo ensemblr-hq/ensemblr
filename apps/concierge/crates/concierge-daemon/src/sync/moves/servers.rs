@@ -1,27 +1,31 @@
 //! A move's work on the servers (ADR 0097): bringing the files it names to
 //! the new Account's server, and removing what moved from the first one.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use concierge_core::{ProjectId, TaskId};
 use concierge_event::{BlobHash, BlobRef, FileContent};
 use concierge_store::{Reader, StoreError, Thing};
 use ensemblr_sync::client::SyncError;
-use ensemblr_sync::wire::{BlobList, ErrorKind};
+use ensemblr_sync::wire::ErrorKind;
 use uuid::Uuid;
 
 use super::Pending;
 use crate::registry::{Registry, Shared};
 use crate::sync::{ServerSession, files};
 
-/// How many hashes one question about missing blobs holds.
-const MISSING_BATCH: usize = 500;
-
 /// Copies the blobs the files of `pending`'s Tasks and Projects name, as
 /// the log has them now, from `source` to `target`, where it lacks them.
 /// They go as the bytes `source` holds, never read or changed here. A blob
 /// `source` doesn't have, such as a file over its limit, is left out.
+/// `shared` is the daemon.
+///
+/// # Errors
+///
+/// What failed, as text: the store, a server or this computer's disk.
+///
+/// Each temporary copy is removed either way.
 pub(super) async fn copy_blobs(
     shared: &Shared,
     source: &ServerSession,
@@ -38,36 +42,17 @@ pub(super) async fn copy_blobs(
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(|error| format!("couldn't make {}: {error}", directory.display()))?;
-    for hash in missing_on(target, hashes).await? {
+    let hashes: Vec<BlobHash> = hashes.into_iter().collect();
+    let missing = files::missing(target, &hashes)
+        .await
+        .map_err(|error| error.to_string())?;
+    for hash in missing {
         let path = directory.join(hash.to_string());
         let copied = copy_one(source, target, &hash, &path).await;
-        // The copy is done with either way.
         let _ = tokio::fs::remove_file(&path).await;
         copied.map_err(|error| error.to_string())?;
     }
     Ok(())
-}
-
-/// Which of `hashes` `target` doesn't hold, asked [`MISSING_BATCH`] at a
-/// time.
-async fn missing_on(
-    target: &ServerSession,
-    hashes: BTreeSet<BlobHash>,
-) -> Result<HashSet<BlobHash>, String> {
-    let hashes: Vec<BlobHash> = hashes.into_iter().collect();
-    let mut missing = HashSet::new();
-    for batch in hashes.chunks(MISSING_BATCH) {
-        let asked = BlobList {
-            hashes: batch.to_vec(),
-        };
-        let answer = target
-            .client
-            .missing_blobs(&target.token, &asked)
-            .await
-            .map_err(|error| error.to_string())?;
-        missing.extend(answer.hashes);
-    }
-    Ok(missing)
 }
 
 /// Copies the blob `hash` from `source` to `target` through `path`.
@@ -129,7 +114,14 @@ fn hashes_of(
 /// This Machine only, so no server holds them: what a turn's end sends for
 /// a Task, and a Project's Instructions and Memory. A Task's file the log
 /// still names by an earlier Account's blob, which `target` lacks, goes
-/// again: a Task that came to This Machine only from an Account.
+/// again: a Task that came to This Machine only from an Account. `registry`
+/// is the daemon.
+///
+/// # Errors
+///
+/// What failed, as text: the store or `target`.
+///
+/// A deleted Task has no Scratch left to send.
 pub(super) async fn send_up(
     registry: &Registry,
     target: &ServerSession,
@@ -142,14 +134,16 @@ pub(super) async fn send_up(
         .read(move |reader| hashes_of(reader, &tasks, &[]))
         .await
         .map_err(|error| error.to_string())?;
-    let stale = missing_on(target, named).await?;
+    let named: Vec<BlobHash> = named.into_iter().collect();
+    let stale = files::missing(target, &named)
+        .await
+        .map_err(|error| error.to_string())?;
     for task in pending.tasks() {
         let summary = shared
             .store
             .read(move |reader| reader.task(task))
             .await
             .map_err(|error| error.to_string())?;
-        // A deleted Task has no Scratch left to send.
         if let Some(summary) = summary {
             files::send_up(shared, &summary.task, &stale).await?;
         }

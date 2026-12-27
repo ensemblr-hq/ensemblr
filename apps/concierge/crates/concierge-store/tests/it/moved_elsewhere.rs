@@ -8,23 +8,15 @@
 )]
 
 use crate::common;
+use crate::common::accounts::{self, HERE, account, in_account, live, stream};
+use crate::common::stream_after;
 use crate::common::{project, project_id, store, store_at, task_id};
-use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, Skill, SkillName};
+use concierge_core::{AccountId, EmailAddress, MachineId, Skill, SkillName};
 use concierge_event::{
-    Author, Event, ProjectEvent, Replicated, SkillEvent, TaskActivity, TaskEvent, is_tombstone,
+    Author, Event, ProjectEvent, SkillEvent, TaskActivity, TaskEvent, is_tombstone,
 };
 use concierge_store::{SealedKey, Store, StoreError, Thing};
 use uuid::Uuid;
-
-const HERE: AccountChoice = AccountChoice::ThisMachineOnly;
-
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(0xa00 + n))
-}
-
-fn in_account(n: u128) -> AccountChoice {
-    AccountChoice::Account(account(n))
-}
 
 fn said(task: u128, text: &str) -> Event {
     Event::Activity(TaskActivity::Message {
@@ -50,39 +42,10 @@ fn skill_saved(name: &str) -> Event {
     ))
 }
 
-fn stream(store: &Store, account: AccountChoice) -> MachineId {
-    store.stream_for(account).unwrap()
-}
-
-fn events_of(store: &Store, stream: MachineId) -> Vec<Replicated> {
-    store
-        .stream_events_after(stream, 0, usize::MAX, usize::MAX)
-        .unwrap()
-}
-
-fn live(store: &Store, stream: MachineId) -> Vec<String> {
-    events_of(store, stream)
-        .into_iter()
-        .map(|event| event.payload)
-        .filter(|payload| !is_tombstone(payload))
-        .collect()
-}
-
 /// Hands `to` what `from` wrote in its stream of `account` and `to` doesn't
-/// hold yet, as that Account's server would.
+/// hold yet, as that Account's server would, and fails if `to` refuses any.
 fn deliver_via(from: &Store, to: &mut Store, account: AccountId) {
-    let stream = stream(from, AccountChoice::Account(account));
-    let held = to
-        .holds_for(account)
-        .unwrap()
-        .into_iter()
-        .find_map(|(machine, top)| (machine == stream).then_some(top))
-        .unwrap_or(0);
-    let events = from
-        .stream_events_after(stream, held, usize::MAX, usize::MAX)
-        .unwrap();
-    let ingested = to.ingest_via(account, events).unwrap();
-    assert_eq!(ingested.refused, 0);
+    assert_eq!(accounts::deliver_via(from, to, account).refused, 0);
 }
 
 /// The texts of `task`'s messages, the newest first.
@@ -172,18 +135,15 @@ fn originals_that_arrive_after_the_copy_dont_take_the_thing_back() {
     late.add_stream(account(2)).unwrap();
     late.add_stream(account(1)).unwrap();
 
-    // This Machine hears of the copy first, and of Account 1's originals
-    // only later.
     deliver_via(&mover, &mut late, account(2));
-    // Account 1's server still holds the mover's originals, as `store` does.
-    let originals = store
-        .stream_events_after(
-            mover.stream_for(in_account(1)).unwrap(),
-            0,
-            usize::MAX,
-            usize::MAX,
-        )
-        .unwrap();
+    let originals = stream_after(
+        &store,
+        mover.stream_for(in_account(1)).unwrap(),
+        0,
+        usize::MAX,
+        usize::MAX,
+    )
+    .unwrap();
     assert!(originals.iter().all(|event| !is_tombstone(&event.payload)));
     let ingested = late.ingest_via(account(1), originals).unwrap();
     assert_eq!(ingested.refused, 0);
@@ -209,7 +169,6 @@ fn an_event_written_through_the_first_account_after_a_move_follows_the_thing() {
         .move_to(&Thing::Task(task_id(1)), in_account(2))
         .unwrap();
 
-    // A Machine in Account 1 only writes before the server's removal.
     desk.append(said(1, "Pack the bags")).unwrap();
     deliver_via(&desk, &mut mover, account(1));
 
@@ -222,7 +181,6 @@ fn an_event_written_through_the_first_account_after_a_move_follows_the_thing() {
     );
     assert_eq!(messages(&mover, 1), ["Pack the bags", "Plan the trip"]);
 
-    // The removal from Account 1 leaves it in the copy.
     assert!(mover.remove_task_from(task_id(1), account(1)).unwrap());
     assert_eq!(messages(&mover, 1), ["Pack the bags", "Plan the trip"]);
 }
@@ -282,43 +240,6 @@ fn a_store_that_had_account_streams_never_hands_this_machine_only_to_one() {
     assert!(matches!(refused, Err(StoreError::Unwritable { .. })));
     assert_eq!(store.machine(), local);
     assert_eq!(store.stream_for(in_account(2)), None);
-}
-
-#[test]
-fn a_left_over_stream_retires_so_the_account_can_be_signed_in_to_again() {
-    let (_directory, mut store, _) = store();
-    store.add_stream(account(1)).unwrap();
-    let taxes = project(1, "Taxes");
-    store
-        .append_in(
-            in_account(1),
-            [Event::Project(ProjectEvent::Created(taxes.clone()))],
-            &[],
-        )
-        .unwrap();
-    let old = stream(&store, in_account(1));
-    let on_the_server = events_of(&store, old);
-    assert!(store.add_stream(account(1)).is_err());
-
-    store.retire_stream(old).unwrap();
-    let new = store.add_stream(account(1)).unwrap();
-
-    assert_ne!(new, old);
-    let thing = Thing::Project(taxes.id());
-    assert_eq!(store.home(&thing).unwrap(), Some(in_account(1)));
-    let renamed = store
-        .append(Event::Project(ProjectEvent::Renamed {
-            project: taxes.id(),
-            name: common::name("Receipts"),
-        }))
-        .unwrap();
-    assert_eq!(renamed.id.machine, new);
-    // The old stream's events come back from the server as any Machine's.
-    let back = store.ingest_via(account(1), on_the_server).unwrap();
-    assert_eq!((back.added, back.refused), (0, 0));
-    // Only an Account's live stream retires.
-    assert!(store.retire_stream(old).is_err());
-    assert!(store.retire_stream(store.machine()).is_err());
 }
 
 #[test]

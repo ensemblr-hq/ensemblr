@@ -6,11 +6,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use ensemblr_base::AccountId;
 use ensemblr_event::BlobHash;
 use tokio::fs::File;
-use tokio::io::AsyncReadExt as _;
+use tokio_util::io::ReaderStream;
 
 /// The name of the directory beside the database.
 const DIRECTORY: &str = "blobs";
@@ -114,20 +114,7 @@ const CHUNK: usize = 64 * 1024;
 
 /// The bytes of `file` as a response body, read as it is sent.
 pub(crate) fn body_of(file: File) -> Body {
-    let chunks = futures_util::stream::unfold(Some(file), |file| async move {
-        let mut file = file?;
-        let mut chunk = vec![0; CHUNK];
-        match file.read(&mut chunk).await {
-            Ok(0) => None,
-            Ok(read) => {
-                chunk.truncate(read);
-                Some((Ok(Bytes::from(chunk)), Some(file)))
-            }
-            // The answer is cut short; the client sees a broken download.
-            Err(error) => Some((Err(error), None)),
-        }
-    });
-    Body::from_stream(chunks)
+    Body::from_stream(ReaderStream::with_capacity(file, CHUNK))
 }
 
 /// The directories directly in `parent`, or none when it isn't there.
@@ -189,11 +176,7 @@ fn name_of(path: &Path) -> Option<&str> {
 
 /// Whether `path` is named like the file of an upload in progress.
 fn is_partial(path: &Path) -> bool {
-    let hidden = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with('.'));
-    hidden
+    name_of(path).is_some_and(|name| name.starts_with('.'))
         && path
             .extension()
             .is_some_and(|extension| extension == "part")

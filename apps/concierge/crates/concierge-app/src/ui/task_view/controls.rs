@@ -1,8 +1,8 @@
 //! What the Task's header and footer hold besides its title: the status mark and the Machine at work.
 
 use concierge_client::TaskStatus;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
@@ -12,11 +12,10 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 use super::SHOWN_TOOL_TEXT;
 use crate::words::{tr, tr_with};
 
-/// What the title bar says about the Task after its name. Idle says
-/// nothing and Working is a small orange spinner, a still dot when the
-/// desktop asks for reduced motion.
+/// What the title bar says about the Task's `status` after its name, styled
+/// through `cx`. Idle says nothing and Working is the shared working mark,
+/// whose arc holds still when the desktop asks for reduced motion.
 pub(crate) fn status_mark(status: &TaskStatus, cx: &App) -> Option<AnyElement> {
-    // The shared mark, then what it means in words, in its colour.
     let said = |shape, tone, text: &'static str, color| {
         h_flex()
             .flex_none()

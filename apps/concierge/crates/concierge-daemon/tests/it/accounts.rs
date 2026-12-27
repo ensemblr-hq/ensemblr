@@ -9,37 +9,18 @@
 )]
 
 use std::fs;
-use std::future::Future;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
+use crate::support::{HANDSHAKE, Harness, REPLY, this, turn_finished, until, updates_until};
 use concierge_client::{AccountEntry, Client, ClientError, FailureKind};
-use concierge_core::{ApprovalMode, EmailAddress, MachineId, ProjectId, SignInCode};
+use concierge_core::{ApprovalMode, EmailAddress, ProjectId, SignInCode};
 use concierge_store::Store;
 use ensemblr_sync::client::{ServerAddress, SyncClient};
 use ensemblr_sync::wire::SignInRequest;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
 
 /// The name `client`'s daemon has `project` under, if it has it.
 async fn project_name(client: &Client, project: ProjectId) -> Option<String> {
@@ -66,16 +47,6 @@ async fn on(client: &Client, server: &Server) -> AccountEntry {
         .into_iter()
         .find(|account| account.server == server.address())
         .unwrap()
-}
-
-/// The id of the Machine `account` lists as this one.
-fn this(account: &AccountEntry) -> MachineId {
-    account
-        .machines
-        .iter()
-        .find(|machine| machine.this)
-        .unwrap()
-        .id
 }
 
 /// A turn that answers at once.

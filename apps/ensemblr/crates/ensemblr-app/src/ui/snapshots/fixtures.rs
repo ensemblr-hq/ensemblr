@@ -305,8 +305,9 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
         .collect()
 }
 
-/// Claude Code ready, Codex not signed in, Pi not installed.
-fn harnesses() -> Vec<HarnessInfo> {
+/// Returns the Harnesses of the fixtures: Claude Code ready, Codex not signed
+/// in, Pi not installed.
+pub(super) fn harnesses() -> Vec<HarnessInfo> {
     let info = |harness, readiness| HarnessInfo {
         harness,
         readiness,

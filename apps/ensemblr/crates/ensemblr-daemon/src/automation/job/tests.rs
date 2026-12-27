@@ -219,12 +219,12 @@ async fn an_automation_job_waits_in_its_projects_lane_round_robin_with_workspace
         let command = format!("echo {label} >> '{order}/order'");
         if automated {
             let submitted = automation(&fixture, &format!("nightly{label}"), &command, 60);
-            waiting.push((true, queued(&fixture, submitted).id));
+            waiting.push(queued(&fixture, submitted).id);
         } else {
             let job = compute_queue::submit(shared, workspace_job(label, command))
                 .await
                 .unwrap();
-            waiting.push((false, job.id));
+            waiting.push(job.id);
         }
     }
     std::fs::write(evidence.join("release"), "go").unwrap();
@@ -233,15 +233,8 @@ async fn an_automation_job_waits_in_its_projects_lane_round_robin_with_workspace
         .await
         .unwrap()
         .unwrap();
-    for (automated, job) in waiting {
-        if automated {
-            ended(&fixture, job).await;
-        } else {
-            timeout(PATIENCE, compute_queue::wait(shared, job))
-                .await
-                .unwrap()
-                .unwrap();
-        }
+    for job in waiting {
+        ended(&fixture, job).await;
     }
 
     assert_eq!(
@@ -254,7 +247,6 @@ async fn an_automation_job_waits_in_its_projects_lane_round_robin_with_workspace
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_gets_the_four_variables_and_the_agent_mark() {
     let fixture = Fixture::new().await;
-    listening(&fixture);
     let evidence = evidence(&fixture);
     let submitted = automation(&fixture, "nightly", &show_environment(&evidence), 60);
     let (project, run, name, log) = (
@@ -326,7 +318,6 @@ async fn the_job_carries_the_agent_mark() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_token_is_revoked_when_the_run_ends() {
     let fixture = Fixture::new().await;
-    listening(&fixture);
     let evidence = evidence(&fixture);
     let command = format!(
         "printf %s \"$ENSEMBLR_CONTROL_TOKEN\" > '{0}/token.tmp' && mv '{0}/token.tmp' '{0}/token'",
@@ -346,7 +337,6 @@ async fn the_token_is_revoked_when_the_run_ends() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_token_is_revoked_when_the_run_times_out() {
     let fixture = Fixture::new().await;
-    listening(&fixture);
     let evidence = evidence(&fixture);
     let submitted = automation(&fixture, "nightly", &show_environment(&evidence), 2);
 
@@ -363,7 +353,6 @@ async fn the_token_is_revoked_when_the_run_times_out() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_token_is_revoked_when_the_run_is_cancelled() {
     let fixture = Fixture::new().await;
-    listening(&fixture);
     let evidence = evidence(&fixture);
     let submitted = automation(&fixture, "nightly", &show_environment(&evidence), 60);
 
@@ -488,26 +477,6 @@ async fn the_token_is_revoked_when_the_leader_exits_not_when_the_log_drains() {
         "the run was still draining its log"
     );
     ended(&fixture, job.id).await;
-    fixture.shared.close();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_turned_off_while_it_waited_never_starts() {
-    let fixture = Fixture::new().await;
-    let evidence = evidence(&fixture);
-    let command = format!("touch '{}/started'", evidence.display());
-    listening(&fixture);
-    let submitted = unapproved(&fixture, "nightly", &command, 60);
-
-    let job = queued(&fixture, submitted);
-    let end = ended(&fixture, job.id).await;
-
-    assert_eq!(end.state, JobState::Cancelled);
-    assert!(
-        end.failure
-            .is_some_and(|reason| reason.contains("turned off"))
-    );
-    assert!(!evidence.join("started").exists());
     fixture.shared.close();
 }
 

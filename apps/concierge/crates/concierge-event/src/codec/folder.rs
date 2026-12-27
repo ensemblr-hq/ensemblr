@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::FolderMode;
+use concierge_core::{FolderMode, marked_paths};
 use serde::{Deserialize, Serialize};
 
 /// Whether a Folder is read only, as the log keeps it (ADR 0093).
@@ -48,12 +48,7 @@ impl StoredFolderMode {
 /// and write, each Folder once: how a stored record follows a Folder's
 /// mode.
 pub fn mark(marks: &[PathBuf], folder: &Path, mode: StoredFolderMode) -> Vec<PathBuf> {
-    let unmarked = detach(marks, folder);
-    if mode.to_mode().is_read_only() {
-        attach(&unmarked, folder.to_owned())
-    } else {
-        unmarked
-    }
+    marked_paths(marks, folder, mode.to_mode())
 }
 
 /// `paths` with `path` added at the end, unless it is already there.

@@ -32,7 +32,7 @@ use concierge_store::{CatalogEntry, CatalogStatus, CatalogTransport};
 use ensemblr_harness::mcp_tool_prefix;
 use serde_json::{Map, Value, json};
 
-use super::applies;
+use super::{applies, is_codex_app};
 
 /// Claude Code's code for a project's server the user hasn't approved,
 /// which it keeps per directory.
@@ -288,11 +288,6 @@ pub(crate) fn tool_prefixes(
     } else {
         apps
     }
-}
-
-/// Whether `entry` is an app of the user's Codex account.
-fn is_codex_app(entry: &CatalogEntry) -> bool {
-    matches!(entry.transport, CatalogTransport::CodexApp { .. })
 }
 
 /// Whether Claude Code would load the server `entry` describes for a

@@ -129,11 +129,7 @@ fn many_changes_between_flushes_make_one_update() {
     };
     assert_eq!(summary.changes, Some(totals(50)));
     hub.flush();
-    assert!(updates_are_empty(&mut received));
-}
-
-fn updates_are_empty(received: &mut mpsc::Receiver<ServerFrame>) -> bool {
-    updates(received).is_empty()
+    assert_eq!(self::updates(&mut received), []);
 }
 
 #[test]

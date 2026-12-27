@@ -7,7 +7,7 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
 use std::time::Duration;
 
 use ensemblr_core::automation::declaration::{Action, Shown};
@@ -23,12 +23,10 @@ use ensemblr_protocol::{
     PROTOCOL_VERSION, ProjectInfo, Request, Response, RunOutcome, ServerFrame, SourceRequest,
 };
 use tokio::net::UnixListener;
-use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-/// Long enough for a slow machine, short enough that a hang fails the test.
-const PATIENCE: Duration = Duration::from_secs(20);
+use crate::cli::{ensemblr, stderr};
 
 /// The Project every test names.
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
@@ -80,23 +78,6 @@ fn scripted(socket: &Path, answer: Answer) -> JoinHandle<Vec<Request>> {
     })
 }
 
-/// Runs `ensemblr --socket <socket> <arguments>`.
-async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ensemblr"));
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
-    }
-    command
-        .arg("--socket")
-        .arg(socket)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    timeout(PATIENCE, command.output()).await.unwrap().unwrap()
-}
-
 /// What the CLI printed on standard output.
 ///
 /// # Arguments
@@ -108,19 +89,6 @@ async fn ensemblr(socket: &Path, arguments: &[&str]) -> Output {
 /// The text, lossily decoded.
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-/// What the CLI printed on standard error.
-///
-/// # Arguments
-///
-/// * `output` - The finished CLI process.
-///
-/// # Returns
-///
-/// The text, lossily decoded.
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 /// The Project the CLI resolves `--project demo` to.
@@ -179,6 +147,8 @@ fn list(automation: AutomationView) -> AutomationList {
         busy: false,
         fetch_error: None,
         active_pickups: 0,
+        links: Vec::new(),
+        links_shown: [0; 32],
     }
 }
 

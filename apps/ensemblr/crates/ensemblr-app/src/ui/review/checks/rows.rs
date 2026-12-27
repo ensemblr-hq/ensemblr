@@ -13,8 +13,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
@@ -47,16 +46,14 @@ pub(super) struct Inputs<'a> {
     pub(super) todo: &'a Entity<InputState>,
 }
 
-/// Row `row` of `tab`.
+/// Row `row` of `tab`, drawing `inputs` where it has fields. What it shows
+/// is borrowed from `cx`, not cloned: a row reads one entry of each.
 pub(super) fn row(
     tab: &Entity<ChecksTab>,
     row: &ChecksRow,
     inputs: &Inputs<'_>,
-    _: &mut Window,
-    cx: &mut App,
+    cx: &App,
 ) -> AnyElement {
-    // Borrowed, not cloned: a row reads one entry of each.
-    let cx: &App = cx;
     let review = tab.read(cx).review.clone();
     let state = review.read(cx);
     let checks = state.shown().checks.as_deref();

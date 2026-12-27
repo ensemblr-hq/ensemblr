@@ -17,10 +17,8 @@ use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use tokio::process::Command;
-use tokio::time::timeout;
 
 use crate::proxy::{Proxy, ProxyError};
 use crate::reach::{Reach, Show};
@@ -129,9 +127,6 @@ pub(crate) fn full_entry(
         environment: Vec::new(),
     })
 }
-
-/// How long a probe gets.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Namespaces every sandbox gets. `--unshare-user` fails rather than falls
 /// back, so a sandbox never runs with fewer than these. `--as-pid-1` makes
@@ -518,21 +513,7 @@ async fn try_with(program: &Path, init: &Path, extra: &[OsString]) -> Result<(),
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     ensemblr_base::appimage::scrub(command.as_std_mut());
-    match timeout(PROBE_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) if output.status.success() => Ok(()),
-        Ok(Ok(output)) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(stderr.trim().lines().last().map_or_else(
-                || format!("it exited with {}", output.status),
-                str::to_owned,
-            ))
-        }
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!(
-            "it didn't finish within {} seconds",
-            PROBE_TIMEOUT.as_secs()
-        )),
-    }
+    sandbox::probed(&mut command).await
 }
 
 /// What the user can change so a sandbox works, judged from the kernel's

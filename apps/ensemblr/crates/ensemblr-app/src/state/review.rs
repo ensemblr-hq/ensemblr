@@ -38,7 +38,7 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
 use ensemblr_core::worktree::MergeRefusal;
-use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_core::{EnvironmentId, Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::review::PanelTab;
@@ -318,9 +318,10 @@ pub(crate) struct ReviewState {
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
-    /// The Workspace and window state the daemon knows of; a new
-    /// connection starts at none shown and the window inactive.
-    visibility_sent: Option<(Option<WorkspaceId>, bool)>,
+    /// The Workspace and window state a daemon knows of, and the Environment
+    /// it was told to; a new connection starts at none shown and the window
+    /// inactive.
+    visibility_sent: Option<(Option<WorkspaceId>, bool, EnvironmentId)>,
     prefs: Prefs,
     drafts: HashMap<WorkspaceId, PrDraft>,
     /// The document the code surface's commands act on: the last one
@@ -361,6 +362,7 @@ impl ReviewState {
                 this.update(cx, Self::reconcile);
             }
         })];
+        let own = app.read(cx).environments.own_key();
         let mut state = Self {
             app,
             layout: None,
@@ -372,7 +374,7 @@ impl ReviewState {
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
-            visibility_sent: Some((None, false)),
+            visibility_sent: Some((None, false, own)),
             prefs: Prefs::default(),
             drafts: HashMap::new(),
             active: None,
@@ -429,14 +431,9 @@ impl ReviewState {
         self
     }
 
-    /// The chat `workspace`'s agent actions go to: phase 8's tab strip
-    /// sets it.
-    pub(crate) fn set_chat_target(
-        &mut self,
-        workspace: WorkspaceId,
-        session: SessionId,
-        _cx: &mut Context<'_, Self>,
-    ) {
+    /// Sets `session` as the chat `workspace`'s agent actions go to: phase 8's
+    /// tab strip does.
+    pub(crate) fn set_chat_target(&mut self, workspace: WorkspaceId, session: SessionId) {
         self.chats.insert(workspace, session);
     }
 
@@ -659,8 +656,9 @@ impl ReviewState {
     }
 
     /// Whether [`Self::reconcile`] has work, as the app's state in `cx`
-    /// stands: the shown Workspace changed, its draft was left on another
-    /// branch, or a feed it needs isn't followed.
+    /// stands: the shown Workspace changed or moved to another Environment,
+    /// its draft was left on another branch, or a feed it needs isn't
+    /// followed.
     fn wants_reconcile(&self, cx: &App) -> bool {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -669,6 +667,12 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return false;
         };
+        let moved = self.visibility_sent.is_some_and(|(shown, _, env)| {
+            shown == Some(workspace) && env != self.app.read(cx).key(workspace).env
+        });
+        if moved {
+            return true;
+        }
         if self.draft_left_behind(workspace, cx) || self.picked_worktree_gone(workspace, cx) {
             return true;
         }
@@ -702,13 +706,16 @@ impl ReviewState {
             self.follows = Follows::default();
             self.list_focus = None;
             self.diff_focus = None;
+            self.merge_failure = None;
             self.shown = Shown {
                 workspace,
                 revision: self.shown.revision + 1,
                 review_revision: self.shown.review_revision + 1,
                 ..Shown::default()
             };
-            seed_tree(&mut self.views, workspace);
+            if let Some(workspace) = workspace {
+                self.views.entry(workspace).or_default();
+            }
             let store = self.app.read(cx).store();
             let kept = |gone: &WorkspaceId| still_kept(store, workspace, *gone);
             self.chats.retain(|id, _| kept(id));
@@ -796,8 +803,6 @@ impl ReviewState {
     }
 }
 
-/// A Workspace shown for the first time has no tree yet: nothing to seed
-/// but its entry.
 /// Whether what is kept for `workspace` stays as the shown Workspace
 /// changes to `shown`: it is shown, or still live. An archived or removed
 /// one never shows again under its id, so its chat, panel and draft go.
@@ -808,96 +813,5 @@ fn still_kept(store: &Store, shown: Option<WorkspaceId>, workspace: WorkspaceId)
             .is_some_and(|summary| summary.lifecycle == Lifecycle::Live)
 }
 
-fn seed_tree(views: &mut HashMap<WorkspaceId, PanelView>, workspace: Option<WorkspaceId>) {
-    if let Some(workspace) = workspace {
-        views.entry(workspace).or_default();
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use ensemblr_client::WorkspacesEvent;
-    use ensemblr_core::Lifecycle;
-
-    use ensemblr_client::FileRef;
-    use ensemblr_core::RepoPath;
-    use ensemblr_core::review::DiffSource;
-    use ensemblr_core::review::anchor::Side;
-
-    use gpui::{AppContext as _, TestAppContext};
-
-    use super::{Preview, ReviewState, still_kept};
-    use crate::model::workspaces::Store;
-    use crate::model::workspaces::testing::{workspace, workspace_id};
-
-    /// Checks that leaving a preview discards its reveal before a document can consume it.
-    #[gpui::test]
-    fn changing_the_front_preview_clears_an_unconsumed_reveal(cx: &mut TestAppContext) {
-        let app = cx.new(|_| crate::state::app::AppState::offline());
-        let review = cx.new(|cx| ReviewState::new(app, cx));
-        let preview = Preview::File {
-            worktree: None,
-            workspace: workspace_id(1),
-            file: FileRef::External {
-                path: "/example.rs".into(),
-            },
-        };
-        review.update(cx, |review, cx| {
-            review.open_at(preview.clone(), 2, cx);
-            review.set_front(Some(preview.clone()), cx);
-            assert!(review.has_reveal(&preview));
-            review.set_front(None, cx);
-            assert_eq!(review.take_reveal(&preview), None);
-        });
-    }
-
-    #[test]
-    fn review_state_is_kept_only_for_live_or_shown_workspaces() {
-        let mut store = Store::default();
-        store
-            .workspaces
-            .insert(workspace_id(1), workspace(1, 1, "live"));
-        let mut archived = workspace(2, 1, "archived");
-        archived.lifecycle = Lifecycle::Archived;
-        store.workspaces.insert(workspace_id(2), archived);
-        store
-            .workspaces
-            .insert(workspace_id(3), workspace(3, 1, "removed"));
-        let _ = store.apply(WorkspacesEvent::WorkspaceRemoved(workspace_id(3)));
-
-        assert!(still_kept(&store, None, workspace_id(1)));
-        assert!(!still_kept(&store, None, workspace_id(2)));
-        assert!(!still_kept(&store, None, workspace_id(3)));
-        assert!(still_kept(&store, Some(workspace_id(3)), workspace_id(3)));
-    }
-
-    #[test]
-    fn comments_go_only_on_the_sides_the_daemon_anchors_to() {
-        let (workspace, path) = (workspace_id(1), RepoPath::parse("x.rs").unwrap());
-        let diff = |source| Preview::Diff {
-            worktree: None,
-            workspace,
-            source,
-            path: path.clone(),
-        };
-        let all = diff(DiffSource::AllChanges);
-        assert!(all.anchors(Side::Old) && all.anchors(Side::New));
-        let uncommitted = diff(DiffSource::Uncommitted);
-        assert!(!uncommitted.anchors(Side::Old) && uncommitted.anchors(Side::New));
-        let commit = diff(DiffSource::Commit {
-            commit: ensemblr_core::review::CommitId::from_bytes([1; 20]),
-        });
-        assert!(!commit.anchors(Side::Old) && !commit.anchors(Side::New));
-        let conflict = Preview::Conflict {
-            workspace,
-            path: path.clone(),
-        };
-        assert!(!conflict.anchors(Side::New));
-        let file = Preview::File {
-            worktree: None,
-            workspace,
-            file: FileRef::Workspace { path },
-        };
-        assert!(file.anchors(Side::New) && !file.anchors(Side::Old));
-    }
-}
+mod tests;

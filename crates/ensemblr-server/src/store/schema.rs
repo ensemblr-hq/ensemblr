@@ -396,20 +396,27 @@ mod tests {
     use crate::store::StoreError;
     use crate::store::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
 
-    #[test]
-    fn an_older_database_opens_with_each_streams_events_charged_as_they_are_now() {
-        let mut connection = Connection::open_in_memory().unwrap();
-        // Just before the migration that charges events again.
-        let older = MIGRATIONS
-            .iter()
-            .position(|migration| migration.contains("SUM(512 + length"))
-            .unwrap();
+    /// A database in memory at version `older`: the migrations before that
+    /// one applied, and `user_version` saying so.
+    fn database_before(older: usize) -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
         for migration in &MIGRATIONS[..older] {
             connection.execute_batch(migration).unwrap();
         }
         connection
             .pragma_update(None, "user_version", i64::try_from(older).unwrap())
             .unwrap();
+        connection
+    }
+
+    /// The key "kéy" is four bytes, and the tombstone keeps its row and key.
+    #[test]
+    fn an_older_database_opens_with_each_streams_events_charged_as_they_are_now() {
+        let older = MIGRATIONS
+            .iter()
+            .position(|migration| migration.contains("SUM(512 + length"))
+            .unwrap();
+        let mut connection = database_before(older);
         connection
             .execute_batch(
                 "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
@@ -427,7 +434,6 @@ mod tests {
         let bytes: i64 = connection
             .query_row("SELECT bytes FROM event_heads", [], |row| row.get(0))
             .unwrap();
-        // The key "kéy" is four bytes; the tombstone keeps its row and key.
         let first = EVENT_ROW_BYTES + 4 + 3 + 4 + 2 * EVENT_BLOB_BYTES;
         let tombstone = EVENT_ROW_BYTES + 1;
         assert_eq!(u64::try_from(bytes).unwrap(), first + tombstone);
@@ -435,19 +441,13 @@ mod tests {
 
     #[test]
     fn an_older_database_loses_the_task_removal_guards_of_deleted_accounts_only() {
-        let mut connection = Connection::open_in_memory().unwrap();
         let older = MIGRATIONS
             .iter()
             .position(|migration| {
                 migration.contains("DELETE FROM removed_tasks WHERE account NOT IN")
             })
             .unwrap();
-        for migration in &MIGRATIONS[..older] {
-            connection.execute_batch(migration).unwrap();
-        }
-        connection
-            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
-            .unwrap();
+        let mut connection = database_before(older);
         connection
             .execute_batch(
                 "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
@@ -470,14 +470,8 @@ mod tests {
 
     #[test]
     fn an_older_database_loses_the_shared_task_cursors_of_signed_out_machines_only() {
-        let mut connection = Connection::open_in_memory().unwrap();
         let older = MIGRATIONS.len() - 1;
-        for migration in &MIGRATIONS[..older] {
-            connection.execute_batch(migration).unwrap();
-        }
-        connection
-            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
-            .unwrap();
+        let mut connection = database_before(older);
         connection
             .execute_batch(
                 "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);

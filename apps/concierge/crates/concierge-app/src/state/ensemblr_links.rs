@@ -62,22 +62,12 @@ pub(crate) struct EnsemblrLinksModel {
 }
 
 impl EnsemblrLinksModel {
-    /// Follows `owner`'s links, and reads Ensemblr's Projects whenever the
-    /// Bridge starts running.
+    /// Returns a model that follows `owner`'s links in `app`, and reads
+    /// Ensemblr's Projects whenever the Bridge starts running. `cx` observes
+    /// and reads.
     pub(crate) fn new(app: Entity<AppState>, owner: Owner, cx: &mut Context<'_, Self>) -> Self {
         let target = Target::Scope(ConnectorScope::Defaults);
         let bridge = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
-        Self::with_bridge(app, owner, bridge, cx)
-    }
-
-    /// As [`Self::new`], with the defaults' Connectors given, as the
-    /// snapshots fill them.
-    pub(crate) fn with_bridge(
-        app: Entity<AppState>,
-        owner: Owner,
-        bridge: Entity<ConnectorsModel>,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
         let subscriptions = vec![
             cx.observe(&bridge, |this, _, cx| {
                 this.follow_state(cx);
@@ -250,13 +240,6 @@ impl EnsemblrLinksModel {
     /// The picker's rows.
     pub(crate) fn rows(&self, cx: &App) -> Vec<LinkRow> {
         link_rows(&self.inherited(cx), &self.own(cx), self.listed.as_deref())
-    }
-
-    /// Whether a Task reaches any Ensemblr Project: its Project's or its
-    /// own.
-    #[cfg(test)]
-    pub(crate) fn has_links(&self, cx: &App) -> bool {
-        !self.inherited(cx).is_empty() || !self.own(cx).is_empty()
     }
 
     /// Whether the picker takes no changes now: a Computer use session holds

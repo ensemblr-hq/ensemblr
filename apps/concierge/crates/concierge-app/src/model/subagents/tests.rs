@@ -5,17 +5,17 @@
 use concierge_client::{
     Author, Entry, EntryId, EntryKind, TaskInfo, TaskState, TaskStatus, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness, MachineId, TaskId};
+use concierge_core::{Harness, MachineId};
 
 use super::{
     Brief, SubagentState, running_label, shown_running, shown_steps, state, took, tool_calls,
 };
 use crate::model::quick::Answer;
+use crate::model::rows::tests::{calls, says};
 use crate::model::rows::{Fold, Row, activity};
 use crate::model::timeline::{Item, Timeline};
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
-const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
 /// An entry of the history, the nth written at n seconds, part of the
 /// Subagent `subagent` started when there is one.
@@ -37,24 +37,6 @@ fn history(kinds: Vec<(EntryKind, Option<&str>)>) -> Vec<Entry> {
         .zip(kinds)
         .map(|(sequence, (kind, subagent))| entry(sequence, kind, subagent))
         .collect()
-}
-
-fn says(author: Author, text: &str) -> EntryKind {
-    EntryKind::Message {
-        author,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        sender: None,
-    }
-}
-
-fn calls(call: &str, tool: &str) -> EntryKind {
-    EntryKind::ToolCall {
-        call: call.to_owned(),
-        tool: tool.to_owned(),
-        input: "{}".to_owned(),
-    }
 }
 
 /// Claude starts a Subagent with the call `call`.
@@ -80,44 +62,17 @@ fn returns(call: &str, output: &str, failed: bool) -> EntryKind {
     }
 }
 
+/// The timeline tests' Task state in `status`, with the Subagents started by
+/// the calls `subagents` still running.
 fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
+    let base = crate::model::timeline::tests::state(None, Vec::new());
     TaskState {
         task: TaskInfo {
-            id: TASK.parse::<TaskId>().unwrap(),
-            title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
             status,
-            created: 0,
-            last_activity: 0,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..base.task
         },
-        last_entry: None,
-        partial: None,
-        prompts: Vec::new(),
-        questions: Vec::new(),
-        options: concierge_client::ClaudeOptions::default(),
-        context_window: None,
         subagents: subagents.iter().map(|&call| call.to_owned()).collect(),
-        held: Vec::new(),
-        waiting: Vec::new(),
-        sharing: concierge_client::Sharing::default(),
-        typing: Vec::new(),
+        ..base
     }
 }
 

@@ -88,9 +88,7 @@ impl Probed {
             PrState::Merged { .. } => Standing::Merged,
             PrState::Closed => Standing::Closed,
         };
-        let updated = chrono::DateTime::parse_from_rfc3339(&self.updated_at)
-            .ok()
-            .map(|time| time.timestamp_millis());
+        let updated = super::parse::millis(Some(&self.updated_at));
         snapshot.pr.number == self.number
             && snapshot
                 .head

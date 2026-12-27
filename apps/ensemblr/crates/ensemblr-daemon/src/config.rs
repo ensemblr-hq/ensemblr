@@ -192,6 +192,10 @@ impl LoginEnvironment {
 /// How long the cutover scan gives one `git` command before it gives up.
 const CUTOVER_GIT_LIMIT: Duration = Duration::from_secs(5);
 
+/// How long Settings waits for an account to list what can be linked. Most
+/// answer from the cache or within a second, and a slow one's read goes on.
+const ISSUE_CHOICES_WAIT: Duration = Duration::from_secs(3);
+
 /// The daemon's configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -220,7 +224,7 @@ pub struct Config {
     pub git_env: Vec<(OsString, OsString)>,
     /// The SSH agent the user's login shell uses, as variables to set
     /// (`Some`) or remove (`None`), which every child `spawn::command`
-    /// starts and every terminal gets once `spawn::adopt_login_environment`
+    /// starts and every terminal gets once `spawn::refresh_login_environment`
     /// has asked. Unset until then, and in a daemon that runs none of the
     /// user's own programs. Kept from the first read of the login shell.
     pub ssh_agent: Arc<OnceLock<EnvChanges>>,
@@ -231,7 +235,7 @@ pub struct Config {
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
     /// `main.rs` sets it only under `ENSEMBLR_FAKE_HARNESS=1`
-    /// ([`crate::fake_from_env`]).
+    /// ([`crate::fake_from_env_for`]).
     pub fake: Option<FakeConfig>,
     /// Whether it looks for Claude Code, Codex and Pi (phase 6). `true` in
     /// [`Config::new`]; tests set it `false`, and `main.rs` under
@@ -273,6 +277,10 @@ pub struct Config {
     /// [`CUTOVER_GIT_LIMIT`] in [`Config::new`], which tests raise for the
     /// same reason.
     pub cutover_git_limit: Duration,
+    /// How long Settings waits for an account to list what a repository can be
+    /// linked to, before it shows the others
+    /// ([`ISSUE_CHOICES_WAIT`] in [`Config::new`], which tests raise).
+    pub issue_choices_wait: Duration,
     /// How long a Fleet connection gets to send its `Hello`
     /// ([`HELLO_WAIT`](crate::fleet::HELLO_WAIT)).
     pub fleet_hello_wait: Duration,
@@ -396,6 +404,7 @@ impl Config {
             watch_files: true,
             checkpoint_limit: Duration::from_millis(ensemblr_core::checkpoint::CAPTURE_LIMIT_MS),
             cutover_git_limit: CUTOVER_GIT_LIMIT,
+            issue_choices_wait: ISSUE_CHOICES_WAIT,
             fleet_hello_wait: crate::fleet::HELLO_WAIT,
         }
     }

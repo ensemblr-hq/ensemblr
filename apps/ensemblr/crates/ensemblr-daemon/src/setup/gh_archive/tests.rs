@@ -148,6 +148,8 @@ impl World {
     }
 }
 
+/// The fake `codesign` fails `--verify` without the `-R=` Developer ID
+/// requirement, so this also checks that it is passed.
 #[test]
 fn a_checked_and_signed_release_lands_in_local_bin() {
     let world = World::new(|base| release(base, &sha(ZIP)), GITHUB_TEAM, true);
@@ -159,17 +161,6 @@ fn a_checked_and_signed_release_lands_in_local_bin() {
         std::fs::metadata(world.gh()).unwrap().permissions().mode() & 0o777,
         0o755
     );
-}
-
-#[test]
-fn the_signature_is_checked_against_apples_developer_id_requirement() {
-    // The fake `codesign` fails `--verify` without the `-R=` requirement.
-    let world = World::new(|base| release(base, &sha(ZIP)), GITHUB_TEAM, true);
-    let requirement = super::developer_id_requirement();
-    assert!(requirement.starts_with("anchor apple generic"));
-    assert!(requirement.contains(GITHUB_TEAM));
-
-    world.run(&AtomicBool::new(false)).unwrap();
 }
 
 #[test]

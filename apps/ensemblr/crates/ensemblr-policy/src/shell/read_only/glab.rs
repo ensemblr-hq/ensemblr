@@ -15,11 +15,11 @@
 //! `--placeholder` and `-f/--raw-field` (`glab_words`).
 
 use super::super::Denial;
-use super::super::glab_words::{ApiCall, is_graphql, parse_api, secret_endpoint, shows_token};
+use super::super::glab_words::{ApiCall, is_graphql, parse_api, secret_endpoint};
 use super::super::lex::Word;
 use super::super::words::long_match;
 use super::opaque;
-use super::tools::first_operand;
+use super::tools::{first_operand, listed_read};
 
 /// What `ci`, `pipe` and `pipeline` (the deprecated names still work) read.
 const CI_READS: &[&str] = &["list", "status", "get", "trace"];
@@ -63,21 +63,7 @@ pub(super) fn glab(args: &[Word]) -> Result<(), Denial> {
         "version" => return Ok(()),
         _ => {}
     }
-    let sub = first_operand("glab", rest)?.map_or("", |(sub, _)| sub.text.as_str());
-    let reads = GLAB_READS
-        .iter()
-        .any(|(name, subs)| *name == group && subs.contains(&sub));
-    if !reads {
-        return Err(Denial::new(format!(
-            "`glab {group} {sub}` isn't one of `glab`'s reads: {READS}."
-        )));
-    }
-    let words: Vec<&str> = rest.iter().map(|word| word.text.as_str()).collect();
-    if group == "auth" && shows_token(&words) {
-        return Err(Denial::new(
-            "`glab auth status --show-token` prints the user's token.",
-        ));
-    }
+    let (sub, words) = listed_read("glab", GLAB_READS, READS, group, rest)?;
     if sub == "get" && prints_variables(&words) {
         return Err(Denial::new(
             "`glab ci get --with-variables` prints the pipeline's variables, which can be secrets.",

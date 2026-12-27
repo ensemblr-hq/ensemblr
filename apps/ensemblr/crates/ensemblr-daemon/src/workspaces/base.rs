@@ -63,8 +63,23 @@ pub(super) async fn remote(
     })
 }
 
-/// The Project's default branch: the one `<remote>/HEAD` names, else
-/// `main` or `master` if it exists.
+/// The Project's default branch: the one `<remote>/HEAD` names, else `main`
+/// or `master`, each looked for as a local branch and then as `remote`'s
+/// tracking ref, the order the automation checkout uses (ADR 0250).
+///
+/// # Arguments
+///
+/// * `config` - the daemon's config.
+/// * `root` - the Project's clone.
+/// * `remote` - the remote's name.
+///
+/// # Returns
+///
+/// The branch without `<remote>/`, or `None` when no candidate exists.
+///
+/// # Errors
+///
+/// A [`Failure`] when git or the repository can't be read.
 pub(super) async fn default_branch(
     config: &Config,
     root: &Path,
@@ -74,7 +89,9 @@ pub(super) async fn default_branch(
         return Ok(Some(head));
     }
     for candidate in DEFAULT_BRANCHES {
-        if commit(root, &format!("refs/heads/{candidate}"))?.is_some() {
+        if commit(root, &format!("refs/heads/{candidate}"))?.is_some()
+            || commit(root, &format!("refs/remotes/{remote}/{candidate}"))?.is_some()
+        {
             return Ok(Some(candidate.to_owned()));
         }
     }
@@ -215,4 +232,49 @@ pub(super) fn exists(root: &Path, name: &str) -> Result<bool, Failure> {
 /// The commit `name` names in the repository at `root`.
 pub(super) fn resolve(root: &Path, name: &str) -> Result<Option<String>, Failure> {
     commit(root, name).map(|found| found.map(|commit| commit.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::default_branch;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+
+    /// Runs git with `args` in `dir` under a throwaway identity.
+    fn git(dir: &Path, args: &[&str]) {
+        let done = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(done.success(), "git {args:?}");
+    }
+
+    #[tokio::test]
+    async fn a_remote_only_main_is_the_default_branch_ahead_of_a_local_master() {
+        let fixture = Fixture::new().await;
+        let clone = tempfile::tempdir().unwrap();
+        git(
+            clone.path(),
+            &["init", "--quiet", "--initial-branch=master"],
+        );
+        git(
+            clone.path(),
+            &["commit", "--quiet", "--allow-empty", "-m", "one"],
+        );
+        git(
+            clone.path(),
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
+
+        let found = default_branch(&fixture.shared.config, clone.path(), "origin")
+            .await
+            .unwrap();
+
+        assert_eq!(found.as_deref(), Some("main"));
+    }
 }

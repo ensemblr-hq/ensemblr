@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::review::pr::PrSnapshot;
 use ensemblr_protocol::{Failure, Request, Response};
 
 use crate::config::Config;
@@ -50,6 +52,12 @@ impl InProcess {
             .hub
             .session(session)
             .map(|feed| feed.detail().activity)
+    }
+
+    /// Returns `workspace`'s pull request and its checks as the last refresh
+    /// left them; `None` with none.
+    pub async fn pull_request(&self, workspace: WorkspaceId) -> Option<PrSnapshot> {
+        crate::review::current_pr(&self.shared, workspace).await
     }
 
     /// Stops what the daemon started.

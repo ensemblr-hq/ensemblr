@@ -60,9 +60,7 @@ impl Render for IntegrationsPane {
             cx,
         )];
         sections.extend(self.form.groups(&[GroupId::Dictation], window, cx));
-        sections.extend(crate::ui::integrations::secrets::sections(
-            &self.app, window, cx,
-        ));
+        sections.push(crate::ui::integrations::secrets::panel(&self.app, cx));
         sections.push(crate::ui::integrations::linear::settings::section(
             &self.app, cx,
         ));

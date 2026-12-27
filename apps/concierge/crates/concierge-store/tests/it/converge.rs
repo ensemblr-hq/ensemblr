@@ -14,9 +14,11 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::common::own_after;
 use crate::common::{
     Rng, TestClock, deliver, folder, folder_mode, name, project_id, store, store_at, task_id,
 };
+use crate::common::{automation_id, history};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Output, OutputChange,
     Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, SessionId, Task,
@@ -49,10 +51,6 @@ const BASE: u64 = 1_700_000_000_000;
 
 fn id(rng: &mut Rng) -> u128 {
     u128::try_from(rng.below(IDS)).unwrap()
-}
-
-fn automation_id(n: u128) -> AutomationId {
-    AutomationId::from_uuid(Uuid::from_u128(0x300 + n))
 }
 
 fn run_id(n: u128) -> RunId {
@@ -405,13 +403,14 @@ fn forged(rng: &mut Rng) -> Vec<Replicated> {
         .collect()
 }
 
+/// A random event of any group, drawn from `rng`. Returns it.
 fn event(rng: &mut Rng) -> Event {
     match rng.below(10) {
         0..=1 => project_event(rng).into(),
         2..=4 => task_event(rng).into(),
         5..=6 => activity(rng).into(),
         7 => automation_event(rng).into(),
-        _ => files_event(rng).into(),
+        _ => Event::Files(files_event(rng)),
     }
 }
 
@@ -484,19 +483,6 @@ fn assert_same(context: &str, left: &Snapshot, right: &Snapshot) {
         "{context}:\n{}",
         differences.join("\n")
     );
-}
-
-fn history(reader: &Reader, n: u128) -> Vec<Recorded> {
-    let mut all = Vec::new();
-    let mut before = None;
-    loop {
-        let page = reader.history(task_id(n), before, 7).unwrap();
-        all.extend(page.entries);
-        before = page.older;
-        if before.is_none() {
-            break all;
-        }
-    }
 }
 
 /// What `reader` shows, with the Folders placed as each of `machines` has
@@ -640,17 +626,12 @@ fn trade_everything(writers: &mut [Writer]) {
     }
 }
 
-/// Each Machine's own events, in the order it wrote them, and the forged
-/// ones as one more Machine's.
+/// The events of each of `writers`, its own in the order it wrote them, and the
+/// `forged` ones as one more Machine's. Returns one list per Machine.
 fn logs(writers: &[Writer], forged: &[Replicated]) -> Vec<Vec<Replicated>> {
     writers
         .iter()
-        .map(|writer| {
-            writer
-                .store
-                .own_events_after(0, usize::MAX, usize::MAX)
-                .unwrap()
-        })
+        .map(|writer| own_after(&writer.store, 0, usize::MAX, usize::MAX).unwrap())
         .chain([forged.to_vec()])
         .collect()
 }

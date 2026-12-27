@@ -25,6 +25,7 @@ pickup-file-unwritable = Δεν αποθηκεύτηκε τίποτα. Η εγγ
 pickup-scope-title = Ζητήματα από
 pickup-scope-linear-teams = Ομάδες Linear
 pickup-scope-linear-teams-hint = Καθορίζει επίσης ποια ζητήματα Linear εμφανίζει εδώ το Backlog.
+pickup-scope-linear-teams-all = Όλες οι ομάδες αυτών των έργων
 pickup-scope-linear-projects = Έργα Linear
 pickup-scope-linear-projects-all = Όλα τα έργα αυτών των ομάδων
 pickup-scope-kaneo-projects = Έργα Kaneo
@@ -38,6 +39,9 @@ pickup-scope-remove-tip = Αφαίρεση { $name }
 # Under a list that the Workspace changes. $entries is the list on the base branch.
 pickup-scope-merged = Στον βασικό κλάδο: { $entries }
 pickup-scope-merged-none = Στον βασικό κλάδο: κανένα
+# Under a list of the file that isn't used, because the user picked links for the tracker in Repository → Issues. $tracker is Linear or Kaneo.
+pickup-scope-picked = Δεν χρησιμοποιείται: ισχύει η επιλογή για το { $tracker } στα { settings-pane-issues }.
+pickup-scope-from-app = Επιλέχθηκαν στα { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Κανένας συνδεδεμένος λογαριασμός δεν γνωρίζει αυτό το στοιχείο.
 
@@ -52,6 +56,8 @@ pickup-row-latest = Τελευταία εκτέλεση πριν από { $ago }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Τελευταία εκτέλεση πριν από { $ago }: κανένα ζήτημα δεν ήταν έτοιμο
 pickup-row-changed = Η κατάσταση ή το prompt άλλαξε από την ενεργοποίηση. Ελέγξτε τα και ενεργοποιήστε ξανά την ανάληψη.
+# Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
+pickup-row-links-changed = Η επιλογή στα { settings-pane-issues } άλλαξε από την ενεργοποίηση. Ελέγξτε την και ενεργοποιήστε ξανά την ανάληψη.
 pickup-row-not-merged = Δεν έχει γίνει merge
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Μετά το merge του { $branch }:
@@ -60,8 +66,10 @@ pickup-row-removed = Ο κλάδος { $branch } την αφαιρεί. Εκτε
 # Tooltip of the switch of a pickup that isn't merged.
 pickup-row-switch-not-merged = Κάντε πρώτα merge: εκτελείται μόνο ό,τι υπάρχει στον βασικό κλάδο.
 
-pickup-skip-linear = Δεν αναλαμβάνονται ζητήματα Linear: ορίστε τουλάχιστον μία ομάδα.
+pickup-skip-linear = Δεν αναλαμβάνονται ζητήματα Linear: ορίστε τουλάχιστον μία ομάδα ή ένα έργο.
 pickup-skip-kaneo = Δεν αναλαμβάνονται ζητήματα Kaneo: ορίστε τουλάχιστον ένα έργο.
+# $tracker is Linear or Kaneo. The pick made in Repository → Issues is damaged on that Machine.
+pickup-skip-links-unreadable = Δεν αναλαμβάνονται ζητήματα από το { $tracker }: η επιλογή στα { settings-pane-issues } δεν διαβάζεται.
 # $key is a Linear team's key.
 pickup-skip-team-ambiguous = Το { $key } ορίζει ομάδα σε περισσότερους από έναν οργανισμούς Linear, οπότε παραλείπεται. Επιλέξτε τη σωστή ομάδα από τη λίστα.
 # $key is a Kaneo project's key.
@@ -109,6 +117,8 @@ pickup-choices-reading-labels = Γίνεται ανάγνωση των labels…
 pickup-choices-failed = Δεν είναι δυνατή η ανάγνωση του { $tracker } τώρα. Μπορείτε να πληκτρολογήσετε το όνομα.
 pickup-choices-no-team = Ορίστε πρώτα μια ομάδα.
 pickup-choices-no-project = Ορίστε πρώτα ένα έργο.
+# $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
+pickup-choices-none-picked = Δεν αναλαμβάνονται ζητήματα από το { $tracker }: δεν έχει επιλεγεί τίποτα στα { settings-pane-issues }.
 pickup-choices-no-status = Το { $tracker } δεν έχει κατάσταση με αυτό το όνομα.
 pickup-choices-no-label = Το { $tracker } δεν έχει ετικέτα με αυτό το όνομα.
 # $teams is a list of team or project keys.

@@ -14,9 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Event, Exit, Goal, GoalCapability, GoalChange, GoalStatus, ModelOption, Output,
-    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
-    RateLimit, Session, SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns,
-    build,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionRequestId, RateLimit, Session,
+    SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns, build,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
@@ -403,13 +402,6 @@ impl Session for FakeSession {
         self.goal.clone_from(&goal);
         self.ready.push_back(Event::Goal(goal));
         Ok(())
-    }
-
-    /// Applies `_mode` or returns the scripted control failure.
-    async fn set_permission_mode(&mut self, _mode: PermissionMode) -> Result<(), SessionError> {
-        self.control_failure
-            .as_ref()
-            .map_or(Ok(()), |failure| Err(failure.error()))
     }
 
     /// Applies `_model` or returns the scripted control failure.

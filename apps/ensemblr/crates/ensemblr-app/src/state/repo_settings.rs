@@ -74,6 +74,9 @@ pub(crate) struct RepoSettings {
     reads: u64,
     /// What the last request was refused for, in words.
     failure: Option<String>,
+    /// What the file held when the user made an edit that wasn't written,
+    /// because the file had changed since.
+    stale: Option<Scripts>,
     merge: Merge,
     /// The Project's branches, for Branch from's picker; empty until the
     /// daemon answers, or when it couldn't.
@@ -114,6 +117,7 @@ impl RepoSettings {
             pending: 0,
             reads: 0,
             failure: None,
+            stale: None,
             merge: Merge::Idle,
             branches: Vec::new(),
         }
@@ -152,6 +156,12 @@ impl RepoSettings {
     /// Why the last request was refused.
     pub(crate) fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
+    }
+
+    /// The `[scripts]` the last edit was made on, when it wasn't written
+    /// because the file had changed since; `None` the next time it is asked.
+    pub(crate) const fn take_stale(&mut self) -> Option<Scripts> {
+        self.stale.take()
     }
 
     /// Where the merge stands.
@@ -240,7 +250,8 @@ impl RepoSettings {
     /// Writes `scripts`, an edit of `base`, onto the Workspace read from,
     /// then reads again. The daemon replaces the whole `[scripts]`: when the
     /// file's no longer `base` (an agent added a script meanwhile), nothing
-    /// is written, the read shows the file's and the pane says so.
+    /// is written, the read shows the file's, the pane says so and
+    /// [`Self::take_stale`] has `base`.
     pub(crate) fn write_scripts(
         &mut self,
         base: Scripts,
@@ -253,14 +264,15 @@ impl RepoSettings {
         self.run(
             move |client| async move {
                 let now = client.read_repo_settings(project, Some(workspace)).await?;
-                let unchanged = now.scripts == base;
-                if unchanged {
-                    client.write_scripts(workspace, scripts).await?;
+                if now.scripts != base {
+                    return Ok(Some(base));
                 }
-                Ok(unchanged)
+                client.write_scripts(workspace, scripts).await?;
+                Ok(None)
             },
-            |this, written| {
-                if !written {
+            |this, stale| {
+                if stale.is_some() {
+                    this.stale = stale;
                     this.failure = Some(
                         crate::strings::repo_settings::SCRIPTS_CHANGED
                             .get()

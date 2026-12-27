@@ -35,7 +35,8 @@ pub(super) struct Field {
     terminal: TerminalId,
     prompt: String,
     input: Entity<InputState>,
-    failed: bool,
+    /// Why the last answer didn't reach the script, if it didn't.
+    failed: Option<ensemblr_lang::Msg>,
     _enter: Subscription,
 }
 
@@ -80,7 +81,7 @@ pub(super) fn follow(
         terminal,
         prompt,
         input,
-        failed: false,
+        failed: None,
         _enter: enter,
     });
 }
@@ -110,14 +111,18 @@ impl DockView {
         };
         let answered = model.read(cx).answer(Secret::new(value));
         cx.spawn(async move |this, cx| {
-            let late = answered.await == Some(false);
+            let failed = match answered.await {
+                Some(true) => None,
+                Some(false) => Some(words::PROMPT_CLOSED),
+                None => Some(crate::strings::settings_rows::PROMPT_UNSENT),
+            };
             let _gone = this.update(cx, |this, cx| {
                 if let Some(field) = this
                     .prompt
                     .as_mut()
                     .filter(|field| field.terminal == terminal && field.prompt == prompt)
                 {
-                    field.failed = late;
+                    field.failed = failed;
                     cx.notify();
                 }
             });
@@ -126,7 +131,9 @@ impl DockView {
     }
 }
 
-/// The field, over the top of the pane.
+/// Returns `field` drawn through `cx` over the top of the terminal, on a strip
+/// of the terminal's own ground so no row peeks above it. Esc clears what was
+/// typed and lets go of the keyboard: nothing is sent.
 pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoElement {
     let theme = cx.theme();
     let needs = Mark::NeedsYou {
@@ -137,7 +144,6 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
         .dense()
         .label(words::SEND)
         .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
-    // On a strip of the terminal's own ground, so no row peeks above it.
     let ground = hsla(palette(theme.is_dark(), ColourSet::default()).bg, 1.);
     div()
         .absolute()
@@ -171,8 +177,6 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                                 .child(field.prompt.clone()),
                         )
                         .child({
-                            // Esc clears what was typed and lets go of the
-                            // keyboard: nothing is sent.
                             let input = field.input.clone();
                             div()
                                 .w(px(200.))
@@ -186,14 +190,72 @@ pub(super) fn field(field: &Field, cx: &Context<'_, DockView>) -> impl IntoEleme
                         })
                         .child(send),
                 )
-                .when(field.failed, |card| {
+                .when_some(field.failed, |card, why| {
                     card.child(
                         div()
                             .pl(px(20.))
                             .text_small()
                             .text_color(failed(cx))
-                            .child(words::PROMPT_CLOSED),
+                            .child(why),
                     )
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::terminal::TerminalKind;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::DockView;
+    use crate::model::dock::DockTab;
+    use crate::model::dock::testing::{facts, terminal, terminal_id};
+    use crate::model::terminal::fixtures;
+    use crate::model::workspaces::testing::workspace_id;
+    use crate::state::layout::Layout;
+    use crate::ui::snapshots::fixtures::crowded;
+
+    #[gpui::test]
+    fn a_password_with_no_link_to_the_daemon_says_it_was_not_sent(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| crowded());
+        let layout = cx.new(|_| Layout::in_memory());
+        layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    saved.set_dock_open(workspace_id(1), true);
+                    saved.dock_tabs.insert(workspace_id(1), DockTab::Setup);
+                },
+                cx,
+            );
+        });
+        let (dock, window) =
+            cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+        let mut setup = terminal(1, TerminalKind::Setup);
+        setup.prompt = Some("[sudo] password for you:".to_owned());
+        let state = window.update(|_, cx| dock.read(cx).state().clone());
+        state.update(window, |state, cx| {
+            state.show_offline(
+                facts(workspace_id(1), vec![setup]),
+                vec![(terminal_id(1), fixtures::password())],
+                cx,
+            );
+        });
+        window.run_until_parked();
+
+        window.update(|window, cx| {
+            let input = dock
+                .read(cx)
+                .prompt
+                .as_ref()
+                .map(|field| field.input().clone())
+                .expect("a script at a prompt shows the field");
+            input.update(cx, |input, cx| input.set_value("hunter2", window, cx));
+            dock.update(cx, |dock, cx| dock.send(window, cx));
+        });
+        window.run_until_parked();
+
+        let failed = window.update(|_, cx| dock.read(cx).prompt.as_ref().and_then(|f| f.failed));
+        assert_eq!(failed, Some(crate::strings::settings_rows::PROMPT_UNSENT));
+    }
 }

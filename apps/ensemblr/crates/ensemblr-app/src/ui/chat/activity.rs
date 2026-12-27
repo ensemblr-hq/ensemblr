@@ -383,28 +383,6 @@ impl ActivityStrip {
         })
     }
 
-    /// Draws the strip again in a second while a live `status` shows its
-    /// countdown or silence, and lets go of the timer when none does.
-    fn keep_time(&mut self, status: bool, cx: &mut Context<'_, Self>) {
-        let frozen = matches!(
-            cx.try_global::<ensemblr_ui::clock::Clock>(),
-            Some(ensemblr_ui::clock::Clock::Frozen(_))
-        );
-        if !status || frozen {
-            self.tick = None;
-        } else if self.tick.is_none() {
-            self.tick = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(1))
-                    .await;
-                let _gone = this.update(cx, |this, cx| {
-                    this.tick = None;
-                    cx.notify();
-                });
-            }));
-        }
-    }
-
     /// Says when the strip crossed the width that shows the usage, and
     /// where its top edge drew, which caps its popovers' height.
     fn measured(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
@@ -446,6 +424,7 @@ impl ActivityStrip {
 }
 
 impl Render for ActivityStrip {
+    /// Draws the strip in `window`, with `cx` this view\'s context. Returns it.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let facts = Facts::of(&self.handles.timeline, self.compact, cx);
         self.sync_editor(facts.popover, window, cx);
@@ -453,7 +432,7 @@ impl Render for ActivityStrip {
             let room = roomy(self.width) || f32::from(self.width) < 1.;
             status::status_half(&self.handles, &facts, room, cx).into_any_element()
         });
-        self.keep_time(facts.status.is_some(), cx);
+        ensemblr_ui::clock::every_second(self, |strip| &mut strip.tick, facts.status.is_some(), cx);
         let goal = facts.has_goal().then(|| {
             trigger::goal_half(&self.handles, &facts, self.editor.clone(), self.wide, cx)
                 .into_any_element()

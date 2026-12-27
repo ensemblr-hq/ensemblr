@@ -94,6 +94,8 @@ chat-composer-folder-remote = 无法将本机的文件夹附加到另一台计�
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = 无法保存粘贴的图片。
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = 工作区切换环境期间无法添加附件。切换完成后请重试。
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = 当前轮次仍在运行，后续消息需要等待。请稍后再发送，或选择「立即发送」。

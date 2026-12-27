@@ -29,8 +29,6 @@ pub(crate) struct Request {
     pub(crate) kind: Option<String>,
     /// The asking `ssh`'s pid. `ssh` re-asks a wrong password in-process, so
     /// the same pid asking again means a refusal; a new pid is a fresh login.
-    /// `None` from an older askpass.
-    #[serde(default)]
     pub(crate) ssh: Option<u32>,
 }
 

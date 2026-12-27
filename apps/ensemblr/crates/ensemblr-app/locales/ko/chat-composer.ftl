@@ -94,6 +94,8 @@ chat-composer-folder-remote = 이 기기의 폴더를 다른 기기의 워크스
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = 붙여넣은 이미지를 저장하지 못했어요.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = 워크스페이스의 환경을 전환하는 동안에는 첨부할 수 없어요. 전환이 끝나면 다시 시도하세요.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = 턴이 진행 중이에요. 후속 메시지는 턴이 끝난 뒤에 다시 보내거나 '지금 보내기'를 사용해 주세요.

@@ -150,12 +150,6 @@ impl FakeEnsemblr {
         write_control(&self.file, self.port, token, VERSION);
     }
 
-    /// Writes the current live endpoint back after [`Self::remove_file`].
-    pub(crate) fn restore_file(&self) {
-        let token = self.inner.bridge_token.lock().unwrap().clone();
-        write_control(&self.file, self.port, &token, VERSION);
-    }
-
     /// Removes the discovery file, as a clean Ensemblr stop does.
     pub(crate) fn remove_file(&self) {
         fs::remove_file(&self.file).unwrap();

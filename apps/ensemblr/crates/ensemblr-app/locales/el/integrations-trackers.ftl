@@ -3,9 +3,14 @@
 # What `failure` says. Case: no-linked-issue.
 integrations-trackers-failure-no-linked-issue = Αυτός ο χώρος εργασίας δεν δημιουργήθηκε από ζήτημα.
 # What `failure` says. Case: issue-not-taken.
-integrations-trackers-failure-issue-not-taken = Οι ομάδες [linear] αυτού του αποθετηρίου δεν περιλαμβάνουν την ομάδα του ζητήματος. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα στο .ensemblr/settings.toml.
+integrations-trackers-failure-issue-not-taken = Αυτό το ζήτημα δεν ανήκει σε αυτό το αποθετήριο. Επιλέξτε άλλο αποθετήριο ή προσθέστε την ομάδα ή το έργο του ζητήματος στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
+integrations-trackers-failure-issue-links-unreadable = Η επιλογή για αυτό το αποθετήριο στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues } δεν διαβάζεται. Δεν δέχεται ζητήματα και δεν μπορεί να αλλάξει σε αυτό το μηχάνημα.
+# A change under Repository → Issues was refused, because it would have copied a list the settings file has a mistake in. $key is where, such as linear.projects.
+integrations-trackers-failure-issue-links-file-unread = Δεν άλλαξε τίποτα: το { $key } στο .ensemblr/settings.toml δεν διαβάζεται. Διορθώστε το εκεί και δοκιμάστε ξανά.
+# The same for a settings file that doesn't parse at all.
+integrations-trackers-failure-issue-links-file-unparseable = Δεν άλλαξε τίποτα: το .ensemblr/settings.toml δεν διαβάζεται. Διορθώστε το αρχείο και δοκιμάστε ξανά.
 # What `notice` says.
-integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Ονομάστε την ομάδα με το id της στο [linear] teams.
+integrations-trackers-notice-team-key-ambiguous = Το κλειδί ομάδας { $key } χρησιμοποιείται σε { $organizations }. Επιλέξτε την ομάδα που εννοείτε στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
 # The toast after a dismissal.
 integrations-trackers-dismissed = Το ζήτημα αποκρύφθηκε από το Backlog αυτού του υπολογιστή.
 # The source facet's choices. Case: all.

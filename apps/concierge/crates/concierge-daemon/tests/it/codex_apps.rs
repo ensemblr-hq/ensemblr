@@ -6,16 +6,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::codex_task;
 use std::time::Duration;
 
 use crate::support::{Fake, HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
 use concierge_client::{
     Client, ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorsReport,
-    TaskInfo,
 };
-use concierge_core::{
-    AccessLevel, ApprovalMode, ConnectorKind, ConnectorSetting, Harness as TaskHarness,
-};
+use concierge_core::{ApprovalMode, ConnectorKind, ConnectorSetting};
 use tokio::time::timeout;
 
 fn harness() -> Harness {
@@ -46,20 +44,6 @@ async fn listed(client: &Client) -> ConnectorsReport {
 
 fn named<'a>(report: &'a ConnectorsReport, name: &str) -> Option<&'a ConnectorInfo> {
     report.connectors.iter().find(|c| c.name == name)
-}
-
-async fn codex_task(client: &Client) -> TaskInfo {
-    client
-        .create_task_on(
-            Some(TaskHarness::Codex),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

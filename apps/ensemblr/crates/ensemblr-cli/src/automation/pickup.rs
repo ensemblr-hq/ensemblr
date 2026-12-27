@@ -4,29 +4,58 @@
 use std::fmt::Write as _;
 
 use ensemblr_client::{
-    ForgeInfo, LeftOutReason, PickedUp, PickedUpState, PickupNotice, PickupReport, StartProblem,
-    WorkspaceSummary,
+    ForgeInfo, LeftOutReason, PickedUp, PickedUpState, PickupLinks, PickupNotice, PickupReport,
+    StartProblem, WorkspaceSummary,
 };
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::automation::pickup::PickupScope;
+use ensemblr_core::integrations::{LinkKind, LinkTracker};
 
 use crate::render::visible;
 
-/// The containers `scope` names and the repository `forge` is, on one line;
-/// `None` when there is neither.
-pub(super) fn scope_line(scope: &PickupScope, forge: Option<&ForgeInfo>) -> Option<String> {
-    let lists = [
-        ("Linear teams", &scope.linear_teams),
-        ("Linear projects", &scope.linear_projects),
-        ("Kaneo projects", &scope.kaneo_projects),
-    ];
-    let parts: Vec<String> = lists
-        .into_iter()
-        .filter(|(_, names)| !names.is_empty())
-        .map(|(label, names)| format!("{label} {}", visible(&names.join(", "))))
+/// What a pickup takes issues from, a line each: every one of the Issue `links` in
+/// effect with the teams that narrow it, and the repository `forge` is. A tracker
+/// linked to nothing says so.
+pub(super) fn scope_lines(links: &[PickupLinks], forge: Option<&ForgeInfo>) -> Vec<String> {
+    links
+        .iter()
+        .flat_map(tracker_lines)
         .chain(forge.map(|forge| visible(&format!("{}/{}", forge.host, forge.path))))
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("; "))
+        .collect()
+}
+
+/// The lines of one tracker's `links`.
+fn tracker_lines(links: &PickupLinks) -> Vec<String> {
+    let tracker = match links.tracker {
+        LinkTracker::Linear => "Linear",
+        LinkTracker::Kaneo => "Kaneo",
+    };
+    let picked = if links.picked {
+        ", picked in the app"
+    } else {
+        ""
+    };
+    match links.rows.as_deref() {
+        None => vec![format!(
+            "{tracker}: no issues, the links picked in the app can't be read"
+        )],
+        Some([]) => vec![format!("{tracker}: no issues{picked}")],
+        Some(rows) => rows
+            .iter()
+            .map(|row| {
+                let kind = match (links.tracker, row.kind) {
+                    (LinkTracker::Linear, LinkKind::Container) => "team",
+                    (LinkTracker::Linear, LinkKind::Project) | (LinkTracker::Kaneo, _) => "project",
+                };
+                let name = visible(row.name.as_deref().unwrap_or(&row.id));
+                let only = if row.teams.is_empty() {
+                    String::new()
+                } else {
+                    format!(", only {}", visible(&row.teams.join(", ")))
+                };
+                format!("{tracker} {kind} {name}{only}{picked}")
+            })
+            .collect(),
+    }
 }
 
 /// A run's record: a line per issue started or left out, and per tracker that
@@ -98,6 +127,10 @@ fn skipped(notice: &PickupNotice) -> String {
                 .to_owned();
         }
         PickupNotice::NoScope { tracker } => (tracker, "no scope".to_owned()),
+        PickupNotice::LinksUnreadable { tracker } => (
+            tracker,
+            "the links picked in the app can't be read".to_owned(),
+        ),
         PickupNotice::NotConnected { tracker } => (tracker, "not connected".to_owned()),
         PickupNotice::Ambiguous { tracker, key } => (
             tracker,
@@ -107,4 +140,51 @@ fn skipped(notice: &PickupNotice) -> String {
         PickupNotice::Truncated { tracker } => (tracker, "the list was cut".to_owned()),
     };
     format!("{:<7}{why}", tracker.name())
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::integrations::{LinkRow, LinkState};
+
+    use super::*;
+
+    #[test]
+    fn each_link_is_named_with_the_teams_that_narrow_it() {
+        let row = |kind, name: Option<&str>, teams: &[&str]| LinkRow {
+            kind,
+            id: "id-1".to_owned(),
+            name: name.map(str::to_owned),
+            key: String::new(),
+            teams: teams.iter().map(|team| (*team).to_owned()).collect(),
+            organizations: Vec::new(),
+            state: LinkState::Found,
+        };
+        let links = |tracker, picked, rows| PickupLinks {
+            tracker,
+            picked,
+            rows,
+        };
+        let linear = vec![
+            row(LinkKind::Container, Some("Platform"), &[]),
+            row(LinkKind::Project, Some("Website"), &["ENG", "OPS"]),
+            row(LinkKind::Project, None, &[]),
+        ];
+        let listed = [
+            links(LinkTracker::Linear, false, Some(linear)),
+            links(LinkTracker::Kaneo, true, Some(Vec::new())),
+        ];
+        assert_eq!(
+            scope_lines(&listed, None),
+            [
+                "Linear team Platform",
+                "Linear project Website, only ENG, OPS",
+                "Linear project id-1",
+                "Kaneo: no issues, picked in the app",
+            ]
+        );
+        assert_eq!(
+            scope_lines(&[links(LinkTracker::Kaneo, true, None)], None),
+            ["Kaneo: no issues, the links picked in the app can't be read"]
+        );
+    }
 }

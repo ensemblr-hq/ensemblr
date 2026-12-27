@@ -22,7 +22,7 @@
 //! Machine writes one stream of events per Account it is signed in to, and
 //! one of This Machine only that no server gets (ADR 0097): each event goes
 //! into the stream of the Account its thing lives in. The daemon reads a
-//! stream with [`Store::stream_events_after`], says what it holds of an
+//! stream with [`Reader::outgoing_after`], says what it holds of an
 //! Account's Machines with [`Store::holds_for`] and takes in what they
 //! wrote with [`Store::ingest_via`], which folds an event that sorts before
 //! ones already applied by rebuilding only what it touches.

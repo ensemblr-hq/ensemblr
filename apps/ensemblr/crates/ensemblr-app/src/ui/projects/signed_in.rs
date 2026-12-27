@@ -3,8 +3,10 @@
 
 use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, ClientError};
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::setup::{CheckId, CheckState, Fact, SetupReport};
 use ensemblr_runtime::Io;
+use gpui::{Context, Task};
 use tokio::sync::mpsc;
 
 /// Whether the forge sign-in checks have run: a cold daemon reports them
@@ -42,7 +44,7 @@ fn forge_key(report: &SetupReport) -> (bool, bool, Vec<String>) {
 ///
 /// * `io`: the runtime the subscription runs on.
 /// * `client`: the connection to the Environment's daemon.
-pub(super) fn follow_setup(
+fn follow_setup(
     io: &Io,
     client: Client,
 ) -> mpsc::UnboundedReceiver<Result<SetupReport, ClientError>> {
@@ -90,6 +92,29 @@ fn absorb(latest: SetupReport, followed: Followed<SetupReport>) -> SetupReport {
         Followed::Changed(report) | Followed::Resubscribed(report) => report,
         Followed::Disconnected => latest,
     }
+}
+
+/// Follows the Setup report of `env` through `client` on `io`, as
+/// [`follow_setup`] does, handing each answer to `discovered` on the view
+/// until the view goes. Returns the task, which the view keeps.
+pub(super) fn follow_into<V: 'static>(
+    io: &Io,
+    client: Client,
+    env: EnvironmentId,
+    discovered: fn(&mut V, EnvironmentId, Result<SetupReport, ClientError>, &mut Context<'_, V>),
+    cx: &mut Context<'_, V>,
+) -> Task<()> {
+    let mut feed = follow_setup(io, client);
+    cx.spawn(async move |this, cx| {
+        while let Some(answer) = feed.recv().await {
+            if this
+                .update(cx, |this, cx| discovered(this, env, answer, cx))
+                .is_err()
+            {
+                return;
+            }
+        }
+    })
 }
 
 /// The hosts `glab` is signed in to, from the Setup report; none when it

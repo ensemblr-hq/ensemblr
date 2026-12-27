@@ -7,8 +7,8 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use concierge_core::{
@@ -18,8 +18,10 @@ use concierge_protocol::{Failure, FailureKind, MemoryFile, ProjectMemory};
 use rustix::fs::{Mode, OFlags};
 
 use crate::layout::Layout;
-use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
-use crate::replace::write_replacing_from;
+use crate::projects::blocking as on_disk;
+use crate::registry::{Registry, Shared};
+use ensemblr_host::files::private_directory;
+use ensemblr_host::replace::write_replacing_from;
 
 /// How many files a listing carries.
 const MAX_FILES: usize = 200;
@@ -35,6 +37,10 @@ pub(crate) const MAX_TEXT: usize = 256 * 1024;
 /// How many lines of the index Codex and Pi are told, as Claude Code
 /// loads it.
 const INDEX_LINES: usize = 200;
+
+/// Held while a Memory directory is imported or made, so a launch and a sync
+/// pass that look at the same time don't take each other's staged files.
+static IMPORTING: Mutex<()> = Mutex::new(());
 
 /// The Memory in `directory`. A directory that isn't there, or can't be
 /// read, holds nothing: it is made before a Task first runs.
@@ -112,6 +118,9 @@ fn imported_key(project: ProjectId) -> String {
 /// an empty one says each was removed (ADR 0075). A Task's launch and a
 /// write make it, as Claude Code did on its first save.
 ///
+/// An import that fails is logged and tried again the next time, so an
+/// earlier Memory that can't be read keeps no Task from starting.
+///
 /// # Errors
 ///
 /// A message for the user when the store or the disk fails.
@@ -129,23 +138,27 @@ pub(crate) async fn ensure(
     let layout = shared.layout.clone();
     let project = project.clone();
     let first = looked.is_none();
-    let directory = tokio::task::spawn_blocking(move || -> io::Result<PathBuf> {
+    let (directory, imported) = tokio::task::spawn_blocking(move || -> io::Result<_> {
+        let _importing = IMPORTING.lock().unwrap_or_else(PoisonError::into_inner);
         let directory = layout.memory_directory(project.id());
         unlink_impostor(&directory)?;
-        if first {
-            import(&layout, &project)?;
-        }
+        let imported = first
+            && import(&layout, &project)
+                .inspect_err(|error| {
+                    tracing::warn!(project = %project.id(), %error, "couldn't import the Project's earlier Memory; it is tried again later");
+                })
+                .is_ok();
         if make && fs::symlink_metadata(&directory).is_err() {
             private_directory(&layout.memories())?;
             private_directory(&directory)?;
         }
-        Ok(directory)
+        Ok((directory, imported))
     })
     .await
     .map_err(|error| error.to_string())
     .and_then(|made| made.map_err(|error| error.to_string()))
     .map_err(|error| format!("Couldn't make the Project's Memory directory. ({error})"))?;
-    if first {
+    if imported {
         shared
             .store
             .append_with_meta(Vec::new(), vec![(key, "1".to_owned())])
@@ -169,54 +182,129 @@ fn unlink_impostor(directory: &Path) -> io::Result<()> {
 }
 
 /// Copies the plain files of the Memory Claude Code kept for `project`
-/// into the daemon's Memory directory, when that isn't there yet. The
-/// files go to a staging directory that is renamed into place, so a sync
-/// pass sees all of them or none. Claude Code's directory is left as it
-/// was, and nothing is made when it has no Memory.
+/// into the daemon's Memory directory, when that isn't there yet or a Task's
+/// launch made it empty after an import that failed. Claude Code's directory
+/// is left as it was, and nothing is made when it has no Memory.
+///
+/// The files go to a staging directory first, so a sync pass never sees half
+/// a file. Once all are there it becomes the Project's pending import, which
+/// stays until each file is in the Memory: an import that stops halfway goes
+/// on with the files left, whatever the Memory holds by then.
+///
+/// # Errors
+///
+/// Claude Code's Memory can't be looked at or copied, or a file can't be put
+/// in the Memory, so the import is tried again later rather than noted as
+/// done.
 fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     let directory = layout.memory_directory(project.id());
+    let pending = layout.pending_memory_import(project.id());
+    if fs::exists(&pending)? {
+        return put_in_place(&pending, &directory);
+    }
     let old = layout.claude_memory_directory(&layout.project_directory(project));
-    let has_old = fs::metadata(&old).is_ok_and(|metadata| metadata.is_dir());
-    if !has_old || fs::symlink_metadata(&directory).is_ok() {
+    if !is_vacant(&directory) {
         return Ok(());
+    }
+    match fs::metadata(&old) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     }
     let parent = layout.memories();
     private_directory(&parent)?;
     let staging = parent.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
     private_directory(&staging)?;
-    let staged = copy_files(&old, &staging).and_then(|()| fs::rename(&staging, &directory));
-    if staged.is_err() {
-        // Nothing to do if it is already gone.
-        let _ = fs::remove_dir_all(&staging);
+    copy_files(&old, &staging)
+        .and_then(|()| fs::rename(&staging, &pending))
+        .inspect_err(|_| {
+            let _ = fs::remove_dir_all(&staging);
+        })?;
+    put_in_place(&pending, &directory)
+}
+
+/// Whether nothing is at `directory`, or an empty directory is. One that
+/// can't be listed counts as filled.
+fn is_vacant(directory: &Path) -> bool {
+    match fs::read_dir(directory) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
-    match staged {
-        // Another look made it meanwhile.
-        Err(_) if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) => Ok(()),
-        other => other,
+}
+
+/// Moves the files of `staging` to `directory`: the whole directory at once
+/// when nothing is there, else each file. A `directory` that is there is never
+/// replaced: a running Task's sandbox shows that very one, and would go on
+/// writing to what was removed. Nor is a file in it, which a Task may have
+/// written meanwhile. `staging` is gone afterwards.
+///
+/// # Errors
+///
+/// When the staging can't be listed or removed, or a file can't be moved. The
+/// other files are moved all the same, and `staging` keeps those that weren't.
+fn put_in_place(staging: &Path, directory: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(directory).is_err() {
+        return fs::rename(staging, directory);
+    }
+    let staged = fs::read_dir(staging)?.collect::<io::Result<Vec<_>>>()?;
+    let mut moved = Ok(());
+    for entry in staged {
+        moved = moved.and(move_new(&entry.path(), &directory.join(entry.file_name())));
+    }
+    moved?;
+    fs::remove_dir(staging)
+}
+
+/// Moves the file at `from` to `to` on the same file system. When `to` is
+/// taken, what is there stays and `from` is removed. It is a hard link
+/// because a rename would replace a file made at `to` meanwhile.
+///
+/// # Errors
+///
+/// When the file can't be linked at `to`, or `from` can't be removed.
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::hard_link(from, to) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+        _ => fs::remove_file(from),
     }
 }
 
 /// Copies the plain files at the top of `from` into `to`. A `from` that
 /// isn't there, or isn't a directory, has nothing to copy; links and
 /// directories in it are left behind.
+///
+/// # Errors
+///
+/// A `from` that can't be listed, so the import is tried again later rather
+/// than noted as done with nothing copied, and a file that can't be copied.
 fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
-    let Ok(entries) = fs::read_dir(from) else {
-        return Ok(());
+    let entries = match fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(error),
     };
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
             fs::copy(entry.path(), to.join(entry.file_name()))?;
         }
     }
     Ok(())
-}
-
-/// Makes `directory`, private to the user, if it isn't there.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
 }
 
 /// What the file `name` in `directory` holds, as UTF-8 with anything else
@@ -255,7 +343,9 @@ fn write_file(directory: &Path, name: &MemoryFileName, text: &str) -> io::Result
 }
 
 /// Deletes the file `name` in `directory`, and the lines of the index that
-/// link to it. A link there is removed itself, never what it points at.
+/// link to it. A link there is removed itself, never what it points at. An
+/// index that can't be tidied is left as it is and logged: the file is
+/// gone, so the delete didn't fail.
 fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
     let path = directory.join(name.as_str());
     let metadata = fs::symlink_metadata(&path)?;
@@ -267,12 +357,28 @@ fn delete_file(directory: &Path, name: &MemoryFileName) -> io::Result<()> {
         return Ok(());
     }
     let index = MemoryFileName::new(MEMORY_INDEX).map_err(io::Error::other)?;
-    match read_file(directory, &index) {
+    if let Err(error) = drop_from_index(directory, &index, name) {
+        tracing::warn!(%error, "couldn't drop a deleted Memory file from the index");
+    }
+    Ok(())
+}
+
+/// Removes the lines of the file `index` in `directory` that link to
+/// `name`. No index is nothing to tidy.
+///
+/// # Errors
+///
+/// An index that can't be read or written back.
+fn drop_from_index(
+    directory: &Path,
+    index: &MemoryFileName,
+    name: &MemoryFileName,
+) -> io::Result<()> {
+    match read_file(directory, index) {
         Ok(text) => match index_without(&text, name) {
-            Some(kept) => write_file(directory, &index, &kept),
+            Some(kept) => write_file(directory, index, &kept),
             None => Ok(()),
         },
-        // No index to tidy.
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
@@ -345,7 +451,7 @@ impl Registry {
     ) -> Result<ProjectMemory, Failure> {
         let directory = self.memory_directory(project, false).await?;
         on_disk("The Project's Memory didn't answer in time.", move || {
-            Ok(read(&directory))
+            read(&directory)
         })
         .await
     }
@@ -361,7 +467,7 @@ impl Registry {
         on_disk("The Memory file didn't answer in time.", move || {
             read_file(&directory, &name).map_err(|error| failed("read", &name, &error))
         })
-        .await
+        .await?
     }
 
     /// Writes the file `name` of `project`'s Memory, and returns the
@@ -379,7 +485,7 @@ impl Registry {
             write_file(&directory, &name, &text).map_err(|error| failed("write", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// Deletes the file `name` of `project`'s Memory, and the index lines
@@ -395,7 +501,7 @@ impl Registry {
             delete_file(&directory, &name).map_err(|error| failed("delete", &name, &error))?;
             Ok(read(&directory))
         })
-        .await
+        .await?
     }
 
     /// `project`'s Memory directory, with Claude Code's earlier Memory
@@ -431,25 +537,44 @@ fn failed(done: &str, name: &MemoryFileName, error: &io::Error) -> Failure {
     )
 }
 
-/// Runs `work` off the async threads, failing with `late` when the disk
-/// doesn't answer in time.
-async fn on_disk<T: Send + 'static>(
-    late: &'static str,
-    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Result<T, Failure> {
-    match tokio::time::timeout(OUTPUTS_PATIENCE, tokio::task::spawn_blocking(work)).await {
-        Ok(Ok(done)) => done,
-        Ok(Err(error)) => Err(Failure::new(FailureKind::Internal, error.to_string())),
-        Err(_) => Err(Failure::new(FailureKind::Internal, late)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn name(name: &str) -> MemoryFileName {
         MemoryFileName::new(name).unwrap()
+    }
+
+    /// Root lists it all the same.
+    #[test]
+    fn an_old_memory_that_cant_be_listed_fails_the_import() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        fs::create_dir(&old).unwrap();
+        fs::create_dir(&new).unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+        let listable = fs::read_dir(&old).is_ok();
+
+        let copied = copy_files(&old, &new);
+
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(copied.is_err(), !listable);
+    }
+
+    #[test]
+    fn a_file_is_deleted_when_the_index_cant_be_tidied() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("note.md"), "x").unwrap();
+        fs::write(
+            directory.path().join(MEMORY_INDEX),
+            "x".repeat(MAX_TEXT + 1),
+        )
+        .unwrap();
+
+        delete_file(directory.path(), &name("note.md")).unwrap();
+
+        assert!(!directory.path().join("note.md").exists());
     }
 
     #[test]
@@ -660,6 +785,90 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().starts_with('.'))
             .collect();
         assert!(staging.is_empty());
+    }
+
+    /// Root lists the earlier Memory all the same, so its first import does it.
+    #[tokio::test]
+    async fn a_launch_goes_on_without_a_memory_it_cant_read_and_a_later_look_imports_it() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let old = layout.claude_memory_directory(&layout.project_directory(&project));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("tone.md"), "short").unwrap();
+        let database = root.path().join("data").join("concierge.db");
+        let (store, _thread) = crate::store::StoreHandle::open(&database).unwrap();
+        let sockets = root.path().to_owned();
+        let shared = Shared::for_tests(store, layout, sockets, "none in this test", 47831);
+
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o000)).unwrap();
+        let launched = ensure(&shared, &project, true).await;
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let directory = launched.unwrap();
+        let shown = fs::metadata(&directory).unwrap().ino();
+        ensure(&shared, &project, false).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(directory.join("tone.md")).unwrap(),
+            "short"
+        );
+        assert_eq!(
+            fs::metadata(&directory).unwrap().ino(),
+            shown,
+            "a sandbox that shows the directory still does"
+        );
+    }
+
+    #[test]
+    fn a_file_a_task_wrote_while_the_import_was_staged_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let (staging, directory) = (root.path().join("staging"), root.path().join("memory"));
+        fs::create_dir(&staging).unwrap();
+        fs::create_dir(&directory).unwrap();
+        fs::write(staging.join("tone.md"), "old").unwrap();
+        fs::write(staging.join("taxes.md"), "old").unwrap();
+        fs::write(directory.join("tone.md"), "the Task's").unwrap();
+
+        put_in_place(&staging, &directory).unwrap();
+
+        let read = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(read("tone.md"), "the Task's");
+        assert_eq!(read("taxes.md"), "old");
+        assert!(!staging.exists());
+    }
+
+    /// A directory can't be hard-linked, so one among the staged files stands
+    /// for the file that couldn't be moved.
+    #[tokio::test]
+    async fn an_import_that_stopped_halfway_goes_on_with_the_files_left() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let directory = layout.memory_directory(project.id());
+        let pending = layout.pending_memory_import(project.id());
+        fs::create_dir_all(&directory).unwrap();
+        fs::create_dir_all(pending.join("taxes.md")).unwrap();
+        fs::write(pending.join("tone.md"), "old").unwrap();
+        let database = root.path().join("data").join("concierge.db");
+        let (store, _thread) = crate::store::StoreHandle::open(&database).unwrap();
+        let sockets = root.path().to_owned();
+        let shared = Shared::for_tests(store, layout, sockets, "none in this test", 47831);
+        let key = imported_key(project.id());
+
+        ensure(&shared, &project, true).await.unwrap();
+
+        let read = |name: &str| fs::read_to_string(directory.join(name)).unwrap();
+        assert_eq!(read("tone.md"), "old");
+        assert_eq!(shared.store.meta(&key).await.unwrap(), None);
+
+        fs::write(directory.join("tone.md"), "the Task's").unwrap();
+        fs::remove_dir(pending.join("taxes.md")).unwrap();
+        fs::write(pending.join("taxes.md"), "old").unwrap();
+        ensure(&shared, &project, false).await.unwrap();
+
+        assert_eq!(read("tone.md"), "the Task's");
+        assert_eq!(read("taxes.md"), "old");
+        assert!(!pending.exists());
+        assert!(shared.store.meta(&key).await.unwrap().is_some());
     }
 
     #[test]

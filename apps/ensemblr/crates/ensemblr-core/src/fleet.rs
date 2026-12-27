@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
 
+use ensemblr_base::hex;
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -25,13 +26,7 @@ impl MachineKey {
     /// The key as 64 lowercase hex digits.
     #[must_use]
     pub fn to_hex(&self) -> String {
-        let digit = |nibble: u8| char::from_digit(u32::from(nibble), 16).unwrap_or('0');
-        let mut out = String::with_capacity(64);
-        for byte in self.0 {
-            out.push(digit(byte >> 4));
-            out.push(digit(byte & 0x0f));
-        }
-        out
+        hex::encode(&self.0)
     }
 
     /// Reads 64 hex digits, upper or lower case.
@@ -40,17 +35,12 @@ impl MachineKey {
     ///
     /// When the text isn't exactly 64 hex digits.
     pub fn from_hex(text: &str) -> Result<Self, KeyProblem> {
-        let bytes = text.as_bytes();
-        if bytes.len() != 64 {
-            return Err(KeyProblem::Length(bytes.len()));
+        if text.len() != 64 {
+            return Err(KeyProblem::Length(text.len()));
         }
-        let mut key = [0_u8; 32];
-        let (pairs, _) = bytes.as_chunks::<2>();
-        for (slot, [high, low]) in key.iter_mut().zip(pairs) {
-            *slot = (nibble(*high).ok_or(KeyProblem::NotHex)? << 4)
-                | nibble(*low).ok_or(KeyProblem::NotHex)?;
-        }
-        Ok(Self(key))
+        hex::decode(&text.to_ascii_lowercase())
+            .map(Self)
+            .ok_or(KeyProblem::NotHex)
     }
 
     /// The first 16 hex digits in groups of four, for people:
@@ -60,15 +50,6 @@ impl MachineKey {
         let digits: Vec<char> = self.to_hex().chars().take(16).collect();
         let groups: Vec<String> = digits.chunks(4).map(|c| c.iter().collect()).collect();
         groups.join(" ")
-    }
-}
-
-const fn nibble(digit: u8) -> Option<u8> {
-    match digit {
-        b'0'..=b'9' => Some(digit - b'0'),
-        b'a'..=b'f' => Some(digit - b'a' + 10),
-        b'A'..=b'F' => Some(digit - b'A' + 10),
-        _ => None,
     }
 }
 

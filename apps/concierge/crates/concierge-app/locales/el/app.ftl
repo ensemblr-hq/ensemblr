@@ -193,6 +193,8 @@ app-couldnt-open-the-prompt-in-your-editor = Δεν ήταν δυνατό το �
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = Φορτώθηκε το prompt από τον επεξεργαστή σας. Επιλέξτε «Αποθήκευση» για να το κρατήσετε.
 
+app-couldnt-read-the-prompt-you-saved = Δεν ήταν δυνατή η ανάγνωση του prompt που αποθηκεύσατε στον επεξεργαστή σας
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = Δεν ήταν δυνατή η αναζήτηση αρχείων. ({ $error })
 

@@ -34,45 +34,36 @@ enum Scene {
     MoveToTrash,
 }
 
-/// The window the question is asked over, and where the click lands.
-fn opened(scene: Scene, mode: ThemeMode) -> (Opened, (f32, f32)) {
+/// The window the question of `scene` is asked over, in `mode`. Returns it
+/// before the click that asks.
+fn opened(scene: Scene, mode: ThemeMode) -> Opened {
     match scene {
         Scene::DeleteProject => {
             let mut opened = sidebar(mode);
             opened.right_click(230., 251.);
-            (opened, (280., 451.))
+            opened
         }
-        Scene::DeleteAutomation => (open_automation(mode, 820.), (975., 59.)),
-        Scene::Detach => (
-            super::project::open(ProjectTab::Folders, mode),
-            (955., 252.),
-        ),
-        Scene::DeleteMemory => (super::project::open(ProjectTab::Memory, mode), (962., 287.)),
-        Scene::Unpublish => (open_publish_panel(mode, true), (1102., 273.)),
-        Scene::RemoveCollaborator => (super::collaborators::open_as_starter(mode), (1028., 355.)),
-        Scene::DeleteSkill => (open_skills(mode, false), (1112., 285.)),
-        Scene::SignMachineOut => (accounts_with_details(mode), (1092., 544.)),
-        Scene::NewRecoveryKey => (accounts_with_details(mode), (1033., 687.)),
-        Scene::RemoveHere => (
-            settings::open(Settings::AccountSignedOutElsewhere, mode),
-            (622., 562.),
-        ),
-        Scene::ForgetHere => (
-            settings::open(Settings::AccountSignOutFailed, mode),
-            (671., 480.),
-        ),
-        Scene::MoveToTrash => (settings::open(Settings::Storage, mode), (1120., 676.)),
+        Scene::DeleteAutomation => open_automation(mode, 820.),
+        Scene::Detach => super::project::open(ProjectTab::Folders, mode),
+        Scene::DeleteMemory => super::project::open(ProjectTab::Memory, mode),
+        Scene::Unpublish => open_publish_panel(mode, true),
+        Scene::RemoveCollaborator => super::collaborators::open_as_starter(mode),
+        Scene::DeleteSkill => open_skills(mode, false),
+        Scene::SignMachineOut | Scene::NewRecoveryKey => accounts_with_details(mode),
+        Scene::RemoveHere => settings::open(Settings::AccountSignedOutElsewhere, mode),
+        Scene::ForgetHere => settings::open(Settings::AccountSignOutFailed, mode),
+        Scene::MoveToTrash => settings::open(Settings::Storage, mode),
     }
 }
 
-/// Renders `scene` in `mode` to `path`: its window, then the click that
+/// Renders `scene` in `mode` to the file `path`: its window, then the click that
 /// asks the question. The Memory's trash button, Unpublish, a
 /// collaborator's Remove, a Skill's Delete, the open Account's New
 /// recovery key, a Machine's Sign out, Remove anyway, Sign out here only and
 /// a Storage row's Move to trash are found by their probes, since longer
 /// words in another language move them.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
-    let (mut opened, (x, y)) = opened(scene, mode);
+    let mut opened = opened(scene, mode);
     opened.redraw();
     match scene {
         Scene::DeleteMemory => {
@@ -90,7 +81,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::RemoveHere => opened.click_probed_for_dialog(&topmost_probed("remove-anyway-")),
         Scene::ForgetHere => opened.click_probed_for_dialog(&topmost_probed("forget-account-")),
         Scene::MoveToTrash => opened.click_probed_for_dialog(&topmost_probed("trash-")),
-        _ => opened.click_for_dialog(x, y),
+        Scene::DeleteProject => opened.click_for_dialog(280., 451.),
+        Scene::DeleteAutomation => opened.click_for_dialog(975., 59.),
+        Scene::Detach => opened.click_for_dialog(955., 252.),
     }
     opened.save(path);
 }

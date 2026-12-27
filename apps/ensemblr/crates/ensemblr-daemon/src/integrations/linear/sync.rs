@@ -129,23 +129,26 @@ pub(super) async fn sync(
 async fn one(shared: &Arc<Shared>, account: LinearAccountId, scope: IssueScope) -> (Outcome, bool) {
     let _credentials = accounts::credentials(shared, account).read_owned().await;
     let key = (account, scope);
-    let (joined, sender) = {
+    let turn = {
         let mut syncs = lock(&shared.integrations.linear.syncs);
         if let Some(running) = syncs.get(&key) {
-            (Some(running.clone()), None)
+            Err(running.clone())
         } else {
             let (sender, receiver) = watch::channel(None);
             syncs.insert(key, receiver);
-            (None, Some(sender))
+            Ok(sender)
         }
     };
-    if let Some(mut joined) = joined {
-        let outcome = match joined.wait_for(Option::is_some).await {
-            Ok(outcome) => outcome.unwrap_or(Err(Problem::Unreachable)),
-            Err(_) => Err(Problem::Unreachable),
-        };
-        return (outcome, true);
-    }
+    let sender = match turn {
+        Ok(sender) => sender,
+        Err(mut joined) => {
+            let outcome = match joined.wait_for(Option::is_some).await {
+                Ok(outcome) => outcome.unwrap_or(Err(Problem::Unreachable)),
+                Err(_) => Err(Problem::Unreachable),
+            };
+            return (outcome, true);
+        }
+    };
     let running = Running {
         shared,
         key,
@@ -171,10 +174,7 @@ async fn one(shared: &Arc<Shared>, account: LinearAccountId, scope: IssueScope) 
     if outcome.is_ok() {
         lock(&shared.integrations.linear.synced).insert(key, Some(Instant::now()));
     }
-    match sender {
-        Some(sender) => running.publish(&sender, outcome),
-        None => drop(running),
-    }
+    running.publish(&sender, outcome);
     if scope == IssueScope::Unstarted {
         crate::integrations::trackers::changed(shared);
     }

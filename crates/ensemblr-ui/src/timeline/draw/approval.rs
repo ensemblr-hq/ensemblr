@@ -306,6 +306,10 @@ fn quoted(trigger: SharedString, cx: &App) -> AnyElement {
 /// what a lasting allow covers goes under it.
 ///
 /// `around` is the trigger and the words after it.
+///
+/// Each outcome has its own shield, so a run of them reads without the words.
+/// `id` names the line, `lasting` is what a lasting allow covers, and `cx` gives
+/// the theme.
 fn resolved(
     id: &Id,
     (outcome, word, sentence): (ApprovalOutcome, &SharedString, &SharedString),
@@ -323,13 +327,11 @@ fn resolved(
             h_flex()
                 .min_h(px(frame::LINE))
                 .gap_2()
-                // Each outcome has its own shield, so a run of them reads
-                // without the words.
                 .child(frame::icon(
                     match outcome {
-                        ApprovalOutcome::Allowed => frame::Drawn::ShieldCheck,
-                        ApprovalOutcome::Denied => frame::Drawn::ShieldX,
-                        ApprovalOutcome::Withdrawn => frame::Drawn::ShieldMinus,
+                        ApprovalOutcome::Allowed => Icon::default().path("icons/shield-check.svg"),
+                        ApprovalOutcome::Denied => Icon::from(frame::Drawn::ShieldX),
+                        ApprovalOutcome::Withdrawn => Icon::from(frame::Drawn::ShieldMinus),
                     },
                     cx,
                 ))

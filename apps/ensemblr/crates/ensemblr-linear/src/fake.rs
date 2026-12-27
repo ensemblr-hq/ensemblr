@@ -49,6 +49,25 @@ pub struct Organization {
     pub issues: Vec<Issue>,
 }
 
+/// The organization `id` called `name`, whose one team `team` has the key
+/// `ENG`, holding `issues`. Its viewer and URL key come from `id` and `name`.
+/// Returns it.
+#[must_use]
+pub fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
+    Organization {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        url_key: name.to_lowercase(),
+        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
+        teams: vec![Team {
+            id: team.to_owned(),
+            key: "ENG".to_owned(),
+            name: "Engineering".to_owned(),
+        }],
+        issues,
+    }
+}
+
 /// A team, with Linear's usual six states.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Team {
@@ -101,8 +120,6 @@ pub enum Failure {
     InvalidDeltaCursor,
     /// GraphQL refuses the token, and the refresh is `invalid_grant`.
     Auth,
-    /// GraphQL answers after a minute.
-    Stall,
 }
 
 /// One request the fake received.
@@ -377,6 +394,23 @@ impl FakeLinear {
             .find(|issue| issue.data.id == id)
         {
             issue.description = Some(markdown.to_owned());
+        }
+    }
+
+    /// Puts issue `id` in the project `project` called `name`, which its
+    /// organization then lists. `updated_at` stays, as after an update of this
+    /// app that starts asking for the project.
+    pub fn put_in_project(&self, id: &str, project: &str, name: &str) {
+        let mut world = lock(&self.world);
+        let put = (project.to_owned(), name.to_owned());
+        for org in &mut world.orgs {
+            let Some(issue) = org.issues.iter_mut().find(|issue| issue.data.id == id) else {
+                continue;
+            };
+            issue.data.project = Some(put.clone());
+            if !org.projects.contains(&put) {
+                org.projects.push(put.clone());
+            }
         }
     }
 

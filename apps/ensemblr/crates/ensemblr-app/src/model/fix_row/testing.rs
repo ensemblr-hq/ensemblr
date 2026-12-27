@@ -37,6 +37,7 @@ pub(crate) fn run(program: Program, kind: FixKind, state: RunState) -> FixRun {
 pub(crate) fn failure(message: &str, lines: &[&str]) -> RunState {
     RunState::Failed {
         message: message.to_owned(),
+        why: None,
         lines: lines.iter().map(|line| (*line).to_owned()).collect(),
     }
 }

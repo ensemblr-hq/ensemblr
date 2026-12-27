@@ -10,7 +10,6 @@ use crate::ticks::{Axis, Moment, count};
 /// The share of a band its bars leave empty, half on each side.
 const BAND_PADDING: f64 = 0.2;
 
-/// A rectangle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
     /// Its left edge.
@@ -31,7 +30,6 @@ impl Rect {
     }
 }
 
-/// A point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Position {
     /// Across.
@@ -45,7 +43,6 @@ pub struct Position {
 pub struct Tick {
     /// Across for an `x` tick, down for a `y` one.
     pub at: f64,
-    /// Its label.
     pub label: String,
     /// The moment it names, for a renderer that writes it the way the
     /// system does. `None` keeps the label.

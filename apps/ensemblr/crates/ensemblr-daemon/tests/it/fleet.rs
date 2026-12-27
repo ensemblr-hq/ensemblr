@@ -249,6 +249,8 @@ async fn a_caller_with_an_unknown_key_is_dropped_at_the_handshake_and_a_listed_o
     assert_eq!(status.environment, b_entry.environment);
 }
 
+/// C joins through B alone and nothing asks A: B passes the list on, so A
+/// learns C without a request of the test's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_third_machine_that_joins_through_one_member_reaches_both() {
     let a = Node::start().await;
@@ -257,18 +259,15 @@ async fn a_third_machine_that_joins_through_one_member_reaches_both() {
     fleet::join(&a.client, &b.client).await.unwrap();
     let (a_entry, b_entry) = (a.entry().await, b.entry().await);
 
-    // C joins through B alone: nothing in this test asks A.
     let joined = fleet::join(&c.client, &b.client).await.unwrap();
     let c_entry = c.entry().await;
     assert_eq!(joined.key, b_entry.key, "join answers the other's entry");
 
-    // B passes the list on, so A learns C without a request of the test's.
     until("A lists C", || lists_member(&a, c_entry.key)).await;
     let c_view = c.client.fleet_view().await.unwrap();
     assert!(c_view.list.members.contains_key(&a_entry.key));
     assert!(c_view.list.members.contains_key(&b_entry.key));
 
-    // C reaches A and B; A reaches C.
     let a_entry_seen_by_c = c_view.list.members[&a_entry.key].clone();
     let c_entry_seen_by_a = a.client.fleet_view().await.unwrap().list.members[&c_entry.key].clone();
     let to_a = app_over_fleet(&c.tunnel(), &a_entry_seen_by_c)
@@ -292,6 +291,9 @@ async fn a_third_machine_that_joins_through_one_member_reaches_both() {
     );
 }
 
+/// Only A is asked to remove C; B and C find out from A. C's own daemon hears
+/// it and leaves: no key, no entry, not listening. Both members that are left
+/// keep C refused and listed as removed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_machine_leaves_the_fleet_and_loses_its_open_connections() {
     let a = Node::start().await;
@@ -303,20 +305,17 @@ async fn a_removed_machine_leaves_the_fleet_and_loses_its_open_connections() {
     let c_entry = c.entry().await;
     until("A lists C", || lists_member(&a, c_entry.key)).await;
 
-    // C holds a Fleet connection open to B.
     let (mut held, answer) = open_tunnel(&c.tunnel(), b_entry.key, vec![address(&b_entry)]).await;
     assert!(matches!(answer, TunnelAnswer::Open { .. }), "{answer:?}");
     let (mut reader, mut writer) = held.split();
     status_over(&mut reader, &mut writer).await;
 
-    // Only A is asked to remove C; B and C find out from A.
     fleet::remove(&[&a.client], c_entry.key).await.unwrap();
 
     until("B drops C", || lists_removed(&b, c_entry.key)).await;
     let mut rest = Vec::new();
     let ended = timeout(PATIENCE, reader.read_to_end(&mut rest)).await;
     assert!(ended.is_ok(), "C's open connection to B stayed open");
-    // C's own daemon heard it and left: no key, no entry, not listening.
     until("C leaves", || async {
         let view = c.client.fleet_view().await.unwrap();
         view.me.is_none() && view.listening.is_empty() && view.list == FleetList::default()
@@ -329,7 +328,6 @@ async fn a_removed_machine_leaves_the_fleet_and_loses_its_open_connections() {
             failure: TunnelFailure::NotJoined
         }
     );
-    // Both members that are left keep C refused and listed as removed.
     assert!(lists_removed(&a, c_entry.key).await);
     assert!(lists_removed(&b, c_entry.key).await);
     assert!(lists_member(&a, b_entry.key).await);

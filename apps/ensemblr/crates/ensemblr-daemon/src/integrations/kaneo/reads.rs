@@ -1,6 +1,6 @@
 //! REST identity resolution and neutral row conversion.
 use super::{Arc, Failure, Shared, accounts, cache, call, comments, sync};
-use crate::control::ops::workspace::linear::Issue;
+use crate::control::ops::workspace::trackers::Issue;
 use ensemblr_core::integrations::{
     IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, KaneoStates, Person,
     TrackerAccountRef, TrackerIssue, TrackerKey,
@@ -117,6 +117,35 @@ pub(super) fn row(
         updated_at: task.created_at.clone(),
     })
 }
+/// Whether `id` reads as a ticket key, a project's slug and a number.
+pub(super) fn is_ticket(id: &str) -> bool {
+    id.rsplit_once('-').is_some_and(|(prefix, number)| {
+        !prefix.is_empty() && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
+    })
+}
+/// Reads the task with ticket key `id` in the organization `slug` through
+/// `account` in `shared`.
+/// # Errors
+/// Returns the lookup failure.
+pub(super) async fn by_ticket(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    slug: &str,
+) -> Result<Task, Failure> {
+    call::request(
+        shared,
+        account,
+        "GET",
+        &format!(
+            "/task/by-ticket-id/{}?workspaceSlug={}",
+            call::segment(id),
+            call::segment(slug)
+        ),
+        None,
+    )
+    .await
+}
 /// Reads `id` through `account` in `shared`, resolving keys with an organization slug.
 /// # Errors
 /// Returns the lookup failure or refuses multiple organization matches.
@@ -137,28 +166,13 @@ pub(super) async fn task(
         Ok(task) => return Ok(task),
         Err(error)
             if super::problem::code(&error) == ensemblr_protocol::TrackerProblem::NotFound
-                && id.rsplit_once('-').is_some_and(|(prefix, number)| {
-                    !prefix.is_empty()
-                        && !number.is_empty()
-                        && number.bytes().all(|c| c.is_ascii_digit())
-                }) => {}
+                && is_ticket(id) => {}
         Err(error) => return Err(error),
     }
     let row = accounts::get(shared, account)?;
     let mut found = Vec::new();
     for org in row.organizations {
-        let result = call::request::<Task>(
-            shared,
-            account,
-            "GET",
-            &format!(
-                "/task/by-ticket-id/{}?workspaceSlug={}",
-                call::segment(id),
-                call::segment(&org.slug)
-            ),
-            None,
-        )
-        .await;
+        let result = by_ticket(shared, account, id, &org.slug).await;
         match result {
             Ok(task) => found.push(task),
             Err(error)
@@ -249,7 +263,7 @@ pub(super) async fn detail(
         comments: comments
             .iter()
             .map(
-                |comment| crate::control::ops::workspace::linear::IssueComment {
+                |comment| crate::control::ops::workspace::trackers::IssueComment {
                     id: comment.id.clone(),
                     body: comment.body.clone(),
                     author: comment.author.clone(),
@@ -262,13 +276,9 @@ pub(super) async fn detail(
     Ok(super::super::tracker::IssueDetail {
         wire: Some(ensemblr_protocol::IssueDetail {
             due_date: task.due_date.clone(),
+            state_name: row.state_name.clone(),
             issue: row,
             state_id: control.state_id.clone(),
-            state_name: tables
-                .columns
-                .iter()
-                .find(|c| c.id == control.state_id)
-                .map_or_else(String::new, |c| c.name.clone()),
             description: task.description.clone(),
             comments,
             labels: if depth == super::super::tracker::ReadDepth::Detail {

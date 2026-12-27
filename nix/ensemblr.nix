@@ -7,6 +7,7 @@
 # whisper.cpp stay: they are the daemon's.
 {
   lib,
+  callPackage,
   stdenv,
   rustPlatform,
   pkg-config,
@@ -14,13 +15,7 @@
   desktop-file-utils,
   fontconfig,
   freetype,
-  libglvnd,
-  libx11,
-  libxcb,
-  libxkbcommon,
   pipewire,
-  vulkan-loader,
-  wayland,
   gitCommit ? null,
   buildDate ? null,
   headless ? false,
@@ -36,14 +31,7 @@ let
     "ensemblr-daemon"
     "ensemblr"
   ];
-  gpuiRuntimeLibraries = [
-    libglvnd
-    libx11
-    libxcb
-    libxkbcommon
-    vulkan-loader
-    wayland
-  ];
+  gpuiRuntimeLibraries = callPackage ./gpui-runtime-libraries.nix { };
   appId = "dev.ensemblr.app";
 
   # Cargo loads every workspace member's manifest before it chooses the three
@@ -68,7 +56,6 @@ rustPlatform.buildRustPackage {
       ../apps/ensemblr/schemas
       ../crates
       ../vendor
-      ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
       ../packaging/linux/dev.ensemblr.app.desktop
       ../packaging/linux/ensemblr-icons
       ../LICENSE-APACHE

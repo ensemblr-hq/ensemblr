@@ -1,5 +1,5 @@
-//! What the compute queue holds (phase 12's §4): a tolerant lex; the
-//! wrappers `env`, `time`, `nice`, `sudo`, `timeout` stripped; the runners
+//! What the compute queue holds (phase 12's §4): a tolerant lex; what the
+//! wrappers `env`, `time`, `nice`, `sudo`, `timeout` may run; the runners
 //! `bunx`, `npx`, `pnpm dlx`, `python -m` unwrapped; package-manager
 //! scripts normalised to `run <script>`; `bash -c`, `sh -c` and `nix
 //! develop -c` recursed into; then `exemptPatterns`, which win, the
@@ -11,7 +11,7 @@
 use ensemblr_core::queue::QueueSettings;
 
 use super::lex::{LexMode, lex};
-use super::words::{Inner, MAX_DEPTH, basename, inner, unwrap, words};
+use super::words::{basename, dispatch, options, words};
 
 /// A command the queue holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +91,53 @@ const BUN_COMMANDS: &[&str] = &[
     "audit", "info", "why",
 ];
 
+/// pnpm's and Yarn's own commands: any other first word runs a package
+/// script.
+const MANAGER_COMMANDS: &[&str] = &[
+    "add",
+    "audit",
+    "bin",
+    "cache",
+    "config",
+    "create",
+    "dedupe",
+    "deploy",
+    "dlx",
+    "env",
+    "exec",
+    "fetch",
+    "global",
+    "help",
+    "i",
+    "import",
+    "info",
+    "init",
+    "install",
+    "licenses",
+    "link",
+    "list",
+    "ls",
+    "outdated",
+    "pack",
+    "patch",
+    "prune",
+    "publish",
+    "rebuild",
+    "remove",
+    "rm",
+    "root",
+    "setup",
+    "store",
+    "unlink",
+    "up",
+    "update",
+    "upgrade",
+    "version",
+    "why",
+    "workspace",
+    "workspaces",
+];
+
 /// Cargo's options before its subcommand whose value is the next word.
 const CARGO_VALUED: &[&str] = &["--manifest-path", "--config", "-Z", "--color", "-C"];
 
@@ -104,30 +151,47 @@ pub fn heavy(command: &str, settings: &QueueSettings) -> Option<HeavyMatch> {
     within(command, settings, 0)
 }
 
+/// What `command`, whose shell nesting is `depth` deep, matches under
+/// `settings`. One nested too deep to read isn't held: the queue routes
+/// load, it guards nothing, so it may miss what `env -S` splits too.
 fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
-    // Nesting too deep to read isn't held for the queue: the queue routes
-    // load, it guards nothing.
     let segments = lex(command, LexMode::Tolerant).unwrap_or_default();
-    segments
-        .iter()
-        .find_map(|segment| run(&words(segment), settings, depth))
+    segments.iter().find_map(|segment| {
+        dispatch(
+            &words(segment),
+            depth,
+            |script, depth| within(script, settings, depth),
+            |name, args| program(name, args, settings),
+            |_| None,
+        )
+    })
 }
 
-fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
-    let words = unwrap(words);
-    if depth < MAX_DEPTH {
-        match inner(words) {
-            Some(Inner::Script(script)) => return within(script, settings, depth + 1),
-            Some(Inner::Words(words)) => return run(words, settings, depth + 1),
-            None => {}
-        }
-    }
-    let words = normalise(words);
-    if words.is_empty()
-        || settings
-            .exempt_patterns
-            .iter()
-            .any(|pattern| matches(pattern, &words).is_some())
+/// What the program `name` run with `args` matches under `settings`.
+///
+/// An npm, pnpm or Yarn command is matched as typed too, but for its
+/// directory, so a user's pattern such as `pnpm dev` or
+/// `npm --prefix web run dev` still holds or frees it. One that may run a
+/// package's binary is matched as that binary too ([`binary`]). Both also
+/// read the command a runner starts, such as the `pnpm vitest` of
+/// `npx pnpm vitest`.
+fn program(name: &str, args: &[&str], settings: &QueueSettings) -> Option<HeavyMatch> {
+    let words: Vec<&str> = std::iter::once(name).chain(args.iter().copied()).collect();
+    let normalised = normalise(&words);
+    let started = past_runners(&words);
+    let others = [typed(&words), typed(started), binary(started)];
+    let found = |pattern: &str| {
+        matches(pattern, &normalised).or_else(|| {
+            others
+                .iter()
+                .flatten()
+                .find_map(|words| matches(pattern, words))
+        })
+    };
+    if settings
+        .exempt_patterns
+        .iter()
+        .any(|pattern| found(pattern).is_some())
     {
         return None;
     }
@@ -135,54 +199,142 @@ fn run(words: &[&str], settings: &QueueSettings, depth: u8) -> Option<HeavyMatch
         .iter()
         .copied()
         .chain(settings.extra_patterns.iter().map(String::as_str))
-        .find_map(|pattern| matches(pattern, &words))
+        .find_map(found)
         .map(|label| HeavyMatch { label })
 }
 
-/// `words` as the patterns read them: the head without its directory,
-/// runners unwrapped, package scripts as `run <script>`, cargo without its
-/// toolchain and options before the subcommand.
-fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
+/// The options of npm, pnpm or Yarn, before the command or script, whose
+/// value is the next word; none for another `head`.
+fn manager_valued(head: &str) -> &'static [&'static str] {
+    match head {
+        "npm" => &[
+            "--prefix",
+            "-w",
+            "--workspace",
+            "--loglevel",
+            "--registry",
+            "--cache",
+            "--userconfig",
+        ],
+        "pnpm" => &[
+            "-F",
+            "--filter",
+            "--filter-prod",
+            "-C",
+            "--dir",
+            "--reporter",
+            "--loglevel",
+            "--workspace-concurrency",
+        ],
+        "yarn" => &[
+            "--cwd",
+            "--mutex",
+            "--cache-folder",
+            "--modules-folder",
+            "--registry",
+            "--network-timeout",
+        ],
+        _ => &[],
+    }
+}
+
+/// Whether `first`, the word after the package manager `head`, is none of its
+/// own commands: it then runs the package script of that name, or the binary
+/// when no script has it.
+fn is_implicit(head: &str, first: &str) -> bool {
+    !first.is_empty()
+        && !first.starts_with('-')
+        && match head {
+            "pnpm" | "yarn" => !MANAGER_COMMANDS.contains(&first),
+            "bun" => !first.contains(['/', '.']) && !BUN_COMMANDS.contains(&first),
+            _ => false,
+        }
+}
+
+/// An npm, pnpm or Yarn command as typed, but for its head's directory.
+/// `None` for any other command.
+fn typed<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let (&head, rest) = words.split_first()?;
+    let head = basename(head);
+    matches!(head, "npm" | "pnpm" | "yarn")
+        .then(|| std::iter::once(head).chain(rest.iter().copied()).collect())
+}
+
+/// What `words` run when they name a package's binary without `exec`, such
+/// as `pnpm vitest`, as the patterns read it. `None` for any other command.
+fn binary<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let (&head, rest) = words.split_first()?;
+    let head = basename(head);
+    let rest = options(rest, manager_valued(head));
+    is_implicit(head, rest.first()?).then(|| normalise(rest))
+}
+
+/// The command that the runners at the head of `words` start (`npx`, `bunx`,
+/// `pnpm dlx`, `yarn exec`, `python -m`), however many are nested; `words`
+/// itself when it starts with none.
+fn past_runners<'a, 'b>(words: &'b [&'a str]) -> &'b [&'a str] {
     let Some((&head, rest)) = words.split_first() else {
+        return words;
+    };
+    let head = basename(head);
+    let rest = if matches!(head, "pnpm" | "yarn") {
+        options(rest, manager_valued(head))
+    } else {
+        rest
+    };
+    let first = rest.first().copied().unwrap_or_default();
+    let tail = rest.get(1..).unwrap_or_default();
+    match head {
+        "npx" | "bunx" => past_runners(skip_options(rest)),
+        "pnpm" | "yarn" if matches!(first, "dlx" | "exec") => past_runners(skip_options(tail)),
+        _ if head.starts_with("python") && first == "-m" => past_runners(tail),
+        _ => words,
+    }
+}
+
+/// `words` as the patterns read them: the head without its directory,
+/// runners unwrapped, package scripts as `run <script>` past the manager's
+/// leading options, cargo without its toolchain and options before the
+/// subcommand.
+fn normalise<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let Some((&head, rest)) = past_runners(words).split_first() else {
         return Vec::new();
     };
     let head = basename(head);
+    let rest = if matches!(head, "npm" | "pnpm" | "yarn") {
+        options(rest, manager_valued(head))
+    } else {
+        rest
+    };
     let first = rest.first().copied().unwrap_or_default();
     let tail = rest.get(1..).unwrap_or_default();
     let script = |rest: &[&'a str]| -> Vec<&'a str> {
         std::iter::once("run").chain(rest.iter().copied()).collect()
     };
     match head {
-        "npx" | "bunx" => normalise(skip_options(rest)),
-        "pnpm" | "yarn" if matches!(first, "dlx" | "exec") => normalise(skip_options(tail)),
-        _ if head.starts_with("python") && first == "-m" => normalise(tail),
         "npm" if matches!(first, "run" | "run-script") => script(tail),
         "pnpm" | "yarn" | "bun" if first == "run" => script(tail),
         "npm" | "pnpm" | "yarn" if matches!(first, "test" | "t") => script(&["test"]),
-        "bun"
-            if !first.is_empty()
-                && !first.starts_with('-')
-                && !first.contains(['/', '.'])
-                && !BUN_COMMANDS.contains(&first) =>
-        {
-            script(rest)
-        }
-        "cargo" => {
-            let mut rest = rest;
-            while let Some((&word, after)) = rest.split_first() {
-                if word.starts_with('+') || (word.starts_with('-') && !CARGO_VALUED.contains(&word))
-                {
-                    rest = after;
-                } else if CARGO_VALUED.contains(&word) {
-                    rest = after.get(1..).unwrap_or_default();
-                } else {
-                    break;
-                }
-            }
-            std::iter::once(head).chain(rest.iter().copied()).collect()
-        }
+        _ if is_implicit(head, first) => script(rest),
+        "cargo" => std::iter::once(head)
+            .chain(past_cargo_options(rest).iter().copied())
+            .collect(),
         _ => std::iter::once(head).chain(rest.iter().copied()).collect(),
     }
+}
+
+/// `words` past cargo's toolchain and the options before its subcommand.
+fn past_cargo_options<'a, 'b>(mut words: &'b [&'a str]) -> &'b [&'a str] {
+    while let Some((&word, after)) = words.split_first() {
+        if word.starts_with('+') || (word.starts_with('-') && !CARGO_VALUED.contains(&word)) {
+            words = after;
+        } else if CARGO_VALUED.contains(&word) {
+            words = after.get(1..).unwrap_or_default();
+        } else {
+            break;
+        }
+    }
+    words
 }
 
 /// `words` past their leading options.
@@ -254,6 +406,97 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_script_pnpm_or_yarn_runs_without_run_is_held() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("pnpm build").as_deref(), Some("run build"));
+        assert_eq!(label("yarn lint").as_deref(), Some("run lint"));
+        assert_eq!(label("pnpm install").as_deref(), Some("pnpm install"));
+        assert_eq!(label("yarn why left-pad"), None);
+
+        let typed = QueueSettings {
+            extra_patterns: vec!["pnpm dev".to_owned()],
+            exempt_patterns: vec!["yarn lint".to_owned()],
+            ..QueueSettings::default()
+        };
+        let label = |command: &str| heavy(command, &typed).map(|found| found.label);
+
+        assert_eq!(label("pnpm dev").as_deref(), Some("pnpm dev"));
+        assert_eq!(label("/opt/bin/pnpm dev").as_deref(), Some("pnpm dev"));
+        assert_eq!(label("yarn lint"), None);
+        assert_eq!(label("/opt/bin/yarn lint"), None);
+    }
+
+    #[test]
+    fn a_binary_a_manager_runs_without_exec_is_held() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("pnpm vitest").as_deref(), Some("vitest"));
+        assert_eq!(label("yarn jest --watch").as_deref(), Some("jest"));
+        assert_eq!(label("yarn --cwd web tsc").as_deref(), Some("tsc"));
+        assert_eq!(label("bun vite build").as_deref(), Some("vite build"));
+        assert_eq!(label("pnpm prettier ."), None);
+        assert_eq!(label("pnpm add vitest"), None);
+
+        let exempt = QueueSettings {
+            exempt_patterns: vec!["vitest related".to_owned()],
+            ..QueueSettings::default()
+        };
+        assert_eq!(heavy("pnpm vitest related a.ts", &exempt), None);
+    }
+
+    #[test]
+    fn a_binary_a_manager_runs_behind_a_runner_is_held() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        assert_eq!(label("npx pnpm vitest").as_deref(), Some("vitest"));
+        assert_eq!(label("bunx --bun yarn jest").as_deref(), Some("jest"));
+        assert_eq!(label("pnpm dlx yarn tsc").as_deref(), Some("tsc"));
+        assert_eq!(label("npx pnpm build").as_deref(), Some("run build"));
+        assert_eq!(label("npx pnpm prettier ."), None);
+
+        for pattern in ["vitest related", "pnpm vitest"] {
+            let exempt = QueueSettings {
+                exempt_patterns: vec![pattern.to_owned()],
+                ..QueueSettings::default()
+            };
+            let found = heavy("npx pnpm vitest related a.ts", &exempt);
+            assert_eq!(found, None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_managers_leading_options_do_not_hide_the_script() {
+        let settings = QueueSettings::default();
+        let label = |command: &str| heavy(command, &settings).map(|found| found.label);
+
+        for command in [
+            "pnpm --filter web build",
+            "pnpm -r --filter=web run build",
+            "yarn --cwd web build",
+            "npm --prefix web run build",
+        ] {
+            assert_eq!(label(command).as_deref(), Some("run build"), "{command}");
+        }
+
+        let typed = QueueSettings {
+            extra_patterns: vec!["npm --prefix web run dev".to_owned()],
+            exempt_patterns: vec!["npm --prefix web run build".to_owned()],
+            ..QueueSettings::default()
+        };
+        let label = |command: &str| heavy(command, &typed).map(|found| found.label);
+
+        assert_eq!(
+            label("npm --prefix web run dev").as_deref(),
+            Some("npm --prefix web run dev")
+        );
+        assert_eq!(label("npm --prefix web run build"), None);
     }
 
     #[test]

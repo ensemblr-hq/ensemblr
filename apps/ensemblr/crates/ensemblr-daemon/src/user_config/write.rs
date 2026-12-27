@@ -156,6 +156,12 @@ fn refused(refusal: PatchRefusal) -> Failure {
 /// `write_failed` for `path`, logged as what the daemon couldn't `do_`.
 pub(crate) fn write_failed(path: &Path, error: &io::Error, do_: &str) -> Failure {
     tracing::warn!(%error, path = %path.display(), "couldn't {do_}");
+    write_failure(path, error)
+}
+
+/// The `write_failed` refusal for `path` that `error` stands for, not logged,
+/// for a caller that warns under its own tracing target.
+pub(crate) fn write_failure(path: &Path, error: &io::Error) -> Failure {
     let kind = match error.kind() {
         io::ErrorKind::PermissionDenied => IoKind::PermissionDenied,
         io::ErrorKind::StorageFull => IoKind::NoSpace,

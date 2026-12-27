@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use uuid::Uuid;
 
 use super::blobs::usage;
-use super::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
+use super::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES, is_removed};
 use super::{Store, StoreError, parse_id, spend_code};
 use crate::blobs::BlobFiles;
 use crate::secret::Hash;
@@ -80,16 +80,16 @@ pub(crate) enum WebSignIn {
 impl Store {
     /// Keeps `copy` unless the Task is removed, its id is taken, a file's
     /// blob isn't held, or the document would take the Account past `limit`
-    /// bytes.
+    /// bytes. Answers which of those it was.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError`] when the database can't be read or written.
     pub(crate) fn publish(&self, copy: &NewCopy, limit: u64) -> Result<Publishing, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (account, task) = (copy.account.to_string(), copy.task.to_string());
-        if transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM removed_tasks WHERE task = ?1 AND account = ?2)",
-            [&task, &account],
-            |row| row.get::<_, bool>(0),
-        )? {
+        if is_removed(&transaction, &account, copy.task)? {
             return Ok(Publishing::TaskRemoved);
         }
         if transaction.query_row(

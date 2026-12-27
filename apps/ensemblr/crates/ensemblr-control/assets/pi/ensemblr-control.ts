@@ -30,7 +30,19 @@ import { Type } from "typebox";
 const MAX_ANSWER = 2 * 1024 * 1024;
 
 type Tool = { name: string; description: string; inputSchema: unknown };
-type Answer = { ok: true; result: unknown } | { ok: false; code: string; error: string };
+type Refused = { ok: false; code: string; error: string; refusal?: unknown };
+type Answer = { ok: true; result: unknown } | Refused;
+
+/**
+ * What Pi records of a refused call: the code and the reason, or the whole
+ * envelope, as MCP answers it, when it carries the refusal the app's card reads.
+ *
+ * @param answer - The refusal, as the server sent it.
+ * @returns The text of the tool's error.
+ */
+function refusedText(answer: Refused): string {
+  return answer.refusal === undefined ? `${answer.code}: ${answer.error}` : JSON.stringify(answer);
+}
 
 /** `ensemblr_get_workspace_status` → `getWorkspaceStatus`. */
 function opOf(tool: string): string {
@@ -93,6 +105,13 @@ function toolsFile(path: string | undefined): Tool[] {
   }
 }
 
+/**
+ * Registers the Session's Ensemblr tools with Pi and reports its tool
+ * inventory. Takes the control variables out of the environment, and adds
+ * nothing when they name no server on 127.0.0.1.
+ *
+ * @param pi - The API Pi hands the extension as it loads it.
+ */
 export default function ensemblrControl(pi: ExtensionAPI) {
   const address = process.env.ENSEMBLR_CONTROL_URL;
   const token = process.env.ENSEMBLR_CONTROL_TOKEN;
@@ -117,6 +136,15 @@ export default function ensemblrControl(pi: ExtensionAPI) {
       label: tool.name.replace(/^ensemblr_/, "").replaceAll("_", " "),
       description: tool.description,
       parameters: Type.Unsafe(tool.inputSchema as object),
+      /**
+       * Runs the tool through Ensemblr's control server.
+       *
+       * @param _toolCallId - Pi's id of the call, which the server doesn't need.
+       * @param params - The call's arguments, sent as they are.
+       * @param signal - Pi's abort signal, which ends the request.
+       * @returns The server's result as JSON text.
+       * @throws Error when the server can't be reached or refuses the call.
+       */
       async execute(_toolCallId, params, signal) {
         let answer: Answer;
         try {
@@ -124,22 +152,23 @@ export default function ensemblrControl(pi: ExtensionAPI) {
         } catch (error) {
           throw new Error(`internal: Ensemblr couldn't be reached (${String(error)}).`);
         }
-        if (!answer.ok) throw new Error(`${answer.code}: ${answer.error}`);
+        if (!answer.ok) throw new Error(refusedText(answer));
         return { content: [{ type: "text", text: JSON.stringify(answer.result) }], details: undefined };
       },
     });
   }
 
   let reported = "";
+  /** Tells Ensemblr the Session's tools, again until one report is accepted. */
   const report = async () => {
     const names = pi.getAllTools().map((known: { name: string } | string) =>
       typeof known === "string" ? known : known.name,
     );
     const key = names.join("\n");
     if (key === reported) return;
-    reported = key;
     try {
-      await invoke(url, token, "reportToolInventory", { tools: names });
+      const answer = await invoke(url, token, "reportToolInventory", { tools: names });
+      if (answer.ok) reported = key;
     } catch (error) {
       process.stderr.write(`ensemblr: couldn't report the tools: ${String(error)}\n`);
     }

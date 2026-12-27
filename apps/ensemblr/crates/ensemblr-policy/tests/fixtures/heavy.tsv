@@ -105,3 +105,19 @@ darwin-rebuild	darwin-rebuild switch	nix-darwin
 -	bun build ./index.ts	bun's bundler isn't on the list
 -	bun x cowsay	bun x is a runner of bun's own
 -	bash script.sh	a script file isn't read
+cargo test	env -S 'sh -c' 'cargo test'	a script after a split string
+cargo test	env -S 'cargo test'	a string env splits
+cargo test	flock -xw 5 lockfile cargo test	flock's cluster with a valued option
+cargo test	flock -xw5 lockfile cargo test	the value written onto it
+cargo test	flock l -c 'cd x && cargo test'	flock's script
+cargo test	env -S '-u X cargo test'	env's own options lead the string
+cargo test	env -S '"cargo"' test	a quoted program in the string
+cargo test	fish -c 'cargo test'	inside fish -c
+-	env -S 'cargo\_test'	a miss on purpose: the queue guards nothing (ADR 0277)
+-	time rg 'cargo test' docs	a word past the program isn't read
+cargo test	env '/opt/My Tools/cargo' test	a program's path with a blank
+cargo test	timeout -k 5 60 cargo test	behind timeout's option, its value and the duration
+cargo test	bash -ceuo pipefail 'cargo test'	a shell option's value between -c and the script
+cargo test	/usr/bin/time -f %e cargo test	behind an option time's versions differ on
+-	timeout 60 echo cargo test	a word past the program isn't read
+cargo test	fish -c'cargo test'	a script written onto fish's option

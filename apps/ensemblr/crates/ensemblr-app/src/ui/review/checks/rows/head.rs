@@ -91,40 +91,32 @@ fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// A refresh that failed, with since when: the tab never shows stale
-/// green.
+/// The banner for a refresh of `checks` that failed, with since when and the
+/// sign-in command it asks for, drawn with `cx`: the tab never shows stale
+/// green. `None` when the last refresh worked.
 fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     let failure = checks.failure.clone()?;
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+    let sign_in = match &failure.problem {
+        RefreshProblem::GhNotAuthenticated => Some(review_words::GH_SIGN_IN.get().to_owned()),
+        RefreshProblem::GlabNotAuthenticated { host } => Some(review_words::glab_sign_in(
+            (!host.is_empty()).then_some(host.as_str()),
+        )),
+        _ => None,
+    };
     let body = v_flex()
         .gap_1()
         .child(words::refresh_failed(
             &failure.problem,
             &review_words::ago(failure.since, now),
         ))
-        .when(
-            failure.problem == RefreshProblem::GhNotAuthenticated,
-            |line| {
-                line.child(ensemblr_ui::parts::command_chip(
-                    "refresh-failed-command",
-                    review_words::GH_SIGN_IN,
-                    cx,
-                ))
-            },
-        )
-        .when_some(
-            match &failure.problem {
-                RefreshProblem::GlabNotAuthenticated { host } => Some(host.clone()),
-                _ => None,
-            },
-            |line, host| {
-                line.child(ensemblr_ui::parts::command_chip(
-                    "refresh-failed-command",
-                    review_words::glab_sign_in((!host.is_empty()).then_some(host.as_str())),
-                    cx,
-                ))
-            },
-        );
+        .when_some(sign_in, |line, command| {
+            line.child(ensemblr_ui::parts::command_chip(
+                "refresh-failed-command",
+                command,
+                cx,
+            ))
+        });
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 

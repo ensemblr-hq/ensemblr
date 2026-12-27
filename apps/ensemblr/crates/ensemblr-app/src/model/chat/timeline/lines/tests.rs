@@ -776,6 +776,31 @@ fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
     assert_eq!(super::turns::waited(&[(0, &open)]), 0);
 }
 
+/// A turn whose last row is a call lasts until that call's result.
+#[test]
+fn worked_for_runs_to_the_result_of_the_turns_last_call() {
+    let mut rows = [
+        prompt(1, 1, false),
+        call(2, 1, "Bash", json!({}), Some(false)),
+    ];
+    let Row::Entry(first) = &rows[0] else {
+        unreachable!();
+    };
+    let began = first.entry.at;
+    if let Row::Entry(last) = &mut rows[1] {
+        Arc::make_mut(last).followers[0].at = began + 600_000;
+    }
+
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+
+    let worked = built.lines.iter().find_map(|line| match &line.entry {
+        Entry::Work(work) => work.worked,
+        _ => None,
+    });
+    assert_eq!(worked, Some(super::turns::millis(600_000)));
+}
+
+/// `text` as a prompt with a file chip on its `notes.md`.
 fn tokened(text: &str) -> Message {
     let start = u32::try_from(text.find("notes.md").unwrap_or_default()).unwrap_or_default();
     Message {
@@ -853,12 +878,29 @@ fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
     assert_eq!(chip.label, Some("Review the diff".into()));
 }
 
+/// Checks the label and availability of the one tab linked from `built`: its
+/// `title`, and whether it is `open`.
+pub(super) fn assert_session_link(built: &Built, title: &str, open: bool) {
+    let tab = built
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            Entry::Tool(call) => match &call.kind {
+                ensemblr_ui::timeline::ToolKind::Control { tab, .. } => tab.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("the line refers to its target");
+    assert_eq!(tab.title.as_deref(), Some(title));
+    assert_eq!(tab.open, open);
+}
+
 /// Follow-ups resolve to the app's title and link only while their tab is open.
 #[test]
 fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
     use ensemblr_client::{SessionState, SessionSummary};
     use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
-    use ensemblr_ui::timeline::ToolKind;
 
     let id = SessionId::from_uuid(uuid::Uuid::from_u128(24));
     let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(25));
@@ -891,18 +933,97 @@ fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
                 ..facts(&detail, &ignored)
             },
         );
-        let tab = built
-            .lines
-            .iter()
-            .find_map(|line| match &line.entry {
-                Entry::Tool(call) => match &call.kind {
-                    ToolKind::Control { tab, .. } => tab.as_deref(),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .expect("the follow-up refers to its target");
-        assert_eq!(tab.title.as_deref(), Some("Find regressions"));
-        assert_eq!(tab.open, state == SessionState::Idle);
+        assert_session_link(&built, "Find regressions", state == SessionState::Idle);
     }
+}
+
+/// The verbs of a timeline whose store knows Child worktree `parser` by
+/// `id`, with one call of `tool` asking for it by that id, answered `result`.
+fn child_call_verbs(
+    id: ensemblr_core::WorktreeId,
+    tool: &str,
+    result: Option<&str>,
+) -> Vec<String> {
+    use crate::model::workspaces::Store;
+    use crate::model::workspaces::testing::{workspace, workspace_id};
+
+    let mut parent = workspace(1, 1, "Review");
+    parent.children = vec![ensemblr_client::WorktreeSummary {
+        id,
+        name: ensemblr_core::WorktreeName::new("parser").expect("a name"),
+        branch: ensemblr_core::BranchName::new("you/alpha--parser").expect("a branch"),
+        state: ensemblr_core::WorktreeState::Live,
+        ahead: None,
+        behind: None,
+        dirty: None,
+        sessions: 0,
+        working: 0,
+        path: None,
+    }];
+    let mut store = Store::default();
+    store.workspaces.insert(workspace_id(1), parent);
+    let asked = entry(
+        2,
+        1,
+        EntryKind::ToolCall {
+            call: "c2".to_owned(),
+            tool: tool.to_owned(),
+            input: json!({"worktreeId": id.to_string()}),
+        },
+    );
+    let answered = result.map(|output| {
+        entry(
+            3,
+            1,
+            EntryKind::ToolResult {
+                call: "c2".to_owned(),
+                output: output.to_owned(),
+                is_error: false,
+                truncated: false,
+            },
+        )
+    });
+    let rows = [
+        prompt(1, 1, false),
+        row(asked, answered.into_iter().collect()),
+    ];
+    let detail = idle_detail();
+    let ignored = HashSet::new();
+    let built = build(
+        &rows,
+        &Facts {
+            store: Some(&store),
+            running: Some(1),
+            ..facts(&detail, &ignored)
+        },
+    );
+    built
+        .lines
+        .iter()
+        .filter_map(|line| match &line.entry {
+            Entry::Tool(call) => Some(call.verb.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A merge asked for by a worktree's id reads by the name the store has for it.
+#[test]
+fn a_running_merge_names_the_worktree_the_call_gave_by_id() {
+    let id = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let verbs = child_call_verbs(id, "mcp__ensemblr__ensemblr_merge_worktree", None);
+    assert_eq!(verbs, ["Merging parser"]);
+}
+
+#[test]
+fn a_discard_names_the_worktree_and_keeps_its_recovery_ref_verbatim() {
+    let id = ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(7));
+    let kept = format!("refs/ensemblr/worktrees/{id}");
+    let result = json!({"ok": true, "snapshotRef": kept}).to_string();
+    let verbs = child_call_verbs(
+        id,
+        "mcp__ensemblr__ensemblr_discard_worktree",
+        Some(&result),
+    );
+    assert_eq!(verbs, [format!("Discarded parser, kept as {kept}")]);
 }

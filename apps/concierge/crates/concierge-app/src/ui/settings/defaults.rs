@@ -15,7 +15,6 @@ use gpui_component::button::ButtonVariant;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
-use super::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 use super::parts::{Waiting, alert, dimmable_row, group, note, row, section, sections, waiting};
 use crate::model::defaults::models::{
     CLAUDE_CODE_DEFAULT, THINKING_ROWS, chosen_level, model_choices,
@@ -29,6 +28,7 @@ use crate::model::status::Connection;
 use crate::state::defaults::DefaultsModel;
 use crate::words::{msg, tr};
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::{Choice, Pick, RadioFocus, Radios, picker, radios};
 
 /// What the pane says while it has no defaults to show.
 const WAITING: Waiting = Waiting {

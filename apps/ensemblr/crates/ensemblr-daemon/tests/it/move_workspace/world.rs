@@ -8,23 +8,18 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::path::Path;
+use std::sync::Arc;
 
-use ensemblr_client::{
-    Client, Dial, DialError, Dialing, NewWorkspace, Reader, SessionSummary, SourceRequest, Writer,
-};
+use ensemblr_client::{Client, NewWorkspace, SessionSummary, SourceRequest};
 use ensemblr_core::{EnvironmentId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_daemon::{Config, Daemon, Homes};
-use ensemblr_fake_harness::{FakeConfig, FakeJournal, Script};
+use ensemblr_fake_harness::{FakeConfig, FakeJournal};
 use ensemblr_protocol::{SetupState, WorkState, WorkspaceSummary};
-use tokio::net::UnixStream;
-use tokio::task::AbortHandle;
 
-use crate::support::sessions::{Follow, fake};
+use crate::support::link::Link;
+use crate::support::modes::fake_with;
+use crate::support::sessions::{Follow, eventually};
 use crate::support::{Fixture, git, git_out};
 
 /// The address both Projects say they came from, as two clones of one
@@ -38,77 +33,6 @@ const WORK: &str = "printf 'one\\n' > committed.txt && git add committed.txt && 
 git -c user.name=Test -c user.email=test@example.com commit -q -m 'An unpushed commit' && \
 printf 'edited\\n' > Cargo.lock && printf 'untracked\\n' > notes.txt && \
 mkdir -p .context && printf 'a note\\n' > .context/notes.md";
-
-/// A route to a daemon's socket that a test can cut: bytes go through an
-/// in-memory pipe, the open connections end, and while it is down every
-/// dial fails.
-pub(crate) struct Link {
-    socket: PathBuf,
-    down: AtomicBool,
-    taps: Mutex<Vec<AbortHandle>>,
-}
-
-impl Link {
-    fn new(socket: &Path) -> Self {
-        Self {
-            socket: socket.to_owned(),
-            down: AtomicBool::new(false),
-            taps: Mutex::default(),
-        }
-    }
-
-    /// Ends every open connection and refuses new ones.
-    pub(crate) fn cut(&self) {
-        self.down.store(true, Ordering::SeqCst);
-        for tap in self
-            .taps
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-        {
-            tap.abort();
-        }
-    }
-
-    /// Lets the client dial again.
-    pub(crate) fn heal(&self) {
-        self.down.store(false, Ordering::SeqCst);
-    }
-}
-
-impl Dial for Link {
-    fn dial(&self) -> Dialing<'_> {
-        Box::pin(async move {
-            let refused = |source| DialError::Socket {
-                socket: self.socket.clone(),
-                source,
-            };
-            if self.down.load(Ordering::SeqCst) {
-                return Err(refused(io::ErrorKind::ConnectionRefused.into()));
-            }
-            let stream = UnixStream::connect(&self.socket).await.map_err(refused)?;
-            let (mut socket_in, mut socket_out) = stream.into_split();
-            let (near, far) = tokio::io::duplex(64 * 1024);
-            let (mut far_in, mut far_out) = tokio::io::split(far);
-            let up = tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut far_in, &mut socket_out).await;
-            });
-            let down = tokio::spawn(async move {
-                let _copied = tokio::io::copy(&mut socket_in, &mut far_out).await;
-            });
-            self.taps
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend([up.abort_handle(), down.abort_handle()]);
-            let (reader, writer) = tokio::io::split(near);
-            Ok((Box::new(reader) as Reader, Box::new(writer) as Writer))
-        })
-    }
-
-    fn describe(&self) -> String {
-        format!("test route to {}", self.socket.display())
-    }
-}
 
 /// One Environment: a daemon on the fake, its places, a client through a
 /// cuttable route, and its clone of the Project.
@@ -168,19 +92,13 @@ impl Env {
 
     /// `workspace`'s summary once nothing runs in it: ready, its setup over.
     pub(crate) async fn ready(&self, workspace: WorkspaceId) -> WorkspaceSummary {
-        let mut waited = 0;
-        loop {
-            let found = self.find(workspace, false).await;
-            if let Some(summary) = found.filter(|summary| {
+        eventually(async || {
+            self.find(workspace, false).await.filter(|summary| {
                 summary.state == WorkState::Ready
                     && !matches!(summary.setup, SetupState::NotRun | SetupState::Running)
-            }) {
-                return summary;
-            }
-            waited += 1;
-            assert!(waited < 1500, "waited too long for {workspace} to be ready");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+            })
+        })
+        .await
     }
 
     /// `workspace` as this Environment lists it, live or archived.
@@ -244,16 +162,15 @@ pub(crate) struct Pair {
 impl Pair {
     /// A source with `run_scripts` (TOML) in its settings, and a target
     /// whose Project is a clone of the source's origin: the same history,
-    /// as two clones of one repository have.
+    /// as two clones of one repository have. The settings end in a line more
+    /// than the fixture's own, so that there is a commit to push even with no
+    /// `run_scripts`.
     pub(crate) async fn new(run_scripts: &str) -> Self {
         let journal = FakeJournal::default();
         let fake = fake_config(&journal);
 
         let one = Fixture::new();
-        one.write_settings("");
-        let settings = one.seed.join(".ensemblr/settings.toml");
-        let text = fs::read_to_string(&settings).unwrap();
-        fs::write(&settings, format!("{text}\n{run_scripts}")).unwrap();
+        one.write_settings(&format!("{run_scripts}\n"));
         one.push_main("run scripts");
         git(&one.root, &["pull", "--quiet", "origin", "main"]);
         let origin = one.origin.clone();
@@ -330,25 +247,20 @@ impl Pair {
 /// The fake: the bench's scripts and the Move's turn, running its Bash
 /// calls, with `journal`.
 fn fake_config(journal: &FakeJournal) -> FakeConfig {
-    let base = fake(50.0);
-    let mut scripts = (*base.scripts).clone();
     let step = serde_json::json!({
         "step": "tool", "name": "Bash", "input": { "command": WORK }, "result": "ok"
     });
-    scripts.insert(
-        "move-work".to_owned(),
-        Script::parse(Path::new("move-work.jsonl"), &step.to_string()).unwrap(),
-    );
     let said = serde_json::json!({ "step": "text", "literal": "Nothing to change yet." });
-    scripts.insert(
-        "move-talk".to_owned(),
-        Script::parse(Path::new("move-talk.jsonl"), &said.to_string()).unwrap(),
-    );
     FakeConfig {
-        scripts: Arc::new(scripts),
         exec_bash: true,
         journal: Some(journal.clone()),
-        ..base
+        ..fake_with(
+            50.0,
+            &[
+                ("move-work", step.to_string()),
+                ("move-talk", said.to_string()),
+            ],
+        )
     }
 }
 

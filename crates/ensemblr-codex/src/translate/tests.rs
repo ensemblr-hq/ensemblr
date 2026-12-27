@@ -4,7 +4,8 @@
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::Turns;
 use ensemblr_harness::{
-    ContentBlock, Delta, Event, PermissionDecision, Reply, StreamEvent, UserMessage,
+    AssistantError, AssistantMessage, ContentBlock, Delta, Event, PermissionDecision, Reply,
+    StreamEvent, UserMessage,
 };
 use serde_json::{Value, json};
 
@@ -265,14 +266,7 @@ fn a_file_change_is_an_edit_of_each_file_it_changes() {
         format!("ask Edit {call}"),
         format!("result {call} failed=false"),
     ];
-    let positions: Vec<Option<usize>> = expected
-        .iter()
-        .map(|line| shape.iter().position(|seen| seen == line))
-        .collect();
-    assert!(
-        positions.iter().all(Option::is_some) && positions.is_sorted(),
-        "{shape:#?}"
-    );
+    assert_in_order(&shape, &expected);
     let edit = run.events.iter().find_map(|event| match event {
         Event::Assistant(message) => message
             .message
@@ -296,9 +290,7 @@ fn a_file_change_is_an_edit_of_each_file_it_changes() {
 
 #[test]
 fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
-    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(thread.to_owned(), MODEL.to_owned());
+    let mut translator = translator();
     translator.user_message("tidy up");
     let item = json!({"type": "fileChange", "id": "patch", "status": "inProgress", "changes": [
         {"path": "/w/new.md", "kind": {"type": "add"}, "diff": "hello\n"},
@@ -307,7 +299,7 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
     let started = translator.incoming(
         wire::parse(
             &json!({"method": "item/started",
-        "params": {"threadId": thread, "turnId": "t", "item": item}})
+        "params": {"threadId": THREAD, "turnId": "t", "item": item}})
             .to_string(),
         )
         .unwrap(),
@@ -335,7 +327,7 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
     let asked = translator.incoming(
         wire::parse(
             &json!({"id": 7, "method": "item/fileChange/requestApproval",
-        "params": {"threadId": thread, "turnId": "t", "itemId": "patch"}})
+        "params": {"threadId": THREAD, "turnId": "t", "itemId": "patch"}})
             .to_string(),
         )
         .unwrap(),
@@ -349,7 +341,6 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
         .collect();
     assert_eq!(ids.len(), 2);
 
-    // The write is fine; the delete isn't, which declines the whole patch.
     assert_eq!(
         translator
             .answer(&ids[0], &PermissionDecision::allow())
@@ -372,6 +363,7 @@ fn a_patch_of_many_files_asks_about_each_and_one_no_declines_it() {
     );
 }
 
+/// Codex's retries along the way are no failure of their own.
 #[test]
 fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
     let run = run(
@@ -384,7 +376,15 @@ fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
         run.shape()[..2],
         ["init", "replay Reply with the single word: hi"]
     );
-    let not_signed_in = run.events.iter().any(Event::is_not_logged_in);
+    let not_signed_in = run.events.iter().any(|event| {
+        matches!(
+            event,
+            Event::Assistant(AssistantMessage {
+                error: Some(AssistantError::AuthenticationFailed),
+                ..
+            })
+        )
+    });
     assert!(not_signed_in, "{:#?}", run.shape());
     let Some(Event::Result(result)) = run.events.last() else {
         panic!("no result")
@@ -396,7 +396,6 @@ fn a_turn_codex_fails_for_a_missing_sign_in_says_so_and_ends_failed() {
         "{:?}",
         result.errors
     );
-    // Codex's retries along the way are no failure of their own.
     let results = run
         .events
         .iter()
@@ -513,15 +512,7 @@ fn a_subagent_is_an_agent_call_its_thread_answers_under() {
         "text pong".to_owned(),
         "end failed=false".to_owned(),
     ];
-    let positions: Vec<Option<usize>> = expected
-        .iter()
-        .map(|line| shape.iter().position(|seen| seen == line))
-        .collect();
-    assert!(
-        positions.iter().all(Option::is_some) && positions.is_sorted(),
-        "{shape:#?}"
-    );
-    // The Subagent's own turn is no turn of the thread's.
+    assert_in_order(&shape, &expected);
     assert_eq!(shape.iter().filter(|line| *line == "init").count(), 1);
     let result = run.events.iter().find_map(|event| match event {
         Event::User(message) => message
@@ -558,14 +549,7 @@ fn an_mcp_tool_is_asked_about_under_its_claude_code_name() {
         format!("ask mcp__echo__echo {call}"),
         format!("result {call} failed=false"),
     ];
-    let positions: Vec<Option<usize>> = expected
-        .iter()
-        .map(|line| shape.iter().position(|seen| seen == line))
-        .collect();
-    assert!(
-        positions.iter().all(Option::is_some) && positions.is_sorted(),
-        "{shape:#?}"
-    );
+    assert_in_order(&shape, &expected);
     assert_eq!(
         run.replies(),
         [&json!({"id": 0, "result": {"action": "accept", "content": {}}})]
@@ -586,43 +570,32 @@ fn an_mcp_tool_is_asked_about_under_its_claude_code_name() {
 
 #[test]
 fn messages_sent_during_a_turn_start_the_next_one_together() {
-    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(thread.to_owned(), MODEL.to_owned());
-    let notify = |method: &str, params: Value| {
-        wire::parse(&json!({"method": method, "params": params}).to_string()).unwrap()
-    };
+    let mut translator = translator();
 
     assert_eq!(translator.user_message("first").len(), 1);
     assert_eq!(translator.user_message("second"), []);
     assert_eq!(translator.user_message("third"), []);
-    translator.incoming(notify(
+    notify(
+        &mut translator,
         "turn/started",
-        json!({"threadId": thread, "turn": {"id": "t1"}}),
-    ));
-    let ended = translator.incoming(notify(
+        json!({"turn": {"id": "t1"}}),
+    );
+    let ended = notify(
+        &mut translator,
         "turn/completed",
-        json!({"threadId": thread, "turn": {"id": "t1", "status": "completed"}}),
-    ));
+        json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
 
     let [Output::Event(Event::Result(_)), Output::Send(next)] = &ended[..] else {
         panic!("{ended:?}")
     };
     assert_eq!(next["params"]["input"][0]["text"], "second\nthird");
-    let started = translator.incoming(notify(
+    let started = notify(
+        &mut translator,
         "turn/started",
-        json!({"threadId": thread, "turn": {"id": "t2"}}),
-    ));
-    assert_eq!(
-        started
-            .iter()
-            .filter_map(|output| match output {
-                Output::Event(event) => Some(describe(event)),
-                Output::Send(_) => None,
-            })
-            .collect::<Vec<_>>(),
-        ["init", "replay second\nthird"]
+        json!({"turn": {"id": "t2"}}),
     );
+    assert_eq!(described(&started), ["init", "replay second\nthird"]);
 }
 
 /// The daemon's queue sends its next message once the turn's result
@@ -630,54 +603,41 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
 /// takes.
 #[test]
 fn a_message_queued_in_the_daemon_starts_a_turn_codex_takes_once_the_last_ends() {
-    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(thread.to_owned(), MODEL.to_owned());
-    let notify = |method: &str, params: Value| {
-        wire::parse(&json!({"method": method, "params": params}).to_string()).unwrap()
-    };
-    let events = |outputs: &[Output]| -> Vec<String> {
-        outputs
-            .iter()
-            .filter_map(|output| match output {
-                Output::Event(event) => Some(describe(event)),
-                Output::Send(_) => None,
-            })
-            .collect()
-    };
+    let mut translator = translator();
     translator.user_message("first");
-    translator.incoming(notify(
+    notify(
+        &mut translator,
         "turn/started",
-        json!({"threadId": thread, "turn": {"id": "t1"}}),
-    ));
+        json!({"turn": {"id": "t1"}}),
+    );
 
-    let ended = translator.incoming(notify(
+    let ended = notify(
+        &mut translator,
         "turn/completed",
-        json!({"threadId": thread, "turn": {"id": "t1", "status": "completed"}}),
-    ));
+        json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
     let queued = translator.user_message("queued");
     let [Output::Send(start)] = &queued[..] else {
         panic!("{queued:?}")
     };
     let answered = json!({"id": start["id"], "result": {"turn": {"id": "t2"}}});
     let taken = translator.incoming(wire::parse(&answered.to_string()).unwrap());
-    let started = translator.incoming(notify(
+    let started = notify(
+        &mut translator,
         "turn/started",
-        json!({"threadId": thread, "turn": {"id": "t2"}}),
-    ));
+        json!({"turn": {"id": "t2"}}),
+    );
 
-    assert_eq!(events(&ended), ["end failed=false"]);
+    assert_eq!(described(&ended), ["end failed=false"]);
     assert_eq!(start["method"], "turn/start");
     assert_eq!(start["params"]["input"][0]["text"], "queued");
-    assert!(events(&taken).is_empty(), "{taken:?}");
-    assert_eq!(events(&started), ["init", "replay queued"]);
+    assert!(described(&taken).is_empty(), "{taken:?}");
+    assert_eq!(described(&started), ["init", "replay queued"]);
 }
 
 #[test]
 fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
-    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(thread.to_owned(), MODEL.to_owned());
+    let mut translator = translator();
     let [Output::Send(start)] = &translator.user_message("hello")[..] else {
         panic!()
     };
@@ -685,13 +645,7 @@ fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
 
     let ended = translator.incoming(wire::parse(&refused.to_string()).unwrap());
 
-    let shape: Vec<String> = ended
-        .iter()
-        .filter_map(|output| match output {
-            Output::Event(event) => Some(describe(event)),
-            Output::Send(_) => None,
-        })
-        .collect();
+    let shape = described(&ended);
     assert_eq!(
         shape,
         ["untaken replay hello", "failure Other", "end failed=true"]
@@ -701,16 +655,14 @@ fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
 
 #[test]
 fn an_interrupt_waits_for_codex_to_name_the_turn() {
-    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(thread.to_owned(), MODEL.to_owned());
+    let mut translator = translator();
     assert!(translator.interrupt().is_none());
     translator.user_message("hello");
 
     assert!(translator.interrupt().is_none());
     let started = translator.incoming(
         wire::parse(
-            &json!({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": "t1"}}})
+            &json!({"method": "turn/started", "params": {"threadId": THREAD, "turn": {"id": "t1"}}})
                 .to_string(),
         )
         .unwrap(),
@@ -722,7 +674,7 @@ fn an_interrupt_waits_for_codex_to_name_the_turn() {
     });
     assert_eq!(
         interrupt.unwrap()["params"],
-        json!({"threadId": thread, "turnId": "t1"})
+        json!({"threadId": THREAD, "turnId": "t1"})
     );
 }
 
@@ -822,7 +774,7 @@ fn ask(translator: &mut Translator, id: u64, method: &str, params: Value) -> Vec
 }
 
 /// The permission requests among `outputs`, as tool, call and input.
-fn asked(outputs: &[Output]) -> Vec<(String, Option<String>, Value)> {
+pub(super) fn asked(outputs: &[Output]) -> Vec<(String, Option<String>, Value)> {
     outputs
         .iter()
         .filter_map(|output| match output {
@@ -973,6 +925,31 @@ fn a_file_change_asked_about_before_its_item_is_asked_as_a_delete() {
     assert_eq!(asked(&unrooted)[0].2["command"], "rm -- '.'");
 }
 
+/// Returns the line [`describe`] makes of each event among `outputs`, in
+/// order.
+fn described(outputs: &[Output]) -> Vec<String> {
+    outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Event(event) => Some(describe(event)),
+            Output::Send(_) => None,
+        })
+        .collect()
+}
+
+/// Fails unless every line of `expected` is in `shape`, first occurrences in
+/// the order given.
+fn assert_in_order(shape: &[String], expected: &[String]) {
+    let positions: Vec<Option<usize>> = expected
+        .iter()
+        .map(|line| shape.iter().position(|seen| seen == line))
+        .collect();
+    assert!(
+        positions.iter().all(Option::is_some) && positions.is_sorted(),
+        "{shape:#?}"
+    );
+}
+
 /// The methods of what `outputs` sends Codex.
 fn sent_methods(outputs: &[Output]) -> Vec<String> {
     outputs
@@ -1118,14 +1095,7 @@ fn when_codex_stops_its_last_answer_goes_on_and_its_open_calls_fail() {
     );
     assert_eq!(held, []);
 
-    let ended: Vec<String> = translator
-        .ended()
-        .iter()
-        .filter_map(|output| match output {
-            Output::Event(event) => Some(describe(event)),
-            Output::Send(_) => None,
-        })
-        .collect();
+    let ended = described(&translator.ended());
 
     assert_eq!(ended, ["text Nearly done", "result c1 failed=true"]);
     assert_eq!(translator.ended(), []);

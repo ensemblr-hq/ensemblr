@@ -35,17 +35,13 @@ const MARK: f32 = 20.;
 
 /// The forges section: both cards, the ready one first, or a line while no
 /// report has come.
-///
-/// # Arguments
-///
-/// * `own`: whether the checks are for this computer's Environment, where an
-///   Install and a Sign-in run by their buttons.
-/// * `cx`: the app, for the report and the theme.
-pub(super) fn forges(own: bool, cx: &App) -> AnyElement {
+/// Drawn only for this computer's Environment, where an Install and a
+/// Sign-in run by their buttons; the report and the theme come from `cx`.
+pub(super) fn forges(cx: &App) -> AnyElement {
     let rows = match setup_report(cx) {
         Some(report) => forges::ordered(&report)
             .into_iter()
-            .filter_map(|forge| card(forge, &report, own, cx))
+            .filter_map(|forge| card(forge, &report, cx))
             .collect(),
         None => vec![
             div()
@@ -66,16 +62,10 @@ pub(super) fn forges(own: bool, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-/// One forge's card: head, what it found and, when it isn't ready, what to
-/// do about it. `None` before the daemon reported its checks.
-///
-/// # Arguments
-///
-/// * `forge`: the forge drawn.
-/// * `report`: the setup report.
-/// * `own`: whether the checks are this computer's Environment's.
-/// * `cx`: the app, for the theme and the report's runs.
-fn card(forge: Forge, report: &SetupReport, own: bool, cx: &App) -> Option<AnyElement> {
+/// Returns `forge`'s card from what `report` found, drawn through `cx`: its
+/// head, what it found and, when it isn't ready, what to do about it; `None`
+/// while the report says nothing of it.
+fn card(forge: Forge, report: &SetupReport, cx: &App) -> Option<AnyElement> {
     let lead = forges::lead(report, forge)?;
     let quiet = forge_irrelevant(forge, report);
     let ready = forge_passes(report, forge);
@@ -85,7 +75,13 @@ fn card(forge: Forge, report: &SetupReport, own: bool, cx: &App) -> Option<AnyEl
         div()
             .px_4()
             .py_2()
-            .child(check_recovery(lead, state, quiet.then_some(forge), own, cx))
+            .child(check_recovery(
+                lead,
+                state,
+                quiet.then_some(forge),
+                true,
+                cx,
+            ))
             .into_any_element()
     });
     Some(

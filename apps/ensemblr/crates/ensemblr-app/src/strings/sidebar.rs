@@ -2,11 +2,10 @@
 //! health phrases, and the dialogs its rows open (phase 7, Builder B).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::forge::Forge;
-use ensemblr_core::timeline::TurnFailure;
 
 use crate::model::health::{Line, Phrase, Problem};
-use crate::model::status::{self, MarkName};
 use crate::model::workspace_mark::{Git, WorkspaceMark};
 use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
@@ -87,24 +86,21 @@ pub(crate) fn harness(harness: HarnessId) -> &'static str {
     }
 }
 
-/// What a mark says to a screen reader and in its tooltip.
-pub(crate) fn mark_name(name: MarkName) -> &'static str {
-    match name {
-        MarkName::Idle => tr("sidebar-mark-name-idle"),
-        MarkName::Working => tr("sidebar-mark-name-working"),
-        MarkName::NeedsApproval => tr("sidebar-mark-name-needs-approval"),
-        MarkName::NeedsAnswer => tr("sidebar-mark-name-needs-answer"),
-        MarkName::NeedsPassword => tr("sidebar-mark-name-needs-password"),
-        MarkName::NeedsReview => tr("sidebar-mark-name-needs-review"),
-        MarkName::NeedsNotification => tr("sidebar-mark-name-needs-notification"),
-        MarkName::Failed(failure) => failed(failure),
-        MarkName::Finished => tr("sidebar-mark-name-finished"),
+/// Returns what `mark` says to a screen reader and in its tooltip.
+pub(crate) fn mark_name(mark: &Mark) -> &'static str {
+    match mark {
+        Mark::Idle => tr("sidebar-mark-name-idle"),
+        Mark::Working => tr("sidebar-mark-name-working"),
+        Mark::NeedsYou { why } => match why {
+            NeedsYou::Approval => tr("sidebar-mark-name-needs-approval"),
+            NeedsYou::Question => tr("sidebar-mark-name-needs-answer"),
+            NeedsYou::Password => tr("sidebar-mark-name-needs-password"),
+            NeedsYou::Plan => tr("sidebar-mark-name-needs-review"),
+            NeedsYou::Notification => tr("sidebar-mark-name-needs-notification"),
+        },
+        Mark::Failed { failure } => super::chat::problems::mark(*failure),
+        Mark::Finished => tr("sidebar-mark-name-finished"),
     }
-}
-
-/// Why the last turn failed, as a mark says it.
-fn failed(failure: TurnFailure) -> &'static str {
-    super::chat::problems::mark(failure)
 }
 
 /// A Workspace mark's tooltip for a failed Session: its `session`'s name
@@ -124,7 +120,7 @@ pub(crate) fn workspace_mark_name(
     forge: Option<Forge>,
 ) -> String {
     match mark {
-        WorkspaceMark::Agent(mark) => mark_name(status::name(&mark)).to_owned(),
+        WorkspaceMark::Agent(mark) => mark_name(&mark).to_owned(),
         WorkspaceMark::Git(git) => git_name(git, number, forge),
     }
 }

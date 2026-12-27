@@ -34,10 +34,9 @@ fn backend(script: &str, change: impl FnOnce(&mut FakeConfig)) -> FakeBackend {
     FakeBackend::new(config)
 }
 
+/// The session `backend` starts as `start` says, with [`settings`].
 async fn start(backend: &FakeBackend, start: SessionStart) -> FakeSession {
-    let mut settings = SpawnSettings::new("/w");
-    settings.model = Some("t".to_owned());
-    backend.start(&settings, start).await.unwrap()
+    backend.start(&settings(), start).await.unwrap()
 }
 
 async fn session(script: &str) -> FakeSession {

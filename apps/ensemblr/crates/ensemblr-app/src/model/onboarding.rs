@@ -278,12 +278,6 @@ impl Wizard {
     pub(crate) fn back(&mut self) {
         self.step = self.step.back();
     }
-
-    /// Picks a start on Welcome.
-    pub(crate) fn pick(&mut self, start: Option<Start>) {
-        self.start = start;
-    }
-
     /// Where `step` stands.
     pub(crate) fn outcome(&self, step: Step, report: &SetupReport) -> Outcome {
         if gate(step, report) {
@@ -545,7 +539,7 @@ mod tests {
     #[test]
     fn the_pick_is_kept_until_ready() {
         let mut wizard = Wizard::new(false);
-        wizard.pick(Some(Start::New));
+        wizard.start = Some(Start::New);
         wizard.proceed(&codex_only());
         assert_eq!(wizard.start, Some(Start::New));
     }

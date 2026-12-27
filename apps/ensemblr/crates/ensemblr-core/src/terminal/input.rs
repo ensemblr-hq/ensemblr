@@ -21,29 +21,17 @@ pub enum Key {
     Enter,
     /// Tab; with Shift, back-tab.
     Tab,
-    /// Backspace.
     Backspace,
-    /// Escape.
     Escape,
-    /// Up.
     Up,
-    /// Down.
     Down,
-    /// Left.
     Left,
-    /// Right.
     Right,
-    /// Home.
     Home,
-    /// End.
     End,
-    /// Page Up.
     PageUp,
-    /// Page Down.
     PageDown,
-    /// Insert.
     Insert,
-    /// Delete.
     Delete,
     /// F1 to F12.
     F(u8),
@@ -53,13 +41,11 @@ pub enum Key {
 /// never reaches a terminal: the app keeps it for its own chords.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Mods {
-    /// Control.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ctrl: bool,
     /// Alt, or Option as Meta.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alt: bool,
-    /// Shift.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shift: bool,
 }
@@ -101,7 +87,6 @@ pub struct MouseInput {
     pub button: Option<MouseButton>,
     /// The cell's line on screen.
     pub line: u16,
-    /// Its column.
     pub col: u16,
     /// The modifiers held.
     #[serde(default)]
@@ -148,9 +133,7 @@ pub enum ScrollOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
-    /// The left half.
     Left,
-    /// The right half.
     Right,
 }
 
@@ -177,7 +160,6 @@ pub enum SelectOp {
     Start {
         /// The line on screen.
         line: u16,
-        /// The column.
         col: u16,
         /// The half of the cell.
         side: Side,
@@ -188,7 +170,6 @@ pub enum SelectOp {
     Update {
         /// The line on screen.
         line: u16,
-        /// The column.
         col: u16,
         /// The half of the cell.
         side: Side,

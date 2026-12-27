@@ -25,7 +25,6 @@ mod tests;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use ensemblr_core::env::{WorkspaceVars, workspace_env};
 use ensemblr_core::layers;
@@ -39,7 +38,10 @@ use rusqlite::Transaction;
 pub(crate) use archive::{
     archive, archive_for_move, delete, delete_unlocked, delete_untouched, set_locked,
 };
-pub(crate) use board::set_column;
+#[cfg(test)]
+pub(crate) use board::Move;
+pub(crate) use board::{plan, set_column};
+pub(crate) use copy_files::worktree_include;
 pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
@@ -49,6 +51,7 @@ pub(crate) use names::{
 };
 pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
 pub(crate) use restore::restore;
+pub(crate) use setup::start as opened;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, forge_labels, issues, pull_requests};
 pub(crate) use successor::continue_on;
@@ -139,12 +142,6 @@ pub(crate) fn sweep_archived(shared: &Shared) {
     for path in residue {
         sweep(shared, &path);
     }
-}
-
-/// `workspace` got its first detail subscriber: run its setup script unless
-/// its fingerprint is unchanged.
-pub(crate) fn opened(shared: &Arc<Shared>, workspace: WorkspaceId) {
-    setup::start(shared, workspace);
 }
 
 /// Reads `workspace`'s settings file again, if its worktree is there, and

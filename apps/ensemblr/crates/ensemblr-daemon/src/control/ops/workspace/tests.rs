@@ -5,28 +5,53 @@
 
 pub(crate) mod fixture;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_control::args;
-use ensemblr_control::{Envelope, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_control::{LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ControlUpdate, FocusPanel, FocusTarget};
 use serde_json::{Value, json};
 
 use self::fixture::{Fixture, updates};
-use super::linear::double::{Account, Double};
+use super::trackers::double::{Account, Double};
+use crate::config::Config;
 use crate::control::dispatch::dispatcher;
 use crate::shared::Shared;
 
 /// Runs `op` with `arguments` for `origin`, past the dispatcher.
-async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
-    let parsed = args::parse(op, arguments).map_err(|envelope: Envelope| envelope)?;
+pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: Value) -> Reply {
+    let parsed = args::parse(op, arguments)?;
     let OpArgs::Workspace(parsed) = parsed else {
         panic!("{op:?} isn't a Workspace op");
     };
     super::run(shared, origin, parsed).await
+}
+
+/// Opens a daemon with no Harness and no file watching, its places under
+/// `top`, so opening `top` again restarts it.
+///
+/// # Arguments
+///
+/// * `top` - the folder the daemon's places go under.
+///
+/// # Returns
+///
+/// The daemon's state.
+///
+/// # Panics
+///
+/// When the daemon can't be opened.
+pub(crate) fn open_harnessless(top: &Path) -> Arc<Shared> {
+    Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
+    })
+    .unwrap()
 }
 
 /// Returns the control status carried by `reply`, or a failure label.
@@ -289,13 +314,12 @@ async fn an_issue_whose_comments_overflow_the_payload_keeps_its_newest() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let mut acme = Double::account("acme", "eng", &["ENG-1"]);
-    let comment = |n: usize, body: String| super::linear::IssueComment {
+    let comment = |n: usize, body: String| super::trackers::IssueComment {
         id: format!("c-{n}"),
         body,
         author: None,
         created_at: format!("2026-11-0{n}T09:00:00Z"),
     };
-    // Old comments past the whole payload, then a short newest one.
     acme.issues[0].comments = (1..=4)
         .map(|n| comment(n, "x".repeat(10_000)))
         .chain([comment(5, "latest".to_owned())])
@@ -534,7 +558,7 @@ async fn tracker_state_classification_stays_with_its_account() {
         .into_iter()
         .map(|state| {
             if state.id == "eng-todo" {
-                super::linear::WorkflowState {
+                super::trackers::WorkflowState {
                     kind: Some("completed".to_owned()),
                     ..state
                 }
@@ -544,7 +568,7 @@ async fn tracker_state_classification_stays_with_its_account() {
         })
         .collect();
     let first = Account {
-        metadata: super::linear::Metadata {
+        metadata: super::trackers::Metadata {
             states,
             ..first.metadata
         },
@@ -572,6 +596,35 @@ async fn tracker_state_classification_stays_with_its_account() {
     );
     assert_eq!(suggestions.len(), 3);
     assert!(double.writes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_state_deleted_in_the_tracker_is_not_suggested_again() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let origin = fixture.root(SessionModes::OFF);
+    let account = Double::account("acme", "eng", &["ENG-1"]);
+    connect(shared, vec![account.clone()]);
+    let metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    assert_eq!(status(&metadata), "ok");
+    let mut pruned = account;
+    pruned
+        .metadata
+        .states
+        .retain(|state| state.id != "eng-backlog");
+    connect(shared, vec![pruned]);
+
+    let refused = run(
+        shared,
+        &origin,
+        Op::LinearUpdateIssue,
+        json!({"issueId": "ENG-1", "stateId": "eng-done"}),
+    )
+    .await;
+
+    let suggested = refused.unwrap()["states"].as_array().unwrap().clone();
+    assert!(suggested.iter().all(|state| state["id"] != "eng-backlog"));
+    assert_eq!(suggested.len(), 3);
 }
 
 /// Distinguishes an empty connected seam from an empty backlog through the public control operation.
@@ -751,7 +804,6 @@ async fn kaneo_distinguishes_unconnected_missing_and_failed_reads() {
 /// Verifies a real Kaneo refusal names the caller's Kaneo metadata tool in both spellings.
 #[tokio::test]
 async fn kaneo_refusals_use_spelled_kaneo_tools() {
-    use ensemblr_policy::Spelling;
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     shared

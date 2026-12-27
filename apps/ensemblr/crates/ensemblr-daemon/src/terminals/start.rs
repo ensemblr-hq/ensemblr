@@ -69,6 +69,8 @@ pub(crate) async fn start(
 /// # Errors
 ///
 /// As [`start`].
+///
+/// `workspace` is the one it starts in.
 pub(crate) async fn start_as(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -78,7 +80,7 @@ pub(crate) async fn start_as(
     mark: Option<(OsString, Option<OsString>)>,
 ) -> Result<TerminalInfo, Failure> {
     if shared.updates.admit().is_none() {
-        return Err(Failure::Unsupported);
+        return Err(Failure::UpdateInProgress);
     }
     shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
@@ -104,7 +106,7 @@ pub(crate) async fn start_as(
     };
     if nonconcurrent {
         if shared.updates.admit().is_none() {
-            return Err(Failure::Unsupported);
+            return Err(Failure::UpdateInProgress);
         }
         let stopped = stop_siblings(shared, workspace);
         let settle = tokio::task::spawn_blocking(move || {
@@ -117,7 +119,7 @@ pub(crate) async fn start_as(
             tracing::warn!(%error, %workspace, "waiting for the sibling run scripts to stop failed");
         }
     }
-    let info = spawn(shared, workspace, plan, (folder, worktree), env, control).await?;
+    let info = spawn(shared, workspace, plan, (folder, worktree), env, control)?;
     drop(turn);
     if let Some(text) = typed {
         let input = TerminalOp::Input {
@@ -198,7 +200,7 @@ async fn run(
     let (chosen, command) = choose(&scripts, name)?;
     if restart && let Some(running) = registry::running_run(shared, workspace) {
         if shared.updates.admit().is_none() {
-            return Err(Failure::Unsupported);
+            return Err(Failure::UpdateInProgress);
         }
         running.stop(StopHow::Term);
         settle(vec![running]).await;
@@ -211,8 +213,9 @@ async fn run(
     ))
 }
 
-/// Brings back the kept terminal `id` of `workspace` with its saved
-/// `history`: a Shell anew.
+/// Brings back the kept terminal `id` of `workspace` in `shared`, a `kind`
+/// one, with its saved `history`: a Shell anew. Returns its Dock entry or why
+/// it couldn't start.
 pub(super) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -233,7 +236,7 @@ pub(super) async fn restore(
         history,
         restored: true,
     };
-    spawn(shared, workspace, plan, (worktree, None), env, true).await
+    spawn(shared, workspace, plan, (worktree, None), env, true)
 }
 
 /// Refuses a Workspace that has no live worktree, or one being changed.
@@ -295,11 +298,12 @@ fn script(shared: &Shared, command: String) -> Program {
     }
 }
 
-/// Starts `plan` for `workspace` in `cwd`, under update admission and the
+/// Starts `plan` for `workspace` of `shared`'s in `cwd` with `env`, plus the
+/// control layer's origin when `control`, under update admission and the
 /// terminal registry lock. `child` terminals stay transient. Remembers a
 /// new root shell only while it is still registered. Returns its Dock entry
 /// or the refusal that prevented it from starting.
-async fn spawn(
+fn spawn(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     plan: Plan,
@@ -310,11 +314,7 @@ async fn spawn(
     if control {
         controlled(shared, workspace, &mut env, &plan.kind);
     }
-    let permit = shared
-        .terminals
-        .admission
-        .admit(shared, workspace, &plan.kind, &plan.program)
-        .await;
+    let permit = super::admit(shared, &plan.kind, &plan.program);
     let scrollback_bytes = lock(&shared.terminals.settings).scrollback_bytes();
     let mut registry = lock(&shared.terminals.registry);
     live(shared, workspace)?;
@@ -331,7 +331,7 @@ async fn spawn(
         history: plan.history,
         redactor: Redactor::with(crate::integrations::secrets::pairs(shared, Some(workspace))),
     };
-    let admitted = shared.updates.admit().ok_or(Failure::Unsupported)?;
+    let admitted = shared.updates.admit().ok_or(Failure::UpdateInProgress)?;
     let terminal =
         Terminal::spawn(spec, registry::on_status(shared, workspace)).map_err(|error| {
             tracing::warn!(%error, %workspace, "a terminal didn't start");

@@ -6,6 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=packaging/macos/ensemblr/common.sh
 source "$here/ensemblr/common.sh"
 ensemblr_packaging_identity
+# shellcheck source=packaging/macos/signing.sh
+source "$here/signing.sh"
 
 identity=${APPLE_SIGNING_IDENTITY:--}
 keychain=${ENSEMBLR_SIGN_KEYCHAIN:-${CONCIERGE_SIGN_KEYCHAIN:-}}
@@ -22,16 +24,6 @@ identifier() {
     ensemblr-cli) echo "$ENSEMBLR_APP_ID.cli" ;;
     *) fail "no signing identifier for $1" ;;
     esac
-}
-
-check_team() {
-    [ -n "${APPLE_TEAM_ID:-}" ] || return 0
-    local program team
-    for program in "$ENSEMBLR_APP" "$ENSEMBLR_APP"/Contents/MacOS/*; do
-        team=$(codesign --display --verbose=2 "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')
-        [ "$team" = "$APPLE_TEAM_ID" ] ||
-            fail "$(basename "$program") is signed by team ${team:-none}, not $APPLE_TEAM_ID"
-    done
 }
 
 # Signs and verifies the app and its helpers with the selected identity.
@@ -61,7 +53,7 @@ main() {
     if [ "$identity" = - ]; then
         echo "ensemblr-sign: signed $ENSEMBLR_APP ad hoc"
     else
-        check_team
+        check_team "$ENSEMBLR_APP"
         echo "ensemblr-sign: signed $ENSEMBLR_APP; notarize it next"
     fi
 }

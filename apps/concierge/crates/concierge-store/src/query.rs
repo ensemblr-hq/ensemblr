@@ -323,18 +323,6 @@ pub(crate) fn automation_ranks(
     )
 }
 
-pub(crate) fn runs(
-    connection: &Connection,
-    automation: AutomationId,
-) -> Result<Vec<Run>, StoreError> {
-    collect(
-        connection,
-        "SELECT record FROM runs WHERE automation = ?1 ORDER BY started DESC, id",
-        params![key(automation.uuid())],
-        |row| Ok(record::<StoredRun>(row)?.to_run()),
-    )
-}
-
 pub(crate) fn automation(
     connection: &Connection,
     automation: AutomationId,

@@ -11,17 +11,15 @@
 
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use concierge_core::TaskId;
-use concierge_event::{Event, Recorded, TaskActivity, TaskEvent};
+use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, TaskStatus, Update};
 
-use super::state::{Origin, accesses_before, roots};
+use super::state::{Origin, accesses_before};
 use super::{Actor, Conversation, Initial, Slot};
 use crate::registry::{self, Shared, unknown_task};
-use crate::task::outputs::Roots;
 use crate::task::record;
 
 /// What the actor reads again from the store.
@@ -45,8 +43,11 @@ impl Reload {
 }
 
 impl Actor {
-    /// Other Machines wrote `recorded` in the Task. Breaks when one of them
-    /// deleted it.
+    /// Other Machines wrote `recorded` in the Task, and `rebuilt` says the
+    /// store folded its rows again. Breaks when one of them deleted it. A
+    /// first message elsewhere fixes the Harness here at once, before the Task
+    /// is read again, and who is in the Task is read before the fold, which
+    /// names who sent each message by it.
     pub(super) async fn remote(
         &mut self,
         recorded: Vec<Recorded>,
@@ -59,26 +60,13 @@ impl Actor {
             self.deleted_elsewhere().await;
             return ControlFlow::Break(());
         }
-        let outputs = recorded.iter().any(|recorded| {
-            matches!(
-                recorded.event,
-                Event::Activity(TaskActivity::OutputRecorded { .. })
-            )
-        });
-        let roots = if outputs {
-            roots(Arc::clone(&self.shared), self.task.clone()).await
-        } else {
-            Roots::default()
-        };
-        // A first message elsewhere fixes the Harness here at once, before
-        // the Task is read again.
+        let roots = self.roots_of(&recorded).await;
         if recorded
             .iter()
             .any(|recorded| record::starts_conversation(&recorded.event))
         {
             self.conversation_reached(Conversation::Started);
         }
-        // Before the fold, which names who sent each message by it.
         self.read_sharing_for(&recorded).await;
         let accesses = accesses_before(&self.shared, self.task.id(), &recorded).await;
         self.fold_recorded(&recorded, &accesses, &roots, Origin::Elsewhere);

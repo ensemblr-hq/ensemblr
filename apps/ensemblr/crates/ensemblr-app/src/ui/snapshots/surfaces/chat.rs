@@ -6,22 +6,16 @@
 
 use std::path::PathBuf;
 
-use ensemblr_client::{FileMatch, IndexState, SessionDetail};
-use ensemblr_ui::snapshots::SIZES;
+use ensemblr_client::{FileMatch, IndexState};
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, Entity, Window};
+use gpui::{AnyView, App, Window};
 
-use super::super::chat::composer::{app_with, chat_window, open_session, three_tabs};
+use super::super::LEDGER_SHOWN;
+use super::super::chat::composer::filled;
 use super::super::surface::Surface;
 use super::surface;
-use crate::model::chat::TabKey;
 use crate::model::chat::composer::{Sigil, Trigger};
 use crate::state::chat::composer::{Popup, PopupItem};
-use crate::ui::chat::composer::ComposerView;
-
-/// The sizes at which the ledger's opened tool line shows: not the
-/// smallest, where it sits above the fold.
-const LEDGER_SHOWN: [(&str, f32, f32); 4] = [SIZES[1], SIZES[2], SIZES[3], SIZES[4]];
 
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -126,28 +120,6 @@ fn still(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView
 /// Three tabs, the open one's transcript with rows of every kind.
 fn chat(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     filled(chrome, window, cx, |_, _, _| {})
-}
-
-/// [`chat`], `then` run on its composer.
-fn filled(
-    chrome: Chrome,
-    window: &mut Window,
-    cx: &mut App,
-    then: impl FnOnce(&Entity<ComposerView>, &mut Window, &mut App),
-) -> AnyView {
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
-    chat_window(
-        app,
-        Some(SessionDetail::default()),
-        chrome,
-        window,
-        cx,
-        |_, composer, window, cx| {
-            if let Some(composer) = composer {
-                then(composer, window, cx);
-            }
-        },
-    )
 }
 
 /// `count` lines of a long request.

@@ -2,13 +2,13 @@
 //! every Task in it reads and adds to, whichever Harness it runs on
 //! (ADR 0090).
 
-use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::PathBuf;
 
 use clap::Subcommand;
 use concierge_client::{Client, MemoryFile, ProjectMemory};
+use ensemblr_base::for_stdout;
 
 use crate::project::ProjectRef;
 use crate::render::{ago, now_millis, visible};
@@ -97,15 +97,6 @@ pub(crate) fn out_file(text: &str) {
     out(&for_stdout(text, io::stdout().is_terminal()));
 }
 
-/// `text` as `out_file` prints it, given whether stdout is a terminal.
-fn for_stdout(text: &str, terminal: bool) -> Cow<'_, str> {
-    if terminal {
-        Cow::Owned(visible(text))
-    } else {
-        Cow::Borrowed(text)
-    }
-}
-
 /// The text in `path`, or on stdin when there is no `path`. Stdin that is
 /// a terminal is refused: nobody means to type a file there.
 pub(crate) fn input_text(path: Option<&std::path::Path>, what: &str) -> Result<String, CliError> {
@@ -191,15 +182,6 @@ mod tests {
             table,
             "/data/memory\n  MEMORY.md  3h ago\n  tone.md    3h ago  How to sound\n"
         );
-    }
-
-    #[test]
-    fn a_file_shown_on_a_terminal_cannot_repaint_it_but_piped_it_is_untouched() {
-        let planted = "# Notes\n\t\u{1b}[2J\u{7}done\n";
-
-        assert!(!for_stdout(planted, true).contains('\u{1b}'));
-        assert!(for_stdout(planted, true).starts_with("# Notes\n\t"));
-        assert_eq!(for_stdout(planted, false), planted);
     }
 
     #[test]

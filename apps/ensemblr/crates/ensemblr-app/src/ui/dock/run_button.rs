@@ -23,14 +23,14 @@ use gpui_component::menu::PopupMenu;
 use gpui_component::{Disableable as _, Icon, IconName};
 
 use super::{DockView, run_icon};
+use crate::command::CommandId;
 use crate::command::settings::open_repo;
 use crate::command::terminals::{RunOrStopDefaultScript, RunScript, TerminalCommand};
-use crate::command::{CommandId, find};
 use crate::model::dock::{self, DockFacts, RunButton};
 use crate::state::app::AppState;
-use crate::strings::commands::chord;
 use crate::strings::terminals as words;
 use crate::ui::open_in::POPUP;
+use crate::ui::sidebar::nav::tip_with_global_keys;
 
 /// The menu's least width.
 const MENU_WIDTH: f32 = 200.;
@@ -41,19 +41,12 @@ pub(super) struct RunMenu {
     _dismissed: Subscription,
 }
 
-/// `text`, with the chord the run button's command is bound to muted at
-/// its right: the button is too short for its keycap (`ensemblr_ui::nested`).
-fn with_keys(text: String) -> Tip {
-    let keys = find(CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript))
-        .and_then(|command| command.keys.global())
-        .map(chord);
-    match keys {
-        Some(keys) => Tip::new(text).shortcut(keys),
-        None => Tip::new(text),
-    }
-}
-
-/// The run button of the dock on screen, `open` or collapsed.
+/// Returns the run button of `view`'s dock on screen, `open` or collapsed,
+/// for the Workspace of `facts`, drawn through `cx`. Controls are 24 px like
+/// every one in the bar, each with a 28 px hit zone that takes the click
+/// (`ensemblr_ui::split_button::compact_half`). The open menu closes itself
+/// on the press on the chevron, before the click lands, so the press notes it
+/// was open and the click closes it rather than reopening.
 pub(super) fn run_button(
     view: &DockView,
     facts: &DockFacts,
@@ -64,7 +57,6 @@ pub(super) fn run_button(
     let (main, offered) = match dock::run_button(facts) {
         RunButton::SetUp => {
             let app = view.app.clone();
-            // 24 px like every control in the bar; its hit target the floor.
             return ensemblr_ui::nested::hit_zone(
                 "dock-set-up-scripts-zone",
                 ensemblr_ui::nested::BAR_CONTROL,
@@ -84,7 +76,10 @@ pub(super) fn run_button(
             Button::new("dock-run")
                 .icon(IconName::Square)
                 .label(words::STOP)
-                .tip(with_keys(words::stop_script(&script))),
+                .tip(tip_with_global_keys(
+                    words::stop_script(&script),
+                    CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript),
+                )),
             true,
         ),
         RunButton::Run { script, offered } => {
@@ -94,7 +89,10 @@ pub(super) fn run_button(
                 .label(name.clone())
                 .disabled(!offered)
                 .tip(if offered {
-                    with_keys(words::run_script(&name))
+                    tip_with_global_keys(
+                        words::run_script(&name),
+                        CommandId::Terminal(TerminalCommand::RunOrStopDefaultScript),
+                    )
                 } else {
                     Tip::new(words::NOT_AVAILABLE_HERE)
                 });
@@ -105,8 +103,6 @@ pub(super) fn run_button(
         .outline()
         .probe("dock-run")
         .debug_selector(|| "dock-run".to_owned());
-    // Each half's click is on its zone, which reaches the 28 px floor round
-    // the 24 px button (`ensemblr_ui::split_button::compact_half`).
     let main =
         split_button::compact_half("dock-run-zone", main, Half::Main).when(offered, |zone| {
             zone.on_click(|_, window, cx| {
@@ -120,9 +116,6 @@ pub(super) fn run_button(
         .debug_selector(|| "dock-run-more".to_owned())
         .probe("dock-run-more");
     let more = split_button::compact_half("dock-run-more-zone", more, Half::More)
-        // The open menu closes itself on this press, before the click
-        // lands: note that it was open, so the click closes it rather than
-        // reopening.
         .capture_any_mouse_down(cx.listener(|this, _, _, _| {
             this.run_menu_was_open = this.run_menu.is_some();
         }))

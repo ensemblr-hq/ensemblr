@@ -131,7 +131,7 @@ mod tests {
     use super::{
         EnsemblrBridge, EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState,
     };
-    use crate::{ConnectorsReport, Request, Response};
+    use crate::{Request, Response};
 
     #[test]
     fn the_bridge_names_its_state_and_its_task() {
@@ -183,12 +183,6 @@ mod tests {
             serde_json::from_value::<EnsemblrState>(value).unwrap(),
             mismatch
         );
-    }
-
-    #[test]
-    fn a_report_without_the_bridge_reads_as_none() {
-        let report: ConnectorsReport = serde_json::from_value(json!({"connectors": []})).unwrap();
-        assert_eq!(report.ensemblr, None);
     }
 
     #[test]

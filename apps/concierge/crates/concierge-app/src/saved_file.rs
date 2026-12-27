@@ -18,20 +18,29 @@ pub(crate) struct SavedFile {
     written: Mutex<u64>,
 }
 
+/// Returns the XDG base directory: `xdg` when it holds an absolute path, as
+/// the specification says, and otherwise `fallback` in `home`. `None` when
+/// neither holds an absolute path.
+pub(crate) fn xdg_base(
+    home: Option<OsString>,
+    xdg: Option<OsString>,
+    fallback: &str,
+) -> Option<PathBuf> {
+    let absolute =
+        |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
+    absolute(xdg).or_else(|| absolute(home).map(|home| home.join(fallback)))
+}
+
 impl SavedFile {
-    /// `name` under the XDG base directory `xdg` names when it holds an
-    /// absolute path, as the specification says, and otherwise under
-    /// `fallback` in `home`. `None` when neither holds an absolute path.
+    /// Returns `name` under the XDG base directory [`xdg_base`] finds from
+    /// `home`, `xdg` and `fallback`, or `None` when it finds none.
     pub(crate) fn under_xdg(
         home: Option<OsString>,
         xdg: Option<OsString>,
         fallback: &str,
         name: &str,
     ) -> Option<Self> {
-        let absolute =
-            |value: Option<OsString>| value.map(PathBuf::from).filter(|path| path.is_absolute());
-        let base = absolute(xdg).or_else(|| absolute(home).map(|home| home.join(fallback)))?;
-        Some(Self::at(base.join(name)))
+        Some(Self::at(xdg_base(home, xdg, fallback)?.join(name)))
     }
 
     /// The file at `path`.

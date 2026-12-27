@@ -18,7 +18,7 @@ pub mod anchor;
 pub mod base_sync;
 pub mod comment;
 pub mod events;
-mod hash;
+pub(crate) mod hash;
 pub mod hunks;
 mod ids;
 pub mod merge;

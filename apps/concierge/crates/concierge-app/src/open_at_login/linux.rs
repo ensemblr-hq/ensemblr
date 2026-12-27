@@ -10,7 +10,7 @@ use ensemblr_desktop::login::nix::NixAutostart;
 use super::LoginItems;
 use crate::install::autostart::{self, Autostart};
 use crate::install::{AppImage, Dirs};
-use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
+use crate::model::open_at_login::{DecidedBy, OFF, ON, OpenAtLogin};
 
 /// The unit home-manager's module installs (`nix/home-manager.nix`).
 const UNIT: &str = "concierge-ui.service";
@@ -44,8 +44,8 @@ impl LoginItems for System {
 /// way opens the app at login through its entry or Nix's unit.
 fn from_autostart(state: Autostart) -> OpenAtLogin {
     match state {
-        Autostart::On => OpenAtLogin::ON,
-        Autostart::Off => OpenAtLogin::OFF,
+        Autostart::On => ON,
+        Autostart::Off => OFF,
         Autostart::Elsewhere { on } => OpenAtLogin {
             on: on || NixAutostart::new(UNIT).read() == Some(true),
             decided_by: DecidedBy::OtherInstallation,

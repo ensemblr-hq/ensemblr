@@ -2,6 +2,7 @@
 //! Linux UI's setup screen and Diagnostics, the Mac app and the diagnostics
 //! report say it the same way (ADR 0050).
 
+use concierge_core::capitalised;
 use concierge_protocol::{AuthMethod, ClaudeAccount, ClaudeCheck, SignInMethod};
 
 /// How Claude Code reaches a model, in a few words that follow "with":
@@ -87,13 +88,6 @@ fn provider_name(provider: &str) -> String {
         "" => "a cloud provider".to_owned(),
         other => other.to_owned(),
     }
-}
-
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 #[cfg(test)]

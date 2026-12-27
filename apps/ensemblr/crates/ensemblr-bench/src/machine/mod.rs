@@ -17,13 +17,12 @@ pub(super) const UNKNOWN: &str = "unknown";
 /// not report.
 pub(crate) fn gather(refresh_hz: Option<f64>) -> Machine {
     #[cfg(target_os = "linux")]
-    return linux::gather(refresh_hz);
-    #[cfg(target_os = "macos")]
-    return macos::gather(refresh_hz);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _unused = refresh_hz;
-        Machine::default()
+        linux::gather(refresh_hz)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos::gather(refresh_hz)
     }
 }
 

@@ -279,3 +279,19 @@ fn the_apps_chords_pass_a_focused_terminal_by() {
     assert!(!is_app_chord(&keystroke("ctrl-shift-up"), false));
     assert!(!is_app_chord(&keystroke("alt-shift-f"), false));
 }
+
+#[test]
+fn a_mark_takes_no_cell_in_any_script() {
+    let thai_hebrew_arabic = "\u{e01}\u{e31}\u{5d1}\u{5b0}\u{628}\u{64e}";
+    let screen = Screen::new(frame(20, 1, true, vec![row(0, thai_hebrew_arabic)]));
+    assert_eq!(screen.lines()[0].runs[0].width, 3);
+}
+
+#[test]
+fn the_glyph_in_a_cell_keeps_its_marks_and_counts_none_of_them() {
+    let text = "e\u{301}ab";
+    assert_eq!(super::glyph_at(text, 0), Some("e\u{301}"));
+    assert_eq!(super::glyph_at(text, 1), Some("a"));
+    assert_eq!(super::glyph_at(text, 2), Some("b"));
+    assert_eq!(super::glyph_at(text, 3), None);
+}

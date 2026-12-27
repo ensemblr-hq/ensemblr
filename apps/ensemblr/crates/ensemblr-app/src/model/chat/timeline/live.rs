@@ -14,64 +14,39 @@ use ensemblr_client::{LiveBlock, LiveKind};
 /// How much of a block's end a row shows while it streams.
 pub(crate) const TAIL_CHARS: usize = 200;
 
-/// One block being written.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Block {
-    /// Its number in the Session.
-    pub(crate) number: u32,
-    /// What it holds.
-    pub(crate) kind: LiveKind,
-    /// Its text so far.
-    pub(crate) text: String,
-}
-
-impl Block {
-    /// The last [`TAIL_CHARS`] characters of its text.
-    pub(crate) fn tail(&self) -> &str {
-        tail(&self.text, TAIL_CHARS)
-    }
-}
-
 /// The blocks a Session is writing, oldest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct LiveTail {
-    blocks: Vec<Block>,
+    blocks: Vec<LiveBlock>,
 }
 
 impl LiveTail {
-    /// The tail a feed's view starts from.
+    /// The tail a feed's view starts from, `live` its blocks as they stand.
     pub(crate) fn of(live: &[LiveBlock]) -> Self {
         Self {
-            blocks: live
-                .iter()
-                .map(|block| Block {
-                    number: block.block,
-                    kind: block.kind.clone(),
-                    text: block.text.clone(),
-                })
-                .collect(),
+            blocks: live.to_vec(),
         }
     }
 
     /// Its blocks, oldest first.
-    pub(crate) fn blocks(&self) -> &[Block] {
+    pub(crate) fn blocks(&self) -> &[LiveBlock] {
         &self.blocks
     }
 
-    /// Block `block` starts: its index.
+    /// Block `block`, holding `kind`, starts: its index.
     pub(crate) fn begin(&mut self, block: u32, kind: LiveKind) -> usize {
         if let Some(index) = self.index(block) {
             return index;
         }
-        self.blocks.push(Block {
-            number: block,
+        self.blocks.push(LiveBlock {
+            block,
             kind,
             text: String::new(),
         });
         self.blocks.len() - 1
     }
 
-    /// More of block `block`: its index, if it is being written.
+    /// Adds `text` to block `block`: its index, if it is being written.
     pub(crate) fn append(&mut self, block: u32, text: &str) -> Option<usize> {
         let index = self.index(block)?;
         self.blocks.get_mut(index)?.text.push_str(text);
@@ -79,28 +54,25 @@ impl LiveTail {
     }
 
     /// Block `block` ended with an entry: its index and the block.
-    pub(crate) fn complete(&mut self, block: u32) -> Option<(usize, Block)> {
+    pub(crate) fn complete(&mut self, block: u32) -> Option<(usize, LiveBlock)> {
         let index = self.index(block)?;
         Some((index, self.blocks.remove(index)))
     }
 
+    /// Where block `block` sits, if it is being written.
     fn index(&self, block: u32) -> Option<usize> {
-        self.blocks.iter().position(|each| each.number == block)
+        self.blocks.iter().position(|each| each.block == block)
     }
 }
 
-/// The last `chars` characters of `text`.
+/// The last `chars` characters of `text`; `chars` is at least 1.
 pub(crate) fn tail(text: &str, chars: usize) -> &str {
     let start = text
         .char_indices()
         .rev()
         .nth(chars.saturating_sub(1))
         .map_or(0, |(at, _)| at);
-    if chars == 0 {
-        ""
-    } else {
-        text.get(start..).unwrap_or_default()
-    }
+    text.get(start..).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -123,7 +95,7 @@ mod tests {
         let (index, block) = live.complete(1).unwrap();
         assert_eq!((index, block.text.as_str()), (0, "Hmm."));
         assert_eq!(live.blocks().len(), 1);
-        assert_eq!(live.blocks()[0].tail(), "Hello");
+        assert_eq!(live.blocks()[0].text, "Hello");
     }
 
     #[test]
@@ -131,6 +103,5 @@ mod tests {
         assert_eq!(tail("abcdef", 3), "def");
         assert_eq!(tail("ab", 3), "ab");
         assert_eq!(tail("éèê", 2), "èê");
-        assert_eq!(tail("abc", 0), "");
     }
 }

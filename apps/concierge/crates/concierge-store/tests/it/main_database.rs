@@ -7,9 +7,8 @@
 //!
 //! `main.json` is what `master` read from the file: its schema, every row
 //! of every table, the same after `master` replayed the whole log, and
-//! `holds()` and `own_events_after(0, …)`. The ignored
-//! `record_main_database` wrote both, run from a copy of `master`; never
-//! run it again to make this test pass.
+//! `holds()` and `own_events_after(0, …)`. Both were written once, from a
+//! copy of `master`; never write them again to make this test pass.
 
 #![expect(
     clippy::unwrap_used,
@@ -21,19 +20,20 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccountId, MachineId};
-use concierge_event::{EventId, Hlc, ProjectEvent, Replicated, TaskEvent, encode_event};
-use concierge_store::{SealedKey, Store};
+use concierge_core::MachineId;
+use concierge_event::{EventId, Hlc, Replicated, TaskEvent, encode_event};
+use concierge_store::Store;
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 
-use crate::common::{TestClock, deliver, name, project_id, store_at, task, task_id};
+use crate::common::own_after;
+use crate::common::{TestClock, name, task_id};
 use crate::every_variant::every_variant;
 
-/// The Task `record_main_database` removed for good, whose events are
-/// tombstones in the file.
+/// The Task that was removed for good before the file was written, whose
+/// events are tombstones in it.
 const REMOVED: u128 = 3;
 
 /// A payload of a kind no Concierge knows yet.
@@ -168,8 +168,7 @@ fn replication(store: &Store) -> Json {
         .into_iter()
         .map(|(machine, sequence)| json!([machine.to_string(), sequence]))
         .collect();
-    let own: Vec<Json> = store
-        .own_events_after(0, usize::MAX, usize::MAX)
+    let own: Vec<Json> = own_after(store, 0, usize::MAX, usize::MAX)
         .unwrap()
         .into_iter()
         .map(|event| {
@@ -185,6 +184,9 @@ fn replication(store: &Store) -> Json {
     json!({ "holds": holds, "own_events": own })
 }
 
+/// This version folds differently from `master`'s (`FOLD_VERSION` moved on), so
+/// opening refolds the projections from the untouched log: the file is then
+/// `master`'s own full replay, built at this version.
 #[test]
 fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
     let expected: Json =
@@ -200,9 +202,6 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
 
     let mut store = Store::open_with_clock(&path, TestClock::at(1_800_000_000_000)).unwrap();
     let reading = Connection::open(&path).unwrap();
-    // This version folds differently from main's (FOLD_VERSION moved on),
-    // so opening refolds the projections from the untouched log: the file
-    // is then main's own full replay, built at this version.
     let fold = fold_version(&reading);
     assert_ne!(
         Some(fold.as_str()),
@@ -223,7 +222,7 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
         "replaying folds differently from main"
     );
 
-    let last = store.last_own_sequence();
+    let last = store.last_sequence(store.machine());
     let renamed = store
         .append(
             TaskEvent::Renamed {
@@ -293,90 +292,4 @@ fn main_wrote_every_event_as_this_version_writes_it() {
             "main wrote {fixture} otherwise"
         );
     }
-}
-
-/// Writes `main.db` and `main.json` into `$CONCIERGE_WRITE_FIXTURES`, an
-/// absolute directory, and does nothing without it. Run once, from a copy
-/// of `master` with this file and `concierge-event`'s
-/// `tests/support/every_variant.rs` copied in:
-/// `CONCIERGE_WRITE_FIXTURES=<dir> cargo nextest run -p concierge-store
-/// --run-ignored only -E 'test(record_main_database)'`.
-#[test]
-#[ignore = "writes the fixtures, which are made once, from master"]
-fn record_main_database() {
-    let Some(out) = std::env::var_os("CONCIERGE_WRITE_FIXTURES") else {
-        return;
-    };
-    let out = PathBuf::from(out);
-    assert!(out.is_absolute(), "give an absolute directory");
-    fs::create_dir_all(&out).unwrap();
-
-    let (directory, mut a, _) = store_at(1_700_000_000_000);
-    // B's clock is behind A's, so what it says about A's Task and Project
-    // arrives late there and rebuilds them.
-    let (_b, mut b, _) = store_at(1_600_000_000_000);
-    a.append_all(every_variant().into_iter().map(|(_, event)| event))
-        .unwrap();
-    b.append_all([
-        TaskEvent::Renamed {
-            task: task_id(1),
-            title: name("Named on B"),
-        }
-        .into(),
-        ProjectEvent::Placed {
-            project: project_id(1),
-            rank: 9,
-        }
-        .into(),
-        TaskEvent::Created(task(0x51)).into(),
-    ])
-    .unwrap();
-    let delivered = deliver(&b, &mut a);
-    assert!(delivered.rebuilds > 0, "nothing arrived late");
-    a.ingest(vec![foreign(0x700, 1_650_000_000_000, UNKNOWN_KIND)])
-        .unwrap();
-    a.append_sealed(
-        TaskEvent::CollaboratorInvited {
-            task: task_id(1),
-            account: AccountId::from_uuid(Uuid::from_u128(0x501)),
-            email: concierge_core::EmailAddress::parse("bo@example.com").unwrap(),
-            public_key: Some("cHVibGljIGtleQ==".to_owned()),
-        }
-        .into(),
-        &[SealedKey {
-            account: AccountId::from_uuid(Uuid::from_u128(0x501)),
-            epoch: 1,
-            key: "c2VhbGVkIGtleQ==".to_owned(),
-        }],
-    )
-    .unwrap();
-    a.remove_task(task_id(REMOVED)).unwrap();
-    let replication = replication(&a);
-    drop(a);
-    drop(b);
-
-    let database = out.join("main.db");
-    let _ = fs::remove_file(&database);
-    Connection::open(directory.path().join("concierge.db"))
-        .unwrap()
-        .execute("VACUUM INTO ?1", [database.to_str().unwrap()])
-        .unwrap();
-    // What main's full replay of the file folds it into. Events removed
-    // for good keep their filing until then.
-    let replayed = tempfile::tempdir().unwrap();
-    let copy = replayed.path().join("concierge.db");
-    fs::copy(&database, &copy).unwrap();
-    let mut store = Store::open(&copy).unwrap();
-    store.rebuild_projections().unwrap();
-    drop(store);
-    let written = json!({
-        "file": file(&Connection::open(&database).unwrap()),
-        "rebuilt": file(&Connection::open(&copy).unwrap()),
-        "replication": replication,
-    });
-    fs::write(
-        out.join("main.json"),
-        serde_json::to_string_pretty(&written).unwrap() + "\n",
-    )
-    .unwrap();
 }

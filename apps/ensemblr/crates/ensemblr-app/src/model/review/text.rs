@@ -140,7 +140,7 @@ impl Drawn {
         let trailing = line.trim_end_matches([' ', '\t']).len();
         for (at, character) in line.char_indices() {
             if drawn.columns >= max {
-                drawn.cut(at);
+                drawn.mark(at, CUT_MARK.encode_utf8(&mut [0; 4]), 1);
                 return drawn;
             }
             match character {
@@ -188,24 +188,15 @@ impl Drawn {
         self.moves.push((at + 1, self.text.len()));
     }
 
-    /// `mark` drawn for the one-byte character at line byte `at`.
+    /// `mark`, `columns` wide, drawn for the one-byte character at line byte
+    /// `at`. A cut line is marked the same way, so every later byte clamps to
+    /// the end and never inside the mark.
     fn mark(&mut self, at: usize, mark: &str, columns: u32) {
         self.moves.push((at, self.text.len()));
         let start = self.text.len();
         self.text.push_str(mark);
         self.marks.push(start..self.text.len());
         self.columns += columns;
-        self.moves.push((at + 1, self.text.len()));
-    }
-
-    /// The line cut at line byte `at`.
-    fn cut(&mut self, at: usize) {
-        self.moves.push((at, self.text.len()));
-        let start = self.text.len();
-        self.text.push(CUT_MARK);
-        self.marks.push(start..self.text.len());
-        self.columns += 1;
-        // Every later byte clamps to the end, never inside the mark.
         self.moves.push((at + 1, self.text.len()));
     }
 

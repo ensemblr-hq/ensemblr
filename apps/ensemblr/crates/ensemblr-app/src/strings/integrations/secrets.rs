@@ -46,10 +46,6 @@ pub(super) fn failure(failure: &IntegrationsFailure) -> String {
         F::UnknownInfisicalAccount { .. } => {
             tr("integrations-secrets-failure-unknown-infisical-account").to_owned()
         }
-        F::InfisicalNoAccount => tr("integrations-secrets-failure-infisical-no-account").to_owned(),
-        F::InfisicalAmbiguousAccount { .. } => {
-            tr("integrations-secrets-failure-infisical-ambiguous-account").to_owned()
-        }
         F::InvalidEnvName { .. } => tr("integrations-secrets-failure-invalid-env-name").to_owned(),
         _ => failure.to_string(),
     }

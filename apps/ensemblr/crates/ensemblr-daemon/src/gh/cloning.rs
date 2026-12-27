@@ -3,6 +3,7 @@
 use super::{progress, run, succeeded};
 use crate::{config::Config, spawn};
 use ensemblr_core::forge::Forge;
+use ensemblr_core::review::prompts::shell_argument;
 use ensemblr_protocol::settings::CloneLine;
 use ensemblr_protocol::{Failure, GhCommand, GitCommand};
 use std::ffi::OsStr;
@@ -49,7 +50,7 @@ pub(crate) async fn repo_clone(
     ));
     let mut command = spawn::command(config, &config.gh);
     command.env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS);
-    crate::glab::scope_tokens(config, &mut command, None);
+    crate::glab::scope_tokens(&mut command, None);
     if let Some((host, _)) = &normalized {
         command.env("GH_HOST", host);
     }
@@ -125,11 +126,6 @@ pub(crate) struct CredentialHelper {
     pub(crate) host: String,
 }
 
-/// Quotes `value` as one POSIX shell word.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
 /// `program` as a path that exists: itself when it has a directory part,
 /// else the first match along `config`'s `PATH`.
 ///
@@ -152,7 +148,7 @@ pub(crate) fn resolve_program(config: &Config, program: &Path) -> Option<PathBuf
 
 /// The git arguments that make `helper`'s CLI the only credential helper:
 /// an empty URL-scoped helper clears inherited ones for that authority, then the CLI's
-/// own `auth git-credential` by absolute path.
+/// own `auth git-credential` by absolute path. `config` names the CLI.
 ///
 /// # Returns
 ///
@@ -170,7 +166,7 @@ pub(super) fn helper_arguments(config: &Config, helper: &CredentialHelper) -> Op
         format!(
             "credential.https://{}.helper=!{} auth git-credential",
             helper.host,
-            shell_quote(&absolute.to_string_lossy())
+            shell_argument(&absolute.to_string_lossy())
         ),
     ])
 }
@@ -233,6 +229,8 @@ pub(crate) async fn git_clone(
 /// # Errors
 ///
 /// As [`git_clone`].
+///
+/// Clones `url` into `destination`, writing git's output to `log`.
 pub(crate) async fn git_clone_with(
     config: &Config,
     url: &str,
@@ -257,26 +255,20 @@ pub(crate) async fn git_clone_with(
         .env("GIT_ALLOW_PROTOCOL", ALLOWED_PROTOCOLS)
         .env("GIT_TERMINAL_PROMPT", "0");
     if helper_args.is_none() {
-        for name in ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
+        for name in crate::glab::GITHUB_TOKEN_VARIABLES {
             command.env_remove(name);
         }
-        command.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
-        crate::glab::scope_tokens(config, &mut command, None);
+        crate::glab::scope_tokens(&mut command, None);
     }
     if let Some((helper, arguments)) = &helper_args {
-        let (selected, other) = match helper.forge {
-            Forge::Github => (Some(helper.host.as_str()), None),
-            Forge::Gitlab => (None, Some(helper.host.as_str())),
+        let gitlab = match helper.forge {
+            Forge::Github => None,
+            Forge::Gitlab => Some(helper.host.as_str()),
         };
 
-        crate::glab::scope_api_tokens(config, &mut command, other).await;
-        if selected.is_none() {
-            for name in [
-                "GH_TOKEN",
-                "GITHUB_TOKEN",
-                "GH_ENTERPRISE_TOKEN",
-                "GITHUB_ENTERPRISE_TOKEN",
-            ] {
+        crate::glab::scope_api_tokens(config, &mut command, gitlab).await;
+        if gitlab.is_some() {
+            for name in crate::glab::GITHUB_TOKEN_VARIABLES {
                 command.env_remove(name);
             }
         }

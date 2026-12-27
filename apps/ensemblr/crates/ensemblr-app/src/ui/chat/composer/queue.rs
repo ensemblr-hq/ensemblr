@@ -6,7 +6,7 @@
 
 use ensemblr_client::QueuedMessage;
 use ensemblr_core::message::PromptId;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -20,7 +20,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use crate::state::chat::composer::{ComposerState, QueuedRow};
 use crate::strings::chat::composer as words;
-use crate::ui::sidebar::rows::{landing, preview};
+use crate::ui::sidebar::rows::landing;
 
 /// A queued message's row.
 const ROW: f32 = ensemblr_ui::space::rows::DENSE;
@@ -43,8 +43,10 @@ struct DraggedQueued {
 }
 
 impl Render for DraggedQueued {
+    /// The chip that follows the pointer: the message's text on one line.
+    /// Takes the window, unused, and the view's context; returns the chip.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.text.clone(), cx)
+        drag_chip(self.text.clone(), cx)
     }
 }
 

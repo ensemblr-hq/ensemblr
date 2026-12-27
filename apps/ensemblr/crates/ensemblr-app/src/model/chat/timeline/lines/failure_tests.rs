@@ -92,10 +92,7 @@ fn the_first_recovery_is_primary_and_the_rest_outline() {
 #[test]
 fn only_the_newest_rate_limit_with_a_known_reset_has_the_switch() {
     let rows = [failure_row(2, RESET, None), failure_row(4, RESET, None)];
-    let resets = ResetFacts {
-        latest_failure: Some(TimelineSeq(4)),
-        ..ResetFacts::default()
-    };
+    let resets = latest(4);
     let built = lines(&rows, resets, &[]);
     assert!(failure_of(&built, 0).switch.is_none());
     let newest = failure_of(&built, 1);
@@ -138,13 +135,12 @@ fn an_armed_continue_turns_the_switch_on_and_says_who_armed_it() {
         (ContinueBy::Afk, "AFK continues at "),
     ] {
         let resets = ResetFacts {
-            latest_failure: Some(TimelineSeq(2)),
             armed: Some(ContinueAt {
                 at: 1_792_000_130_000,
                 by,
             }),
             refused: Some("Nothing waits for a reset."),
-            ..ResetFacts::default()
+            ..latest(2)
         };
         let failure = failure_of(&lines(&rows, resets, &[]), 0);
         let switch = failure.switch.expect("a switch");
@@ -164,10 +160,7 @@ fn a_rate_limit_without_a_reset_has_no_switch() {
         TurnFailure::RateLimit { resets_at: None },
         None,
     )];
-    let resets = ResetFacts {
-        latest_failure: Some(TimelineSeq(2)),
-        ..ResetFacts::default()
-    };
+    let resets = latest(2);
     assert!(failure_of(&lines(&rows, resets, &[]), 0).switch.is_none());
 }
 

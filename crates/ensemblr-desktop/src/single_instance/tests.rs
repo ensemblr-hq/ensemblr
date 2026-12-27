@@ -46,7 +46,7 @@ fn never(_line: String) -> Result<(), String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_launch_hands_the_owner_its_line() {
     let directory = tempfile::tempdir().unwrap();
-    let (listening, mut lines) = own(directory.path(), "").await;
+    let (_listening, mut lines) = own(directory.path(), "").await;
 
     let second = claim(
         directory.path(),
@@ -59,7 +59,6 @@ async fn a_second_launch_hands_the_owner_its_line() {
     assert!(matches!(second, Claim::Forwarded), "{second:?}");
     let line = timeout(PATIENCE, lines.recv()).await.unwrap().unwrap();
     assert_eq!(line, r#"{"activate":"main"}"#);
-    assert_eq!(listening.socket(), directory.path().join(SOCKET));
 }
 
 #[tokio::test(flavor = "multi_thread")]

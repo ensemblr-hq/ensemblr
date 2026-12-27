@@ -5,28 +5,25 @@
 use ensemblr_core::message::Message;
 use ensemblr_core::{ThinkingLevel, WorkspaceId};
 
-use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
-use crate::state::app::AppState;
+use crate::model::chat::{ChatTabs, TabKey};
 
-impl AppState {
+impl ChatTabs {
     /// Opens a draft tab in `workspace`, active, whose draft holds `message`
-    /// and picks `model` at `thinking` (`None`: the defaults), and returns
-    /// its key. The model carries the Harness, so the Session that opens
-    /// runs on the same one.
+    /// and picks `model` at `thinking` (`None`: the defaults). The model
+    /// carries the Harness, so the Session that opens runs on the same one.
     pub(crate) fn open_new_session_draft(
         &mut self,
         workspace: WorkspaceId,
         message: Message,
         (model, thinking): (Option<String>, Option<ThinkingLevel>),
-    ) -> TabKey {
+    ) {
         let number = crate::state::chat::tabs::next_draft();
         let key = TabKey::Draft(number);
-        let chat = self.chat_mut();
-        let tabs = chat.workspaces.entry(workspace).or_default();
+        let tabs = self.workspaces.entry(workspace).or_default();
         tabs.drafts.push(number);
         tabs.active = Some(key);
-        chat.drafts.insert(
+        self.drafts.insert(
             key,
             Draft {
                 cursor: message.text.len(),
@@ -36,6 +33,5 @@ impl AppState {
                 ..Draft::default()
             },
         );
-        key
     }
 }

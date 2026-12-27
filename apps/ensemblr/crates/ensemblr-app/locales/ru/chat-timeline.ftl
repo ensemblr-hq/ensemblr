@@ -406,6 +406,7 @@ chat-timeline-task-tip = Задача { $id }
 chat-timeline-worktree-why-conflicts = есть конфликт с корневым
 chat-timeline-worktree-why-child-dirty = в нём есть изменения без коммита
 chat-timeline-worktree-why-root-dirty = в корневом есть изменения без коммита
+chat-timeline-worktree-why-root-detached = корневой не на ветке
 chat-timeline-worktree-why-child-busy = сессия в нём ещё работает
 chat-timeline-worktree-why-nothing-to-merge = нечего вливать
 chat-timeline-worktree-why-git-too-old = этот git слишком старый

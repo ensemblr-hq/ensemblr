@@ -140,6 +140,7 @@ enum Op {
 }
 
 /// The watched Folders and what waits on them.
+#[derive(Debug)]
 pub(super) struct Watching {
     /// Asks the thread that owns the watchers.
     watcher: Result<std_mpsc::Sender<Op>, String>,
@@ -479,15 +480,6 @@ fn establish(
         tracing::warn!(%problem, "couldn't watch a Folder");
         problem
     })
-}
-
-impl std::fmt::Debug for Watching {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Watching")
-            .field("folders", &self.folders)
-            .field("automations", &self.automations)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Why `folder` couldn't be watched, in words a person can act on.

@@ -15,6 +15,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use ensemblr_base::trim_link;
 use percent_encoding::percent_decode_str;
 
 /// The most files one Share takes, the same as one message's Attachments.
@@ -277,13 +278,39 @@ impl Share {
             .iter()
             .chain(&self.links)
             .map(String::as_str)
-            .filter(|line| !self.text.contains(line))
+            .filter(|line| !stands_in(&self.text, line))
             .collect();
         [self.text.clone(), source.join("\n")]
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n")
+    }
+}
+
+/// Whether `text` holds `line` as words of its own, not as part of a longer
+/// word or address: nothing but a space or an opening mark before it, and
+/// after it only closing marks up to a space or the end. A bracket that
+/// closes one inside `line` is part of the address, not a mark after it.
+fn stands_in(text: &str, line: &str) -> bool {
+    text.match_indices(line).any(|(start, _)| {
+        let before = text.get(..start).unwrap_or_default().chars().next_back();
+        let after = text.get(start + line.len()..).unwrap_or_default();
+        let end = text.len() - after.len() + after.find(char::is_whitespace).unwrap_or(after.len());
+        before.is_none_or(|c| c.is_whitespace() || "([{<\"'".contains(c))
+            && without_closing_marks(text.get(start..end).unwrap_or_default()).len() <= line.len()
+    })
+}
+
+/// `word` without the sentence's punctuation, quotes and unopened brackets
+/// at its end ([`trim_link`]).
+fn without_closing_marks(mut word: &str) -> &str {
+    loop {
+        let shorter = trim_link(word.trim_end_matches(['>', '"']));
+        if shorter.len() == word.len() {
+            return word;
+        }
+        word = shorter;
     }
 }
 
@@ -632,6 +659,26 @@ mod tests {
             "Some words\n\nExample\nhttps://example.com"
         );
         assert_eq!(link_as_text.draft_text(), "see https://example.com");
+        let longer_address = Share::new()
+            .with_text("see https://example.com/docs")
+            .with_link("https://example.com");
+        assert_eq!(
+            longer_address.draft_text(),
+            "see https://example.com/docs\n\nhttps://example.com"
+        );
+        let inside_a_word = Share::new().with_text("Examples.").with_title("Example");
+        assert_eq!(inside_a_word.draft_text(), "Examples.\n\nExample");
+        let in_brackets = Share::new()
+            .with_text("(see https://example.com).")
+            .with_link("https://example.com");
+        assert_eq!(in_brackets.draft_text(), "(see https://example.com).");
+        let cut_bracket = Share::new()
+            .with_text("see https://example.com/wiki/Foo_(bar)")
+            .with_link("https://example.com/wiki/Foo_(bar");
+        assert_eq!(
+            cut_bracket.draft_text(),
+            "see https://example.com/wiki/Foo_(bar)\n\nhttps://example.com/wiki/Foo_(bar"
+        );
         assert_eq!(Share::new().with_file("/a").draft_text(), "");
     }
 

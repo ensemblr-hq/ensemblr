@@ -261,7 +261,7 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
                     super::resets::sign_in_controls(timeline.read(cx), &id.key, cx)
                 }
                 EntryKind::PlanDecided { decision } => {
-                    crate::ui::agent::modes::plan_decided(*decision, cx)
+                    Some(crate::ui::agent::modes::plan_decided(*decision, cx))
                 }
                 _ => None,
             }

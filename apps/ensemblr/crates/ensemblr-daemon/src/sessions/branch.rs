@@ -245,15 +245,18 @@ pub(super) async fn branch(
     let mut started = match started {
         Ok(started) => started,
         Err(error) => {
-            abandon(shared, fork.workspace, id)?;
+            abandon(shared, fork.workspace, id, &feed)?;
             return Err(match error {
                 StartError::BranchUnsupported => Failure::BranchUnsupported { harness },
                 error => open::start_failed(shared, fork.workspace, harness, &error),
             });
         }
     };
-    if backend.picks_id() {
-        open::named(shared, fork.workspace, id, started.as_ref())?;
+    if backend.picks_id()
+        && let Err(failure) = open::named(shared, fork.workspace, id, started.as_ref())
+    {
+        abandon(shared, fork.workspace, id, &feed)?;
+        return Err(failure);
     }
     let launched = clock.elapsed();
     crate::control::launch::ready(started.as_mut(), harness).await;
@@ -331,11 +334,22 @@ fn record_branch(
 /// Closes the branch `id`, recorded before its Harness failed to start, so
 /// its tab goes and nothing tries to resume a conversation that never was. It
 /// carries no time, so the Closed tabs list leaves out a branch that never
-/// ran.
-fn abandon(shared: &Arc<Shared>, workspace: WorkspaceId, id: SessionId) -> Result<(), Failure> {
+/// ran. A store that refuses the close leaves the tab, so its `feed` is put
+/// at rest: no Harness is coming.
+///
+/// # Errors
+///
+/// The store's failure to record the close.
+fn abandon(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    id: SessionId,
+    feed: &SessionFeed,
+) -> Result<(), Failure> {
     let event = WorkspaceEvent::SessionClosed {
         session: id,
         at: None,
     };
     workspaces::record(shared, workspace, &event, |_| Ok(()))
+        .inspect_err(|_| feed.set_state(&shared.live.hub, SessionState::Idle))
 }

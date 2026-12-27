@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use concierge_client::{ConnectorScope, PermissionPrompt, TaskStatus};
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
-use ensemblr_ui::timeline::ReadPictures;
+use ensemblr_ui::timeline::{READING_WIDTH, ReadPictures};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -79,9 +79,6 @@ use self::permission::permission_card;
 
 /// The longest tool input or output the Task view shows before cutting it.
 const SHOWN_TOOL_TEXT: usize = 4_000;
-
-/// How wide the Task's history gets, so lines stay readable.
-const READING_WIDTH: f32 = ensemblr_ui::timeline::READING_WIDTH;
 
 /// The height of the Task's header, and of the Outputs panel's beside it.
 pub(crate) const HEADER_HEIGHT: f32 = 44.;
@@ -201,7 +198,6 @@ fn invite_subscriptions(
     cx: &mut Context<'_, TaskView>,
 ) -> Vec<Subscription> {
     vec![
-        // A new address makes the last refusal stale, and Enter invites.
         cx.subscribe_in(invite, window, {
             let model = model.clone();
             move |_, field, event: &InputEvent, _, cx| match event {
@@ -213,12 +209,10 @@ fn invite_subscriptions(
                 InputEvent::Focus | InputEvent::Blur => {}
             }
         }),
-        // An invitation that went through leaves the field empty.
         cx.subscribe_in(model, window, |this, _, _: &Invited, window, cx| {
             this.invite
                 .update(cx, |field, cx| field.set_value("", window, cx));
         }),
-        // The field and the Invite button follow each other.
         cx.observe(invite, |_, _, cx| cx.notify()),
     ]
 }

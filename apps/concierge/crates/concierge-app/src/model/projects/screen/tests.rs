@@ -3,50 +3,17 @@ use std::path::Path;
 use concierge_client::{
     AutomationInfo, AutomationSpec, ProjectOutput, TaskInfo, TaskStatus, TriggerSpec,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, OutputChange, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AutomationId, OutputChange, TaskId};
 
 use super::*;
+use crate::model::projects::tests::{project_id, task, titles};
 
 const HOUR_MS: u64 = 3_600_000;
-
-fn project_id(n: u8) -> ProjectId {
-    format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
-        .parse()
-        .unwrap()
-}
 
 fn task_id(n: u8) -> TaskId {
     format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
         .parse()
         .unwrap()
-}
-
-fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
-    TaskInfo {
-        id: task_id(n),
-        title: Some(format!("Task {n}")),
-        archived: false,
-        pinned: None,
-        project: project.map(project_id),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity,
-        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
 }
 
 fn archived(task: TaskInfo) -> TaskInfo {
@@ -67,10 +34,6 @@ fn list(tasks: Vec<TaskInfo>) -> TaskList {
     let mut list = TaskList::default();
     list.reset(tasks);
     list
-}
-
-fn titles(tasks: &[&TaskInfo]) -> Vec<String> {
-    tasks.iter().filter_map(|task| task.title.clone()).collect()
 }
 
 fn automation(n: u8, project: Option<u8>) -> AutomationInfo {

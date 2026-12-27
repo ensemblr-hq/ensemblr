@@ -108,17 +108,10 @@ mod tests {
     use super::{Catalogue, ModelEntry, harness_for_model};
     use crate::session::HarnessId;
 
+    /// Returns a bare [`ModelEntry`] of `harness` and `provider`, shown by
+    /// its `id`.
     fn entry(id: &str, harness: HarnessId, provider: &str) -> ModelEntry {
-        ModelEntry {
-            id: id.to_owned(),
-            harness,
-            provider: provider.to_owned(),
-            display_name: id.to_owned(),
-            levels: Vec::new(),
-            default_level: None,
-            is_default: false,
-            context_window: None,
-        }
+        crate::text_generation::tests::entry(id, harness, provider, id)
     }
 
     fn catalogue() -> Catalogue {

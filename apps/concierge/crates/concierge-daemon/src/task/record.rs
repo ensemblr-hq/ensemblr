@@ -1,18 +1,16 @@
 //! Translations between what `claude` says, what the store keeps and what
 //! clients see.
 
-use std::iter::Peekable;
 use std::path::PathBuf;
-use std::str::Chars;
 
-use concierge_core::{Access, AccountChoice, Folder, Grant, Grants, Name, TaskId};
+use concierge_core::{Access, AccountChoice, Folder, Name, TaskId};
 use concierge_event::{Event, EventId, Hlc, NoticeRemedy, Recorded, TaskActivity, TaskEvent};
 use concierge_protocol::{
     Author, Entry, EntryId, EntryKind, Failure, FailureKind, HistoryCursor, HistoryPage,
     PermissionPrompt, TaskInfo, TaskStatus,
 };
 use concierge_store::{Cursor, HistoryPage as StorePage, TaskSummary};
-use ensemblr_harness::{AssistantMessage, CommandOutput, ContentBlock, UserMessage};
+use ensemblr_harness::{AssistantMessage, CommandOutput, ContentBlock, UserMessage, plain_text};
 use serde_json::Value;
 
 use super::outputs::Roots;
@@ -44,7 +42,7 @@ pub(crate) const PAGE_BUDGET: usize = 8 * 1024 * 1024;
 /// What the store keeps of a local slash command's output, cleaned of
 /// terminal escapes: nothing when it printed nothing.
 pub(crate) fn command_output(task: TaskId, output: &CommandOutput) -> Option<TaskActivity> {
-    let text = sanitize(&output.text);
+    let text = plain_text(&output.text);
     if text.trim().is_empty() {
         return None;
     }
@@ -53,7 +51,7 @@ pub(crate) fn command_output(task: TaskId, output: &CommandOutput) -> Option<Tas
         command: output
             .command
             .as_deref()
-            .map(sanitize)
+            .map(plain_text)
             .filter(|command| !command.trim().is_empty()),
         text,
     })
@@ -166,42 +164,6 @@ pub(crate) fn prompt_summary(prompt: &PermissionPrompt) -> String {
     }
 }
 
-/// `text` without terminal escape sequences or control characters other
-/// than newlines and tabs, so it can't repaint or move a terminal.
-pub(crate) fn sanitize(text: &str) -> String {
-    let mut clean = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(character) = chars.next() {
-        match character {
-            '\u{1b}' => skip_escape(&mut chars),
-            '\n' | '\t' => clean.push(character),
-            control if control.is_control() => {}
-            other => clean.push(other),
-        }
-    }
-    clean
-}
-
-/// Skips the rest of an escape sequence whose ESC was just read.
-fn skip_escape(chars: &mut Peekable<Chars<'_>>) {
-    match chars.next() {
-        // CSI: parameters, then one final character from @ to ~.
-        Some('[') => {
-            let _final = chars.find(|next| ('@'..='~').contains(next));
-        }
-        // OSC: up to BEL or ESC \.
-        Some(']') => {
-            while let Some(next) = chars.next() {
-                let string_end = next == '\u{1b}' && chars.next_if_eq(&'\\').is_some();
-                if next == '\u{7}' || string_end {
-                    break;
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
 /// A title from `message`, the first message or the title Claude Code
 /// made: its first line that has text, cut at [`TITLE_LENGTH`] characters,
 /// without escape sequences or control characters.
@@ -216,13 +178,13 @@ pub(crate) fn title_from(message: &str) -> Option<Name> {
     } else {
         line.to_owned()
     };
-    Name::new(sanitize(&title)).ok()
+    Name::new(plain_text(&title)).ok()
 }
 
 /// A title the user chose for a Task, on one line: escape sequences and
 /// control characters removed, and each run of whitespace one space.
 pub(crate) fn chosen_title(title: &str) -> Result<Name, Failure> {
-    let title = sanitize(title)
+    let title = plain_text(title)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -300,17 +262,12 @@ pub(crate) fn page(
 }
 
 /// `text`, cut on a character boundary at [`FIELD_LIMIT`] bytes with a
-/// note of how much is missing.
+/// note of how much is missing. Returns it.
 fn capped(text: &str) -> String {
     if text.len() <= FIELD_LIMIT {
         return text.to_owned();
     }
-    let end = text
-        .char_indices()
-        .map(|(index, _)| index)
-        .take_while(|&index| index <= FIELD_LIMIT)
-        .last()
-        .unwrap_or(0);
+    let end = text.floor_char_boundary(FIELD_LIMIT);
     let kept = text.get(..end).unwrap_or_default();
     format!("{kept}\n[… {} more bytes]", text.len() - end)
 }
@@ -472,11 +429,6 @@ fn task_event_kind(event: &TaskEvent, before: Option<Access>) -> Option<EntryKin
     })
 }
 
-/// The Grants of a Task, as clients see them.
-pub(crate) fn grant_list(grants: Grants) -> Vec<Grant> {
-    grants.iter().collect()
-}
-
 /// The paths of `folders`, as clients see them.
 pub(crate) fn folder_paths(folders: &[Folder]) -> Vec<PathBuf> {
     folders
@@ -509,7 +461,7 @@ pub(crate) fn task_info(
         read_only: folder_paths(summary.task.read_only_marks()),
         places: Vec::new(),
         access: summary.task.access().level(),
-        grants: grant_list(summary.task.access().grants()),
+        grants: summary.task.access().grants().iter().collect(),
         approval_mode: summary.task.approval_mode(),
         model: summary.task.model().map(ToString::to_string),
         thinking_level: summary.task.thinking_level(),
@@ -585,12 +537,14 @@ mod tests {
     use concierge_event::{Author, Event, EventId, Hlc, Recorded, TaskActivity};
     use concierge_protocol::EntryKind;
     use concierge_store::{Cursor, HistoryPage};
-    use ensemblr_harness::{AssistantMessage, ContentBlock, Message, UserContent, UserMessage};
+    use ensemblr_harness::{
+        AssistantMessage, CommandOutput, ContentBlock, Message, UserContent, UserMessage,
+    };
     use serde_json::{Map, json};
 
     use super::{
-        FIELD_LIMIT, Roots, Senders, assistant_activities, capped, chosen_title, cursor_token,
-        entry, page, parse_cursor, prompt_input, sanitize, title_from, tool_output,
+        FIELD_LIMIT, Roots, Senders, assistant_activities, capped, chosen_title, command_output,
+        cursor_token, entry, page, parse_cursor, prompt_input, title_from, tool_output,
         user_activities,
     };
 
@@ -637,6 +591,21 @@ mod tests {
         }
     }
 
+    /// A user message holding `content`, from the Subagent of the call
+    /// `parent` or else from the user's side of Claude's own turn.
+    fn user(content: Vec<ContentBlock>, parent: Option<&str>) -> UserMessage {
+        UserMessage {
+            message: UserContent {
+                content,
+                extra: Map::new(),
+            },
+            parent_tool_use_id: parent.map(str::to_owned),
+            session_id: String::new(),
+            tool_use_result: None,
+            extra: Map::new(),
+        }
+    }
+
     #[test]
     fn an_assistant_message_keeps_its_text_and_tool_calls_but_not_its_thinking() {
         let message = assistant(vec![
@@ -666,24 +635,18 @@ mod tests {
 
     #[test]
     fn a_tool_result_keeps_its_text_and_whether_it_failed() {
-        let message = UserMessage {
-            message: UserContent {
-                content: vec![
-                    ContentBlock::text("[Request interrupted by user]"),
-                    ContentBlock::ToolResult {
-                        tool_use_id: "call-1".to_owned(),
-                        content: json!([{"type": "text", "text": "denied"}]),
-                        is_error: true,
-                        extra: Map::new(),
-                    },
-                ],
-                extra: Map::new(),
-            },
-            parent_tool_use_id: None,
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+        let message = user(
+            vec![
+                ContentBlock::text("[Request interrupted by user]"),
+                ContentBlock::ToolResult {
+                    tool_use_id: "call-1".to_owned(),
+                    content: json!([{"type": "text", "text": "denied"}]),
+                    is_error: true,
+                    extra: Map::new(),
+                },
+            ],
+            None,
+        );
 
         let activities = user_activities(task(), &message);
 
@@ -697,21 +660,15 @@ mod tests {
 
     #[test]
     fn a_call_a_permission_rule_refused_records_as_refused() {
-        let message = UserMessage {
-            message: UserContent {
-                content: vec![ContentBlock::ToolResult {
-                    tool_use_id: "call-1".to_owned(),
-                    content: json!("Permission to use Write has been denied."),
-                    is_error: true,
-                    extra: Map::new(),
-                }],
+        let message = user(
+            vec![ContentBlock::ToolResult {
+                tool_use_id: "call-1".to_owned(),
+                content: json!("Permission to use Write has been denied."),
+                is_error: true,
                 extra: Map::new(),
-            },
-            parent_tool_use_id: None,
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+            }],
+            None,
+        );
 
         let activities = user_activities(task(), &message);
 
@@ -739,21 +696,15 @@ mod tests {
                 },
             ])
         };
-        let result = UserMessage {
-            message: UserContent {
-                content: vec![ContentBlock::ToolResult {
-                    tool_use_id: "toolu_read".to_owned(),
-                    content: json!("alpha"),
-                    is_error: false,
-                    extra: Map::new(),
-                }],
+        let result = user(
+            vec![ContentBlock::ToolResult {
+                tool_use_id: "toolu_read".to_owned(),
+                content: json!("alpha"),
+                is_error: false,
                 extra: Map::new(),
-            },
-            parent_tool_use_id: Some("toolu_agent".to_owned()),
-            session_id: String::new(),
-            tool_use_result: None,
-            extra: Map::new(),
-        };
+            }],
+            Some("toolu_agent"),
+        );
 
         let activities: Vec<TaskActivity> = assistant_activities(task(), &said)
             .into_iter()
@@ -831,10 +782,25 @@ mod tests {
     }
 
     #[test]
-    fn escape_sequences_and_control_characters_are_removed() {
+    fn a_commands_output_is_kept_without_its_terminal_escapes() {
+        let printed = |text: &str| {
+            command_output(
+                task(),
+                &CommandOutput {
+                    command: None,
+                    text: text.to_owned(),
+                },
+            )
+        };
+
+        assert_eq!(printed("\u{1b}(B\u{1b}[0m\n"), None);
         assert_eq!(
-            sanitize("\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7}ok\u{8}\n\tnext"),
-            "red ok\n\tnext"
+            printed("\u{1b}[31mred\u{1b}(B \u{1b}]0;title\u{7}ok\u{8}\n\tnext"),
+            Some(TaskActivity::CommandOutput {
+                task: task(),
+                command: None,
+                text: "red ok\n\tnext".to_owned(),
+            })
         );
     }
 

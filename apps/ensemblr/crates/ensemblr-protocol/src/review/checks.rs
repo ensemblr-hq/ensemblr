@@ -21,7 +21,6 @@ pub struct NewComment {
     /// Its line, 0-based; `None` for the whole file.
     pub line: Option<u32>,
     /// Its side.
-    #[serde(default)]
     pub side: Side,
     /// What it says, 1 to 4,000 characters.
     pub body: String,
@@ -144,7 +143,6 @@ pub struct GitStatusView {
     pub behind: u32,
     /// The worktree's `HEAD`, which says whether there is work past a
     /// merged pull request's head; `None` when it couldn't be read.
-    #[serde(default)]
     pub head: Option<CommitId>,
 }
 

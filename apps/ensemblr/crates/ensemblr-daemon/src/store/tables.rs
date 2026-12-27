@@ -11,6 +11,12 @@ const TABLES: &str = "
         project TEXT NOT NULL,
         report TEXT NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS automation_approved_links (
+        project TEXT NOT NULL,
+        automation TEXT NOT NULL,
+        fingerprint BLOB NOT NULL,
+        PRIMARY KEY (project, automation)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS fleet_automations (
         key TEXT PRIMARY KEY,
         duty TEXT NOT NULL

@@ -6,6 +6,17 @@ use crate::support::Fixture;
 use ensemblr_client::Client;
 use ensemblr_daemon::Daemon;
 
+/// Signs the fake `glab` of `fixture` in to gitlab.com as `alice`, from the
+/// keyring.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a helper outside #[test] functions fails the test on a broken fixture"
+)]
+fn sign_in_glab(fixture: &Fixture) {
+    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
+    fixture.gitlab_get("user", "{}");
+}
+
 #[tokio::test]
 async fn a_clone_logs_its_command_before_it_answers() {
     let fixture = Fixture::new();
@@ -106,15 +117,7 @@ async fn a_signed_in_https_address_runs_plain_git_with_the_cli_credential_helper
         ("https://gitlab.com/team/demo.git", "glab"),
     ] {
         let fixture = Fixture::new();
-        std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-        fixture.write_api(
-            ensemblr_core::forge::Forge::Gitlab,
-            "GET",
-            "user",
-            200,
-            None,
-            "{}",
-        );
+        sign_in_glab(&fixture);
         let path = fixture.gh.join("clone-git");
         let script = format!(
             "#!/bin/sh\ncase \" $* \" in *' clone '*) ;; *) exec git \"$@\" ;; esac\nprintf '%s\\n' \"$*\" > '{}'\nprintf '%s\\n' \"$GIT_ALLOW_PROTOCOL\" > '{}'\nfor last; do :; done\nGIT_ALLOW_PROTOCOL=file exec git clone --quiet '{}' \"$last\"\n",
@@ -142,19 +145,14 @@ async fn a_signed_in_https_address_runs_plain_git_with_the_cli_credential_helper
             "{lines:?}"
         );
         let args = std::fs::read_to_string(fixture.gh.join("git-args")).unwrap();
+        let host = if helper_cli == "gh" {
+            "github.com"
+        } else {
+            "gitlab.com"
+        };
         assert!(
             args.starts_with(&format!(
-                "-c credential.https://{}.helper= -c credential.https://{}.helper=!'/",
-                if helper_cli == "gh" {
-                    "github.com"
-                } else {
-                    "gitlab.com"
-                },
-                if helper_cli == "gh" {
-                    "github.com"
-                } else {
-                    "gitlab.com"
-                }
+                "-c credential.https://{host}.helper= -c credential.https://{host}.helper=!'/"
             )),
             "{args}"
         );
@@ -215,15 +213,7 @@ async fn plain_git_fallback_preserves_the_original_explicit_url() {
     ] {
         let fixture = Fixture::new();
         if signed_in {
-            std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-            fixture.write_api(
-                ensemblr_core::forge::Forge::Gitlab,
-                "GET",
-                "user",
-                200,
-                None,
-                "{}",
-            );
+            sign_in_glab(&fixture);
         } else {
             std::fs::remove_file(fixture.gh.join("login")).unwrap();
         }
@@ -260,15 +250,7 @@ async fn plain_git_fallback_preserves_the_original_explicit_url() {
 #[tokio::test]
 async fn a_shorthand_uses_the_signed_in_cli_by_path() {
     let fixture = Fixture::new();
-    std::fs::write(fixture.glab.join("auth-status.json"), r#"{"hosts":[{"host":"gitlab.com","state":"success","user":"alice","token_source":"keyring"}]}"#).unwrap();
-    fixture.write_api(
-        ensemblr_core::forge::Forge::Gitlab,
-        "GET",
-        "user",
-        200,
-        None,
-        "{}",
-    );
+    sign_in_glab(&fixture);
     let remote = fixture.glab.join("remotes/team/gitlab-demo.git");
     std::fs::create_dir_all(remote.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&fixture.origin, &remote).unwrap();

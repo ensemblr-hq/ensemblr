@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::config;
+use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::root::{RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
 use ensemblr_core::worktree::supports_merge_tree;
@@ -21,6 +22,7 @@ use tokio::sync::mpsc;
 use super::accounts;
 use super::fixes::{self, Offer};
 use crate::config::Config;
+use crate::integrations::kaneo::{claim_problems, repository_claims};
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::{sessions, spawn};
@@ -164,7 +166,7 @@ impl Group {
             Self::Glab => glab(shared, offer(config).await, probe).await,
             Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
-            Self::Kaneo => vec![(CheckId::Kaneo, kaneo(shared))],
+            Self::Kaneo => vec![(CheckId::Kaneo, kaneo(shared, repository_claims(shared)))],
         }
     }
 }
@@ -178,22 +180,27 @@ async fn offer(config: &Config) -> Offer {
     Offer { brew }
 }
 
-/// A Linear account is connected (phase 14): a warning, never a block.
+/// A Linear account is connected (phase 14): a warning, never a block, for
+/// the daemon in `shared`.
 fn linear(shared: &Shared) -> Outcome {
-    let state = crate::integrations::tracker::TrackerRegistry::implementations()[0]
+    let problem = crate::integrations::tracker::TrackerRegistry::implementations()[0]
         .check(shared)
         .into_iter()
-        .next()
-        .map_or(CheckState::Passed, CheckState::Warning);
-    let fixes = match state {
-        CheckState::Passed => Vec::new(),
-        _ => vec![Fix::OpenPane {
-            pane: ensemblr_core::setup::SettingsPane::Integrations,
-        }],
+        .next();
+    tracker_outcome(problem)
+}
+
+/// A tracker's Setup outcome from `problem`, the first its check found: passed
+/// with none, else a warning with a fix that opens Integrations.
+fn tracker_outcome(problem: Option<CheckProblem>) -> Outcome {
+    let Some(problem) = problem else {
+        return Outcome::passed(Vec::new());
     };
     Outcome {
-        state,
-        fixes,
+        state: CheckState::Warning(problem),
+        fixes: vec![Fix::OpenPane {
+            pane: ensemblr_core::setup::SettingsPane::Integrations,
+        }],
         facts: Vec::new(),
         output: None,
     }
@@ -544,11 +551,9 @@ where
 
 /// `text`, at most [`OUTPUT_MAX`] bytes of it, cut at a character.
 fn trimmed(text: &str) -> String {
-    let mut end = text.len().min(OUTPUT_MAX);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.get(..end).unwrap_or_default().to_owned()
+    text.get(..text.floor_char_boundary(OUTPUT_MAX))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// The version a `--version` line names: its first word that starts with
@@ -674,32 +679,14 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
     }
 }
 
-/// Returns the advisory Kaneo Setup outcome for `shared`, opening Integrations for repairs.
-fn kaneo(shared: &Shared) -> Outcome {
-    let configured = shared.state.records().projects.values().any(|entry| {
-        !crate::settings::read(&entry.place.path)
-            .settings
-            .kaneo_projects
-            .is_empty()
-    });
-    if !configured {
+/// Returns the advisory Kaneo Setup outcome for `shared`, whose Issue links name
+/// the Kaneo projects `claims`, opening Integrations for repairs. It reads caches
+/// only.
+pub(super) fn kaneo(shared: &Shared, claims: Vec<IssueLink>) -> Outcome {
+    if claims.is_empty() {
         return Outcome::passed(Vec::new());
     }
-    let problem = crate::integrations::tracker::TrackerRegistry::implementations()[1]
-        .check(shared)
-        .into_iter()
-        .next();
-    match problem {
-        None => Outcome::passed(Vec::new()),
-        Some(problem) => Outcome {
-            state: CheckState::Warning(problem),
-            fixes: vec![Fix::OpenPane {
-                pane: ensemblr_core::setup::SettingsPane::Integrations,
-            }],
-            facts: Vec::new(),
-            output: None,
-        },
-    }
+    tracker_outcome(claim_problems(shared, claims).into_iter().next())
 }
 
 #[cfg(test)]

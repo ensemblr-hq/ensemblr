@@ -12,6 +12,8 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::support::automation;
+use crate::support::refusal_message as refusal;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,9 +21,9 @@ use crate::support::{
     Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
 };
 use concierge_client::{
-    AutomationSpec, Client, ClientError, ComputerUseEvent, ComputerUseSubscription,
-    ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind, PermissionAnswer, RunCause,
-    RunInfo, TaskInfo, TriggerSpec, TurnOutcome, Update,
+    Client, ClientError, ComputerUseEvent, ComputerUseSubscription, ConnectorChangeSpec,
+    ConnectorScope, EntryKind, FailureKind, PermissionAnswer, RunCause, RunInfo, TaskInfo,
+    TaskSubscription, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_computer_use::wire::{self, CallReply, CallRequest, Hello, HelloReply};
 use concierge_computer_use::{
@@ -304,30 +306,6 @@ fn shown(task: TaskId) -> Update {
     }
 }
 
-/// The message of a request the daemon refused.
-fn refusal(error: ClientError) -> String {
-    match error {
-        ClientError::Daemon(failure) => failure.message,
-        other => panic!("expected the daemon to refuse, got {other}"),
-    }
-}
-
-/// An Automation called `name` that starts from `trigger`.
-fn automation(name: &str, trigger: TriggerSpec) -> AutomationSpec {
-    AutomationSpec {
-        name: name.to_owned(),
-        prompt: "Sort the new receipts".to_owned(),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Auto,
-        trigger,
-        machines: None,
-    }
-}
-
 /// `automation`'s Runs, once it has at least one.
 async fn first_runs(client: &Client, automation: AutomationId) -> Vec<RunInfo> {
     timeout(PATIENCE, async {
@@ -567,15 +545,17 @@ async fn stop_closes_the_session_for_the_rest_of_the_turn() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interrupts_the_turn() {
+/// A rig whose Task has Computer use and has started a turn that lasts until
+/// it's stopped: the rig, the Task, its shim, the consent host's subscription
+/// and the Task's.
+async fn working() -> (Rig, TaskId, Shim, ComputerUseSubscription, TaskSubscription) {
     let rig = rig(Options {
         scenario: &format!("{REPLY}{ANSWERS_UNTIL_STOPPED}"),
         ..Options::default()
     })
     .await;
     let (task, shim) = rig.granted().await;
-    let mut host = rig.client.subscribe_computer_use().await.unwrap();
+    let host = rig.client.subscribe_computer_use().await.unwrap();
     let mut subscription = rig.client.subscribe_task(task).await.unwrap();
     rig.client
         .send_message(task, "use the screen", Vec::new())
@@ -585,6 +565,12 @@ async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interru
         matches!(update, Update::Status { .. })
     })
     .await;
+    (rig, task, shim, host, subscription)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_kill_switch_fails_the_call_in_flight_closes_the_session_and_interrupts_the_turn() {
+    let (rig, task, shim, mut host, mut subscription) = working().await;
     let shim = start_session(&rig, &mut host, shim).await;
     rig.backend.hang_captures();
     let stuck = shim.spawn(ToolCall::Screenshot);
@@ -709,22 +695,7 @@ async fn a_session_that_fails_to_start_after_the_overlay_hides_it_and_unbinds() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn interrupting_while_consent_waits_withdraws_the_question() {
-    let rig = rig(Options {
-        scenario: &format!("{REPLY}{ANSWERS_UNTIL_STOPPED}"),
-        ..Options::default()
-    })
-    .await;
-    let (task, shim) = rig.granted().await;
-    let mut host = rig.client.subscribe_computer_use().await.unwrap();
-    let mut subscription = rig.client.subscribe_task(task).await.unwrap();
-    rig.client
-        .send_message(task, "use the screen", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Status { .. })
-    })
-    .await;
+    let (rig, task, shim, mut host, _subscription) = working().await;
 
     let call = shim.spawn(ToolCall::Screenshot);
     let Update::ComputerUseConsent { request, .. } = next_update(&mut host).await else {
@@ -744,22 +715,7 @@ async fn interrupting_while_consent_waits_withdraws_the_question() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_kill_switch_stops_the_session_and_the_turn() {
-    let rig = rig(Options {
-        scenario: &format!("{REPLY}{ANSWERS_UNTIL_STOPPED}"),
-        ..Options::default()
-    })
-    .await;
-    let (task, shim) = rig.granted().await;
-    let mut host = rig.client.subscribe_computer_use().await.unwrap();
-    let mut subscription = rig.client.subscribe_task(task).await.unwrap();
-    rig.client
-        .send_message(task, "use the screen", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Status { .. })
-    })
-    .await;
+    let (rig, task, shim, mut host, mut subscription) = working().await;
     let shim = start_session(&rig, &mut host, shim).await;
     rig.backend.hang_captures();
     let stuck = shim.spawn(ToolCall::Screenshot);
@@ -895,6 +851,8 @@ async fn while_a_session_runs_nothing_widens_and_other_tasks_prompts_wait() {
     rig.client.attach_folder(other.id, &wider).await.unwrap();
 }
 
+/// A running session refuses changes to what Tasks get; reading the Connectors
+/// is always fine.
 #[tokio::test(flavor = "multi_thread")]
 async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
     let rig = rig(Options::default()).await;
@@ -929,14 +887,14 @@ async fn while_a_session_runs_the_connectors_tasks_get_hold_still() {
     }
     let created = rig
         .client
-        .create_automation_with_connectors(
+        .create_automation_in(
             automation("Limited", TriggerSpec::TerminalCommand),
-            off(),
+            Some(off()),
+            None,
         )
         .await
         .unwrap_err();
     assert!(refusal(created).contains("no work can start or change outside its Task"));
-    // Reading them is always fine.
     rig.client
         .connectors(ConnectorScope::Defaults)
         .await

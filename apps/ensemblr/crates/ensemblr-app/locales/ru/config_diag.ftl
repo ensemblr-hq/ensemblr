@@ -15,12 +15,6 @@ config-diag-unknown-key = Ensemblr не знает этот ключ
 # The value is not one the setting takes.
 config-diag-invalid-value = это значение не подходит для данной настройки
 
-# A setting that takes a fixed set of values; $choices is a quoted list such as "a", "b" or "c".
-config-diag-expected-choice = ожидается { $choices }
-
-# The quoted choices joined: $rest is a comma-separated list, $last the final choice.
-config-diag-choice-list = { $rest } или { $last }
-
 # A required key is missing; $key is its name.
 config-diag-missing-required = нужен ключ { $key }
 

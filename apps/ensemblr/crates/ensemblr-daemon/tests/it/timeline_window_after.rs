@@ -2,7 +2,7 @@
 //! whose window evicted its bottom comes back down a page at a time, up to
 //! the latest entry, and says when it got there.
 
-use crate::support::timeline::{ended, until, world};
+use crate::support::timeline::ran_e2e;
 use ensemblr_client::TimelinePage;
 use ensemblr_core::timeline::TimelineSeq;
 
@@ -12,15 +12,8 @@ fn seqs(page: &TimelinePage) -> Vec<u64> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_after_a_point_reads_up_to_the_latest() {
-    let world = world(50.0, &[]).await;
+    let (world, summaries, session) = ran_e2e().await;
     let client = &world.client;
-    let mut summaries = client.subscribe_workspaces().await.unwrap();
-    let session = client
-        .start_session(world.workspace, "fake/e2e", "go")
-        .await
-        .unwrap()
-        .id;
-    until(&mut summaries, session, |summary| ended(summary.state)).await;
 
     let first = client
         .read_timeline_after(session, TimelineSeq(3), 5)

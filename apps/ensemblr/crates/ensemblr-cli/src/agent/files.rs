@@ -1,8 +1,8 @@
 //! `ensemblr checkpoint|link` (phase 11, Builder C).
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use chrono::Utc;
 use ensemblr_client::{CheckpointInfo, Client};
 use ensemblr_core::checkpoint::TurnId;
 
@@ -11,7 +11,15 @@ use crate::refs::SessionRef;
 use crate::render::visible;
 use crate::{CliError, json, out};
 
-/// `ensemblr checkpoint list|restore`.
+/// Runs `command` through `client`. `list` prints the Workspace's checkpoints
+/// as a table, or as JSON when asked. `restore` puts a turn's files back as
+/// unstaged changes and prints how many, the command that undoes it and, when
+/// a branch of the conversation was asked for or made, what came of it.
+///
+/// # Errors
+///
+/// An unknown Workspace, a turn id that isn't one, a request the daemon
+/// refuses or output that can't be written.
 pub(super) async fn checkpoint(
     client: &Client,
     command: CheckpointCommand,
@@ -23,7 +31,10 @@ pub(super) async fn checkpoint(
             if json {
                 out(&json::pretty(&checkpoints)?)
             } else {
-                out(&checkpoint_table(&checkpoints, now_ms()))
+                out(&checkpoint_table(
+                    &checkpoints,
+                    Utc::now().timestamp_millis().max(0),
+                ))
             }
         }
         CheckpointCommand::Restore {
@@ -112,14 +123,6 @@ fn age(elapsed: i64) -> String {
         3600..86_400 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86_400),
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|since| i64::try_from(since.as_millis()).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

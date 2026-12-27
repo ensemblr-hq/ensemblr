@@ -34,8 +34,7 @@ pub(super) fn serve(
     if clean == "/search" {
         return search(path);
     }
-    if clean == "/project"
-        || clean.ends_with("/members")
+    if clean.ends_with("/members")
         || clean.starts_with("/column/")
         || clean.starts_with("/label/")
         || clean.starts_with("/comment/")
@@ -145,26 +144,15 @@ fn summary(task: &Value) -> Value {
 /// Returns the task page and its bounded related records from fixtures `d` for
 /// request `path`, or the answer set for the project's board, whatever its query.
 fn board(d: &Data, path: &str) -> (StatusCode, Value) {
-    let url = url::Url::parse(&format!("http://fake{path}")).ok();
     let clean = path.split('?').next().unwrap_or(path);
-    let query = |name: &str| {
-        url.as_ref().and_then(|u| {
-            u.query_pairs()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.into_owned())
-        })
-    };
 
     if let Some(value) = d.resources.get(clean) {
         return (StatusCode::OK, value.clone());
     }
     let project = clean.trim_start_matches("/task/tasks/");
-    let page = query("page")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(1)
-        .max(1);
-    let limit = query("limit")
-        .and_then(|v| v.parse::<usize>().ok())
+    let page = query(path, "page").parse::<usize>().unwrap_or(1).max(1);
+    let limit = query(path, "limit")
+        .parse::<usize>()
         .unwrap_or(50)
         .clamp(1, 100);
     let tasks: Vec<_> = d
@@ -188,8 +176,8 @@ fn board(d: &Data, path: &str) -> (StatusCode, Value) {
         .collect();
     let mut tasks = tasks;
     tasks.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    let related_page = query("relatedPage")
-        .and_then(|v| v.parse::<usize>().ok())
+    let related_page = query(path, "relatedPage")
+        .parse::<usize>()
         .unwrap_or(1)
         .max(1);
     let related_offset = related_page.saturating_sub(1).saturating_mul(100);

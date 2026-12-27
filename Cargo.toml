@@ -38,6 +38,7 @@ ensemblr-event = { path = "crates/ensemblr-event" }
 ensemblr-fake-harness = { path = "crates/ensemblr-fake-harness" }
 ensemblr-fleet = { path = "apps/ensemblr/crates/ensemblr-fleet" }
 ensemblr-harness = { path = "crates/ensemblr-harness" }
+ensemblr-host = { path = "crates/ensemblr-host" }
 ensemblr-infisical = { path = "apps/ensemblr/crates/ensemblr-infisical" }
 ensemblr-lang = { path = "crates/ensemblr-lang" }
 ensemblr-kaneo = { path = "apps/ensemblr/crates/ensemblr-kaneo" }

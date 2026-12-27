@@ -19,16 +19,17 @@
     reason = "the helpers outside the #[test] functions fail the test when codex misbehaves"
 )]
 
+use crate::support::{live_sandbox as sandbox, normalized_replies as replies};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use concierge_client::{Author, Client, EntryKind, TaskEvent, TaskStatus, TurnOutcome, Update};
+use concierge_client::{Client, TaskEvent, TaskStatus, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use concierge_daemon::{Config, Daemon};
 use concierge_store::Store;
 use ensemblr_codex::Codex;
-use ensemblr_sandbox::{Sandbox, candidates};
+use ensemblr_sandbox::Sandbox;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -160,25 +161,6 @@ async fn turn(client: &Client, task: TaskId, text: &str) -> TurnOutcome {
     }
 }
 
-/// What Codex said in `task`, newest first, trimmed and in lower case.
-async fn replies(client: &Client, task: TaskId) -> Vec<String> {
-    client
-        .history(task, None, 100)
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::Message {
-                author: Author::Claude,
-                text,
-                ..
-            } => Some(text.trim().to_lowercase()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The session the store holds for `task`, read once the daemon stopped.
 fn stored_session(data: &Path, task: TaskId) -> String {
     let store = Store::open(data.join("concierge.db")).unwrap();
@@ -235,29 +217,6 @@ async fn a_codex_task_at_full_access_answers_and_resumes_its_thread_after_a_rest
     // went on in it rather than in a new one.
     assert!(has_rollout(&codex, &thread), "no rollout for {thread}");
     assert_eq!(stored_session(&live.data(), task), thread);
-}
-
-/// The sandbox this machine runs Tasks below Full access in, or `None`,
-/// with the reason printed, when it has none.
-async fn sandbox() -> Option<Sandbox> {
-    let init = env::current_exe()
-        .unwrap()
-        .parent()
-        .and_then(Path::parent)
-        .map(|target| target.join("concierge-sandbox-init"))
-        .filter(|init| init.is_file());
-    let Some(init) = init else {
-        eprintln!("skipping: build concierge-sandbox-init first");
-        return None;
-    };
-    let path = env::var_os("PATH").unwrap_or_default();
-    match Sandbox::probe(candidates(&[path.as_os_str()]), init).await {
-        Ok(sandbox) => Some(sandbox),
-        Err(unavailable) => {
-            eprintln!("skipping: {unavailable}");
-            None
-        }
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -243,7 +243,14 @@ fn stage_sealed(
 /// one has blobs that Account holds, which the server hands out for the
 /// Task (ADR 0086). A blob the event gives no key to, as one written before
 /// blobs were encrypted, or one that doesn't open to the bytes the event
-/// says, is an error about that file alone.
+/// says, is an error about that file alone. `server` is the session the blob
+/// is asked from.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the blob can't be fetched, opened or written.
+///
+/// The encrypted copy is removed either way, and may not exist.
 pub(super) async fn fetch_sealed(
     server: &ServerSession,
     blob: &BlobRef,
@@ -261,8 +268,18 @@ pub(super) async fn fetch_sealed(
         .map_or_else(|| PathBuf::from("."), Path::to_owned);
     let sealed = disk::temporary_in(&directory);
     let fetched = match task {
-        Some(task) => fetch_for_task(server, &seal.name, task, &sealed).await,
-        None => fetch(server, &seal.name, &sealed).await,
+        Some(task) => {
+            server
+                .client
+                .get_task_blob(&server.token, &seal.name, task.uuid(), &sealed)
+                .await
+        }
+        None => {
+            server
+                .client
+                .get_blob(&server.token, &seal.name, &sealed)
+                .await
+        }
     };
     let opened = match fetched {
         Ok(()) => {
@@ -271,7 +288,6 @@ pub(super) async fn fetch_sealed(
         }
         Err(error) => Err(error.into()),
     };
-    // The encrypted copy is done with either way, and may not exist.
     let _ = tokio::fs::remove_file(&sealed).await;
     opened
 }
@@ -316,8 +332,13 @@ fn refusal(error: &SyncError, path: &Path) -> Result<Sealed, SyncError> {
     }
 }
 
-/// Which of `hashes` the Account lacks.
-async fn missing(
+/// Which of `hashes` the Account of `server` lacks, asked [`MISSING_BATCH`]
+/// at a time. Returns them.
+///
+/// # Errors
+///
+/// A [`SyncError`] when the server can't be asked.
+pub(in crate::sync) async fn missing(
     server: &ServerSession,
     hashes: &[BlobHash],
 ) -> Result<HashSet<BlobHash>, SyncError> {
@@ -335,32 +356,4 @@ async fn missing(
         );
     }
     Ok(missing)
-}
-
-/// Downloads the blob `hash` to `destination`, through a temporary file
-/// beside it that is renamed into place once its bytes hash to `hash`.
-async fn fetch(
-    server: &ServerSession,
-    hash: &BlobHash,
-    destination: &Path,
-) -> Result<(), SyncError> {
-    server
-        .client
-        .get_blob(&server.token, hash, destination)
-        .await
-}
-
-/// Downloads the blob `hash` of a file in `task` to `destination`, as
-/// [`fetch`] does. A Task another Account shares with this one has blobs
-/// that Account holds, which the server hands out for the Task (ADR 0066).
-async fn fetch_for_task(
-    server: &ServerSession,
-    hash: &BlobHash,
-    task: TaskId,
-    destination: &Path,
-) -> Result<(), SyncError> {
-    server
-        .client
-        .get_task_blob(&server.token, hash, task.uuid(), destination)
-        .await
 }

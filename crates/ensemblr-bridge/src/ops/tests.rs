@@ -61,8 +61,6 @@ fn mint_carries_the_task_its_title_and_its_projects_and_answers_a_token() {
         &json!({"token": TOKEN, "projects": [{"projectId": PROJECT, "name": "api"}]}),
     );
     assert!(!format!("{minted:?}").contains(TOKEN));
-    let older = serde_json::from_value::<Minted>(json!({"token": TOKEN}));
-    assert!(older.is_ok_and(|minted| minted.projects.is_empty()));
 }
 
 /// Verifies a minted project names its checkout and its workspaces directory.

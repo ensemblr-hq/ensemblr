@@ -79,13 +79,18 @@ fn the_pinned_model_downloads_and_loads() {
     }
 }
 
+/// Records from the real microphone and transcribes it. A capture that failed
+/// says why when it finishes, so the recording is finished before its length
+/// is checked.
 #[test]
 fn records_the_microphone_and_transcribes_it_on_this_machine() {
     if !enabled() {
         return;
     }
     let dictation = ready();
-    let recording = dictation.start().expect("the microphone records");
+    let recording = dictation
+        .start("Concierge")
+        .expect("the microphone records");
     eprintln!("speak now, for {} seconds", RECORD.as_secs());
     let deadline = Instant::now() + RECORD + RECORD_GRACE;
     let mut loudest: f32 = 0.0;
@@ -97,7 +102,6 @@ fn records_the_microphone_and_transcribes_it_on_this_machine() {
     let recorded = recording.elapsed();
 
     let transcribing = Instant::now();
-    // A capture that failed says why here, before the length is checked.
     let text = recording.finish().expect("the recording transcribes");
     eprintln!("transcribed in {:?}: {text:?}", transcribing.elapsed());
     assert!(

@@ -18,7 +18,7 @@ use crate::{ProjectId, SessionId, TaskId};
 /// produces.
 ///
 /// Whether it's a Chat or a Cowork task isn't stored. It follows from the
-/// Folders the Task reaches; see [`Task::kind`].
+/// Folders the Task reaches; see [`Task::folders`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     id: TaskId,
@@ -37,16 +37,6 @@ pub struct Task {
     /// The Ensemblr Projects it linked itself, each once, without its
     /// Project's.
     ensemblr_projects: Vec<EnsemblrProject>,
-}
-
-/// Whether a Task works with Folders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TaskKind {
-    /// A Task with no Folder attached.
-    Chat,
-    /// A Task with a Folder attached, so Claude can read and write the files
-    /// in it.
-    Cowork,
 }
 
 /// Where a Task's `claude` process runs. The daemon turns each of these into
@@ -376,25 +366,6 @@ impl Task {
         Ok(ensemblr::union(shared, &self.ensemblr_projects))
     }
 
-    /// Whether the Task is a Chat or a Cowork task.
-    ///
-    /// A Task in a Project gets the Project's Folders, so it's a Cowork task
-    /// when either the Project or the Task has a Folder. The answer depends
-    /// on what's attached, not on the Access level: a Cowork task at
-    /// Sandboxed keeps its Folders but can't reach them until its level goes
-    /// up again (see [`AccessLevel::reaches_folders`]).
-    ///
-    /// # Errors
-    ///
-    /// [`WrongProject`] when `project` isn't the Task's Project.
-    pub fn kind(&self, project: Option<&Project>) -> Result<TaskKind, WrongProject> {
-        Ok(if self.folders(project)?.is_empty() {
-            TaskKind::Chat
-        } else {
-            TaskKind::Cowork
-        })
-    }
-
     fn check_project(&self, project: Option<&Project>) -> Result<(), WrongProject> {
         let given = project.map(Project::id);
         if given == self.project {
@@ -438,11 +409,8 @@ impl Task {
             access: self.access.at_level(level),
             ..self.clone()
         };
-        let working_directory = self.working_directory();
         AccessLevelChange::Restart(Restart {
             switched_off: self.access.grants_lost_at(level),
-            moved_from: (task.working_directory() != working_directory)
-                .then_some(working_directory),
             task,
         })
     }
@@ -466,43 +434,19 @@ pub enum AccessLevelChange {
 pub struct Restart {
     task: Task,
     switched_off: Grants,
-    moved_from: Option<WorkingDirectory>,
 }
 
 impl Restart {
-    /// The Task at its new Access level.
-    #[must_use]
-    pub const fn task(&self) -> &Task {
-        &self.task
-    }
-
     /// The Task at its new Access level, taken out of the restart.
     #[must_use]
     pub fn into_task(self) -> Task {
         self.task
     }
 
-    /// The Claude Code session to resume. It's the one the Task already had.
-    #[must_use]
-    pub const fn resume(&self) -> SessionId {
-        self.task.session
-    }
-
     /// The Grants the new level switched off, so the UI can say so.
     #[must_use]
     pub const fn switched_off(&self) -> Grants {
         self.switched_off
-    }
-
-    /// Where the Task ran before, when the new level runs it somewhere else.
-    ///
-    /// This happens to a Task outside any Project that crosses between
-    /// Folder access and Home access, which moves it between its Scratch and
-    /// the home directory. Claude Code files a session under its working
-    /// directory, so resuming it from the new one needs care.
-    #[must_use]
-    pub const fn moved_from(&self) -> Option<WorkingDirectory> {
-        self.moved_from
     }
 }
 

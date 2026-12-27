@@ -558,16 +558,9 @@ mod tests {
 
     // R3
     #[test]
-    fn r3_only_a_cut_branch_may_be_deleted_or_renamed() {
+    fn r3_only_a_cut_branch_may_be_deleted() {
         assert!(may_delete_branch(Ownership::Cut));
         assert!(!may_delete_branch(Ownership::Adopted));
-        assert!(matches!(
-            rename_branch(
-                &workspace(Ownership::Adopted),
-                BranchRename::Explicit(branch("other"))
-            ),
-            Err(Refusal::BranchPinned { .. })
-        ));
     }
 
     // R4

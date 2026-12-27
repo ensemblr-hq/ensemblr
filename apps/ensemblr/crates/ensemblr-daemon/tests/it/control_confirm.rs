@@ -8,33 +8,24 @@
 )]
 
 use crate::support::PATIENCE;
-use std::path::Path;
-use std::sync::Arc;
 
-use crate::support::sessions::{Follow, World, fake};
+use crate::control_conversations::{control, with};
+use crate::support::control::tool_results;
+use crate::support::sessions::{Follow, World};
 use ensemblr_client::{ControlEvent, ControlFeed, SessionState};
 use ensemblr_core::permission::PermissionMode;
-use ensemblr_core::timeline::EntryKind;
-use ensemblr_fake_harness::{FakeConfig, Script};
+use ensemblr_fake_harness::FakeConfig;
 use ensemblr_protocol::{ConfirmationKind, PendingConfirmation};
 use tokio::time::timeout;
 
 /// The fake, making its control calls, with a script `status` that sets
 /// the Workspace's status to done.
 fn status() -> FakeConfig {
-    let step = serde_json::json!({
-        "step": "tool",
-        "name": "mcp__ensemblr__ensemblr_set_workspace_status",
-        "input": {"status": "done"},
-        "result": "scripted",
-        "permission": {"wait_ms": 30_000_000, "on_timeout": "deny"},
-    })
-    .to_string();
-    let mut config = fake(1000.0);
-    config.control_calls = true;
-    let script = Script::parse(Path::new("status.jsonl"), &step).unwrap();
-    Arc::make_mut(&mut config.scripts).insert("status".to_owned(), script);
-    config
+    let step = control(
+        "set_workspace_status",
+        &serde_json::json!({"status": "done"}),
+    );
+    with(&[("status", &step)])
 }
 
 /// A daemon in Approval required, its Session asking to set the status,
@@ -70,20 +61,6 @@ async fn asked() -> (World, Follow, ControlFeed, PendingConfirmation) {
     (world, follow, control, confirmation)
 }
 
-/// The outputs of `follow`'s tool results, in order.
-fn results(follow: &Follow) -> Vec<(String, bool)> {
-    follow
-        .kinds()
-        .into_iter()
-        .filter_map(|kind| match kind {
-            EntryKind::ToolResult {
-                output, is_error, ..
-            } => Some((output.clone(), *is_error)),
-            _ => None,
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn an_approved_confirmation_runs_the_call_and_the_session_stops_needing_you() {
     let (world, mut follow, mut control, confirmation) = asked().await;
@@ -95,7 +72,7 @@ async fn an_approved_confirmation_runs_the_call_and_the_session_stops_needing_yo
         .unwrap();
 
     follow.until_idle().await;
-    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    let [(answer, failed)] = tool_results(&follow).try_into().unwrap();
     assert!(!failed && answer.contains("done"), "{answer}");
     let event = timeout(PATIENCE, control.next()).await.unwrap().unwrap();
     assert_eq!(event, ControlEvent::Confirmations(Vec::new()));
@@ -121,7 +98,7 @@ async fn a_declined_confirmation_refuses_the_call() {
         .unwrap();
 
     follow.until_idle().await;
-    let [(refused, failed)] = results(&follow).try_into().unwrap();
+    let [(refused, failed)] = tool_results(&follow).try_into().unwrap();
     assert!(failed && refused.contains("denied-permission"), "{refused}");
     world.shutdown().await;
 }

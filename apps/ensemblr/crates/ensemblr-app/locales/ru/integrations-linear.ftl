@@ -93,7 +93,7 @@ integrations-linear-priority = Приоритет
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Подключённые организации. Чтобы связать задачи с проектом, укажите [linear] teams в разделе { settings-rows-repository } › { settings-pane-settings-file }.
+integrations-linear-accounts-line = Подключённые организации. Какие их задачи относятся к репозиторию, выберите в разделе { settings-rows-repository } › { settings-pane-issues }.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Ни один аккаунт Linear не подключён
 # All organizations.
@@ -210,7 +210,7 @@ integrations-linear-script-refused-not-found = Ни в одной подключ
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = { $identifier } есть в нескольких подключённых организациях Linear. В разделе «Задачи» выберите организацию задачи, затем нажмите «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Для { $identifier } не нашлось проекта. Выберите в Linear папку проекта, который принимает задачу, или добавьте её команду в [linear] teams в файле настроек проекта.
+integrations-linear-script-refused-no-project = Для { $identifier } не нашлось проекта. Выберите в Linear папку проекта, который принимает задачу, или добавьте её команду или проект в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } подходит нескольким проектам: { $projects }. Выберите в Linear папку одного из них.
 # A toast: several Projects fit the issue.
@@ -229,7 +229,7 @@ integrations-linear-open-in-view = Открыть в разделе «Задач
 integrations-linear-open-in-browser = Открыть в браузере
 integrations-linear-another-organization = Другая организация
 integrations-linear-waiting-for-organization = Выберите { $organization } в браузере, чтобы восстановить подключение.
-integrations-issues-view-refused-project = Выберите рабочее пространство проекта, который принимает { $identifier }, и повторите попытку здесь. Настроить распределение задач можно в разделе [linear] teams файла настроек проекта.
+integrations-issues-view-refused-project = Выберите рабочее пространство проекта, который принимает { $identifier }, и повторите попытку здесь. Какие задачи принимает проект, выбирается в Настройки › { settings-rows-repository } › { settings-pane-issues }.
 integrations-issues-view-refused-several-projects = { $identifier } подходит нескольким проектам: { $projects }. Выберите рабочее пространство одного из них и повторите попытку здесь.
 
 integrations-linear-waiting = Ожидает Fleet

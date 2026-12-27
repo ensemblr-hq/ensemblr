@@ -247,20 +247,22 @@ pub(crate) fn drop_place<Id: Copy + PartialEq>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use concierge_client::{ProjectInfo, TaskInfo, TaskStatus};
     use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
 
     use super::{DropPlace, ProjectList, drop_place, sidebar, step};
     use crate::model::tasks::TaskList;
 
-    fn project_id(n: u8) -> ProjectId {
+    /// The id of the fixture Project numbered `n`.
+    pub(crate) fn project_id(n: u8) -> ProjectId {
         format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
             .parse()
             .unwrap()
     }
 
-    fn project(n: u8, name: &str) -> ProjectInfo {
+    /// An empty Project numbered `n`, named `name`.
+    pub(crate) fn project(n: u8, name: &str) -> ProjectInfo {
         ProjectInfo {
             id: project_id(n),
             name: name.to_owned(),
@@ -285,7 +287,9 @@ mod tests {
         assert_eq!(names, ["Taxes 2026", "Travel"]);
     }
 
-    fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
+    /// Returns an idle Task numbered `n`, in the Project numbered `project` if
+    /// any, last active and placed at `last_activity`.
+    pub(crate) fn task(n: u8, project: Option<u8>, last_activity: u64) -> TaskInfo {
         TaskInfo {
             id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
                 .parse::<TaskId>()
@@ -315,7 +319,8 @@ mod tests {
         }
     }
 
-    fn titles(tasks: &[&TaskInfo]) -> Vec<String> {
+    /// The titles of `tasks`, in order.
+    pub(crate) fn titles(tasks: &[&TaskInfo]) -> Vec<String> {
         tasks.iter().filter_map(|task| task.title.clone()).collect()
     }
 

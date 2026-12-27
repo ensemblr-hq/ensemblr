@@ -8,9 +8,9 @@ use concierge_core::AccountId;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::InteractiveElement as _;
 use gpui::{
     AnyElement, AppContext as _, Context, IntoElement, ParentElement as _, SharedString,
@@ -19,10 +19,10 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 
-use super::super::parts::{alert, row};
-use super::{AccountPane, KEY_FIELD_WIDTH, confirm};
+use super::super::parts::row;
+use super::{AccountPane, KEY_FIELD_WIDTH, confirm, failure_alert};
 use crate::model::account::Action;
 use crate::model::keys::{
     FINGERPRINT_LINE, KEY_PLACEHOLDER, RECOVERY_ROW_LINE, UNLOCK_LINE, fingerprint_groups,
@@ -174,14 +174,11 @@ impl AccountPane {
     }
 
     /// Why the last request about `account`'s keys failed, inline.
+    ///
+    /// `cx` supplies the model and the alert's style.
     fn key_failure(&self, account: AccountId, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let failed = self.model.read(cx).key_failure(account)?;
-        Some(alert(
-            IconName::CircleAlert,
-            cx.theme().danger,
-            failed.message.clone(),
-            cx,
-        ))
+        Some(failure_alert(failed, cx))
     }
 }
 

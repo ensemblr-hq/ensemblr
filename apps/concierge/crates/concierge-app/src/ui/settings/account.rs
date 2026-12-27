@@ -28,10 +28,10 @@ use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
@@ -45,10 +45,11 @@ use crate::model::account::{
     SIGNED_OUT_LINE, asks_for_key, card_line, code_sent_line, new_account_line, sync_lines,
 };
 use crate::model::keys::{KEY_PLACEHOLDER, SIGN_IN_KEY_LINE};
-use crate::state::account::AccountModel;
+use crate::state::account::{AccountModel, SignedIn};
 use crate::ui::parts::now_ms;
 use crate::ui::placement::open_sign_out;
 use crate::words::{msg, tr, tr_with};
+use ensemblr_ui::settings_parts::disclosure;
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 300.;
@@ -102,6 +103,10 @@ pub(crate) struct AccountPane {
 const CLOCK: Duration = Duration::from_secs(60);
 
 impl AccountPane {
+    /// The pane over `model`, in `window`, built through `cx`.
+    ///
+    /// Its fields follow the model, so a code that was spent leaves its field
+    /// empty, and the form that adds an Account closes once it is signed in.
     pub(crate) fn new(
         model: Entity<AccountModel>,
         window: &mut Window,
@@ -116,14 +121,16 @@ impl AccountPane {
         let email = field(EMAIL_PLACEHOLDER, window, cx);
         let code = field(CODE_PLACEHOLDER, window, cx);
         let recovery_key = field(KEY_PLACEHOLDER, window, cx);
-        // The fields follow the model, so a code that was spent leaves its
-        // field empty.
         let mut subscriptions = vec![cx.observe_in(&model, window, |this, _, window, cx| {
             this.follow_locked(window, cx);
             this.follow_aliases(window, cx);
             this.show_drafts(window, cx);
             cx.notify();
         })];
+        subscriptions.push(cx.subscribe(&model, |this, _, _: &SignedIn, cx| {
+            this.adding = false;
+            cx.notify();
+        }));
         subscriptions.push(Self::follow(
             &server,
             AccountModel::set_server,
@@ -243,24 +250,21 @@ impl AccountPane {
             .into_any_element()
     }
 
-    /// Why the last request failed, when it was one of `actions`.
+    /// Why the last request failed, when `shown` accepts the failed action.
+    /// `cx` supplies the model and the alert's style.
     fn failure(
         &self,
         cx: &Context<'_, Self>,
         shown: impl Fn(Action) -> bool,
     ) -> Option<AnyElement> {
         let failed = self.model.read(cx).failure()?;
-        shown(failed.action).then(|| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                failed.message.clone(),
-                cx,
-            )
-        })
+        shown(failed.action).then(|| failure_alert(failed, cx))
     }
 
     /// The step before there is a code: the server and the address.
+    ///
+    /// `notice` is what the daemon last announced, and `has_accounts` whether
+    /// to offer Cancel, drawn through `cx`.
     fn signed_out(
         &self,
         notice: Option<&str>,
@@ -300,13 +304,7 @@ impl AccountPane {
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |action| {
-                matches!(
-                    action,
-                    Action::SendCode | Action::SignIn | Action::UseAnotherAddress | Action::CancelSignIn
-                )
-            }))
-            // A button in a stretched box centres itself, so it sits in a row.
+            .children(self.failure(cx, is_sign_in_step))
             .child(h_flex().gap_2().child(send).children(has_accounts.then(|| {
                 Button::new("cancel-add-account")
                     .dense()
@@ -338,11 +336,13 @@ impl AccountPane {
     }
 
     /// The step where the code is typed.
+    ///
+    /// The sign-in that waits is `pending`, drawn through `cx`. With a Recovery
+    /// key to type too, the code's field takes the key field's width, so the
+    /// two start on one edge.
     fn code_sent(&self, pending: &PendingSignIn, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
-        // With a Recovery key to type too, the code's field takes the key
-        // field's width, so the two start on one edge.
         let width = if asks_for_key(pending) {
             KEY_FIELD_WIDTH
         } else {
@@ -394,20 +394,11 @@ impl AccountPane {
         let body = v_flex()
             .gap_3()
             .child(fields)
-            .children(self.failure(cx, |action| {
-                matches!(
-                    action,
-                    Action::SendCode
-                        | Action::SignIn
-                        | Action::UseAnotherAddress
-                        | Action::CancelSignIn
-                )
-            }))
+            .children(self.failure(cx, is_sign_in_step))
             .child(h_flex().gap_2().child(sign_in).child(another).child(cancel));
         sections()
             .text_color(cx.theme().foreground)
             .child(
-                // On the headings' edge, inside the groups' padding.
                 v_flex()
                     .gap_1()
                     .px(px(ensemblr_ui::space::CARD))
@@ -476,6 +467,13 @@ impl AccountPane {
     /// One Account as a card: its address, its server and how syncing
     /// goes, "Sign out…", and its Machines under it, each other one with its
     /// own "Sign out".
+    ///
+    /// `account` is the Account and `several` whether there are more, which
+    /// folds its details, drawn through `cx`. A wrong Recovery key says why
+    /// under its field, so the card doesn't say it twice. When the server
+    /// couldn't be told of a sign-out, one block says why and offers to try
+    /// again or to sign out here alone. A locked Account's Recovery key field
+    /// stays in view: it is what the Account needs.
     fn account_card(
         &self,
         account: &AccountEntry,
@@ -488,11 +486,7 @@ impl AccountPane {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
         let id = account.account;
-        let signing_out = matches!(
-            model.busy(),
-            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
-                if busy_id == id
-        );
+        let signing_out = model.busy().is_some_and(|action| removes(action, id));
         let sign_out = Button::new(SharedString::from(format!("sign-out-this-machine-{id}")))
             .dense()
             .outline()
@@ -512,14 +506,8 @@ impl AccountPane {
                     open_sign_out(app.clone(), model.clone(), &entry, window, cx);
                 }
             });
-        let failure = self.failure(cx, |action| {
-            matches!(
-                action,
-                Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
-            )
-        });
+        let failure = self.failure(cx, |action| removes(action, id));
         let lines = sync_lines(account, now_ms(cx));
-        // A wrong Recovery key says why under its field, which tells the rest.
         let key_refused = self.model.read(cx).key_failure(id).is_some();
         let problems: Vec<String> = account
             .problem
@@ -528,8 +516,6 @@ impl AccountPane {
             .chain(lines.problem.iter())
             .cloned()
             .collect();
-        // The server couldn't be told: one block says so, with why, and
-        // offers to try again or to sign out here alone.
         let forgettable = model
             .failure()
             .and_then(Failed::forgettable)
@@ -556,8 +542,6 @@ impl AccountPane {
             cx,
         );
         let mut rows = vec![header];
-        // A locked Account's Recovery key field stays in view: it is what
-        // the Account needs.
         rows.extend(self.unlock_row(id, cx));
         if open {
             rows.extend(self.alias_row(id, cx));
@@ -571,24 +555,22 @@ impl AccountPane {
 }
 
 impl AccountPane {
-    /// "Details", which shows or hides `id`'s Alias, Machines and key.
+    /// "Details", which shows or hides `id`'s Alias, Machines and key, drawn
+    /// as `open` says through `cx`.
     fn details_toggle(id: AccountId, open: bool, cx: &Context<'_, Self>) -> Button {
-        Button::new(SharedString::from(format!("account-details-{id}")))
-            .probe(format!("account-details-{id}"))
-            .dense()
-            .ghost()
-            .icon(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .label(tr("account-details"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.open.remove(&id) {
-                    this.open.insert(id);
-                }
-                cx.notify();
-            }))
+        disclosure(
+            SharedString::from(format!("account-details-{id}")),
+            open,
+            tr("account-details"),
+            cx,
+        )
+        .probe(format!("account-details-{id}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.open.remove(&id) {
+                this.open.insert(id);
+            }
+            cx.notify();
+        }))
     }
 }
 
@@ -597,11 +579,14 @@ impl AccountPane {
     /// signed this Machine out of (ADR 0097): "Sign in again", which takes
     /// its things up where they stopped, and "Remove from this Machine",
     /// which the daemon refuses, saying what would be lost, while changes
-    /// never reached the server; "Remove anyway" then asks first.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one card: its buttons and their wording belong together"
-    )]
+    /// never reached the server; "Remove anyway" then asks first. `account`
+    /// is the Account, drawn through `cx`.
+    ///
+    /// The fields follow the model, so a refused sign-in shows beside them. A
+    /// removal refused for changes the server never got leaves one removal, the
+    /// one that confirms what it loses, and the notice says why: what happened
+    /// and what is at stake in its title, then the one explanation, then the
+    /// two ways out.
     fn signed_out_card(&self, account: &AccountEntry, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.read(cx);
         let busy = model.busy().is_some();
@@ -612,7 +597,6 @@ impl AccountPane {
             .label(tr("account-sign-in-again"))
             .on_click({
                 let (server, email) = (account.server.clone(), account.email.clone());
-                // The fields follow the model, so a refusal shows beside them.
                 cx.listener(move |this, _, _, cx| {
                     this.adding = true;
                     let (server, email) = (server.clone(), email.clone());
@@ -620,11 +604,7 @@ impl AccountPane {
                         .update(cx, |model, cx| model.sign_in_again(server, email, cx));
                 })
             });
-        let removing = matches!(
-            model.busy(),
-            Some(Action::SignOutThisMachine(busy_id) | Action::ForgetAccount(busy_id))
-                if busy_id == id
-        );
+        let removing = model.busy().is_some_and(|action| removes(action, id));
         let remove = Button::new(SharedString::from(format!("remove-account-{id}")))
             .dense()
             .outline()
@@ -638,8 +618,6 @@ impl AccountPane {
                 this.model
                     .update(cx, |model, cx| model.sign_out_this_machine(id, cx));
             }));
-        // Refused for changes the server never got: one removal still, the
-        // one that confirms what it loses.
         let anyway = model
             .failure()
             .and_then(Failed::forgettable)
@@ -656,16 +634,9 @@ impl AccountPane {
                         confirm::remove_here(id, &email, model.clone(), window, cx);
                     })
             });
-        // Why the last removal was refused, if it was: it says what removing
-        // now would lose.
         let refused = model
             .failure()
-            .filter(|failed| {
-                matches!(
-                    failed.action,
-                    Action::SignOutThisMachine(failed) | Action::ForgetAccount(failed) if failed == id
-                )
-            })
+            .filter(|failed| removes(failed.action, id))
             .map(|failed| failed.message.clone());
         let unsent = sync_lines(account, now_ms(cx)).unsent;
         let actions = h_flex()
@@ -676,8 +647,6 @@ impl AccountPane {
                 Some(anyway) => row.child(anyway),
                 None => row.child(remove),
             });
-        // One notice: what happened and what is at stake in its title, then
-        // the one explanation that matters, then the two ways out.
         let at_stake = unsent.is_some() || refused.is_some();
         let title = match &unsent {
             Some(unsent) => tr_with(
@@ -783,6 +752,35 @@ impl Render for AccountPane {
             .child(add)
             .into_any_element()
     }
+}
+
+/// The alert that says why the request behind `failed` was refused, read
+/// through `cx`.
+fn failure_alert(failed: &Failed, cx: &App) -> AnyElement {
+    alert(
+        IconName::CircleAlert,
+        cx.theme().danger,
+        failed.message.clone(),
+        cx,
+    )
+    .into_any_element()
+}
+
+/// Whether `action` signs this Machine out of the Account `id`, or forgets it.
+fn removes(action: Action, id: AccountId) -> bool {
+    matches!(
+        action,
+        Action::SignOutThisMachine(removed) | Action::ForgetAccount(removed) if removed == id
+    )
+}
+
+/// Whether `action` is a step of signing in, whose failure the sign-in form
+/// shows.
+const fn is_sign_in_step(action: Action) -> bool {
+    matches!(
+        action,
+        Action::SendCode | Action::SignIn | Action::UseAnotherAddress | Action::CancelSignIn
+    )
 }
 
 #[cfg(test)]

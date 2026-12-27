@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::state::app::tests::connected;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -7,8 +8,7 @@ use tokio::runtime::Runtime;
 use super::StorageModel;
 use crate::model::storage::bulk::BulkDeletion;
 use crate::model::storage::{ProjectFilter, Shown};
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, storage, storage_item, trashed, wait_until};
 
 const LIVE: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -26,23 +26,26 @@ fn report() -> Value {
     json!({
         "totals": {
             "scratch": 5_000, "attachments": 0, "outputs_elsewhere": 300,
-            "claude_sessions": 2_000, "speech_models": 0, "database": 100,
+            "claude_sessions": 2_000, "codex_sessions": 0, "pi_sessions": 0,
+            "speech_models": 0, "database": 100,
         },
         "tasks": [
             {
                 "id": LIVE, "title": "Receipts", "project": PROJECT,
                 "project_name": "Taxes", "created": 0, "last_activity": 10,
+                "removable_from_server": false,
                 "size": 1_000,
                 "items": [storage_item(
                     "/home/ada/.local/share/concierge/scratch/01",
-                    &json!({"type": "scratch"}), 1_000, false,
+                    &json!({"type": "scratch", "attachments": 0}), 1_000, false,
                 )],
             },
             {
                 "id": DELETED, "title": null, "created": 0, "last_activity": 5,
+                "removable_from_server": false,
                 "deleted": 20, "size": 6_300,
                 "items": [
-                    storage_item(DELETED_SCRATCH, &json!({"type": "scratch"}), 4_000, true),
+                    storage_item(DELETED_SCRATCH, &json!({"type": "scratch", "attachments": 0}), 4_000, true),
                     storage_item(DELETED_NOTES, &output, 300, false),
                     storage_item(DELETED_SESSION, &json!({"type": "claude_code"}), 2_000, true),
                 ],
@@ -50,7 +53,7 @@ fn report() -> Value {
         ],
         "orphans": [storage_item(
             "/home/ada/.local/share/concierge/scratch/03",
-            &json!({"type": "scratch"}), 0, false,
+            &json!({"type": "scratch", "attachments": 0}), 0, false,
         )],
     })
 }
@@ -84,18 +87,7 @@ fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<StorageModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| StorageModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.report().is_some())

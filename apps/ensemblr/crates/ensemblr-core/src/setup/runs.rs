@@ -4,6 +4,7 @@
 //! Pure data. The daemon starts the program and fills [`FixRun`] in as it
 //! goes; the app draws it.
 
+use ensemblr_base::ClaudeSignInFailure;
 use serde::{Deserialize, Serialize};
 
 use crate::session::HarnessId;
@@ -113,8 +114,12 @@ pub enum RunState {
     },
     /// It ended without doing its job, or ran out of time.
     Failed {
-        /// Why, in words a person can act on.
+        /// Why, in English a person can act on.
         message: String,
+        /// The same as data, for the app to word: only a sign-in to Claude
+        /// Code has it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<ClaudeSignInFailure>,
         /// The last lines it printed, oldest first.
         lines: Vec<String>,
     },
@@ -169,6 +174,7 @@ mod tests {
 
         run.state = RunState::Failed {
             message: "Sign-in didn't finish.".to_owned(),
+            why: None,
             lines: vec!["error".to_owned()],
         };
         assert!(!run.is_active());

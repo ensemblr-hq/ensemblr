@@ -13,7 +13,6 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::choices::{Pick, picker};
 use super::parts::{group, note, row, section, sections, status};
 use crate::model::connectors::ensemblr::{
     BRIDGE_HINT, BRIDGE_LABEL, BRIDGE_PICKER_PROBE, NO_BRIDGE_HINT, OFF_UNLESS, TITLE,
@@ -26,6 +25,7 @@ use crate::ui::connectors::{
 };
 use crate::words::msg;
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
 /// The line under "Default for every Task".
 const DEFAULT_LINE: Msg = msg("settings-ensemblr-default-line");

@@ -23,7 +23,7 @@ use ensemblr_protocol::{Response, SessionState};
 use serde_json::{Map, Value, json};
 use tokio::time::{Instant, sleep_until};
 
-use super::read::{self, status_word, usage};
+use super::read::{self, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
 use crate::control::bridge;
@@ -97,6 +97,9 @@ fn ended(inner: &Inner, targets: &[SessionId], mode: WaitMode) -> bool {
 
 /// Waits until `done` holds, `limit` passes, or the user writes to
 /// `asker`. A turn that ended outranks a steer.
+///
+/// It reads `shared`'s conversations, subscribed before the first look so no
+/// change is missed.
 async fn settle(
     shared: &Shared,
     asker: Option<SessionId>,
@@ -104,7 +107,6 @@ async fn settle(
     limit: Duration,
 ) -> Outcome {
     let conversations = &shared.control.conversations;
-    // Subscribed before the first look, so no change is missed.
     let mut changed = conversations.changed.subscribe();
     let deadline = sleep_until(Instant::now() + limit);
     let steer = async {
@@ -126,9 +128,7 @@ async fn settle(
             () = &mut deadline => {
                 return if over() { Outcome::Settled } else { Outcome::TimedOut };
             }
-            changed = changed.changed() => if changed.is_err() {
-                return Outcome::TimedOut;
-            },
+            _ = changed.changed() => {}
         }
     }
 }
@@ -172,6 +172,9 @@ fn own_children(shared: &Shared, origin: &Origin) -> Vec<SessionId> {
 
 /// What a wait answers: its targets, settled and pending, each with its
 /// report or its live line, and a note saying how to go on.
+///
+/// `origin` is the caller, `targets` the Sessions it waits on, `outcome`
+/// how the wait ended and `reports` how much of each report it wants.
 async fn answer(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -217,7 +220,7 @@ async fn answer(
     let still: Vec<String> = targets
         .iter()
         .filter(|target| !settled.contains(target))
-        .map(|target| scope::id(*target))
+        .map(ToString::to_string)
         .collect();
     let mut notes = Vec::new();
     if outcome == Outcome::Interrupted {
@@ -270,8 +273,12 @@ fn agent_summary(completed: &[Value], pending: &[Value]) -> Value {
     summary
 }
 
-/// One target as a wait reports it; `report` is the budget of a settled
-/// one's last message, which a pending one doesn't have yet.
+/// Returns `target`, as `shared` holds it, the way a wait reports it;
+/// `report` is the budget of a settled one's last message, which a pending
+/// one doesn't have yet. A pending one carries its live line instead,
+/// redacted: it may hold a secret the agent printed, as a read's text may, so
+/// every Workspace's secrets are taken out, as `read` does. A settled one
+/// whose message can't be read says so in `reportError` instead.
 async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -> Value {
     let summary = shared.live.hub.session(target).map(|feed| feed.summary());
     let state = summary
@@ -279,22 +286,24 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         .map_or(SessionState::Idle, |summary| summary.state);
     let signal = take_signal(shared, target);
     let mut entry = json!({
-        "agentSessionId": scope::id(target),
-        "chatTabId": scope::id(target),
+        "agentSessionId": target.to_string(),
+        "chatTabId": target.to_string(),
         "title": summary.as_ref().and_then(|summary| summary.name.clone()),
-        "status": status_word(&state),
+        "status": state.word(),
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
     });
     if let Some(budget) = report {
-        let message = read::last_turn(shared, target).await;
-        let fitted = fit::head(&message, budget);
-        scope::put(&mut entry, "lastMessage", json!(fitted.text));
-        if fitted.omitted > 0 {
-            scope::put(&mut entry, "reportTruncated", json!(true));
+        match read::last_turn(shared, target).await {
+            Ok(message) => {
+                let fitted = fit::head(&message, budget);
+                scope::put(&mut entry, "lastMessage", json!(fitted.text));
+                if fitted.omitted > 0 {
+                    scope::put(&mut entry, "reportTruncated", json!(true));
+                }
+            }
+            Err(unread) => scope::put(&mut entry, "reportError", json!(unread.error)),
         }
     } else {
-        // The live line may hold a secret the agent printed, as a read's
-        // text may: every Workspace's, like `read`'s.
         let line = summary.map(|summary| summary.last_line).unwrap_or_default();
         let (line, _) = secrets::redact_text(shared, None, &line);
         scope::put(&mut entry, "lastMessage", json!(line));
@@ -349,6 +358,9 @@ fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
 /// root's Session actor commits when it accepts the message: the Task
 /// becomes the reply target of the root's tree and its `message_concierge`
 /// budget starts over. Any other follow-up is a plain message.
+///
+/// `shared` holds the daemon, `origin` is the sender and `args` the
+/// message and its target → how it was delivered.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     let (_, record) = scope::recorded(shared, origin, target)?;
@@ -390,7 +402,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         .map_err(|failure| failed(origin, &failure))?;
     let running = shared.control.conversations.started(target);
     let (delivered, turn) = delivery(&sent, running);
-    let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
+    let mut answer = json!({ "agentSessionId": target.to_string(), "delivered": delivered });
     if record.closed {
         scope::put(&mut answer, "reopened", json!(true));
     }
@@ -401,7 +413,8 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
 }
 
 /// Waits for `target`'s turn `turn` to end, as a `wait: true` spawn or
-/// follow-up does: `result` and the `report`.
+/// follow-up of `origin`'s does in `shared`: `result` and the `report`, or
+/// `reportError` when the report can't be read.
 pub(super) async fn turn_report(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -424,11 +437,17 @@ pub(super) async fn turn_report(
     };
     answer.insert("result".to_owned(), json!(result));
     if outcome == Outcome::Settled {
-        let message = read::last_turn(shared, target).await;
-        let fitted = fit::head(&message, MAX_AGENT_PAYLOAD_CHARS);
-        answer.insert("report".to_owned(), json!(fitted.text));
-        if fitted.omitted > 0 {
-            answer.insert("reportTruncated".to_owned(), json!(true));
+        match read::last_turn(shared, target).await {
+            Ok(message) => {
+                let fitted = fit::head(&message, MAX_AGENT_PAYLOAD_CHARS);
+                answer.insert("report".to_owned(), json!(fitted.text));
+                if fitted.omitted > 0 {
+                    answer.insert("reportTruncated".to_owned(), json!(true));
+                }
+            }
+            Err(unread) => {
+                answer.insert("reportError".to_owned(), json!(unread.error));
+            }
         }
         if let Some(signal) = take_signal(shared, target) {
             answer.insert(

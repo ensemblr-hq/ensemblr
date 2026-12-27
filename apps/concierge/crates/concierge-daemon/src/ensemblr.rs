@@ -139,14 +139,9 @@ pub(crate) struct Link {
 /// for every Task's actor and the Connectors' reports.
 #[derive(Debug)]
 pub(crate) struct Bridge {
-    /// The control file, or `None` when the daemon was given none: then
-    /// nothing is read, attached or taken.
-    file: Option<PathBuf>,
-    /// Release Ensemblr's data directory: while neither it nor the control
-    /// file is there, Ensemblr isn't installed. `None` counts as installed.
-    data_dir: Option<PathBuf>,
-    /// Release Ensemblr's root before a control file names one.
-    default_root: Option<PathBuf>,
+    /// Where Ensemblr is looked for. Without a control file nothing is
+    /// read, attached or taken.
+    places: EnsemblrPlaces,
     link: watch::Sender<Link>,
     task: watch::Sender<Option<TaskId>>,
     tools: Mutex<Vec<ConnectorTool>>,
@@ -167,11 +162,6 @@ impl Default for Bridge {
 impl Bridge {
     /// The link through `places`, with `task` the Bridge Task.
     pub(crate) fn new(places: EnsemblrPlaces, task: Option<TaskId>, renew_every: Duration) -> Self {
-        let EnsemblrPlaces {
-            file,
-            data_dir,
-            default_root,
-        } = places;
         let link = Link {
             state: EnsemblrState::NotRunning,
             endpoint: None,
@@ -179,9 +169,7 @@ impl Bridge {
             generation: 0,
         };
         Self {
-            file,
-            data_dir,
-            default_root,
+            places,
             link: watch::Sender::new(link),
             task: watch::Sender::new(task),
             tools: Mutex::default(),
@@ -226,12 +214,13 @@ impl Bridge {
     /// Whether the daemon was given a control file and Ensemblr is
     /// installed, so the Connector is listed.
     pub(crate) fn is_configured(&self) -> bool {
-        self.file.is_some() && self.link.borrow().state != EnsemblrState::NotInstalled
+        self.places.file.is_some() && self.link.borrow().state != EnsemblrState::NotInstalled
     }
 
     /// The directory of the control file, which no sandbox shows.
     pub(crate) fn private_directory(&self) -> Option<PathBuf> {
-        self.file
+        self.places
+            .file
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_owned)
@@ -240,7 +229,7 @@ impl Bridge {
     /// What a report for the defaults says of it, or `None` without a
     /// control file.
     pub(crate) fn report(&self) -> Option<EnsemblrBridge> {
-        self.file.as_ref().map(|_| EnsemblrBridge {
+        self.places.file.as_ref().map(|_| EnsemblrBridge {
             state: self.link.borrow().state.clone(),
             task: *self.task.borrow(),
         })
@@ -248,13 +237,13 @@ impl Bridge {
 
     /// Every installed root stays read only, including Release's default.
     pub(crate) fn read_only_roots(&self, link: &Link) -> Vec<PathBuf> {
-        if self.file.is_none() || link.state == EnsemblrState::NotInstalled {
+        if self.places.file.is_none() || link.state == EnsemblrState::NotInstalled {
             return Vec::new();
         }
         let mut roots: Vec<_> = link
             .root
             .iter()
-            .chain(self.default_root.iter())
+            .chain(self.places.default_root.iter())
             .cloned()
             .collect();
         roots.dedup();
@@ -321,10 +310,10 @@ impl Bridge {
 pub(crate) async fn refresh(shared: &Shared) -> Link {
     let bridge = &shared.ensemblr;
     let _refresh = bridge.refresh.lock().await;
-    let Some(path) = bridge.file.clone() else {
+    let Some(path) = bridge.places.file.clone() else {
         return bridge.link();
     };
-    let data_dir = bridge.data_dir.clone();
+    let data_dir = bridge.places.data_dir.clone();
     let read = tokio::task::spawn_blocking(move || {
         let read = file::read(&path);
         let installed = data_dir.is_none_or(|dir| dir.is_dir());
@@ -398,9 +387,9 @@ pub(crate) fn spawn(
     registry: &Arc<Registry>,
     stopping: &watch::Receiver<bool>,
 ) -> Option<JoinHandle<()>> {
-    let file = registry.shared.ensemblr.file.clone()?;
+    let file = registry.shared.ensemblr.places.file.clone()?;
     let shared = Arc::clone(&registry.shared);
-    let data_dir = registry.shared.ensemblr.data_dir.clone();
+    let data_dir = registry.shared.ensemblr.places.data_dir.clone();
     let watching = watcher::run(shared, file, data_dir, stopping.clone());
     let inbox = inbox::run(Arc::clone(registry), stopping.clone());
     let updates = updates::run(Arc::clone(registry), stopping.clone());
@@ -733,7 +722,6 @@ pub(crate) fn attach(
 /// attachment unusable so its actor starts a fresh Harness before another
 /// turn.
 async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: Arc<AtomicBool>) {
-    let every = every.max(Duration::from_millis(1));
     let mut next = every;
     loop {
         sleep(next).await;

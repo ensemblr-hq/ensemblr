@@ -76,11 +76,8 @@ pub(super) fn elapsed_since(started_at: Option<i64>, now_ms: u64) -> Option<Stri
 /// What names `task` in a row, on one line: its description, else its command,
 /// else its kind.
 pub(super) fn task_title(task: &BackgroundTask) -> String {
-    [Some(&task.description), task.command.as_ref()]
-        .into_iter()
-        .flatten()
-        .find(|text| !text.trim().is_empty())
-        .map_or_else(|| words::kind(&task.kind), |text| one_line(text))
+    task.title()
+        .map_or_else(|| words::kind(&task.kind), one_line)
 }
 
 /// The line under `task`'s title: its summary, else its last tool, else its

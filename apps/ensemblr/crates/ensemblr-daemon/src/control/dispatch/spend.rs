@@ -13,7 +13,7 @@ use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Envelope, Op, Origin, Tree};
 
 use crate::control::ledger::{self, Ask, Reservation};
-use crate::control::ops::terminal::{open_terminals, unfinished_jobs};
+use crate::control::ops::terminal::open_terminals;
 use crate::control::server::run_id;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -30,13 +30,14 @@ tokio::task_local! {
 pub(super) struct Spent<'a> {
     shared: &'a Shared,
     reservation: Held,
-    started: bool,
+    /// Whether dropping it keeps the spend rather than refunding it.
+    keep: bool,
 }
 
 impl Spent<'_> {
     /// The handler starts: from now on the effect may land.
     pub(super) const fn started(&mut self) {
-        self.started = true;
+        self.keep = true;
     }
 
     /// Runs `handler`, which may settle the reservation early ([`queued`]).
@@ -44,20 +45,20 @@ impl Spent<'_> {
         HELD.scope(Arc::clone(&self.reservation), handler).await
     }
 
-    /// The handler answered: kept when it did what it was asked.
-    pub(super) fn finish(self, done: bool) {
-        let reservation = lock(&self.reservation).take();
-        if let Some(reservation) = reservation {
-            end(self.shared, reservation, done);
-        }
+    /// The handler answered: the spend is kept when it did what it was asked,
+    /// as `done` says, else refunded as this drops.
+    pub(super) fn finish(mut self, done: bool) {
+        self.keep = done;
     }
 }
 
 impl Drop for Spent<'_> {
+    /// Settles or refunds, as `keep` says, the reservation nothing settled
+    /// early.
     fn drop(&mut self) {
         let reservation = lock(&self.reservation).take();
         if let Some(reservation) = reservation {
-            end(self.shared, reservation, self.started);
+            end(self.shared, reservation, self.keep);
         }
     }
 }
@@ -88,7 +89,8 @@ fn end(shared: &Shared, reservation: Reservation, keep: bool) {
     }
 }
 
-/// Reserves what `op` spends for `origin`.
+/// Reserves in `shared`'s ledger what `op` spends for `origin`; nothing for
+/// an op that spends none.
 ///
 /// # Errors
 ///
@@ -102,7 +104,7 @@ pub(super) fn reserve<'a>(
         return Ok(Spent {
             shared,
             reservation: Held::default(),
-            started: false,
+            keep: false,
         });
     };
     let tree = origin.tree();
@@ -112,7 +114,7 @@ pub(super) fn reserve<'a>(
     };
     let observed = || match spend {
         Spend::Terminal => open_terminals(shared, &tree),
-        Spend::Queue => unfinished_jobs(shared, &tree),
+        Spend::Queue => crate::compute_queue::unfinished(shared, &tree),
         Spend::Spawn | Spend::ConciergeMessage => 0,
     };
     let ask = Ask {
@@ -127,7 +129,7 @@ pub(super) fn reserve<'a>(
     Ok(Spent {
         shared,
         reservation: Arc::new(Mutex::new(Some(reservation))),
-        started: false,
+        keep: false,
     })
 }
 

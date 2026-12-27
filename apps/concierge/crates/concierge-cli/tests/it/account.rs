@@ -248,7 +248,6 @@ async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it(
     let again = text(&first.concierge(&["account"]).await.stdout);
     assert!(!again.contains(&recovery_key), "shown once: {again}");
 
-    // With the key, a second Machine reads the Account at once.
     let with_key = server
         .sign_in_with(&second, ADA, &["--recovery-key", &recovery_key])
         .await;
@@ -258,7 +257,6 @@ async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it(
         "{with_key:?}"
     );
 
-    // Without it, a third is signed in but locked until it unlocks.
     let locked = server.sign_in(&third, ADA).await;
     assert!(locked.status.success(), "{locked:?}");
     assert!(text(&locked.stdout).contains("Recovery key"), "{locked:?}");
@@ -277,6 +275,9 @@ async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it(
         .concierge(&["account", "unlock", ADA, "--recovery-key", &recovery_key])
         .await;
     assert!(unlocked.status.success(), "{unlocked:?}");
+    assert!(text(&unlocked.stdout).ends_with('\n'), "{unlocked:?}");
+    let again = third.concierge(&["account", "unlock", ADA]).await;
+    assert!(text(&again.stdout).ends_with("Machine.\n"), "{again:?}");
     let shown = text(&third.concierge(&["account"]).await.stdout);
     assert!(!shown.contains("Recovery key"), "{shown}");
 
@@ -352,7 +353,10 @@ async fn a_new_recovery_key_is_shown_once() {
     assert!(output.status.success(), "{output:?}");
     let new = recovery_key_in(&text(&output.stdout));
     assert_ne!(new, old);
-    assert!(text(&output.stdout).contains("no longer works"));
+    assert!(
+        text(&output.stdout).ends_with("The old Recovery key no longer works on a new Machine.\n"),
+        "{output:?}"
+    );
     harness.stop().await;
 }
 

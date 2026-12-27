@@ -53,38 +53,21 @@ impl Pictures {
     }
 
     /// `lines` with each image read's picture: found once its line is
-    /// open and the read finished, and its Details as the user left them.
-    pub(super) fn show(&self, lines: Vec<Line>, cx: &mut App) -> Vec<Line> {
+    /// open and the read finished, and its Details as the user left them. `cx`
+    /// loads the pictures.
+    pub(super) fn show(&self, mut lines: Vec<Line>, cx: &mut App) -> Vec<Line> {
         let Some((pictures, _)) = &self.found else {
             return lines;
         };
+        for line in &mut lines {
+            if let Entry::Tool(call) = &mut line.entry
+                && let (Some(image), Some(file)) = (call.image.as_mut(), &call.file)
+            {
+                let open = call.open && call.state == CallState::Done;
+                image.shown = shown_when_open(pictures, (&line.id.key, file), open, cx);
+                image.details_open = self.details.contains(&line.id.key);
+            }
+        }
         lines
-            .into_iter()
-            .map(|line| {
-                let Line {
-                    id,
-                    step,
-                    compact,
-                    entry,
-                } = line;
-                let entry = match entry {
-                    Entry::Tool(mut call) => {
-                        if let (Some(image), Some(file)) = (call.image.as_mut(), &call.file) {
-                            let open = call.open && call.state == CallState::Done;
-                            image.shown = shown_when_open(pictures, (&id.key, file), open, cx);
-                            image.details_open = self.details.contains(&id.key);
-                        }
-                        Entry::Tool(call)
-                    }
-                    entry => entry,
-                };
-                Line {
-                    id,
-                    step,
-                    compact,
-                    entry,
-                }
-            })
-            .collect()
     }
 }

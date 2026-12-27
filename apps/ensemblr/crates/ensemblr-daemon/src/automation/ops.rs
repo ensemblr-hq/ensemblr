@@ -20,6 +20,7 @@ use super::permit::permit;
 use super::run::{self, Mode, Refused};
 use super::{checkout, fetch, pickup, places, store, view};
 use crate::fleet::runner;
+use crate::integrations::links;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -80,9 +81,7 @@ async fn route(shared: &Arc<Shared>, request: AutomationRequest) -> Answer {
         AutomationRequest::RunNow {
             project,
             automation,
-        } => run_now(shared, project, automation)
-            .await
-            .map_err(Denied::Refused),
+        } => run_now(shared, project, automation).await,
         AutomationRequest::Logs {
             project,
             automation,
@@ -115,7 +114,8 @@ enum Denied {
     Removed(ProjectId),
     /// An [`AutomationFailure`] says why.
     Refused(AutomationFailure),
-    /// Another part of the daemon refused it.
+    /// Another part of the daemon, such as the compute queue, refused it, with
+    /// its own refusal.
     Failed(Failure),
 }
 
@@ -248,7 +248,8 @@ fn ensure_exists(shared: &Shared, project: ProjectId) -> Result<(), Denied> {
     }
 }
 
-/// What the checkout declares for `automation`, as the cache holds it.
+/// What the checkout of `project` declares for `automation`, as `shared`'s
+/// cache holds it; `None` when it declares none.
 fn declared_of(
     shared: &Shared,
     project: ProjectId,
@@ -262,11 +263,13 @@ fn declared_of(
 }
 
 /// `Enable`: turns `automation` on, recording the fingerprint of what the user
-/// was shown. The checkout is fetched first when the Project is idle, so a
-/// declaration changed since the user saw it is refused rather than approved
-/// unseen. So is one that this Machine joined or left a Fleet during:
-/// leaving turned everything off, and this mustn't turn it on again. It works
-/// on a Machine that isn't the one that runs automations (ADR 0276).
+/// was shown. The checkout is fetched first when the Project is idle, and what is
+/// declared and the Issue links in effect are compared after the last wait, so
+/// one changed since the user saw it is refused rather than approved unseen, and
+/// the apps are told how it stands now. So is one that this Machine joined or
+/// left a Fleet during: leaving turned everything off, and this mustn't turn it
+/// on again. It works on a Machine that isn't the one that runs automations (ADR
+/// 0276).
 ///
 /// # Arguments
 ///
@@ -306,20 +309,22 @@ async fn enable(
         {
             return Err(AutomationFailure::NoCheckout { reason }.into());
         }
-        let declared = declared_of(shared, project, automation)
-            .ok_or(AutomationFailure::Unknown { automation })?;
-        if declared.action.shown() != *shown {
-            return Err(AutomationFailure::CommandChanged { automation }.into());
-        }
-        let now = shared.automations.now();
         let _turn = runner::still(shared, membership)
             .await
             .ok_or_else(|| runner::moved_on(shared))?;
+        let declared = declared_of(shared, project, automation)
+            .ok_or(AutomationFailure::Unknown { automation })?;
+        let links = view::ProjectLinks::of(shared, project);
+        if declared.action.shown(links.shown()) != *shown {
+            view::push(shared, project);
+            return Err(AutomationFailure::CommandChanged { automation }.into());
+        }
+        let now = shared.automations.now();
         store::enable(
             &mut shared.state.store(),
             project,
             automation,
-            shown.fingerprint(),
+            declared.action.fingerprint(&links.picked),
             now,
         )
         .map_err(store_failed)?;
@@ -398,13 +403,18 @@ fn one(
         .ok_or(AutomationFailure::Unknown { automation })
 }
 
-/// `RunNow`: queues a run of an enabled, unchanged automation while no run
-/// holds the Project, on the Machine that runs automations.
+/// `RunNow`: queues in `shared` a run of `project`'s `automation`, if it is
+/// enabled and unchanged and no run holds the Project, on the Machine that runs
+/// automations.
+///
+/// # Errors
+///
+/// [`Denied`] when the run can't be queued.
 async fn run_now(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<AutomationResponse, AutomationFailure> {
+) -> Result<AutomationResponse, Denied> {
     runner::ask(shared).await;
     check_runnable(shared, project, automation)?;
     let now = shared.automations.now();
@@ -426,34 +436,39 @@ async fn run_now(
 ///
 /// # Errors
 ///
-/// The [`AutomationFailure`] for the first check that fails, or
-/// [`AutomationFailure::StoreFailed`] when the store can't be read.
+/// [`Denied`] with the [`AutomationFailure`] for the first check that fails, or
+/// with [`AutomationFailure::StoreFailed`] when the store can't be read.
 fn check_runnable(
     shared: &Shared,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<(), AutomationFailure> {
+) -> Result<(), Denied> {
     let declared = declared_of(shared, project, automation)
         .ok_or(AutomationFailure::Unknown { automation })?;
-    permit(shared, project, automation, Some(declared.fingerprint()))
+    let fingerprint = declared.action.fingerprint(&links::picked(shared, project));
+    permit(shared, project, automation, Some(fingerprint))
         .map_err(|refused| refusal(shared, automation, refused))?;
     match store::active(&shared.state.store(), project).map_err(store_failed)? {
-        Some((running, _)) => Err(AutomationFailure::Busy { running }),
+        Some((running, _)) => Err(AutomationFailure::Busy { running }.into()),
         None => Ok(()),
     }
 }
 
-/// What the user is told when [`run::start`] refused.
-fn refusal(shared: &Shared, automation: AutomationName, refused: Refused) -> AutomationFailure {
-    match refused {
+/// What the user is told in `shared` when [`run::start`] refused `automation`
+/// with `refused`: the compute queue's own refusal as it is, anything else as
+/// an [`AutomationFailure`].
+fn refusal(shared: &Shared, automation: AutomationName, refused: Refused) -> Denied {
+    let failure = match refused {
         Refused::Busy { running } => AutomationFailure::Busy { running },
         Refused::Unknown => AutomationFailure::Unknown { automation },
         Refused::Off => AutomationFailure::Off { automation },
         Refused::Changed | Refused::NotDue => AutomationFailure::Changed { automation },
-        Refused::Fetch(reason) | Refused::Queue(reason) => AutomationFailure::NoCheckout { reason },
+        Refused::Fetch(reason) => AutomationFailure::NoCheckout { reason },
         Refused::Store => AutomationFailure::StoreFailed,
+        Refused::Queue(failure) => return Denied::Failed(failure),
         Refused::Held(held) => runner::refusal(shared, held),
-    }
+    };
+    Denied::Refused(failure)
 }
 
 /// `Logs`: a run's record and the end of its log.

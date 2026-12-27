@@ -10,6 +10,7 @@
 use std::fs;
 
 use crate::support::{Fixture, add_project, create, new_workspace};
+use ensemblr_core::integrations::{IssueLink, LinkChange, LinkKind, LinkTracker};
 use ensemblr_core::layers::prompts::PromptKey;
 use ensemblr_core::layers::{PersonalSetting, Provenance};
 use ensemblr_core::permission::PermissionMode;
@@ -19,7 +20,10 @@ use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
     LayerValue, RepoFile, RepoKey, RepoKeyView, RepoSettingsView, SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Request, Response, SourceRequest};
+use ensemblr_protocol::{
+    IntegrationsRequest, IntegrationsResponse, LinkSource, Request, Response, SourceRequest,
+    TrackerLinksInfo,
+};
 use serde_json::json;
 
 const CONCIERGE: &str =
@@ -153,5 +157,76 @@ async fn a_device_at_the_settings_path_reads_as_missing() {
     let view = view(&daemon, project, None).await;
 
     assert_eq!(view.file, RepoFile::Missing);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_workspace_without_a_worktreeinclude_shows_the_checkouts() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    let (workspace, _) = create(
+        &daemon,
+        new_workspace(project, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    fs::write(fixture.root.join(".worktreeinclude"), "local.env\n").unwrap();
+
+    let shown = view(&daemon, project, Some(workspace.id)).await;
+
+    assert_eq!(
+        key(&shown, RepoKey::FilesToCopy).effective,
+        Some(LayerValue {
+            provenance: Provenance::WorktreeInclude,
+            value: json!(["local.env"]),
+        })
+    );
+    daemon.close();
+}
+
+#[tokio::test]
+async fn picked_issue_links_win_over_the_file_and_survive_a_restart() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(fixture.root.join(".ensemblr")).unwrap();
+    let file = "[linear]\nteams = [\"ENG\"]\n\n[kaneo]\nprojects = [\"web\"]\n";
+    fs::write(fixture.root.join(FILE), file).unwrap();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    let next = IssueLink {
+        kind: LinkKind::Project,
+        id: "next".to_owned(),
+        name: "Ensemblr Next".to_owned(),
+        teams: Vec::new(),
+    };
+    let answer = daemon
+        .request(Request::Integrations(
+            IntegrationsRequest::ChangeIssueLinks {
+                project,
+                tracker: LinkTracker::Linear,
+                change: LinkChange::Add { link: next },
+            },
+        ))
+        .await;
+    assert_eq!(answer, Ok(Response::Done));
+    daemon.close();
+
+    let daemon = fixture.open();
+    let answer = daemon
+        .request(Request::Integrations(IntegrationsRequest::IssueLinks {
+            project,
+        }))
+        .await;
+
+    let Ok(Response::Integrations(IntegrationsResponse::IssueLinks { info })) = answer else {
+        panic!("not the links: {answer:?}")
+    };
+    let ids = |part: &TrackerLinksInfo| -> Vec<String> {
+        part.rows.iter().map(|row| row.id.clone()).collect()
+    };
+    assert_eq!(info.linear.source, LinkSource::Picked);
+    assert_eq!(ids(&info.linear), ["ENG", "next"]);
+    assert_eq!(info.kaneo.source, LinkSource::File);
+    assert_eq!(ids(&info.kaneo), ["web"]);
     daemon.close();
 }

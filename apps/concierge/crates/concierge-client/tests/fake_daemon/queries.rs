@@ -84,16 +84,7 @@ async fn find_files_returns_the_matches_the_daemon_answers_with() {
 #[tokio::test]
 async fn a_harness_model_thinking_level_and_attachments_reach_the_daemon_as_asked() {
     let daemon = FakeDaemon::bind();
-    let server = async {
-        let mut peer = daemon.accept().await;
-        let mut requests = Vec::new();
-        for _ in 0..4 {
-            let frame = peer.request().await;
-            requests.push(frame.request);
-            peer.respond(frame.id, Response::Done).await;
-        }
-        (peer, requests)
-    };
+    let server = daemon.answer_done(4);
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         client.set_harness(task_id(), Harness::Codex).await.unwrap();

@@ -30,6 +30,7 @@ async fn the_bridge_task_reaches_the_daemon_and_a_refusal_comes_back() {
             Failure {
                 kind: FailureKind::Archived,
                 message: "that Task is archived".to_owned(),
+                sign_in: None,
             },
         )
         .await;

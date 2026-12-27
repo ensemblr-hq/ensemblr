@@ -20,7 +20,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use serde_json::json;
 
-use super::pane::{Blank, PaneContext};
+use super::pane::{PaneContext, blank};
 use super::row::form::{Form, stack};
 use super::row::setting_row_over;
 use crate::model::settings::Pane;
@@ -29,12 +29,12 @@ use crate::strings::appearance as words;
 use crate::strings::settings_rows as rows;
 use crate::ui::status_mark::status_mark;
 
-/// The pane.
+/// The pane, built for `context` in `window` through `cx`. It reads the
+/// installed fonts once for the visit: listing them asks the system.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let Some(config) = context.config.clone() else {
-        return Blank::view(cx);
+        return blank(cx);
     };
-    // Read once for the visit: listing the fonts asks the system.
     let fonts: BTreeSet<String> = cx.text_system().all_font_names().into_iter().collect();
     cx.new(|cx| AppearancePane {
         form: Form::new(Pane::Appearance, config, window, cx),

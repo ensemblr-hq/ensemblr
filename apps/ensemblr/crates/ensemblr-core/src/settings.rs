@@ -16,10 +16,12 @@ use serde::{Deserialize, Serialize};
 use crate::automation::AutomationName;
 use crate::automation::declaration::Automation;
 use crate::automation::pickup::PickupSettings;
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, DiagnosticCode};
 use crate::forge::ForgeSetting;
+use crate::integrations::LinkTracker;
 
 mod edit;
+pub use edit::icon_name;
 mod parse;
 mod pickup;
 mod splice;
@@ -44,29 +46,26 @@ pub struct RepoSettings {
     /// `[environment_variables]`, for the repository's agents, run scripts
     /// and terminals.
     pub environment_variables: Option<BTreeMap<String, String>>,
-    /// `[git]`.
     pub git: GitSettings,
-    /// `[scripts]`.
     pub scripts: Scripts,
     /// `[infisical]`, when both of its required keys are there.
     pub infisical: Option<Infisical>,
     /// `[linear] teams` (phase 14).
     pub linear_teams: Option<Vec<String>>,
-    /// `[linear] projects`: the project names or ids that narrow
-    /// `linear.teams` for issue pickup (ADR 0275).
+    /// `[linear] projects`: the names or ids of the Linear projects whose
+    /// issues belong here, in `linear.teams` alone when that names any
+    /// (ADR 0278).
     #[serde(default)]
     pub linear_projects: Option<Vec<String>>,
     /// `[kaneo] projects`, empty meaning every reachable project.
     #[serde(default)]
     pub kaneo_projects: Vec<crate::integrations::KaneoProjectClaim>,
-    /// `[prompts]`.
     pub prompts: Prompts,
     /// `[automations.<name>]`: what the daemon does on an interval once the
     /// user turns it on (ADR 0250, 0275).
     pub automations: BTreeMap<AutomationName, Automation>,
 }
 
-/// `[git]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitSettings {
     /// `branch_from`: what new Workspaces fork from.
@@ -90,7 +89,6 @@ pub struct GitSettings {
     pub forge: Option<ForgeSetting>,
 }
 
-/// `[scripts]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scripts {
     /// `setup`: runs when a Workspace opens, unless its fingerprint is
@@ -102,7 +100,6 @@ pub struct Scripts {
     /// one script named `run`, the default, when no `[scripts.run.<name>]`
     /// table exists.
     pub run: Vec<RunScript>,
-    /// `run_mode`.
     pub run_mode: Option<RunMode>,
     /// `auto_run_after_setup` (phase 9).
     pub auto_run_after_setup: Option<bool>,
@@ -135,7 +132,6 @@ pub struct RunScript {
     pub available_in: Option<Vec<String>>,
 }
 
-/// `run_mode`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunMode {
@@ -150,120 +146,63 @@ pub enum RunMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RunIcon {
-    /// `activity`
     Activity,
-    /// `badge-check`
     BadgeCheck,
-    /// `blocks`
     Blocks,
-    /// `book-open`
     BookOpen,
-    /// `box`
     Box,
-    /// `bug`
     Bug,
-    /// `calculator`
     Calculator,
-    /// `cloud`
     Cloud,
-    /// `code`
     Code,
-    /// `cog`
     Cog,
-    /// `component`
     Component,
-    /// `container`
     Container,
-    /// `cpu`
     Cpu,
-    /// `database`
     Database,
-    /// `download`
     Download,
-    /// `eye`
     Eye,
-    /// `file-code`
     FileCode,
-    /// `flame`
     Flame,
-    /// `flask-conical`
     FlaskConical,
-    /// `folder`
     Folder,
-    /// `gauge`
     Gauge,
-    /// `git-branch`
     GitBranch,
-    /// `git-merge`
     GitMerge,
-    /// `git-pull-request`
     GitPullRequest,
-    /// `globe`
     Globe,
-    /// `hammer`
     Hammer,
-    /// `hard-drive`
     HardDrive,
-    /// `key`
     Key,
-    /// `layers`
     Layers,
-    /// `layout-dashboard`
     LayoutDashboard,
-    /// `list-checks`
     ListChecks,
-    /// `lock`
     Lock,
-    /// `microscope`
     Microscope,
-    /// `monitor`
     Monitor,
-    /// `network`
     Network,
-    /// `package`
     Package,
-    /// `paintbrush`
     Paintbrush,
-    /// `palette`
     Palette,
-    /// `play`
     #[default]
     Play,
-    /// `plug`
     Plug,
-    /// `refresh-cw`
     RefreshCw,
-    /// `repeat`
     Repeat,
-    /// `rocket`
     Rocket,
-    /// `search`
     Search,
-    /// `send`
     Send,
-    /// `server`
     Server,
-    /// `settings`
     Settings,
-    /// `shield-check`
     ShieldCheck,
-    /// `smartphone`
     Smartphone,
-    /// `sparkles`
     Sparkles,
-    /// `terminal`
     Terminal,
-    /// `test-tube`
     TestTube,
-    /// `timer`
     Timer,
-    /// `trending-up`
     TrendingUp,
-    /// `upload`
     Upload,
-    /// `wrench`
     Wrench,
-    /// `zap`
     Zap,
 }
 
@@ -342,7 +281,6 @@ pub struct Infisical {
     pub path: Option<String>,
     /// `recursive`; false when unset.
     pub recursive: Option<bool>,
-    /// `site_url`.
     pub site_url: Option<String>,
     /// `project_name`, for display.
     pub project_name: Option<String>,
@@ -361,7 +299,6 @@ pub struct Prompts {
     pub resolve_conflicts: Option<String>,
     /// `branch_rename` (`branch_naming`, `branchNaming`, `branchRename`).
     pub branch_rename: Option<String>,
-    /// `general`.
     pub general: Option<String>,
 }
 
@@ -372,6 +309,38 @@ pub struct Parsed {
     pub settings: RepoSettings,
     /// One per offending key, in the file's order.
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Parsed {
+    /// Where the problem is that keeps a list of what the file links for
+    /// `tracker` from being read, the first of them: the list, an entry of it,
+    /// the table it is in, or `$` for a file that doesn't parse. `None` when
+    /// every list was read or left out.
+    ///
+    /// # Remarks
+    ///
+    /// Linear's two lists narrow each other, so one alone would take issues the
+    /// file leaves out. Whoever acts on them asks this first.
+    #[must_use]
+    pub fn unread_links(&self, tracker: LinkTracker) -> Option<&str> {
+        let (table, lists): (_, &[&str]) = match tracker {
+            LinkTracker::Linear => ("$.linear", &["$.linear.teams", "$.linear.projects"]),
+            LinkTracker::Kaneo => ("$.kaneo", &["$.kaneo.projects"]),
+        };
+        let is_of = |path: &str, list: &str| {
+            path.strip_prefix(list)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
+        };
+        self.diagnostics
+            .iter()
+            .filter(|found| {
+                matches!(found.code, DiagnosticCode::Unparseable { .. })
+                    || found.path == table
+                    || lists.iter().any(|list| is_of(&found.path, list))
+            })
+            .map(|found| found.path.as_str())
+            .next()
+    }
 }
 
 /// The settings `text` holds.

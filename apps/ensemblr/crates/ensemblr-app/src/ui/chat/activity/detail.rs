@@ -50,6 +50,7 @@ pub(super) fn launching_call(
 /// The detail of `view`, with the heights `plan` gives its output and
 /// command. `ended` is set when the task left the list while its output
 /// stays open, for its last read.
+/// `handles` are the popover's and `cx` reads the theme and the timeline.
 pub(super) fn detail(
     handles: &Handles,
     view: &BackgroundTaskView,
@@ -71,13 +72,9 @@ pub(super) fn detail(
     } else {
         stop_control(view, capabilities, request, held.activity().stale)
     };
-    let cut_note = match &output {
-        OutputView::Text { note, .. } => note.clone(),
-        _ => None,
-    };
-    let copy = match &output {
-        OutputView::Text { text, .. } => Some(text.clone()),
-        _ => None,
+    let (cut_note, copy) = match &output {
+        OutputView::Text { text, note } => (note.clone(), Some(text.clone())),
+        _ => (None, None),
     };
     v_flex()
         .when(plan.tight, |column| column.gap_1().pt_1())
@@ -190,7 +187,13 @@ fn at_bottom(scroll: &ScrollHandle) -> bool {
     scroll.offset().y + scroll.max_offset().y <= px(AT_BOTTOM)
 }
 
-/// What the output area shows.
+/// What the output area shows: `output` as `plan` sizes it, `show_call` the
+/// call a sub-agent's sentence scrolls to, `handles` the popover's, `cx` the
+/// theme.
+///
+/// Anything but a tail parks the scroll at the end it last had: the handle
+/// keeps that length until it is laid out again, so the next tail is taken to
+/// be followed rather than scrolled up.
 fn output_area(
     handles: &Handles,
     output: OutputView,
@@ -206,7 +209,8 @@ fn output_area(
         })
     };
     if !matches!(output, OutputView::Text { .. }) {
-        handles.output_scroll.set_offset(point(px(0.), px(0.)));
+        let end = handles.output_scroll.max_offset().y;
+        handles.output_scroll.set_offset(point(px(0.), -end));
     }
     match output {
         OutputView::NoOutput(reason) => match show_call {
@@ -264,10 +268,7 @@ fn output_area(
             .into_any_element(),
         OutputView::Text { text, .. } => {
             let lines: Vec<&str> = text.lines().collect();
-            v_flex()
-                .gap_1()
-                .child(tail_box(handles, &lines, plan, cx))
-                .into_any_element()
+            tail_box(handles, &lines, plan, cx)
         }
     }
 }
@@ -374,6 +375,7 @@ fn visible_reason(stop: StopControl) -> Option<&'static str> {
 /// cut tail, cut to the room and whole in its tooltip; then Copy (shown only for a task that has output)
 /// and Stop at the right. Copy is neutral; Stop is a ghost button in failed
 /// text, last, and plain `disabled` ink while it is off.
+/// `handles` are the popover's, `view` the task, `stop` what Stop does, `cx` the theme.
 fn footer(
     handles: &Handles,
     view: &BackgroundTaskView,
@@ -384,7 +386,6 @@ fn footer(
     let id = view.task.id.clone();
     let run = view.run.clone();
     let timeline = handles.timeline.clone();
-    let cut = cut_note.is_some();
     let kept = cut_note.clone();
     let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
@@ -413,7 +414,11 @@ fn footer(
                     .dense()
                     .outline()
                     .icon(IconName::Copy)
-                    .label(if cut { words::COPY_TAIL } else { words::COPY })
+                    .label(if kept.is_some() {
+                        words::COPY_TAIL
+                    } else {
+                        words::COPY
+                    })
                     .disabled(copy.is_none())
                     .tip(Tip::new(match (&copy, &kept) {
                         (None, _) => words::COPY_OFF.to_string(),
@@ -446,7 +451,10 @@ fn footer(
 
 #[cfg(test)]
 mod tests {
+    use gpui::{Context, Render, TestAppContext, Window};
+
     use super::*;
+    use crate::state::chat::timeline::tests::timeline;
 
     #[test]
     fn stop_says_its_reason_in_words_except_lost_contact() {
@@ -460,5 +468,69 @@ mod tests {
         );
         assert_eq!(visible_reason(StopControl::Available), None);
         assert_eq!(visible_reason(StopControl::Stopping), None);
+    }
+
+    /// The output area alone in a window, showing `text` or, with none, the
+    /// first read on its way.
+    struct Tail {
+        handles: Handles,
+        text: Option<String>,
+    }
+
+    impl Render for Tail {
+        /// The output area as the detail draws it for `self.text`, `cx` the
+        /// theme.
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            let output = self
+                .text
+                .clone()
+                .map_or(OutputView::Loading, |text| OutputView::Text {
+                    text,
+                    note: None,
+                });
+            let plan = Plan {
+                list: 0.,
+                lines: 4,
+                tight: false,
+                reserved: false,
+            };
+            output_area(&self.handles, output, plan, None, cx)
+        }
+    }
+
+    /// Twenty lines of output starting `name`, more than the box shows.
+    fn long(name: &str) -> String {
+        [name; 20].join("\n")
+    }
+
+    #[gpui::test]
+    fn another_tasks_tail_is_followed_after_the_loading_frame(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let timeline = timeline(cx);
+        let scroll = ScrollHandle::new();
+        let kept = scroll.clone();
+        let (tail, cx) = cx.add_window_view(move |_, cx| Tail {
+            handles: Handles {
+                timeline,
+                list_focus: cx.focus_handle(),
+                list_scroll: ScrollHandle::new(),
+                output_scroll: kept,
+                last: std::rc::Rc::default(),
+                scrolled: std::rc::Rc::default(),
+                top: std::rc::Rc::default(),
+            },
+            text: Some(long("first")),
+        });
+        let second = Some(long("second"));
+        for text in [Some(long("first")), None, second.clone(), second] {
+            tail.update(cx, |tail, cx| {
+                tail.text = text;
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+
+        assert!(scroll.offset().y < px(0.), "the box shows the tail's top");
+        assert!(scroll.offset().y + scroll.max_offset().y <= px(AT_BOTTOM));
     }
 }

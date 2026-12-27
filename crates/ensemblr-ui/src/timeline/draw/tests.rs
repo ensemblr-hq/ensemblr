@@ -610,3 +610,22 @@ fn a_click_on_stored_text_hands_its_file_to_the_app(cx: &mut TestAppContext) {
         )]
     );
 }
+
+#[gpui::test]
+fn an_output_longer_than_the_shown_lines_says_the_rest_is_hidden(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    for (lines, hidden) in [(40, false), (100, true)] {
+        let mut call = ToolCall::new(ToolKind::Shell, "Ran");
+        call.output_head = Some("x\n".repeat(lines).into());
+        call.open = true;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Rows {
+                column: Column::new(Preset::ensemblr(), Actions::default()),
+                lines: vec![line("o", Entry::Tool(call))],
+            });
+            Root::new(view, window, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("output-cut").is_some(), hidden, "{lines}");
+    }
+}

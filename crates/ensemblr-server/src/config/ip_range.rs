@@ -1,7 +1,6 @@
 //! IP addresses and CIDR ranges in the config file, such as `"::1"` or
 //! `"172.16.0.0/12"`.
 
-use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 
@@ -86,16 +85,6 @@ fn mask(address: IpAddr, prefix: u8) -> IpAddr {
     }
 }
 
-impl fmt::Display for IpRange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.prefix == bits(self.network) {
-            write!(f, "{}", self.network)
-        } else {
-            write!(f, "{}/{}", self.network, self.prefix)
-        }
-    }
-}
-
 /// Text that isn't an IP address or a CIDR range.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
@@ -163,8 +152,7 @@ mod tests {
         let one = range("127.0.0.1");
         assert!(one.contains(ip("127.0.0.1")));
         assert!(!one.contains(ip("127.0.0.2")));
-        assert_eq!(one.to_string(), "127.0.0.1");
-        assert_eq!(range("10.1.2.3/8").to_string(), "10.0.0.0/8");
+        assert_eq!(range("10.1.2.3/8"), range("10.0.0.0/8"));
     }
 
     #[test]

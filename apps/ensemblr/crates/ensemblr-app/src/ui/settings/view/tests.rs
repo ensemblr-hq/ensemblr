@@ -2,24 +2,32 @@
 //! inside it first, then leaves it; the title band stays over it.
 
 use ensemblr_ui::theme::{self, Look};
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, WindowControls};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
-use ensemblr_client::WorkspacesEvent;
+use std::sync::{Arc, Mutex};
+
+use ensemblr_client::integrations::{IssueLinksInfo, LinkReach, LinkSource};
+use ensemblr_client::settings::RepoFile;
+use ensemblr_client::{Client, WorkspacesEvent};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::integrations::LinkKind;
+use serde_json::json;
 
 use crate::model::environment::Reach;
 use crate::model::onboarding::testing::snapshot;
 use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::project_id;
 use crate::model::{Connection, View};
+use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::state::app::Feed;
 use crate::state::environments::{EnvironmentConn, Slot};
+use crate::state::fake_daemon::{FakeDaemon, overview, wait_until_window};
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
 use crate::ui::settings::header::{ElsewhereFixture, StartEditing};
+use crate::ui::snapshots::issue_links::{row, tracker};
 
 /// The Main window on Settings → General, offline, its keys bound.
 fn settings(cx: &mut TestAppContext) -> (Entity<AppState>, &mut VisualTestContext) {
@@ -67,18 +75,9 @@ fn settings_over(
             config.receive(snapshot(Some("2026-10-01T09:00:00Z")), cx);
         });
     }
-    let chrome = Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    };
+    let chrome = crate::ui::cutover::tests::linux();
     let layout = cx.new(|_| Layout::in_memory());
     let shown = app.clone();
-    // Under a Root, as the app opens it, so the window can hold a dialog.
     let (_, cx) = cx.add_window_view(|window, cx| {
         let main = cx.new(|cx| MainWindow::new(shown, layout, chrome, window, cx));
         gpui::base::Root::new(main, window, cx)
@@ -326,4 +325,82 @@ fn the_broken_file_banner_is_the_shown_environments(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("settings-unparseable").is_none());
+}
+
+/// A daemon whose every repository takes issues from the Linear project `linked`
+/// names at the time, alone, or from none.
+fn linking(linked: &Arc<Mutex<Option<&'static str>>>) -> FakeDaemon {
+    let linked = Arc::clone(linked);
+    FakeDaemon::start(move |request| match request["integrations"].as_str() {
+        Some("issue_links") => {
+            let name = *linked.lock().expect("no test thread panicked holding it");
+            json!({"ok": {"type": "integrations", "integrations": "issue_links",
+                "info": links_to(name)}})
+        }
+        _ => overview(&[], &[]),
+    })
+}
+
+/// How many times `fake` was asked for the links of the Project numbered
+/// `project`.
+fn links_asked(fake: &FakeDaemon, project: u128) -> usize {
+    let id = json!(project_id(project));
+    fake.requests("integrations")
+        .iter()
+        .filter(|request| request["integrations"] == "issue_links" && request["project"] == id)
+        .count()
+}
+
+/// The two repositories of Studio, whose links are what `linked` names for
+/// both, asked for by the Issues pane as Settings moves between them.
+#[gpui::test]
+fn the_issues_pane_asks_only_while_it_shows_and_afresh_each_time(cx: &mut TestAppContext) {
+    let linked = Arc::new(Mutex::new(None));
+    let fake = linking(&linked);
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), "settings tests"))
+        .expect("the fake answers");
+    let app = AppState::two_environments()
+        .with_io(&Io::new(runtime.handle().clone()))
+        .with_environment_client(studio_id(), client);
+    FakeDaemon::allow(cx);
+    let (app, cx) = settings_over(app, cx);
+    let show = |project: u128, cx: &mut VisualTestContext| {
+        let route = Route {
+            pane: Pane::RepoIssues,
+            project: Some(project_id(project)),
+        };
+        app.update(cx, |app, cx| app.show(View::Settings(route), cx));
+    };
+    let asked = |project| links_asked(&fake, project);
+    show(101, cx);
+    wait_until_window(cx, |_| asked(101) == 1);
+    show(102, cx);
+    wait_until_window(cx, |_| asked(102) == 1);
+
+    fake.trackers_changed();
+    wait_until_window(cx, |_| asked(102) == 2);
+    *linked.lock().expect("no test thread panicked holding it") = Some("Next");
+    show(101, cx);
+
+    wait_until_window(cx, |_| {
+        ensemblr_ui::probe::bounds("issue-links-remove-linear-0").is_some()
+    });
+    assert_eq!(asked(101), 2, "the pane out of sight asked nothing");
+}
+
+/// The links of a repository that takes issues from the Linear project `name`
+/// alone, or from none.
+fn links_to(name: Option<&str>) -> IssueLinksInfo {
+    let rows = name
+        .map(|name| row(LinkKind::Project, name, "", name, "Acme"))
+        .into_iter()
+        .collect();
+    IssueLinksInfo {
+        file: RepoFile::Missing,
+        reach: LinkReach::OutsideFleet,
+        linear: tracker(LinkSource::Picked, rows, Vec::new(), Vec::new()),
+        kaneo: tracker(LinkSource::Nowhere, Vec::new(), Vec::new(), Vec::new()),
+    }
 }

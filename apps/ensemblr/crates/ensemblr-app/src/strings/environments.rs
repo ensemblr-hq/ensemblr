@@ -72,11 +72,8 @@ pub(crate) const REMOVE_OK: Msg = msg("environments-remove-ok");
 
 /// How an Environment stands, as the chip says.
 pub(crate) const STATE_READY: Msg = msg("environments-state-ready");
-/// Connecting.
 pub(crate) const STATE_CONNECTING: Msg = msg("environments-state-connecting");
-/// Can't be reached.
 pub(crate) const STATE_UNREACHABLE: Msg = msg("environments-state-unreachable");
-/// Needs an update.
 pub(crate) const STATE_UPDATE: Msg = msg("environments-state-update");
 
 /// The Duplicate state.
@@ -92,17 +89,13 @@ pub(crate) const ADD_TITLE: Msg = msg("environments-add-title");
 pub(crate) const EDIT_TITLE: Msg = msg("environments-edit-title");
 /// What it is.
 pub(crate) const ADD_BODY: Msg = msg("environments-add-body");
-/// Field label.
 pub(crate) const FIELD_HOST: Msg = msg("environments-field-host");
 /// Its placeholder.
 pub(crate) const FIELD_HOST_PLACEHOLDER: Msg = msg("environments-field-host-placeholder");
-/// Field label.
 pub(crate) const FIELD_USER: Msg = msg("environments-field-user");
-/// Field label.
 pub(crate) const FIELD_PORT: Msg = msg("environments-field-port");
 /// Placeholder.
 pub(crate) const FIELD_OPTIONAL: Msg = msg("environments-field-optional");
-/// Field label.
 pub(crate) const FIELD_KEY: Msg = msg("environments-field-key");
 /// The key file's picker.
 pub(crate) const KEY_CHOOSE: Msg = msg("environments-key-choose");

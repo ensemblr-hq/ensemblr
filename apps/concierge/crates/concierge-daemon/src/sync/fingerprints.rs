@@ -18,6 +18,7 @@ use ensemblr_sync::wire::{MachineToken, SharedEvent};
 
 use super::{ServerSession, session_for};
 use crate::registry::{Shared, internal};
+use crate::store::StoreFailure;
 
 /// The meta key, one per Account, of the public key this Machine pinned for
 /// an Account no invitation it holds pinned.
@@ -38,7 +39,7 @@ struct Member {
 /// # Errors
 ///
 /// A [`Failure`] when the Task's Account isn't one this Machine is signed
-/// in to, or the store can't be read.
+/// in to, or the store can't be read or written.
 pub(crate) async fn collaborator_keys(
     shared: &Shared,
     task: TaskId,
@@ -96,7 +97,9 @@ pub(crate) async fn collaborator_keys(
         } else {
             let pinned = match member.pinned {
                 Some(pinned) => Some(pinned),
-                None => pin(shared, member.account, current.as_deref()).await,
+                None => pin(shared, member.account, current.as_deref())
+                    .await
+                    .map_err(|error| internal(&error))?,
             };
             fingerprint(pinned.as_deref(), current.as_deref())
         };
@@ -115,6 +118,11 @@ pub(crate) async fn collaborator_keys(
 /// Machine pinned for each, or else the one the server hands out now,
 /// pinned from here on. An Account whose key can't be had is left out, and
 /// the keys it sealed wait for a later pull.
+///
+/// The senders of the keys still waiting count too: a lookup that failed once
+/// is tried again with the next page, not only with another seal. `shared` is
+/// the daemon, `client` and `token` reach the server, `account` is the one the
+/// keys are sealed to and `events` the page.
 pub(super) async fn sender_keys(
     shared: &Shared,
     client: &SyncClient,
@@ -122,8 +130,6 @@ pub(super) async fn sender_keys(
     account: AccountId,
     events: &[SharedEvent],
 ) -> HashMap<AccountId, PublicKey> {
-    // Those of the keys still waiting count too: a lookup that failed once
-    // is tried again with the next page, not only with another seal.
     let waiting = match shared
         .store
         .read(move |reader| super::inbound::waited(reader, account))
@@ -151,18 +157,26 @@ pub(super) async fn sender_keys(
     senders.dedup();
     let mut keys = HashMap::new();
     for sender in senders {
-        let name = super::account_key(PINNED_KEY, sender);
-        let mut pinned = shared.store.meta(&name).await.ok().flatten();
-        if pinned.is_none() {
-            let current = match client.account_by_id(token, sender).await {
-                Ok(found) => found.public_key,
-                Err(error) => {
-                    tracing::debug!(%sender, %error, "couldn't ask the server for an Account's key");
-                    None
-                }
-            };
-            pinned = pin(shared, sender, current.as_deref()).await;
-        }
+        let pinned = match pin(shared, sender, None).await {
+            Ok(None) => {
+                let current = match client.account_by_id(token, sender).await {
+                    Ok(found) => found.public_key,
+                    Err(error) => {
+                        tracing::debug!(%sender, %error, "couldn't ask the server for an Account's key");
+                        None
+                    }
+                };
+                pin(shared, sender, current.as_deref()).await
+            }
+            pinned => pinned,
+        };
+        let pinned = match pinned {
+            Ok(pinned) => pinned,
+            Err(error) => {
+                tracing::warn!(%sender, %error, "couldn't pin an Account's key, so what it sealed waits");
+                continue;
+            }
+        };
         match pinned.as_deref().map(PublicKey::from_base64) {
             Some(Ok(key)) => {
                 keys.insert(sender, key);
@@ -190,26 +204,32 @@ async fn current_key(session: &ServerSession, email: &EmailAddress) -> Option<St
 }
 
 /// The key this Machine pinned for `account`, pinning `current` if it had
-/// none.
+/// none. `shared` holds the store. `None` when there is no pin and no
+/// `current` to make one of.
+///
+/// # Errors
+///
+/// A [`StoreFailure`] when the pin can't be read or kept: a key that can't
+/// be pinned mustn't be trusted, or a later one the server swapped in would
+/// pass for the first.
 pub(crate) async fn pin(
     shared: &Shared,
     account: AccountId,
     current: Option<&str>,
-) -> Option<String> {
+) -> Result<Option<String>, StoreFailure> {
     let name = super::account_key(PINNED_KEY, account);
-    let pinned = shared.store.meta(&name).await.ok().flatten();
+    let pinned = shared.store.meta(&name).await?;
     if pinned.is_some() {
-        return pinned;
+        return Ok(pinned);
     }
-    let current = current?.to_owned();
-    let kept = shared
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    shared
         .store
-        .append_with_meta(Vec::new(), vec![(name, current.clone())])
-        .await;
-    if let Err(error) = kept {
-        tracing::warn!(%error, "couldn't pin an Account's key");
-    }
-    Some(current)
+        .append_with_meta(Vec::new(), vec![(name, current.to_owned())])
+        .await?;
+    Ok(Some(current.to_owned()))
 }
 
 /// The fingerprint of `trusted`, or of `current` when nothing is trusted
@@ -227,14 +247,83 @@ fn fingerprint(trusted: Option<&str>, current: Option<&str>) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
+    use concierge_core::AccountId;
     use ensemblr_crypto::{AccountKey, CollaboratorKeyPair};
+    use uuid::Uuid;
 
-    use super::fingerprint;
+    use super::{PINNED_KEY, fingerprint, pin};
+    use crate::layout::Layout;
+    use crate::registry::Shared;
+    use crate::store::StoreHandle;
 
     fn public(byte: u8) -> String {
         CollaboratorKeyPair::of(&AccountKey::from_bytes([byte; 32]))
             .public()
             .to_base64()
+    }
+
+    /// A state over a fresh store, and a second connection to its database
+    /// to break the meta table with.
+    ///
+    /// Returns the temporary directory, the state and the connection.
+    fn broken() -> (tempfile::TempDir, Shared, rusqlite::Connection) {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("concierge.db");
+        let (store, _thread) = StoreHandle::open(&database).unwrap();
+        let path = directory.path().to_owned();
+        let shared = Shared::for_tests(
+            store,
+            Layout::new(path.clone(), path.clone()),
+            path,
+            "none in this test",
+            0,
+        );
+        let raw = rusqlite::Connection::open(&database).unwrap();
+        (directory, shared, raw)
+    }
+
+    /// The bytes the database holds under `name`, in hex.
+    ///
+    /// `raw` is a connection to the store's database. Returns the value.
+    fn held(raw: &rusqlite::Connection, name: &str) -> String {
+        raw.query_row(
+            "SELECT hex(CAST(value AS BLOB)) FROM meta WHERE key = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Text that isn't UTF-8 fails to read as a string.
+    #[tokio::test]
+    async fn a_pin_that_cant_be_read_isnt_replaced_by_the_key_the_server_gives_now() {
+        let (_directory, shared, raw) = broken();
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+        let name = crate::sync::account_key(PINNED_KEY, account);
+        raw.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, CAST(X'FF' AS TEXT))",
+            [&name],
+        )
+        .unwrap();
+
+        let pinned = pin(&shared, account, Some(&public(2))).await;
+
+        assert!(pinned.is_err(), "{pinned:?}");
+        assert_eq!(held(&raw, &name), "FF");
+    }
+
+    #[tokio::test]
+    async fn a_key_that_cant_be_pinned_isnt_trusted() {
+        let (_directory, shared, raw) = broken();
+        raw.execute_batch(
+            "CREATE TRIGGER no_meta BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+        let account = AccountId::from_uuid(Uuid::from_u128(1));
+
+        let pinned = pin(&shared, account, Some(&public(2))).await;
+
+        assert!(pinned.is_err(), "{pinned:?}");
     }
 
     #[test]

@@ -23,10 +23,10 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 
 use super::parts;
-use crate::model::review::checks::{forge_of, tally};
+use crate::model::review::checks::tally;
 use crate::model::review::merge::{Confirm, confirm, initial_method, method_for, methods, squash};
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 
 use crate::strings::failures;
@@ -137,11 +137,13 @@ impl MergeDialog {
     }
 
     /// The forge the dialog merges on: a GitLab project's policy in the
-    /// summary says so, else the panel's.
+    /// summary says so, else the Workspace's, as
+    /// [`ReviewState::forge_on`] reads it with `cx`. Returns `None` while
+    /// neither says.
     fn forge(&self, cx: &App) -> Option<Forge> {
         match &self.step {
             MergeStep::Summary(preview) if preview.merge_policy.is_some() => Some(Forge::Gitlab),
-            _ => forge_of(self.review.read(cx).shown().checks.as_deref()),
+            _ => self.review.read(cx).forge_on(self.workspace, cx),
         }
     }
 
@@ -166,6 +168,7 @@ impl MergeDialog {
     }
 
     /// Takes in GitHub's `answer`: the summary, or why there is none.
+    /// `cx` is the dialog's.
     pub(crate) fn receive(
         &mut self,
         answer: Result<Box<MergePreview>, ClientError>,
@@ -177,13 +180,15 @@ impl MergeDialog {
                 MergeStep::Summary(preview)
             }
             Err(error) => {
-                let why: SharedString = failures::of(&error).into();
+                let why: SharedString = failures::of_on(&error, self.forge(cx)).into();
                 let failure = crate::state::review::MergeFailure {
                     why: why.clone(),
                     command: failures::command(&error),
                 };
                 self.review.update(cx, |review, cx| {
-                    review.set_merge_failure(Some(failure), cx);
+                    if review.shown().workspace == self.workspace {
+                        review.set_merge_failure(Some(failure), cx);
+                    }
                 });
                 MergeStep::Failed(why)
             }
@@ -212,6 +217,8 @@ impl MergeDialog {
     /// the dialog is done once it merged.
     ///
     /// The new summary is of the same Workspace, whatever shows by then.
+    ///
+    /// `window` is where a toast shows, and `cx` is the dialog's context.
     fn merge_shown(
         &mut self,
         window: &mut Window,
@@ -255,7 +262,8 @@ impl MergeDialog {
                     dialog.ask(cx);
                 });
             } else {
-                cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
+                let said = crate::state::toast::refusal_on(&error, forge);
+                cx.update(|cx| toast(handle, said, cx));
             }
             Ok(false)
         })
@@ -520,6 +528,11 @@ impl Dialog for MergeDialog {
         }
     }
 
+    /// Merges as the summary stands, or asks for it again after a failure,
+    /// and says how it went in a toast in `window`, a refusal in the words of
+    /// the Project's forge.
+    ///
+    /// `cx` is the dialog's. Returns whether the dialog closes.
     fn submit(
         &mut self,
         window: &mut Window,

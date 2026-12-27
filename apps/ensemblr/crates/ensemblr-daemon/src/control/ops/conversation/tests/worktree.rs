@@ -3,12 +3,11 @@
 //! sub-agent starts opens. The cut's git work is `workspaces::children`'s.
 
 use ensemblr_control::{Code, Op, OpArgs};
-use ensemblr_core::bundle::GitOid;
 use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::worktree::{WorktreeEvent, WorktreeName};
-use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId};
+use ensemblr_core::worktree::WorktreeName;
+use ensemblr_core::{HarnessId, SessionId, WorktreeId};
 use ensemblr_event::Subject;
 use ensemblr_protocol::Failure;
 use serde_json::{Value, json};
@@ -18,21 +17,6 @@ use crate::control::ops::conversation::scope::Caller;
 use crate::control::ops::conversation::spawn::place;
 use crate::sessions::{self, Opened};
 use crate::workspaces::children;
-
-/// A live child recorded in the log only: no folder or branch behind it.
-fn child(world: &World, name: &str) -> WorktreeId {
-    let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
-    let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
-        worktree,
-        name: WorktreeName::new(name).unwrap(),
-        slug: name.to_owned(),
-        branch: BranchName::new(format!("ws--{name}")).unwrap(),
-        fork: GitOid::parse(&"b".repeat(40)).unwrap(),
-        cut_by: None,
-    });
-    crate::workspaces::record(&world.shared, world.workspace, &event, |_| Ok(())).unwrap();
-    worktree
-}
 
 /// A Manager of `root` recorded as working in `worktree`.
 fn manager_in(world: &World, root: SessionId, worktree: WorktreeId) -> SessionId {
@@ -102,7 +86,7 @@ async fn a_worktree_that_isnt_live_is_not_found() {
 async fn a_leaf_opens_where_its_manager_works() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
-    let parser = child(&world, "parser");
+    let parser = world.0.child("parser");
     let manager = manager_in(&world, root, parser);
     let origin = world.origin(manager);
     let caller = Caller::of(&world.shared, &origin).unwrap();
@@ -128,7 +112,7 @@ async fn a_leaf_opens_where_its_manager_works() {
 async fn an_empty_tab_opens_where_its_opener_works() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
-    let parser = child(&world, "parser");
+    let parser = world.0.child("parser");
     let manager = manager_in(&world, root, parser);
 
     let tab = world
@@ -247,7 +231,7 @@ async fn a_deferred_open_waiting_for_tab_order_refuses_a_discarded_child() {
 async fn a_summary_saved_from_a_child_answers_an_absolute_path() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;
-    let parser = child(&world, "parser");
+    let parser = world.0.child("parser");
     let manager = manager_in(&world, root, parser);
     let args = json!({ "title": "Parser", "summary": "Done." });
 
@@ -305,8 +289,13 @@ async fn a_childs_setup_carries_the_mark_of_the_session_that_cut_it() {
         )
     };
 
-    let by_session = cut("parser", Some(session)).await.unwrap().path;
-    let by_user = cut("lexer", None).await.unwrap().path;
+    let by_session = cut("parser", Some(session))
+        .await
+        .unwrap()
+        .summary
+        .path
+        .unwrap();
+    let by_user = cut("lexer", None).await.unwrap().summary.path.unwrap();
 
     let marked = recorded_mark(&by_session).await;
     assert!(

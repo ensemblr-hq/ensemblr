@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use ensemblr_base::capitalised;
 use ensemblr_client::settings::RepoKey;
 use ensemblr_core::layers::Provenance;
 use ensemblr_core::layers::prompts::PromptKey;
@@ -12,6 +13,7 @@ use ensemblr_core::settings::RunMode;
 use ensemblr_lang::Msg;
 use serde_json::Value;
 
+use crate::model::worktree_marks::cut_middle;
 use crate::strings::{msg, tr, tr_with};
 
 /// No Project is picked yet.
@@ -82,7 +84,6 @@ pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
 pub(crate) fn layer_line(provenance: Provenance, value: &str, winning: bool) -> String {
     let source = match provenance {
         Provenance::Personal => tr("repo-settings-layer-yours"),
-        Provenance::Committed => tr("repo-settings-source-committed"),
         other => source(other),
     };
     let args = [("source", source.into()), ("value", value.into())];
@@ -241,33 +242,23 @@ pub(crate) fn follow(fallback: Option<bool>) -> (String, &'static str) {
     (label.to_owned(), tr("repo-settings-follow-hint"))
 }
 
-/// A switch's own choice.
+/// Returns the label and hint of a switch's own choice, `on` or off.
 pub(crate) fn switch(on: bool) -> (&'static str, &'static str) {
-    if on {
-        (
-            tr("repo-settings-switch-on"),
-            tr("repo-settings-switch-hint"),
-        )
-    } else {
-        (
-            tr("repo-settings-switch-off"),
-            tr("repo-settings-switch-hint"),
-        )
-    }
+    (switch_label(on), tr("repo-settings-switch-hint"))
 }
 
-/// The same, writing the committed file.
+/// Returns the label and hint of the same choice, `on` or off, as it writes
+/// the committed file.
 pub(crate) fn committed_switch(on: bool) -> (&'static str, &'static str) {
+    (switch_label(on), tr("repo-settings-committed-switch-hint"))
+}
+
+/// Returns what a switch set `on` or off is called.
+fn switch_label(on: bool) -> &'static str {
     if on {
-        (
-            tr("repo-settings-switch-on"),
-            tr("repo-settings-committed-switch-hint"),
-        )
+        tr("repo-settings-switch-on")
     } else {
-        (
-            tr("repo-settings-switch-off"),
-            tr("repo-settings-committed-switch-hint"),
-        )
+        tr("repo-settings-switch-off")
     }
 }
 
@@ -293,24 +284,10 @@ pub(crate) fn on_branch(branch: &str) -> String {
 /// its menu, after "On branch ".
 const BRANCH_CHARS: usize = 30;
 
-/// [`on_branch`] on one line: a long branch cut in its middle, its start
-/// and its end kept.
+/// Returns [`on_branch`] on one line: a long `branch` cut in its middle, its
+/// start and its end kept.
 pub(crate) fn on_branch_short(branch: &str) -> String {
-    on_branch(&middle_cut(branch, BRANCH_CHARS))
-}
-
-/// `text` at most `most` characters, cut in its middle with an ellipsis.
-pub(crate) fn middle_cut(text: &str, most: usize) -> String {
-    let count = text.chars().count();
-    if count <= most || most < 3 {
-        return text.to_owned();
-    }
-    let kept = most - 1;
-    let head = kept / 2;
-    let tail = kept - head;
-    let start: String = text.chars().take(head).collect();
-    let end: String = text.chars().skip(count - tail).collect();
-    format!("{start}…{end}")
+    on_branch(&cut_middle(branch, BRANCH_CHARS))
 }
 
 /// No live Workspace to write `[scripts]` onto.
@@ -405,14 +382,10 @@ pub(crate) fn icon_tip(name: &str) -> String {
     tr_with("repo-settings-icon-tip", &[("icon", icon(name).into())])
 }
 
-/// The icon picker's name for an icon: `shield-check` reads "Shield check".
+/// Returns the icon picker's name for the icon `name`: `shield-check` reads
+/// "Shield check".
 pub(crate) fn icon(name: &str) -> String {
-    let spaced = name.replace('-', " ");
-    let mut letters = spaced.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default()
+    capitalised(&name.replace('-', " "))
 }
 
 /// Remove a run script.
@@ -704,15 +677,14 @@ mod icon_tests {
 
 #[cfg(test)]
 mod middle_tests {
-    use super::middle_cut;
-
     #[test]
     fn a_long_branch_keeps_its_start_and_end_on_one_line() {
-        let cut = middle_cut("you/fix-the-dock-height-at-the-minimum-window", 30);
-        assert_eq!(cut.chars().count(), 30);
-        assert!(cut.starts_with("you/fix-the-do"), "{cut}");
-        assert!(cut.ends_with("minimum-window"), "{cut}");
-        assert_eq!(middle_cut("you/landing-card", 30), "you/landing-card");
+        let cut = super::on_branch_short("you/fix-the-dock-height-at-the-minimum-window");
+        assert!(
+            cut.contains("you/fix-the-do\u{2026}-minimum-window"),
+            "{cut}"
+        );
+        assert!(super::on_branch_short("you/landing-card").contains("you/landing-card"));
     }
 }
 

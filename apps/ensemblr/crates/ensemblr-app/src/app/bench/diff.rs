@@ -14,28 +14,20 @@ use std::time::{Duration, Instant};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::base::Root;
-use gpui::{
-    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WindowHandle,
-    point, px,
-};
+use gpui::{AsyncApp, Entity, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, monotonic_ns, ms_of};
+use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, wheel};
 use crate::state::app::AppState;
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::chat::view::ChatTabsView;
-use crate::ui::main_window::MainWindow;
 
 /// How long one open may take to show its rows.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How often an open is looked at while it loads.
 const POLL: Duration = Duration::from_millis(1);
-
-/// How long an open waits for a frame once its rows are in, before it asks
-/// the window to draw one.
-const FRAME_WAIT: Duration = Duration::from_millis(50);
 
 /// How often a scroll jumps a page on top of its flick.
 const PAGE_EVERY: Duration = Duration::from_secs(1);
@@ -102,19 +94,14 @@ struct Target {
 }
 
 impl Target {
+    /// What the diff steps act on: `main`'s chat tabs and Review state, and
+    /// the worktree of `app`'s visible Workspace, read through `cx`.
     fn of(
         app: &Entity<AppState>,
         main: WindowHandle<Root>,
         cx: &mut AsyncApp,
     ) -> Result<Self, String> {
-        let view = cx
-            .update(|cx| {
-                main.update(cx, |root, _, _| {
-                    root.view().clone().downcast::<MainWindow>().ok()
-                })
-            })
-            .map_err(|error| error.to_string())?
-            .ok_or("the Main window isn't Ensemblr's")?;
+        let view = main_window(main, cx)?;
         let (chat, review) = cx.update(|cx| {
             let view = view.read(cx);
             (view.chat().clone(), view.review().clone())
@@ -137,6 +124,9 @@ impl Target {
     }
 
     /// `count` opens round `files`.
+    ///
+    /// Opens `count_of` of them under `label`, rewriting each file first when
+    /// `cold`, timing their `frames` through `cx`.
     async fn open_all(
         &self,
         label: &str,
@@ -158,13 +148,7 @@ impl Target {
             let at = Instant::now();
             let (ready, rows) = self.open(file, at, cx).await?;
             rows_max = rows_max.max(rows);
-            let painted = if let Ok(frame) = frames.first_after(ready, FRAME_WAIT, cx).await {
-                frame
-            } else {
-                // Nothing changed after the rows landed: draw them again.
-                self.refresh(cx);
-                frames.first_after(ready, PATIENCE, cx).await?
-            };
+            let painted = painted(self.main, ready, PATIENCE, frames, cx).await?;
             first_paint.push(ms_of(painted.present.present_end.duration_since(at)));
         }
         self.close_preview(frames, cx).await?;
@@ -179,7 +163,8 @@ impl Target {
         })
     }
 
-    /// Scrolls down `file`'s diff as `scroll` says.
+    /// Scrolls down `file`'s diff (the content moves up) as `scroll` says,
+    /// measuring the frames of `frames` under `label`, through `cx`.
     async fn scroll(
         &self,
         label: &str,
@@ -220,20 +205,7 @@ impl Target {
                 step += f32::from(bounds.size.height);
                 paged = now;
             }
-            // Down the diff: the content moves up.
-            let event = PlatformInput::Scroll(ScrollEvent {
-                position: bounds.center(),
-                delta: ScrollDelta::Pixels(point(px(0.), px(-step))),
-                modifiers: Modifiers::default(),
-                touch_phase: TouchPhase::Moved,
-                ..Default::default()
-            });
-            cx.update(|cx| {
-                self.main.update(cx, |_, window, cx| {
-                    let _handled = window.dispatch_event(event, cx);
-                })
-            })
-            .map_err(|error| error.to_string())?;
+            wheel(self.main, bounds.center(), -step, cx)?;
         }
         let to = Instant::now();
         frames.drain();
@@ -326,6 +298,8 @@ impl Target {
 
     /// Closes the preview tab in front and waits for the chat's frame, so
     /// the next open makes its surface again.
+    ///
+    /// Waits for the frame in `frames`, through `cx`.
     async fn close_preview(&self, frames: &mut Frames, cx: &mut AsyncApp) -> Result<(), String> {
         let closed = cx.update(|cx| {
             let tabs = self.chat.read(cx).current().cloned()?;
@@ -337,11 +311,6 @@ impl Target {
             frames.first_after(Instant::now(), PATIENCE, cx).await?;
         }
         Ok(())
-    }
-
-    /// Asks the window to draw again.
-    fn refresh(&self, cx: &mut AsyncApp) {
-        let _gone = cx.update(|cx| self.main.update(cx, |_, window, _| window.refresh()));
     }
 }
 

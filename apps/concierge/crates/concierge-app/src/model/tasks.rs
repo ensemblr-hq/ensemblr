@@ -78,37 +78,19 @@ pub(crate) fn title(task: &TaskInfo) -> &str {
 #[cfg(test)]
 mod tests {
     use concierge_client::{TaskInfo, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+    use concierge_core::TaskId;
 
     use super::{TaskList, title};
 
+    /// An idle Task numbered `n`, last active at `last_activity`.
     fn task(n: u8, last_activity: u64) -> TaskInfo {
         TaskInfo {
             id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
                 .parse::<TaskId>()
                 .unwrap(),
-            title: None,
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
             last_activity,
             place: i64::try_from(last_activity).unwrap_or(i64::MAX),
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
+            ..crate::model::timeline::tests::state(None, Vec::new()).task
         }
     }
 

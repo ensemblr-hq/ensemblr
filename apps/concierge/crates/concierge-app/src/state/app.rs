@@ -35,9 +35,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    ClaudeCheck, Client, ClientError, HarnessCheck, TaskInfo, TaskListEvent, TaskListSubscription,
+    ClaudeCheck, Client, ClientError, Failure, HarnessCheck, TaskInfo, TaskListEvent,
+    TaskListSubscription,
 };
 use concierge_core::{Harness, ProjectId, Share, TaskId};
+use ensemblr_ui::claude_sign_in;
 use gpui::{AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -81,6 +83,20 @@ pub(crate) fn failed(failure: &str, error: &impl std::fmt::Display) -> String {
             ("error", error.to_string().into()),
         ],
     )
+}
+
+/// What a failure notice says of `error`, which a request got: `failure`, what
+/// failed, then why. A sign-in to Claude Code that couldn't start says why as
+/// data, which reads in the user's language. Returns the notice.
+fn request_failed(failure: &str, error: &ClientError) -> String {
+    match error {
+        ClientError::Daemon(Failure {
+            message,
+            sign_in: Some(why),
+            ..
+        }) => failed(failure, &claude_sign_in::said(message, Some(why))),
+        _ => failed(failure, error),
+    }
 }
 
 /// What following the Task list reports.
@@ -373,7 +389,43 @@ impl AppState {
         cx.notify();
     }
 
-    /// Takes in what following the Task list reported.
+    /// Reads again what a daemon that just answered may have changed: it may
+    /// have restarted with another build and another `claude`, and the Runs
+    /// shown may have missed some while it was away.
+    fn daemon_answered(&mut self, cx: &mut Context<'_, Self>) {
+        self.daemon_changed(cx);
+        self.follow_updates(cx);
+        self.recheck_setup(cx);
+        self.check_grants(cx);
+        self.load_projects(cx);
+        self.load_harnesses(cx);
+        self.load_accounts(cx);
+        self.load_automations(cx);
+        self.place_shares(cx);
+        self.reload_runs(cx);
+    }
+
+    /// Replaces the Task list with `tasks`, the daemon's whole list after
+    /// connecting. An open Task that was listed and no longer is was deleted
+    /// while the daemon was away, so the window shows the welcome.
+    fn take_list(&mut self, tasks: Vec<TaskInfo>, cx: &mut Context<'_, Self>) {
+        let open = self.selected().filter(|&id| self.tasks.get(id).is_some());
+        self.tasks.reset(tasks);
+        if open.is_some_and(|id| self.tasks.get(id).is_none()) {
+            self.open(None, cx);
+        }
+    }
+
+    /// Takes in what following the Task list reported in `feed`.
+    ///
+    /// The list reports Tasks only, so a Project made somewhere else shows up
+    /// with its first Task, and a Run starting or ending shows up as its Task.
+    /// A deleted Task gives way to the welcome, and its draft goes, since
+    /// unlike an archived one it can't come back; so do the drafts of Tasks
+    /// deleted while the daemon was away. A Run stays in the history, as "Task
+    /// deleted". Whatever shows Connectors follows their revision and asks
+    /// again, and what another Machine changed is read again, as after a change
+    /// made here.
     pub(crate) fn receive(&mut self, feed: ListFeed, cx: &mut Context<'_, Self>) {
         match feed {
             ListFeed::Connected { client, tasks } => {
@@ -381,21 +433,10 @@ impl AppState {
                 self.client = Some(client);
                 self.connection = Connection::Ready;
                 self.generation += 1;
-                self.tasks.reset(tasks);
-                self.daemon_changed(cx);
-                self.follow_updates(cx);
-                self.recheck_setup(cx);
-                self.check_grants(cx);
-                self.load_projects(cx);
-                self.load_harnesses(cx);
-                self.load_accounts(cx);
-                self.load_automations(cx);
-                self.place_shares(cx);
-                self.reload_runs(cx);
+                self.take_list(tasks, cx);
+                self.daemon_answered(cx);
             }
             ListFeed::Event(TaskListEvent::Changed(task)) => {
-                // The Task list reports Tasks only: a Project made somewhere
-                // else shows up with its first Task.
                 let unknown = self.needs_project_load(&task);
                 let new = self.tasks.get(task.id).is_none();
                 let id = task.id;
@@ -403,26 +444,19 @@ impl AppState {
                 if unknown {
                     self.load_projects(cx);
                 }
-                // A Run is a Task, so a Run starting or ending shows up here.
                 self.run_task_changed(id, new, cx);
             }
             ListFeed::Event(TaskListEvent::Deleted(id)) => {
                 self.tasks.deleted(id);
-                // An archived Task can come back; a deleted one can't.
                 self.composer_drafts.forget(id);
-                // A Run stays in the history, as "Task deleted".
                 self.run_task_changed(id, false, cx);
-                // The window shows the welcome in its place.
                 if self.selection == Some(Selection::Task(id)) {
                     self.open(None, cx);
                 }
             }
-            // Whatever shows Connectors follows this and asks again.
             ListFeed::Event(TaskListEvent::ConnectorsChanged) => {
                 self.connectors_revision += 1;
             }
-            // Another Machine changed them: read them again, as after a
-            // change made here.
             ListFeed::Event(TaskListEvent::ProjectsChanged) => self.load_projects(cx),
             ListFeed::Event(TaskListEvent::AutomationsChanged) => {
                 self.automations_synced(cx);
@@ -435,24 +469,11 @@ impl AppState {
             ListFeed::Event(TaskListEvent::Resubscribed(tasks)) => {
                 self.connection = Connection::Ready;
                 self.generation += 1;
-                self.tasks.reset(tasks);
-                // Tasks deleted while it was away take their drafts along.
+                self.take_list(tasks, cx);
                 let tasks = &self.tasks;
                 self.composer_drafts
                     .keep_tasks(|id| tasks.get(id).is_some());
-                // The daemon may have restarted with another build and
-                // another `claude`.
-                self.daemon_changed(cx);
-                self.follow_updates(cx);
-                self.recheck_setup(cx);
-                self.check_grants(cx);
-                self.load_projects(cx);
-                self.load_harnesses(cx);
-                self.load_accounts(cx);
-                self.load_automations(cx);
-                self.place_shares(cx);
-                // The Runs shown may have missed some while it was away.
-                self.reload_runs(cx);
+                self.daemon_answered(cx);
             }
             ListFeed::Failed(error) => {
                 tracing::warn!(%error, "couldn't reach the daemon");
@@ -556,7 +577,8 @@ impl AppState {
 
     /// Runs `call` with the client on the runtime, then `done` here with
     /// what it answered. A failure lands in the error notice after
-    /// `failure`. `settled` runs either way.
+    /// `failure`. `settled` runs either way, a runtime shutting down with the
+    /// app included.
     fn request<T, F>(
         &mut self,
         failure: &'static str,
@@ -581,8 +603,7 @@ impl AppState {
                 settled(this);
                 match finished {
                     Some(Ok(answer)) => done(this, answer, cx),
-                    Some(Err(error)) => this.report(failed(failure, &error), cx),
-                    // The runtime is shutting down with the app.
+                    Some(Err(error)) => this.report(request_failed(failure, &error), cx),
                     None => {}
                 }
                 cx.notify();
@@ -722,12 +743,6 @@ impl AppState {
         self.creating
     }
 
-    /// Whether a Chat is being created for the Quick panel.
-    #[cfg(test)]
-    pub(crate) const fn is_creating_detached(&self) -> bool {
-        self.creating_detached
-    }
-
     /// Whether a new Task is being set up: its Folder chosen, or the Task
     /// created. Starting another waits for it.
     pub(crate) const fn is_busy(&self) -> bool {
@@ -836,6 +851,6 @@ async fn subscribe() -> Result<(Client, TaskListSubscription), ClientError> {
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) mod updates;

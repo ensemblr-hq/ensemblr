@@ -57,11 +57,6 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/clock.svg",
         include_bytes!("../assets/icons/clock.svg"),
     ),
-    // The activity popover's Show in conversation.
-    (
-        "icons/arrow-up-right.svg",
-        include_bytes!("../assets/icons/arrow-up-right.svg"),
-    ),
     (
         "icons/unfold-vertical.svg",
         include_bytes!("../assets/icons/unfold-vertical.svg"),
@@ -69,14 +64,6 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/wrap-text.svg",
         include_bytes!("../assets/icons/wrap-text.svg"),
-    ),
-    (
-        "icons/file-archive.svg",
-        include_bytes!("../assets/icons/file-archive.svg"),
-    ),
-    (
-        "icons/file-braces.svg",
-        include_bytes!("../assets/icons/file-braces.svg"),
     ),
     (
         "icons/file-code.svg",
@@ -87,28 +74,8 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/file-image.svg"),
     ),
     (
-        "icons/file-music.svg",
-        include_bytes!("../assets/icons/file-music.svg"),
-    ),
-    (
         "icons/file-pen.svg",
         include_bytes!("../assets/icons/file-pen.svg"),
-    ),
-    (
-        "icons/file-scan.svg",
-        include_bytes!("../assets/icons/file-scan.svg"),
-    ),
-    (
-        "icons/file-spreadsheet.svg",
-        include_bytes!("../assets/icons/file-spreadsheet.svg"),
-    ),
-    (
-        "icons/file-type.svg",
-        include_bytes!("../assets/icons/file-type.svg"),
-    ),
-    (
-        "icons/file-video-camera.svg",
-        include_bytes!("../assets/icons/file-video-camera.svg"),
     ),
     (
         "icons/house.svg",
@@ -125,10 +92,6 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/paperclip.svg",
         include_bytes!("../assets/icons/paperclip.svg"),
-    ),
-    (
-        "icons/presentation.svg",
-        include_bytes!("../assets/icons/presentation.svg"),
     ),
     ("icons/pin.svg", include_bytes!("../assets/icons/pin.svg")),
     (
@@ -385,10 +348,6 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/external-link.svg"),
     ),
     (
-        "icons/folder-lock.svg",
-        include_bytes!("../assets/icons/folder-lock.svg"),
-    ),
-    (
         "icons/folder-sync.svg",
         include_bytes!("../assets/icons/folder-sync.svg"),
     ),
@@ -427,10 +386,6 @@ const EXTRA: &[(&str, &[u8])] = &[
     (
         "icons/square-kanban.svg",
         include_bytes!("../assets/icons/square-kanban.svg"),
-    ),
-    (
-        "icons/user-plus.svg",
-        include_bytes!("../assets/icons/user-plus.svg"),
     ),
     // A Linear issue on the Board.
     (
@@ -500,10 +455,6 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/list-tree.svg"),
     ),
     ("icons/list.svg", include_bytes!("../assets/icons/list.svg")),
-    (
-        "icons/git-commit-vertical.svg",
-        include_bytes!("../assets/icons/git-commit-vertical.svg"),
-    ),
     (
         "icons/message-square-plus.svg",
         include_bytes!("../assets/icons/message-square-plus.svg"),

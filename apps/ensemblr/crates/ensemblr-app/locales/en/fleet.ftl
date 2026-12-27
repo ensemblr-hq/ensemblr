@@ -3,7 +3,7 @@
 fleet-section-title = Fleet
 
 # The note under the Fleet section's title.
-fleet-section-note = Machines in your Fleet reach each other's Environments without logging in, and share their Linear, Kaneo and Infisical accounts and Secret rows. Each Machine keeps its own key.
+fleet-section-note = Machines in your Fleet reach each other's Environments without logging in, and share their Linear, Kaneo and Infisical accounts, Secret rows and each repository's issue links. Each Machine keeps its own key.
 
 # Heading of the card describing this computer.
 fleet-this-title = This Machine
@@ -210,4 +210,4 @@ fleet-remove-lost-rows-step = { $count ->
     }
 
 # Toast, once, after this Machine first synced with its Fleet.
-fleet-shared-notice = Your Fleet now shares Linear, Kaneo and Infisical accounts and Secret rows. A row that differed between Machines stays on each, marked Only on this Machine.
+fleet-shared-notice = Your Fleet now shares Linear, Kaneo and Infisical accounts, Secret rows and each repository's issue links. A row that differed between Machines stays on each, marked Only on this Machine.

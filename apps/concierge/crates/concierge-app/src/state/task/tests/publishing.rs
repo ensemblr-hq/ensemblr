@@ -181,18 +181,14 @@ fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     assert_eq!(ids(&model, cx), ["new", "old"]);
 }
 
+/// Read before the publish landed, answered after it has.
 #[gpui::test]
 fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
-    // The read's answer waits until the test lets it go.
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let held = std::sync::Mutex::new(held);
+    let (release, hold) = gate();
     let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
         Some("accounts") => account(true),
         Some("published_copies") => {
-            let _waited = held
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .recv_timeout(std::time::Duration::from_secs(10));
+            hold();
             copies(&[copy("old", 1)])
         }
         Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
@@ -204,7 +200,6 @@ fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     settle(&model, cx);
     assert_eq!(ids(&model, cx), ["new", "old"]);
 
-    // Read before the publish landed, answered after it has.
     wait_until(cx, |_| fake.requests("published_copies").len() == 1);
     release.send(()).unwrap();
     wait_until(cx, |cx| {

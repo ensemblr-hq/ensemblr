@@ -39,6 +39,15 @@ pub(crate) fn chord_of(id: CommandId) -> Option<String> {
     find(id)?.keys.global().map(chord)
 }
 
+/// `label` as a tooltip, with the global chord of `id` where it has one.
+pub(crate) fn tip_with_global_keys(label: impl Into<gpui::SharedString>, id: CommandId) -> Tip {
+    let tip = Tip::new(label);
+    match chord_of(id) {
+        Some(keys) => tip.shortcut(keys),
+        None => tip,
+    }
+}
+
 /// `label` as a tooltip, with the chord of `id` where it has one, in its
 /// key context or none.
 pub(crate) fn tip_with_keys(label: impl Into<gpui::SharedString>, id: CommandId) -> Tip {

@@ -177,12 +177,12 @@ pub(crate) fn read_all(worktree: &Path) -> Vec<SavedSummary> {
     summaries
 }
 
-/// The summary in the file at `path`, if it is a readable `.md` file.
+/// The summary in the file at `path`, if it is a readable `.md` file. The
+/// agent writes in that folder, so a planted pipe or link reads as nothing.
 fn read(path: &Path) -> Option<SavedSummary> {
     if path.extension().is_none_or(|extension| extension != "md") {
         return None;
     }
-    // The agent writes in this folder: a planted pipe or link reads as nothing.
     let file = open_plain(path).ok()?;
     let metadata = file.metadata().ok()?;
     let mut head = Vec::new();
@@ -195,10 +195,10 @@ fn read(path: &Path) -> Option<SavedSummary> {
         })
     });
     let title = header.title.unwrap_or_else(|| {
-        Path::new(name)
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
+        path.file_stem()
             .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
     });
     Some(SavedSummary {
         session: header.session,

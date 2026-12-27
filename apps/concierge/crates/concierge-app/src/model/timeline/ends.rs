@@ -1,9 +1,9 @@
 //! How the timeline's turns ended, for the ones that didn't end the usual
 //! way.
 
-use concierge_client::Author;
+use crate::model::rows::is_users;
 
-use super::{Item, Timeline, TurnEnd};
+use super::{Timeline, TurnEnd};
 
 impl Timeline {
     /// How the turn that begins at `turn` ended, when it didn't end the
@@ -17,15 +17,7 @@ impl Timeline {
     /// first item when the user sent none.
     pub(super) fn turn_of(&self, n: usize) -> usize {
         let asked: Vec<usize> = (0..self.items.len())
-            .filter(|&index| {
-                matches!(
-                    self.items.get(index),
-                    Some(Item::Message {
-                        author: Author::User,
-                        ..
-                    })
-                )
-            })
+            .filter(|&index| self.items.get(index).is_some_and(is_users))
             .collect();
         asked
             .get(n)

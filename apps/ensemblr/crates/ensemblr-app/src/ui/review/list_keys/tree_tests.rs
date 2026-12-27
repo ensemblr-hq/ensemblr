@@ -54,8 +54,9 @@ fn next_page(more: u32) -> DirListing {
     }
 }
 
-/// A window showing All files over `listings`, with `a` open when `opened`.
-fn files_of(
+/// A window showing All files over `listings`, with `a` open when `opened`,
+/// in `cx`.
+pub(super) fn files_of(
     listings: Vec<DirListing>,
     opened: bool,
     cx: &mut TestAppContext,

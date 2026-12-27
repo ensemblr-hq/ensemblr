@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use ensemblr_event::{BlobHash, BlobHasher};
 use serde::{Deserialize, Serialize};
 
+pub use ensemblr_host::files::Staged;
+
 use super::disk;
 
 /// What this Machine's transcript file is made of.
@@ -269,27 +271,6 @@ pub fn what_to_fill(
         }
     } else {
         ToFill::Rewrite
-    }
-}
-
-/// Files made while sending or putting together, removed when this goes.
-#[derive(Debug, Default)]
-pub struct Staged(Vec<PathBuf>);
-
-impl Staged {
-    /// Notes `path` to be removed, and gives it back.
-    pub fn add(&mut self, path: PathBuf) -> PathBuf {
-        self.0.push(path.clone());
-        path
-    }
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        for path in &self.0 {
-            // Gone already, or kept for the next start to find.
-            let _ = fs::remove_file(path);
-        }
     }
 }
 

@@ -106,15 +106,12 @@ struct Columns {
     key: Option<[u8; 32]>,
 }
 
+/// The columns `content` fills.
 fn content_columns(content: FileContent) -> Columns {
-    let (state, size) = match content {
-        FileContent::Stored(blob) => ("stored", Some(blob.size)),
-        FileContent::TooLarge { size } => ("too_large", Some(size)),
-        FileContent::Removed => ("removed", None),
-    };
-    let blob = match content {
-        FileContent::Stored(blob) => Some(blob),
-        _ => None,
+    let (state, size, blob) = match content {
+        FileContent::Stored(blob) => ("stored", Some(blob.size), Some(blob)),
+        FileContent::TooLarge { size } => ("too_large", Some(size), None),
+        FileContent::Removed => ("removed", None, None),
     };
     let seal = blob.and_then(|blob| blob.seal);
     Columns {

@@ -1,6 +1,7 @@
 //! Machines and a Sync server in this process.
 
 use std::fs;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -17,15 +18,15 @@ use ensemblr_server::{ByteSize, Config, Mailer, RecordingMailer, RunningServer};
 use ensemblr_sync::client::{ServerAddress, SyncClient};
 use ensemblr_sync::wire::SignInRequest;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
 use crate::account::AccountKeys;
 use crate::layout::Layout;
-use crate::notify::SilentNotifier;
 use crate::registry::{Registry, Shared};
 use crate::store::StoreHandle;
 use crate::sync::ServerSession;
-use crate::task::Sandboxing;
 
 const EMAIL: &str = "ada@example.com";
 
@@ -33,7 +34,7 @@ const EMAIL: &str = "ada@example.com";
 pub(super) struct Server {
     running: RunningServer,
     mailer: Arc<RecordingMailer>,
-    _directory: TempDir,
+    directory: TempDir,
 }
 
 impl Server {
@@ -60,7 +61,7 @@ impl Server {
         Self {
             running,
             mailer,
-            _directory: directory,
+            directory,
         }
     }
 
@@ -95,6 +96,65 @@ impl Server {
     }
 }
 
+impl Server {
+    /// Removes the file of the blob called `name` in `session`'s Account, so
+    /// the server answers that it holds none.
+    pub(super) fn lose_blob(&self, session: &ServerSession, name: &str) {
+        let blobs = self.directory.path().join("blobs");
+        let shard = blobs.join(session.account.to_string()).join(&name[..2]);
+        fs::remove_file(shard.join(name)).unwrap();
+    }
+
+    /// `session` as it is, but through a proxy on loopback that drops every
+    /// request whose request line `refused` picks, as a network that fails
+    /// does. Returns the session that goes through it.
+    pub(super) async fn through_fault(
+        &self,
+        session: &ServerSession,
+        refused: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> ServerSession {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address =
+            ServerAddress::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (upstream, refused) = (self.running.local_addr(), Arc::new(refused));
+        tokio::spawn(async move {
+            while let Ok((down, _)) = listener.accept().await {
+                tokio::spawn(forward(down, upstream, Arc::clone(&refused)));
+            }
+        });
+        ServerSession {
+            client: SyncClient::new(address),
+            ..session.clone()
+        }
+    }
+}
+
+/// Passes one request from `down` to the server at `upstream` and its answer
+/// back, or drops the connection when `refused` picks the request line.
+///
+/// Each connection carries one request, so every one is looked at, and a client
+/// that stops reading ends it.
+async fn forward(mut down: TcpStream, upstream: SocketAddr, refused: Arc<impl Fn(&str) -> bool>) {
+    let mut head = Vec::new();
+    let mut chunk = [0; 4096];
+    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+        match down.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => head.extend_from_slice(&chunk[..read]),
+        }
+    }
+    let Some(end) = head.windows(2).position(|window| window == b"\r\n") else {
+        return;
+    };
+    if refused(&String::from_utf8_lossy(&head[..end])) {
+        return;
+    }
+    head.splice(end + 2..end + 2, b"Connection: close\r\n".iter().copied());
+    let mut up = TcpStream::connect(upstream).await.unwrap();
+    up.write_all(&head).await.unwrap();
+    let _ = tokio::io::copy_bidirectional(&mut down, &mut up).await;
+}
+
 /// Ada's Account key.
 fn ada_key() -> AccountKey {
     AccountKey::from_bytes([0xAD; 32])
@@ -110,6 +170,8 @@ pub(super) struct Machine {
 }
 
 impl Machine {
+    /// A daemon's store, layout and session with `server`, signed in under
+    /// `name`. Returns the Machine.
     pub(super) async fn start(server: &Server, name: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(directory.path()).unwrap();
@@ -118,22 +180,12 @@ impl Machine {
         fs::create_dir_all(&home).unwrap();
         let (store, thread) = StoreHandle::open(&data.join("concierge.db")).unwrap();
         let machine = store.machine();
-        let sandboxing = Sandboxing {
-            sandbox: Err(ensemblr_sandbox::Unavailable {
-                reason: "none in this test".to_owned(),
-                fix: String::new(),
-            }),
-            settings: None,
-            socket_directory: root.clone(),
-        };
-        let shared = Shared::new(
+        let shared = Shared::for_tests(
             store,
-            None,
             Layout::new(data, home),
-            Arc::new(SilentNotifier),
-            sandboxing,
+            root,
+            "none in this test",
             47831,
-            Arc::new(crate::automation::SystemClock),
         );
         let registry = Registry::new(shared);
         Self {
@@ -238,7 +290,18 @@ impl Machine {
     }
 }
 
-pub(super) fn write(path: &Path, text: &str) {
+/// The sequence number of the last event `machine` wrote.
+pub(super) async fn sequence(machine: &Machine) -> u64 {
+    machine
+        .shared
+        .store
+        .read(Reader::last_own_sequence)
+        .await
+        .unwrap()
+}
+
+/// Writes `text` to the file at `path`, making the folders above it.
+pub(in crate::sync::files) fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }

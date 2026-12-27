@@ -189,19 +189,20 @@ fn colour_codes_and_carriage_returns_are_left_out_of_a_line() {
         clean("\u{1b}[1;32mone-time code\u{1b}[0m: AB-12\r"),
         "one-time code: AB-12"
     );
+    assert_eq!(clean("\u{1b}]0;title\u{7}installed"), "installed");
     assert_eq!(clean(&"x".repeat(5000)).len(), 2000);
 }
 
 #[test]
 fn a_problem_names_how_a_run_ended_without_an_exit_code() {
     let ended = ChildEnd {
-        kind: EndKind::Stopped,
+        kind: EndKind::Lost("its task is gone".to_owned()),
         lines: Vec::new(),
     };
 
     assert_eq!(
         ended.problem("the sign-in").as_deref(),
-        Some("the sign-in was stopped.")
+        Some("Lost track of the sign-in: its task is gone")
     );
     assert!(!ended.succeeded());
 }

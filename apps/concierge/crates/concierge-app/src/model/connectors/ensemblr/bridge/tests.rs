@@ -61,6 +61,7 @@ fn the_e_lights_only_while_the_bridge_is_on_and_ensemblr_runs() {
     );
     let unknown = look(&links, None, &EnsemblrState::Running);
     assert!(!unknown.lit);
+    assert_eq!(unknown.tip, "Linked to Website.");
 }
 
 #[test]

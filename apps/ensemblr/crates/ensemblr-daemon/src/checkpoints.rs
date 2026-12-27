@@ -34,7 +34,7 @@ use ensemblr_protocol::{
 };
 
 use self::plumbing::{GitFailed, Listed, Repo};
-pub(crate) use self::restore::restore;
+pub(crate) use self::restore::{restore, turns_running};
 use crate::git::WorkspaceGit;
 use crate::shared::Shared;
 use crate::state::lock;

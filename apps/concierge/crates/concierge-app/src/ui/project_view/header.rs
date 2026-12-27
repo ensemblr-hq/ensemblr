@@ -21,9 +21,8 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use super::ProjectView;
 use crate::model::grants::HELD_BACK;
 use crate::model::projects::screen::{project_automations, project_tasks, summary};
-use crate::model::projects::{DELETION_NOTE, deletion_question};
 use crate::ui::automation_view::{FIELD_INSET, FORM_WIDTH, INSET};
-use crate::ui::main_window::confirm::confirm_delete;
+use crate::ui::main_window::delete_project_row;
 use crate::ui::task_view::HEADER_HEIGHT;
 use crate::words::tr;
 
@@ -122,6 +121,9 @@ impl ProjectView {
     }
 
     /// The menu beside New Task: Rename and Delete….
+    ///
+    /// Read through `cx`. Rename waits until the menu has closed and given
+    /// focus back, so the name keeps it.
     fn menu_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let app = self.app.clone();
@@ -144,39 +146,14 @@ impl ProjectView {
                             .icon(Lucide::Pencil)
                             .on_click(move |_, window, cx| {
                                 let view = rename.clone();
-                                // After the menu has closed and given focus back,
-                                // so the name keeps it.
                                 window.defer(cx, move |window, cx| {
-                                    // The view is gone only when its window closed.
                                     let _gone = view.update(cx, |this, cx| {
                                         this.start_renaming(window, cx);
                                     });
                                 });
                             }),
                     )
-                    .row(
-                        Row::new(tr("main-window-delete"))
-                            .icon(Lucide::Trash)
-                            .danger()
-                            .on_click(move |_, window, cx| {
-                                let (app, name) = (app.clone(), name.clone());
-                                // After the menu has closed, so the question takes
-                                // the focus.
-                                window.defer(cx, move |window, cx| {
-                                    confirm_delete(
-                                        deletion_question(&name).into(),
-                                        DELETION_NOTE.into(),
-                                        move |cx| {
-                                            app.update(cx, |app, cx| {
-                                                app.delete_project(project, cx);
-                                            });
-                                        },
-                                        window,
-                                        cx,
-                                    );
-                                });
-                            }),
-                    )
+                    .row(delete_project_row(project, name.clone(), app.clone()))
                     .build(menu, window, cx)
             })
     }

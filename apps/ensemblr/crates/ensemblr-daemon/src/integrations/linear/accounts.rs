@@ -40,18 +40,7 @@ impl Row {
     /// It, as the Integrations pane shows it.
     pub(crate) fn info(&self) -> LinearAccountInfo {
         LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
             id: self.id,
             organization: self.organization.clone(),
             organization_name: self.organization_name.clone(),
@@ -202,17 +191,9 @@ pub(crate) fn save(sql: &rusqlite::Transaction<'_>, account: &Row) -> Result<(),
     Ok(())
 }
 
-/// Sets `id`'s waiting state in `shared`, returning the storage result.
-/// # Errors
-/// Returns a database failure.
-pub(crate) fn wait_for_fleet(shared: &Shared, id: LinearAccountId) -> Result<(), StoreError> {
-    shared.state.store().local(|sql| {
-        sql.execute(
-            "UPDATE linear_accounts SET state = 'waiting_for_fleet' WHERE id = ?1",
-            [id.to_string()],
-        )?;
-        Ok(())
-    })
+/// Has `id` in `shared` wait for a Fleet member. Returns whether it didn't yet.
+pub(crate) fn wait_for_fleet(shared: &Shared, id: LinearAccountId) -> bool {
+    enter(shared, id, "waiting_for_fleet")
 }
 
 /// `id`'s access token now expires at `at`.
@@ -227,19 +208,25 @@ pub(crate) fn set_expiry(shared: &Shared, id: LinearAccountId, at: i64) -> Resul
     })
 }
 
-/// `id` must be connected again. Whether it changed.
+/// `id` in `shared` must be connected again. Returns whether that is new.
 pub(crate) fn require_reconnect(shared: &Shared, id: LinearAccountId) -> bool {
+    enter(shared, id, "reconnect_required")
+}
+
+/// Puts account `id` of `shared` into `state`. Returns whether it was in
+/// another: only that is worth telling the apps, since they answer it with a
+/// read, which may well end here again. A failed write is logged.
+fn enter(shared: &Shared, id: LinearAccountId, state: &str) -> bool {
     let mut changed = false;
     let written = shared.state.store().local(|sql| {
         changed = sql.execute(
-            "UPDATE linear_accounts SET state = 'reconnect_required' \
-             WHERE id = ?1 AND state != 'reconnect_required'",
-            params![id.to_string()],
+            "UPDATE linear_accounts SET state = ?2 WHERE id = ?1 AND state != ?2",
+            params![id.to_string(), state],
         )? > 0;
         Ok(())
     });
     if let Err(error) = written {
-        tracing::warn!(%error, "couldn't mark a Linear account for reconnecting");
+        tracing::warn!(%error, state, "couldn't mark a Linear account");
     }
     changed
 }

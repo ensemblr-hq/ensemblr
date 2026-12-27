@@ -8,6 +8,8 @@
 //! policy. [`Connection`] carries the client side after its handshake through
 //! [`Protocol`]. Each app retains its protocol types and admission policy (ADR 0267).
 
+#[cfg(feature = "test-support")]
+pub mod fingerprint;
 pub mod frame;
 
 mod connection;
@@ -17,6 +19,7 @@ pub use connection::{CallError, Connection, Incoming, Protocol};
 pub mod local;
 pub mod server;
 pub mod tasks;
+mod updates;
 
 mod live;
 mod watch;
@@ -25,5 +28,5 @@ mod watch;
 #[cfg(test)]
 pub(crate) const PATIENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
-pub use live::{Live, Step};
+pub use live::{Live, Step, retry_from};
 pub use watch::{Watch, WatchFeed};

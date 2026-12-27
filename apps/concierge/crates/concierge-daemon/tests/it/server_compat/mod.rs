@@ -8,4 +8,3 @@ mod collaborators;
 mod envelope;
 mod main_client;
 mod migration;
-mod support;

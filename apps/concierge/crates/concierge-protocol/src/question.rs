@@ -43,17 +43,7 @@ pub struct QuestionOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
     /// Whether Claude recommends it: its label ends in "(Recommended)".
-    #[serde(default)]
     pub recommended: bool,
-}
-
-impl QuestionOption {
-    /// The label without the "(Recommended)" Claude adds to the option it
-    /// recommends, for a client that marks that option another way.
-    #[must_use]
-    pub fn plain_label(&self) -> &str {
-        plain_label(&self.label)
-    }
 }
 
 /// The user's answer to a [`QuestionPrompt`].

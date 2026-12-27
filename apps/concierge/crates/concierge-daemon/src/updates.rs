@@ -75,10 +75,7 @@ impl LocalUpdates {
     /// Reads the local preference before creating a worker for the given socket, if any.
     fn load_with_socket(directory: &Path, socket: Option<(&Path, &Path)>) -> Self {
         let preference = directory.join("automatic-updates.json");
-        let enabled = read_preference(&preference).unwrap_or_else(|error| {
-            tracing::warn!(%error, "couldn't read the automatic updates preference");
-            false
-        });
+        let enabled = enabled_at(&preference);
         Self {
             worker: match socket {
                 Some((data, socket)) => Updates::new_for_instance(
@@ -87,12 +84,7 @@ impl LocalUpdates {
                     enabled,
                     data,
                     socket,
-                    (preference.clone(), |path| {
-                        read_preference(path).unwrap_or_else(|error| {
-                        tracing::warn!(%error, "couldn't read the automatic updates preference");
-                        false
-                    })
-                    }),
+                    (preference.clone(), enabled_at),
                 ),
                 None => Updates::new(App::Concierge, env!("CARGO_PKG_VERSION"), enabled),
             },
@@ -168,6 +160,15 @@ pub(crate) fn spawn(
             tracing::warn!(%error, "the update worker failed");
         }
     }))
+}
+
+/// Whether the preference at `path` turns automatic updates on: off when it
+/// can't be read, which is logged.
+fn enabled_at(path: &Path) -> bool {
+    read_preference(path).unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the automatic updates preference");
+        false
+    })
 }
 
 /// Reads the boolean preference at `path`, defaulting on only if it is absent.

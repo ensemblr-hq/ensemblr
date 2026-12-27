@@ -28,6 +28,7 @@ Paths are under `apps/ensemblr/crates/` unless they say otherwise.
 ### Part 2: Pickup
 
 - One finder for each tracker, behind the `TrackerAccounts` seam for Linear and Kaneo and beside the Backlog's reader for the forge. None reads the Backlog's cache or the user's checkout.
+- The Linear and Kaneo scope is the repository's Issue links in effect (ADR 0278): the user's pick, else the verified file's teams and projects, by the one rule in `ensemblr-core/src/integrations/links.rs`.
 - The rule for issues that are taken, which the Backlog and pickup share, with pickup's exception for another block's idle Session.
 - Creating a Workspace from an issue already found, and starting its Session with the code `startConversation` runs.
 - The run itself, its report, and settling a creation that a stop cut in half.
@@ -83,7 +84,7 @@ Test-first, against the existing fakes. Each row is proved by at least one test,
 | 5 | Two Projects, one Linear account and no scope start nothing; `linear.projects` narrows a shared team | `ensemblr-daemon` | `an_account_shared_by_projects_starts_nothing_without_a_scope`, `a_linear_project_narrows_a_shared_team` |
 | 6 | An assigned issue and a dismissed one are both picked up | `ensemblr-daemon/tests/it/` | `an_assigned_issue_and_a_dismissed_issue_are_picked_up` |
 | 7 | One tracker fails: the others' issues start, and the run is recorded as failed | `ensemblr-daemon/tests/it/` | `one_tracker_failing_leaves_the_others_issues_and_fails_the_run` |
-| 8 | A changed `prompt` or `issues` turns the automation off, a changed `every` or `max_active` doesn't, and an existing `command` approval survives the upgrade | `ensemblr-daemon/src/automation/tests/` | `a_changed_marker_or_prompt_turns_it_off_and_a_changed_interval_or_limit_does_not`, `the_fingerprint_is_the_plain_sha256_of_the_command` |
+| 8 | A changed `prompt` or `issues` turns the automation off, a pickup runs only while the approved Issue links are picked, a changed `every` or `max_active` doesn't, and an existing `command` approval survives the upgrade | `ensemblr-daemon/src/automation/tests/` | `a_changed_marker_or_prompt_turns_it_off_and_a_changed_interval_or_limit_does_not`, `the_fingerprint_is_the_plain_sha256_of_the_command` |
 | 9 | An unmerged edit to the declaration or the scope changes nothing | `ensemblr-daemon/src/automation/tests/` | `an_unmerged_edit_to_the_block_or_its_scope_changes_nothing`, `an_unmerged_remote_or_base_branch_changes_no_workspace` |
 | 10 | Every key can be set, changed and cleared from Settings, and the file parses to the same values | `ensemblr-core`, `ensemblr-daemon`, `ensemblr-app` | `every_key_of_a_block_is_set_changed_and_cleared_alone`, `every_scope_list_is_set_changed_and_cleared_alone`, `write_pickup_writes_the_workspace_and_refuses_a_stale_or_unreadable_value`, `adding_a_pickup_sends_the_block_the_fields_spell`, `removing_a_pickup_asks_first_then_drops_its_block` |
 | 11 | An Environment's limit wins over `max_active` there and changes no file | `ensemblr-daemon/src/automation/tests/` | `this_environments_limit_wins_over_max_active_and_changes_no_file` |

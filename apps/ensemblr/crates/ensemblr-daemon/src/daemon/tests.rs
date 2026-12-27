@@ -2,14 +2,12 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ensemblr_core::SessionId;
 use ensemblr_core::paths::Places;
-use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
 use super::Daemon;
 use crate::config::Config;
+use crate::sessions::{timeline_row, timeline_session};
 use crate::shared::Shared;
-use crate::store::TimelineRow;
 
 const ENTRIES: u64 = 300;
 
@@ -61,24 +59,6 @@ async fn a_watcher_initialization_failure_leaves_the_update_attempt_unconfirmed(
     assert!(!config.places.socket.exists());
 }
 
-fn session() -> SessionId {
-    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01".parse().unwrap()
-}
-
-fn row(seq: u64) -> TimelineRow {
-    let entry = TimelineEntry {
-        seq: TimelineSeq(seq),
-        turn: 1,
-        at: 0,
-        parent_call: None,
-        kind: EntryKind::Text {
-            text: format!("entry {seq}"),
-            incomplete: false,
-        },
-    };
-    TimelineRow::new(session(), &entry).unwrap()
-}
-
 fn config(top: &tempfile::TempDir) -> Config {
     Config {
         harnesses: false,
@@ -104,11 +84,13 @@ async fn daemon_with_entries_waiting(
     });
     taken.recv().unwrap();
     for seq in 1..=ENTRIES {
-        crate::sessions::queue_timeline(&daemon.shared, row(seq)).await;
+        crate::sessions::queue_timeline(&daemon.shared, timeline_row(seq)).await;
     }
     (daemon, release)
 }
 
+/// How many timeline entries of the fixture's Session the store in `shared`
+/// holds.
 fn stored(shared: &Shared) -> u64 {
     let count: i64 = shared
         .state
@@ -116,7 +98,7 @@ fn stored(shared: &Shared) -> u64 {
         .read(|sql| {
             Ok(sql.query_row(
                 "SELECT COUNT(*) FROM timeline WHERE session = ?1",
-                [session().to_string()],
+                [timeline_session().to_string()],
                 |row| row.get(0),
             )?)
         })

@@ -1,11 +1,8 @@
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 use std::thread;
 
 use ensemblr_core::automation::interval::Cause;
-use ensemblr_core::paths::Places;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_harness::leftovers::{Graces, Probe};
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
@@ -13,17 +10,8 @@ use rustix::process::Signal;
 
 use super::{automations_left, ledger, record_run, retry_with, unknown_left};
 use crate::automation::store;
-use crate::config::Config;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::shared::Shared;
-
-/// The open state of a daemon in `top`, as its start leaves it.
-fn open(top: &Path) -> Arc<Shared> {
-    Shared::open(Config {
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    })
-    .unwrap()
-}
 
 /// A system that says nothing about any process.
 const UNREADABLE: Probe = Probe {

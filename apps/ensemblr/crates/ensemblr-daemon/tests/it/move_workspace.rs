@@ -25,7 +25,7 @@ use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_fake_harness::FakeCall;
-use ensemblr_fake_harness::harness::SessionStart;
+use ensemblr_harness::SessionStart;
 use ensemblr_protocol::{
     MoveBusy, MoveFailure, SessionState, StartTerminal, WorkState, WorkspaceSummary,
 };

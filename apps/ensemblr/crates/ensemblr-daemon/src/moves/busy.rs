@@ -13,8 +13,8 @@ use std::sync::Arc;
 use ensemblr_core::terminal::{TerminalKind, TerminalState};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AgentResponse, JobState, JobView, MoveBusy, Response, SessionState, SessionSummary,
-    TerminalInfo, TerminalRequest, TerminalResponse,
+    AgentResponse, JobState, JobView, MoveBusy, Response, SessionSummary, TerminalInfo,
+    TerminalRequest, TerminalResponse,
 };
 use rusqlite::params;
 
@@ -27,17 +27,6 @@ struct SessionFacts {
     running: bool,
     /// Messages that would be sent on their own.
     queued: u32,
-}
-
-/// Whether a Session in `state` runs a turn.
-pub(crate) const fn turn_runs(state: &SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    )
 }
 
 /// Whether `job` still waits or runs.
@@ -130,10 +119,10 @@ pub(crate) async fn of(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<Move
     busy_from(workspace, sessions.into_iter(), &jobs, &terminals, setup)
 }
 
-/// What `summary`'s Session contributes: its turn, a hand-off of its plan
-/// still opening the implementer (which records the plan's decision after
-/// a package would have taken it), and the messages of its queue that
-/// aren't parked.
+/// What `summary`'s Session contributes, read from `shared`: its turn, a hand-off
+/// of its plan still opening the implementer (which records the plan's decision
+/// after a package would have taken it), and the messages of its queue that
+/// aren't parked. Returns the Session's id with those facts.
 fn facts(shared: &Shared, summary: &SessionSummary) -> (SessionId, SessionFacts) {
     let queued = if summary.queued == 0 {
         0
@@ -143,7 +132,7 @@ fn facts(shared: &Shared, summary: &SessionSummary) -> (SessionId, SessionFacts)
     (
         summary.id,
         SessionFacts {
-            running: turn_runs(&summary.state) || shared.agent.plans.handing_off(summary.id),
+            running: summary.state.in_turn() || shared.agent.plans.handing_off(summary.id),
             queued,
         },
     )

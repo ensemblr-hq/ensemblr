@@ -10,7 +10,7 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 
 use concierge_core::Harness;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,

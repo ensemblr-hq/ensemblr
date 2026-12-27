@@ -21,7 +21,7 @@ use ensemblr_core::worktree::{
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
-use super::{Located, MERGED_PATHS_KEPT, Merged, locate, teardown};
+use super::{Located, MERGED_PATHS_KEPT, Merged, holds_commit, locate, teardown};
 use crate::git::cli::{self, FastForward, Merging};
 use crate::git::read;
 use crate::shared::Shared;
@@ -151,30 +151,17 @@ fn ahead(repo: &gix::Repository, child: &GitOid, root: &GitOid) -> gix::Result<u
     read::ahead_behind(repo, child, root).map(|(ahead, _)| ahead)
 }
 
-/// The Sessions of the child that run a turn now.
+/// The open Sessions of the child `worktree` in `workspace` whose live feeds in
+/// `shared` report a turn under way. Returns their ids.
 fn busy_sessions(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) -> Vec<SessionId> {
-    let open: Vec<SessionId> = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| {
-            entry
-                .workspace
-                .sessions
-                .iter()
-                .filter(|(_, session)| !session.closed && session.worktree == Some(worktree))
-                .map(|(id, _)| *id)
-                .collect()
-        })
-        .unwrap_or_default();
-    open.into_iter()
+    teardown::open_sessions(shared, workspace, worktree)
+        .into_iter()
         .filter(|session| {
             shared
                 .live
                 .hub
                 .session(*session)
-                .is_some_and(|feed| crate::moves::turn_runs(&feed.summary().state))
+                .is_some_and(|feed| feed.summary().state.in_turn())
         })
         .collect()
 }
@@ -224,42 +211,35 @@ async fn end_child(
     merged: &GitOid,
 ) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
-    teardown::stop_terminals(shared, workspace, located.child.id).await;
+    crate::terminals::stop_in_worktree(shared, workspace, located.child.id).await;
     if !teardown::preserve(shared, located).await {
         super::refresh(shared, workspace).await;
         return;
     }
-    let contained = holds_tip(shared, located, merged).await;
-    teardown::remove(shared, located.gone(), contained).await;
+    let proven = holds_tip(shared, located, merged).await;
+    teardown::remove(shared, located.gone(), proven.as_deref()).await;
     super::refresh(shared, workspace).await;
 }
 
-/// Whether `merged` holds the tip of the child's branch, so deleting the
-/// branch loses no commit.
-async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> bool {
+/// The tip of the branch of `located`, if `merged` holds it, so deleting the
+/// branch at that tip loses no commit. `shared` names the `git` to run.
+async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> Option<String> {
     let branch = format!("refs/heads/{}", located.child.branch);
     let tip = match cli::rev_parse(&shared.config, &located.root, &branch).await {
         Ok(Some(tip)) => tip,
-        Ok(None) => return false,
+        Ok(None) => return None,
         Err(failure) => {
             tracing::warn!(%failure, "couldn't read a Child worktree's branch");
-            return false;
+            return None;
         }
     };
-    let (root, merged) = (located.root.clone(), merged.clone());
-    tokio::task::spawn_blocking(move || {
-        let repo = read::open(&root).ok()?;
-        let tip = read::resolve(&repo, &tip).ok()?;
-        let merged = read::resolve(&repo, merged.as_str()).ok()?;
-        read::merge_base(&repo, tip, merged)
-            .ok()
-            .flatten()
-            .map(|base| base == tip)
-    })
+    holds_commit(
+        located.root.clone(),
+        tip.clone(),
+        merged.as_str().to_owned(),
+    )
     .await
-    .ok()
-    .flatten()
-    .unwrap_or(false)
+    .then_some(tip)
 }
 
 const fn refused(refusal: MergeRefusal) -> Failure {

@@ -9,12 +9,9 @@ pub(super) struct Tables {
     pub projects: Vec<KaneoProject>,
     pub columns: Vec<Column>,
     pub users: Vec<Member>,
-    #[serde(default)]
     pub organization_users: std::collections::HashMap<String, Vec<Member>>,
-    #[serde(default)]
     pub organization_labels: std::collections::HashMap<String, Vec<Label>>,
     pub labels: Vec<Label>,
-    #[serde(default)]
     pub issue_labels: std::collections::HashMap<String, Vec<Label>>,
 }
 /// Reads `id`'s durable metadata from `shared`.

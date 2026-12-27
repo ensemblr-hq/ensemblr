@@ -12,8 +12,8 @@ use ensemblr_lang::Msg;
 
 use crate::model_picker::{FAST, ModelPicker, STANDARD};
 use crate::parts::picked_segment;
-use crate::row_fill::RowFill;
 use crate::space::{self, rows};
+use crate::state::Fill;
 use crate::tooltip::Tipped;
 use crate::type_ramp::TypeRamp as _;
 
@@ -72,6 +72,7 @@ impl ModelPicker {
     }
 
     /// A footer control: its icon, the choice in effect and a caret up.
+    /// `menu` picks the control; `cx` supplies the theme and the listeners.
     pub(super) fn footer_button(&self, menu: usize, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme();
         let Some(control) = self.data.footer.get(menu) else {
@@ -90,12 +91,8 @@ impl ModelPicker {
             } else {
                 theme.muted_foreground
             })
-            .when(open, |button| button.bg(RowFill::Selected.color(cx)))
-            .hover(|style| {
-                style
-                    .text_color(theme.foreground)
-                    .bg(RowFill::Hover.color(cx))
-            })
+            .when(open, |button| button.bg(Fill::Selected.color(cx)))
+            .hover(|style| style.text_color(theme.foreground).bg(Fill::Hover.color(cx)))
             .child(Icon::default().path(control.icon.clone()).small())
             .child(control.label.clone())
             .child(Icon::new(IconName::ChevronUp).xsmall())
@@ -110,7 +107,9 @@ impl ModelPicker {
     /// The open footer control's list, over the picker's bottom right, as
     /// tall as the picker above the footer, so every option stays inside the
     /// popover a click must land in. Longer text scrolls; the padding sits on
-    /// the scrolled content, so the last option ends clear of the edge.
+    /// the scrolled content, so the last option ends clear of the edge. `cx`
+    /// supplies the theme and the listeners; `None` while no control's list is
+    /// open.
     pub(super) fn footer_list(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let menu = self.footer_open?;
         let control = self.data.footer.get(menu)?;
@@ -127,7 +126,7 @@ impl ModelPicker {
                 .py_1()
                 .rounded(theme.radius)
                 .when(disabled.is_none(), |row| {
-                    row.hover(|style| style.bg(RowFill::Hover.color(cx)))
+                    row.hover(|style| style.bg(Fill::Hover.color(cx)))
                 })
                 .child(
                     div()

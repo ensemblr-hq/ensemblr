@@ -115,14 +115,14 @@ pub(in crate::review) fn merge_state(word: &str) -> (MergeStateStatus, MergeDeta
     }
 }
 
-/// Reads an MR `json` without checks or approvals; malformed identities fail.
-pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
-    let raw: Value = serde_json::from_slice(json).ok()?;
+/// Reads the MR `raw` without checks or approvals into a snapshot; malformed
+/// identities give `None`.
+pub(in crate::review) fn pull_request(raw: &Value) -> Option<PrSnapshot> {
     let detailed = raw.get("detailed_merge_status").and_then(Value::as_str);
-    let (merge_state, detail) = merge_state(detailed.unwrap_or_else(|| text(&raw, "merge_status")));
-    let state = match text(&raw, "state") {
+    let (merge_state, detail) = merge_state(detailed.unwrap_or_else(|| text(raw, "merge_status")));
+    let state = match text(raw, "state") {
         "merged" => PrState::Merged {
-            at: millis(&raw, "merged_at"),
+            at: millis(raw, "merged_at"),
         },
         "closed" => PrState::Closed,
         "opened"
@@ -141,13 +141,13 @@ pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
         pr: PrRef {
             number: raw.get("iid")?.as_u64()?,
             url: raw.get("web_url")?.as_str()?.to_owned(),
-            head: BranchName::new(text(&raw, "source_branch")).ok()?,
-            base: BranchName::new(text(&raw, "target_branch")).ok()?,
+            head: BranchName::new(text(raw, "source_branch")).ok()?,
+            base: BranchName::new(text(raw, "target_branch")).ok()?,
         },
         state,
-        title: text(&raw, "title").to_owned(),
-        body: text(&raw, "description").to_owned(),
-        head: text(&raw, "sha").parse::<CommitId>().ok()?,
+        title: text(raw, "title").to_owned(),
+        body: text(raw, "description").to_owned(),
+        head: text(raw, "sha").parse::<CommitId>().ok()?,
         base_commit: raw
             .get("diff_refs")
             .and_then(|refs| text(refs, "base_sha").parse().ok()),
@@ -169,7 +169,7 @@ pub(in crate::review) fn pull_request(json: &[u8]) -> Option<PrSnapshot> {
             .and_then(Value::as_u64)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or_default(),
-        updated_at: millis(&raw, "updated_at"),
+        updated_at: millis(raw, "updated_at"),
         merge_detail: detailed.map(|_| detail),
         approvals: None,
     })

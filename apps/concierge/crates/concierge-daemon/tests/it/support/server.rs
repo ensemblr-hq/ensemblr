@@ -10,11 +10,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_client::{AccountEntry, Client};
-use concierge_core::EmailAddress;
+use concierge_core::{EmailAddress, MachineId, SignInCode, TaskId};
 use ensemblr_server::{
     AccountsConfig, Clock, Config, Mailer, RecordingMailer, RunningServer, SystemClock,
 };
+use ensemblr_sync::client::{ServerAddress, SyncClient};
+use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 /// A Sync server on loopback, with its database in a directory of its own.
 pub(crate) struct Server {
@@ -186,12 +189,10 @@ impl Server {
     }
 }
 
-/// The network between the daemons and a [`Server`], which stalls: the
-/// shared one, which Ensemblr's tests use too (phase 16).
-pub(crate) type Network = ensemblr_server::testing::Network;
-
-/// A server clock set ahead of or behind the system's: the shared one.
-pub(crate) type OffsetClock = ensemblr_server::testing::OffsetClock;
+/// The network between the daemons and a [`Server`], which stalls, and a
+/// server clock set ahead of or behind the system's: the shared ones, which
+/// Ensemblr's tests use too (phase 16).
+pub(crate) use ensemblr_server::testing::{Network, OffsetClock};
 
 /// Accounts anyone can sign up for.
 pub(crate) fn open() -> AccountsConfig {
@@ -202,5 +203,66 @@ pub(crate) fn open() -> AccountsConfig {
 impl From<&Server> for std::net::SocketAddr {
     fn from(server: &Server) -> Self {
         server.running().local_addr()
+    }
+}
+
+/// A fresh Machine of an Account that only looks at what the server holds.
+/// One sign-in serves every read: the server mails an address 5 codes in 15
+/// minutes, which polling with a sign-in per read would use up.
+pub(crate) struct Probe {
+    client: SyncClient,
+    token: MachineToken,
+}
+
+impl Probe {
+    /// Signs a new Machine in to the Account of `email` on `server`.
+    pub(crate) async fn sign_in(server: &Server, email: &str) -> Self {
+        let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
+        let address = EmailAddress::parse(email).unwrap();
+        client.request_code(&address).await.unwrap();
+        let code = SignInCode::parse(&server.code(email)).unwrap();
+        let token = client
+            .sign_in(&SignInRequest {
+                email: address,
+                code,
+                machine: MachineId::from_uuid(Uuid::new_v4()),
+                machine_name: "probe".to_owned(),
+                new_account_keys: None,
+            })
+            .await
+            .unwrap()
+            .token;
+        Self { client, token }
+    }
+
+    /// Every event the server holds, as a Machine of the Account that joins
+    /// now is given them.
+    async fn held(&self) -> Vec<WireEvent> {
+        self.client
+            .pull(
+                &self.token,
+                &PullRequest {
+                    holds: Vec::new(),
+                    shared_applied: None,
+                    removed_after: None,
+                },
+            )
+            .await
+            .unwrap()
+            .events
+    }
+
+    /// Every event the server holds with the scope `scope`.
+    pub(crate) async fn held_under(&self, scope: Uuid) -> Vec<WireEvent> {
+        let mut held = self.held().await;
+        held.retain(|event| event.scope == Some(scope));
+        held
+    }
+
+    /// Every event the server holds of `task`.
+    pub(crate) async fn events_of(&self, task: TaskId) -> Vec<WireEvent> {
+        let mut held = self.held().await;
+        held.retain(|event| event.task == Some(task.uuid()));
+        held
     }
 }

@@ -18,8 +18,7 @@ mod readiness;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -296,8 +295,8 @@ impl Harnesses {
                 .map_err(Unpicked::Unavailable)?
         } else {
             let standard = models.iter().find(|entry| !frontier(entry));
-            let standard = standard.map(|entry| entry.id.clone());
-            opening_on(harness, standard, config.default_thinking)
+            let thinking = closest_of(standard, config.default_thinking);
+            opening_on(harness, standard.map(|entry| entry.id.clone()), thinking)
         };
         let only_frontier = !models.is_empty() && models.iter().all(frontier);
         if choice.model.is_none() && only_frontier {
@@ -311,7 +310,8 @@ impl Harnesses {
     /// model" for a Session that recorded none. The fake, which has no
     /// default, takes its first script. A default is never of the frontier
     /// tier (phase 12's §3.8): when the Harness's own default is, its first
-    /// standard model is named instead.
+    /// standard model is named instead. `thinking` moves to the closest level
+    /// the model that runs offers.
     ///
     /// # Errors
     ///
@@ -326,14 +326,13 @@ impl Harnesses {
         }
         let models = self.models(harness);
         let frontier = |entry: &ModelEntry| is_frontier(&entry.id, Some(&entry.display_name));
-        let model = match models.iter().find(|entry| entry.is_default) {
-            Some(entry) if frontier(entry) => models
-                .iter()
-                .find(|entry| !frontier(entry))
-                .map(|entry| entry.id.clone()),
-            Some(entry) if harness == HarnessId::Fake => Some(entry.id.clone()),
-            _ => None,
-        };
+        let default = models.iter().find(|entry| entry.is_default);
+        let instead = default
+            .filter(|entry| frontier(entry))
+            .and_then(|_| models.iter().find(|entry| !frontier(entry)));
+        let thinking = closest_of(instead.or(default), thinking);
+        let fake = default.filter(|entry| harness == HarnessId::Fake && !frontier(entry));
+        let model = instead.or(fake).map(|entry| entry.id.clone());
         Ok(opening_on(harness, model, thinking))
     }
 
@@ -345,16 +344,8 @@ impl Harnesses {
         model: &str,
         thinking: Option<ThinkingLevel>,
     ) -> Option<ThinkingLevel> {
-        let levels = self
-            .models(harness)
-            .into_iter()
-            .find(|entry| entry.id == model)
-            .map(|entry| entry.levels)
-            .filter(|levels| !levels.is_empty());
-        match (thinking, levels) {
-            (Some(level), Some(levels)) => level.closest_supported(&levels),
-            (thinking, _) => thinking,
-        }
+        let models = self.models(harness);
+        closest_of(models.iter().find(|entry| entry.id == model), thinking)
     }
 
     /// Every Harness and whether it runs, in [`HarnessId::ALL`]'s order.
@@ -387,16 +378,14 @@ impl Harnesses {
             .collect()
     }
 
-    /// Every model the Ready Harnesses offer, and the kept ones of those
-    /// not probed yet.
+    /// Every model the Harnesses that run offer ([`can_run`]), and the kept
+    /// ones of those not probed yet.
     pub(crate) fn catalogue(&self) -> Catalogue {
         let found = lock(&self.found);
         let offered = |harness: &HarnessId| {
             found.get(harness).is_none_or(|found| {
-                matches!(
-                    found.readiness,
-                    Readiness::Ready { .. } | Readiness::Unprobed
-                )
+                matches!(found.readiness, Readiness::Unprobed)
+                    || can_run(*harness, &found.readiness)
             })
         };
         let models = lock(&self.models);
@@ -427,8 +416,10 @@ impl Harnesses {
         }
         let mut models = lock(&self.models);
         let earlier = models.remove(&harness).unwrap_or_default();
-        let fresh = catalogue::entries(harness, options);
-        models.insert(harness, catalogue::keeping_defaults(&earlier, fresh));
+        models.insert(
+            harness,
+            catalogue::keeping_defaults(&earlier, harness, options),
+        );
     }
 
     /// A live session of `harness` in `workspace` listed `commands`: a
@@ -465,8 +456,9 @@ impl Harnesses {
             .unwrap_or_default()
     }
 
-    /// Records what was found of `harness`, and the backend that runs it,
-    /// if it runs.
+    /// Records what was `found` of `harness`, and the `backend` that runs it,
+    /// if it runs. `found` is written last, so that a waiter that sees the
+    /// Harness probed finds its backend already in place.
     fn put(&self, harness: HarnessId, found: Found, backend: Option<HarnessBackend>) {
         {
             let mut backends = lock(&self.backends);
@@ -476,10 +468,28 @@ impl Harnesses {
                 backends.sort_by_key(HarnessBackend::harness);
             }
         }
-        // `found` last: a waiter that sees the Harness probed finds its
-        // backend already in place.
         lock(&self.found).insert(harness, found);
         self.changed.send_replace(());
+    }
+}
+
+/// Whether `harness`, probed and found `readiness`, can run a Session: a
+/// Ready one, and Claude Code or Codex when only its model list can't be
+/// read, since they still open a known model. Pi needs an eligible model.
+fn can_run(harness: HarnessId, readiness: &Readiness) -> bool {
+    readiness.is_ready()
+        || matches!(readiness, Readiness::ModelsUnreadable) && harness != HarnessId::Pi
+}
+
+/// `thinking`, moved to the closest level `model` offers when it lists its
+/// levels.
+fn closest_of(
+    model: Option<&ModelEntry>,
+    thinking: Option<ThinkingLevel>,
+) -> Option<ThinkingLevel> {
+    match (thinking, model.filter(|entry| !entry.levels.is_empty())) {
+        (Some(level), Some(entry)) => level.closest_supported(&entry.levels),
+        (thinking, _) => thinking,
     }
 }
 
@@ -594,34 +604,6 @@ pub(super) fn without_inherited_ensemblr() -> Vec<(OsString, Option<OsString>)> 
         .filter(|name| is_scrubbed(name))
         .map(|name| (name, None))
         .collect()
-}
-
-/// Writes the Pi extension into `directory` unless it holds exactly that
-/// already, and returns its path. It is the approval gate of every Pi
-/// session, so one that changed is replaced; the new content is renamed
-/// into place, so a Pi starting meanwhile never reads half of it.
-async fn pi_extension(directory: &Path) -> io::Result<PathBuf> {
-    let path = directory.join(ensemblr_pi::EXTENSION_FILE);
-    let wanted = ensemblr_pi::EXTENSION.as_bytes();
-    let is_file = tokio::fs::symlink_metadata(&path)
-        .await
-        .is_ok_and(|metadata| metadata.is_file());
-    if is_file
-        && tokio::fs::read(&path)
-            .await
-            .is_ok_and(|held| held == wanted)
-    {
-        return Ok(path);
-    }
-    tokio::fs::create_dir_all(directory).await?;
-    let temporary = directory.join(format!(
-        ".{}.{}",
-        ensemblr_pi::EXTENSION_FILE,
-        uuid::Uuid::now_v7()
-    ));
-    tokio::fs::write(&temporary, wanted).await?;
-    tokio::fs::rename(&temporary, &path).await?;
-    Ok(path)
 }
 
 #[cfg(test)]

@@ -60,12 +60,12 @@ fn payload(n: usize) -> String {
     )
 }
 
-/// Appends `EVENTS` events to `log`, `batch` to a write.
+/// Appends `payloads` to `log`, `batch` of them to a write.
 fn append(log: &mut Log, payloads: &[String], batch: usize) {
     for (start, chunk) in (0..).step_by(batch).zip(payloads.chunks(batch)) {
         log.write(|write| {
             for (n, payload) in (start..).zip(chunk) {
-                write.append(Some(agent(n)), payload, None)?;
+                write.append(Some(agent(n)), payload)?;
             }
             Ok::<_, ensemblr_log::LogError>(())
         })

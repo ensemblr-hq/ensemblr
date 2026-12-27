@@ -28,7 +28,6 @@ use std::time::Duration;
 use ensemblr_protocol::{Failure, MoveFailure, MoveRequest, MoveResponse, Response};
 
 pub(crate) use self::arrive::arriving_in;
-pub(crate) use self::busy::turn_runs;
 
 /// At start: sweeps the source's leftover packages, then rolls back
 /// half-applied arrivals.
@@ -57,6 +56,11 @@ pub(crate) async fn handle(
         .map_err(Failure::Move)
 }
 
+/// Carries out `request` on `shared` and answers what came of it.
+///
+/// # Errors
+///
+/// Why the Move's operation was refused.
 async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResponse, MoveFailure> {
     match request {
         MoveRequest::Check { workspace } => depart::check(shared, workspace)
@@ -74,9 +78,9 @@ async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResp
         MoveRequest::Abandon { mv } => depart::abandon(shared, mv)
             .await
             .map(|()| MoveResponse::Abandoned),
-        MoveRequest::Status { mv } => Ok(MoveResponse::State {
-            state: depart::status(shared, mv),
-        }),
+        MoveRequest::Status { mv } => {
+            depart::status(shared, mv).map(|state| MoveResponse::State { state })
+        }
         MoveRequest::Receive { manifest, project } => arrive::receive(shared, *manifest, project)
             .await
             .map(|chunk| MoveResponse::Receiving { chunk }),
@@ -96,11 +100,4 @@ async fn dispatch(shared: &Arc<Shared>, request: MoveRequest) -> Result<MoveResp
             arrivals: arrive::pending(shared),
         }),
     }
-}
-
-/// What every stub of C1 and C2 answers until it is built.
-fn not_built<T>() -> Result<T, MoveFailure> {
-    Err(MoveFailure::Failed {
-        reason: "not built".to_owned(),
-    })
 }

@@ -90,20 +90,16 @@ pub enum Response {
         /// The models the latest `claude` offered, as the composer lists
         /// them, so Settings can offer them too and tell when the default
         /// model is gone. Empty until a `claude` has started.
-        #[serde(default)]
         models: Vec<ModelOption>,
         /// The Harnesses installed on this Machine, so a picker can
-        /// disable the others (ADR 0087). Empty from a daemon from before
-        /// Harnesses, which only has Claude Code.
-        #[serde(default, with = "wire::harnesses")]
+        /// disable the others (ADR 0087).
+        #[serde(with = "wire::harnesses")]
         installed_harnesses: Vec<Harness>,
         /// The starred models, `<harness word>/<model>`, in the order
-        /// starred (ADR 0144). Empty from a daemon from before stars.
-        #[serde(default)]
+        /// starred (ADR 0144).
         starred_models: Vec<String>,
         /// Each installed Harness's models, as it last offered them, for
-        /// the model picker. Empty from a daemon from before it.
-        #[serde(default)]
+        /// the model picker.
         harness_models: Vec<crate::HarnessModels>,
     },
     /// What the daemon knows about itself and this machine.

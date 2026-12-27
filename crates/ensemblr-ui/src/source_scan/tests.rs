@@ -1,10 +1,10 @@
 use std::path::Path;
 
 use super::{
-    PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, capitalised_buttons,
+    PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, calls_in, capitalised_buttons,
     capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,
     foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
-    framed_scrollers_under, glossary_words, plain_refreshes, plain_refreshes_under,
+    framed_scrollers_under, glossary_words, plain_refreshes, plain_refreshes_under, rust_files,
 };
 
 #[test]
@@ -78,6 +78,15 @@ fn a_title_case_button_is_found_and_a_sentence_case_one_is_not() {
     assert_eq!(
         capitalised_buttons("b.rs", source, None, &PROPER),
         ["b.rs:2: Add Machine Identity"]
+    );
+}
+
+#[test]
+fn a_title_case_button_is_found_past_a_comment_in_its_chain() {
+    let source = "fn b() {\n    Button::new(\"x\")\n        // why\n        .label(\"Delete Everything\");\n}\n";
+    assert_eq!(
+        capitalised_buttons("b.rs", source, None, &PROPER),
+        ["b.rs:2: Delete Everything"]
     );
 }
 
@@ -261,4 +270,21 @@ fn no_shared_or_ensemblr_view_frames_a_scroller() {
 fn code_after_a_test_module_in_a_file_of_its_own_is_scanned() {
     let source = "#[cfg(test)]\nmod tests;\n\nfn view() { Button::new(\"x\").tooltip(\"y\"); }\n#[cfg(test)]\n#[path = \"more.rs\"]\nmod more {\n    fn t() { a.tooltip(b); }\n}\n";
     assert_eq!(foreign_tooltips("a.rs", source), ["a.rs:4: .tooltip("]);
+}
+
+#[test]
+fn a_banned_call_after_a_gated_item_or_an_outside_test_module_is_found() {
+    let source = "#[cfg(test)]\nmod tests;\n#[cfg(test)]\nuse a::b;\n    .gap_1p5()\n\
+                  #[cfg(test)]\nmod more {\n.gap_1p5()\n}\n";
+    assert_eq!(
+        calls_in("view.rs", source, &[".gap_1p5()"]),
+        ["view.rs:5: .gap_1p5()"]
+    );
+}
+
+#[test]
+fn a_folder_that_isnt_there_fails_the_walk() {
+    let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-folder");
+
+    assert!(rust_files(&missing, &[], &[]).is_err());
 }

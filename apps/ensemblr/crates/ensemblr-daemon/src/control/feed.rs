@@ -175,8 +175,9 @@ pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
         .retain(|follower| follower.subscriber.connection() != connection);
 }
 
-/// `ControlRequest::AnswerConfirmation` → `Done`: the call waiting on it
-/// runs, or is declined.
+/// `ControlRequest::AnswerConfirmation` → `Done`: the call waiting on
+/// `confirmation` in `shared` runs when `approve`, or is declined. A call that
+/// went in the meantime waits for neither.
 ///
 /// # Errors
 ///
@@ -187,20 +188,11 @@ pub(crate) fn answer(
     confirmation: ConfirmationId,
     approve: bool,
 ) -> Result<Response, Failure> {
-    let waiting = {
-        let mut inner = lock(&shared.control.policy.feed.inner);
-        let at = inner
-            .waiting
-            .iter()
-            .position(|waiting| waiting.confirmation.id == confirmation);
-        at.map(|at| inner.waiting.remove(at))
-    };
-    let Some(waiting) = waiting else {
+    let Some(waiting) = take(shared, confirmation) else {
         return Err(Failure::Control(ControlFailure::UnknownConfirmation {
             confirmation,
         }));
     };
-    // The call may have gone in the meantime; then nothing waits for this.
     let _gone = waiting.answer.send(approve);
     restate(shared, waiting.confirmation.session);
     broadcast(
@@ -228,18 +220,22 @@ pub(crate) fn raise(
     answered
 }
 
-/// Takes `confirmation` away from the apps, if it still waits: its call
-/// went before the user answered.
+/// Removes the confirmation `confirmation` from those waiting in `shared` →
+/// it, or `None` once answered or withdrawn. The queue is unlocked again on
+/// return.
+fn take(shared: &Shared, confirmation: ConfirmationId) -> Option<Waiting> {
+    let mut inner = lock(&shared.control.policy.feed.inner);
+    let at = inner
+        .waiting
+        .iter()
+        .position(|waiting| waiting.confirmation.id == confirmation)?;
+    Some(inner.waiting.remove(at))
+}
+
+/// Takes `confirmation` away from the apps of `shared`, if it still waits: its
+/// call went before the user answered.
 pub(crate) fn withdraw(shared: &Arc<Shared>, confirmation: ConfirmationId) {
-    let removed = {
-        let mut inner = lock(&shared.control.policy.feed.inner);
-        let at = inner
-            .waiting
-            .iter()
-            .position(|waiting| waiting.confirmation.id == confirmation);
-        at.map(|at| inner.waiting.remove(at))
-    };
-    if let Some(removed) = removed {
+    if let Some(removed) = take(shared, confirmation) {
         restate(shared, removed.confirmation.session);
         broadcast(
             shared,
@@ -410,12 +406,13 @@ mod tests {
     use ensemblr_core::paths::Places;
     use ensemblr_protocol::{
         ConfirmationKind, ControlFailure, ControlResponse, ControlUpdate, Failure, FocusPanel,
-        FocusTarget, PendingConfirmation, RequestId, Response, ServerFrame, Update,
+        FocusTarget, PendingConfirmation, RequestId, Response,
     };
     use tokio::sync::mpsc;
 
     use super::{answer, focus, raise, subscribe, unsubscribe, withdraw};
     use crate::config::Config;
+    use crate::control::ops::workspace::tests::fixture::updates;
     use crate::outbox::{ConnectionId, Outbox, Subscriber};
     use crate::shared::Shared;
 
@@ -428,20 +425,6 @@ mod tests {
                 op: "setWorkspaceStatus".to_owned(),
             },
         }
-    }
-
-    fn updates(received: &mut mpsc::Receiver<ServerFrame>) -> Vec<ControlUpdate> {
-        let mut found = Vec::new();
-        while let Ok(frame) = received.try_recv() {
-            if let ServerFrame::Update {
-                update: Update::Control(update),
-                ..
-            } = frame
-            {
-                found.push(update);
-            }
-        }
-        found
     }
 
     /// Checks that a Fleet app still receives focus and confirmation updates.

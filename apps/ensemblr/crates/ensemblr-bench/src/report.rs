@@ -58,7 +58,6 @@ pub struct ScenarioInfo {
     /// Projects.
     pub projects: u32,
     /// Child worktrees in each Workspace (phase 21).
-    #[serde(default)]
     pub children_per_workspace: u32,
     /// Sessions of the Workspace on screen, followed in full.
     pub visible_sessions: u32,

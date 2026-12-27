@@ -19,7 +19,9 @@
 //!   five ops, the mailbox `message_concierge` posts to; ADRs 0124 and 0126).
 
 pub(crate) mod bridge;
-mod dispatch;
+pub(crate) mod dispatch;
+#[cfg(test)]
+pub(crate) use dispatch::run_of;
 mod feed;
 pub(crate) mod launch;
 pub(crate) mod ledger;

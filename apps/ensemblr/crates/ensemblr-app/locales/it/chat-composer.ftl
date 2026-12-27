@@ -94,6 +94,8 @@ chat-composer-folder-remote = Non puoi allegare una cartella di questo computer 
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Impossibile conservare l’immagine incollata.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Non puoi allegare nulla mentre lo spazio di lavoro cambia ambiente. Riprova quando avrà finito.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = C’è un turno in corso. I messaggi successivi aspettano che finisca. Riprova dopo o usa «Invia ora».

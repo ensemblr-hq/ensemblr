@@ -144,7 +144,6 @@ pub struct Inner {
     id: ElementId,
     face: Face,
     size: f32,
-    ink: Option<Hsla>,
     tip: Option<Tip>,
     selector: Option<SharedString>,
     selected: bool,
@@ -173,12 +172,12 @@ impl Inner {
         Self::with(id, Face::Label(label.into(), trailing), size)
     }
 
+    /// A control named `id` that shows `face`, `size` px tall.
     fn with(id: impl Into<ElementId>, face: Face, size: f32) -> Self {
         Self {
             id: id.into(),
             face,
             size,
-            ink: None,
             tip: None,
             selector: None,
             selected: false,
@@ -206,15 +205,6 @@ impl Inner {
     pub fn accessibility_label(self, label: impl Into<SharedString>) -> Self {
         Self {
             accessibility_label: Some(label.into()),
-            ..self
-        }
-    }
-
-    /// Its ink, in place of the secondary grey.
-    #[must_use]
-    pub fn ink(self, ink: Hsla) -> Self {
-        Self {
-            ink: Some(ink),
             ..self
         }
     }
@@ -295,7 +285,6 @@ impl Inner {
             id,
             face,
             size,
-            ink,
             tip,
             selector,
             selected,
@@ -305,7 +294,7 @@ impl Inner {
             accessibility_label,
         } = self;
         let on_click = on_click.filter(|_| !busy);
-        let ink = ink.unwrap_or(cx.theme().muted_foreground);
+        let ink = cx.theme().muted_foreground;
         let hit_selector = selector.as_ref().map(|name| format!("{name}-hit"));
         let group = SharedString::from(format!("nested-{id}"));
         let pull = ((HIT - size) / 2.).max(0.);

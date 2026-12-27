@@ -184,6 +184,9 @@ pub(in crate::ui::snapshots) fn idle_with(
 
 /// The Main window over the first permission request, its Session's
 /// detail carrying `activity`: the strip over the approval card.
+/// The Session runs on Codex, the Harness that reports a goal: Claude Code
+/// reports none, so its tab never carries a goal glyph. In `chrome` and
+/// `window`, through `cx`.
 pub(in crate::ui::snapshots) fn approval_with_activity(
     activity: ensemblr_client::SessionActivity,
     chrome: Chrome,
@@ -191,36 +194,32 @@ pub(in crate::ui::snapshots) fn approval_with_activity(
     cx: &mut App,
 ) -> AnyView {
     let (rows, mut detail) = fixtures::approvals();
-    let app = on_codex(
-        composer::with_marks(
-            app(SessionState::AwaitingApproval),
-            fixtures::session(),
-            &activity,
-        ),
+    let mut app = composer::with_marks(
+        app(SessionState::AwaitingApproval),
         fixtures::session(),
+        &activity,
     );
+    update_session(&mut app, |summary| summary.harness = HarnessId::Codex);
     detail.activity = activity;
     let built: MakeTimeline = Box::new(move |_, cx| timeline(rows, Vec::new(), detail, &[], cx));
     timeline_window(app, Some(built), chrome, window, cx, |_, _, _, _| {})
 }
 
-/// `app` with `session` run by Codex, the Harness that reports a goal:
-/// Claude Code reports none, so its tab never carries a goal glyph.
-fn on_codex(mut app: AppState, session: ensemblr_core::SessionId) -> AppState {
+/// Applies `change` to the fixture Session's summary and tells `app`.
+fn update_session(app: &mut AppState, change: impl Fn(&mut SessionSummary)) {
     let workspace = workspace_id(app_fixtures::SELECTED);
     let sessions: Vec<SessionSummary> = app
         .store()
         .sessions_of(workspace)
         .cloned()
         .map(|mut summary| {
-            if summary.id == session {
-                summary.harness = HarnessId::Codex;
+            if summary.id == fixtures::session() {
+                change(&mut summary);
             }
             summary
         })
         .collect();
     app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
-    app
 }
 
 /// The Main window on an idle Session whose timeline is `rows`, the
@@ -383,28 +382,31 @@ fn branching(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     timeline_window(app, None, chrome, window, cx, |_, _, _, _| {})
 }
 
+/// Returns the long transcript's timeline, made through `cx`.
+fn long_timeline(cx: &mut App) -> Entity<SessionTimeline> {
+    timeline(
+        fixtures::long(),
+        Vec::new(),
+        fixtures::idle_detail(),
+        &[],
+        cx,
+    )
+}
+
 /// T5: far into a long session, scrolled to where older entries load,
 /// Jump to latest showing.
+/// In `chrome` and `window`, through `cx`.
+/// It goes Home, as the user would, so the view stops following.
 fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::long(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
     scene(
         SessionState::Idle,
         chrome,
         window,
         cx,
-        make,
+        long_timeline,
         |chat, _, cx| {
             let tabs = chat.read(cx).current().cloned();
             if let Some(timeline) = tabs.and_then(|tabs| tabs.read(cx).timeline().cloned()) {
-                // Home, as the user would: the view stops following.
                 timeline.update(cx, SessionTimeline::scroll_to_top);
             }
         },
@@ -413,22 +415,14 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// Twelve turns at their end, the pointer on the rail's strip: its ticks
 /// lift from their resting ink, the last prompt's longest.
+/// In `chrome` and `window`, through `cx`.
 fn rail_awake(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::long(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
     scene(
         SessionState::Idle,
         chrome,
         window,
         cx,
-        make,
+        long_timeline,
         |chat, _, cx| {
             if let Some(view) = chat.read(cx).timeline_view().cloned() {
                 let rail = view.read(cx).rail().clone();
@@ -469,17 +463,9 @@ fn subagents(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// T8: a long prompt cut short, with its attachments.
+/// In `chrome` and `window`, through `cx`.
 fn clamped(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::clamped(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    idle_with(fixtures::clamped(), chrome, window, cx)
 }
 
 /// T8b: the long prompt of T8 shown whole after Show more.
@@ -498,32 +484,16 @@ fn expanded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// A settled turn folded to its work line, its answer with Copy, its diff
 /// summary and its Checkpoint.
+/// In `chrome` and `window`, through `cx`.
 fn settled(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::settled(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    idle_with(fixtures::settled(), chrome, window, cx)
 }
 
 /// A turn that changed 13 files: its diff summary folded to chips, with
 /// Restore on its head.
+/// In `chrome` and `window`, through `cx`.
 fn changes(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::changed(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    idle_with(fixtures::changed(), chrome, window, cx)
 }
 
 /// The same turn with its files shown whole.
@@ -566,31 +536,15 @@ pub(in crate::ui::snapshots) fn ledger_open(
 }
 
 /// A settled turn whose last call failed: the work line says why.
+/// In `chrome` and `window`, through `cx`.
 fn failed_call(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::failed_last(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    idle_with(fixtures::failed_last(), chrome, window, cx)
 }
 
 /// An answer with a chart (ADR 0132).
+/// In `chrome` and `window`, through `cx`.
 fn chart(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let make = |cx: &mut App| {
-        timeline(
-            fixtures::charted(),
-            Vec::new(),
-            fixtures::idle_detail(),
-            &[],
-            cx,
-        )
-    };
-    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+    idle_with(fixtures::charted(), chrome, window, cx)
 }
 
 /// The answers with tables (ADR 0135): the owner's table with a sentence

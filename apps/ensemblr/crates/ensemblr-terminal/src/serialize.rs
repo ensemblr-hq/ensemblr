@@ -80,20 +80,8 @@ impl Emulator {
         };
         let count = i32::try_from(max_lines).unwrap_or(i32::MAX).max(1);
         let from = bottom.saturating_sub(count - 1).max(top);
-        self.lines(from, bottom, ansi)
-    }
-
-    /// Lines `from` to `to` of the grid, trailing blank lines left out.
-    fn lines(&self, from: i32, to: i32, ansi: bool) -> String {
-        let grid = self.term.grid();
-        let columns = grid.columns();
-        let last = (from..=to)
-            .rev()
-            .find(|&line| end_of(&grid[Line(line)], columns) > 0);
         let mut out = Writer::new(ansi);
-        if let Some(last) = last {
-            self.write_rows(&mut out, from, last, usize::MAX);
-        }
+        self.write_rows(&mut out, from, bottom, usize::MAX);
         out.out
     }
 

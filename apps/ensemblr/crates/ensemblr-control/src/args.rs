@@ -18,7 +18,6 @@ pub mod terminal;
 pub mod workspace;
 
 use schemars::{JsonSchema, generate::SchemaSettings};
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::envelope::{Code, Envelope};
@@ -101,10 +100,6 @@ fn rewrite(op: Op, map: Map<String, Value>) -> Map<String, Value> {
     )
 }
 
-fn from<T: DeserializeOwned>(value: Value) -> Result<T, serde_json::Error> {
-    serde_json::from_value(value)
-}
-
 /// `T`'s schema as MCP's `inputSchema` takes it: inline, with no
 /// `$schema`, title or top-level description.
 fn schema_of<T: JsonSchema>() -> Value {
@@ -126,9 +121,10 @@ fn schema_of<T: JsonSchema>() -> Value {
 /// and [`OpArgs::op`].
 macro_rules! ops {
     ($($op:ident: $module:ident => $group:ident),* $(,)?) => {
+        /// Returns `value` read as `op`'s arguments, or why it doesn't fit.
         fn typed(op: Op, value: Value) -> Result<OpArgs, serde_json::Error> {
             Ok(match op {
-                $(Op::$op => OpArgs::$group($module::Args::$op(from(value)?)),)*
+                $(Op::$op => OpArgs::$group($module::Args::$op(serde_json::from_value(value)?)),)*
             })
         }
 
@@ -331,15 +327,6 @@ mod tests {
         }
         for bad in ["", "/etc/passwd", "\\x", "C:\\x", "a/../../b", ".."] {
             assert!(workspace_relative(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn parsed_arguments_know_their_op() {
-        for op in Op::ALL {
-            if let Ok(parsed) = parse(op, json!({})) {
-                assert_eq!(parsed.op(), op);
-            }
         }
     }
 }

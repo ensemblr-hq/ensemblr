@@ -5,26 +5,14 @@ use super::*;
 impl OpenProjectDialog {
     /// Asks for another Location.
     pub(super) fn choose_location(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let picked = crate::state::folders::pick(
+        crate::ui::projects::choose_folder(
             &self.app,
             self.env,
-            crate::state::folders::Pick::folder_on(words::LOCATION.get()),
+            words::LOCATION.get(),
+            |this: &mut Self, path| this.location = Some(path),
             window,
             cx,
         );
-        cx.spawn(async move |this, cx| {
-            let Some(path) = picked
-                .await
-                .and_then(|picked| picked.paths.into_iter().next())
-            else {
-                return;
-            };
-            let _gone = this.update(cx, |this, cx| {
-                this.location = Some(path);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// A click on row `at`: one selects it, a double click clones it, as
@@ -37,6 +25,7 @@ impl OpenProjectDialog {
         cx: &mut Context<'_, Self>,
     ) {
         self.selected = at;
+        self.picked = self.shown.get(at).cloned();
         cx.notify();
         if clicks >= 2 {
             dialog::submit(window, cx);
@@ -110,11 +99,11 @@ impl OpenProjectDialog {
     pub(super) fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
         if crate::ui::folder_browser::move_to(&mut self.env, env, dialog::working(cx.entity_id())) {
             self.location = None;
-            for listing in &mut self.listings {
-                listing.repositories = Loaded::Loading;
-            }
-            self.refilter(cx);
+            self.listings.clear();
+            self.failed = None;
+            self.picked = None;
             self.discover(cx);
+            self.refilter(cx);
         }
     }
 
@@ -123,23 +112,13 @@ impl OpenProjectDialog {
     /// about another Environment's.
     pub(super) fn discover(&mut self, cx: &mut Context<'_, Self>) {
         self.follow = None;
+        self.discovering = false;
         let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             self.load(cx);
             return;
         };
-        let env = self.env;
         self.discovering = true;
-        let mut feed = follow_setup(&io, client);
-        self.follow = Some(cx.spawn(async move |this, cx| {
-            while let Some(answer) = feed.recv().await {
-                if this
-                    .update(cx, |this, cx| this.discovered(env, answer, cx))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        }));
+        self.follow = Some(follow_into(&io, client, self.env, Self::discovered, cx));
     }
 
     /// Takes the sign-ins `env` reported and lists their repositories; an
@@ -156,11 +135,12 @@ impl OpenProjectDialog {
         match answer {
             Ok(report) if !settled(&report) => {
                 self.discovering = true;
-                cx.notify();
+                self.refilter(cx);
             }
             Ok(report) => {
                 self.discovering = false;
-                self.listings = loading(sources(Some(&report)));
+                self.failed = None;
+                self.listings = loading(sources(Some(&report), false));
                 self.refilter(cx);
                 self.load(cx);
             }
@@ -170,6 +150,7 @@ impl OpenProjectDialog {
                 for listing in &mut self.listings {
                     listing.repositories = Loaded::Failed(why.clone());
                 }
+                self.failed = Some(why);
                 self.refilter(cx);
             }
         }
@@ -196,7 +177,10 @@ impl OpenProjectDialog {
             return status(open_words::OPEN_LOADING.get(), cx);
         }
         if listings.is_empty() {
-            return empty_state(open_words::OPEN_SIGNED_OUT.get(), cx);
+            return match &self.failed {
+                Some(why) => empty_state(why.as_str(), cx),
+                None => empty_state(open_words::OPEN_SIGNED_OUT.get(), cx),
+            };
         }
         if listings
             .iter()

@@ -6,11 +6,11 @@
 //! `network` the hosts a sandbox may reach; `storage` what Concierge and its
 //! Tasks keep on disk; `diagnostics` what Concierge, Claude Code and this
 //! machine report; `about` the version and who made it. `parts` are the rows
-//! and groups every pane is built from, `choices` its radios and pickers.
+//! and groups every pane is built from, `ensemblr_ui::settings_parts::choices`, which Ensemblr's Settings use too
+//! (ADR 0116), their radios and pickers.
 
 mod about;
 mod account;
-pub(crate) mod choices;
 mod connectors;
 mod defaults;
 mod diagnostics;

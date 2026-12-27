@@ -32,20 +32,25 @@ const WITH_NONE: &str =
 /// The group `g/sub`, which has a picture.
 const GROUP: &str = r#"{"avatar_url":"https://127.0.0.1:1/uploads/g.png"}"#;
 
-/// Asks for the avatar of the Project `g/sub/p` on gitlab.com.
+/// Asks `daemon` for the avatar of the Project `g/sub/p` on gitlab.com.
 async fn project_avatar(daemon: &InProcess) -> Option<PathBuf> {
+    project_avatar_at(daemon, "g/sub/p").await
+}
+
+/// Asks `daemon` for the avatar of the Project at `path` on gitlab.com.
+async fn project_avatar_at(daemon: &InProcess, path: &str) -> Option<PathBuf> {
     ask(
         daemon,
         SettingsRequest::ForgeProjectAvatar {
             forge: Forge::Gitlab,
             host: "gitlab.com".to_owned(),
-            path: "g/sub/p".to_owned(),
+            path: path.to_owned(),
         },
     )
     .await
 }
 
-/// Sends `request` and unwraps the `GhAvatar` it is answered with.
+/// Sends `request` to `daemon` and unwraps the `GhAvatar` it is answered with.
 async fn ask(daemon: &InProcess, request: SettingsRequest) -> Option<PathBuf> {
     match daemon.request(Request::Settings(request)).await {
         Ok(Response::Settings(SettingsResponse::GhAvatar { path })) => path,
@@ -215,14 +220,7 @@ async fn an_advertised_picture_that_cannot_be_read_keeps_the_stale_file() {
     let daemon = fixture.open();
     let saved = project_avatar(&daemon).await.unwrap();
     age(&saved, 25);
-    for extension in ["json", "status"] {
-        std::fs::remove_file(
-            fixture
-                .glab
-                .join(format!("api/GET/projects_g%2Fsub%2Fp_avatar.{extension}")),
-        )
-        .unwrap();
-    }
+    fixture.gitlab_drop("projects/g%2Fsub%2Fp/avatar");
 
     let answer = project_avatar(&daemon).await;
 
@@ -241,14 +239,7 @@ async fn a_kept_own_picture_is_not_replaced_by_the_groups_when_its_refresh_fails
     let saved = project_avatar(&daemon).await.unwrap();
     age(&saved, 25);
     let before = std::fs::metadata(&saved).unwrap().modified().unwrap();
-    for extension in ["json", "status"] {
-        std::fs::remove_file(
-            fixture
-                .glab
-                .join(format!("api/GET/projects_g%2Fsub%2Fp_avatar.{extension}")),
-        )
-        .unwrap();
-    }
+    fixture.gitlab_drop("projects/g%2Fsub%2Fp/avatar");
 
     let answer = project_avatar(&daemon).await;
 
@@ -309,14 +300,7 @@ async fn a_failed_request_keeps_the_stale_file() {
     let daemon = fixture.open();
     let saved = project_avatar(&daemon).await.unwrap();
     age(&saved, 25);
-    for extension in ["json", "status"] {
-        std::fs::remove_file(
-            fixture
-                .glab
-                .join(format!("api/GET/projects_g%2Fsub%2Fp.{extension}")),
-        )
-        .unwrap();
-    }
+    fixture.gitlab_drop("projects/g%2Fsub%2Fp");
 
     let answer = project_avatar(&daemon).await;
 
@@ -330,33 +314,12 @@ async fn a_project_and_a_subgroup_with_one_path_keep_their_own_pictures() {
     let fixture = Fixture::new();
     fixture.gitlab_get("projects/g%2Fsub", WITH_OWN);
     fixture.gitlab_get("projects/g%2Fsub/avatar", PROJECT_PICTURE);
-    fixture.gitlab_get(
-        "groups/g%2Fsub",
-        r#"{"avatar_url":"https://127.0.0.1:1/uploads/g.png"}"#,
-    );
+    fixture.gitlab_get("groups/g%2Fsub", GROUP);
     fixture.gitlab_get("groups/g%2Fsub/avatar", GROUP_PICTURE);
     let daemon = fixture.open();
 
-    let project = ask(
-        &daemon,
-        SettingsRequest::ForgeProjectAvatar {
-            forge: Forge::Gitlab,
-            host: "gitlab.com".to_owned(),
-            path: "g/sub".to_owned(),
-        },
-    )
-    .await
-    .unwrap();
-    let owner = ask(
-        &daemon,
-        SettingsRequest::ForgeAvatar {
-            forge: Forge::Gitlab,
-            host: "gitlab.com".to_owned(),
-            owner: "g/sub".to_owned(),
-        },
-    )
-    .await
-    .unwrap();
+    let project = project_avatar_at(&daemon, "g/sub").await.unwrap();
+    let owner = group_avatar(&daemon).await.unwrap();
 
     assert_ne!(project, owner);
     assert!(
@@ -378,19 +341,6 @@ const TRANSFERRED: &str = r#"{"avatar_url":null,"namespace":{"kind":"group","ful
 /// A Project moved to the user `dev`, answered under its old path.
 const IN_USER_NAMESPACE: &str = r#"{"avatar_url":null,"namespace":{"kind":"user","full_path":"dev","avatar_url":"https://127.0.0.1:1/uploads/u.png"}}"#;
 
-/// Asks for the avatar of the Project `g/old/p` on gitlab.com.
-async fn old_path_avatar(daemon: &InProcess) -> Option<PathBuf> {
-    ask(
-        daemon,
-        SettingsRequest::ForgeProjectAvatar {
-            forge: Forge::Gitlab,
-            host: "gitlab.com".to_owned(),
-            path: "g/old/p".to_owned(),
-        },
-    )
-    .await
-}
-
 /// Whether the fake `glab` was asked about an owner (not its picture).
 fn asked_about_an_owner(fixture: &Fixture) -> bool {
     std::fs::read_to_string(fixture.glab.join("log"))
@@ -411,7 +361,7 @@ async fn a_transferred_project_shows_the_namespace_its_answer_names() {
     fixture.gitlab_get("groups/g%2Fold/avatar", "GIF89a old namespace");
     let daemon = fixture.open();
 
-    let path = old_path_avatar(&daemon).await.unwrap();
+    let path = project_avatar_at(&daemon, "g/old/p").await.unwrap();
 
     assert!(
         std::fs::read_to_string(&path)
@@ -439,7 +389,7 @@ async fn a_fallback_with_the_namespace_in_the_answer_asks_nothing_about_the_owne
     fixture.gitlab_get("groups/new%2Fns/avatar", GROUP_PICTURE);
     let daemon = fixture.open();
 
-    assert!(old_path_avatar(&daemon).await.is_some());
+    assert!(project_avatar_at(&daemon, "g/old/p").await.is_some());
 
     assert!(!asked_about_an_owner(&fixture));
     daemon.close();
@@ -451,7 +401,7 @@ async fn a_user_namespace_in_the_answer_is_fetched_without_an_owner_lookup() {
     fixture.gitlab_get("projects/g%2Fold%2Fp", IN_USER_NAMESPACE);
     let daemon = fixture.open();
 
-    assert_eq!(old_path_avatar(&daemon).await, None);
+    assert_eq!(project_avatar_at(&daemon, "g/old/p").await, None);
 
     assert!(!asked_about_an_owner(&fixture));
     daemon.close();

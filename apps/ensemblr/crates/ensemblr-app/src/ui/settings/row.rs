@@ -1,6 +1,6 @@
 //! A setting's row (phase 15 §1.1, §3.3, Builder C): Concierge's row from
 //! `ensemblr_ui::settings_parts`, with the badge that says where its value
-//! comes from, its control off and why (managed, inert, the file doesn't
+//! comes from, its control off and why (managed, the file doesn't
 //! parse), the failure under it, and a spinner after 300 ms while a change
 //! is on its way. Every pane builds its rows with [`setting_row`], the
 //! Repository panes (A) too. `form` lays a pane's groups out from the
@@ -109,12 +109,10 @@ pub(crate) fn setting_row_over(
     )
 }
 
-/// The right of a row: its spinner and badge before `control`, which says
-/// why it's off in a tooltip. An inert setting shows no control at all, only
-/// that it isn't available: a switch that looks on but does nothing would
-/// contradict the words beside it.
+/// The right of a row: its spinner and badge, as `state` says, before
+/// `control`, which says in a tooltip why it's off. Returns it, drawn in
+/// `cx`'s theme.
 fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
-    let inert = state.off == Some(Off::Inert);
     let control = h_flex()
         .flex_none()
         .gap_2()
@@ -125,18 +123,7 @@ fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
             state.badge.filter(|badge| *badge != Badge::Config),
             |side, badge| side.child(badge_pill(badge, cx)),
         )
-        .map(|side| {
-            if inert {
-                side.child(
-                    div()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::INERT),
-                )
-            } else {
-                side.child(control)
-            }
-        });
+        .child(control);
     match state.off {
         Some(off) => div()
             .id(SharedString::from(format!("off-{}", words::off(off))))
@@ -149,8 +136,9 @@ fn side(control: AnyElement, state: &RowState, cx: &App) -> AnyElement {
 
 /// A heading over a setting's own box (radios): `title` set as a section's
 /// title (`strong`) or a row's label, its line under it, and the row's
-/// spinner, inert mark and badge on the right. The words line up with the
-/// sections' titles.
+/// spinner and badge on the right, as `state` says. The words line up with
+/// the sections' titles, inset as a section's heading is, to the rows' words.
+/// Returns the heading, drawn in `cx`'s theme.
 pub(crate) fn heading(
     title: &'static str,
     line: Option<&'static str>,
@@ -159,7 +147,6 @@ pub(crate) fn heading(
     cx: &App,
 ) -> AnyElement {
     let muted = state.off.is_some();
-    // Inset as a section's heading is, to the rows' words.
     h_flex()
         .items_start()
         .px_4()
@@ -194,10 +181,11 @@ pub(crate) fn heading(
         .into_any_element()
 }
 
-/// What went wrong with a row: the failed mark and one sentence, in the
-/// failed colour, with Open config.json for a value this computer's file
-/// got wrong. The mark stays with its sentence; only the button drops to a
-/// line of its own when the sentence runs long.
+/// What went wrong with a row: the failed mark and `problem`, one sentence, in
+/// the failed colour, with Open config.json unless `elsewhere`, a value this
+/// computer's file didn't get wrong. The mark stays with its sentence; only the
+/// button drops to a line of its own when the sentence runs long. Returns the
+/// line, drawn in `cx`'s theme.
 fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement {
     let failed = ensemblr_ui::theme::hues(cx).failed_text;
     h_flex()
@@ -226,8 +214,6 @@ fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement 
         )
         .when(!elsewhere, |line| {
             line.child(
-                // The same small bordered button the unparseable file's
-                // banner offers.
                 Button::new("row-open-config")
                     .outline()
                     .dense()

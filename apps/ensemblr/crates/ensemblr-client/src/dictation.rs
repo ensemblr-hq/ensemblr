@@ -43,19 +43,15 @@ impl Client {
         self.dictation(DictationRequest::Remove).await
     }
 
-    /// Asks the daemon to load the speech model while the user speaks.
+    /// Asks the daemon to load the speech model while the user speaks, and
+    /// returns once it has taken the request.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached.
     pub async fn prepare_dictation(&self) -> Result<(), ClientError> {
-        match self
-            .request(Request::Dictation(DictationRequest::Prepare))
-            .await?
-        {
-            Response::Done => Ok(()),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.done(Request::Dictation(DictationRequest::Prepare))
+            .await
     }
 
     /// What `samples`, mono at 16 kHz, say.

@@ -5,7 +5,7 @@
 //! panel it opens hangs upward.
 
 use concierge_client::TaskInfo;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,

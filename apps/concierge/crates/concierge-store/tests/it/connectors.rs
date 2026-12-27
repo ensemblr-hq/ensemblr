@@ -6,6 +6,7 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common::drop_schemas_10_to_12;
 use crate::common::{project, project_id, store, task, task_id};
 use concierge_core::{
     Access, AccessLevel, ApprovalMode, Automation, AutomationId, ConnectorChange, ConnectorChoices,
@@ -158,6 +159,8 @@ fn changing_a_tasks_connectors_counts_as_activity() {
     assert!(after.last_activity > before.last_activity);
 }
 
+/// Schema 8 had no `connectors` columns and no catalog, and none of what
+/// schemas 10 to 12 added.
 #[test]
 fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
     let (directory, mut store, _) = store();
@@ -170,47 +173,21 @@ fn a_database_from_before_connectors_takes_them_on_and_rebuilds() {
         ])
         .unwrap();
     drop(store);
-    // What schema 8 had: no `connectors` columns and no catalog, and none
-    // of what schemas 10 to 12 added.
     let path = directory.path().join("concierge.db");
-    rusqlite::Connection::open(&path)
-        .unwrap()
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
         .execute_batch(
-            "ALTER TABLE events DROP COLUMN seal;
-             ALTER TABLE tasks DROP COLUMN epoch;
-             DROP TABLE sealed_keys;
-             DROP TABLE task_keys;
-             DROP TABLE pending_events;
-             ALTER TABLE projects DROP COLUMN connectors;
+            "ALTER TABLE projects DROP COLUMN connectors;
              ALTER TABLE tasks DROP COLUMN connectors;
              ALTER TABLE automations DROP COLUMN connectors;
-             DROP TABLE connectors;
-             ALTER TABLE outputs DROP COLUMN machine;
-             DROP TABLE event_scopes;
-             DROP TABLE folders;
-             DROP TABLE folder_places;
-             DROP TABLE scratch_files;
-             DROP TABLE session_parts;
-             DROP TABLE project_files;
-             DROP TABLE project_blobs;
-             DROP TABLE file_hashes;
-             DROP TABLE machine_accounts;
-             DROP TABLE collaborators;
-             ALTER TABLE tasks DROP COLUMN owner;
-             ALTER TABLE tasks DROP COLUMN owner_email;
-             ALTER TABLE deleted_tasks DROP COLUMN owner;
-             ALTER TABLE tasks DROP COLUMN conversation_started;
-             DROP TABLE skills;
-             DROP TABLE streams;
-             DROP TABLE sources;
-             DROP TABLE homes;
-             DROP TABLE home_arrivals;
-             DROP TABLE picks;
-             DROP TABLE removals;
-             DROP TABLE forgetting;
-             PRAGMA user_version = 8;",
+             DROP TABLE connectors;",
         )
         .unwrap();
+    drop_schemas_10_to_12(&connection);
+    connection
+        .execute_batch("PRAGMA user_version = 8;")
+        .unwrap();
+    drop(connection);
 
     let mut store = Store::open(&path).unwrap();
     let check = |store: &Store| {

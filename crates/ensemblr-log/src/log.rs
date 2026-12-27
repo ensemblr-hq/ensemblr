@@ -132,8 +132,8 @@ impl Write<'_> {
     }
 
     /// Appends `payload` as this Machine's next event, about `subject`,
-    /// with the key it is sealed with on its way to a server, if any. It is
-    /// stamped after everything in the log.
+    /// stamped after everything in the log. Returns the event and what the
+    /// app's tables hold of it.
     ///
     /// # Errors
     ///
@@ -142,7 +142,6 @@ impl Write<'_> {
         &mut self,
         subject: Option<Subject>,
         payload: &str,
-        seal: Option<&str>,
     ) -> Result<(Recorded<String>, Entry), LogError> {
         let event = Recorded {
             id: EventId {
@@ -153,7 +152,7 @@ impl Write<'_> {
             subject,
             payload: payload.to_owned(),
         };
-        let entry = self.table.insert_own(&self.transaction, &event, seal)?;
+        let entry = self.table.insert_own(&self.transaction, &event, None)?;
         self.last = event.at;
         self.next = self
             .next

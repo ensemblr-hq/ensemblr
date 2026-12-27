@@ -11,18 +11,17 @@ use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div,
 };
-use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
-use super::{Choice, empty, kind_icon, not_shown, switch, tone_color, warning_line};
+use super::{Choice, alerts, empty, kind_icon, not_shown, switch, tone_color, warning_line};
 use crate::model::connectors::{
     ConnectorRow, EMPTY, NO_CLAUDE_CODE, OTHERS, SETTINGS, followed, listed, others_choice, own,
     setting_hint, warning,
 };
 use crate::model::diagnostics::status::Tone;
-use crate::model::grants::HELD_BACK;
 use crate::model::names;
 use crate::state::connectors::ConnectorsModel;
-use crate::ui::settings::parts::{alert, group, note, rules};
+use crate::ui::settings::parts::{group, note, rules};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
@@ -251,23 +250,17 @@ impl ConnectorList {
 }
 
 impl Render for ConnectorList {
+    /// Draws the list through `cx`. In a scrolling box the box draws the
+    /// border and the alerts lead its rows.
+    ///
+    /// The list alone says why nothing shows; the footer says nothing.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let model = self.model.read(cx);
-        // The list says why nothing shows; the footer says nothing.
         if self.others_only && model.shown().is_none() {
             return v_flex();
         }
-        let refusal = model.refusal().map(|refusal| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                refusal.to_owned(),
-                cx,
-            )
-        });
         let Some(report) = model.shown() else {
             let list = v_flex().w_full();
-            // Inside the scrolling box, off its border.
             let list = if self.place.scrolls() {
                 list.p_2()
             } else {
@@ -281,9 +274,6 @@ impl Render for ConnectorList {
                 .w_full()
                 .child(self.others_row(&report, locked, cx));
         }
-        let held_back = model
-            .is_held_back(cx)
-            .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
         let mut rows: Vec<AnyElement> = listed(&report)
             .map(|info| self.row(&report, info, locked, cx))
             .collect();
@@ -295,11 +285,10 @@ impl Render for ConnectorList {
         if !self.footer_holds_others() {
             rows.push(self.others_row(&report, locked, cx));
         }
+        let alerts = alerts(&self.model, cx);
         if self.place.scrolls() {
-            // The scrolling box draws the border; the alerts lead its rows.
-            let alerts = refusal
+            let alerts = alerts
                 .into_iter()
-                .chain(held_back)
                 .map(|alert| div().p_2().child(alert).into_any_element());
             return v_flex()
                 .w_full()
@@ -308,8 +297,7 @@ impl Render for ConnectorList {
         v_flex()
             .w_full()
             .gap_3()
-            .children(refusal)
-            .children(held_back)
+            .children(alerts)
             .child(group(rows, cx))
     }
 }

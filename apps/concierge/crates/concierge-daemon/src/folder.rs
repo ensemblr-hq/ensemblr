@@ -73,14 +73,34 @@ pub(crate) fn find<'a>(attached: &'a [Folder], candidates: &[PathBuf]) -> Option
         .find(|folder| candidates.iter().any(|path| folder.path() == path))
 }
 
-/// The Folder among `attached` that `path` names. A path that names none
-/// is refused, saying it isn't one of `whose` Folders.
+/// The Folder among `attached` that `path` names. Returns it.
+///
+/// # Errors
+///
+/// A path that names none is refused, saying it isn't one of `whose`
+/// Folders.
 pub(crate) async fn named(
     attached: &[Folder],
     path: &Path,
     whose: &str,
 ) -> Result<Folder, Failure> {
-    find(attached, &candidates(path).await)
+    one_of(attached, &candidates(path).await, path, whose)
+}
+
+/// The Folder among `attached` that one of `candidates` names, the ways a
+/// client wrote `path`. Returns it. For a caller that found the candidates
+/// before taking a lock, as looking for them waits on the disk.
+///
+/// # Errors
+///
+/// As [`named`].
+pub(crate) fn one_of(
+    attached: &[Folder],
+    candidates: &[PathBuf],
+    path: &Path,
+    whose: &str,
+) -> Result<Folder, Failure> {
+    find(attached, candidates)
         .cloned()
         .ok_or_else(|| invalid(format!("{} isn't one of {whose} Folders.", path.display())))
 }
@@ -116,7 +136,9 @@ pub(crate) async fn marked_for_task(
     marked(&reachable, paths, "the Task's or its Project's").await
 }
 
-fn invalid(message: String) -> Failure {
+/// The refusal of a request that `message` says is wrong. Returns the
+/// [`Failure`].
+pub(crate) fn invalid(message: String) -> Failure {
     Failure::new(FailureKind::InvalidRequest, message)
 }
 

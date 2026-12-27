@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use ensemblr_harness::leftovers::{Graces, Probe, Record, Verdict, stop_judged};
 use ensemblr_harness::{GroupLedger, Registration};
 
-use crate::replace::write_replacing;
+use ensemblr_host::replace::write_replacing;
 
 /// The directory of records, inside the socket's.
 const DIRECTORY: &str = "process-groups";

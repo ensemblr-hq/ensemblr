@@ -239,8 +239,8 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use concierge_client::{ProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, ProjectId, Share, TaskId};
+    use concierge_client::{ProjectInfo, TaskListEvent};
+    use concierge_core::{ProjectId, Share};
     use gpui::{AppContext as _, ClipboardItem, Entity, TestAppContext};
     use tokio::runtime::Runtime;
 
@@ -248,39 +248,12 @@ mod tests {
     use super::SelectionRead;
     use super::{NO_SELECTION, Picked, SharePickerState};
     use crate::model::share::PickerRow;
+    use crate::model::share::tests::task;
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
 
-    fn task(n: u8, title: &str, last_activity: u64) -> TaskInfo {
-        TaskInfo {
-            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-                .parse::<TaskId>()
-                .unwrap(),
-            title: Some(title.to_owned()),
-            archived: false,
-            pinned: None,
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FullAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Ask,
-            model: None,
-            thinking_level: None,
-            harness: concierge_core::Harness::ClaudeCode,
-            harness_missing: false,
-            can_change_harness: false,
-            status: TaskStatus::Idle,
-            created: 0,
-            last_activity,
-            place: 0,
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            can_change_account: false,
-            ensemblr_projects: Vec::new(),
-        }
-    }
-
+    /// A picker open on `share`, taken from the selection when
+    /// `for_selection`, over an app with two Tasks and no daemon.
     fn picker(
         share: Share,
         for_selection: bool,
@@ -292,8 +265,8 @@ mod tests {
         app.update(cx, |app, cx| {
             app.receive(
                 ListFeed::Event(TaskListEvent::Resubscribed(vec![
-                    task(1, "Receipts", 20),
-                    task(2, "Garden", 10),
+                    task(1, "Receipts", None, 20),
+                    task(2, "Garden", None, 10),
                 ])),
                 cx,
             );
@@ -331,7 +304,7 @@ mod tests {
     fn picking_a_task_hands_it_the_share_and_opens_it(cx: &mut TestAppContext) {
         let (state, app, _runtime) = picker(Share::new().with_text("hello"), false, cx);
         let heard = picked(&state, cx);
-        let receipts = task(1, "", 0).id;
+        let receipts = task(1, "", None, 0).id;
 
         state.update(cx, |state, cx| {
             state.set_query("receipts", cx);
@@ -354,7 +327,7 @@ mod tests {
             let rows = state.rows(cx);
             assert_eq!(
                 rows[state.selected(rows.len())],
-                PickerRow::Task(task(2, "", 0).id)
+                PickerRow::Task(task(2, "", None, 0).id)
             );
             state.set_query("garden", cx);
             assert_eq!(state.selected(state.rows(cx).len()), 0);
@@ -379,7 +352,7 @@ mod tests {
         let heard = picked(&state, cx);
 
         state.update(cx, |state, cx| {
-            state.pick(PickerRow::Task(task(1, "", 0).id), cx);
+            state.pick(PickerRow::Task(task(1, "", None, 0).id), cx);
         });
 
         assert!(!heard.get());

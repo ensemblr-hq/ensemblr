@@ -206,34 +206,51 @@
     img.replaceWith(span)
   }
 
-  async function loadPicture(img) {
-    const file = fileOf(img)
-    try {
-      if (!file || !IN_IMG.includes(type(file))) throw new Error('not a picture')
-      const bytes = await fileBytes(file)
-      const url = URL.createObjectURL(new Blob([bytes], { type: type(file) }))
-      img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
-      img.addEventListener('error', () => {
-        URL.revokeObjectURL(url)
-        leaveOut(img)
-      }, { once: true })
-      img.src = url
-    } catch {
-      leaveOut(img)
-    }
-  }
-
-  // A chart the copy's renderer drew (ADR 0132), shown as a picture: an
-  // SVG in an <img> runs no script and loads nothing.
-  function drawChart(img) {
-    const url = URL.createObjectURL(new Blob([img.dataset.svg], { type: 'image/svg+xml' }))
-    img.removeAttribute('data-svg')
+  /**
+   * Shows `blob` in `img` from an object URL that lasts until it loads, or
+   * says the picture is missing when it doesn't.
+   *
+   * @param {HTMLImageElement} img - The copy's picture.
+   * @param {Blob} blob - Its bytes, typed.
+   * @returns {void}
+   */
+  function showPicture(img, blob) {
+    const url = URL.createObjectURL(blob)
     img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
     img.addEventListener('error', () => {
       URL.revokeObjectURL(url)
       leaveOut(img)
     }, { once: true })
     img.src = url
+  }
+
+  /**
+   * Decrypts the file `img` names and shows it, when it is a picture.
+   *
+   * @param {HTMLImageElement} img - A picture of the copy.
+   * @returns {Promise<void>} Settles once the picture is shown or left out.
+   */
+  async function loadPicture(img) {
+    const file = fileOf(img)
+    try {
+      if (!file || !IN_IMG.includes(type(file))) throw new Error('not a picture')
+      showPicture(img, new Blob([await fileBytes(file)], { type: type(file) }))
+    } catch {
+      leaveOut(img)
+    }
+  }
+
+  /**
+   * Shows a chart the copy's renderer drew (ADR 0132) as a picture: an SVG
+   * in an <img> runs no script and loads nothing.
+   *
+   * @param {HTMLImageElement} img - The chart's picture, its SVG in `data-svg`.
+   * @returns {void}
+   */
+  function drawChart(img) {
+    const svg = new Blob([img.dataset.svg], { type: 'image/svg+xml' })
+    img.removeAttribute('data-svg')
+    showPicture(img, svg)
   }
 
   async function openFile(link) {
@@ -293,6 +310,14 @@
     for (let i = 0; i < 4; i++) worker(jobs)
   }
 
+  /**
+   * Fetches the copy, decrypts it with the key in the address and shows it,
+   * or says why not. A change of fragment, all that a full address pasted
+   * into the same tab changes, reloads the page, so an attempt still running
+   * can't reach the next one's key or screen.
+   *
+   * @returns {Promise<void>} Settles once the page shows the outcome.
+   */
   async function open() {
     show('loading')
     try {
@@ -303,5 +328,6 @@
     }
   }
 
+  addEventListener('hashchange', () => location.reload())
   open()
 })()

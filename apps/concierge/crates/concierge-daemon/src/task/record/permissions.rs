@@ -4,9 +4,9 @@
 use concierge_core::AskReason;
 use concierge_event::PermissionOutcome;
 use concierge_protocol::{EntryKind, PermissionPrompt, Resolution};
-use ensemblr_harness::PermissionRequest;
+use ensemblr_harness::{PermissionRequest, plain_text};
 
-use super::{capped, prompt_input, sanitize};
+use super::{capped, prompt_input};
 
 /// A permission request as clients see it, asked for `why`, quoting
 /// `trigger`, and offering "Allow for the rest of this Task" for
@@ -21,12 +21,12 @@ pub(crate) fn prompt(
         request: request.id.as_str().to_owned(),
         tool: request.tool_name.clone(),
         display_name: request.display_name.clone(),
-        description: request.description.as_deref().map(sanitize),
+        description: request.description.as_deref().map(plain_text),
         input: prompt_input(&request.input),
-        reason: request.decision_reason.as_deref().map(sanitize),
+        reason: request.decision_reason.as_deref().map(plain_text),
         blocked_path: request.blocked_path.clone(),
         why,
-        trigger: trigger.map(|trigger| capped(&sanitize(trigger))),
+        trigger: trigger.map(|trigger| capped(&plain_text(trigger))),
         allow_for_task,
     }
 }

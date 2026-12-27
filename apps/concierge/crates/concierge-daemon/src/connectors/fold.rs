@@ -21,6 +21,7 @@ use concierge_store::{CatalogEntry, CatalogKey, CatalogStatus, CatalogTool, Cata
 use ensemblr_harness::{McpServerConfig, McpServerState, McpServerStatus, McpTool};
 
 use super::applies::{self, same_directory};
+use super::is_codex_app as is_codex_entry;
 
 /// The `claude` or `codex` a report comes from, as far as the fold needs
 /// it.
@@ -256,11 +257,6 @@ fn would_load(entry: &CatalogEntry, reporter: &Reporter) -> bool {
 /// Whether `config` is an app of the user's Codex account.
 fn is_codex_app(config: &McpServerConfig) -> bool {
     matches!(config, McpServerConfig::CodexApp { .. })
-}
-
-/// Whether `entry` is an app of the user's Codex account.
-fn is_codex_entry(entry: &CatalogEntry) -> bool {
-    matches!(entry.transport, CatalogTransport::CodexApp { .. })
 }
 
 /// Whether a server comes from configuration every `claude` reads,

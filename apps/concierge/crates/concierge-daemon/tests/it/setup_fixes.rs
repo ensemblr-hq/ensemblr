@@ -13,12 +13,14 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+#[cfg(target_os = "macos")]
+use crate::claude_setup::gone;
+#[cfg(target_os = "macos")]
 use crate::support::PATIENCE;
+use crate::support::until;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -154,18 +156,12 @@ impl Rig {
         self.client.check_setup().await.unwrap()
     }
 
+    /// Checks until `done` holds of the check, and returns that check.
     async fn check_until(&self, done: impl Fn(&SetupCheck) -> bool) -> SetupCheck {
-        timeout(PATIENCE, async {
-            loop {
-                let check = self.check().await;
-                if done(&check) {
-                    return check;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
+        until("the setup check", || async {
+            Some(self.check().await).filter(&done)
         })
         .await
-        .unwrap()
     }
 
     async fn fix(&self, harness: Harness, action: FixAction) {
@@ -209,13 +205,7 @@ async fn claudes_install_fetches_anthropics_script_into_the_temp_home_and_is_fou
         rig.path("claude-stub").display()
     ));
 
-    rig.fix(
-        Harness::ClaudeCode,
-        FixAction::Install {
-            way: InstallWay::Vendor,
-        },
-    )
-    .await;
+    install(&rig, Harness::ClaudeCode).await;
     let found = rig.check_until(|check| check.claude.restarting).await;
 
     assert_eq!(found.claude.status, ClaudeStatus::LoggedOut);
@@ -248,13 +238,7 @@ async fn codexs_install_runs_non_interactive_and_the_daemon_restarts_to_use_it()
         stub.display()
     ));
 
-    rig.fix(
-        Harness::Codex,
-        FixAction::Install {
-            way: InstallWay::Vendor,
-        },
-    )
-    .await;
+    install(&rig, Harness::Codex).await;
     let found = rig.check_until(|check| codex_of(check).restarting).await;
 
     assert_eq!(codex_of(&found).fixes.install, None);
@@ -412,6 +396,7 @@ async fn homebrew_is_refused_when_it_isnt_found() {
     assert_eq!(rig.check().await.claude.fixes.install, None);
 }
 
+/// Stopping forgets how it failed.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
@@ -422,13 +407,7 @@ async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     )
     .await;
 
-    rig.fix(
-        Harness::ClaudeCode,
-        FixAction::Install {
-            way: InstallWay::Vendor,
-        },
-    )
-    .await;
+    install(&rig, Harness::ClaudeCode).await;
     let failed = rig
         .check_until(|check| {
             matches!(
@@ -454,31 +433,11 @@ async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     assert_eq!(failed.claude.status, ClaudeStatus::Missing);
     assert!(!rig.path("sudo-called").exists());
 
-    // Stopping forgets how it failed.
     rig.fix(Harness::ClaudeCode, FixAction::StopInstall).await;
     assert_eq!(rig.check().await.claude.fixes.install, None);
 }
 
-/// Waits until the process `pid` is gone: stopping killed it.
-#[cfg(target_os = "macos")]
-async fn gone(pid: &str) {
-    let alive = || {
-        Command::new("kill")
-            .args(["-0", pid])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    };
-    timeout(PATIENCE, async {
-        while alive() {
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
-}
-
+/// Codex's Install is its own program's: it isn't held up by Claude's.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
@@ -508,14 +467,7 @@ async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
             action: install,
         })
         .await;
-    // Codex's Install is its own program's: it isn't held up by Claude's.
-    rig.fix(
-        Harness::Codex,
-        FixAction::Install {
-            way: InstallWay::Vendor,
-        },
-    )
-    .await;
+    self::install(&rig, Harness::Codex).await;
     rig.fix(Harness::ClaudeCode, FixAction::StopInstall).await;
     rig.fix(Harness::Codex, FixAction::StopInstall).await;
     gone(pid.trim()).await;
@@ -607,6 +559,7 @@ async fn a_failed_codex_sign_in_says_why_until_it_is_stopped() {
         Some(SignInProgress::Failed {
             method: SignInMethod::Browser,
             message: "codex login failed (exit code 1).".to_owned(),
+            why: None,
             lines: vec!["Error: access denied".to_owned()],
         })
     );

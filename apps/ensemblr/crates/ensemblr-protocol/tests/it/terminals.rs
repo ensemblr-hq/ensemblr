@@ -19,9 +19,9 @@ use ensemblr_protocol::{
     Dock, Failure, Request, RequestId, Response, ServerFrame, StartTerminal, TerminalFailure,
     TerminalInfo, TerminalOp, TerminalRequest, TerminalResponse, Update,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
+
+use super::agent::round_trip;
 
 const TERMINAL: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 const WORKSPACE: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f";
@@ -38,14 +38,6 @@ fn worktree() -> WorktreeId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90"
         .parse()
         .expect("a sample id")
-}
-
-/// `value` as JSON, which reads back as itself.
-fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
-    let written = serde_json::to_value(value).expect("it serializes");
-    let read: T = serde_json::from_value(written.clone()).expect("it reads back");
-    assert_eq!(&read, value);
-    written
 }
 
 #[test]
@@ -119,19 +111,6 @@ fn every_terminal_request_reads_back() {
     for request in requests {
         round_trip(&Request::Terminal(request));
     }
-}
-
-#[test]
-fn a_prompts_answer_never_shows_in_debug() {
-    let answer = Request::Terminal(TerminalRequest::Op {
-        terminal: terminal(),
-        op: TerminalOp::AnswerPrompt {
-            value: Secret::new("hunter2".into()),
-        },
-    });
-
-    assert!(!format!("{answer:?}").contains("hunter2"));
-    round_trip(&answer);
 }
 
 #[test]

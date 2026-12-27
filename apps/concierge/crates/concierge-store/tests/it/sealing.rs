@@ -9,46 +9,18 @@
 )]
 
 use crate::common;
-use crate::common::{name, project, project_id, store, task, task_id};
+use crate::common::accounts::{account, in_account, project_automation};
+use crate::common::message;
+use crate::common::{project, project_id, store, task, task_id};
 use concierge_core::{
-    Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, Automation, AutomationId,
-    EmailAddress, MachineId, Run, RunCause, RunId, RunMachines, RunOutcome, TaskDefinition,
-    Trigger, TriggerKind,
+    Automation, EmailAddress, MachineId, Run, RunCause, RunId, RunOutcome, TriggerKind,
 };
-use concierge_event::{AutomationEvent, Event, ProjectEvent, TaskActivity, TaskEvent};
+use concierge_event::{AutomationEvent, Event, ProjectEvent, TaskEvent};
 use concierge_store::{Outgoing, PendingEvent, SealedKey, SharedEvent, Store, TaskKey};
 use uuid::Uuid;
 
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(0xa00 + n))
-}
-
-fn in_account(n: u128) -> AccountChoice {
-    AccountChoice::Account(account(n))
-}
-
 fn email(text: &str) -> EmailAddress {
     EmailAddress::parse(text).unwrap()
-}
-
-fn automation(n: u128, project: Option<u128>) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    let definition = match project {
-        Some(project) => definition.in_project(project_id(project)),
-        None => definition,
-    };
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300 + n)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(MachineId::from_uuid(Uuid::from_u128(0x500))),
-    )
 }
 
 fn run(n: u128, automation: &Automation) -> Run {
@@ -58,17 +30,6 @@ fn run(n: u128, automation: &Automation) -> Run {
         task_id(0x40 + n),
         RunCause::Trigger(TriggerKind::LoginOrWake),
     )
-}
-
-fn message(task: u128, text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(task),
-        author: concierge_event::Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
 }
 
 /// Everything `account`'s stream holds, as a push reads it.
@@ -92,8 +53,8 @@ fn seals(store: &Store, account: u128) -> Vec<String> {
 fn each_event_names_the_key_of_its_task_project_or_account() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();
-    let in_project = automation(1, Some(1));
-    let outside = automation(2, None);
+    let in_project = project_automation(1, Some(1));
+    let outside = project_automation(2, None);
     store
         .append_in(
             in_account(1),

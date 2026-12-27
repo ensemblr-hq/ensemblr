@@ -1,11 +1,13 @@
-//! What this Machine shares with its Fleet (ADR 0259): the accounts and
-//! Secret rows it holds as items, what it takes from a received one, and what
+//! What this Machine shares with its Fleet (ADR 0259, 0278): the accounts,
+//! Secret rows and Issue links it holds as items, what it takes from a received one, and what
 //! leaving forgets.
 //!
 //! An item's stamp is in `fleet_items`, a tombstone's too. A shared row sits
 //! under `fleet_app` or under a Project's `origin`; what a Machine had before
-//! it shared anything has no stamp and travels at `revision` 0 from where it
-//! is. Values are in the keyring only, and everything here reaches it through
+//! it shared anything has no stamp, is where it was and is offered at
+//! `revision` 0. The stamp of what is sent is stored first, so none in the
+//! table is at 0. A repository's Issue links are in `issue_links` and are no secret.
+//! Every other value is in the keyring only, and everything here reaches it through
 //! [`Keyring::quiet`](crate::integrations::keyring::Keyring::quiet), so no
 //! other Machine's call puts up a prompt.
 //!
@@ -13,8 +15,11 @@
 //! over a network call.
 
 mod defer;
+mod exchange;
 mod leave;
 mod linear;
+mod links;
+mod share;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -23,21 +28,23 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use ensemblr_core::fleet::MachineKey;
-use ensemblr_core::fleet::sync::{ItemKey, Stamp, compare};
+use ensemblr_core::fleet::sync::{ItemKey, Stamp};
 use ensemblr_core::integrations::{
     InfisicalAccountId, KaneoAccountId, LinearAccountId, SecretScope,
 };
-use ensemblr_protocol::{FleetItem, ItemValue, KaneoAccountState, SecretValue};
+use ensemblr_protocol::{ItemValue, KaneoAccountState, SecretValue};
 use ensemblr_secrets::Key;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
+pub(super) use exchange::{Offer, answer, give, offer};
 pub(super) use leave::{forget, leftovers};
-pub(super) use take::{raise, take_in};
+pub(super) use share::completed;
+pub(super) use take::take_in;
 
 use crate::integrations::keyring::{Keyring, kaneo_key};
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
-use crate::integrations::{feed, infisical, kaneo, linear as tracker, trackers};
+use crate::integrations::{feed, infisical, kaneo, linear as tracker, links as issue_links};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
@@ -52,19 +59,21 @@ pub(crate) enum Place {
     Kaneo(KaneoAccountId),
     /// A Secret row: shared, or still the Machine's own.
     Row(RowPlace),
+    /// The Issue links picked for a repository, which its key alone names.
+    Links,
     /// Nowhere: the stamp is a tombstone.
     Gone,
 }
 
 impl Place {
     /// The local id of the account here, as `fleet_items` keeps it; `None`
-    /// for a row and a tombstone.
+    /// for a row, Issue links and a tombstone.
     fn account(&self) -> Option<String> {
         match self {
             Self::Linear(id) => Some(id.to_string()),
             Self::Infisical(id) => Some(id.to_string()),
             Self::Kaneo(id) => Some(id.to_string()),
-            Self::Row(_) | Self::Gone => None,
+            Self::Row(_) | Self::Links | Self::Gone => None,
         }
     }
 }
@@ -148,7 +157,7 @@ fn put(
 }
 
 /// A change the user made to a shared item: a connect, a disconnect, a set or
-/// a delete.
+/// a delete, or Issue links picked or dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct Change {
     /// What changed.
@@ -158,7 +167,8 @@ pub(crate) struct Change {
     pub(crate) me: Option<MachineKey>,
     /// Whether it was disconnected or deleted.
     pub(crate) deleted: bool,
-    /// The credential's age ([`Stamp::fresh`]); 0 for a row.
+    /// The credential's age, or when Issue links were picked
+    /// ([`Stamp::fresh`]); 0 for a row.
     pub(crate) fresh: i64,
     /// Whether this change replaces an item already held before it was stamped.
     pub(crate) existing: bool,
@@ -288,7 +298,7 @@ fn accounts(shared: &Shared) -> Result<Vec<Account>, StoreError> {
 /// Everything this Machine, whose key is `me`, holds as an item. A stamp
 /// whose value is gone ([`leftovers`]) is no item, and neither is a row
 /// marked "Only on this Machine", nor an account that was Reconnect required
-/// before it was shared.
+/// before it was shared. The caller holds the items lock.
 ///
 /// # Errors
 ///
@@ -297,6 +307,7 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
     let stamps = stamps(shared)?;
     let accounts = accounts(shared)?;
     let rows = rows::all(shared)?;
+    let picks = issue_links::shareable(shared)?;
     let mut held = BTreeMap::new();
     for (key, (stamp, account)) in &stamps {
         let place = if stamp.deleted {
@@ -305,6 +316,11 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
             RowPlace::shared(key)
                 .filter(|(place, name)| rows.iter().any(|row| row.is(place, name)))
                 .map(|(place, _)| (Place::Row(place), true))
+        } else if matches!(key, ItemKey::IssueLinks { .. }) {
+            picks
+                .iter()
+                .any(|(picked, _)| picked == key)
+                .then_some((Place::Links, true))
         } else {
             accounts
                 .iter()
@@ -337,6 +353,13 @@ pub(crate) fn held(shared: &Shared, me: MachineKey) -> Result<BTreeMap<ItemKey, 
                 usable: true,
             });
         }
+    }
+    for (key, picked_at) in picks {
+        held.entry(key).or_insert(Held {
+            stamp: unshared(picked_at),
+            place: Place::Links,
+            usable: true,
+        });
     }
     let mut places = HashMap::new();
     for row in rows {
@@ -405,6 +428,33 @@ async fn linear_value(
     }))
 }
 
+/// Reads the Kaneo account `id` of `shared` with its credential from `keyring`;
+/// `None` when there is no such account or it has none.
+///
+/// # Errors
+///
+/// When the store or the keyring refuses.
+async fn kaneo_value(
+    shared: &Shared,
+    id: KaneoAccountId,
+    keyring: &Keyring,
+) -> Result<Option<ItemValue>, String> {
+    let account = kaneo::accounts::try_all(shared)
+        .map_err(|_| UNREADABLE)?
+        .into_iter()
+        .find(|account| account.id == id);
+    let Some(account) = account else {
+        return Ok(None);
+    };
+    let credential_kind = kaneo::accounts::kind(shared, id).map_err(|_| UNREADABLE)?;
+    let credential = read(keyring, &kaneo_key(id, &account.api_address)).await?;
+    Ok(credential.map(|credential| ItemValue::Kaneo {
+        account: Box::new(account),
+        credential_kind,
+        credential,
+    }))
+}
+
 /// Why an item whose value the store or the keyring refused is left out.
 const UNREADABLE: &str = "its value couldn't be read";
 
@@ -431,6 +481,11 @@ async fn value_of(
                 .zip(updated_at)
                 .map(|(value, updated_at)| ItemValue::Row { value, updated_at })
         }
+        (key, Place::Links) => shared
+            .state
+            .store()
+            .read(|sql| issue_links::shared_pick(sql, key))
+            .map_err(|_| UNREADABLE)?,
         (_, Place::Infisical(id)) => {
             let secret = read(&keyring, &keys::infisical_client_secret(*id)).await?;
             infisical::account::try_identities(shared)
@@ -444,23 +499,7 @@ async fn value_of(
                     client_secret,
                 })
         }
-        (_, Place::Kaneo(id)) => {
-            let account = kaneo::accounts::try_all(shared)
-                .map_err(|_| UNREADABLE)?
-                .into_iter()
-                .find(|account| account.id == *id);
-            let Some(account) = account else {
-                return Ok(None);
-            };
-            let credential_kind = kaneo::accounts::kind(shared, *id).map_err(|_| UNREADABLE)?;
-            read(&keyring, &kaneo_key(*id, &account.api_address))
-                .await?
-                .map(|credential| ItemValue::Kaneo {
-                    account: Box::new(account),
-                    credential_kind,
-                    credential,
-                })
-        }
+        (_, Place::Kaneo(id)) => return kaneo_value(shared, *id, &keyring).await,
         _ => None,
     };
     Ok(value)
@@ -478,169 +517,6 @@ async fn read(keyring: &Keyring, key: &Key) -> Result<Option<SecretValue>, Strin
         .as_ref()
         .and_then(ensemblr_secrets::Secret::as_str)
         .map(|text| SecretValue::new(text.to_owned())))
-}
-
-/// What `shared` offers the Fleet as `me`: what it holds, without an account
-/// that is Reconnect required and without an item whose value is gone. The
-/// names of the rows whose value is gone come beside it, so a member with a
-/// row of its own holds that back until it has heard the Fleet's.
-///
-/// # Errors
-///
-/// When the tables can't be read.
-async fn offered(
-    shared: &Shared,
-    me: MachineKey,
-) -> Result<(BTreeMap<ItemKey, Held>, Vec<ItemKey>), StoreError> {
-    let mut offered = BTreeMap::new();
-    let mut without_value = Vec::new();
-    for (key, item) in held(shared, me)? {
-        if !item.usable {
-            continue;
-        }
-        if item.stamp.deleted || !matches!(value_of(shared, &key, &item.place).await, Ok(None)) {
-            offered.insert(key, item);
-        } else if key.is_row() {
-            without_value.push(key);
-        }
-    }
-    Ok((offered, without_value))
-}
-
-/// The items `keys` name from `held` on `shared`, with no value for a
-/// tombstone, and the names of those that are gone or couldn't be read.
-async fn pack(
-    shared: &Shared,
-    held: &BTreeMap<ItemKey, Held>,
-    keys: &[ItemKey],
-) -> (Vec<FleetItem>, Vec<ItemKey>) {
-    let mut items = Vec::new();
-    let mut left_out = Vec::new();
-    for key in keys {
-        let Some(item) = held.get(key) else {
-            left_out.push(key.clone());
-            continue;
-        };
-        let value = value_of(shared, key, &item.place).await.unwrap_or_default();
-        if value.is_none() && !item.stamp.deleted {
-            tracing::warn!(kind = key.kind(), "a shared item's value couldn't be read");
-            left_out.push(key.clone());
-            continue;
-        }
-        items.push(FleetItem {
-            key: key.clone(),
-            stamp: item.stamp,
-            value,
-        });
-    }
-    (items, left_out)
-}
-
-/// Returns the stamps to offer from `shared` as `me`, and a snapshot of its
-/// unshared rows for this exchange's Give. A simultaneous exchange may mark
-/// them before Give; the other side must still see the offered values.
-///
-/// # Errors
-///
-/// When the tables can't be read.
-pub(super) async fn offer(
-    shared: &Shared,
-    me: MachineKey,
-) -> Result<(Vec<(ItemKey, Stamp)>, Vec<FleetItem>), StoreError> {
-    let _items = shared.fleet.items.lock().await;
-    let (offered, _) = offered(shared, me).await?;
-    let unshared = offered
-        .iter()
-        .filter(|(key, item)| key.is_row() && item.stamp.revision == 0)
-        .map(|(key, _)| key.clone())
-        .collect::<Vec<_>>();
-    let (pending, _) = pack(shared, &offered, &unshared).await;
-    Ok((
-        offered
-            .into_iter()
-            .map(|(key, item)| (key, item.stamp))
-            .collect(),
-        pending,
-    ))
-}
-
-/// What one side of an exchange answers the other with.
-#[derive(Debug, Default)]
-pub(super) struct Answer {
-    /// The items to send.
-    pub(super) items: Vec<FleetItem>,
-    /// The names to ask for.
-    pub(super) want: Vec<ItemKey>,
-    /// The names of items whose value couldn't be read.
-    pub(super) left_out: Vec<ItemKey>,
-}
-
-/// The answer of `shared`, as `me`, to `caller`, which holds `theirs`: the
-/// items it lacks or holds older, and the names of those it has newer.
-///
-/// # Errors
-///
-/// When the tables can't be read or `caller` is no longer a member.
-pub(super) async fn answer(
-    shared: &Shared,
-    me: MachineKey,
-    caller: Option<MachineKey>,
-    theirs: Vec<(ItemKey, Stamp)>,
-) -> Result<Answer, String> {
-    let _items = shared.fleet.items.lock().await;
-    still_members(shared, me, caller)?;
-    let (offered, mut left_out) = offered(shared, me)
-        .await
-        .map_err(|error| error.to_string())?;
-    let ours = offered
-        .iter()
-        .map(|(key, held)| (key.clone(), held.stamp))
-        .collect();
-    let comparison = compare(&theirs.into_iter().collect(), &ours);
-    let (items, unread) = pack(shared, &offered, &comparison.send).await;
-    left_out.extend(unread);
-    Ok(Answer {
-        items,
-        want: comparison.ask,
-        left_out,
-    })
-}
-
-/// What `member` asked `shared`, as `me`, for by `keys`, using `pending` for
-/// rows offered before a simultaneous first exchange marked them.
-///
-/// # Errors
-///
-/// When the tables can't be read or `member` is no longer one.
-pub(super) async fn give(
-    shared: &Shared,
-    me: MachineKey,
-    member: Option<MachineKey>,
-    keys: &[ItemKey],
-    pending: Vec<FleetItem>,
-) -> Result<Answer, String> {
-    let _items = shared.fleet.items.lock().await;
-    still_members(shared, me, member)?;
-    let (offered, mut left_out) = offered(shared, me)
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut items: Vec<_> = pending
-        .into_iter()
-        .filter(|item| keys.contains(&item.key))
-        .collect();
-    let live = keys
-        .iter()
-        .filter(|key| !items.iter().any(|item| item.key == **key))
-        .cloned()
-        .collect::<Vec<_>>();
-    let (packed, unread) = pack(shared, &offered, &live).await;
-    items.extend(packed);
-    left_out.extend(unread);
-    Ok(Answer {
-        items,
-        want: Vec::new(),
-        left_out,
-    })
 }
 
 /// Runs `work` in one transaction of the local tables of `shared`.
@@ -664,11 +540,10 @@ pub(crate) fn kaneo_family(id: KaneoAccountId) -> Key {
     Key::new(format!("kaneo:{id}:credential"))
 }
 
-/// Tells the apps that the accounts and rows changed.
+/// Tells the apps of `shared` that the accounts, rows and Issue links changed.
 pub(crate) fn publish(shared: &Arc<Shared>) {
-    feed::changed(shared);
+    issue_links::changed(shared);
     feed::linear_changed(shared, None);
-    trackers::changed(shared);
 }
 
 /// Whether `scope` of `shared` is shared with the Fleet, and where its shared
@@ -690,7 +565,8 @@ pub(crate) fn version(shared: &Shared, key: &ItemKey) -> Result<Option<Stamp>, S
 }
 
 /// Records a refresh of `key` for `account` by `me` at `fresh` in `sql`.
-/// Revision stays unchanged, so a refresh cannot beat a disconnect.
+/// Revision stays unchanged, so a refresh cannot beat a disconnect. An account
+/// that isn't shared yet has no stamp and gets none.
 /// # Errors
 /// Returns a storage failure.
 pub(crate) fn renew(
@@ -700,16 +576,9 @@ pub(crate) fn renew(
     me: MachineKey,
     fresh: i64,
 ) -> Result<(), StoreError> {
-    let held = stamp_of(sql, key)?.map_or(
-        Stamp {
-            revision: 0,
-            deleted: false,
-            renewal: 0,
-            fresh,
-            by: me,
-        },
-        |(stamp, _)| stamp,
-    );
+    let Some((held, _)) = stamp_of(sql, key)? else {
+        return Ok(());
+    };
     put(
         sql,
         key,

@@ -13,7 +13,7 @@ use ensemblr_lang::{Arg, TARGET_MARKER, split_at_target};
 use ensemblr_ui::timeline::read_pictures::file_name;
 use ensemblr_ui::timeline::{
     CallInput, CallState, DiffLine, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, ToolCall,
-    ToolKind, image_read,
+    ToolKind, cut, image_read,
 };
 use gpui::SharedString;
 use serde_json::Value;
@@ -23,6 +23,7 @@ use super::{edits, test_runs};
 pub(super) mod control;
 mod worktree;
 use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
+use crate::model::workspaces::Store;
 use crate::strings::{tr, tr_with};
 
 /// The most lines of an input [`input_text`] keeps.
@@ -158,6 +159,25 @@ pub(crate) fn call(
         ..said.call
     };
     control::refine(line, tool, input, output)
+}
+
+/// `line`, made of a call of `tool` with `input` and `output`, its merge or
+/// discard sentence naming the Child worktree by the name `store` has for it.
+/// Only the id the call gave is looked up, so what its result says, a
+/// recovery ref that holds the id included, stays as it is.
+pub(crate) fn name_worktree(
+    line: ToolCall,
+    (tool, input): (&str, &Value),
+    output: Option<Output<'_>>,
+    store: Option<&Store>,
+) -> ToolCall {
+    match control::operation(tool).and_then(|op| worktree::named_input(op, input, store)) {
+        Some(named) => ToolCall {
+            verb: control::refine(line.clone(), tool, &named, output).verb,
+            ..line
+        },
+        None => line,
+    }
 }
 
 /// A call's state and duration from its status and result.
@@ -537,7 +557,7 @@ pub(crate) fn input_text(tool: &str, input: &Value) -> String {
 }
 
 /// The fields a line shows, read from input JSON still being written:
-/// each known field's text as far as it got.
+/// each known field's text of `text` as far as it got.
 pub(crate) fn partial_input(text: &str) -> Value {
     const FIELDS: [&str; 6] = ["command", "file_path", "path", "pattern", "url", "query"];
     let fields = FIELDS
@@ -559,29 +579,39 @@ pub(crate) fn partial_input(text: &str) -> Value {
                 })
                 .find_map(|(at, ends)| ends.then_some(at))
                 .unwrap_or(value.len());
-            let value = value.get(..end)?.replace("\\\"", "\"").replace("\\n", "\n");
+            let value = unescaped(value.get(..end)?);
             Some(((*name).to_owned(), Value::String(value)))
         })
         .collect();
     Value::Object(fields)
 }
 
+/// `raw`, the inside of a JSON string still being written, with its quotes,
+/// backslashes and newlines unescaped left to right. Any other escape, and a
+/// backslash the text ends on, stays as written.
+fn unescaped(raw: &str) -> String {
+    let mut chars = raw.chars();
+    let mut out = String::with_capacity(raw.len());
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(escaped @ ('"' | '\\')) => out.push(escaped),
+            Some('n') => out.push('\n'),
+            other => {
+                out.push('\\');
+                out.extend(other);
+            }
+        }
+    }
+    out
+}
+
 /// `text`'s first line.
 fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
-}
-
-/// At most `max` bytes of `text`, cut on a character boundary, and whether
-/// it was cut.
-fn cut(text: &str, max: usize) -> (&str, bool) {
-    if text.len() <= max {
-        return (text, false);
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text.get(..end).unwrap_or_default(), true)
 }
 
 #[cfg(test)]

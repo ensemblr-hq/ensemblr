@@ -364,11 +364,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_isnt_json_is_an_error() {
-        assert!(Layout::from_json("sidebar_hidden = true").is_err());
-    }
-
-    #[test]
     fn the_file_lives_under_the_xdg_state_directory() {
         let file = |home: &str, state: Option<&str>| {
             LayoutFile::from_vars(Some(OsString::from(home)), state.map(OsString::from))

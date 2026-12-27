@@ -190,6 +190,8 @@ app-couldnt-open-the-prompt-in-your-editor = 편집기에서 프롬프트를 열
 # What the Automation editor says once it took in a save from the user's editor.
 app-took-in-the-prompt-you-saved-in = 편집기에서 저장한 프롬프트를 가져왔어요. 저장을 누르면 보관돼요.
 
+app-couldnt-read-the-prompt-you-saved = 편집기에 저장한 프롬프트를 읽을 수 없습니다
+
 # The notice when the composer's @ file search failed. `error` says why.
 app-couldnt-look-for-files = 파일을 찾지 못했어요. ({ $error })
 

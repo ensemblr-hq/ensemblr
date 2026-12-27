@@ -82,20 +82,14 @@ impl Silent {
     }
 }
 
-/// What going from `was` to `now`'s state says.
+/// What going from `was` to the state of `now` says. A turn the user stopped
+/// says nothing. Returns what happened, if the user is to be told.
 fn what_happened(was: SessionState, now: &SessionSummary) -> Option<Happened> {
-    let ran = matches!(
-        was,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    );
+    let ran = was.in_turn();
     match now.state {
         _ if now.state == was => None,
         SessionState::AwaitingApproval => Some(Happened::NeedsYou { question: false }),
         SessionState::AwaitingAnswer => Some(Happened::NeedsYou { question: true }),
-        // The user stopped it: nothing to tell them.
         SessionState::Failed {
             failure: TurnFailure::Interrupted,
         } => None,
@@ -159,7 +153,6 @@ mod tests {
             session(1, SessionState::Idle, 2),
             session(2, SessionState::AwaitingAnswer, 0),
             session(3, failed, 1),
-            // Read already: an ended turn the user saw says nothing.
             session(4, SessionState::Idle, 0),
         ];
         assert_eq!(

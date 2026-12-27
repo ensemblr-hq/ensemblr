@@ -1,8 +1,8 @@
 //! The Run history under the editor.
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,

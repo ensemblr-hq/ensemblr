@@ -19,10 +19,11 @@ use crate::files;
 use crate::shared::Shared;
 use crate::state::Running;
 use crate::store::{self, SetupMark};
-use crate::{repo_settings, settings, spawn, terminals, workspaces};
+use crate::{repo_settings, settings, terminals, workspaces};
 
-/// Starts `workspace`'s setup in the background, unless it is running.
-pub(super) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
+/// Starts `workspace`'s setup in the background, unless it is running: as it
+/// gets its first detail subscriber, among others. `shared` is the daemon.
+pub(crate) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let mut setups = shared.state.setups();
     if setups.contains_key(&workspace) {
         return;
@@ -35,18 +36,17 @@ pub(super) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
     setups.insert(
         workspace,
         Running {
-            leader: None,
             task: task.abort_handle(),
         },
     );
 }
 
-/// Ends `workspace`'s setup script and everything it started, if it is
-/// running.
+/// Ends the task that waits for `workspace`'s setup in `shared`, if it is
+/// running, and shows the setup as not run.
 pub(super) fn stop(shared: &Shared, workspace: WorkspaceId) {
     let running = shared.state.setups().remove(&workspace);
     if let Some(running) = running {
-        end(&running);
+        running.task.abort();
         set(shared, workspace, SetupState::NotRun);
     }
 }
@@ -60,15 +60,8 @@ pub(crate) fn stop_all(shared: &Shared) {
         .map(|(_, running)| running)
         .collect();
     for running in &running {
-        end(running);
+        running.task.abort();
     }
-}
-
-fn end(running: &Running) {
-    if let Some(leader) = running.leader {
-        spawn::kill_group(leader);
-    }
-    running.task.abort();
 }
 
 /// Sets `workspace`'s setup state and shows it.

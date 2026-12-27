@@ -24,25 +24,25 @@ mod error;
 pub mod harness;
 mod machines;
 pub mod report;
-mod size;
+mod server;
 mod subscription;
 
 pub use client::{Client, DefaultsWithModels, RunNow, SendOutcome};
 pub use concierge_protocol::{
     AccountEntry, AccountKeyRequest, AccountKeyStatus, AccountMachine, AccountMove, AccountThing,
-    AccountsStatus, AnsweredQuestion, AuthMethod, Author, AutomationInfo, AutomationSpec,
-    BlockReason, ClaudeAccount, ClaudeCheck, ClaudeOptions, ClaudeStatus, Collaborator,
-    CollaboratorKey, CommandOption, ComputerUseState, ConciergeSkill, ConnectorChangeSpec,
-    ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool, ConnectorsReport,
-    ConsentRequest, ContextWindowUsage, Diagnostics, EnsemblrBridge, EnsemblrLinkOwner,
-    EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState, Entry, EntryId, EntryKind, Failure,
-    FailureKind, FileMatch, FixAction, Fixes, FolderPlace, FolderTarget, GrantAvailability,
-    GrantStatus, HarnessCheck, HarnessFix, HarnessModels, HarnessSkill, HarnessSkills,
-    HarnessStatus, HeldMessage, HistoryCursor, HistoryPage, InstallProgress, InstallWay,
-    InstructionsPreview, LogSink, Media, MediaProblem, MediaSettings, MemoryFile, ModelOption,
-    NamedConnectorSetting, NetworkSettings, NewTask, NewTaskDefaults, NoticeRemedy, OutputInfo,
-    OverlayInfo, PROTOCOL_VERSION, PendingSignIn, PermissionAnswer, PermissionPrompt, Place,
-    ProjectInfo, ProjectMemory, ProjectOutput, PublishedCopy, Question, QuestionAnswer,
+    AccountsStatus, Answer, AnswerId, AnsweredQuestion, AuthMethod, Author, AutomationInfo,
+    AutomationSpec, BlockReason, ClaudeAccount, ClaudeCheck, ClaudeOptions, ClaudeStatus,
+    Collaborator, CollaboratorKey, CommandOption, ComputerUseState, ConciergeSkill,
+    ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorTool,
+    ConnectorsReport, ConsentRequest, ContextWindowUsage, Diagnostics, EnsemblrBridge,
+    EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState, Entry, EntryId,
+    EntryKind, Failure, FailureKind, FileMatch, FixAction, Fixes, FolderPlace, FolderTarget,
+    GrantAvailability, GrantStatus, HarnessCheck, HarnessFix, HarnessModels, HarnessSkill,
+    HarnessSkills, HarnessStatus, HeldMessage, HistoryCursor, HistoryPage, InstallProgress,
+    InstallWay, InstructionsPreview, LogSink, Media, MediaProblem, MediaSettings, MemoryFile,
+    ModelOption, NamedConnectorSetting, NetworkSettings, NewTask, NewTaskDefaults, NoticeRemedy,
+    OutputInfo, OverlayInfo, PROTOCOL_VERSION, PendingSignIn, PermissionAnswer, PermissionPrompt,
+    Place, ProjectInfo, ProjectMemory, ProjectOutput, PublishedCopy, Question, QuestionAnswer,
     QuestionOption, QuestionPrompt, QuestionReply, QuestionResolution, RECOMMENDED, ReachPlace,
     ReachWarning, Resolution, RunCause, RunInfo, RunMachinesSpec, RunOutcome, RunState, SearchHit,
     ServerException, ServerHosts, SetupCheck, Sharing, SignInMethod, SignInProgress, SkillsList,
@@ -52,9 +52,11 @@ pub use concierge_protocol::{
     Update, WaitingChange, WebhookInfo, account_choice_word, default_socket_path,
     parse_account_choice, plain_label, turn_failed_notice,
 };
+pub use ensemblr_base::{ClaudeSignInFailure, readable_size};
+pub use ensemblr_socket::retry_from;
 pub use error::ClientError;
 pub use machines::{list_names, run_machines_note, run_now_asked};
-pub use size::readable_size;
+pub use server::server_host;
 pub use subscription::{
     ComputerUseEvent, ComputerUseSubscription, TaskEvent, TaskListEvent, TaskListSubscription,
     TaskSubscription,

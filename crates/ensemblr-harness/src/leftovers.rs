@@ -31,20 +31,6 @@ const KILL_GRACE: Duration = Duration::from_secs(1);
 /// How often a stopping group is looked at.
 const POLL: Duration = Duration::from_millis(25);
 
-/// Which boot of the machine this is: a token that is the same all through
-/// one boot and differs between boots, or `None` if the system won't say.
-#[must_use]
-pub fn boot_id() -> Option<String> {
-    boot::id()
-}
-
-/// When the process `pid` started, in whatever spelling the platform gives,
-/// or `None` if there is no such process or the system won't say.
-#[must_use]
-pub fn start_time(pid: u32) -> Option<String> {
-    start_time::of(pid)
-}
-
 /// How long each signal gets before the next one.
 #[derive(Debug, Clone, Copy)]
 pub struct Graces {
@@ -65,9 +51,12 @@ impl Graces {
 /// What a sweep asks the system, so tests can make it fail.
 #[derive(Debug, Clone, Copy)]
 pub struct Probe {
-    /// [`boot_id`].
+    /// Which boot of the machine this is: a token that is the same all
+    /// through one boot and differs between boots, or `None` if the system
+    /// won't say.
     pub boot: fn() -> Option<String>,
-    /// [`start_time`].
+    /// When the process `pid` started, in whatever spelling the platform
+    /// gives, or `None` if there is no such process or the system won't say.
     pub start_time: fn(u32) -> Option<String>,
     /// Whether the system says, for certain, that no process has this pid.
     pub is_gone: fn(u32) -> bool,

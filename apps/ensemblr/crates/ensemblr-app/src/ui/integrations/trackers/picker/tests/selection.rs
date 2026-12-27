@@ -72,7 +72,10 @@ fn listed_on_studio() -> crate::state::app::AppState {
 }
 
 /// Takes Studio off the network in `app`, through `window`.
-fn drop_studio(app: &Entity<crate::state::app::AppState>, window: &mut VisualTestContext) {
+pub(super) fn drop_studio(
+    app: &Entity<crate::state::app::AppState>,
+    window: &mut VisualTestContext,
+) {
     use crate::state::app::Feed;
     use crate::state::environments::Slot;
     use ensemblr_client::WorkspacesEvent;
@@ -99,7 +102,7 @@ fn create_on_big_tasty(picker: &Entity<IssuePicker>, window: &mut VisualTestCont
 }
 
 /// Waits until the refused create of `picker` is over.
-fn wait_for_refusal(picker: &Entity<IssuePicker>, window: &mut VisualTestContext) {
+pub(super) fn wait_for_refusal(picker: &Entity<IssuePicker>, window: &mut VisualTestContext) {
     crate::state::fake_daemon::wait_until(window, |cx| {
         cx.run_until_parked();
         picker.read_with(cx, |picker, _| picker.making.is_none())

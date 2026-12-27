@@ -3,7 +3,7 @@
 #
 # `--version` and `auth status --json` answer from FAKE_CLAUDE_VERSION and
 # FAKE_CLAUDE_LOGGED_IN, or logged in when the file FAKE_CLAUDE_LOGIN_FILE
-# names exists, a relative name read from the working directory; `--help` lists `--forward-subagent-text`, and `--chrome` unless FAKE_CLAUDE_NO_CHROME=1. Anything else plays the scenario file named by
+# names exists, a relative name read from the working directory; `--help` lists `--forward-subagent-text` and `--chrome`. Anything else plays the scenario file named by
 # FAKE_CLAUDE_SCENARIO, one step per line:
 #
 #   <             read one line from stdin
@@ -47,9 +47,7 @@ case "${1:-}" in
 --help)
 	echo '  --bare                  Minimal mode'
 	echo '  --forward-subagent-text Forward subagent text and thinking blocks'
-	if [ "${FAKE_CLAUDE_NO_CHROME:-0}" != 1 ]; then
-		echo '  --chrome                Enable Claude in Chrome integration'
-	fi
+	echo '  --chrome                Enable Claude in Chrome integration'
 	exit 0
 	;;
 auth)

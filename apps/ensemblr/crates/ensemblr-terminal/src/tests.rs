@@ -592,16 +592,10 @@ fn a_change_of_cell_pixels_alone_counts_as_a_resize() {
 
 #[test]
 fn marks_sent_after_moving_the_cursor_back_never_pile_on_one_cell() {
-    use alacritty_terminal::index::{Column, Line, Point};
-
     let mut emu = emulator(20, 5);
     let pass = format!("\x1b[1;10He\x1b[2;2H{}", "\u{301}".repeat(32));
     emu.feed(pass.repeat(100).as_bytes());
-    for column in 0..20 {
-        let cell = &emu.term.grid()[Point::new(Line(1), Column(column))];
-        let marks = cell.zerowidth().map_or(0, <[char]>::len);
-        assert!(marks <= 32, "{column}: {marks}");
-    }
+    assert!(most_marks(&emu) <= crate::handler::MAX_ZERO_WIDTH);
 }
 
 #[test]

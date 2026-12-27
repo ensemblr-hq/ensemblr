@@ -57,6 +57,11 @@ fn git_status(facts: &Facts) -> GitStatusView {
     status
 }
 
+/// What the Checks tab counts when git can't say what is uncommitted: the
+/// smallest count that is not "nothing", so a ready pull request is offered
+/// Commit and Push rather than Merge until a later view counts.
+const UNCOUNTED_FILES: u32 = 1;
+
 /// Returns `workspace`'s current Checks tab from the daemon state in `shared`,
 /// waiting for git at most: the pull request only while it is the one of the
 /// repository the remote names, and without one to name the last refresh's
@@ -80,7 +85,7 @@ pub(in crate::review) async fn checks_view(
             .await
             .unwrap_or_else(|failure| {
                 tracing::debug!(%workspace, %failure, "couldn't count the uncommitted files");
-                0
+                UNCOUNTED_FILES
             });
         view.conflicts = changes::conflicts(shared, workspace)
             .await
@@ -142,6 +147,8 @@ pub(in crate::review) async fn put_checks(shared: &Arc<Shared>, workspace: Works
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use ensemblr_core::forge::{ForgeRepo, ForgeSetting};
 
     use super::*;
@@ -168,6 +175,20 @@ mod tests {
         let view = checks_view(&world.shared, world.workspace).await;
         assert_eq!(view.forge, Some(Forge::Gitlab));
         assert_eq!(view.merge_policy, expected);
+    }
+
+    /// A worktree git can't scan is never reported clean.
+    #[tokio::test]
+    async fn an_uncountable_worktree_is_not_reported_clean() {
+        let world = World::new().await;
+        let worktree = facts::live(&world.shared, world.workspace)
+            .unwrap()
+            .worktree;
+        let unreadable = worktree.join("unreadable");
+        std::fs::write(&unreadable, "secret").unwrap();
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let view = checks_view(&world.shared, world.workspace).await;
+        assert_eq!(view.git.uncommitted, UNCOUNTED_FILES);
     }
 
     /// A cached target authorizes nothing by itself: no forge shows for a host

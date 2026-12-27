@@ -37,7 +37,7 @@ async fn info(machine: &Machine, id: ProjectId) -> ProjectInfo {
 /// The Outputs of the Task `id` as the Machine lists them: path, and the
 /// name of the Machine a file is only on.
 async fn listed(machine: &Machine, id: TaskId) -> Vec<(PathBuf, Option<String>)> {
-    let mut outputs = machine.registry.outputs(id).await.unwrap();
+    let mut outputs = machine.shared.outputs(id).await.unwrap();
     outputs.sort_by(|a, b| a.path.cmp(&b.path));
     outputs
         .into_iter()

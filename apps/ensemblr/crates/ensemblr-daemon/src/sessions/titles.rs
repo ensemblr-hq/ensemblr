@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::queue::QueueSettings;
-use ensemblr_core::session::resolve;
 use ensemblr_core::text_generation::{self, title, title_prompt};
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 use ensemblr_harness::{
@@ -128,17 +127,13 @@ fn asks(shared: &Shared, session: SessionId) -> Vec<Ask> {
     asks
 }
 
-/// The Session's own Harness, model and level.
+/// `session`'s own Harness, model and level, as recorded in `shared`.
 fn own(shared: &Shared, session: SessionId) -> Option<Ask> {
     let records = shared.state.records();
     let (_, record) = records.session(session)?;
-    let model = record
-        .model
-        .as_deref()
-        .map(|model| resolve(model).map_or_else(|| model.to_owned(), |(_, rest)| rest.to_owned()));
     Some(Ask {
         harness: record.harness,
-        model,
+        model: super::open::harness_model(record),
         thinking: record.thinking,
     })
 }

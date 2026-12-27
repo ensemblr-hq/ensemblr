@@ -186,16 +186,17 @@ fn laid_box(measure: &Measure) -> Option<Bounds<Pixels>> {
     Some(Bounds::new(point(left, top), size(width, height(measure)?)))
 }
 
-/// Forgets `window`'s last dialog box, as another dialog opens, so its
-/// shadow never shows under the new one.
-pub(super) fn clear_shown(window: &Window) {
+/// Forgets `window`'s last dialog box, as another dialog opens or once none
+/// is open, so a new dialog, one opened some other way too, never gets a
+/// closed one's shadow.
+pub(crate) fn clear_shown(window: &Window) {
     let id = window.window_handle().window_id();
     SHOWN.with_borrow_mut(|all| all.remove(&id));
 }
 
 /// Where `window`'s open dialog was last laid out, for a shadow under it.
 #[cfg(test)]
-pub(super) fn shown(window: &Window) -> Option<Bounds<Pixels>> {
+pub(crate) fn shown(window: &Window) -> Option<Bounds<Pixels>> {
     let id = window.window_handle().window_id();
     SHOWN.with_borrow(|all| all.get(&id).map(|shown| shown.bounds))
 }
@@ -204,7 +205,8 @@ pub(super) fn shown(window: &Window) -> Option<Bounds<Pixels>> {
 /// a box its dialog didn't confirm through the whole last frame belonged
 /// to one that closed, so it goes, and the dialog under it takes the box
 /// on this frame. Returns where the shadow goes this frame.
-pub(super) fn begin_frame(window: &mut Window) -> Option<Bounds<Pixels>> {
+#[must_use]
+pub(crate) fn begin_frame(window: &mut Window) -> Option<Bounds<Pixels>> {
     let id = window.window_handle().window_id();
     let (shown, stale) = SHOWN.with_borrow_mut(|all| match all.get_mut(&id) {
         Some(shown) if shown.confirmed => {

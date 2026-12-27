@@ -28,9 +28,6 @@ use crate::state::agent::connectors as state;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::agent::connectors as words;
 
-/// The settings, in the picker's order.
-const SETTINGS: [ConnectorSetting; 3] = ConnectorSetting::ALL;
-
 /// The trigger and its panel, for every Session tab, its count once the
 /// daemon lists the Connectors; nothing for a draft tab. Whether it is
 /// `open` is the composer's own, so each window keeps its own.
@@ -186,12 +183,14 @@ fn row(server: &McpServerInfo, composer: &Entity<ComposerState>, cx: &App) -> An
 }
 
 /// The setting's picker; disabled where the setting is locked.
+///
+/// It is the one of `server` on `composer`'s tab, `id` naming its elements.
 fn control(
     id: &SharedString,
     server: &McpServerInfo,
     composer: &Entity<ComposerState>,
 ) -> AnyElement {
-    let picks = SETTINGS
+    let picks = ConnectorSetting::ALL
         .iter()
         .map(|setting| Pick {
             label: ensemblr_ui::labels::connector_setting(*setting).into(),
@@ -206,7 +205,7 @@ fn control(
         server.lock.is_some(),
         picks,
         move |picked, window, cx| {
-            if let Some(setting) = SETTINGS.get(picked) {
+            if let Some(setting) = ConnectorSetting::ALL.get(picked) {
                 state::set(
                     &composer,
                     name.clone(),

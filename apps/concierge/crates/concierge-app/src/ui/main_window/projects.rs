@@ -8,9 +8,10 @@ use concierge_core::{AccountChoice, FolderMode, Name, ProjectId, TaskId};
 use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::nav_row::hover_bg;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,8 +25,8 @@ use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::confirm::confirm_delete;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
-use super::task_rows::{DraggedTask, MenuProjects, RowPlace, drag_preview};
+use super::sidebar_row::{SidebarRow, rename_box};
+use super::task_rows::{DraggedTask, MenuProjects, RowPlace};
 use super::{MainWindow, placeholder, section};
 use crate::model::grants::HELD_BACK;
 use crate::model::placement::{MovedKind, next_account};
@@ -54,8 +55,9 @@ pub(super) struct DraggedProject {
 }
 
 impl Render for DraggedProject {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        drag_preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
 }
 
@@ -63,15 +65,6 @@ impl Render for DraggedProject {
 pub(super) struct Naming {
     input: Entity<InputState>,
     account: AccountChoice,
-    _events: Subscription,
-}
-
-/// The box a Project is being renamed in, in place of its row.
-pub(super) struct ProjectRenaming {
-    project: ProjectId,
-    /// The name the row showed, so an unchanged one sends nothing.
-    was: String,
-    input: Entity<InputState>,
     _events: Subscription,
 }
 
@@ -104,16 +97,9 @@ impl MainWindow {
         self.start_naming(window, cx);
     }
 
-    /// Shows the box to name a new Project, as the sidebar's "+" does, for
-    /// the snapshots.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn start_naming_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.start_naming(window, cx);
-    }
-
     /// Shows the box to name a new Project in the Default Account, with the
-    /// cursor in it.
-    pub(super) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// cursor in it, in `window` through `cx`.
+    pub(crate) fn start_naming(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.start_naming_in(None, window, cx);
     }
 
@@ -194,45 +180,22 @@ impl MainWindow {
 
     /// Shows the box to rename `project` in place of its row, with its
     /// name selected.
+    ///
+    /// `window` and `cx` make the rename field and focus it.
     pub(crate) fn start_renaming_project(
         &mut self,
         project: ProjectId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(was) = self
-            .app
-            .read(cx)
-            .projects()
-            .get(project)
-            .map(|info| info.name.clone())
-        else {
-            return;
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(was.clone()));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |this, _, event: &InputEvent, _, cx| match event {
-                    // Clicking away keeps the name, as Enter does.
-                    InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.finish_renaming_project(cx);
-                    }
-                    InputEvent::Change | InputEvent::Focus => {}
-                },
-            );
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
-        self.renaming_project = Some(ProjectRenaming {
+        self.open_rename(
             project,
-            was,
-            input,
-            _events: events,
-        });
-        cx.notify();
+            |app, id| app.projects().get(id).map(|info| info.name.clone()),
+            |main| &mut main.renaming_project,
+            Self::finish_renaming_project,
+            window,
+            cx,
+        );
     }
 
     /// Sends the name the box holds. A blank or unchanged one sends
@@ -243,13 +206,13 @@ impl MainWindow {
             return;
         };
         let typed = renaming.input.read(cx).value().trim().to_owned();
-        let known = self.app.read(cx).projects().contains(renaming.project);
+        let known = self.app.read(cx).projects().contains(renaming.id);
         if known
             && typed != renaming.was
             && let Ok(name) = Name::new(typed)
         {
             self.app
-                .update(cx, |app, cx| app.rename_project(renaming.project, name, cx));
+                .update(cx, |app, cx| app.rename_project(renaming.id, name, cx));
         }
         cx.notify();
     }
@@ -375,6 +338,12 @@ impl MainWindow {
     /// The row and what hangs off it are identified by the Project, not by
     /// its place in the list, so hover and menu state stay with the Project
     /// when the list changes.
+    ///
+    /// A Task of another Account can't move in: it moves to this Project's
+    /// Account first (ADR 0097).
+    ///
+    /// `holds_selected` keeps the menu button showing, `collapsed` picks the folder
+    /// and chevron, and `cx` supplies the models and theme.
     fn project_row(
         &self,
         project: &ProjectInfo,
@@ -386,7 +355,7 @@ impl MainWindow {
         if let Some(renaming) = self
             .renaming_project
             .as_ref()
-            .filter(|renaming| renaming.project == id)
+            .filter(|renaming| renaming.id == id)
         {
             return name_box(&renaming.input, cx)
                 .on_action(cx.listener(|this, _: &Escape, _, cx| this.cancel_renaming_project(cx)))
@@ -418,18 +387,21 @@ impl MainWindow {
             .icon(Self::fold_button(&row_id, id, collapsed, cx))
             .title_tooltip((row_id.clone(), "name"), tooltip)
             .selected(open)
-            .trailing(badge.map(IntoElement::into_any_element).into_iter().chain([actions]))
+            .trailing(
+                badge
+                    .map(IntoElement::into_any_element)
+                    .into_iter()
+                    .chain([actions]),
+            )
             .render(row_id.clone(), cx)
             .group(ROW_GROUP)
-            // A Task of another Account can't move in: it moves to this
-            // Project's Account first (ADR 0097).
             .can_drop(move |dragged, _, _| same_account(dragged, account))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.select_project(id, cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
-            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_bg(cx)))
+            .drag_over::<DraggedProject>(|style, _, _, cx| style.bg(hover_bg(cx)))
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 tasks_app.update(cx, |app, cx| app.drop_on_project(dragged.id(), id, cx));
             })
@@ -552,9 +524,34 @@ fn disclosure(collapsed: bool, cx: &App) -> impl IntoElement {
         )
 }
 
+/// The "Delete" row of a menu for `project`, named `name`, which asks first
+/// (ADR 0030) and then has `app` delete it. The question waits until the menu
+/// has closed, so it takes the focus.
+pub(crate) fn delete_project_row(project: ProjectId, name: String, app: Entity<AppState>) -> Row {
+    Row::new(tr("main-window-delete"))
+        .icon(Lucide::Trash)
+        .danger()
+        .on_click(move |_, window, cx| {
+            let (app, name) = (app.clone(), name.clone());
+            window.defer(cx, move |window, cx| {
+                confirm_delete(
+                    deletion_question(&name).into(),
+                    DELETION_NOTE.into(),
+                    move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
+                    window,
+                    cx,
+                );
+            });
+        })
+}
+
 /// A Project's menu, from right-clicking its row or its actions button:
 /// open its screen, rename it, open its Instructions or its Connectors,
 /// attach a Folder, and delete it.
+///
+/// Adds the rows to `menu` for `target`, in `window` through `cx`. Each action
+/// waits until the menu has closed, so the box keeps the focus it was given
+/// back, or the dialog takes it.
 fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &App) -> PopupMenu {
     let project = target.project;
     let held_back = target.app.read(cx).new_work_held_back();
@@ -569,10 +566,7 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         .icon(Lucide::Pencil)
         .on_click(move |_, window, cx| {
             let view = view.clone();
-            // After the menu has closed and given focus back, so the box
-            // keeps it.
             window.defer(cx, move |window, cx| {
-                // The window is gone only when it closed.
                 let _gone = view.update(cx, |this, cx| {
                     this.start_renaming_project(project, window, cx);
                 });
@@ -585,28 +579,11 @@ fn project_menu(menu: PopupMenu, target: &ProjectTarget, window: &Window, cx: &A
         .icon(CONNECTORS_GLYPH)
         .on_click(move |_, window, cx| {
             let (app, name) = (connectors_app.clone(), connectors_name.clone());
-            // After the menu has closed, so the dialog takes the focus.
             window.defer(cx, move |window, cx| {
                 open_project_connectors(project, &name, app, window, cx);
             });
         });
-    let (app, name) = (target.app.clone(), target.name.clone());
-    let delete = Row::new(tr("main-window-delete"))
-        .icon(Lucide::Trash)
-        .danger()
-        .on_click(move |_, window, cx| {
-            let (app, name) = (app.clone(), name.clone());
-            // After the menu has closed, so the question takes the focus.
-            window.defer(cx, move |window, cx| {
-                confirm_delete(
-                    deletion_question(&name).into(),
-                    DELETION_NOTE.into(),
-                    move |cx| app.update(cx, |app, cx| app.delete_project(project, cx)),
-                    window,
-                    cx,
-                );
-            });
-        });
+    let delete = delete_project_row(project, target.name.to_string(), target.app.clone());
     let move_to = move_item(target, cx);
     let rows = Menu::new()
         .row(open)

@@ -101,16 +101,16 @@ pub use question::{
 pub use request::Request;
 pub use response::Response;
 pub use search::{SearchHit, SnippetPart};
-pub use skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillsList};
+pub use skill::{ConciergeSkill, HarnessSkill, HarnessSkills, SkillRequest, SkillsList};
 pub use socket::{SOCKET_VARIABLE, SocketPathError, default_socket_path};
 pub use storage::{
     StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage, TrashOutcome,
     TrashRefusal,
 };
 pub use task::{
-    Author, Collaborator, ContextWindowUsage, Entry, EntryId, EntryKind, HeldMessage,
-    HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution, Sharing, TaskInfo,
-    TaskState, TaskStatus, TurnOutcome, WaitingChange, turn_failed_notice,
+    Answer, AnswerId, Author, Collaborator, ContextWindowUsage, Entry, EntryId, EntryKind,
+    HeldMessage, HistoryCursor, HistoryPage, PermissionAnswer, PermissionPrompt, Resolution,
+    Sharing, TaskInfo, TaskState, TaskStatus, TurnOutcome, WaitingChange, turn_failed_notice,
 };
 
 pub use ensemblr_base::{
@@ -125,13 +125,6 @@ mod update_wire_tests {
     use super::{Request, Response};
     use ensemblr_base::build::UpdatePolicy;
     use ensemblr_base::update::{UpdateRequest, UpdateRestart, UpdateSnapshot, UpdateState};
-
-    #[test]
-    fn an_extracted_appimage_has_a_distinct_manual_download_reason() {
-        let json =
-            serde_json::to_value(ensemblr_base::update::UpdateBlocked::ExtractedAppImage).unwrap();
-        assert_eq!(json, serde_json::json!("extracted_app_image"));
-    }
 
     #[test]
     fn restart_confirmation_round_trips() {

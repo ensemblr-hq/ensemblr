@@ -45,6 +45,6 @@ fn narrow(name: &'static str, act: super::super::surface::Act) -> Surface {
 }
 
 /// Fifty cards over five columns.
-fn board(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn board(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_board(crowded(), |_, _| {}, chrome, window, cx)
 }

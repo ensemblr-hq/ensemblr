@@ -15,7 +15,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::support::sessions::World as SessionWorld;
-use crate::support::{Fixture, git, git_out};
+use crate::support::{Fixture, git_out};
+use crate::worktrees::commit;
 use ensemblr_client::{
     BlobPlace, Client, ClientError, Failure, FeedEvent, FileRef, Media, NewWorkspace,
     SourceRequest, TextRef,
@@ -78,6 +79,25 @@ impl World {
         (cut.summary, folder)
     }
 
+    /// Opens a Session on `fake/hello` in the child `worktree`, sent `hi`.
+    async fn say_hi_in(&self, worktree: WorktreeId) {
+        self.client
+            .open_session(NewSession {
+                id: None,
+                workspace: self.workspace,
+                model: Some("fake/hello".to_owned()),
+                thinking: None,
+                prompt: Some(ensemblr_core::message::Message::text("hi")),
+                prompt_id: None,
+                modes: None,
+                linked: Vec::new(),
+                worktree: Some(worktree),
+            })
+            .await
+            .unwrap();
+    }
+
+    /// The row of the child `summary` as the list of Workspaces has it.
     async fn child(&self, summary: &WorktreeSummary) -> Option<WorktreeSummary> {
         let all = self.client.list_workspaces(None, false).await.unwrap();
         all.into_iter()
@@ -86,12 +106,6 @@ impl World {
             .into_iter()
             .find(|child| child.id == summary.id)
     }
-}
-
-fn commit(folder: &Path, file: &str, text: &str) {
-    fs::write(folder.join(file), text).unwrap();
-    git(folder, &["add", "."]);
-    git(folder, &["commit", "--quiet", "--message", file]);
 }
 
 fn path(text: &str) -> RepoPath {
@@ -201,7 +215,7 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
         .unwrap();
     let in_root_ignored = world
         .client
-        .ignored_paths(world.workspace, vec![path("ignored-in-child.txt")])
+        .ignored_paths_in(world.workspace, None, vec![path("ignored-in-child.txt")])
         .await
         .unwrap();
 
@@ -209,6 +223,31 @@ async fn a_childs_files_are_listed_read_and_checked_in_its_own_folder() {
     assert!(!names(&in_root).contains(&"child-only.md".to_owned()));
     assert_eq!(read.text.as_deref(), Some("from the child\n"));
     assert_eq!(in_root_ignored, []);
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_ignored_files_are_judged_by_its_own_rules_and_index() {
+    let fixture = Fixture::new();
+    let checkout = fixture.root.clone();
+    let world = world(fixture, false).await;
+    let root = workspace_root_folder(&checkout);
+    let (child, folder) = world.cut("feature").await;
+    fs::write(root.join(".gitignore"), "kept.log\n").unwrap();
+    fs::write(folder.join(".gitignore"), "generated/\n*.log\n").unwrap();
+    fs::write(folder.join("kept.log"), "tracked here alone\n").unwrap();
+    git_out(&folder, &["add", "--force", "kept.log"]);
+    let asked = [path("generated/a.rs"), path("kept.log"), path("README.md")];
+    let ignored = async |worktree| {
+        world
+            .client
+            .ignored_paths_in(world.workspace, worktree, asked.to_vec())
+            .await
+            .unwrap()
+    };
+
+    assert_eq!(ignored(Some(child.id)).await, [path("generated/a.rs")]);
+    assert_eq!(ignored(None).await, [path("kept.log")]);
     world.daemon.shutdown().await;
 }
 
@@ -399,24 +438,14 @@ async fn a_childs_files_feed_hears_of_a_turn_that_ends_in_it_and_the_roots_does_
         .subscribe_files_in(world.workspace, Some(child.id))
         .await
         .unwrap();
-    let mut in_root = world.client.subscribe_files(world.workspace).await.unwrap();
-    fs::write(folder.join("made-in-child.txt"), "new\n").unwrap();
-
-    world
+    let mut in_root = world
         .client
-        .open_session(NewSession {
-            id: None,
-            workspace: world.workspace,
-            model: Some("fake/hello".to_owned()),
-            thinking: None,
-            prompt: Some(ensemblr_core::message::Message::text("hi")),
-            prompt_id: None,
-            modes: None,
-            linked: Vec::new(),
-            worktree: Some(child.id),
-        })
+        .subscribe_files_in(world.workspace, None)
         .await
         .unwrap();
+    fs::write(folder.join("made-in-child.txt"), "new\n").unwrap();
+
+    world.say_hi_in(child.id).await;
 
     let heard = tokio::time::timeout(PATIENCE, in_child.next())
         .await
@@ -489,21 +518,7 @@ async fn a_commit_made_in_a_child_shows_in_its_row_after_a_turn_ends() {
     assert_eq!(world.child(&child).await.unwrap().ahead, Some(0));
     commit(&folder, "child.txt", "from the child\n");
 
-    world
-        .client
-        .open_session(NewSession {
-            id: None,
-            workspace: world.workspace,
-            model: Some("fake/hello".to_owned()),
-            thinking: None,
-            prompt: Some(ensemblr_core::message::Message::text("hi")),
-            prompt_id: None,
-            modes: None,
-            linked: Vec::new(),
-            worktree: Some(child.id),
-        })
-        .await
-        .unwrap();
+    world.say_hi_in(child.id).await;
 
     let row = support::sessions::eventually(async || {
         let row = world.child(&child).await?;

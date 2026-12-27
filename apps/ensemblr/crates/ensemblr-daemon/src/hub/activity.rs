@@ -92,9 +92,7 @@ impl State {
         }
         facts.activity = activity;
         if facts.lifecycle.is_some() {
-            for subscriber in &mut self.summaries {
-                subscriber.dirty.insert(Key::Workspace(workspace));
-            }
+            self.dirty(Key::Workspace(workspace));
         }
     }
 }
@@ -102,9 +100,9 @@ impl State {
 /// The mark a Session lends its Workspace from its `summary`. A start
 /// or resume problem uses the failed mark while the Harness cannot start.
 /// A sub-agent counts as working during its turn and idle otherwise (ADR 0158).
+/// The fold leaves closed Sessions out before asking.
 pub(super) const fn mark(summary: &SessionSummary) -> Mark {
     if summary.depth == 0
-        && !matches!(summary.state, SessionState::Closed)
         && let Some(problem) = &summary.problem
     {
         let failure = match problem.kind {

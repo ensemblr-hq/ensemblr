@@ -50,7 +50,11 @@ pub fn bindings<const N: usize>(
         .collect()
 }
 
-fn load(
+/// The binding of the chord `keys` to `action` where `context` matches, or
+/// anywhere without one. `None`, with the fault logged, when GPUI refuses
+/// the chord or the context doesn't parse.
+#[must_use]
+pub fn load(
     keys: &str,
     action: Box<dyn Action>,
     context: Option<&str>,

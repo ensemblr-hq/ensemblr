@@ -12,7 +12,9 @@ use super::{AnsweredQuestions, Item, NoticeText, Timeline, ToolCall, ToolResult,
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
-fn entry(sequence: u64, kind: EntryKind) -> Entry {
+/// The `sequence`th entry of the fixture Machine, of `kind`, written at
+/// `sequence`.
+pub(crate) fn entry(sequence: u64, kind: EntryKind) -> Entry {
     Entry {
         id: EntryId {
             machine: MACHINE.parse::<MachineId>().unwrap(),
@@ -24,7 +26,8 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
     }
 }
 
-fn message(sequence: u64, author: Author, text: &str) -> Entry {
+/// The message `text` by `author`, as the `sequence`th entry.
+pub(crate) fn message(sequence: u64, author: Author, text: &str) -> Entry {
     entry(
         sequence,
         EntryKind::Message {
@@ -66,6 +69,7 @@ pub(crate) fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> Ta
             ensemblr_projects: Vec::new(),
         },
         last_entry: None,
+        answers: Vec::new(),
         partial: partial.map(str::to_owned),
         prompts,
         questions: Vec::new(),
@@ -480,16 +484,8 @@ fn a_grant_switched_on_says_so_and_a_new_level_says_the_level() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<String> = timeline
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.text().into_owned()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        notices,
+        notices(&timeline),
         [
             "Computer use switched on.",
             "Access level changed to Home access."
@@ -526,16 +522,8 @@ fn a_folder_attached_or_switched_read_only_says_so() {
         &state(None, vec![]),
     );
 
-    let notices: Vec<String> = timeline
-        .items()
-        .iter()
-        .filter_map(|item| match item {
-            Item::Notice { text, .. } => Some(text.text().into_owned()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(
-        notices,
+        notices(&timeline),
         [
             "Attached the Folder /home/ada/Photos, read only.",
             "Made the Folder /home/ada/Photos read and write.",
@@ -877,6 +865,26 @@ fn a_codex_task_names_codexs_default_model() {
     codex.task.harness = concierge_core::Harness::Codex;
 
     let timeline = Timeline::new(model_back_to_default(), &codex);
+
+    assert_eq!(
+        notices(&timeline),
+        [
+            "Model changed to Codex's default.",
+            "Thinking level changed to Codex's default."
+        ]
+    );
+}
+
+#[test]
+fn a_harness_changed_while_open_names_the_new_harnesss_default_model() {
+    let mut codex = state(None, vec![]).task;
+    codex.harness = concierge_core::Harness::Codex;
+    let mut timeline = Timeline::new(Vec::new(), &state(None, vec![]));
+
+    timeline.apply(Update::TaskChanged { task: codex });
+    for entry in model_back_to_default() {
+        timeline.apply(Update::Entry { entry });
+    }
 
     assert_eq!(
         notices(&timeline),

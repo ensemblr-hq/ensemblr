@@ -5,5 +5,5 @@
 mod folders;
 mod project;
 mod scratch;
-mod support;
+pub(in crate::sync::files) mod support;
 mod transcript;

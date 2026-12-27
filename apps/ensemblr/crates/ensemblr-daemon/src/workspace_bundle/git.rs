@@ -128,16 +128,6 @@ impl Git<'_> {
         GitOid::parse(String::from_utf8_lossy(&out).trim()).ok()
     }
 
-    /// The tree of `commit`.
-    pub(super) async fn tree(&self, commit: &GitOid) -> Result<GitOid, BundleError> {
-        let tree = format!("{commit}^{{tree}}");
-        let out = self
-            .run(["rev-parse", "--verify", "--end-of-options", &tree])
-            .await?;
-        GitOid::parse(String::from_utf8_lossy(&out).trim())
-            .map_err(|_| BundleError::Failed("git printed no tree".to_owned()))
-    }
-
     /// The refs under each of `prefixes`, with their tips, sorted by name.
     pub(super) async fn refs(&self, prefixes: &[String]) -> Result<Vec<BundledRef>, BundleError> {
         let mut args = vec![

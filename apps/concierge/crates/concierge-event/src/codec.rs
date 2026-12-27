@@ -40,7 +40,6 @@ pub use question::StoredAnsweredQuestion;
 pub use skill::StoredSkillEvent;
 
 use crate::event::{Event, NoticeRemedy};
-use crate::subject;
 
 pub use ensemblr_event::{Corrupt, from_json, to_json};
 
@@ -411,28 +410,6 @@ pub enum StoredOutputChange {
     Created,
     Changed,
 }
-/// Concierge's events as `ensemblr-event` reads and writes them: through
-/// [`encode_event`] and [`decode_event`], about the Task [`subject::of`]
-/// names.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ConciergeCodec;
-
-impl ensemblr_event::Codec for ConciergeCodec {
-    type Event = Event;
-
-    fn encode(event: &Event) -> Result<String, Corrupt> {
-        encode_event(event)
-    }
-
-    fn decode(json: &str) -> Result<Option<Event>, Corrupt> {
-        decode_event(json)
-    }
-
-    fn subject(event: &Event) -> Option<ensemblr_event::Subject> {
-        subject::of(event)
-    }
-}
-
 /// `event` as the JSON that goes in the log.
 ///
 /// # Errors
@@ -502,17 +479,6 @@ pub const BARE_TOMBSTONE: &str = r#"{"group":"tombstone"}"#;
 #[must_use]
 pub fn tombstone_of(task: Option<TaskId>) -> String {
     task.map_or_else(|| BARE_TOMBSTONE.to_owned(), tombstone)
-}
-
-/// The Task `payload` is the tombstone of, if it is a Task's tombstone.
-/// [`BARE_TOMBSTONE`] names no Task, so it reads as `None` here; see
-/// [`is_tombstone`].
-#[must_use]
-pub fn tombstoned(payload: &str) -> Option<TaskId> {
-    match from_json::<StoredEvent>(payload) {
-        Ok(StoredEvent::Tombstone { task }) => task.map(TaskId::from_uuid),
-        _ => None,
-    }
 }
 
 /// Whether `payload` is a tombstone, a Task's or [`BARE_TOMBSTONE`].

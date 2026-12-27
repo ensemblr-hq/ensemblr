@@ -12,11 +12,6 @@ fail() {
     exit 1
 }
 
-# Prints the names of artifacts that need signatures for version $1.
-signature_assets() {
-    "$assets" list "$1" | sed -n 's/\.minisig$//p'
-}
-
 # Copies version $1's payloads from their platform artifact dirs under $2
 # into $3. Only the contract's ten payloads can cross into the release.
 stage() {
@@ -38,7 +33,7 @@ stage() {
 # public key beside them when needed. The private key stays in a scratch dir.
 sign() (
     local version=$1 dir=$2 scratch key name names
-    names=$(signature_assets "$version")
+    names=$("$assets" list "$version" | sed -n 's/\.minisig$//p')
     while IFS= read -r name; do
         [ -f "$dir/$name" ] || fail "missing $dir/$name"
     done <<<"$names"

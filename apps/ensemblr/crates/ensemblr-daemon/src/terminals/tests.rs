@@ -12,7 +12,7 @@ use ensemblr_core::env::{DEFAULT_BRANCH, PORT, WORKSPACE_NAME};
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_terminal::Program;
 
-use super::Admission;
+use super::admit;
 use super::env::{Var, build, unless_set};
 use super::login_path::LoginPaths;
 
@@ -76,6 +76,36 @@ async fn setup_and_run_count_towards_restart() {
     }
     super::stopping(shared);
     assert_eq!(super::interrupted_by_restart(shared), 0);
+    shared.close();
+}
+
+/// A start refused because an update is installing says so.
+#[tokio::test]
+async fn a_start_while_an_update_installs_names_the_update() {
+    use ensemblr_protocol::{Failure, StartTerminal, UpdateState};
+    use ensemblr_update::daemon::InstallAction;
+
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let shared = &fixture.shared;
+    shared.updates.set_enabled(true);
+    shared.updates.set_state_for_test(UpdateState::Ready {
+        version: "0.3.1".into(),
+    });
+    let restart = InstallAction::Restart {
+        approved: 0,
+        desktop: None,
+    };
+    assert_eq!(
+        shared.updates.reserve_for_test("0.3.1", restart, || 0),
+        Ok(true)
+    );
+
+    let refused = super::start(shared, fixture.workspace, StartTerminal::Shell).await;
+
+    assert!(
+        matches!(refused, Err(Failure::UpdateInProgress)),
+        "{refused:?}"
+    );
     shared.close();
 }
 
@@ -321,7 +351,6 @@ async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does(
         .without_file_watching()
     })
     .unwrap();
-    let workspace = ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
     let run = TerminalKind::Run {
         script: "check".to_owned(),
     };
@@ -333,20 +362,9 @@ async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does(
         shell: "/bin/sh".into(),
     };
 
-    let heavy = Admission
-        .admit(&shared, workspace, &run, &script("cargo test"))
-        .await;
-    let light = Admission
-        .admit(&shared, workspace, &run, &script("ls -la"))
-        .await;
-    let typed = Admission
-        .admit(
-            &shared,
-            workspace,
-            &TerminalKind::Shell { ordinal: 1 },
-            &shell,
-        )
-        .await;
+    let heavy = admit(&shared, &run, &script("cargo test"));
+    let light = admit(&shared, &run, &script("ls -la"));
+    let typed = admit(&shared, &TerminalKind::Shell { ordinal: 1 }, &shell);
 
     assert!(heavy.slot.is_some(), "cargo test is heavy");
     assert!(light.slot.is_none() && typed.slot.is_none());

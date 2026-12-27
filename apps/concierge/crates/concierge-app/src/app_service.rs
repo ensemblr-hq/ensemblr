@@ -3,50 +3,29 @@
 //! a login item (ADR 0067). Only the app started from its bundle has either;
 //! the binary `just app` builds uses the agent `just daemon-start` installs.
 //!
-//! The rules built on it, in `service` and `login_item`, build on Linux too
-//! for their tests. Only the `macos` half talks to the system.
+//! The registration and the rules for the agent are `ensemblr-desktop`'s,
+//! which Ensemblr uses too; this module holds what Concierge says about them.
+//! The rules built on them, in `service` and `login_item`, build on Linux
+//! too for their tests.
 
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(target_os = "macos")]
-pub(crate) use macos::{SystemService, from_bundle};
+use ensemblr_desktop::launchd::AgentError;
+pub(crate) use ensemblr_desktop::launchd::{Registration, Status};
 
 use crate::model::open_at_login::LOGIN_ITEMS;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
 
+/// Whether this process is the app started from its bundle, not a binary
+/// cargo built, which has no bundle id.
+#[cfg(target_os = "macos")]
+pub(crate) fn from_bundle() -> bool {
+    ensemblr_desktop::login::main_app::from_bundle(crate::app::APP_ID)
+}
+
 /// The daemon's launchd agent, by the name of the plist the app carries in
 /// `Contents/Library/LaunchAgents`, and `just daemon-start` installs in
 /// `~/Library/LaunchAgents`.
 pub(crate) const DAEMON_AGENT: &str = "dev.ensemblr.concierge.daemon.plist";
-
-/// What the system says about something the app registers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Status {
-    /// It isn't registered, so it doesn't start at login.
-    NotRegistered,
-    /// It is registered and may run.
-    Enabled,
-    /// It is registered, but the user turned it off in System Settings.
-    RequiresApproval,
-    /// The app doesn't carry it.
-    NotFound,
-}
-
-impl Status {
-    /// What the system's answer means for an agent whose plist the app
-    /// `carries` in `Contents/Library/LaunchAgents`, or doesn't. macOS says
-    /// "not found" for an agent the app doesn't carry, and also for one it
-    /// has never registered, whose Background Task Management record doesn't
-    /// exist yet; only the bundle tells the two apart.
-    pub(crate) const fn of_agent(self, carries: bool) -> Self {
-        match self {
-            Self::NotFound if carries => Self::NotRegistered,
-            status => status,
-        }
-    }
-}
 
 /// Why the system refused to register the daemon's agent, in words the user
 /// can act on. `said` is the system's description, which for the refusals
@@ -81,46 +60,19 @@ const JOB_PLIST_NOT_FOUND: isize = 8;
 /// `kSMErrorLaunchDeniedByUser`.
 const LAUNCH_DENIED_BY_USER: isize = 11;
 
-/// Something the app registers with `SMAppService`. Each call asks the
-/// system and may block for a moment, so none of them runs on the main
-/// thread.
-pub(crate) trait Registration: std::fmt::Debug {
-    /// What the system says about it now.
-    fn status(&self) -> Status;
-
-    /// Registers it, which starts an agent at once. Registering what is
-    /// registered already succeeds. `Err` says what the system refused.
-    fn register(&self) -> Result<(), String>;
-
-    /// Unregisters it, which stops an agent.
-    fn unregister(&self) -> Result<(), String>;
+/// What `error`, why the daemon's agent didn't start, says to the user.
+pub(crate) fn agent_error(error: AgentError) -> String {
+    match error {
+        AgentError::TurnedOff => turned_off(),
+        AgentError::NotCarried => NOT_CARRIED.to_string(),
+        AgentError::Refused(refusal) => agent_refusal(refusal.code, &refusal.said),
+        AgentError::Launchctl(said) => said,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Status, agent_refusal};
-
-    #[test]
-    fn an_agent_the_app_carries_but_macos_doesnt_know_yet_reads_as_unregistered() {
-        assert_eq!(Status::NotFound.of_agent(true), Status::NotRegistered);
-    }
-
-    #[test]
-    fn an_agent_the_app_doesnt_carry_stays_not_found() {
-        assert_eq!(Status::NotFound.of_agent(false), Status::NotFound);
-    }
-
-    #[test]
-    fn what_macos_says_of_a_registered_agent_stands() {
-        for status in [
-            Status::NotRegistered,
-            Status::Enabled,
-            Status::RequiresApproval,
-        ] {
-            assert_eq!(status.of_agent(true), status);
-            assert_eq!(status.of_agent(false), status);
-        }
-    }
+    use super::agent_refusal;
 
     #[test]
     fn a_refusal_the_user_can_act_on_names_where() {

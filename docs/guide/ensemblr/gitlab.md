@@ -19,7 +19,7 @@ GitLab uses `glab`. Either GitHub or GitLab alone is enough. Diagnostics and Set
 Settings → Git shows the executable, version, global git protocol when available, signed-in accounts and whether a token comes from the CLI store or an environment variable. Diagnostics bundles include hosts and CLI facts but leave logins out.
 
 - **glab installed** checks that `glab` runs and is recent enough. On macOS with Homebrew, the fix is `brew install glab`; otherwise the row links to the install page.
-- **glab signed in** has one row for each GitLab host your Projects use (any signed-in host suffices when there are none). The fix is `glab auth login --hostname <host>`. **Run in terminal** opens a Dock terminal with the command typed and waiting for you to press Enter. When no Workspace is open, only **Copy** is offered.
+- **glab signed in** has one row for each GitLab host your Projects use (any signed-in host suffices when there are none). The fix is `glab auth login --hostname <host>`. **Run in a terminal** opens a Dock terminal in the selected Workspace on this computer and starts `glab`'s sign-in there. With a remote Workspace or none selected, only **Copy** is offered.
 
 A host also counts as signed in when `GITLAB_TOKEN` (or `GITLAB_ACCESS_TOKEN`, or `OAUTH_TOKEN`) in the environment `glab` runs in names it. Ensemblr never reads, stores or logs that token.
 

@@ -19,7 +19,7 @@ use crate::scope::Entry;
 use crate::seal;
 use crate::streams::{self, Streams};
 use concierge_event::codec::{StoredEvent, to_json};
-use concierge_event::{Clock, Event, EventId, Hlc, Recorded, Replicated, SystemClock, subject};
+use concierge_event::{Clock, Event, EventId, Hlc, Recorded, SystemClock, subject};
 
 mod accounts;
 mod copy;
@@ -33,6 +33,27 @@ mod sealing;
 pub use ingest::{Ingested, SharedEvent};
 pub use left_over::TakenOver;
 pub use moves::{Moved, Thing};
+
+pub(crate) use accounts::was_removed;
+
+/// The value set for the meta `key` in `connection`'s database, or `None` if
+/// none is, and for a key that belongs to the store.
+///
+/// # Errors
+///
+/// [`StoreError::Database`] when SQLite fails.
+pub(crate) fn read_meta(connection: &Connection, key: &str) -> Result<Option<String>, StoreError> {
+    if RESERVED_META.contains(&key) {
+        return Ok(None);
+    }
+    Ok(connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
 
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
@@ -219,7 +240,15 @@ impl Store {
     }
 
     /// Appends `events`, each to the stream where its thing lives, and sets
-    /// `meta`, in one transaction.
+    /// `meta`, in one transaction. `account` is where new things go and
+    /// `sealed` the Task keys the last event carries. Returns the events as
+    /// recorded.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unwritable`] for a meta key that belongs to the store or
+    /// an event that can't be filed, and [`StoreError::Database`] when SQLite
+    /// fails. Nothing changes then.
     fn write(
         &mut self,
         account: Option<AccountChoice>,
@@ -253,14 +282,7 @@ impl Store {
             last = at;
         }
         for (key, value) in meta {
-            if value.is_empty() {
-                transaction.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
-            } else {
-                transaction.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-                    params![key, value],
-                )?;
-            }
+            moves::set_meta(&transaction, key, value)?;
         }
         transaction.commit()?;
 
@@ -293,17 +315,7 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
-        if RESERVED_META.contains(&key) {
-            return Ok(None);
-        }
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()?)
+        read_meta(&self.connection, key)
     }
 
     /// Every `(key, value)` [`Store::append_with_meta`] set whose key starts
@@ -366,13 +378,6 @@ impl Store {
         replication::holds_for(&self.connection, account)
     }
 
-    /// The sequence number of the last event of This Machine only's stream,
-    /// 0 before the first. See [`Store::last_sequence`] for another stream.
-    #[must_use]
-    pub fn last_own_sequence(&self) -> u64 {
-        self.last_sequence(self.streams.local)
-    }
-
     /// The sequence number of the last event of the live stream `stream`,
     /// 0 before the first or for a Machine that isn't one of this Machine's
     /// live streams.
@@ -382,42 +387,6 @@ impl Store {
             .next
             .get(&stream)
             .map_or(0, |next| next.saturating_sub(1))
-    }
-
-    /// The events of This Machine only's stream above `after`; see
-    /// [`Store::stream_events_after`]. Before [`Store::adopt_stream`] that
-    /// stream is the one a Machine signed in to one Account sends it.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::stream_events_after`].
-    pub fn own_events_after(
-        &self,
-        after: u64,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Vec<Replicated>, StoreError> {
-        self.stream_events_after(self.streams.local, after, max_events, max_bytes)
-    }
-
-    /// The events of `stream` with a sequence number above `after`, in
-    /// sequence order, for the daemon to send to the stream's Sync server:
-    /// at most `max_events` (none for 0), and as many as fit in `max_bytes`
-    /// of payload. An event bigger than `max_bytes` is still sent when it is
-    /// the first, so a batch never stalls on one. Empty when there are none.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] when SQLite fails, and
-    /// [`StoreError::Corrupt`] for a row that doesn't read back.
-    pub fn stream_events_after(
-        &self,
-        stream: MachineId,
-        after: u64,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, stream, after, max_events, max_bytes)
     }
 
     /// Removes `task` for good (ADR 0079, 0095), as the Sync server did: the

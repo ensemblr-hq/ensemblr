@@ -108,19 +108,14 @@ impl AppState {
         cx.notify();
     }
 
-    /// Picks the organization filter and reloads the merged list.
+    /// Picks the organization filter `account` and reloads the merged list
+    /// with `cx`.
     pub(crate) fn set_issues_account(
         &mut self,
         account: Option<IssueAccountId>,
         cx: &mut Context<'_, Self>,
     ) {
         self.issues.set_account(account);
-        self.redraw_and_refresh(cx);
-    }
-
-    /// Redraws the changed filter at once, then refreshes the list.
-    fn redraw_and_refresh(&mut self, cx: &mut Context<'_, Self>) {
-        cx.notify();
         self.refresh_issues(cx);
     }
 
@@ -658,7 +653,8 @@ impl AppState {
     }
 
     /// Linear's answer to edit `request`, made on `previous`. A later edit,
-    /// or another issue, has moved on and it is dropped. The Save it
+    /// or another issue, has moved on and it is dropped, though a Save it
+    /// carried still counts as answered. The Save it
     /// carried closes the editor only if the draft is still the one it
     /// sent: what was typed meanwhile stays in the fields, now set against
     /// the saved issue, for the next Save.
@@ -669,6 +665,10 @@ impl AppState {
         answer: Result<IssueDetail, ClientError>,
         cx: &mut Context<'_, Self>,
     ) {
+        let saving = self
+            .issues
+            .saving
+            .take_if(|saving| saving.request == request);
         if self.issues.edit_request != request
             || self
                 .issues
@@ -677,13 +677,6 @@ impl AppState {
                 .is_none_or(|detail| detail.issue.key != previous.issue.key)
         {
             return;
-        }
-        let saving = self
-            .issues
-            .saving
-            .filter(|saving| saving.request == request);
-        if saving.is_some() {
-            self.issues.saving = None;
         }
         match answer {
             Ok(detail) => {

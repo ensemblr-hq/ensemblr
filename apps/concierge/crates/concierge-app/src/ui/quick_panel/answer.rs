@@ -67,12 +67,14 @@ impl QuickPanel {
     }
 
     /// The lines of the chat as the panel shows it.
+    ///
+    /// Returns them from `cx`. The chat is made on the daemon's default
+    /// Harness, so it names its agent once it exists; before that, the Harness
+    /// the panel will ask.
     fn lines(&self, cx: &App) -> Vec<Line> {
         let state = self.state.read(cx);
         let answer = state.answer();
         let thinking = state.phase() == Phase::Asking && state.error(cx).is_none();
-        // The chat is made on the daemon's default Harness, so it names its
-        // agent once it exists; before that, the Harness the panel will ask.
         let agent = state
             .harness(cx)
             .map_or(tr("composer-quick-agent-generic"), Harness::agent);
@@ -120,7 +122,6 @@ impl QuickPanel {
                 NOTICE,
                 Entry::Notice(Notice {
                     text: notice.text().into_owned().into(),
-                    action: None,
                     ..Notice::default()
                 }),
             )
@@ -136,10 +137,6 @@ impl QuickPanel {
                 PROBLEM,
                 Entry::Failure(Failure {
                     title: error.to_owned().into(),
-                    command: None,
-                    next: None,
-                    recoveries: Vec::new(),
-                    resets_at: None,
                     ..Failure::default()
                 }),
             )

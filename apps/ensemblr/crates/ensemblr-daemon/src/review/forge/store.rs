@@ -22,7 +22,6 @@ use crate::store::StoreError;
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::review) struct Repo {
-    /// Which repository.
     pub(in crate::review) forge: ForgeRepo,
     /// The project's numeric id on GitLab, which its REST paths can use in
     /// place of the encoded path; `None` on GitHub.
@@ -76,9 +75,7 @@ impl Repo {
 /// redirect, and what the Workspace's remote said then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::review) struct Verified {
-    /// What the remote said.
     pub(in crate::review) remote: RemoteKey,
-    /// The repository.
     pub(in crate::review) repo: ForgeRepo,
 }
 
@@ -248,7 +245,8 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
     let read = shared.state.store().read(|connection| {
         Ok(connection
             .query_row(
-                "SELECT forge, host, path, project_id, merge_methods, merge_policy, capabilities
+                "SELECT forge, host, path, project_id, merge_methods, merge_policy, capabilities,
+                        web_url
                  FROM forge_repo WHERE project = ?1",
                 params![project.to_string()],
                 |row| {
@@ -260,6 +258,7 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
                         row.get::<_, String>(4)?,
                         row.get::<_, Option<String>>(5)?,
                         row.get::<_, String>(6)?,
+                        row.get::<_, String>(7)?,
                     ))
                 },
             )
@@ -267,10 +266,13 @@ pub(in crate::review) fn repo(shared: &Shared, project: ProjectId) -> Option<Rep
     });
     match read {
         Ok(row) => row.and_then(
-            |(forge, host, path, project_id, methods, policy, capabilities)| {
+            |(forge, host, path, project_id, methods, policy, capabilities, web_url)| {
                 let forge = serde_json::from_value(serde_json::Value::String(forge)).ok()?;
                 Some(Repo {
-                    forge: ForgeRepo::new(forge, &host, &path),
+                    forge: ForgeRepo {
+                        web_url,
+                        ..ForgeRepo::new(forge, &host, &path)
+                    },
                     project_id: project_id.and_then(|id| u64::try_from(id).ok()),
                     methods: decode(Some(&methods)),
                     merge_policy: policy
@@ -316,5 +318,35 @@ pub(in crate::review) fn put_repo(shared: &Shared, project: ProjectId, repo: &Re
     });
     if let Err(error) = written {
         tracing::warn!(%error, %project, "couldn't keep the repository's facts");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::forge::{Forge, ForgeCapabilities, ForgeRepo};
+
+    use super::{Repo, put_repo, repo};
+    use crate::review::forge::fixture::World;
+
+    #[tokio::test]
+    async fn a_web_address_under_a_subpath_is_read_back_as_the_forge_gave_it() {
+        let world = World::new().await;
+        let project = world.shared.state.records().workspaces[&world.workspace]
+            .workspace
+            .project;
+        let kept = Repo {
+            forge: ForgeRepo {
+                web_url: "https://git.example.test/gitlab/group/project".to_owned(),
+                ..ForgeRepo::new(Forge::Gitlab, "git.example.test", "group/project")
+            },
+            project_id: Some(42),
+            methods: Vec::new(),
+            merge_policy: None,
+            capabilities: ForgeCapabilities::default(),
+        };
+
+        put_repo(&world.shared, project, &kept, 1);
+
+        assert_eq!(repo(&world.shared, project), Some(kept));
     }
 }

@@ -11,13 +11,16 @@ use serde_json::{Value, json};
 
 use crate::control::launch::TOKEN;
 use crate::control::server;
-use crate::integrations::secrets::{self, LiveTokens};
+use crate::integrations::secrets;
 use crate::shared::Shared;
 
 /// The control layer's half of the redaction set: its live tokens, which
 /// only it can see.
-impl LiveTokens for Shared {
-    fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
+impl Shared {
+    /// Phase 12's live control tokens, `ENSEMBLR_CONTROL_TOKEN` and its
+    /// value: `workspace`'s, or for `None` every Workspace's and the
+    /// Concierge's.
+    pub(crate) fn live_tokens(&self, workspace: Option<WorkspaceId>) -> Vec<(String, Vec<u8>)> {
         server::registry(self)
             .tokens(workspace)
             .iter()
@@ -26,18 +29,10 @@ impl LiveTokens for Shared {
     }
 }
 
-/// `redactText`'s answer: `{text, redacted}`.
+/// `redactText`'s answer, `{text, redacted}`: `text` with every live token and
+/// secret of `origin`'s Workspace (of every Workspace for none) replaced, as
+/// `shared` knows them, and whether anything was.
 pub(super) fn redact_text(shared: &Shared, origin: &Origin, text: &str) -> Value {
-    let (text, redacted) = redact(shared, origin.workspace, text);
+    let (text, redacted) = secrets::redact_text(shared, origin.workspace, text);
     json!({"text": text, "redacted": redacted})
-}
-
-/// `text` with every live token and secret of `workspace` (of every
-/// Workspace for `None`) replaced, and whether anything was.
-pub(crate) fn redact(
-    shared: &Shared,
-    workspace: Option<WorkspaceId>,
-    text: &str,
-) -> (String, bool) {
-    secrets::redact_text(shared, workspace, text)
 }

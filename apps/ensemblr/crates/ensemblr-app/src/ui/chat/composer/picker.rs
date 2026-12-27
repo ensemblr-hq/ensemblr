@@ -11,10 +11,10 @@
 
 use std::rc::Rc;
 
+use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::permission::PermissionMode;
-use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::model_picker::{
     FooterMenu, FooterOption, ModelPicker, OnPick, Pick, PickerData, PickerHarness,
 };
@@ -37,7 +37,7 @@ use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
 use crate::strings::repo_settings::{PERMISSION_MODE, permission_mode};
 use crate::strings::setup::harness_name;
-use crate::ui::model_picks::{kept_level, mark, picker_model, star};
+use crate::ui::model_picks::{by_harness, kept_level, mark, picker_model, star};
 use crate::ui::sidebar::nav::tip_with_keys;
 
 impl ComposerView {
@@ -116,24 +116,7 @@ impl ComposerView {
         let (current, level) = state.model(cx);
         let current = find(catalogue, current.as_deref()).map(|entry| entry.id.clone());
         let pinned = self.facts.pinned;
-        let entries: Vec<&ModelEntry> = catalogue
-            .groups
-            .iter()
-            .flat_map(|group| &group.models)
-            .collect();
-        let harnesses: Vec<HarnessId> = HarnessId::ALL
-            .into_iter()
-            .filter(|harness| entries.iter().any(|entry| entry.harness == *harness))
-            .collect();
-        let models: Vec<ModelEntry> = harnesses
-            .iter()
-            .flat_map(|harness| {
-                entries
-                    .iter()
-                    .filter(move |entry| entry.harness == *harness)
-            })
-            .map(|entry| (*entry).clone())
-            .collect();
+        let (harnesses, models) = by_harness(catalogue);
         let current_at = current
             .as_ref()
             .and_then(|id| models.iter().position(|entry| entry.id == *id));

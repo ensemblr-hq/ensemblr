@@ -23,24 +23,15 @@ const TOKEN: &str = "CONCIERGE_PIPE_TOKEN";
 const CHUNK: usize = 16 * 1024;
 
 /// Why the pipe couldn't open.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 enum PipeError {
     /// [`TOKEN`] isn't set, is empty or isn't one line of text.
+    #[error("{} isn't set", TOKEN)]
     Token,
+    #[error("couldn't connect to 127.0.0.1:{0}: {1}")]
     Connect(u16, io::Error),
+    #[error("couldn't send the token: {0}")]
     Send(io::Error),
-}
-
-impl std::fmt::Display for PipeError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Token => write!(formatter, "{TOKEN} isn't set"),
-            Self::Connect(port, error) => {
-                write!(formatter, "couldn't connect to 127.0.0.1:{port}: {error}")
-            }
-            Self::Send(error) => write!(formatter, "couldn't send the token: {error}"),
-        }
-    }
 }
 
 /// Opens the pipe to `port` and carries stdio over it until the connection

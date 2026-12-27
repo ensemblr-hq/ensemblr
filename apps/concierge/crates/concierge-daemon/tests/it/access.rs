@@ -3,31 +3,14 @@
 //! starts a `claude` below Full access, so the sandbox is a stand-in that
 //! never runs.
 
-use crate::support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
+use crate::support::{
+    HANDSHAKE, Harness, UNTIL_INTERRUPTED, answering, folder_access_task, turn_finished,
+    updates_until,
+};
 use concierge_client::{
     ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TaskStatus, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode};
-
-/// Takes a message, starts answering and then waits for an interrupt, which
-/// it obeys.
-const ANSWERS_UNTIL_STOPPED: &str = r#"<
-> {"type":"system","subtype":"init","session_id":"{{session_id}}"}
-> {"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}},"session_id":"{{session_id}}","parent_tool_use_id":null}
-<
-> {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{}}}
-> {"type":"result","subtype":"error_during_execution","is_error":true}
-"#;
-
-/// A daemon with a sandbox, so every level can be chosen. The stand-in is
-/// never run here.
-fn harness(scenario: &str) -> Harness {
-    Harness::with(&Fake {
-        scenario,
-        sandbox: true,
-        ..Fake::default()
-    })
-}
 
 fn access_changes(history: &[Entry]) -> Vec<AccessLevel> {
     history
@@ -41,18 +24,10 @@ fn access_changes(history: &[Entry]) -> Vec<AccessLevel> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_reports_the_level_it_was_created_at() {
-    let harness = harness(HANDSHAKE);
+    let harness = Harness::sandboxed(HANDSHAKE);
     let client = harness.client().await;
 
-    let task = client
-        .create_task_at(
-            AccessLevel::FolderAccess,
-            ApprovalMode::Ask,
-            None,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = folder_access_task(&client).await;
 
     assert_eq!(task.access, AccessLevel::FolderAccess);
     let subscription = client.subscribe_task(task.id).await.unwrap();
@@ -63,7 +38,7 @@ async fn a_task_reports_the_level_it_was_created_at() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn setting_the_level_a_task_already_has_changes_nothing() {
-    let harness = harness(HANDSHAKE);
+    let harness = Harness::sandboxed(HANDSHAKE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
 
@@ -80,7 +55,7 @@ async fn setting_the_level_a_task_already_has_changes_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_the_level_is_recorded_and_subscribers_see_it() {
-    let harness = harness(HANDSHAKE);
+    let harness = Harness::sandboxed(HANDSHAKE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
@@ -116,7 +91,7 @@ async fn changing_the_level_is_recorded_and_subscribers_see_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_archived_task_can_change_level() {
-    let harness = harness(HANDSHAKE);
+    let harness = Harness::sandboxed(HANDSHAKE);
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     client.archive(task.id).await.unwrap();
@@ -131,22 +106,13 @@ async fn an_archived_task_can_change_level() {
     assert!(listed[0].archived);
 }
 
+/// No message follows: below Full access a `claude` needs a sandbox.
 #[tokio::test(flavor = "multi_thread")]
 async fn lowering_the_level_stops_a_claude_that_is_working_and_says_why() {
-    let harness = harness(&format!("{HANDSHAKE}{ANSWERS_UNTIL_STOPPED}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
     let client = harness.client().await;
-    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "start", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, |update| {
-        matches!(update, Update::Text { .. })
-    })
-    .await;
+    let (task, mut subscription) = answering(&client, ApprovalMode::Ask, "start").await;
 
-    // No message follows: below Full access a `claude` needs a sandbox.
     client
         .set_access_level(task.id, AccessLevel::HomeAccess)
         .await

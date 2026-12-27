@@ -85,19 +85,9 @@ fn ask_for_accessibility() {
     let _trusted = unsafe { AXIsProcessTrustedWithOptions(Some(options.as_opaque())) };
 }
 
-/// The permissions Computer use needs that the daemon lacks.
-fn missing(screen: bool) -> Vec<Permission> {
-    let mut needed = vec![Permission::Accessibility];
-    if screen {
-        needed.push(Permission::ScreenRecording);
-    }
-    needed.retain(|permission| !permission.granted());
-    needed
-}
-
-/// Checks that the daemon holds Accessibility, and Screen & System Audio
-/// Recording too when `screen`. For each it lacks, macOS is asked to ask
-/// the user; then it fails, saying where to turn them on.
+/// Checks that the daemon holds Accessibility and Screen & System Audio
+/// Recording. For each it lacks, macOS is asked to ask the user; then it
+/// fails, saying where to turn them on.
 ///
 /// The kill switch asks for both, though it needs only Accessibility: it
 /// is armed before the session starts, and one round of prompts is easier
@@ -106,8 +96,11 @@ fn missing(screen: bool) -> Vec<Permission> {
 /// # Errors
 ///
 /// What to turn on, and where, for the user and for Claude.
-pub(crate) fn require(screen: bool) -> Result<(), String> {
-    let missing = missing(screen);
+pub(crate) fn require() -> Result<(), String> {
+    let missing: Vec<Permission> = [Permission::Accessibility, Permission::ScreenRecording]
+        .into_iter()
+        .filter(|permission| !permission.granted())
+        .collect();
     if missing.is_empty() {
         return Ok(());
     }
@@ -177,10 +170,5 @@ mod tests {
         assert!(message.contains("› Screen & System Audio Recording, then try again."));
         assert!(message.contains("Restart daemon"));
         assert!(!guidance(&[Permission::Accessibility]).contains("Restart daemon"));
-    }
-
-    #[test]
-    fn nothing_missing_says_nothing() {
-        assert_eq!(guidance(&[]), "");
     }
 }

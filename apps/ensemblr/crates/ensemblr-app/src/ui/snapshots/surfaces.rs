@@ -37,8 +37,9 @@ pub(super) fn scenes() -> Vec<Surface> {
     .collect()
 }
 
-/// A surface scene at every size, in both chromes.
-fn surface(
+/// Returns the surface scene `name`, which `build` builds and `act` opens,
+/// at every size in both chromes.
+pub(super) fn surface(
     name: &'static str,
     build: fn(Chrome, &mut Window, &mut App) -> AnyView,
     act: Act,

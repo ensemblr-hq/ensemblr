@@ -8,8 +8,25 @@
 
 use std::future::Future;
 
-use tokio::runtime::Handle;
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc;
+
+/// How many threads the runtime gets. A UI talks to one daemon over one
+/// socket; two is plenty.
+const WORKERS: usize = 2;
+
+/// Starts the runtime, whose threads are named `thread_name`.
+///
+/// # Errors
+///
+/// When the runtime's threads can't be started.
+pub fn start(thread_name: &str) -> std::io::Result<Runtime> {
+    Builder::new_multi_thread()
+        .worker_threads(WORKERS)
+        .thread_name(thread_name)
+        .enable_all()
+        .build()
+}
 
 /// Runs futures on the runtime for the UI. Cheap to clone.
 #[derive(Debug, Clone)]

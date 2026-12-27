@@ -38,12 +38,6 @@ impl ByteSize {
     }
 }
 
-impl fmt::Display for ByteSize {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} B", self.0)
-    }
-}
-
 /// Text that isn't a size.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("\"{0}\" isn't a size: write a number and a unit, such as \"100 MiB\" or \"10 GB\"")]

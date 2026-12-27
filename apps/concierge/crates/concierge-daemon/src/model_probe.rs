@@ -18,8 +18,8 @@ use std::sync::Arc;
 use concierge_core::Harness;
 use ensemblr_harness::{SessionOptions, StartError};
 
-use crate::describe::describe;
 use crate::registry::Shared;
+use ensemblr_base::describe;
 
 /// Lists Codex's and Pi's models in the background, each it has, when
 /// `enabled`.

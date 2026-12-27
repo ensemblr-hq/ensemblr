@@ -12,7 +12,13 @@ async fn updates_that_arrive_before_the_subscribe_response_are_delivered() {
     let server = async {
         let mut peer = daemon.accept().await;
         let frame = peer.request().await;
-        assert_eq!(frame.request, Request::SubscribeTask { task: task_id() });
+        assert_eq!(
+            frame.request,
+            Request::SubscribeTask {
+                task: task_id(),
+                showing: None
+            }
+        );
         peer.update(frame.id, text("early")).await;
         peer.respond(
             frame.id,

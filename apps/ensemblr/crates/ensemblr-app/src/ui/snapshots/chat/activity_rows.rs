@@ -2,62 +2,35 @@
 //! goal and a command's output leave in the timeline (`activity-timeline-*`),
 //! and the marks on the chat tabs and the Agents rows (`activity-marks-*`).
 
-use std::sync::Arc;
-
 use ensemblr_client::{ActivityBrief, GoalStatus, SessionDetail, SessionState, SessionSummary};
 use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use super::activity_strip::{CLAUDE, tasks, with_goal};
 use super::composer::{app_with, chat_window, open_session, session};
 use super::fixtures::{self, prompt, text};
 use super::timeline::idle_with;
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::rows::EntryRow;
-
-/// A scene rendered at every size in both chromes.
-///
-/// # Arguments
-/// `name` is the scene's name; `build` builds its view.
-///
-/// # Returns
-/// The scene.
-fn both_sizes_scene(
-    name: &'static str,
-    build: fn(Chrome, &mut Window, &mut App) -> AnyView,
-) -> Scene {
-    Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    }
-}
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
     let mut scenes = vec![
-        both_sizes_scene("activity-timeline-background", background),
-        both_sizes_scene("activity-timeline-goal", goal),
-        both_sizes_scene("activity-timeline-command-output", command_output),
-        both_sizes_scene("activity-marks-tabs", tabs),
+        scene("activity-timeline-background", background),
+        scene("activity-timeline-goal", goal),
+        scene("activity-timeline-command-output", command_output),
+        scene("activity-marks-tabs", tabs),
     ];
     scenes.extend(super::super::review::activity::scenes());
     scenes
 }
 
-/// One entry as a row of its own.
+/// Returns `kind` as entry `seq` of the first turn, a row of its own.
 fn row(seq: u64, kind: EntryKind) -> Row {
-    Row::Entry(Arc::new(EntryRow {
-        entry: fixtures::entry(seq, 1, kind),
-        followers: Vec::new(),
-        steps: Vec::new(),
-    }))
+    fixtures::alone(fixtures::entry(seq, 1, kind))
 }
 
 /// Returns the fixture description for the background task `id`.
@@ -185,25 +158,22 @@ fn goal(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// What `/usage` and `/changes` printed, short and long, and one with no
-/// command named.
+/// command named. Returns the idle timeline scene, built in `window` with
+/// the supplied `chrome` through `cx`.
 fn command_output(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let long = (1..=40)
         .map(|n| format!("- `crates/app/src/file{n}.rs`: {n} lines changed"))
         .collect::<Vec<_>>()
         .join("\n");
     let printed = |seq, turn, command: Option<&str>, markdown: String| {
-        Row::Entry(Arc::new(EntryRow {
-            entry: fixtures::entry(
-                seq,
-                turn,
-                EntryKind::CommandOutput {
-                    command: command.map(str::to_owned),
-                    markdown,
-                },
-            ),
-            followers: Vec::new(),
-            steps: Vec::new(),
-        }))
+        fixtures::alone(fixtures::entry(
+            seq,
+            turn,
+            EntryKind::CommandOutput {
+                command: command.map(str::to_owned),
+                markdown,
+            },
+        ))
     };
     let rows = vec![
         prompt(1, 1, "/usage"),

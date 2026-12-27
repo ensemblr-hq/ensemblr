@@ -1,133 +1,121 @@
 //! The daemon's launchd agent, `dev.ensemblr.concierge.daemon`, in the
 //! user's GUI domain. The Mac app carries it and registers it with
-//! `SMAppService` (ADR 0067). The binary `just app` builds loads the
-//! development one `just daemon-start` installs in `~/Library/LaunchAgents`
-//! from `apps/concierge/crates/concierge-daemon/launchd/`.
+//! `SMAppService` (ADR 0067), by `ensemblr-desktop`'s rules. The binary
+//! `just app` builds loads the development one `just daemon-start` installs
+//! in `~/Library/LaunchAgents` from
+//! `apps/concierge/crates/concierge-daemon/launchd/`.
 //!
 //! It builds on Linux too, for its tests.
 
 use std::path::{Path, PathBuf};
 
-use crate::app_service::{DAEMON_AGENT, NOT_CARRIED, Registration, Status, turned_off};
+use ensemblr_desktop::launchd::{self, Launchctl};
+
+use crate::app_service::{DAEMON_AGENT, agent_error};
 
 /// The agent's label.
 const LABEL: &str = "dev.ensemblr.concierge.daemon";
 
-/// Runs `launchctl` with the given arguments.
-pub(super) type Launchctl<'a> = &'a mut dyn FnMut(&[&str]) -> Result<(), String>;
-
-/// Where launchd gets the agent from when it isn't loaded.
-#[derive(Debug)]
-enum Source {
-    /// The plist `just daemon-start` wrote, which `launchctl bootstrap`
-    /// loads.
-    Plist(PathBuf),
-    /// The one the app carries, which `SMAppService` registers.
-    App(Box<dyn Registration>),
-}
+/// The daemon's program, beside the app's inside its bundle.
+#[cfg(target_os = "macos")]
+const DAEMON_PROGRAM: &str = "concierge-daemon";
 
 /// The daemon's agent for one user.
 #[derive(Debug)]
-pub(super) struct Agent {
-    /// The launchd domain it runs in: `gui/<uid>`.
-    domain: String,
-    source: Source,
+pub(super) enum Agent {
+    /// The development agent, loaded into `domain` (`gui/<uid>`) from the
+    /// plist `just daemon-start` wrote.
+    Installed { domain: String, plist: PathBuf },
+    /// The one the app carries, which `SMAppService` registers.
+    Bundled(launchd::Agent),
 }
 
 impl Agent {
     /// The agent of the user this app runs as: the app's own when it runs
     /// from its bundle, the development one otherwise.
+    ///
+    /// # Errors
+    ///
+    /// When the app's own path or the home folder can't be told.
     #[cfg(target_os = "macos")]
     pub(super) fn of_user() -> Result<Self, String> {
-        let uid = rustix::process::getuid().as_raw();
-        if crate::app_service::from_bundle() {
-            let agent = crate::app_service::SystemService::agent(DAEMON_AGENT);
-            return Ok(Self::registered(uid, Box::new(agent)));
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let daemon = executable.with_file_name(DAEMON_PROGRAM);
+        if let Some(agent) = launchd::Agent::for_main_bundle(crate::app::APP_ID, &daemon) {
+            return Ok(Self::Bundled(agent));
         }
         let home = dirs::home_dir().ok_or_else(|| "there is no home folder".to_owned())?;
-        Ok(Self::installed(uid, &home))
+        Ok(Self::installed(rustix::process::getuid().as_raw(), &home))
     }
 
-    /// The development agent, installed in `Library/LaunchAgents` in `home`.
+    /// The development agent of user `uid`, installed in
+    /// `Library/LaunchAgents` in `home`.
     fn installed(uid: u32, home: &Path) -> Self {
-        Self {
+        Self::Installed {
             domain: format!("gui/{uid}"),
-            source: Source::Plist(home.join("Library/LaunchAgents").join(DAEMON_AGENT)),
+            plist: home.join("Library/LaunchAgents").join(DAEMON_AGENT),
         }
     }
 
-    /// The app's agent, which `registration` registers.
-    fn registered(uid: u32, registration: Box<dyn Registration>) -> Self {
-        Self {
-            domain: format!("gui/{uid}"),
-            source: Source::App(registration),
-        }
-    }
-
-    /// The service, as `launchctl` names it.
-    fn service(&self) -> String {
-        format!("{}/{LABEL}", self.domain)
-    }
-
-    /// Starts the daemon unless it runs already, loading the agent first
-    /// when it isn't loaded.
+    /// Starts the daemon unless it runs already, asking `launchctl`, and
+    /// loads the agent first when it isn't loaded, or is loaded for another
+    /// copy of the app.
+    ///
+    /// # Errors
+    ///
+    /// Why the agent didn't start, in words for the user.
     pub(super) fn start(&self, launchctl: Launchctl<'_>) -> Result<(), String> {
-        if self.loaded(launchctl) {
-            launchctl(&["kickstart", &self.service()])
-        } else {
-            self.load(launchctl)
+        match self {
+            Self::Installed { domain, plist } => {
+                bring_up_installed(domain, plist, &["kickstart"], launchctl)
+            }
+            Self::Bundled(agent) => agent.start_with(launchctl).map_err(agent_error),
         }
     }
 
-    /// Stops the daemon if it runs and starts it again, loading the agent
-    /// first when it isn't loaded.
+    /// [`Agent::start`], but stops a daemon that runs and starts it again, with
+    /// `launchctl` running the commands.
+    ///
+    /// # Errors
+    ///
+    /// Why the agent didn't start, in words for the user.
     pub(super) fn restart(&self, launchctl: Launchctl<'_>) -> Result<(), String> {
-        if self.loaded(launchctl) {
-            launchctl(&["kickstart", "-k", &self.service()])
-        } else {
-            self.load(launchctl)
+        match self {
+            Self::Installed { domain, plist } => {
+                bring_up_installed(domain, plist, &["kickstart", "-k"], launchctl)
+            }
+            Self::Bundled(agent) => agent.restart_with(launchctl).map_err(agent_error),
         }
-    }
-
-    fn loaded(&self, launchctl: Launchctl<'_>) -> bool {
-        launchctl(&["print", &self.service()]).is_ok()
-    }
-
-    /// Loads the agent, whose `RunAtLoad` starts the daemon.
-    fn load(&self, launchctl: Launchctl<'_>) -> Result<(), String> {
-        match &self.source {
-            Source::Plist(plist) => self.bootstrap(plist, launchctl),
-            Source::App(registration) => register(registration.as_ref()),
-        }
-    }
-
-    /// Loads the development agent from its plist.
-    fn bootstrap(&self, plist: &Path, launchctl: Launchctl<'_>) -> Result<(), String> {
-        if !plist.is_file() {
-            return Err(format!(
-                "its launchd agent isn't installed: there is no {}",
-                plist.display()
-            ));
-        }
-        let plist = plist
-            .to_str()
-            .ok_or_else(|| format!("{} isn't a UTF-8 path", plist.display()))?;
-        launchctl(&["bootstrap", &self.domain, plist])
     }
 }
 
-/// Registers the app's agent. One the system has registered but launchd
-/// hasn't loaded, as after `launchctl bootout`, is registered again.
-fn register(agent: &dyn Registration) -> Result<(), String> {
-    match agent.status() {
-        Status::NotRegistered => agent.register(),
-        Status::Enabled => {
-            agent.unregister()?;
-            agent.register()
-        }
-        Status::RequiresApproval => Err(turned_off()),
-        Status::NotFound => Err(NOT_CARRIED.to_string()),
+/// Runs `kickstart` on the development agent in `domain` when `launchctl`
+/// has it loaded, and bootstraps it from `plist` otherwise, whose
+/// `RunAtLoad` starts the daemon.
+///
+/// # Errors
+///
+/// What `launchctl` said, or that `plist` is missing or not UTF-8.
+fn bring_up_installed(
+    domain: &str,
+    plist: &Path,
+    kickstart: &[&str],
+    launchctl: Launchctl<'_>,
+) -> Result<(), String> {
+    let service = format!("{domain}/{LABEL}");
+    if launchctl(&["print", &service]).is_ok() {
+        return launchctl(&[kickstart, &[service.as_str()]].concat()).map(drop);
     }
+    if !plist.is_file() {
+        return Err(format!(
+            "its launchd agent isn't installed: there is no {}",
+            plist.display()
+        ));
+    }
+    let plist = plist
+        .to_str()
+        .ok_or_else(|| format!("{} isn't a UTF-8 path", plist.display()))?;
+    launchctl(&["bootstrap", domain, plist]).map(drop)
 }
 
 #[cfg(test)]
@@ -136,6 +124,7 @@ mod tests {
     use std::fs;
     use std::rc::Rc;
 
+    use ensemblr_desktop::launchd::{self, Identity, Launchctl, Refusal};
     use tempfile::TempDir;
 
     use super::Agent;
@@ -143,11 +132,17 @@ mod tests {
 
     const SERVICE: &str = "gui/501/dev.ensemblr.concierge.daemon";
 
+    /// The daemon of the copy of the app under test.
+    const PROGRAM: &str = "/Applications/Concierge.app/Contents/MacOS/concierge-daemon";
+
+    /// The daemon of a copy of the app that has since moved.
+    const STALE: &str = "/private/tmp/Concierge.app/Contents/MacOS/concierge-daemon";
+
     /// No calls at all.
     const NONE: [&str; 0] = [];
 
     /// Starting or restarting the agent.
-    type Act = fn(&Agent, super::Launchctl<'_>) -> Result<(), String>;
+    type Act = fn(&Agent, Launchctl<'_>) -> Result<(), String>;
 
     /// A home folder, with the agent's plist in it when `installed`.
     fn home(installed: bool) -> TempDir {
@@ -164,20 +159,23 @@ mod tests {
         home
     }
 
-    /// What `act` asked `launchctl`, which says the agent is `loaded` or
-    /// not.
+    /// Runs `act` on `agent` with a `launchctl` that says the agent is
+    /// loaded for the daemon at `loaded`, or not loaded, and answers the
+    /// outcome and what `launchctl` was asked.
     fn asked(
         agent: &Agent,
-        loaded: bool,
-        act: impl FnOnce(&Agent, super::Launchctl<'_>) -> Result<(), String>,
+        loaded: Option<&str>,
+        act: impl FnOnce(&Agent, Launchctl<'_>) -> Result<(), String>,
     ) -> (Result<(), String>, Vec<String>) {
         let mut calls = Vec::new();
         let outcome = act(agent, &mut |arguments| {
             calls.push(arguments.join(" "));
-            if arguments[0] == "print" && !loaded {
-                Err("Could not find service in domain for user gui: 501".to_owned())
-            } else {
-                Ok(())
+            match (arguments[0], loaded) {
+                ("print", None) => {
+                    Err("Could not find service in domain for user gui: 501".to_owned())
+                }
+                ("print", Some(program)) => Ok(format!("\"Executable\" => \"{program}\"")),
+                _ => Ok(String::new()),
             }
         });
         (outcome, calls)
@@ -191,16 +189,19 @@ mod tests {
     }
 
     impl Registration for Fake {
+        /// The status this fake was made with.
         fn status(&self) -> Status {
             self.status
         }
 
-        fn register(&self) -> Result<(), String> {
+        /// Records a registration and succeeds.
+        fn register(&self) -> Result<(), Refusal> {
             self.calls.borrow_mut().push("register");
             Ok(())
         }
 
-        fn unregister(&self) -> Result<(), String> {
+        /// Records an unregistration and succeeds.
+        fn unregister(&self) -> Result<(), Refusal> {
             self.calls.borrow_mut().push("unregister");
             Ok(())
         }
@@ -214,7 +215,13 @@ mod tests {
             status,
             calls: Rc::clone(&calls),
         };
-        (Agent::registered(501, Box::new(fake)), calls)
+        let agent = launchd::Agent::new(
+            501,
+            Identity::new(crate::app::APP_ID),
+            PROGRAM.to_owned(),
+            Box::new(fake),
+        );
+        (Agent::Bundled(agent), calls)
     }
 
     #[test]
@@ -227,7 +234,7 @@ mod tests {
                 (Agent::start as Act, "kickstart"),
                 (Agent::restart, "kickstart -k"),
             ] {
-                let (outcome, calls) = asked(agent, true, act);
+                let (outcome, calls) = asked(agent, Some(PROGRAM), act);
 
                 outcome.unwrap();
                 assert_eq!(
@@ -240,6 +247,17 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_loaded_for_another_copy_of_the_app_is_not_kickstarted() {
+        let (agent, registrations) = app_agent(Status::Enabled);
+
+        let (outcome, calls) = asked(&agent, Some(STALE), Agent::start);
+
+        outcome.unwrap();
+        assert_eq!(calls[1], format!("bootout {SERVICE}"));
+        assert_eq!(*registrations.borrow(), ["unregister", "register"]);
+    }
+
+    #[test]
     fn an_agent_that_isnt_loaded_is_loaded_from_its_plist() {
         let home = home(true);
         let plist = home
@@ -247,7 +265,7 @@ mod tests {
             .join("Library/LaunchAgents/dev.ensemblr.concierge.daemon.plist");
 
         for act in [Agent::start as Act, Agent::restart] {
-            let (outcome, calls) = asked(&Agent::installed(501, home.path()), false, act);
+            let (outcome, calls) = asked(&Agent::installed(501, home.path()), None, act);
 
             outcome.unwrap();
             assert_eq!(
@@ -264,7 +282,7 @@ mod tests {
     fn an_agent_that_isnt_installed_says_which_file_is_missing() {
         let home = home(false);
 
-        let (outcome, calls) = asked(&Agent::installed(501, home.path()), false, Agent::start);
+        let (outcome, calls) = asked(&Agent::installed(501, home.path()), None, Agent::start);
 
         let said = outcome.unwrap_err();
         assert!(
@@ -287,7 +305,7 @@ mod tests {
             for act in [Agent::start as Act, Agent::restart] {
                 let (agent, calls) = app_agent(status);
 
-                let (outcome, launchctl) = asked(&agent, false, act);
+                let (outcome, launchctl) = asked(&agent, None, act);
 
                 outcome.unwrap();
                 assert_eq!(launchctl, [format!("print {SERVICE}")], "{status:?}");
@@ -300,7 +318,7 @@ mod tests {
     fn an_agent_the_user_turned_off_stays_off_and_says_where_to_turn_it_on() {
         let (agent, calls) = app_agent(Status::RequiresApproval);
 
-        let (outcome, _) = asked(&agent, false, Agent::start);
+        let (outcome, _) = asked(&agent, None, Agent::start);
 
         let said = outcome.unwrap_err();
         assert!(said.contains("Login Items"), "{said}");
@@ -311,7 +329,7 @@ mod tests {
     fn an_app_without_the_agent_says_so() {
         let (agent, calls) = app_agent(Status::NotFound);
 
-        let (outcome, _) = asked(&agent, false, Agent::start);
+        let (outcome, _) = asked(&agent, None, Agent::start);
 
         assert_eq!(
             outcome.unwrap_err(),

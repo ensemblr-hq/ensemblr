@@ -29,7 +29,7 @@ const ANSWER_GRACE: Duration = Duration::from_millis(300);
 
 /// What was asked of the daemon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Plan {
+pub(crate) enum Plan {
     /// Nothing: it runs on.
     Stay,
     /// Restart once no Task is working or waiting for an answer.
@@ -111,26 +111,11 @@ impl Restart {
         sleep(ANSWER_GRACE).await;
     }
 
-    /// Whether a restart is asked for and still waits for Tasks to finish,
-    /// or is about to happen.
-    pub(crate) fn pending(&self) -> PendingRestart {
-        match *self.plan.borrow() {
-            Plan::Stay => PendingRestart::None,
-            Plan::WhenIdle => PendingRestart::WhenIdle,
-            Plan::Now => PendingRestart::Now,
-        }
+    /// What was asked for and hasn't happened yet: nothing, a restart that
+    /// still waits for Tasks to finish, or one that is about to happen.
+    pub(crate) fn pending(&self) -> Plan {
+        *self.plan.borrow()
     }
-}
-
-/// A restart that was asked for and hasn't happened yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PendingRestart {
-    /// None was asked for, or it was cancelled.
-    None,
-    /// It waits for Tasks to finish.
-    WhenIdle,
-    /// It happens now.
-    Now,
 }
 
 #[cfg(test)]
@@ -141,7 +126,7 @@ mod tests {
 
     use tokio::time::timeout;
 
-    use super::{PendingRestart, Restart};
+    use super::{Plan, Restart};
     use crate::PATIENCE;
     use ensemblr_update::daemon::Updates;
 
@@ -165,7 +150,7 @@ mod tests {
 
         assert!(timeout(WAIT, restart.due(&updates, || 0)).await.is_err());
         assert!(!updates.is_stopping());
-        assert_eq!(restart.pending(), PendingRestart::None);
+        assert_eq!(restart.pending(), Plan::Stay);
     }
 
     #[tokio::test]
@@ -224,7 +209,7 @@ mod tests {
         restart.request(true);
         restart.request(false);
 
-        assert_eq!(restart.pending(), PendingRestart::Now);
+        assert_eq!(restart.pending(), Plan::Now);
         assert!(
             timeout(
                 PATIENCE,
@@ -242,13 +227,13 @@ mod tests {
     async fn a_cancelled_wait_is_never_due_but_a_restart_now_isnt_recalled() {
         let waiting = restart();
         waiting.request(false);
-        assert_eq!(waiting.pending(), PendingRestart::WhenIdle);
+        assert_eq!(waiting.pending(), Plan::WhenIdle);
         waiting.cancel();
         let now = restart();
         now.request(true);
         now.cancel();
 
-        assert_eq!(waiting.pending(), PendingRestart::None);
+        assert_eq!(waiting.pending(), Plan::Stay);
         assert!(
             timeout(
                 WAIT,

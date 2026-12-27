@@ -7,6 +7,7 @@
 //! message takes files from another Account. The history ends with a
 //! message the user sent with Attachments.
 
+use super::open_main_window;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,14 +21,13 @@ use gpui::{
     AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, Window, div, px, size,
 };
-use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeStyled as _, h_flex};
+use gpui_component::{ActiveTheme as _, ThemeMode, ThemeStyled as _, h_flex};
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
 use crate::state::dictation::{DictationModel, Phase, Progress};
 use crate::state::task::TaskFeed;
 use crate::ui::composer::Composer;
 use crate::ui::composer::context_window_meter::panel;
-use crate::ui::main_window::MainWindow;
 
 /// What the composer shows.
 #[derive(Clone, Copy)]
@@ -559,6 +559,7 @@ fn stage(
     }
 }
 
+/// Writes `scene`'s window, `window_size` px, in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
@@ -577,19 +578,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(window_size.0), px(window_size.1)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(
+        &mut cx,
+        &app,
+        size(px(window_size.0), px(window_size.1)),
+        mode,
+    );
     let composer = cx.update(|cx| {
         main.read(cx)
             .task_view()
@@ -611,23 +605,23 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
             );
         });
     });
-    stage(scene, &mut cx, window.into(), &composer, dictation.as_ref());
+    stage(scene, &mut cx, window, &composer, dictation.as_ref());
     let shot: AnyWindowHandle = match scene {
         Scene::ModelMenu | Scene::DefaultsMenu | Scene::Picker(_) => {
             let state = match scene {
                 Scene::Picker(state) => state,
                 _ => PickerScene::Harness,
             };
-            cx.update_window(window.into(), |_, window, cx| {
+            cx.update_window(window, |_, window, cx| {
                 composer.update(cx, |composer, cx| composer.open_picker(window, cx));
                 let picker = composer.read(cx).picker().cloned().unwrap();
                 picker.update(cx, |picker, cx| state.drive(picker, window, cx));
             })
             .unwrap();
-            window.into()
+            window
         }
         Scene::ContextWindowPanel => panels_window(&mut cx),
-        _ => window.into(),
+        _ => window,
     };
     cx.run_until_parked();
     let image = cx.capture_screenshot(shot).unwrap();

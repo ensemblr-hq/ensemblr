@@ -99,8 +99,24 @@ impl Inner {
             })?
     }
 
-    /// Makes the sign-in call, makes the Account's stream, saves the token
-    /// and signs the Machine in here.
+    /// Signs in to `client`'s server with `request` for the code numbered
+    /// `pending`, with the Account `keys`: makes the Account's stream, saves
+    /// the token and signs the Machine in here. Answers the Account.
+    ///
+    /// The server may still list the old stream's Machine, as after a list of
+    /// Accounts that couldn't be read: a new stream then takes the old one's
+    /// things over instead ([`Inner::keep`]), and that refusal kept the code.
+    /// With no good answer the server may have made the Account anyway, so
+    /// the key made for it is kept. A code that got an answer is used up,
+    /// whatever comes of keeping the token. The stream of an Account that is
+    /// gone isn't the new one's at the same address. The Account key this
+    /// Machine kept while it was signed out is taken up again. A sign-in that
+    /// can't be kept here is signed out on the server, which would otherwise
+    /// list a Machine nobody can sign out.
+    ///
+    /// # Errors
+    ///
+    /// What the server or this Machine refused the sign-in with.
     async fn complete(
         self: Arc<Self>,
         pending: u64,
@@ -112,10 +128,6 @@ impl Inner {
         if keys.reuse.is_some()
             && matches!(&answer, Err(error) if error.kind() == Some(ErrorKind::MachineSignedIn))
         {
-            // The server still lists the old stream's Machine, as after a
-            // list of Accounts that couldn't be read: a new stream takes
-            // the old one's things over instead (`keep`). The refusal kept
-            // the code.
             tracing::info!(server = %client.address(), "the server still lists the old stream; signing in as a new one");
             request.machine = MachineId::from_uuid(Uuid::new_v4());
             answer = client.sign_in(&request).await;
@@ -129,7 +141,6 @@ impl Inner {
                         sign_in.notice = Some(code_stopped(&request.email));
                     }
                 }
-                // No good answer: the server may have made the Account anyway.
                 if let Some(made) = keys.made {
                     self.sign_in.lock().await.unanswered = Some(Unanswered {
                         server: client.address().clone(),
@@ -143,8 +154,6 @@ impl Inner {
         if let Some(reuse) = &keys.reuse
             && reuse.account != signed.account.id
         {
-            // The Account this Machine was signed out of is gone, and the
-            // address belongs to a new one: its stream isn't this one's.
             let _signed_out = client
                 .sign_out_machine(&signed.token, request.machine)
                 .await;
@@ -158,14 +167,12 @@ impl Inner {
                 ),
             ));
         }
-        // The code is used up, whatever comes of keeping the token.
         {
             let mut sign_in = self.sign_in.lock().await;
             let _used = take_pending(&mut sign_in, pending);
             sign_in.notice = None;
         }
         let mut resolved = keys::resolve(&client, &signed, keys.made, keys.recovery).await;
-        // The Account key this Machine kept while it was signed out.
         if resolved.key.is_none()
             && let Some(kept) = keys.reuse.and_then(|reuse| reuse.key)
             && let Ok(kept) = keys::is_known_by(kept, signed.public_key.as_deref())
@@ -179,10 +186,7 @@ impl Inner {
             account: signed.account.id.to_string(),
             token: signed.token,
             stream: request.machine.to_string(),
-            key: resolved
-                .key
-                .as_ref()
-                .map(|key| SecretText(keys::to_text(key))),
+            key: resolved.key.as_ref().map(|key| SecretText(key.to_base64())),
             wrapped_key: resolved.wrapped,
             public_key: resolved.public,
             signed_out_elsewhere: false,
@@ -195,8 +199,6 @@ impl Inner {
             )
         })?;
         if let Err(failure) = self.keep(&account).await {
-            // Signed in on the server but not here would leave the server
-            // listing a Machine nobody can sign out.
             let _signed_out = client
                 .sign_out_machine(account.token(), account.stream)
                 .await;
@@ -335,7 +337,9 @@ impl Inner {
 
 /// What Settings says after a sign-in that took over a stream the server
 /// still listed, as one left from a list of Accounts that couldn't be read.
-const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, and signed in to     it as a new Machine: the server still lists the old one, which another of the Account's     Machines can sign out. Changes made here that hadn't reached the server go up now.";
+const SIGNED_IN_AGAIN: &str = "This Machine kept what it held of this Account, and signed in to \
+    it as a new Machine: the server still lists the old one, which another of the Account's \
+    Machines can sign out. Changes made here that hadn't reached the server go up now.";
 
 /// The keys a sign-in brings: those this Machine made for a new Account, and
 /// the Recovery key the user typed for one that exists.

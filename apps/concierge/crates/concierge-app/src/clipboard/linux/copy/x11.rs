@@ -14,13 +14,14 @@ use rustix::event::PollFlags;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask,
-    PropMode, Property, PropertyNotifyEvent, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
-    SelectionRequestEvent, Window, WindowClass,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, PropMode, Property,
+    PropertyNotifyEvent, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent,
+    Window,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use super::super::x11::selection_window;
 use super::{CopyError, Format, STALL_TIMEOUT, wait_for};
 
 /// The largest piece of the picture sent in one request. The X server takes
@@ -71,22 +72,7 @@ pub(super) fn own(formats: &[Format]) -> Result<(), CopyError> {
             Ok((atom, Arc::clone(&format.bytes)))
         })
         .collect::<Result<Vec<_>, CopyError>>()?;
-    let window = connection.generate_id().map_err(failed)?;
-    connection
-        .create_window(
-            x11rb::COPY_DEPTH_FROM_PARENT,
-            window,
-            root,
-            0,
-            0,
-            1,
-            1,
-            0,
-            WindowClass::INPUT_ONLY,
-            x11rb::COPY_FROM_PARENT,
-            &CreateWindowAux::new(),
-        )
-        .map_err(failed)?;
+    let window = selection_window(&connection, root).map_err(failed)?;
     connection
         .set_selection_owner(window, atoms.CLIPBOARD, x11rb::CURRENT_TIME)
         .map_err(failed)?;

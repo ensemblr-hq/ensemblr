@@ -105,6 +105,21 @@ impl BackgroundStarted {
     }
 }
 
+/// The kind of background work a Harness's task type names: `raw` is Claude
+/// Code's spelling, such as `local_bash`, or a short alias such as `shell`.
+/// An unknown one is kept as [`BackgroundKind::Other`].
+#[must_use]
+pub fn background_kind(raw: &str) -> BackgroundKind {
+    match raw {
+        "local_agent" | "subagent" => BackgroundKind::Subagent,
+        "local_bash" | "shell" => BackgroundKind::Shell,
+        "local_monitor" | "monitor" | "monitor_mcp" | "monitor_ws" => BackgroundKind::Monitor,
+        "local_workflow" | "workflow" => BackgroundKind::Workflow,
+        "mcp_task" => BackgroundKind::McpTask,
+        other => BackgroundKind::Other(other.to_owned()),
+    }
+}
+
 /// Work beside the conversation ended.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BackgroundEnded {

@@ -70,7 +70,7 @@ fn tree(text: &str) -> Option<Node> {
 }
 
 /// Returns `root` and every node under it, in document order.
-fn nodes(root: &Node) -> Vec<&Node> {
+pub(crate) fn nodes(root: &Node) -> Vec<&Node> {
     let mut pending = vec![root];
     let mut found = Vec::new();
     while let Some(node) = pending.pop() {

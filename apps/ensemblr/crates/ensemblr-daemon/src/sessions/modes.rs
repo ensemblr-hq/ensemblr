@@ -130,15 +130,6 @@ impl Modes {
         annotated.insert(session, tools);
     }
 
-    /// The tools `session`'s MCP servers annotate read-only, as its Harness
-    /// last reported them; none before it did.
-    fn annotated(&self, session: SessionId) -> Vec<String> {
-        lock(&self.annotated)
-            .get(&session)
-            .cloned()
-            .unwrap_or_default()
-    }
-
     /// The count of Sessions with a turn or background work active on this Machine.
     pub(crate) fn running_turns(&self) -> usize {
         lock(&self.sessions)
@@ -156,9 +147,10 @@ impl Modes {
     }
 }
 
-/// `session`'s facts as its record, its Workspace and config.json have
-/// them now. `None` for a Session that isn't recorded. Codex has no list of
-/// trusted read-only tools (Q14).
+/// `session`'s facts as its record, its Workspace and config.json in
+/// `shared` have them now. `None` for a Session that isn't recorded. Codex
+/// has no list of trusted read-only tools (Q14), and the annotated ones are
+/// left to [`Modes::put`].
 pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
     let (modes, plan_pending, harness, mode, lineage) = {
         let records = shared.state.records();
@@ -179,7 +171,7 @@ pub(crate) fn read_facts(shared: &Shared, session: SessionId) -> Option<Facts> {
         mode,
         harness,
         trusted,
-        annotated: shared.agent.modes.annotated(session),
+        annotated: Vec::new(),
         queue: policy.compute_queue,
         linked: crate::links::dirs(shared, session),
         running: false,

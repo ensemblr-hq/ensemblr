@@ -385,6 +385,7 @@ chat-timeline-task-tip = タスク { $id }
 chat-timeline-worktree-why-conflicts = ルートと競合するため
 chat-timeline-worktree-why-child-dirty = 未コミットの変更があるため
 chat-timeline-worktree-why-root-dirty = ルートに未コミットの変更があるため
+chat-timeline-worktree-why-root-detached = ルートがブランチ上にないため
 chat-timeline-worktree-why-child-busy = 中のセッションがまだ作業中のため
 chat-timeline-worktree-why-nothing-to-merge = マージするものがないため
 chat-timeline-worktree-why-git-too-old = この git が古すぎるため

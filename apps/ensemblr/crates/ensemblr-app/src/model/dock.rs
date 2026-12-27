@@ -9,7 +9,7 @@ use std::net::Ipv6Addr;
 
 use ensemblr_client::{Dock, TerminalInfo};
 use ensemblr_core::activity::{Mark, NeedsYou};
-use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+use ensemblr_core::settings::{RunScript, Scripts};
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{WorkspaceId, WorktreeId};
@@ -112,8 +112,8 @@ pub(crate) struct Tab {
 pub(crate) enum TabIcon {
     /// Setup's wrench.
     Setup,
-    /// The run script's own icon, `play` before one is set.
-    Run(RunIcon),
+    /// Run's triangle.
+    Run,
     /// A Shell's terminal.
     Shell,
 }
@@ -241,14 +241,14 @@ pub(crate) fn idle_tabs() -> Vec<Tab> {
     };
     vec![
         tab(Shown::Setup, Label::Setup, TabIcon::Setup),
-        tab(Shown::Run, Label::Run, TabIcon::Run(RunIcon::Play)),
+        tab(Shown::Run, Label::Run, TabIcon::Run),
         tab(Shown::NewShell, Label::Shell(1), TabIcon::Shell),
     ]
 }
 
-/// The dock's tabs: Setup, Run, then each Shell as they started, named
-/// for the program in its foreground or numbered by its place; with no
-/// Shell, the default Terminal tab, which starts one when shown.
+/// Returns the dock's tabs for `facts`: Setup, Run, then each Shell as they
+/// started, named for the program in its foreground or numbered by its place;
+/// with no Shell, the default Terminal tab, which starts one when shown.
 pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
     let dock = &facts.dock;
     let mut tabs = vec![
@@ -265,7 +265,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             shown: Shown::Run,
             label: Label::Run,
             mark: mark(run_terminal(dock)),
-            icon: TabIcon::Run(current_script(facts).map_or(RunIcon::Play, |script| script.icon)),
+            icon: TabIcon::Run,
             closes: false,
             tip: None,
             worktree: None,
@@ -335,17 +335,12 @@ pub(crate) fn shown(facts: &DockFacts, kept: Option<DockTab>) -> Shown {
         .map_or(Shown::NewShell, |info| Shown::Terminal(info.id))
 }
 
-/// The tab `step` places from `from`, round the bar.
+/// Returns the tab of `facts`'s bar one place from `from`, forward or back,
+/// round the ends; a `from` the bar no longer has counts as Setup.
 pub(crate) fn step(facts: &DockFacts, from: Shown, forward: bool) -> Shown {
-    let tabs = tabs(facts);
-    let count = tabs.len();
-    let at = tabs.iter().position(|tab| tab.shown == from).unwrap_or(0);
-    let next = if forward {
-        at + 1
-    } else {
-        at + count.saturating_sub(1)
-    };
-    tabs.get(next % count.max(1)).map_or(from, |tab| tab.shown)
+    let order: Vec<Shown> = tabs(facts).iter().map(|tab| tab.shown).collect();
+    let at = Some(from).filter(|from| order.contains(from));
+    crate::model::step(&order, at.or(Some(Shown::Setup)), forward).unwrap_or(from)
 }
 
 /// The terminal a tab's pane shows, if it has one yet.

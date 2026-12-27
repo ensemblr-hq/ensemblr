@@ -13,13 +13,14 @@
 use ensemblr_lang::Msg;
 use std::fs::File;
 use std::io::{self, Write as _};
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::event::PollFlags;
 
+use super::wait_for;
 use crate::clipboard::offer::{Format, PictureError, formats, read_picture, sentence};
 use crate::words::msg;
 
@@ -133,23 +134,6 @@ fn write_within(fd: OwnedFd, bytes: &[u8], stall: Duration) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Waits until `fd` is ready for `flags`, or `deadline` passes: `false` when
-/// it passed first.
-fn wait_for(fd: impl AsFd, flags: PollFlags, deadline: Instant) -> io::Result<bool> {
-    let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
-        return Ok(false);
-    }
-    let timeout =
-        Timespec::try_from(left).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let mut fds = [PollFd::new(&fd, flags)];
-    match rustix::event::poll(&mut fds, Some(&timeout)) {
-        Ok(0) => Ok(false),
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(true),
-        Err(error) => Err(error.into()),
-    }
 }
 
 #[cfg(test)]

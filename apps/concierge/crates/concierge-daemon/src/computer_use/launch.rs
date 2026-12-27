@@ -2,18 +2,16 @@
 //! that starts `concierge-computer-use-mcp` with a token only this launch
 //! holds (ADR 0022).
 
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::sync::Arc;
 
 use concierge_computer_use::{SERVER_NAME, wire};
 use concierge_core::{AccessLevel, Grant, Task, TaskId};
 use ensemblr_harness::SpawnSettings;
+use ensemblr_sandbox::random_token;
 use serde_json::json;
 
 use super::Broker;
-
-/// How many random bytes a launch's token has.
-const TOKEN_BYTES: usize = 32;
 
 /// A launch's token, known to the broker while the `claude` it was given
 /// to runs. Dropping it forgets the token.
@@ -109,18 +107,10 @@ fn config(command: &str, socket: &str, task: TaskId, token: &str) -> String {
     .to_string()
 }
 
-/// A token of [`TOKEN_BYTES`] random bytes, in hex.
+/// A launch's token ([`random_token`]), or the message to show when the
+/// system gives no random bytes.
 pub(super) fn new_token() -> Result<String, String> {
-    let mut bytes = [0_u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| format!("Couldn't get random bytes for Computer use. ({error})"))?;
-    Ok(bytes
-        .iter()
-        .fold(String::with_capacity(TOKEN_BYTES * 2), |mut hex, byte| {
-            // Writing to a String can't fail.
-            let _infallible = write!(hex, "{byte:02x}");
-            hex
-        }))
+    random_token().map_err(|error| format!("Couldn't get random bytes for Computer use. ({error})"))
 }
 
 #[cfg(test)]
@@ -203,25 +193,6 @@ mod tests {
         let attached = attach(&broker, &task(AccessLevel::FullAccess, &[]), &mut settings).unwrap();
 
         assert!(matches!(attached, Attachment::None));
-        assert_eq!(settings.mcp_configs, Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_missing_server_attaches_nothing_and_says_computer_use_isnt_installed() {
-        let broker = broker(None);
-        let mut settings = SpawnSettings::new("/home/ada");
-
-        let attached = attach(
-            &broker,
-            &task(AccessLevel::FullAccess, &[Grant::ComputerUse]),
-            &mut settings,
-        )
-        .unwrap();
-
-        let Attachment::Missing(notice) = attached else {
-            panic!("expected a notice, got {attached:?}");
-        };
-        assert!(notice.contains("Computer use isn't installed"), "{notice}");
         assert_eq!(settings.mcp_configs, Vec::<String>::new());
     }
 

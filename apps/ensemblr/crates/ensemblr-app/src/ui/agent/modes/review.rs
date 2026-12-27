@@ -405,23 +405,18 @@ fn skeleton(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The timeline's line for a decision on the plan, between two hairlines.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "phase 11's seam answers an Option, which step 0's answered None"
-)]
-pub(crate) fn plan_decided(decision: PlanDecision, cx: &App) -> Option<AnyElement> {
+/// The timeline's line for `decision` on the plan, between two hairlines,
+/// colored by `cx`'s theme.
+pub(crate) fn plan_decided(decision: PlanDecision, cx: &App) -> AnyElement {
     let rule = || div().flex_1().h(px(1.)).bg(cx.theme().border);
-    Some(
-        h_flex()
-            .w_full()
-            .h(px(20.))
-            .gap_3()
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .child(rule())
-            .child(div().flex_none().child(words::decided(decision)))
-            .child(rule())
-            .into_any_element(),
-    )
+    h_flex()
+        .w_full()
+        .h(px(20.))
+        .gap_3()
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(rule())
+        .child(div().flex_none().child(words::decided(decision)))
+        .child(rule())
+        .into_any_element()
 }

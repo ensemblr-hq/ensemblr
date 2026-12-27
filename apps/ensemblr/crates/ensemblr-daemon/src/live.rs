@@ -16,7 +16,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::{Failure, RequestId, Response, WatchProblem, WatchState};
@@ -29,6 +29,7 @@ use crate::git::WorkspaceGit;
 use crate::hub::Hub;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::{Shared, StartError};
+use crate::state::lock;
 use crate::stats::Stats;
 use crate::watch::{Batch, Sink, Watch};
 use crate::{review, sessions, settings_ops, terminals, workspaces};
@@ -217,8 +218,8 @@ pub(crate) fn subscribe_workspace(
     })
 }
 
-/// Ends `subscription` on `connection`, a Session subscription's
-/// included. Whether there was one.
+/// Ends `subscription` on `connection` of those `shared` holds, a Session
+/// subscription's included. Whether there was one.
 pub(crate) fn unsubscribe(
     shared: &Arc<Shared>,
     connection: ConnectionId,
@@ -231,7 +232,7 @@ pub(crate) fn unsubscribe(
             || terminals::unsubscribe(shared, connection, subscription)
             || review::unsubscribe(shared, connection, subscription)
             || settings_ops::unsubscribe(shared, connection, subscription)
-            || crate::agent::unsubscribe(shared, connection, subscription)
+            || crate::compute_queue::unsubscribe(shared, connection, subscription)
             || crate::control::unsubscribe(shared, connection, subscription)
             || crate::integrations::unsubscribe(shared, connection, subscription);
     };
@@ -239,7 +240,7 @@ pub(crate) fn unsubscribe(
     true
 }
 
-/// Ends every subscription of `connection`, which has gone.
+/// Ends every subscription of `connection`, which has gone, in `shared`.
 pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     let _registration = lock(&shared.live.inner.registrations);
     shared.live.attach(shared);
@@ -247,15 +248,11 @@ pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     terminals::disconnected(shared, connection);
     review::disconnected(shared, connection);
     settings_ops::disconnected(shared, connection);
-    crate::agent::disconnected(shared, connection);
+    crate::compute_queue::disconnected(shared, connection);
     crate::control::disconnected(shared, connection);
     crate::integrations::disconnected(shared, connection);
     let unfollowed = shared.live.hub.disconnected(connection);
     shared.live.unfollowed(unfollowed);
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Inner {

@@ -17,7 +17,7 @@ use ensemblr_control::envelope::Code;
 use ensemblr_control::guardrails::{Counts, Spend, WINDOW_MS, check};
 use ensemblr_core::config::control::ControlConfig;
 use ensemblr_policy::Spelling;
-use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 
 use crate::shared::Shared;
 use crate::state::lock;
@@ -228,9 +228,7 @@ fn counts(
             params![spend.kind(), key, now - WINDOW_MS, reset_kind(spend)],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()
-        .map_err(StoreError::from)?
-        .unwrap_or((None, None));
+        .map_err(StoreError::from)?;
     let count = |value: Option<i64>| u32::try_from(value.unwrap_or(0)).unwrap_or(u32::MAX);
     Ok((count(lifetime), count(last_minute)))
 }

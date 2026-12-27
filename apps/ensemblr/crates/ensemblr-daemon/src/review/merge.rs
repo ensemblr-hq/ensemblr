@@ -14,6 +14,8 @@ mod base_sync;
 mod close_out;
 mod gitlab;
 mod preview;
+
+pub(crate) use preview::preview;
 #[cfg(test)]
 mod tests;
 
@@ -28,7 +30,6 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
-    MergePreview,
 };
 use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
 use ensemblr_core::{Tracker, WorkspaceId};
@@ -164,21 +165,10 @@ impl Merges {
     /// Returns the close-out port selected by `issue`'s tracker from this registry.
     pub(crate) fn closer(&self, issue: &LinkedIssue) -> Arc<dyn LinkedIssueCloser> {
         use crate::integrations::tracker::TrackerRegistry;
+        let (github, linear) = (Arc::clone(&self.github), Arc::clone(&self.linear));
         #[cfg(test)]
-        if let Some((github, linear)) = lock(&self.doubles).clone() {
-            return TrackerRegistry::closer(
-                &issue.tracker,
-                github,
-                Arc::clone(&self.gitlab),
-                linear,
-            );
-        }
-        TrackerRegistry::closer(
-            &issue.tracker,
-            Arc::clone(&self.github),
-            Arc::clone(&self.gitlab),
-            Arc::clone(&self.linear),
-        )
+        let (github, linear) = lock(&self.doubles).clone().unwrap_or((github, linear));
+        TrackerRegistry::closer(&issue.tracker, github, Arc::clone(&self.gitlab), linear)
     }
 
     /// Puts `github` and `linear` in place of the production ports.
@@ -190,14 +180,6 @@ impl Merges {
     ) {
         *lock(&self.doubles) = Some((github, linear));
     }
-}
-
-/// The merge dialog's summary, from a fresh refresh.
-pub(crate) async fn preview(
-    shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-) -> Result<MergePreview, Failure> {
-    preview::preview(shared, workspace).await
 }
 
 /// Uses `method` to merge `workspace`'s pull request in `shared`, as `origin`,

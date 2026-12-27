@@ -6,10 +6,11 @@
     reason = "helpers outside #[test] functions fail the test by panicking"
 )]
 
+use crate::common::sharing::{ADA, BO, account, email, shared_from};
 use crate::common::{deliver, store, store_at, task, task_id};
-use concierge_core::{AccountId, EmailAddress, Harness, Model, SessionId, TaskId, ThinkingLevel};
+use concierge_core::{Harness, Model, SessionId, TaskId, ThinkingLevel};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
-use concierge_store::{SharedEvent, Store, TaskSummary};
+use concierge_store::{Store, TaskSummary};
 use uuid::Uuid;
 
 fn to_codex(task: TaskId) -> Event {
@@ -172,30 +173,6 @@ fn a_change_rebuilt_after_its_task_rebuilds_the_same_way() {
     let after = summary(&reopened);
     assert_eq!(after, before);
     assert_eq!(after.task.harness(), Harness::Codex);
-}
-
-const ADA: u128 = 0xa1;
-const BO: u128 = 0xb0;
-
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(n))
-}
-
-fn email(n: u128) -> EmailAddress {
-    EmailAddress::parse(if n == ADA {
-        "ada@example.com"
-    } else {
-        "bo@example.com"
-    })
-    .unwrap()
-}
-
-fn shared_from(from: &Store, owner: u128, after: u64) -> Vec<SharedEvent> {
-    from.own_events_after(after, usize::MAX, usize::MAX)
-        .unwrap()
-        .into_iter()
-        .map(|event| SharedEvent::new(event, account(owner), email(owner)))
-        .collect()
 }
 
 #[test]

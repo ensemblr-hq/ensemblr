@@ -7,7 +7,7 @@
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use gpui::{App, Div, Entity, Global, Window};
+use gpui::{App, Div, Entity, Global};
 use serde_json::json;
 
 use super::{
@@ -19,7 +19,6 @@ use crate::command::{Ctx, ShowMainWindow};
 use crate::model::View;
 use crate::model::settings::Route;
 use crate::state::app::AppState;
-use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
 
@@ -29,9 +28,10 @@ struct LastRoute(Route);
 
 impl Global for LastRoute {}
 
-/// `root` with C's Window- and Workspace-scope handlers.
-pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
-    let _ = layout;
+/// Returns `root` with C's Window- and Workspace-scope handlers, which act on
+/// `app` where `ctx` says they are live. The three themes share one action
+/// and one handler.
+pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let close = app.clone();
     let root = on(
         root,
@@ -56,7 +56,6 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
         ctx,
         |_: &RunSetupWizard, _, cx| rerun_wizard(cx),
     );
-    // Its three themes share one action and one handler.
     on(
         root,
         id(SettingsCommand::SetTheme(super::ThemeChoice::System)),
@@ -102,20 +101,6 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
             show(&app, route, cx);
         });
     });
-}
-
-/// Runs `command` on `workspace`, from its menu.
-pub(super) fn run(
-    command: SettingsCommand,
-    app: &Entity<AppState>,
-    workspace: WorkspaceId,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let _ = window;
-    if command == SettingsCommand::OpenRepoSettings {
-        open_repo(app, workspace, SettingsPane::RepoEnvironment, cx);
-    }
 }
 
 /// Shows Settings at `route`, the Main window in front.

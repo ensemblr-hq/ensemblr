@@ -245,6 +245,11 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = Έμειναν μόνο αρχεία στους φακέλους ή στον αρχικό φάκελό σας: αφαιρέστε τα ένα ένα.
 
+settings-m-storage-hidden-tasks = { $count ->
+    [one] Αποκρύπτεται { $count } διαγραμμένη εργασία χωρίς αρχεία στον δίσκο.
+   *[other] Αποκρύπτονται { $count } διαγραμμένες εργασίες χωρίς αρχεία στον δίσκο.
+}
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
     [one] { $count } εργασία, { $size }
@@ -357,6 +362,11 @@ settings-m-network-already-in-list = Το `{ $host }` υπάρχει ήδη σε
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = Το `{ $listed }` σε αυτήν τη λίστα καλύπτει ήδη το `{ $host }`.
 
+settings-m-network-invalid = Το `{ $host }` δεν είναι όνομα κεντρικού υπολογιστή, χαρακτήρας μπαλαντέρ `*.` ή διεύθυνση IP.
+settings-m-network-apex = Καλύπτει τους υποτομείς του { $apex }, όχι το ίδιο το { $apex }. Προσθέστε το { $apex } ξεχωριστά αν το χρειάζεστε κι αυτό.
+settings-m-network-shared-service = Το { $service } φιλοξενεί ιστότοπους οποιουδήποτε, οπότε το *.{ $service } επιτρέπει στις εργασίες να φτάνουν σε όλους, ακόμη και ξένων. Δηλώστε καλύτερα τον ακριβή κεντρικό υπολογιστή.
+settings-m-network-top-level = Το *.{ $domain } καλύπτει κάθε ιστότοπο κάτω από το .{ $domain }. Δηλώστε καλύτερα τους κεντρικούς υπολογιστές που χρειάζεστε.
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = Κάθε επίπεδο φτάνει ήδη στο `{ $host }`.
 
@@ -373,6 +383,7 @@ settings-m-network-reached-folder-access-through = Η Πρόσβαση σε φά
 settings-m-about-development-build = Έκδοση ανάπτυξης
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Εφαρμογή Mac
 settings-m-about-install-source = Μεταγλωττίστηκε από τον πηγαίο κώδικα
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -828,9 +839,6 @@ settings-hotkeys-turned-off = Απενεργοποιήθηκε από το { $sw
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = Αντιστοιχίστε αυτήν την εντολή σε ένα πλήκτρο στις ρυθμίσεις της επιφάνειας εργασίας σας:
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = Αντιγραφή της εντολής
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = Προσθήκη

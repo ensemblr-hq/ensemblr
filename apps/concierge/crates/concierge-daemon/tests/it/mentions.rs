@@ -10,7 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::support::{Fake, HANDSHAKE, Harness};
-use concierge_client::{Author, Client, EntryKind};
+use concierge_client::{Author, Client, EntryKind, TaskInfo};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
 /// What the user's messages to `task` mention, oldest first.
@@ -30,19 +30,25 @@ async fn mentions(client: &Client, task: TaskId) -> Vec<Vec<PathBuf>> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_message_records_the_files_it_mentions_that_are_there() {
+/// A daemon with a sandbox, a client of it and a Sandboxed Task, which
+/// works in its Scratch and reaches nothing else.
+async fn sandboxed_task() -> (Harness, Client, TaskInfo) {
     let harness = Harness::with(&Fake {
         scenario: HANDSHAKE,
         sandbox: true,
         ..Fake::default()
     });
     let client = harness.client().await;
-    // Sandboxed, it works in its Scratch and reaches nothing else.
     let task = client
         .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
         .await
         .unwrap();
+    (harness, client, task)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_records_the_files_it_mentions_that_are_there() {
+    let (harness, client, task) = sandboxed_task().await;
     let scratch = harness.scratch(task.id);
     fs::create_dir_all(scratch.join("drafts")).unwrap();
     fs::write(scratch.join("notes.md"), "notes").unwrap();
@@ -69,17 +75,7 @@ async fn a_message_records_the_files_it_mentions_that_are_there() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_the_tasks_access_level_doesnt_reach_isnt_recorded() {
-    let harness = Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    // Sandboxed, it works in its Scratch and reaches nothing else.
-    let task = client
-        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
-        .await
-        .unwrap();
+    let (harness, client, task) = sandboxed_task().await;
     let elsewhere = harness.home().join("Documents/plan.md");
     fs::create_dir_all(elsewhere.parent().unwrap()).unwrap();
     fs::write(&elsewhere, "plan").unwrap();
@@ -98,17 +94,7 @@ async fn a_file_the_tasks_access_level_doesnt_reach_isnt_recorded() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mention_that_leaves_what_the_task_reaches_by_a_link_or_dot_dot_isnt_recorded() {
-    let harness = Harness::with(&Fake {
-        scenario: HANDSHAKE,
-        sandbox: true,
-        ..Fake::default()
-    });
-    let client = harness.client().await;
-    // Sandboxed, it works in its Scratch and reaches nothing else.
-    let task = client
-        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
-        .await
-        .unwrap();
+    let (harness, client, task) = sandboxed_task().await;
     let scratch = harness.scratch(task.id);
     fs::create_dir_all(&scratch).unwrap();
     let elsewhere = harness.home().join("Documents/plan.md");

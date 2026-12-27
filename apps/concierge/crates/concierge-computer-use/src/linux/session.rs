@@ -97,6 +97,19 @@ pub(crate) async fn start() -> Result<PortalSession, BackendError> {
 }
 
 /// Picks the devices and the screen, starts the session and the capture.
+///
+/// The pointer drawn into the picture, where the portal can, so Claude sees
+/// where it is.
+///
+/// Asks `remote` for the keyboard and pointer and `cast` for one monitor, both
+/// on `session`. Returns the stream's PipeWire node, its size in the desktop's
+/// logical units where the portal says, and the capture reading it.
+///
+/// # Errors
+///
+/// The portal refuses or the user declines, its dialog goes unanswered, it
+/// withholds the keyboard or pointer or shares no screen, or the capture can't
+/// start.
 async fn negotiate(
     remote: &RemoteDesktop,
     cast: &Screencast,
@@ -113,8 +126,6 @@ async fn negotiate(
         .await
         .and_then(|request| request.response())
         .map_err(|error| failed(&error))?;
-    // The pointer drawn into the picture, where the portal can, so Claude
-    // sees where it is.
     let cursor = cast
         .available_cursor_modes()
         .await
@@ -123,12 +134,8 @@ async fn negotiate(
     let sources = SelectSourcesOptions::default()
         .set_sources(BitFlags::from(SourceType::Monitor))
         .set_multiple(false)
-        .set_persist_mode(PersistMode::DoNot);
-    let sources = if cursor {
-        sources.set_cursor_mode(CursorMode::Embedded)
-    } else {
-        sources
-    };
+        .set_persist_mode(PersistMode::DoNot)
+        .set_cursor_mode(cursor.then_some(CursorMode::Embedded));
     cast.select_sources(session, sources)
         .await
         .and_then(|request| request.response())

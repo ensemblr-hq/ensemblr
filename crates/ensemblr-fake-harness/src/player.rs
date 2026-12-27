@@ -367,7 +367,7 @@ impl Player {
                 None => self.finish(asking.call, true),
             },
             (Some(_), PermissionDecision::Deny { message, interrupt }) => {
-                self.refuse(asking.call, message);
+                self.answered(asking.call.id, asking.call.parent, message.clone(), true);
                 if *interrupt {
                     self.end_turn();
                 }

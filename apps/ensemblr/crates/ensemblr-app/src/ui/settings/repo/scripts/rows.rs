@@ -3,7 +3,7 @@
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::Provenance;
-use ensemblr_core::settings::{RunIcon, RunMode, RunScript};
+use ensemblr_core::settings::{RunIcon, RunMode, RunScript, icon_name};
 use ensemblr_ui::commands::one_line;
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
@@ -21,7 +21,7 @@ use gpui_component::{Disableable as _, Icon, IconName, h_flex};
 
 use super::super::{field, row_state, switch_picker};
 use super::{COMMAND_WIDTH, ScriptsPane, problem};
-use crate::model::settings::repo::{built_in, icon_name, row, with_default, with_icon, without};
+use crate::model::settings::repo::{built_in, row, with_default, with_icon, without};
 use crate::strings::repo_settings as words;
 use crate::ui::settings::row::{RowState, setting_row};
 

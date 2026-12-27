@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::review::forge::store::Repo;
 
 /// A time as GitHub writes it, in milliseconds since the Unix epoch.
-fn millis(text: Option<&str>) -> Option<i64> {
+pub(super) fn millis(text: Option<&str>) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(text?)
         .ok()
         .map(|time| time.timestamp_millis())
@@ -207,20 +207,11 @@ struct RawThread {
     comments: RawNodes<RawComment>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RawNodes<T> {
     nodes: Vec<T>,
     page_info: RawPageInfo,
-}
-
-impl<T> Default for RawNodes<T> {
-    fn default() -> Self {
-        Self {
-            nodes: Vec::new(),
-            page_info: RawPageInfo::default(),
-        }
-    }
 }
 
 #[derive(Debug, Default, Deserialize)]

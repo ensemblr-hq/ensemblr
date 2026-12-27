@@ -1,8 +1,6 @@
 //! The words of several Environments in the sidebar, on the Board's cards and
 //! in the composer's Environment picker (phase 19, ADR 0189).
 
-use ensemblr_client::Older;
-
 use crate::model::environment_picker::{EnvState, Unavailable};
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -53,11 +51,6 @@ pub(crate) fn state(state: EnvState) -> &'static str {
         EnvState::Incompatible(_) => NEEDS_UPDATE.get(),
         EnvState::Duplicate(_) => tr("picker-state-duplicate"),
     }
-}
-
-/// What to do about a mismatch of versions, in the details.
-pub(crate) fn update(older: Option<Older>, machine: &str) -> String {
-    super::environments::mismatch(machine, older)
 }
 
 /// The Environment mark's tip on a Workspace row or a card.

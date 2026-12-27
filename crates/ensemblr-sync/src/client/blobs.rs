@@ -227,6 +227,18 @@ fn random_digits() -> Result<String, SyncError> {
     Ok(format!("{:016x}", u64::from_le_bytes(bytes)))
 }
 
+/// Fetches the blob `hash` from `url` with `agent`, signed in by `authorization`,
+/// into the file `destination`.
+///
+/// At most the length the server announced is read, and never past the largest
+/// blob there is: bytes beyond it can't hash to `hash`, so they are never
+/// written. A hash that differs blames the server or the network, since the
+/// file on this computer is fine.
+///
+/// # Errors
+///
+/// [`SyncError`] when the server refuses, the download breaks off, its bytes
+/// differ from `hash` or the file can't be written.
 fn download(
     agent: &ureq::Agent,
     url: &str,
@@ -248,9 +260,6 @@ fn download(
             read_answer(&mut answer).map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
         return succeeded(answer).map(drop);
     }
-    // At most the length the server announced, and never past the largest
-    // blob there is: bytes beyond it can't hash to `hash`, so they are never
-    // written.
     let announced = answer
         .headers()
         .get("content-length")
@@ -277,9 +286,7 @@ fn download(
         if read == 0 {
             break;
         }
-        let Some(piece) = chunk.get(..read) else {
-            break;
-        };
+        let piece = chunk.get(..read).unwrap_or_default();
         hasher.update(piece);
         file.write_all(piece)
             .map_err(|error| local("write", &partial.path, &error))?;
@@ -289,8 +296,6 @@ fn download(
     drop(file);
     let got = hasher.finish();
     if got != *hash {
-        // The file on this computer is fine: the server or the network
-        // damaged what came down.
         return Err(SyncError::Unreachable {
             reason: format!(
                 "the bytes that came down hash to {got}, not to {hash}: the server or the \

@@ -8,82 +8,28 @@
 #![expect(clippy::unwrap_used, reason = "a test fails on a broken fixture")]
 
 use crate::support::PATIENCE;
-use std::net::{Ipv4Addr, SocketAddr};
+use crate::support::fleet::{CHANNEL, Node, address, held_entry, open_tunnel, status_over};
+use std::net::Ipv4Addr;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
-use ensemblr_client::Client;
-use ensemblr_core::EnvironmentId;
-use ensemblr_core::fleet::{FleetMember, Listen, ListenSetting, MachineKey};
-use ensemblr_core::paths::Places;
-use ensemblr_core::product::Channel;
-use ensemblr_daemon::{Config, Daemon};
+use ensemblr_core::fleet::{FleetMember, MachineKey};
 use ensemblr_fleet::{FleetError, MachineSecret};
-use ensemblr_protocol::frame::{read_message, write_message};
-use ensemblr_protocol::handshake::{Hello, HelloReply};
-use ensemblr_protocol::{
-    ClientFrame, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame,
-    TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
-};
-use tempfile::TempDir;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::net::{TcpStream, UnixStream};
+use ensemblr_protocol::frame::write_message;
+use ensemblr_protocol::handshake::Hello;
+use ensemblr_protocol::{PROTOCOL_VERSION, TunnelAnswer, TunnelFailure};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
+use tokio::net::TcpStream;
 use tokio::time::timeout;
 
-const CHANNEL: Channel = Channel::Release;
-
-struct Node {
-    _daemon: Daemon,
-    client: Client,
-    places: Places,
-    _top: TempDir,
-}
-
-impl Node {
-    async fn start() -> Self {
-        let top = tempfile::tempdir().unwrap();
-        let places = Places::under(&top.path().join("dirs"));
-        let config = Config {
-            harnesses: false,
-            ..Config::new(places.clone()).without_file_watching()
-        };
-        let daemon = Daemon::start(config).await.unwrap();
-        let client = Client::connect(daemon.socket(), "fleet-daemon-test")
-            .await
-            .unwrap();
-        Self {
-            _daemon: daemon,
-            client,
-            places,
-            _top: top,
-        }
-    }
-
-    /// Listening on loopback at any port, and joined.
-    async fn joined() -> (Self, FleetMember) {
-        let node = Self::start().await;
-        node.client
-            .fleet_set_listen(ListenSetting {
-                mode: Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]),
-                port: Some(0),
-            })
-            .await
-            .unwrap();
-        let me = node.client.fleet_join().await.unwrap();
-        (node, me)
-    }
-
-    fn tunnel(&self) -> PathBuf {
-        self.places.fleet_tunnel_socket()
-    }
-}
-
-fn address(member: &FleetMember) -> SocketAddr {
-    SocketAddr::new(member.addresses[0], member.port)
+/// A Machine listening on loopback that has joined, and its own entry.
+async fn joined() -> (Node, FleetMember) {
+    let node = Node::start().await;
+    let me = node.client.fleet_join().await.unwrap();
+    (node, me)
 }
 
 /// Both know each other, as after "Add to my Fleet".
@@ -132,50 +78,10 @@ impl AsyncWrite for Counting {
     }
 }
 
-/// A member of `node`'s list that this test holds the key of.
-fn stranger_entry(secret: &MachineSecret, added_by: MachineKey) -> FleetMember {
-    FleetMember {
-        key: secret.public(),
-        environment: EnvironmentId::from_uuid(uuid_v7()),
-        name: "a test Machine".to_owned(),
-        added_by,
-        revision: 1,
-        addresses: Vec::new(),
-        hostnames: Vec::new(),
-        port: 0,
-    }
-}
-
-fn uuid_v7() -> uuid::Uuid {
-    uuid::Uuid::now_v7()
-}
-
-/// Asks `socket` for a tunnel to `key`; the answer and the open stream.
-async fn open_tunnel(
-    socket: &Path,
-    key: MachineKey,
-    addresses: Vec<SocketAddr>,
-) -> (UnixStream, TunnelAnswer) {
-    let mut stream = UnixStream::connect(socket).await.unwrap();
-    let request = TunnelRequest::new(key, addresses, Vec::new());
-    stream
-        .write_all(&tunnel_line(&request).unwrap())
-        .await
-        .unwrap();
-    let mut line = Vec::new();
-    loop {
-        let byte = timeout(PATIENCE, stream.read_u8()).await.unwrap().unwrap();
-        line.push(byte);
-        if byte == b'\n' {
-            break;
-        }
-    }
-    (stream, parse_tunnel_line(&line).unwrap())
-}
-
+/// Joining twice changes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_joined_machine_listens_where_it_was_told_and_lists_that() {
-    let (node, me) = Node::joined().await;
+    let (node, me) = joined().await;
 
     let view = node.client.fleet_view().await.unwrap();
 
@@ -186,13 +92,12 @@ async fn a_joined_machine_listens_where_it_was_told_and_lists_that() {
     assert_eq!(me.addresses, vec![Ipv4Addr::LOCALHOST]);
     assert_eq!(view.listen_problem, None);
     assert_eq!(view.me.as_ref(), Some(&me));
-    // Joining twice changes nothing.
     assert_eq!(node.client.fleet_join().await.unwrap(), me);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_never_joined_listens_nowhere_and_refuses_the_rest() {
-    let node = Node::start().await;
+    let node = Node::unconfigured().await;
 
     let view = node.client.fleet_view().await.unwrap();
     assert!(view.me.is_none() && view.listening.is_empty());
@@ -219,7 +124,7 @@ async fn a_machine_that_never_joined_listens_nowhere_and_refuses_the_rest() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unknown_key_is_dropped_and_no_byte_is_sent_back() {
-    let (node, me) = Node::joined().await;
+    let (node, me) = joined().await;
     let stranger = MachineSecret::generate().unwrap();
     let read = Arc::new(AtomicUsize::new(0));
     let stream = Counting {
@@ -236,7 +141,7 @@ async fn an_unknown_key_is_dropped_and_no_byte_is_sent_back() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn plain_protocol_bytes_on_the_fleet_port_get_nothing_back() {
-    let (_node, me) = Node::joined().await;
+    let (_node, me) = joined().await;
     let mut stream = TcpStream::connect(address(&me)).await.unwrap();
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
@@ -254,7 +159,7 @@ async fn plain_protocol_bytes_on_the_fleet_port_get_nothing_back() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_caller_of_another_wire_version_is_told_the_responders() {
-    let (_node, me) = Node::joined().await;
+    let (_node, me) = joined().await;
     let stranger = MachineSecret::generate().unwrap();
     let stream = TcpStream::connect(address(&me)).await.unwrap();
 
@@ -267,45 +172,13 @@ async fn a_caller_of_another_wire_version_is_told_the_responders() {
     );
 }
 
-/// What a member of the Fleet may do over its connection, which is what the
-/// socket's clients may: say hello, then ask.
-async fn status_over(
-    reader: &mut (impl AsyncRead + Unpin),
-    writer: &mut (impl AsyncWrite + Unpin),
-) -> ensemblr_protocol::DaemonStatus {
-    let hello = Hello {
-        protocol: PROTOCOL_VERSION,
-        client: "fleet-daemon-test".to_owned(),
-        offer_cutover_review: false,
-    };
-    write_message(writer, &hello).await.unwrap();
-    let reply: Option<HelloReply> = read_message(reader).await.unwrap();
-    assert!(
-        matches!(reply, Some(HelloReply::Welcome { .. })),
-        "{reply:?}"
-    );
-    let frame = ClientFrame {
-        id: RequestId(1),
-        request: Request::Status,
-    };
-    write_message(writer, &frame).await.unwrap();
-    let answer: Option<ServerFrame> = read_message(reader).await.unwrap();
-    match answer {
-        Some(ServerFrame::Response {
-            outcome: Outcome::Ok(Response::Status { status }),
-            ..
-        }) => status,
-        other => panic!("not a status: {other:?}"),
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_is_served_and_a_removed_one_is_cut_off_and_refused() {
-    let (node, me) = Node::joined().await;
+    let (node, me) = joined().await;
     let secret = MachineSecret::generate().unwrap();
     let mut list = node.client.fleet_view().await.unwrap().list;
     list.members
-        .insert(secret.public(), stranger_entry(&secret, me.key));
+        .insert(secret.public(), held_entry(&secret, me.key));
     node.client.fleet_merge(list).await.unwrap();
 
     let tcp = TcpStream::connect(address(&me)).await.unwrap();
@@ -331,7 +204,7 @@ async fn a_member_is_served_and_a_removed_one_is_cut_off_and_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tunnel_reaches_a_member_and_runs_hello_through_it() {
-    let ((a, _), (b, b_me)) = (Node::joined().await, Node::joined().await);
+    let ((a, _), (b, b_me)) = (joined().await, joined().await);
     introduce(&a, &b).await;
 
     let (mut stream, answer) = open_tunnel(&a.tunnel(), b_me.key, vec![address(&b_me)]).await;
@@ -342,9 +215,10 @@ async fn the_tunnel_reaches_a_member_and_runs_hello_through_it() {
     assert_eq!(status.environment, b_me.environment);
 }
 
+/// Where another Machine answers, its handshake closes on this one.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tunnel_says_why_a_member_isnt_reached() {
-    let ((a, _), (b, b_me)) = (Node::joined().await, Node::joined().await);
+    let ((a, _), (b, b_me)) = (joined().await, joined().await);
     introduce(&a, &b).await;
     let closed = {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -363,7 +237,6 @@ async fn the_tunnel_says_why_a_member_isnt_reached() {
         ),
         "{nothing:?}"
     );
-    // Another Machine answers there: its handshake closes on this one.
     assert_eq!(
         other,
         TunnelAnswer::Failed {
@@ -374,7 +247,7 @@ async fn the_tunnel_says_why_a_member_isnt_reached() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tunnel_socket_and_its_directory_are_private_to_the_user() {
-    let node = Node::start().await;
+    let node = Node::unconfigured().await;
     let socket = node.tunnel();
 
     assert_eq!(std::fs::metadata(&socket).unwrap().mode() & 0o777, 0o600);

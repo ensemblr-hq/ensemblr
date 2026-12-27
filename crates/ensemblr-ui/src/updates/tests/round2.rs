@@ -1,5 +1,4 @@
 use super::*;
-use gpui::AppContext as _;
 
 /// Only the restart reply can finish the request after the summaries feed falls behind.
 #[gpui::test]
@@ -23,9 +22,7 @@ fn lagging_summaries_do_not_finish_a_restart(cx: &mut gpui::TestAppContext) {
         });
     });
     assert_eq!(
-        calls
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 0)
     );
     controls.update(window, super::super::Updates::disconnect);
@@ -112,7 +109,7 @@ fn a_new_restart_supersedes_the_old_result() {
 /// An unsent restart, or a daemon crash after sending, leaves the window open and explains the result.
 #[gpui::test]
 fn a_closed_restart_connection_keeps_the_window_open(cx: &mut gpui::TestAppContext) {
-    use std::{sync::Arc, time::Duration};
+    use std::sync::Arc;
     for was_sent in [false, true] {
         let (controls, calls, runtime, mut endpoint) = connected(false, cx);
         let allow = Arc::new(tokio::sync::Notify::new());
@@ -133,7 +130,7 @@ fn a_closed_restart_connection_keeps_the_window_open(cx: &mut gpui::TestAppConte
         });
         if was_sent {
             assert_eq!(
-                calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+                calls.recv_timeout(PATIENCE).unwrap(),
                 Call::Install("4.0".into(), 0)
             );
             watch_error.notify_one();
@@ -202,10 +199,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
     use std::{sync::atomic::Ordering, time::Duration};
     let (controls, calls, _runtime, endpoint) = connected(false, cx);
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(controls.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
+    let window = open_settings(cx, &controls);
     ask_to_install(window, &calls, "4.0");
     wait_for_confirmation(window);
     window.update(|window, cx| window.draw(cx).clear(cx));
@@ -213,7 +207,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     endpoint.running.store(5, Ordering::Relaxed);
     window.simulate_click(first, Modifiers::none());
     assert_eq!(
-        calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 3)
     );
     wait(window, |cx| {
@@ -241,7 +235,7 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
     assert!(calls.recv_timeout(Duration::from_millis(100)).is_err());
     window.simulate_click(position, modifiers);
     assert_eq!(
-        calls.recv_timeout(Duration::from_secs(1)).unwrap(),
+        calls.recv_timeout(PATIENCE).unwrap(),
         Call::Install("4.0".into(), 5)
     );
 }
@@ -251,41 +245,23 @@ fn a_growing_count_needs_a_fresh_single_click(cx: &mut gpui::TestAppContext) {
 fn accepted_restart_releases_the_old_instance_after_the_connection_drops(
     cx: &mut gpui::TestAppContext,
 ) {
-    let (model, _ignored, runtime, _endpoint) = connected(false, cx);
+    let (model, _ignored, runtime, endpoint) = connected(false, cx);
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     let (calls, seen) = std::sync::mpsc::channel();
     let allow = std::sync::Arc::new(tokio::sync::Notify::new());
     let client = Fake {
         snapshot: tokio::sync::watch::Sender::new(ready("4.1")),
         calls,
-        defer_waits: false,
         delayed_install: Some(allow.clone()),
-        watch_error: None,
-        watch_gate: None,
-        restart_disconnects: false,
-        save: PreferenceSave::Saved,
         running: std::sync::atomic::AtomicU32::new(0).into(),
-        refused: None,
+        ..endpoint
     };
     model.update(cx, |updates, cx| updates.connect(client, io, cx));
     wait(cx, |cx| {
         model.read_with(cx, |model, _| model.available_restart() == Some("4.1"))
     });
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let body = cx.new(|_| Settings(model.clone()));
-        gpui::base::Root::new(body, window, cx)
-    });
-    window.run_until_parked();
-    let trigger = window
-        .debug_bounds("updates-notice-restart")
-        .unwrap()
-        .center();
-    window.simulate_click(trigger, gpui::Modifiers::none());
-    assert_eq!(
-        seen.recv_timeout(std::time::Duration::from_secs(1))
-            .unwrap(),
-        Call::Install("4.1".into(), 0)
-    );
+    let window = open_settings(cx, &model);
+    ask_to_install(window, &seen, "4.1");
     model.update(window, super::super::Updates::disconnect);
     assert_eq!(
         model.read_with(window, |model, _| model

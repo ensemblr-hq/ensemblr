@@ -102,16 +102,13 @@ async fn unresolved(shared: &Shared, workspace: WorkspaceId) -> (Vec<Document>, 
     (documents, capped)
 }
 
-/// `patch` in a `diff` block, its fence longer than any run of backticks
-/// in it.
+/// Returns `patch` in a `diff` block, its fence longer than any run of
+/// backticks in it, ending in a newline.
 fn fenced_diff(patch: &str) -> String {
-    let longest = patch
-        .split(|character| character != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    format!("{fence}diff\n{}\n{fence}\n", patch.trim_end_matches('\n'))
+    format!(
+        "{}\n",
+        ensemblr_base::fenced(patch.trim_end_matches('\n'), "diff")
+    )
 }
 
 #[cfg(test)]

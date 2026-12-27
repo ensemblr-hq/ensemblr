@@ -11,8 +11,8 @@
 //! The gate refuses a heavy command outside the queue. Phase 12's
 //! `run_queued`, `wait_for_job` and `cancel_job` call this module's
 //! [`submit`], [`wait`], [`report`] and [`cancel`], and the guardrails count
-//! a tree's unfinished jobs with [`unfinished`]; phase 9's `Admission` seam
-//! takes a slot for a heavy run script with [`hold_slot`].
+//! a tree's unfinished jobs with [`unfinished`]; phase 9's admission seam
+//! (`terminals::admit`) takes a slot for a heavy run script with [`hold_slot`].
 //!
 //! The panel follows the queue through `SubscribeQueue`: every job, then
 //! all of them again at most once per frame after a change (ADR 0108).
@@ -46,7 +46,7 @@ use self::launch::{Launch, Release, launch};
 use self::settlement::finish_running;
 use self::settlement::{ended, finish_unstarted};
 use self::slots::Slotted;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber, unfollow};
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::{terminals, workspaces};
@@ -237,12 +237,6 @@ impl Slotted for Job {
     fn state(&self) -> JobState {
         self.view.state
     }
-}
-
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 /// A heavy command to queue (phase 12's `run_queued`).
@@ -446,8 +440,9 @@ impl Drop for SlotHeld {
     }
 }
 
-/// Takes a slot at once, whatever waits, for one of the user's own heavy
-/// scripts (phase 9's `Admission`): the user's own work never queues.
+/// Takes a slot of `shared`'s queue at once, whatever waits, for one of the
+/// user's own heavy scripts (phase 9's `terminals::admit`): the user's own
+/// work never queues. The slot is held until what this answers drops.
 pub(crate) fn hold_slot(shared: &Arc<Shared>) -> SlotHeld {
     lock(&shared.agent.queue.inner).held += 1;
     SlotHeld {
@@ -474,21 +469,15 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Respons
     })
 }
 
-/// Ends the queue subscription `subscription` on `connection`. Whether
-/// there was one.
+/// Ends the queue subscription `subscription` on `connection` in `shared`.
+/// Whether there was one.
 pub(crate) fn unsubscribe(
     shared: &Shared,
     connection: ConnectionId,
     subscription: RequestId,
 ) -> bool {
     let mut inner = lock(&shared.agent.queue.inner);
-    let mut ended = false;
-    inner.followers.retain(|follower| {
-        let keep = !follower.subscriber.is(connection, subscription);
-        ended |= !keep;
-        keep
-    });
-    ended
+    unfollow(&mut inner.followers, connection, subscription)
 }
 
 /// Ends every queue subscription of `connection`.
@@ -756,25 +745,14 @@ fn plan_flush(shared: &Arc<Shared>) {
     });
 }
 
-/// Sends every marked follower the jobs as they are now. A follower whose
-/// client is slow keeps its mark and is tried again the next frame, so it
+/// Sends every marked follower of `shared`'s queue the jobs as they are now.
+/// A follower whose client is slow keeps its mark and is tried again the next frame, so it
 /// hears the last change even if no other follows.
 fn flush(shared: &Arc<Shared>) {
     let mut inner = lock(&shared.agent.queue.inner);
     let jobs = views(&inner);
     inner.followers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        let update = Update::Agent(AgentUpdate::QueueChanged { jobs: jobs.clone() });
-        match follower.subscriber.send(update) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
+        follower.retell(|| Update::Agent(AgentUpdate::QueueChanged { jobs: jobs.clone() }))
     });
     let behind = inner.followers.iter().any(|follower| follower.dirty);
     inner.planned = behind;

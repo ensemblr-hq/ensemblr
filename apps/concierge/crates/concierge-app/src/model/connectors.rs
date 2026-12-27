@@ -120,11 +120,7 @@ pub(crate) fn title(name: &str) -> &str {
     if ensemblr::is_ensemblr(name) {
         return ensemblr::TITLE;
     }
-    let Ok(parsed) = ConnectorName::new(name) else {
-        return name;
-    };
-    let start = name.len().saturating_sub(parsed.title().len());
-    name.get(start..).unwrap_or(name)
+    ConnectorName::title_of(name)
 }
 
 /// Where the Connector called `name` comes from, when its title leaves it

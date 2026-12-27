@@ -86,7 +86,8 @@ pub(crate) fn problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
         CheckProblem::KaneoReconnect
         | CheckProblem::KaneoSpecRefused
-        | CheckProblem::KaneoUnreachable { .. } => kaneo_problem_word(problem),
+        | CheckProblem::KaneoUnreachable { .. }
+        | CheckProblem::KaneoKeyAmbiguous { .. } => kaneo_problem_word(problem),
         CheckProblem::Harness { problem } => harness_problem_word(problem),
         CheckProblem::ConfigUnparseable { .. } => tr("setup-word-config-unparseable"),
         CheckProblem::Root { .. } => tr("setup-word-root"),
@@ -118,11 +119,12 @@ fn kaneo_problem_word(problem: &CheckProblem) -> &'static str {
     match problem {
         CheckProblem::KaneoReconnect => tr("setup-word-kaneo-reconnect"),
         CheckProblem::KaneoSpecRefused => tr("setup-word-kaneo-spec-refused"),
+        CheckProblem::KaneoKeyAmbiguous { .. } => tr("setup-word-kaneo-key-ambiguous"),
         _ => tr("setup-word-kaneo-unreachable"),
     }
 }
 
-/// A Harness check's problem in a pill's few words.
+/// A Harness check's `problem` in a pill's few words. Returns the words.
 fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-word-not-installed"),
@@ -131,13 +133,13 @@ fn harness_problem_word(problem: &HarnessProblem) -> &'static str {
         HarnessProblem::NotSignedIn => tr("setup-word-not-signed-in"),
         HarnessProblem::NoModels => tr("setup-word-harness-no-models"),
         HarnessProblem::ProbeTimedOut => tr("setup-word-timed-out"),
+        HarnessProblem::ModelsUnreadable => MODELS_UNREADABLE_STATE.get(),
         HarnessProblem::Untested { .. } => UNTESTED.get(),
     }
 }
 
 /// A Harness that answered but whose models couldn't be read, under its
-/// name in Setup and on the onboarding card. The daemon words this check
-/// as a timeout; the app words it from the Harness's readiness.
+/// name in Setup and on the onboarding card.
 pub(crate) const MODELS_UNREADABLE: Msg = msg("setup-models-unreadable");
 /// The pill of that Harness: quiet, as the footer says it.
 pub(crate) const MODELS_UNREADABLE_STATE: Msg = msg("setup-models-unreadable-state");
@@ -282,6 +284,10 @@ fn service_problem(problem: &CheckProblem) -> Option<String> {
         CheckProblem::KaneoReconnect => tr("setup-problem-kaneo-reconnect").to_owned(),
         CheckProblem::KaneoSpecRefused => tr("setup-problem-kaneo-spec-refused").to_owned(),
         CheckProblem::KaneoUnreachable { .. } => tr("setup-problem-kaneo-unreachable").to_owned(),
+        CheckProblem::KaneoKeyAmbiguous { key } => tr_with(
+            "setup-problem-kaneo-key-ambiguous",
+            &[("key", key.as_str().into())],
+        ),
         CheckProblem::Harness { problem } => harness_problem(problem),
         CheckProblem::LinearNotConnected => tr("setup-problem-linear-not-connected").to_owned(),
         CheckProblem::LinearReconnect { count } => tr_with(
@@ -300,7 +306,7 @@ fn service_problem(problem: &CheckProblem) -> Option<String> {
     })
 }
 
-/// A Harness check's problem as a sentence.
+/// A Harness check's `problem` as a sentence. Returns the sentence.
 fn harness_problem(problem: &HarnessProblem) -> String {
     match problem {
         HarnessProblem::NotInstalled => tr("setup-harness-problem-not-installed").to_owned(),
@@ -314,6 +320,7 @@ fn harness_problem(problem: &HarnessProblem) -> String {
         HarnessProblem::NotSignedIn => tr("setup-harness-problem-not-signed-in").to_owned(),
         HarnessProblem::NoModels => tr("setup-harness-problem-no-models").to_owned(),
         HarnessProblem::ProbeTimedOut => tr("setup-harness-problem-probe-timed-out").to_owned(),
+        HarnessProblem::ModelsUnreadable => MODELS_UNREADABLE.get().to_owned(),
         HarnessProblem::Untested { version } => tr_with(
             "setup-harness-problem-untested",
             &[("version", version.clone().into())],
@@ -377,7 +384,6 @@ pub(crate) fn fact(fact: &Fact) -> String {
             &[("protocol", protocol.to_uppercase().into())],
         ),
         Fact::Bytes(size) => bytes(*size),
-        Fact::Count(count) => count.to_string(),
         Fact::Accounts(accounts) => accounts
             .iter()
             .map(host_account)
@@ -404,28 +410,26 @@ pub(crate) fn account_on_host(account: &HostAccount) -> String {
     }
 }
 
-/// One account `glab` is signed in to, as a line of a row shows it: the
-/// login and the host, and the variable the token comes from when it isn't
-/// `glab`'s own store.
+/// Returns `account`, one `glab` is signed in to, as a line of a row shows
+/// it: the login and the host, and the variable the token comes from when it
+/// isn't `glab`'s own store.
 fn host_account(account: &HostAccount) -> String {
-    let host = account.host.clone();
     match (&account.user, &account.source) {
-        (Some(user), TokenSource::Stored) => tr_with(
-            "setup-fact-host-account",
-            &[("user", user.clone().into()), ("host", host.into())],
-        ),
-        (None, TokenSource::Stored) => tr_with("setup-fact-host", &[("host", host.into())]),
+        (_, TokenSource::Stored) => account_on_host(account),
         (Some(user), TokenSource::Environment { variable }) => tr_with(
             "setup-fact-host-account-environment",
             &[
                 ("user", user.clone().into()),
-                ("host", host.into()),
+                ("host", account.host.clone().into()),
                 ("variable", variable.clone().into()),
             ],
         ),
         (None, TokenSource::Environment { variable }) => tr_with(
             "setup-fact-host-environment",
-            &[("host", host.into()), ("variable", variable.clone().into())],
+            &[
+                ("host", account.host.clone().into()),
+                ("variable", variable.clone().into()),
+            ],
         ),
     }
 }

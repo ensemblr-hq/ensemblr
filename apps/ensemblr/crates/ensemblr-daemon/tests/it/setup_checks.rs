@@ -12,7 +12,6 @@
 
 use crate::support::PATIENCE;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use ensemblr_client::Client;
@@ -25,14 +24,7 @@ use ensemblr_core::setup::{
 };
 use ensemblr_daemon::{Config, Daemon};
 
-/// A program at `directory/name` running `script`.
-fn program(directory: &Path, name: &str, script: &str) -> PathBuf {
-    fs::create_dir_all(directory).unwrap();
-    let path = directory.join(name);
-    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
+use crate::support::setup::{CODEX_APP_SERVER, name_harness_programs, program};
 
 /// A `gh` that logs each call's arguments to `log` beside it, prints its
 /// version, and is signed in when `signed-in` is there beside it.
@@ -68,17 +60,7 @@ async fn daemon_with_git(
     git: PathBuf,
 ) -> Daemon {
     let places = Places::under(&directory.join("dirs"));
-    fs::create_dir_all(&places.config_dir).unwrap();
-    let [claude, codex, pi] = programs;
-    let config = serde_json::json!({
-        "schemaVersion": 1,
-        "repositoryDefaults": {
-            "claudeExecutablePath": claude,
-            "codexExecutablePath": codex,
-            "piExecutablePath": pi,
-        },
-    });
-    fs::write(places.config_file(), config.to_string()).unwrap();
+    name_harness_programs(&places, programs);
     Daemon::start(Config {
         gh,
         git,
@@ -126,24 +108,16 @@ fn quiet(report: &SetupReport) -> bool {
 /// A `codex` that reads its version and is signed in when `signed_in`.
 fn fake_codex(bin: &Path, signed_in: bool) -> PathBuf {
     let login = i32::from(!signed_in);
-    let script = r#"case "$1" in
-  --version) echo 'codex-cli 0.166.0' ;;
-  login) exit LOGIN_STATUS ;;
-  app-server)
-    while IFS= read -r line; do
-      id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
-      [ -n "$id" ] || continue
-      case "$line" in
-        *'"model/list"'*) result='{"data":[{"id":"gpt-test","displayName":"Test"}]}' ;;
-        *) result='{}' ;;
-      esac
-      printf '{"id":%s,"result":%s}\n' "$id" "$result"
-    done ;;
-esac"#;
     program(
         bin,
         "codex",
-        &script.replace("LOGIN_STATUS", &login.to_string()),
+        &[
+            "case \"$1\" in\n  --version) echo 'codex-cli 0.166.0' ;;\n",
+            &format!("  login) exit {login} ;;\n"),
+            CODEX_APP_SERVER,
+            "esac",
+        ]
+        .concat(),
     )
 }
 

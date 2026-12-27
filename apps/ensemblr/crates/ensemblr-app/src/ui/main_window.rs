@@ -220,7 +220,7 @@ impl MainWindow {
             dock,
             review,
             right_panel,
-            lockup: cx.new(|_| Lockup::word()),
+            lockup: cx.new(|_| Lockup),
             focus,
             areas: Areas {
                 sidebar: cx.focus_handle(),

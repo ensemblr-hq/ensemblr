@@ -65,11 +65,7 @@ pub struct TurnInfo {
     /// The Account the Machine is signed in to, for a turn in a Task shared
     /// between Accounts (ADR 0086): whose turn it is. A server from before
     /// Collaborators leaves it out.
-    #[serde(
-        default,
-        with = "super::opt_email",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<EmailAddress>,
 }
 

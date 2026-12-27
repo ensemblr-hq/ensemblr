@@ -21,6 +21,16 @@ fn the_pull_request_commands_follow_its_pill() {
         availability(ReviewCommand::MergePr, &draft),
         why(ReviewReason::Draft)
     );
+    for command in [
+        ReviewCommand::CreateDraftPr,
+        ReviewCommand::CreatePrManually,
+    ] {
+        assert_eq!(
+            availability(command, &draft),
+            why(ReviewReason::PullRequestOpen),
+            "a draft is open already"
+        );
+    }
     let ready = with(Some(PrPill::Ready), Some(3));
     assert!(availability(ReviewCommand::MergePr, &ready).is_live());
     assert_eq!(

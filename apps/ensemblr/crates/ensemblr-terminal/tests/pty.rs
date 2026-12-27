@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_core::terminal::{
-    CellPx, GridSize, Input, MAX_PASTE, Redactor, Secret, TerminalId, TerminalState,
+    CellPx, GridSize, Input, MAX_PASTE, Mods, Redactor, Secret, TerminalId, TerminalState,
 };
 use ensemblr_terminal::{InputError, OnStatus, Program, SpawnError, SpawnSpec, StopHow, Terminal};
 
@@ -225,6 +225,23 @@ fn a_script_takes_no_typing() {
         terminal.input(Input::Text("x".to_owned())),
         Err(InputError::ReadOnly)
     );
+}
+
+#[test]
+fn the_wheel_scrolls_a_script_that_left_mouse_reporting_on() {
+    let temp = tempfile::tempdir().unwrap();
+    let program = script(r"printf '\033[?1000h'; seq 1 200; echo ready; sleep 30");
+    let terminal = Terminal::spawn(spec(temp.path(), program, true), quiet()).unwrap();
+    eventually("the script is ready", || {
+        terminal.text(false, 5).contains("ready")
+    });
+    let watcher = terminal.watch(GridSize::DEFAULT, CellPx::default(), Arc::new(|| {}));
+
+    terminal.wheel(3, 0, 0, Mods::default());
+
+    assert_eq!(watcher.take_frame().unwrap().scroll.offset, 3);
+    terminal.stop(StopHow::Term);
+    assert!(terminal.wait(PATIENCE));
 }
 
 #[test]

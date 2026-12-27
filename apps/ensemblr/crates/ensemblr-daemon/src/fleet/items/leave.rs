@@ -14,18 +14,18 @@ use crate::fleet::store::{insert_list, mark_leaving};
 use crate::integrations::keyring::Keyring;
 use crate::integrations::local::keys;
 use crate::integrations::secrets::rows::{self, Place as RowPlace};
-use crate::integrations::{infisical, kaneo, linear};
+use crate::integrations::{infisical, kaneo, linear, links};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
 /// The first step of leaving, in one transaction: the list that removes this
-/// Machine is stored, and every shared account, its caches and every shared
-/// row leave the tables, and with them every automation's approval, so nothing
-/// runs here until the user turns it on again (ADR 0276). It notes that this
-/// Machine is leaving, which a daemon that stops before the list is cleared
-/// finishes from. From then on nothing finds a shared token. The
-/// stamps of what has a value in the keyring stay, to name what
-/// [`leftovers`] deletes. Returns the lock on items, which the caller holds
+/// Machine is stored, and every shared account, its caches, every shared row
+/// and every shared pick of Issue links leave the tables, and with them every
+/// automation's approval, so nothing runs here until the user turns it on again
+/// (ADR 0276). It notes that this Machine is leaving, which a daemon that stops
+/// before the list is cleared finishes from. From then on nothing finds a
+/// shared token. The stamps of what has a value in the keyring stay, to name
+/// what [`leftovers`] deletes. Returns the lock on items, which the caller holds
 /// until this Machine no longer reads as a member, so nothing is shared here
 /// again in between.
 ///
@@ -38,13 +38,15 @@ pub(in crate::fleet) async fn forget<'a>(
 ) -> Result<tokio::sync::MutexGuard<'a, ()>, StoreError> {
     let turn = shared.fleet.items.lock().await;
     let stamps = stamps(shared)?;
-    let me = super::me(shared);
     shared.state.store().local(|sql| {
         insert_list(sql, list)?;
         mark_leaving(sql)?;
         crate::automation::store::disable_all(sql)?;
         for (key, (stamp, account)) in &stamps {
-            if (!key.is_row() && stamp.deleted) || (stamp.revision == 0 && me == Some(stamp.by)) {
+            if !key.is_row() && stamp.deleted {
+                sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
+            } else if matches!(key, ItemKey::IssueLinks { .. }) {
+                links::remove_shared(sql, key)?;
                 sql.execute("DELETE FROM fleet_items WHERE item = ?1", [key.to_text()])?;
             } else if let Some(account) = account {
                 forget_account(sql, key, account)?;
@@ -56,7 +58,7 @@ pub(in crate::fleet) async fn forget<'a>(
 }
 
 /// Removes in `sql` the rows and caches of the account `key` names, whose
-/// local id is `account`. A row's key, or an id that doesn't parse, removes
+/// local id is `account`. Any other key, or an id that doesn't parse, removes
 /// nothing.
 ///
 /// # Errors
@@ -79,7 +81,7 @@ fn forget_account(sql: &Transaction<'_>, key: &ItemKey, account: &str) -> Result
                 linear::accounts::delete_rows(sql, id)?;
             }
         }
-        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => {}
+        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } | ItemKey::IssueLinks { .. } => {}
     }
     Ok(())
 }
@@ -87,7 +89,8 @@ fn forget_account(sql: &Transaction<'_>, key: &ItemKey, account: &str) -> Result
 /// Deletes from the keyring the values of what a stamp names and the tables
 /// no longer hold, and then those stamps: the second step of leaving, run
 /// again by the upkeep for as long as the keyring refused. It opens no
-/// keyring.
+/// keyring. The stamps of Issue links stay: they have no value there, and
+/// [`forget`] has already removed those of a Machine that left.
 pub(in crate::fleet) async fn leftovers(shared: &Shared) {
     let _items = shared.fleet.items.lock().await;
     let (stamps, rows) = match (stamps(shared), rows::all(shared)) {
@@ -120,6 +123,9 @@ pub(in crate::fleet) async fn leftovers(shared: &Shared) {
             if super::me(shared).is_none() && drop_stamp(shared, &key).is_err() {
                 tracing::warn!("couldn't drop a left Fleet's tombstone");
             }
+            continue;
+        }
+        if matches!(key, ItemKey::IssueLinks { .. }) {
             continue;
         }
         let Some(deleted) =
@@ -161,11 +167,7 @@ async fn delete_value(
     if account.is_some_and(|id| accounts.contains(id)) {
         return None;
     }
-    Some(
-        delete_account(keyring, key, account)
-            .await
-            .unwrap_or(Ok(())),
-    )
+    Some(delete_account(keyring, key, account).await)
 }
 
 /// Removes the stamp filed under `key`.
@@ -180,30 +182,31 @@ fn drop_stamp(shared: &Shared, key: &ItemKey) -> Result<(), String> {
     })
 }
 
-/// Deletes every secret of the account `key` with the local id `account`;
-/// `None` when there is no such id to delete under.
+/// Deletes every secret of the account `key` with the local id `account` from
+/// `keyring`. With no id there is nothing to delete under.
+///
+/// # Errors
+///
+/// [`Failure::Internal`] for an id that doesn't parse, or the keyring's refusal.
 async fn delete_account(
     keyring: &Keyring,
     key: &ItemKey,
     account: Option<&str>,
-) -> Option<Result<(), Failure>> {
-    let account = account?;
-    let family = match key {
-        ItemKey::Infisical { .. } => keys::infisical_all(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::Kaneo { .. } => kaneo_family(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::Linear { .. } => keys::linear_all(match account.parse() {
-            Ok(id) => id,
-            Err(_) => return Some(Err(Failure::Internal)),
-        }),
-        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } => return None,
+) -> Result<(), Failure> {
+    let Some(account) = account else {
+        return Ok(());
     };
-    Some(keyring.delete_prefix(&family).await.map(drop))
+    let family = match key {
+        ItemKey::Infisical { .. } => {
+            keys::infisical_all(account.parse().map_err(|_| Failure::Internal)?)
+        }
+        ItemKey::Kaneo { .. } => kaneo_family(account.parse().map_err(|_| Failure::Internal)?),
+        ItemKey::Linear { .. } => keys::linear_all(account.parse().map_err(|_| Failure::Internal)?),
+        ItemKey::AppRow { .. } | ItemKey::ProjectRow { .. } | ItemKey::IssueLinks { .. } => {
+            return Ok(());
+        }
+    };
+    keyring.delete_prefix(&family).await.map(drop)
 }
 
 /// Deletes moved keys encoded in `sources` for `key` from `keyring` unless `rows` still names them,

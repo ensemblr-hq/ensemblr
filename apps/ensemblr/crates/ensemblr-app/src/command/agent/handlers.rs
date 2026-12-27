@@ -34,7 +34,7 @@ pub(crate) fn attach(
             | AgentCommand::RefinePlan
             | AgentCommand::HandOffPlan
             | AgentCommand::OpenPlan
-            | AgentCommand::ShowComputeQueue => modes::run(id, &app, &chat, window, cx),
+            | AgentCommand::ShowComputeQueue => modes::run(id, &app, window, cx),
         }
     };
     let id = CommandId::Agent;

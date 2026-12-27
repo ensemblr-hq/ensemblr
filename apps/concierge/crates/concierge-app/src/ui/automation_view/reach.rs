@@ -11,9 +11,9 @@ use concierge_core::{AccessLevel, FolderMode, Harness, ProjectId};
 use ensemblr_ui::labels;
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::CONTROL_WIDTH;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, px,
@@ -34,9 +34,9 @@ use crate::state::automation::AutomationModel;
 use crate::ui::folder_mode::{READ_ONLY_GLYPH, attach_menu_button, mode_button, mode_menu};
 use crate::ui::never_ask::confirm_never_ask;
 use crate::ui::parts::file_name;
-use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{dimmable_row, group, row, section};
 use crate::words::{msg, tr, tr_with};
+use ensemblr_ui::settings_parts::choices::{PickRow, labelled_pick_button};
 
 /// A Folder chip's height.
 const CHIP_HEIGHT: f32 = 28.;

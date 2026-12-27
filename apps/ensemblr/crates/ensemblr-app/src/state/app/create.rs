@@ -18,7 +18,8 @@ const CREATE_SPACING: Duration = Duration::from_millis(800);
 
 impl AppState {
     /// Creates a Workspace in `project`, a clone on one Environment, from its
-    /// default branch (phase 7 Q4) and selects it. While one is being made in `project`, and for
+    /// default branch (phase 7 Q4) and selects it; a refusal is said in
+    /// `window` and `cx` notifies. Answers whether one was made. While one is being made in `project`, and for
     /// [`CREATE_SPACING`] after it was asked for, another isn't: a double
     /// click, a held key or a second path to the same command makes one.
     pub(crate) fn create_workspace(
@@ -27,23 +28,11 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.create_from(project, SourceRequest::DefaultBranch, window, cx)
-    }
-
-    /// Creates a Workspace in `project` from `source` (Create from…'s
-    /// branch, pull request or default branch) and selects it, one at a
-    /// time per Project as [`Self::create_workspace`].
-    pub(crate) fn create_from(
-        &mut self,
-        project: ProjectId,
-        source: SourceRequest,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
         if self.client_for(self.project_key(project).env).is_none() || self.io.is_none() {
             return Task::ready(false);
         }
-        let made = self.create(self.project_key(project), (None, source), true, window, cx);
+        let source = (None, SourceRequest::DefaultBranch);
+        let made = self.create(self.project_key(project), source, true, window, cx);
         cx.spawn(async move |_, cx| match made.await {
             Ok(made) => made.is_some(),
             Err(error) => {
@@ -73,7 +62,7 @@ impl AppState {
     /// Creates a Workspace in the clone `at`, on the Environment it names,
     /// from `source` under the id `id` the caller picked, and selects it once
     /// made, as
-    /// [`Self::create_from`]; why it failed goes back to the caller, which
+    /// [`Self::create_workspace`]; why it failed goes back to the caller, which
     /// says it in place (Create from…'s chosen row).
     pub(crate) fn create_picked(
         &mut self,

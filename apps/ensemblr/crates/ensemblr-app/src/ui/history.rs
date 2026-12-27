@@ -104,7 +104,7 @@ pub(crate) fn rows(store: &Store, project: Option<ProjectId>) -> Vec<Row> {
 /// narrowed to.
 type MadeFor = (u64, Connection, Option<ProjectId>);
 
-/// What `app`'s rows would be made for now.
+/// Returns what `app`'s rows would be made for now.
 fn made_for(app: &AppState) -> MadeFor {
     // A Project deleted meanwhile narrows nothing.
     let project = app
@@ -118,7 +118,7 @@ pub(crate) struct HistoryView {
     app: Entity<AppState>,
     rows: Rc<[Row]>,
     /// What the rows were made for: the actions follow the connection.
-    made_for: Option<MadeFor>,
+    made_for: MadeFor,
     /// The Workspaces being restored or deleted when it last drew.
     busy: BTreeMap<WorkspaceId, Busy>,
     /// The rows ticked for Delete N; only rows shown, unlocked and not busy.
@@ -130,7 +130,7 @@ pub(crate) struct HistoryView {
 }
 
 impl HistoryView {
-    /// History of `app`'s Workspaces, following it.
+    /// Returns History of `app`'s Workspaces, following it through `cx`.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
         let subscriptions = [
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
@@ -143,7 +143,7 @@ impl HistoryView {
         Self {
             app,
             rows,
-            made_for: Some(made_for),
+            made_for,
             busy,
             selection: Selection::default(),
             scroll: UniformListScrollHandle::new(),
@@ -182,24 +182,20 @@ impl HistoryView {
         }
     }
 
-    /// The rows again, if what they were made for changed. A History
-    /// narrowed to another Project starts with nothing ticked.
+    /// Makes the rows again if what they were made for changed, telling `cx`.
+    /// A History narrowed to another Project starts with nothing ticked.
     fn remake_rows(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let made_for = made_for(app);
-        if self.made_for == Some(made_for) {
+        if self.made_for == made_for {
             return;
         }
-        let context_changed = self.made_for.is_none_or(|(_, connection, project)| {
-            (connection, project) != (made_for.1, made_for.2)
-        });
-        if self
-            .made_for
-            .is_some_and(|(_, _, project)| project != made_for.2)
-        {
+        let (_, connection, project) = self.made_for;
+        let context_changed = (connection, project) != (made_for.1, made_for.2);
+        if project != made_for.2 {
             self.selection = Selection::default();
         }
-        self.made_for = Some(made_for);
+        self.made_for = made_for;
         let rows = rows(app.store(), made_for.2);
         if *self.rows != *rows || context_changed {
             self.rows = Rc::from(rows);

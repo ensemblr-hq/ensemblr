@@ -16,10 +16,6 @@ fn resolves_to(addresses: Vec<SocketAddr>) -> std::future::Ready<io::Result<Vec<
     std::future::ready(Ok(addresses))
 }
 
-fn is_only_local(result: &Result<TcpStream, ConnectError>) -> bool {
-    matches!(result, Err(ConnectError::OnlyLocal))
-}
-
 #[test]
 fn own_addresses_include_mapped_forms() {
     for text in [
@@ -73,7 +69,7 @@ async fn name_resolving_only_to_this_machine_is_refused() {
         "[::ffff:127.0.0.1]:80".parse().unwrap(),
     ];
     let result = connect_allowed("rebind.example.com", resolves_to(local)).await;
-    assert!(is_only_local(&result));
+    assert!(matches!(result, Err(ConnectError::OnlyLocal)));
 }
 
 #[test]
@@ -127,13 +123,7 @@ async fn resolution_failure_is_an_io_error_not_a_refusal() {
 async fn a_connection_beyond_the_cap_gets_a_503() {
     let directory = tempfile::tempdir().unwrap();
     let socket = directory.path().join("proxy.sock");
-    let config = Config {
-        policy: NetworkPolicy::Open,
-        forwarded: Vec::new(),
-        connectors: Vec::new(),
-        refusal: String::new(),
-        refused: Refused::default(),
-    };
+    let config = Config::new(NetworkPolicy::Open, &[], &[], String::new());
     let proxy = Proxy::serve_at_most(socket.clone(), config, 2).unwrap();
     let mut held = Vec::new();
     for _ in 0..2 {

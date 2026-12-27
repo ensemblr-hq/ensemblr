@@ -14,14 +14,15 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use crate::support::Fixture;
+use crate::support::integrations::{linear_daemon, sign_in_linear};
 use ensemblr_client::integrations::{
     IntegrationsEvent, IntegrationsFailure, IntegrationsNotice, IssueScope, TrackerAccountState,
     TrackerFilter, TrackerProblem,
 };
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::integrations::{LinearAccountId, TrackerKey};
-use ensemblr_daemon::{Config, Daemon, IntegrationsConfig, StoreChoice};
-use ensemblr_linear::fake::{Failure, FakeLinear, Issue, Organization, Team};
+use ensemblr_daemon::Daemon;
+use ensemblr_linear::fake::{Failure, FakeLinear, Issue, org};
 use ensemblr_protocol::Failure as DaemonFailure;
 use tokio::time::timeout;
 
@@ -36,21 +37,6 @@ fn issue(id: &str, identifier: &str, team: &str, state: &str) -> Issue {
         project: None,
         priority: 1,
         updated_at: "2026-10-20T00:00:00.000Z".to_owned(),
-    }
-}
-
-fn org(id: &str, name: &str, team: &str, issues: Vec<Issue>) -> Organization {
-    Organization {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        url_key: name.to_lowercase(),
-        viewer: (format!("{id}-viewer"), format!("{name} viewer")),
-        teams: vec![Team {
-            id: team.to_owned(),
-            key: "ENG".to_owned(),
-            name: "Engineering".to_owned(),
-        }],
-        issues,
     }
 }
 
@@ -80,18 +66,7 @@ async fn world() -> World {
         vec![issue("b-1", "ENG-1", "team-b", "backlog")],
     ));
     let fixture = Fixture::new();
-    let config = Config {
-        integrations: IntegrationsConfig {
-            kaneo: ensemblr_kaneo::Endpoints::cloud(),
-            linear: Some(fake.endpoints()),
-            secret_store: StoreChoice::Memory,
-        },
-        ..fixture.config()
-    };
-    let daemon = Daemon::start(config).await.unwrap();
-    let client = Client::connect(daemon.socket(), "linear test")
-        .await
-        .unwrap();
+    let (daemon, client) = linear_daemon(&fixture, &fake, "linear test").await;
     World {
         fake,
         fixture,
@@ -103,16 +78,7 @@ async fn world() -> World {
 impl World {
     /// Signs in to `organization`, playing the browser.
     async fn sign_in(&self, organization: &str) -> LinearAccountId {
-        self.fake.sign_in_to(organization);
-        let started = self.client.linear_sign_in().await.unwrap();
-        let (signed, browsed) = tokio::join!(
-            self.client.await_linear_sign_in(started.attempt),
-            self.fake.browse(&started.url)
-        );
-        assert_eq!(browsed, Ok(200));
-        let account = signed.unwrap();
-        assert_eq!(account.state, TrackerAccountState::Connected);
-        account.id
+        sign_in_linear(&self.client, &self.fake, organization).await
     }
 }
 

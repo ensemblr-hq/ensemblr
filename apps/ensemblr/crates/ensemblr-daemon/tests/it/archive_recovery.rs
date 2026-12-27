@@ -4,16 +4,27 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
-use crate::support::{
-    Fixture, add_project, archive, archive_folder, create, git_out, list, new_workspace, path,
-};
+use crate::support::terminals::workspace;
+use crate::support::{Fixture, archive, archive_folder, git_out, list, path};
 use ensemblr_core::Lifecycle;
-use ensemblr_protocol::{Failure, Request, Response, SourceRequest};
+use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::{Failure, Request, Response, WorkspaceSummary};
+
+/// A daemon with one Workspace on its default branch: the fixture, which
+/// keeps its folders alive, the daemon, the Workspace and its worktree.
+async fn checkout() -> (Fixture, InProcess, WorkspaceSummary, PathBuf) {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let summary = workspace(&daemon, &fixture).await;
+    let worktree = fixture.worktree(&summary);
+    (fixture, daemon, summary, worktree)
+}
 
 /// The restore's answer, with the Workspace's id.
 async fn restore(
-    daemon: &ensemblr_daemon::testing::InProcess,
+    daemon: &InProcess,
     workspace: ensemblr_core::WorkspaceId,
 ) -> Result<Response, Failure> {
     daemon
@@ -21,24 +32,15 @@ async fn restore(
         .await
 }
 
+/// The branch moves on, so the restore must set the snapshot aside, and that
+/// step can't write its ref: it fails after the worktree was added.
 #[tokio::test]
 async fn a_restore_that_failed_after_the_checkout_runs_again_with_the_work_back() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
-    let worktree = fixture.worktree(&summary);
+    let (fixture, daemon, summary, worktree) = checkout().await;
     fs::write(worktree.join("README.md"), "changed\n").unwrap();
     archive(&daemon, summary.id).await.unwrap();
     let snapshot = format!("refs/ensemblr/archived/{}", summary.id);
     let kept = git_out(&fixture.root, &["rev-parse", &snapshot]);
-    // The branch moved on, so the restore must set the snapshot aside, and
-    // that step can't write its ref: it fails after the worktree was added.
     let branch = format!("refs/heads/{}", summary.branch);
     let tree = git_out(&fixture.root, &["rev-parse", &format!("{branch}^{{tree}}")]);
     let moved = git_out(
@@ -60,21 +62,13 @@ async fn a_restore_that_failed_after_the_checkout_runs_again_with_the_work_back(
     daemon.close();
 }
 
+/// The daemon under test meets what one killed right after `git worktree add`
+/// leaves.
 #[tokio::test]
 async fn a_restore_cut_off_after_the_checkout_is_finished_by_the_next_one() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
-    let worktree = fixture.worktree(&summary);
+    let (fixture, daemon, summary, worktree) = checkout().await;
     fs::write(worktree.join("README.md"), "changed\n").unwrap();
     archive(&daemon, summary.id).await.unwrap();
-    // What a daemon killed right after `git worktree add` leaves.
     git_out(
         &fixture.root,
         &[
@@ -96,24 +90,15 @@ async fn a_restore_cut_off_after_the_checkout_is_finished_by_the_next_one() {
     daemon.close();
 }
 
+/// Only the row is undone: what is left when the daemon died between the
+/// worktree's removal and the `Archived` row.
 #[tokio::test]
 async fn archiving_again_after_a_cut_off_archive_records_the_folder_it_kept() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
-    let worktree = fixture.worktree(&summary);
+    let (fixture, daemon, summary, worktree) = checkout().await;
     fs::create_dir_all(worktree.join(".context/plans")).unwrap();
     fs::write(worktree.join(".context/plans/p.md"), "plan\n").unwrap();
     fs::write(worktree.join("README.md"), "changed\n").unwrap();
     archive(&daemon, summary.id).await.unwrap();
-    // Undo only the row: what is left when the daemon died between the
-    // worktree's removal and the `Archived` row.
     restore(&daemon, summary.id).await.unwrap();
     let folder = archive_folder(&fixture);
     let snapshot = format!("refs/ensemblr/archived/{}", summary.id);
@@ -141,26 +126,17 @@ async fn archiving_again_after_a_cut_off_archive_records_the_folder_it_kept() {
     daemon.close();
 }
 
+/// A daemon killed between the worktree's removal and the archive's row leaves
+/// the folder and the snapshot, no row, no worktree.
 #[tokio::test]
 async fn restoring_a_workspace_whose_archive_was_cut_off_puts_its_work_back() {
-    let fixture = Fixture::new();
-    let daemon = fixture.open();
-    let project = add_project(&daemon, &fixture.root).await;
-    let (summary, _) = create(
-        &daemon,
-        new_workspace(project.id, SourceRequest::DefaultBranch),
-    )
-    .await
-    .unwrap();
-    let worktree = fixture.worktree(&summary);
+    let (fixture, daemon, summary, worktree) = checkout().await;
     fs::create_dir_all(worktree.join(".context/plans")).unwrap();
     fs::write(worktree.join(".context/plans/p.md"), "plan\n").unwrap();
     fs::write(worktree.join("README.md"), "changed\n").unwrap();
     archive(&daemon, summary.id).await.unwrap();
     restore(&daemon, summary.id).await.unwrap();
     daemon.close();
-    // What a daemon killed between the worktree's removal and the archive's
-    // row leaves: the folder and the snapshot, no row, no worktree.
     let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
     store.execute("DELETE FROM archives", []).unwrap();
     drop(store);

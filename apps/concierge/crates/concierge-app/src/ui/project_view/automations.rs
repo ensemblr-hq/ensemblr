@@ -5,8 +5,8 @@
 
 use concierge_client::AutomationInfo;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,

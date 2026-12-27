@@ -35,17 +35,12 @@ impl Pkce {
     ///
     /// When the OS has no randomness to give.
     pub fn new() -> Result<Self, getrandom::Error> {
-        Ok(Self::of(random(32)?))
-    }
-
-    /// The pair for `verifier`.
-    #[must_use]
-    pub fn of(verifier: String) -> Self {
+        let verifier = random(32)?;
         let challenge = challenge(&verifier);
-        Self {
+        Ok(Self {
             verifier,
             challenge,
-        }
+        })
     }
 }
 

@@ -222,3 +222,16 @@ fn a_path_under_home_is_shown_from_the_tilde() {
         "/nix/store/abc"
     );
 }
+
+#[test]
+fn a_refused_host_and_a_hint_are_said_in_the_apps_language() {
+    let _serial = ensemblr_lang::serial();
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+
+    let why = refusal(check(&settings(), &HostList::Allow, "not a host"));
+    assert!(why.contains("Hostname"), "{why}");
+    let Entry::Ready { hints, .. } = check(&settings(), &HostList::Allow, "*.com") else {
+        panic!("a top-level wildcard can still be added");
+    };
+    assert!(hints[0].text.contains("jede Website"), "{}", hints[0].text);
+}

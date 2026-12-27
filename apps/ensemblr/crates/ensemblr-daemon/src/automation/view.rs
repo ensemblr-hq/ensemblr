@@ -6,17 +6,62 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::AutomationName;
 use ensemblr_core::ProjectId;
-use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::automation::declaration::{Automation, links_fingerprint};
 use ensemblr_core::automation::state::{Approval, state_of};
-use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView};
+use ensemblr_core::integrations::PickedLinks;
+use ensemblr_protocol::{AutomationList, AutomationRunView, AutomationView, PickupLinks};
 
 use super::pickup;
 use super::store;
+use crate::integrations::links::{self, Links};
 use crate::shared::Shared;
 use crate::store::StoreError;
 
 /// What a Project's list says while its checkout hasn't been made.
 const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
+
+/// The Issue links the pickups of a Project go by.
+pub(super) struct ProjectLinks {
+    /// Those the user picked in the app, which an approval covers.
+    pub(super) picked: Vec<PickedLinks>,
+    /// Those in effect of every tracker: the picked ones over the settings file
+    /// as last verified.
+    in_effect: Vec<PickedLinks>,
+}
+
+impl ProjectLinks {
+    /// The links of `project` in `shared` now.
+    pub(super) fn of(shared: &Shared, project: ProjectId) -> Self {
+        let picked = links::picked(shared, project);
+        let settings = shared.automations.cached(shared, project).settings;
+        let in_effect = Links::over(&picked, &settings.unwrap_or_default()).by_tracker();
+        Self { picked, in_effect }
+    }
+
+    /// The fingerprint of those in effect, which turning a pickup on sends back.
+    pub(super) fn shown(&self) -> [u8; 32] {
+        links_fingerprint(&self.in_effect)
+    }
+
+    /// Those in effect as the user is shown them, named by what the accounts of
+    /// `shared` have cached. A tracker that nothing names is left out.
+    fn listed(&self, shared: &Shared) -> Vec<PickupLinks> {
+        let picked = |tracker| self.picked.iter().any(|picked| picked.tracker == tracker);
+        self.in_effect
+            .iter()
+            .map(|PickedLinks { tracker, links }| PickupLinks {
+                tracker: *tracker,
+                picked: picked(*tracker),
+                rows: links
+                    .as_deref()
+                    .map(|links| links::view::rows(shared, *tracker, links)),
+            })
+            .filter(|links| {
+                links.picked || links.rows.as_ref().is_some_and(|rows| !rows.is_empty())
+            })
+            .collect()
+    }
+}
 
 /// One declared automation as the user sees it.
 ///
@@ -24,6 +69,7 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 ///
 /// * `name` - its name.
 /// * `declared` - what the checkout declares.
+/// * `picked` - the Issue links picked in the app.
 /// * `enabled` - what the user approved, if they turned it on.
 /// * `last_fired_at` - when it last fired.
 /// * `failing` - a run failed and none has succeeded since.
@@ -31,17 +77,18 @@ const NOT_FETCHED: &str = "the automation checkout hasn't been fetched yet";
 ///
 /// # Returns
 ///
-/// The view, its state worked out from the declared command's fingerprint
+/// The view, its state worked out from the fingerprint of what it shows
 /// against the approved one, and its next due time only while it runs.
 pub(crate) fn automation_view(
     name: AutomationName,
     declared: &Automation,
+    picked: &[PickedLinks],
     enabled: Option<Approval>,
     last_fired_at: Option<i64>,
     failing: bool,
     latest: Option<AutomationRunView>,
 ) -> AutomationView {
-    let state = state_of(declared.fingerprint(), enabled, failing);
+    let state = state_of(declared.action.fingerprint(picked), enabled, failing);
     AutomationView {
         name,
         action: declared.action.clone(),
@@ -60,8 +107,8 @@ pub(crate) fn automation_view(
 }
 
 /// `project`'s automations as they stand: the declarations of its checkout's
-/// last fetch with their state, whether a run holds the Project, and the last
-/// fetch's error.
+/// last fetch with their state, whether a run holds the Project, the last
+/// fetch's error and the Issue links in effect.
 ///
 /// # Arguments
 ///
@@ -87,15 +134,17 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
             store::active(&store, project)?,
         )
     };
+    let links = ProjectLinks::of(shared, project);
+    let picked = &links.picked;
     let mut automations = cached
         .declared
         .as_deref()
         .map_or_else(Vec::new, |declared| {
-            views(declared, &enabled, &fired, &failing, &latest)
+            views(declared, picked, &enabled, &fired, &failing, &latest)
         });
     for view in &mut automations {
         let report = view.latest.as_ref().and_then(|run| run.pickup.as_ref());
-        view.pickup = pickup::status(shared, project, &view.action, report);
+        view.pickup = pickup::status(shared, project, &view.action, picked, report);
     }
     Ok(AutomationList {
         project,
@@ -105,6 +154,8 @@ pub(crate) fn list(shared: &Shared, project: ProjectId) -> Result<AutomationList
         fetch_error: cached
             .fetch_error
             .or_else(|| cached.declared.is_none().then(|| NOT_FETCHED.to_owned())),
+        links_shown: links.shown(),
+        links: links.listed(shared),
     })
 }
 
@@ -148,6 +199,7 @@ pub(crate) fn push_all(shared: &Shared) {
 /// # Arguments
 ///
 /// * `declared` - what the checkout declares.
+/// * `picked` - the Issue links picked in the app.
 /// * `enabled` - what the user approved, by automation.
 /// * `fired` - when each last fired; one that is off shows none.
 /// * `failing` - the automations whose runs are failing, off ones too.
@@ -158,6 +210,7 @@ pub(crate) fn push_all(shared: &Shared) {
 /// One view per declared automation.
 fn views(
     declared: &BTreeMap<AutomationName, Automation>,
+    picked: &[PickedLinks],
     enabled: &BTreeMap<AutomationName, Approval>,
     fired: &BTreeMap<AutomationName, i64>,
     failing: &BTreeSet<AutomationName>,
@@ -169,6 +222,7 @@ fn views(
             automation_view(
                 *name,
                 automation,
+                picked,
                 enabled.get(name).copied(),
                 enabled.get(name).and_then(|_| fired.get(name).copied()),
                 failing.contains(name),

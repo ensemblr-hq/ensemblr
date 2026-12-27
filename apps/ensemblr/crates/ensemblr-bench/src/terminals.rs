@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ensemblr_client::{Client, ClientError, StartTerminal, TerminalEvent, TerminalOp};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, TerminalId};
-use ensemblr_fake_harness::{monotonic_nanos, stamps};
+use ensemblr_fake_harness::monotonic_nanos;
 use tokio::task::JoinHandle;
 
 use crate::BenchError;
+use crate::latency::sample_stamps;
 
 /// The run script's name.
 pub(crate) const PRINTER: &str = "printer";
@@ -82,9 +83,11 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    /// A frame read at `arrival`: each stamp newer than the newest is a
-    /// sample. A row the frame repeats, as a scroll or a resubscription
-    /// does, counts nothing twice.
+    /// Takes in `frame`, read at `arrival`. Every stamp newer than the newest
+    /// moves the newest on to it, so a row the frame repeats, as a scroll or
+    /// a resubscription does, counts nothing twice. Only while `measuring`
+    /// are the frame and its bytes counted, and each new stamp a sample, or
+    /// a negative when it arrived before its time.
     pub(crate) fn frame(&mut self, frame: &Frame, arrival: u64, measuring: bool) {
         if measuring {
             self.frames += 1;
@@ -93,19 +96,14 @@ impl Seen {
         }
         for row in &frame.rows {
             let text: String = row.runs.iter().map(|run| run.text.as_str()).collect();
-            for stamp in stamps(&text) {
-                if stamp <= self.newest {
-                    continue;
-                }
-                self.newest = stamp;
-                if !measuring {
-                    continue;
-                }
-                match arrival.checked_sub(stamp) {
-                    Some(latency) => self.samples.push(latency),
-                    None => self.negative += 1,
-                }
-            }
+            sample_stamps(
+                &text,
+                arrival,
+                measuring,
+                &mut self.newest,
+                &mut self.samples,
+                &mut self.negative,
+            );
         }
     }
 }

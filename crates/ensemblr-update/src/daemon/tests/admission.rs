@@ -12,14 +12,6 @@ fn ready() -> (tempfile::TempDir, Arc<Updates>) {
     (folder, worker)
 }
 
-/// Returns a restart action bounded by `approved` work items.
-fn restart(approved: u32) -> InstallAction {
-    InstallAction::Restart {
-        approved,
-        desktop: None,
-    }
-}
-
 #[test]
 fn work_still_recording_at_the_deadline_is_asked_about_failed_or_deferred() {
     let (_folder, worker) = ready();

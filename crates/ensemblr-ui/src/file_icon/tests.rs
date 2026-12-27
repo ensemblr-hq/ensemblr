@@ -105,9 +105,8 @@ fn no_prefix_hides_behind_an_earlier_one() {
 fn the_light_theme_draws_the_light_variant_where_there_is_one() {
     for (name, dark, light) in SVGS {
         let icon = FileIcon(name);
-        assert_eq!(icon.svg(false), Some((*dark, false)), "{name}");
-        let expected = light.map_or((*dark, false), |light| (light, true));
-        assert_eq!(icon.svg(true), Some(expected), "{name}");
+        assert_eq!(icon.svg(false), Some(*dark), "{name}");
+        assert_eq!(icon.svg(true), Some(light.unwrap_or(*dark)), "{name}");
     }
 }
 

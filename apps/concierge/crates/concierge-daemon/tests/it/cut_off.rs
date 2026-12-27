@@ -2,6 +2,7 @@
 //! that died while a Task worked. The history keeps a faithful record of
 //! both, driven through `concierge-client` with the fake `claude`.
 
+use crate::support::is_failed;
 use crate::support::{HANDSHAKE, Harness, updates_until};
 use concierge_client::{Entry, EntryKind, TaskStatus, TurnOutcome, Update};
 use concierge_core::ApprovalMode;
@@ -46,15 +47,7 @@ async fn a_killed_claude_fails_its_open_calls_and_says_the_turn_failed() {
         .send_message(task.id, "count the files", Vec::new())
         .await
         .unwrap();
-    let updates = updates_until(&mut subscription, |update| {
-        matches!(
-            update,
-            Update::Status {
-                status: TaskStatus::Failed { .. }
-            }
-        )
-    })
-    .await;
+    let updates = updates_until(&mut subscription, is_failed).await;
 
     let reason = "Claude stopped. Send a message to start it again. (stopped by a signal)";
     assert!(updates.contains(&Update::TurnFinished {

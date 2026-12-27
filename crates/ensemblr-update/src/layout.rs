@@ -109,18 +109,6 @@ impl Layout {
         self.staging.join("pending-install")
     }
 
-    /// The file that records the staged update.
-    #[must_use]
-    pub fn staged_file(&self) -> PathBuf {
-        self.staging.join("staged.json")
-    }
-
-    /// The file that records versions that were rolled back.
-    #[must_use]
-    pub fn rolled_back_file(&self) -> PathBuf {
-        self.staging.join("rolled-back.json")
-    }
-
     /// Takes the staging folder's lock, waiting for whoever holds it:
     /// confirming a start, rolling back and clearing the backup all happen
     /// under it, so that a late confirm can't race a rollback.

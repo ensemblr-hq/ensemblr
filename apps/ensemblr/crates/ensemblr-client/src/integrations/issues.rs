@@ -151,18 +151,6 @@ impl Client {
         )
     }
 
-    /// An account's teams, states, users, projects and labels.
-    ///
-    /// # Errors
-    ///
-    /// `unknown_linear_account`, and Linear's.
-    pub async fn linear_metadata(
-        &self,
-        account: impl Into<TrackerAccountRef>,
-    ) -> Result<IssueMetadata, ClientError> {
-        self.linear_metadata_with_refresh(account, false).await
-    }
-
     /// Returns an account's teams, states, users, projects and labels.
     /// With `force`, fetches the tables even if the cache is fresh.
     ///

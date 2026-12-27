@@ -106,6 +106,10 @@ fn body(page: &CopyPage<'_>) -> String {
     html
 }
 
+/// Writes one turn of `page` to `html`: the user's message that starts it,
+/// its work folded away, what stays in view and its Outputs. `context` holds
+/// what the whole copy's entries say of one another, `turn` is the turn's
+/// entries and `finished` says whether Claude is done with it.
 fn render_turn(
     page: &CopyPage<'_>,
     context: &Context<'_>,
@@ -113,9 +117,6 @@ fn render_turn(
     finished: bool,
     html: &mut String,
 ) {
-    if turn.is_empty() {
-        return;
-    }
     html.push_str("<section class=turn>");
     let start = if let Some(message) = turn
         .first()
@@ -133,8 +134,8 @@ fn render_turn(
     };
     let last_words = end.and_then(|last| last_words(turn, start, last));
     let (work, in_view) = render_steps(context, turn, start, end, last_words, !finished);
-    if let Some(last) = end {
-        render_work(turn, &calls, last, &work, html);
+    if let Some(&last_call) = calls.last() {
+        render_work(turn, calls.len(), last_call, &work, html);
     }
     html.push_str(&in_view);
     files::render(page, turn, html);
@@ -166,19 +167,39 @@ fn fold_boundary(
     (calls, end)
 }
 
-/// Claude's last message stays visible if no later message answered the call.
+/// The index in `turn` of Claude's last message from `start` on, which stays
+/// visible if it came at or before `end`, where the last call was answered:
+/// `None` when a later message answered the call, or there is none.
 fn last_words(turn: &[PublishedEntry], start: usize, end: usize) -> Option<usize> {
-    let messages = turn.iter().enumerate().skip(start).filter(|(_, entry)| {
-        entry.subagent.is_none() && matches!(entry.kind, PublishedEntryKind::ClaudeMessage { .. })
-    });
-    let (before, after): (Vec<_>, Vec<_>) = messages.partition(|(index, _)| *index <= end);
-    if after.is_empty() {
-        before.last().map(|(index, _)| *index)
-    } else {
-        None
-    }
+    turn.iter()
+        .enumerate()
+        .skip(start)
+        .filter(|(_, entry)| {
+            entry.subagent.is_none()
+                && matches!(entry.kind, PublishedEntryKind::ClaudeMessage { .. })
+        })
+        .map(|(index, _)| index)
+        .next_back()
+        .filter(|&index| index <= end)
 }
 
+/// Whether `entry` is shown as a step of its own: a result shows on its
+/// call, an Output moves to the end of its turn and an unknown kind is left
+/// out.
+fn is_step(entry: &PublishedEntry) -> bool {
+    !matches!(
+        entry.kind,
+        PublishedEntryKind::ToolResult { .. }
+            | PublishedEntryKind::Output { .. }
+            | PublishedEntryKind::Unknown
+    )
+}
+
+/// The steps of `turn` from `start` on, as HTML: those of the folded work,
+/// then those in view, which are the Questions, `last_words`, Subagents and
+/// what follows `end`, where the last call was answered. `context` holds
+/// what the copy's entries say of one another, and `live` says whether
+/// Claude is still at the turn.
 fn render_steps(
     context: &Context<'_>,
     turn: &[PublishedEntry],
@@ -191,15 +212,11 @@ fn render_steps(
     let mut in_view = String::new();
     let mut previous_agent = false;
     for (i, entry) in turn.iter().enumerate().skip(start) {
-        if matches!(
-            entry.kind,
-            PublishedEntryKind::Output { .. }
-                | PublishedEntryKind::ToolResult { .. }
-                | PublishedEntryKind::Unknown
-        ) || entry
-            .subagent
-            .as_deref()
-            .is_some_and(|call| context.has_call(call))
+        if !is_step(entry)
+            || entry
+                .subagent
+                .as_deref()
+                .is_some_and(|call| context.calls.contains(call))
         {
             continue;
         }
@@ -227,10 +244,13 @@ fn render_steps(
     (work, in_view)
 }
 
+/// Writes `turn`'s folded `work` to `html`, under a line that says how long
+/// it took, how many tool `calls` it made and, if the call at `last_call`
+/// failed and Claude said nothing after, why.
 fn render_work(
     turn: &[PublishedEntry],
-    calls: &[usize],
-    last: usize,
+    calls: usize,
+    last_call: usize,
     work: &str,
     html: &mut String,
 ) {
@@ -238,16 +258,14 @@ fn render_work(
     let began = top_level().next().map_or(0, |entry| entry.at);
     let ended = top_level().map(|entry| entry.at).max().unwrap_or(began);
     let elapsed_ms = ended.saturating_sub(began);
-    let count = calls.len();
-    let last_call = calls.last().copied().unwrap_or(last);
     html.push_str("<details class=work><summary>");
     if elapsed_ms >= 1_000 {
         let _ = write!(html, "Worked for {} · ", duration(elapsed_ms / 1_000));
     }
     let _ = write!(
         html,
-        "{count} tool call{}",
-        if count == 1 { "" } else { "s" }
+        "{calls} tool call{}",
+        if calls == 1 { "" } else { "s" }
     );
     if let Some(PublishedEntry {
         kind: PublishedEntryKind::ToolCall { call, tool, .. },
@@ -324,10 +342,6 @@ impl<'a> Context<'a> {
             }
         }
         context
-    }
-
-    fn has_call(&self, call: &str) -> bool {
-        self.calls.contains(call)
     }
 
     fn is_agent(&self, entry: &PublishedEntry) -> bool {
@@ -526,6 +540,9 @@ impl<'a> Context<'a> {
         ancestors.pop();
     }
 
+    /// Writes a Subagent's steps, `children`, to `html`, leaving out its last
+    /// message when that says what its `answer` does. `ancestors` are the
+    /// calls of the Subagents above, and `live` says whether the turn goes on.
     fn render_agent_steps(
         &self,
         children: &[&PublishedEntry],
@@ -534,21 +551,9 @@ impl<'a> Context<'a> {
         ancestors: &mut Vec<String>,
         live: bool,
     ) {
-        let last_step = children.iter().rposition(|child| {
-            !matches!(
-                child.kind,
-                PublishedEntryKind::ToolResult { .. }
-                    | PublishedEntryKind::Output { .. }
-                    | PublishedEntryKind::Unknown
-            )
-        });
+        let last_step = children.iter().rposition(|child| is_step(child));
         for (index, child) in children.iter().enumerate() {
-            if matches!(
-                child.kind,
-                PublishedEntryKind::ToolResult { .. }
-                    | PublishedEntryKind::Output { .. }
-                    | PublishedEntryKind::Unknown
-            ) {
+            if !is_step(child) {
                 continue;
             }
             if matches!(&child.kind, PublishedEntryKind::ClaudeMessage { text } if Some(text.trim()) == answer.map(str::trim) && Some(index) == last_step)

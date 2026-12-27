@@ -50,7 +50,7 @@ pub(crate) const DIFF_PATH: &str = "src/state/review.rs";
 /// Nine changed files, one in every status, two marked viewed, a rebase
 /// stopped on the conflict.
 pub(crate) fn changes() -> ChangeList {
-    let mut renamed = file(
+    let renamed = file(
         "src/model/rows.rs",
         ChangeStatus::Renamed {
             from: path("src/model/diff_rows.rs"),
@@ -58,10 +58,6 @@ pub(crate) fn changes() -> ChangeList {
         14,
         9,
     );
-    renamed.lines = Some(Counts {
-        added: 14,
-        removed: 9,
-    });
     let mut binary = file("assets/icon.png", ChangeStatus::Modified, 0, 0);
     binary.lines = None;
     binary.binary = true;

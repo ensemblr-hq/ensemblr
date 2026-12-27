@@ -2,14 +2,13 @@
 //! (ADR 0097).
 
 use concierge_core::{AccountChoice, AccountId, MachineId, TaskId};
-use concierge_event::Replicated;
 
 use super::Reader;
 use crate::error::StoreError;
 use crate::homes;
 use crate::projection::key;
 use crate::replication;
-use crate::store::Thing;
+use crate::store::{Thing, was_removed};
 use crate::streams;
 
 impl Reader {
@@ -66,22 +65,13 @@ impl Reader {
 
     /// Whether `account`'s Sync server removed `thing` for good, or this
     /// Machine moved it out of `account`, as far as this Machine knows: a
-    /// move back brings it back there (ADR 0133).
+    /// move back brings it back there (ADR 0133). Returns whether it did.
     ///
     /// # Errors
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn removed_from(&self, thing: &Thing, account: AccountId) -> Result<bool, StoreError> {
-        let (kind, id) = thing.scope().indexed();
-        Ok(self
-            .connection
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM removals WHERE account = ?1 AND kind = ?2 AND id = ?3)",
-            )?
-            .query_row(
-                rusqlite::params![key(account.uuid()), kind, key(id)],
-                |row| row.get(0),
-            )?)
+        was_removed(&self.connection, account, thing.scope())
     }
 
     /// Whether the log holds a live start of `thing` that came through
@@ -165,21 +155,5 @@ impl Reader {
     /// [`StoreError::Database`] when SQLite fails.
     pub fn holds_for(&self, account: AccountId) -> Result<Vec<(MachineId, u64)>, StoreError> {
         replication::holds_for(&self.connection, account)
-    }
-
-    /// The events of `stream` above `after`; see
-    /// [`Store::stream_events_after`](crate::Store::stream_events_after).
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn stream_events_after(
-        &self,
-        stream: MachineId,
-        after: u64,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Vec<Replicated>, StoreError> {
-        replication::own_events_after(&self.connection, stream, after, max_events, max_bytes)
     }
 }

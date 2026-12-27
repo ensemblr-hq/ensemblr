@@ -9,7 +9,6 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use ensemblr_base::AccountId;
 use ensemblr_event::{BlobHash, BlobHasher};
 use ensemblr_sync::wire::{BlobList, ErrorKind};
 use futures_util::StreamExt as _;
@@ -17,10 +16,9 @@ use serde::Deserialize;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt as _;
 use tokio::time::{Instant, timeout_at};
-use uuid::Uuid;
 
 use super::extract::{Authenticated, JsonBody};
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, task_id};
 use crate::blobs::Partial;
 use crate::secret::random_id_bytes;
 use crate::store::Recorded;
@@ -60,7 +58,14 @@ fn disk(error: &std::io::Error) -> ApiError {
 }
 
 /// `PUT /v1/blobs/{hash}`: keeps the bytes of the body if they hash to
-/// `hash`.
+/// `hash`, answering 204, or the refusal.
+///
+/// A blob the Account holds whose file is gone is a repair, which
+/// `record_blob` takes as held, so it needs no room. Otherwise a body that
+/// doesn't announce its length is read only as far as the Account has room,
+/// as one that does is checked against it. Few uploads run at once, so a
+/// flood can't fill the disk between checks. When the file can't be put in
+/// place, its row goes: it would promise a file that isn't there.
 pub(super) async fn put_blob(
     State(state): State<AppState>,
     signed_in: Authenticated,
@@ -80,17 +85,14 @@ pub(super) async fn put_blob(
         return Err(too_large(size, file_limit));
     }
     let path = state.0.blobs.path(account, &hash);
-    if held_on_disk(&state, account, hash).await? {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    // A row without its file is a repair, which `record_blob` takes as held.
-    let repairing = state
+    let held = state
         .store(move |store| store.blob_size(account, &hash))
         .await?
         .is_some();
-    // What the Account has room for: a body that doesn't announce its
-    // length is read only that far, as one that does is checked against it.
-    let room = if repairing {
+    if held && tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let room = if held {
         file_limit
     } else {
         let used = state.store(move |store| store.blob_usage(account)).await?;
@@ -100,7 +102,6 @@ pub(super) async fn put_blob(
         account_limit.saturating_sub(used)
     };
     let deadline = Instant::now() + BLOB_DEADLINE;
-    // Few uploads at once, so a flood can't fill the disk between checks.
     let _upload = timeout_at(deadline, state.0.uploads.start(account))
         .await
         .map_err(|_| cut_off())?
@@ -139,7 +140,6 @@ pub(super) async fn put_blob(
         return Err(account_full(account_limit));
     }
     if let Err(error) = tokio::fs::rename(partial.path(), &path).await {
-        // The row would promise a file that isn't there.
         let _ = state
             .store(move |store| store.forget_blob(account, &hash))
             .await;
@@ -148,22 +148,6 @@ pub(super) async fn put_blob(
     partial.keep();
     tracing::debug!(%account, %hash, size, "a blob was stored");
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Whether `account` holds `hash` and its file is there.
-async fn held_on_disk(
-    state: &AppState,
-    account: AccountId,
-    hash: BlobHash,
-) -> Result<bool, ApiError> {
-    let held = state
-        .store(move |store| store.blob_size(account, &hash))
-        .await?
-        .is_some();
-    Ok(held
-        && tokio::fs::try_exists(state.0.blobs.path(account, &hash))
-            .await
-            .unwrap_or(false))
 }
 
 /// A name for the file a blob is written to before it is renamed.
@@ -253,9 +237,7 @@ pub(super) async fn get_blob(
     {
         account
     } else if let Some(task) = query.task {
-        let task: Uuid = task
-            .parse()
-            .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+        let task = task_id(&task)?;
         state
             .store(move |store| store.shared_blob_owner(account, task, &hash))
             .await?

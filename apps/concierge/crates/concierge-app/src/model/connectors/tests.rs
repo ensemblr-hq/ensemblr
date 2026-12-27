@@ -338,6 +338,7 @@ fn a_refusal_names_what_it_was_about() {
 #[test]
 fn a_daemon_that_doesnt_know_connectors_is_told_apart() {
     let unsupported = ClientError::Daemon(Failure {
+        sign_in: None,
         kind: FailureKind::Unsupported,
         message: "unknown request".to_owned(),
     });

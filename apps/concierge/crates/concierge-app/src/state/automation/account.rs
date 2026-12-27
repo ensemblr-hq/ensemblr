@@ -127,6 +127,20 @@ mod tests {
         }
     }
 
+    /// Returns the Project `id` in `account`.
+    fn project_in(id: ProjectId, account: AccountChoice) -> ProjectInfo {
+        ProjectInfo {
+            id,
+            name: "Things".to_owned(),
+            folders: Vec::new(),
+            read_only: Vec::new(),
+            conflicts: Vec::new(),
+            places: Vec::new(),
+            account,
+            ensemblr_projects: Vec::new(),
+        }
+    }
+
     #[test]
     fn the_machines_are_the_automations_own_accounts() {
         let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
@@ -156,25 +170,12 @@ mod tests {
         let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap();
         let in_work = AccountChoice::Account(work.parse().unwrap());
         app.update(cx, |app, cx| {
-            app.projects_loaded(
-                vec![ProjectInfo {
-                    id: project,
-                    name: "Work things".to_owned(),
-                    folders: Vec::new(),
-                    read_only: Vec::new(),
-                    conflicts: Vec::new(),
-                    places: Vec::new(),
-                    account: in_work,
-                    ensemblr_projects: Vec::new(),
-                }],
-                cx,
-            );
+            app.projects_loaded(vec![project_in(project, in_work)], cx);
         });
         let editor = cx.new(|cx| AutomationModel::new_in(app.clone(), Some(project), cx));
 
         editor.update(cx, |editor, cx| {
             assert_eq!(editor.machines_account(cx), in_work);
-            // A reply for the Default Account, read before, comes late.
             let home_choice = AccountChoice::Account(home.parse().unwrap());
             editor.take_machines(
                 home_choice,
@@ -189,8 +190,6 @@ mod tests {
             );
             assert_eq!(editor.account_machines().len(), 1);
 
-            // Leaving the Project moves it to the Default Account, This
-            // Machine only here: the Work roster and its picks go.
             editor.edit(|draft| draft.machines = Some(RunMachinesSpec::Every), cx);
             editor.edit(|draft| draft.set_project(None), cx);
             assert_eq!(editor.machines_account(cx), AccountChoice::ThisMachineOnly);
@@ -210,18 +209,8 @@ mod tests {
         let runtime = runtime::start().unwrap();
         let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
         let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap();
-        let in_account = |account| ProjectInfo {
-            id: project,
-            name: "Things".to_owned(),
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            conflicts: Vec::new(),
-            places: Vec::new(),
-            account,
-            ensemblr_projects: Vec::new(),
-        };
         app.update(cx, |app, cx| {
-            app.projects_loaded(vec![in_account(in_home)], cx);
+            app.projects_loaded(vec![project_in(project, in_home)], cx);
         });
         let editor = cx.new(|cx| AutomationModel::new_in(app.clone(), Some(project), cx));
         editor.update(cx, |editor, cx| {
@@ -230,14 +219,12 @@ mod tests {
                 vec![entry(home, "0190f0e2-6c1e-7b1a-9f00-000000000001")],
                 cx,
             );
-            // This Machine alone, by its Home Machine id.
             editor.switch_every_machine(false, cx);
             assert!(editor.draft().machines.is_some());
         });
 
-        // The sidebar moves the Project to Work.
         app.update(cx, |app, cx| {
-            app.projects_loaded(vec![in_account(in_work)], cx);
+            app.projects_loaded(vec![project_in(project, in_work)], cx);
         });
 
         editor.update(cx, |editor, cx| {

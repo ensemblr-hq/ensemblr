@@ -30,6 +30,8 @@ use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 use tokio::time;
 
+use crate::plain_text::plain_text;
+
 /// How long what it printed last gets to arrive once it has exited. A
 /// browser it started can hold the pipes open for much longer.
 const OUTPUT_GRACE: Duration = Duration::from_millis(200);
@@ -124,8 +126,6 @@ pub enum EndKind {
     WaitFailed(String),
     /// The task waiting for it was lost. Why.
     Lost(String),
-    /// It was stopped, and this is asked for after.
-    Stopped,
 }
 
 /// A run's end, and the last lines the program printed.
@@ -161,7 +161,6 @@ impl ChildEnd {
             )),
             EndKind::WaitFailed(error) => Some(format!("Couldn't wait for {what}: {error}")),
             EndKind::Lost(error) => Some(format!("Lost track of {what}: {error}")),
-            EndKind::Stopped => Some(format!("{what} was stopped.")),
         }
     }
 }
@@ -201,7 +200,7 @@ impl Printed {
 /// A program, running. Dropping it stops it.
 #[derive(Debug)]
 pub struct ChildRun {
-    waiting: Option<JoinHandle<EndKind>>,
+    waiting: JoinHandle<EndKind>,
     printed: Arc<Printed>,
 }
 
@@ -234,8 +233,8 @@ impl ChildRun {
         Ok(Self::watch(command.spawn()?, options))
     }
 
-    /// Waits on `child`, started with every pipe and killed on drop, and
-    /// with a group of its own when `options` ask for one.
+    /// Waits on `child`, started with every pipe and killed on drop, and with a group
+    /// of its own when `options` ask for one. Returns the run.
     pub(crate) fn watch(child: Child, options: RunOptions) -> Self {
         let printed = Arc::new(Printed {
             tail: Mutex::new(VecDeque::new()),
@@ -252,10 +251,7 @@ impl ChildRun {
             .flatten()
             .map(GroupGuard::new);
         let waiting = tokio::spawn(wait(child, options.limit, Arc::clone(&printed), group));
-        Self {
-            waiting: Some(waiting),
-            printed,
-        }
+        Self { waiting, printed }
     }
 
     /// The last lines it printed so far, oldest first: what "Show details"
@@ -265,30 +261,23 @@ impl ChildRun {
         self.printed.snapshot()
     }
 
-    /// Whether it has ended, so [`ChildRun::end`] answers at once.
+    /// Whether it has ended, so [`ChildRun::end`] answers at once. Returns
+    /// the answer.
     #[must_use]
     pub fn is_finished(&self) -> bool {
-        self.waiting.as_ref().is_none_or(JoinHandle::is_finished)
+        self.waiting.is_finished()
     }
 
-    /// Stops it, and returns once the program has been killed.
+    /// Stops it, and returns once the program has been killed. A cancelled
+    /// wait is the expected way for it to end.
     pub async fn stop(mut self) {
-        if let Some(waiting) = self.waiting.take() {
-            waiting.abort();
-            // Cancelled is the expected way for it to end.
-            let _stopped = waiting.await;
-        }
+        self.waiting.abort();
+        let _stopped = (&mut self.waiting).await;
     }
 
-    /// How it ended, once it has.
+    /// How it ended, once it has. Returns the end and the last lines.
     pub async fn end(mut self) -> ChildEnd {
-        let Some(waiting) = self.waiting.take() else {
-            return ChildEnd {
-                kind: EndKind::Stopped,
-                lines: Vec::new(),
-            };
-        };
-        let kind = waiting
+        let kind = (&mut self.waiting)
             .await
             .unwrap_or_else(|error| EndKind::Lost(error.to_string()));
         ChildEnd {
@@ -299,11 +288,11 @@ impl ChildRun {
 }
 
 impl Drop for ChildRun {
+    /// Stops the program if it still runs.
+    ///
+    /// The child is killed on drop, with the task that holds it.
     fn drop(&mut self) {
-        if let Some(waiting) = self.waiting.take() {
-            // The child is killed on drop, with the task that holds it.
-            waiting.abort();
-        }
+        self.waiting.abort();
     }
 }
 
@@ -418,26 +407,10 @@ async fn read_lines(pipe: impl AsyncRead + Unpin, printed: Arc<Printed>) {
     }
 }
 
-/// `line` without colour and cursor codes, cut to [`MAX_LINE`] characters.
+/// Takes the terminal escapes and control characters out of `line`, one line a
+/// program printed. Returns it cut to [`MAX_LINE`] characters.
 fn clean(line: &str) -> String {
-    let mut out = String::with_capacity(line.len().min(MAX_LINE));
-    let mut kept = 0;
-    let mut chars = line.chars().peekable();
-    while let Some(character) = chars.next() {
-        if character == '\u{1b}' && chars.peek() == Some(&'[') {
-            chars.next();
-            // A control sequence ends at its first byte in `@`..=`~`.
-            for next in chars.by_ref() {
-                if ('@'..='~').contains(&next) {
-                    break;
-                }
-            }
-        } else if character != '\r' && kept < MAX_LINE {
-            out.push(character);
-            kept += 1;
-        }
-    }
-    out
+    plain_text(line).chars().take(MAX_LINE).collect()
 }
 
 #[cfg(test)]

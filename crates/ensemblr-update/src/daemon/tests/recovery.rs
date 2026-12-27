@@ -162,15 +162,7 @@ async fn a_local_reverification_failure_keeps_the_offer_retryable() {
     );
     fs::write(&staged.path, "modified fixture").unwrap();
     let answer = worker
-        .install(
-            staged.version,
-            InstallAction::Restart {
-                approved: 0,
-                desktop: None,
-            },
-            || 0,
-            async {},
-        )
+        .install(staged.version, restart(0), || 0, async {})
         .await;
     assert!(matches!(answer, UpdateRestart::Failed { .. }), "{answer:?}");
     assert!(matches!(
@@ -187,15 +179,7 @@ async fn retiring_a_missing_forward_update_wakes_the_worker() {
     let (_folder, worker, staged, installed) = unfinished_forward();
     fs::remove_file(&staged.path).unwrap();
     let answer = worker
-        .install(
-            staged.version,
-            InstallAction::Restart {
-                approved: 0,
-                desktop: None,
-            },
-            || 0,
-            async {},
-        )
+        .install(staged.version, restart(0), || 0, async {})
         .await;
     assert!(matches!(answer, UpdateRestart::Failed { .. }), "{answer:?}");
     assert!(!installed.layout.marker().exists());

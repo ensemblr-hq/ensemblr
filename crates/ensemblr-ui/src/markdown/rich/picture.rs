@@ -35,7 +35,7 @@ pub(crate) const MAX_HEIGHT: f32 = 360.;
 const THUMBNAIL: (f32, f32) = (128., 72.);
 
 /// What *Load image* says.
-pub const LOAD_IMAGE: Msg = msg("ui-markdown-picture-load-image");
+const LOAD_IMAGE: Msg = msg("ui-markdown-picture-load-image");
 /// What a picture on its way says.
 const LOADING: Msg = msg("ui-markdown-picture-loading");
 /// The play button's tooltip.

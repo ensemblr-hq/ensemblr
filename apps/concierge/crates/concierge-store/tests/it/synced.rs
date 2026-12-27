@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use crate::common::drop_schemas_10_to_12;
 use crate::common::{deliver, folder, project, project_id, store_at, task, task_id};
 use concierge_core::{FolderMode, MachineId, Output, OutputChange, SessionId};
 use concierge_event::{
@@ -633,6 +634,8 @@ fn an_output_says_which_machine_recorded_it_last() {
     );
 }
 
+/// Schema 9 had none of what schemas 10 to 12 added, and projections folded
+/// the way fold 10 did.
 #[test]
 fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
     let (directory, mut store, _) = store_at(1_000);
@@ -657,44 +660,16 @@ fn a_database_from_before_replication_takes_it_on_and_fills_it_from_the_log() {
         ])
         .unwrap();
     drop(store);
-    // What schema 9 had: none of what schemas 10 to 12 added, and
-    // projections folded the way fold 10 did.
     let path = directory.path().join("concierge.db");
-    rusqlite::Connection::open(&path)
-        .unwrap()
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    drop_schemas_10_to_12(&connection);
+    connection
         .execute_batch(
-            "ALTER TABLE events DROP COLUMN seal;
-             ALTER TABLE tasks DROP COLUMN epoch;
-             DROP TABLE sealed_keys;
-             DROP TABLE task_keys;
-             DROP TABLE pending_events;
-             ALTER TABLE outputs DROP COLUMN machine;
-             DROP TABLE event_scopes;
-             DROP TABLE folders;
-             DROP TABLE folder_places;
-             DROP TABLE scratch_files;
-             DROP TABLE session_parts;
-             DROP TABLE project_files;
-             DROP TABLE project_blobs;
-             DROP TABLE file_hashes;
-             DROP TABLE machine_accounts;
-             DROP TABLE collaborators;
-             ALTER TABLE tasks DROP COLUMN owner;
-             ALTER TABLE tasks DROP COLUMN owner_email;
-             ALTER TABLE deleted_tasks DROP COLUMN owner;
-             ALTER TABLE tasks DROP COLUMN conversation_started;
-             DROP TABLE skills;
-             DROP TABLE streams;
-             DROP TABLE sources;
-             DROP TABLE homes;
-             DROP TABLE home_arrivals;
-             DROP TABLE picks;
-             DROP TABLE removals;
-             DROP TABLE forgetting;
-             UPDATE meta SET value = '10' WHERE key = 'projections';
+            "UPDATE meta SET value = '10' WHERE key = 'projections';
              PRAGMA user_version = 9;",
         )
         .unwrap();
+    drop(connection);
 
     let store = concierge_store::Store::open(&path).unwrap();
     let reader = store.reader().unwrap();

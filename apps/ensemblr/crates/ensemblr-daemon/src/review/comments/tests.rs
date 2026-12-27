@@ -45,7 +45,7 @@ async fn an_agent_resolves_one_way_and_what_it_cant_resolve_is_one_bucket() {
     )
     .await
     .unwrap()[0];
-    resolve(shared, workspace, vec![ids[1]], CommentAuthor::User, false)
+    resolve(shared, workspace, vec![ids[1]], CommentAuthor::User)
         .await
         .unwrap();
     ops::answer(
@@ -64,7 +64,6 @@ async fn an_agent_resolves_one_way_and_what_it_cant_resolve_is_one_bucket() {
         workspace,
         vec![ids[0], ids[1], ids[2], foreign, unknown],
         agent.clone(),
-        true,
     )
     .await
     .unwrap();
@@ -172,6 +171,78 @@ async fn a_comment_whose_line_was_edited_or_whose_file_went_is_outdated() {
 
     assert_eq!(edited, ensemblr_core::review::anchor::Placement::Outdated);
     assert_eq!(gone, ensemblr_core::review::anchor::Placement::Outdated);
+}
+
+#[tokio::test]
+async fn a_comment_comes_back_with_its_file_restored_byte_for_byte() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    let lib = world.worktree.join("lib.rs");
+    std::fs::write(&lib, LIB).unwrap();
+    let mut comment = new(Some(4), "here");
+    comment.path = RepoPath::parse("lib.rs").unwrap();
+    let id = add(shared, workspace, CommentAuthor::User, vec![comment])
+        .await
+        .unwrap()[0];
+    std::fs::remove_file(&lib).unwrap();
+    super::positions::relocate(shared, workspace, |_| true).await;
+    std::fs::write(&lib, LIB).unwrap();
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    let comment = shared
+        .review
+        .records
+        .read(workspace, |state| state.comments[&id].clone());
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        ensemblr_core::review::anchor::Placement::At { line: 4 }
+    );
+}
+
+#[tokio::test]
+async fn a_comment_on_one_of_two_identical_lines_comes_back_in_identical_bytes() {
+    let world = World::new().await;
+    let (shared, workspace) = (&world.shared, world.workspace);
+    let twins = world.worktree.join("twins.txt");
+    std::fs::write(&twins, "same\nsame\n").unwrap();
+    let mut comment = new(Some(1), "here");
+    comment.path = RepoPath::parse("twins.txt").unwrap();
+    let id = add(shared, workspace, CommentAuthor::User, vec![comment])
+        .await
+        .unwrap()[0];
+    std::fs::remove_file(&twins).unwrap();
+    super::positions::relocate(shared, workspace, |_| true).await;
+    std::fs::write(&twins, "same\nsame\n").unwrap();
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    let comment = shared
+        .review
+        .records
+        .read(workspace, |state| state.comments[&id].clone());
+    let at_one = ensemblr_core::review::anchor::Placement::At { line: 1 };
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        at_one
+    );
+
+    let stale = super::positions::Position {
+        content: comment.anchor.content,
+        line: None,
+        placement: ensemblr_core::review::anchor::Placement::Outdated,
+    };
+    crate::state::lock(&shared.review.comments.positions)
+        .entry(workspace)
+        .or_default()
+        .insert(id, stale);
+
+    super::positions::relocate(shared, workspace, |_| true).await;
+
+    assert_eq!(
+        super::positions::placement(shared, workspace, &comment),
+        at_one
+    );
 }
 
 #[tokio::test]

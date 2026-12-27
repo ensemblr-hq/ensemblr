@@ -112,6 +112,8 @@ moving-refused-hash-mismatch = 檔案在傳輸過程中有變動。未移動任�
 # What a refusal says, for the dialog's alert and the failure toast. Case: out-of-order-unknown-committed.
 moving-refused-out-of-order-unknown-committed = 兩部電腦的移動狀態不一致。未移動任何內容，請再試一次。
 # What a refusal says, for the dialog's alert and the failure toast.
+moving-refused-names-collide = { $machine } 無法區分 { $first } 與 { $second }。未移動任何內容。請重新命名其中一個檔案，再試一次。
+# What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-has-child-worktrees = { $workspace } 有子工作樹。請先將它們合併回根工作樹或捨棄，再移動。
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = 移動失敗：{ $reason }。未移動任何內容。

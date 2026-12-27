@@ -44,7 +44,6 @@ pub struct TerminalConfig {
     /// How much scrollback each terminal keeps, in megabytes of cells: the
     /// daemon turns it into lines at the terminal's width.
     pub scrollback_mb: u16,
-    /// The font.
     pub font: TerminalFont,
 }
 

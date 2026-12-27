@@ -6,24 +6,22 @@
 //! Ignored, and skips without the variable; `check` and CI never run it.
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::str::FromStr as _;
+use std::time::{Duration, Instant};
 
+use crate::review_live_gh::{open_workspace, review};
+use crate::support::live_forge::{assert_fast_forwarded, command_with, delete_remote_branch};
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::paths::Places;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::{LocalBaseSync, MergeMethod, MergeOutcome};
-use ensemblr_daemon::Config;
+use ensemblr_core::review::pr::{Check, CheckState};
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_protocol::{
-    NewWorkspace, Request, Response, ReviewRequest, ReviewResponse, SourceRequest,
-};
+use ensemblr_protocol::{Request, Response, ReviewRequest, ReviewResponse};
+use serde_json::Value;
 
 /// Splits the configured `repository` into its authority and project path.
 /// Defaults a bare owner/path to gitlab.com and panics on malformed addresses.
@@ -42,35 +40,15 @@ fn repository_parts(repository: &str) -> (String, String) {
     ensemblr_core::project_key::authority_and_path(&address).unwrap()
 }
 
-/// Runs `program` with `args` in `dir`, removing inherited agent variables,
-/// and returns trimmed stdout. Panics when the command fails.
+/// [`live_forge::command`](command_with), with `GITLAB_HOST` set for `glab` to
+/// the host of `ENSEMBLR_LIVE_GLAB_REPO`.
 fn command(program: &str, dir: &Path, args: &[&str]) -> String {
-    let mut command = Command::new(program);
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            command.env_remove(name);
-        }
+    if program != "glab" {
+        return command_with(program, dir, args, &[]);
     }
-    if program == "glab" {
-        let repository = std::env::var("ENSEMBLR_LIVE_GLAB_REPO").unwrap();
-        let (host, _) = repository_parts(&repository);
-        command.env("GITLAB_HOST", host);
-    }
-    let output = command.current_dir(dir).args(args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{program} {args:?} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-/// Sends request to daemon and returns its review response.
-async fn review(daemon: &InProcess, request: ReviewRequest) -> ReviewResponse {
-    match daemon.request(Request::Review(request)).await {
-        Ok(Response::Review(answer)) => answer,
-        other => panic!("a review request answered {other:?}"),
-    }
+    let repository = std::env::var("ENSEMBLR_LIVE_GLAB_REPO").unwrap();
+    let (host, _) = repository_parts(&repository);
+    command_with(program, dir, args, &[("GITLAB_HOST", &host)])
 }
 
 /// Clones `repository` into `top` and returns its checkout and default branch.
@@ -99,116 +77,158 @@ fn clone(repository: &str, top: &Path) -> (PathBuf, String) {
     (root, default)
 }
 
-/// Opens an in-process daemon in `top` with `root` as its Project and a committed
-/// Workspace. Returns the daemon, Workspace id, branch and worktree; panics on failure.
-async fn open_workspace(top: &Path, root: &Path) -> (InProcess, WorkspaceId, String, PathBuf) {
-    let config = Config {
-        git_env: vec![(OsString::from("GIT_CONFIG_NOSYSTEM"), OsString::from("1"))],
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    };
-    let daemon = InProcess::open(config).unwrap();
-    let project = match daemon
-        .request(Request::AddProject {
-            path: root.to_owned(),
-        })
-        .await
-    {
-        Ok(Response::Project { project }) => project,
-        other => panic!("adding the live Project answered {other:?}"),
-    };
-    let new = NewWorkspace {
-        id: None,
-        project: project.id,
-        source: SourceRequest::DefaultBranch,
-        base: None,
-        name: None,
-        prompt: None,
-    };
-    let Ok(Response::Workspace { summary, .. }) =
-        daemon.request(Request::CreateWorkspace(new)).await
-    else {
-        panic!("no Workspace");
-    };
-    let branch = summary.branch.as_str().to_owned();
-    let listed = command("git", root, &["worktree", "list", "--porcelain"]);
-    let mut path = None;
-    let mut worktree = None;
-    for line in listed.lines() {
-        if let Some(found) = line.strip_prefix("worktree ") {
-            path = Some(PathBuf::from(found));
-        } else if line == format!("branch refs/heads/{branch}") {
-            worktree.clone_from(&path);
+/// The longest the daemon may trail GitLab in showing that a pipeline passed
+/// (phase 28).
+const STATUS_LAG: Duration = Duration::from_secs(15);
+
+/// The longest a pipeline, and then the merge request, may take to be ready.
+const READY_DEADLINE: Duration = Duration::from_mins(10);
+
+/// Every item of the list `api` answers at `path`, read page by page until one
+/// comes back short. Panics on an answer that is no list.
+fn every_page(api: impl Fn(String) -> Value, path: &str) -> Vec<Value> {
+    let mut items = Vec::new();
+    for page in 1.. {
+        let batch = api(format!("{path}?per_page=100&page={page}"));
+        let batch = batch.as_array().unwrap();
+        items.extend_from_slice(batch);
+        if batch.len() < 100 {
+            break;
         }
     }
-    let worktree = worktree.expect("the Workspace's worktree");
-    std::fs::write(worktree.join("ensemblr-live.txt"), format!("{branch}\n")).unwrap();
-    command("git", &worktree, &["add", "."]);
-    command(
-        "git",
-        &worktree,
-        &["commit", "--quiet", "--message", "Ensemblr's live test"],
-    );
-    (daemon, summary.id, branch, worktree)
+    items
 }
 
-/// Waits for `workspace` merge blockers through `daemon` while reading current
-/// pipeline jobs on `repository` from `worktree`. Panics after ten minutes.
-async fn pipeline_ready(
+/// Whether `checks` shows each of GitLab's `jobs`, found by its link, in the
+/// state its status and `allow_failure` call for. Panics on a job without a
+/// link.
+fn shows(checks: &[Check], jobs: &[Value]) -> bool {
+    jobs.iter().all(|job| {
+        let state = match job["status"].as_str() {
+            Some("success") => CheckState::Pass,
+            Some("failed") if job["allow_failure"] == true => CheckState::Warning,
+            Some("failed") => CheckState::Fail,
+            Some("manual") => CheckState::Manual,
+            Some("canceled" | "canceling") => CheckState::Cancelled,
+            Some("skipped") => CheckState::Skipped,
+            _ => CheckState::Pending,
+        };
+        let link = job["web_url"].as_str().unwrap();
+        checks
+            .iter()
+            .any(|check| check.state == state && check.link.as_deref() == Some(link))
+    })
+}
+
+#[test]
+fn an_allowed_failure_is_shown_only_as_a_warning() {
+    let jobs = [serde_json::json!({
+        "status": "failed",
+        "allow_failure": true,
+        "web_url": "https://gitlab.example/job/1",
+    })];
+    let check = |state| Check {
+        name: "lint".to_owned(),
+        state,
+        required: None,
+        link: Some("https://gitlab.example/job/1".to_owned()),
+        workflow: None,
+    };
+
+    assert!(shows(&[check(CheckState::Warning)], &jobs));
+    assert!(!shows(&[check(CheckState::Pending)], &jobs));
+    assert!(!shows(&[], &jobs));
+}
+
+/// Waits for GitLab to pass the pipeline of `workspace`'s merge request on
+/// `repository`, read from `worktree`, and for `daemon`'s checks to show every
+/// job and bridge of it in the state GitLab gives it. A project without a
+/// `.gitlab-ci.yml` or a pipeline has nothing to show. Panics after
+/// [`READY_DEADLINE`], when the checks trail the pass by [`STATUS_LAG`], or
+/// when a passed pipeline lists no job.
+async fn pipeline_shown(
     daemon: &InProcess,
     workspace: WorkspaceId,
     repository: &str,
     worktree: &Path,
 ) {
-    use std::time::{Duration, Instant};
     let (host, project) = repository_parts(repository);
     let encoded: String = url::form_urlencoded::byte_serialize(project.as_bytes()).collect();
-    let deadline = Instant::now() + Duration::from_mins(10);
+    let api = |path: String| -> Value {
+        let args = ["api", "--hostname", &host, &path];
+        serde_json::from_str(&command("glab", worktree, &args)).unwrap()
+    };
+    let deadline = Instant::now() + READY_DEADLINE;
     let expects_ci = worktree.join(".gitlab-ci.yml").exists();
+    let number = daemon.pull_request(workspace).await.unwrap().pr.number;
+    let mut passed: Option<(Vec<Value>, Instant)> = None;
+    loop {
+        if passed.is_none() {
+            let mr = api(format!("projects/{encoded}/merge_requests/{number}"));
+            let pipeline = &mr["head_pipeline"];
+            if pipeline.is_null() && !expects_ci {
+                return;
+            }
+            if pipeline["status"] == "success" {
+                let seen = Instant::now();
+                let jobs: Vec<Value> = ["jobs", "bridges"]
+                    .iter()
+                    .flat_map(|kind| {
+                        let path = format!(
+                            "projects/{}/pipelines/{}/{kind}",
+                            pipeline["project_id"], pipeline["id"]
+                        );
+                        every_page(api, &path)
+                    })
+                    .collect();
+                assert!(!jobs.is_empty(), "a passed pipeline lists no job");
+                passed = Some((jobs, seen));
+            }
+        }
+        assert_eq!(
+            daemon
+                .request(Request::Review(ReviewRequest::RefreshPullRequest {
+                    workspace
+                }))
+                .await,
+            Ok(Response::Done)
+        );
+        if let Some((jobs, seen)) = &passed {
+            let checks = daemon.pull_request(workspace).await.unwrap().checks;
+            let shown = shows(&checks, jobs);
+            assert!(
+                seen.elapsed() <= STATUS_LAG,
+                "the daemon trails GitLab's passed pipeline: {checks:?}"
+            );
+            if shown {
+                return;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pipeline did not pass within {READY_DEADLINE:?}"
+        );
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
+/// Waits until `daemon`'s merge preview of `workspace` has no blocker. Panics
+/// after [`READY_DEADLINE`].
+async fn merge_ready(daemon: &InProcess, workspace: WorkspaceId) {
+    let deadline = Instant::now() + READY_DEADLINE;
     loop {
         let ReviewResponse::MergePreview { preview } =
             review(daemon, ReviewRequest::PreviewMerge { workspace }).await
         else {
             panic!("no preview");
         };
-        let path = format!("projects/{encoded}/merge_requests/{}", preview.pr.number);
-        let mr: serde_json::Value = serde_json::from_str(&command(
-            "glab",
-            worktree,
-            &["api", "--hostname", &host, &path],
-        ))
-        .unwrap();
-        if let Some(pipeline) = mr.get("head_pipeline").filter(|p| p.is_object()) {
-            let pid = pipeline["project_id"]
-                .as_u64()
-                .unwrap_or_else(|| mr["source_project_id"].as_u64().unwrap());
-            let id = pipeline["id"].as_u64().unwrap();
-            let jobs: Vec<serde_json::Value> = serde_json::from_str(&command(
-                "glab",
-                worktree,
-                &[
-                    "api",
-                    "--hostname",
-                    &host,
-                    &format!("projects/{pid}/pipelines/{id}/jobs?per_page=100"),
-                ],
-            ))
-            .unwrap();
-            eprintln!(
-                "GitLab pipeline {}: {} jobs, status {}",
-                id,
-                jobs.len(),
-                pipeline["status"]
-            );
-            if preview.blockers.is_empty() {
-                return;
-            }
-        } else if !expects_ci && preview.blockers.is_empty() {
+        if preview.blockers.is_empty() {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "required checks did not pass within 600 seconds"
+            "the merge request stayed blocked: {:?}",
+            preview.blockers
         );
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
@@ -223,15 +243,6 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
         return;
     };
     let temp = tempfile::tempdir().unwrap();
-    let repository = if repository
-        .split('/')
-        .next()
-        .is_some_and(|host| host.contains('.'))
-    {
-        repository
-    } else {
-        format!("gitlab.com/{repository}")
-    };
     let (root, default) = clone(&repository, temp.path());
     let (daemon, workspace, branch, worktree) = open_workspace(temp.path(), &root).await;
 
@@ -263,7 +274,8 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
             .await,
         Ok(Response::Done)
     );
-    pipeline_ready(&daemon, workspace, &repository, &worktree).await;
+    pipeline_shown(&daemon, workspace, &repository, &worktree).await;
+    merge_ready(&daemon, workspace).await;
     let ReviewResponse::MergePreview { preview } =
         review(&daemon, ReviewRequest::PreviewMerge { workspace }).await
     else {
@@ -291,28 +303,8 @@ async fn a_branch_is_pushed_opened_checked_merged_and_its_base_fast_forwarded() 
     else {
         panic!("the merge answered {merged:?}");
     };
-    let mut delete = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
-            delete.env_remove(name);
-        }
-    }
-    let _deleted = delete
-        .current_dir(&root)
-        .args(["push", "--quiet", "origin", "--delete", &branch])
-        .status();
+    delete_remote_branch(&root, &branch);
     assert_eq!(base, LocalBaseSync::FastForwarded);
-    assert_eq!(
-        command(
-            "git",
-            &root,
-            &["rev-parse", &format!("refs/heads/{default}")]
-        ),
-        command(
-            "git",
-            &root,
-            &["rev-parse", &format!("refs/remotes/origin/{default}")]
-        )
-    );
+    assert_fast_forwarded(&root, &default);
     daemon.close();
 }

@@ -2,12 +2,11 @@
 //! `json` block and an inline span, after `theme::apply` with that family.
 
 use ensemblr_client::SessionState;
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::theme::{self, CodeTheme, Contrast, Look, Palette};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use super::composer::{MakeTimeline, timeline_window};
 use super::fixtures;
 use super::timeline::app;
@@ -59,12 +58,6 @@ fn themed(code: CodeTheme, chrome: Chrome, window: &mut Window, cx: &mut App) ->
 
 /// One scene per code theme family.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("timeline-code-theme-catppuccin", |c, w, cx| {
             themed(CodeTheme::Catppuccin, c, w, cx)

@@ -23,7 +23,6 @@ use std::path::{Path, PathBuf};
 
 use concierge_core::{
     AccessLevel, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, Harness, Task,
-    WorkingDirectory,
 };
 use concierge_event::{AutomationEvent, Event, ProjectEvent};
 use concierge_protocol::{
@@ -341,8 +340,9 @@ impl Shown {
     }
 }
 
-/// What a report about `scope` shows: the entries that apply where its
-/// Tasks run. A Project that went missing shows what applies everywhere.
+/// What a report about `scope` shows, from `reader` and `layout`: the
+/// entries that apply where its Tasks run. A Project that went missing shows
+/// what applies everywhere.
 fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Shown, StoreError> {
     let in_project = |project| -> Result<Shown, StoreError> {
         Ok(reader.project(project)?.map_or(Shown::Everywhere, |found| {
@@ -363,12 +363,12 @@ fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Show
         }
         ConnectorScope::Task { task } => match reader.task(task)? {
             Some(summary) => {
-                let project = match summary.task.project() {
-                    Some(project) => reader.project(project)?,
-                    None => None,
-                };
-                Ok(working_directory(layout, &summary.task, project.as_ref())
-                    .map_or(Shown::Everywhere, Shown::In))
+                if let Some(project) = summary.task.project()
+                    && reader.project(project)?.is_none()
+                {
+                    return Ok(Shown::Everywhere);
+                }
+                Ok(Shown::In(layout.working_directory(&summary.task)))
             }
             None => Ok(Shown::Everywhere),
         },
@@ -392,20 +392,6 @@ fn gets_codex_apps(reader: &Reader, scope: ConnectorScope) -> Result<bool, Store
 /// Whether `entry` is an app of the user's Codex account.
 fn is_codex_app(entry: &CatalogEntry) -> bool {
     matches!(entry.transport, CatalogTransport::CodexApp { .. })
-}
-
-/// Where `task`, in `project` when it is in one, runs its `claude`, as
-/// its launch decides; `None` for a Task whose Project is missing.
-pub(crate) fn working_directory(
-    layout: &Layout,
-    task: &Task,
-    project: Option<&concierge_core::Project>,
-) -> Option<PathBuf> {
-    match task.working_directory() {
-        WorkingDirectory::Home => Some(layout.home().to_owned()),
-        WorkingDirectory::Scratch => Some(layout.scratch(task.id())),
-        WorkingDirectory::Project(_) => project.map(|project| layout.project_directory(project)),
-    }
 }
 
 /// What a request about `scope` fails with when the daemon doesn't know

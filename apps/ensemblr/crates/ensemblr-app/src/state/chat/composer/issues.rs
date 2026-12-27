@@ -127,8 +127,9 @@ impl ComposerState {
             .map(|info| info.forge)
     }
 
-    /// The Workspace's own pull request, from its pill and number, and the
-    /// issue it was made from, from its detail while it is loaded.
+    /// Returns the Workspace's own pull request, from its pill and number,
+    /// and the issue it was made from, from its detail while `cx` has it
+    /// loaded.
     fn own(&self, cx: &App) -> Own {
         let app = self.app.read(cx);
         let source = app
@@ -136,11 +137,7 @@ impl ComposerState {
             .get(&app.key(self.workspace))
             .and_then(|model| model.read(cx).detail())
             .map(|detail| &detail.source);
-        let forge = self
-            .project(cx)
-            .and_then(|project| app.store().project(project))
-            .and_then(|project| project.forge.as_ref())
-            .map(|info| info.forge);
+        let forge = self.project_forge(cx);
         let pull = app
             .store()
             .workspace(self.workspace)

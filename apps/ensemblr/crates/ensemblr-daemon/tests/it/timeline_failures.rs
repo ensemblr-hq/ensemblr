@@ -17,13 +17,13 @@ use std::time::Duration;
 use crate::support::sessions::World as SessionWorld;
 use crate::support::timeline::{World, ended, until, world};
 use ensemblr_client::{Client, SessionChange, SessionEvent, SessionState, SessionView};
-use ensemblr_core::SessionId;
 use ensemblr_core::failure::{ContinueBy, DetailSource};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::ModeChange;
 use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TurnFailure};
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
@@ -194,7 +194,7 @@ async fn stop_a_stream(restart: bool) {
 async fn afk_and_the_switch_yield_to_a_message_that_reaches_the_session_first() {
     let world = world(1.0, &[("reset", RESET)]).await;
     let client = &world.client;
-    let session = failed_at_reset(&world).await;
+    let session = failed_at_reset(&world.client, world.workspace).await;
 
     client
         .set_session_modes(session, ModeChange::Afk(true))
@@ -237,7 +237,7 @@ async fn afk_and_the_switch_yield_to_a_message_that_reaches_the_session_first() 
 #[tokio::test]
 async fn daemon_restart_drops_the_timer_but_the_user_can_arm_the_failure_again() {
     let world = world(1.0, &[("reset", RESET)]).await;
-    let session = failed_at_reset(&world).await;
+    let session = failed_at_reset(&world.client, world.workspace).await;
     world
         .client
         .set_session_modes(session, ModeChange::Afk(true))
@@ -272,12 +272,12 @@ async fn daemon_restart_drops_the_timer_but_the_user_can_arm_the_failure_again()
     daemon.shutdown().await;
 }
 
-/// Returns the id of a fresh Session after its first turn has a reported reset.
-async fn failed_at_reset(world: &World) -> SessionId {
-    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
-    let session = world
-        .client
-        .start_session(world.workspace, "fake/reset", "go")
+/// Returns the id of a fresh Session, started through `client` in `workspace`,
+/// after its first turn has a reported reset.
+async fn failed_at_reset(client: &Client, workspace: WorkspaceId) -> SessionId {
+    let mut summaries = client.subscribe_workspaces().await.unwrap();
+    let session = client
+        .start_session(workspace, "fake/reset", "go")
         .await
         .unwrap()
         .id;
@@ -401,22 +401,7 @@ async fn scripted_reset(after: &str) -> SessionWorld {
 
 /// Opens a Session in `world`, applies `mode` and arms Continue for `by` after the first failure.
 async fn arm_after_failure(world: &SessionWorld, by: ContinueBy, mode: ModeChange) -> SessionId {
-    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
-    let session = world
-        .client
-        .start_session(world.workspace, "fake/reset", "go")
-        .await
-        .unwrap()
-        .id;
-    until(&mut summaries, session, |summary| {
-        matches!(
-            summary.state,
-            SessionState::Failed {
-                failure: TurnFailure::RateLimit { resets_at: Some(_) }
-            }
-        )
-    })
-    .await;
+    let session = failed_at_reset(&world.client, world.workspace).await;
     world.client.set_session_modes(session, mode).await.unwrap();
     if by == ContinueBy::User {
         world.client.continue_at_reset(session, true).await.unwrap();

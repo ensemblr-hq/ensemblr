@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, v_flex};
 
-use super::Sidebar;
+use super::{OpenPopover, Sidebar};
 use crate::command::OpenNotification;
 use crate::model::notifications::Notification;
 use crate::state::app::AppState;
@@ -62,8 +62,10 @@ pub(super) fn bell(
         ensemblr_ui::chrome::overlay(Popover::new("inbox-popover"), cx)
             .anchor(Anchor::BottomLeft)
             .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-            .open(sidebar.inbox_open)
-            .on_open_change(cx.listener(|this, open: &bool, _, cx| this.set_inbox_open(*open, cx)))
+            .open(sidebar.popover == Some(OpenPopover::Inbox))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.set_popover_open(OpenPopover::Inbox, *open, cx);
+            }))
             .trigger(trigger)
             .content({
                 let sidebar = cx.entity().downgrade();
@@ -123,8 +125,9 @@ fn panel(
 }
 
 /// One message as a ghost [`Button`], so Tab reaches it and Enter or Space
-/// opens it as for any button: its Workspace, its text and why. Opening it
-/// closes the popover.
+/// opens it as for any button: `note`'s text and why under the `workspace`
+/// label, in `cx`'s theme colours. Opening it dispatches the open action,
+/// then closes the popover through the weak `sidebar` handle.
 fn row(
     note: &Notification,
     workspace: &str,
@@ -168,7 +171,9 @@ fn row(
         window.dispatch_action(Box::new(OpenNotification { id: id.clone() }), cx);
         let sidebar = sidebar.clone();
         cx.defer(move |cx| {
-            let _gone = sidebar.update(cx, |this, cx| this.set_inbox_open(false, cx));
+            let _gone = sidebar.update(cx, |this, cx| {
+                this.set_popover_open(OpenPopover::Inbox, false, cx);
+            });
         });
     })
     .into_any_element()

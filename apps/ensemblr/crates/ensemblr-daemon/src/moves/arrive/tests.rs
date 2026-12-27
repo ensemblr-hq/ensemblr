@@ -25,36 +25,12 @@ use ensemblr_protocol::{BlobChunk, MoveFailure, MoveManifest, Request, Response,
 
 use super::{apply, commit, discard, pending, receive, recovered, staging_dir, write};
 use crate::config::{Config, Homes};
+use crate::git::read::tests::git;
 use crate::moves::ledger::{self, InState};
 use crate::moves::pack::{Digest, Kind, Writer};
 use crate::moves::state::{LocalRows, MovedEvent, MovedState};
 use crate::ops;
 use crate::shared::Shared;
-
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
-];
-
-/// Runs git in `dir`, printing what it prints.
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .envs(GIT_ENV)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
 
 /// A target daemon with one Project, and everything a Move brings.
 struct World {
@@ -88,7 +64,7 @@ async fn target(top: &Path) -> (Arc<Shared>, ProjectId, PathBuf, Homes) {
     };
     let config = Config {
         gh: top.join("no-gh"),
-        git_env: GIT_ENV
+        git_env: crate::GIT_ENV
             .iter()
             .map(|(name, value)| (OsString::from(name), OsString::from(value)))
             .collect(),
@@ -333,9 +309,13 @@ impl World {
 
     /// Receives the package whole, in chunks of `piece` bytes.
     async fn send(&self, piece: usize) {
-        receive(&self.shared, self.manifest(), self.project)
-            .await
-            .unwrap();
+        self.send_as(self.manifest(), piece).await;
+    }
+
+    /// Receives the package whole under `manifest`, in chunks of `piece`
+    /// bytes.
+    async fn send_as(&self, manifest: MoveManifest, piece: usize) {
+        receive(&self.shared, manifest, self.project).await.unwrap();
         let mut offset = 0_u64;
         for part in self.package.0.chunks(piece) {
             let chunk = BlobChunk::new(offset, part);
@@ -346,6 +326,30 @@ impl World {
         assert_eq!(offset, self.package.1.size);
     }
 
+    /// Rebuilds the package from the same bundle and ids, with `state` and no
+    /// transcript.
+    fn repackage(&mut self, state: &MovedState) {
+        let top = fs::canonicalize(self.directory.path()).unwrap();
+        self.package = package_of(
+            &top.join("out.bundle"),
+            state,
+            (self.session, self.conversation),
+            false,
+        );
+    }
+
+    /// The folder `Apply` will choose for the Workspace, and the folder Claude
+    /// Code's transcripts for it go in, made.
+    fn chosen_entry(&self) -> (PathBuf, PathBuf) {
+        let name = WorkspaceName::new("Moving").unwrap();
+        let chosen =
+            crate::workspaces::allocate(&self.shared, self.project, self.workspace, &name).unwrap();
+        let entry = ensemblr_sandbox::claude_projects_entry(&self.homes.home, &chosen.path);
+        fs::create_dir_all(&entry).unwrap();
+        (chosen.path, entry)
+    }
+
+    /// The Ensemblr refs the clone holds, one a line.
     fn refs(&self) -> String {
         git(
             &self.root,
@@ -578,16 +582,7 @@ async fn a_package_whose_manifest_names_another_branch_than_its_bundle_is_refuse
     let tip = git(&world.root, &["rev-parse", "feature"]);
     let mut manifest = world.manifest();
     manifest.branch = BranchName::new("fresh").unwrap();
-    receive(&world.shared, manifest, world.project)
-        .await
-        .unwrap();
-    let mut offset = 0_u64;
-    for part in world.package.0.chunks(8192) {
-        let chunk = BlobChunk::new(offset, part);
-        offset = write(&world.shared, world.mv, chunk.offset, &chunk.bytes)
-            .await
-            .unwrap();
-    }
+    world.send_as(manifest, 8192).await;
 
     assert!(matches!(
         apply(&world.shared, world.mv).await,
@@ -603,9 +598,7 @@ async fn a_package_whose_manifest_names_another_branch_than_its_bundle_is_refuse
 #[tokio::test]
 async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
     let mut world = world(false).await;
-    let top = fs::canonicalize(world.directory.path()).unwrap();
     let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
-    // The manifest and the folded Workspace say `feature`; only the record differs.
     let mut state = moved_state((world.workspace, world.session, world.conversation), false);
     state.bundle = Some(ensemblr_core::bundle::BundleRecord {
         part: 0,
@@ -615,15 +608,10 @@ async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
         wip: head,
         prerequisites: Vec::new(),
         refs: Vec::new(),
-        chunks: Vec::new(),
+        chunks: [],
         size: 0,
     });
-    world.package = package_of(
-        &top.join("out.bundle"),
-        &state,
-        (world.session, world.conversation),
-        false,
-    );
+    world.repackage(&state);
     git(&world.root, &["branch", "other", "main"]);
     let before = git(&world.root, &["rev-parse", "other"]);
     world.send(8192).await;
@@ -654,7 +642,6 @@ async fn a_project_with_a_move_on_its_way_in_is_not_removed() {
 #[tokio::test]
 async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_it() {
     let mut world = world(false).await;
-    let top = fs::canonicalize(world.directory.path()).unwrap();
     let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
     let mut state = moved_state((world.workspace, world.session, world.conversation), false);
     state.bundle = Some(ensemblr_core::bundle::BundleRecord {
@@ -668,15 +655,10 @@ async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_
             name: "refs/heads/main".to_owned(),
             tip: head,
         }],
-        chunks: Vec::new(),
+        chunks: [],
         size: 0,
     });
-    world.package = package_of(
-        &top.join("out.bundle"),
-        &state,
-        (world.session, world.conversation),
-        false,
-    );
+    world.repackage(&state);
     let before = git(&world.root, &["rev-parse", "main"]);
     world.send(8192).await;
 
@@ -695,13 +677,11 @@ async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_
 #[tokio::test]
 async fn a_package_naming_a_session_its_workspace_does_not_hold_is_refused() {
     let mut world = world(false).await;
-    let top = fs::canonicalize(world.directory.path()).unwrap();
     let mut state = moved_state((world.workspace, world.session, world.conversation), false);
     state
         .sessions
         .push(SessionId::from_uuid(uuid::Uuid::now_v7()));
-    let ids = (world.session, world.conversation);
-    world.package = package_of(&top.join("out.bundle"), &state, ids, false);
+    world.repackage(&state);
     world.send(8192).await;
     let applied = apply(&world.shared, world.mv).await;
     assert!(matches!(applied, Err(MoveFailure::Failed { .. })));
@@ -770,7 +750,7 @@ async fn a_package_without_a_record_fetches_the_base_branch_its_bundle_builds_on
     let lacks = Command::new("git")
         .args(["cat-file", "-e", &format!("{newer}^{{commit}}")])
         .current_dir(&world.root)
-        .envs(GIT_ENV)
+        .envs(crate::GIT_ENV)
         .status()
         .unwrap();
     assert!(
@@ -789,18 +769,12 @@ async fn a_package_without_a_record_fetches_the_base_branch_its_bundle_builds_on
 async fn discard_after_apply_leaves_no_worktree_no_ref_no_branch_and_puts_a_transcript_back() {
     let world = world(true).await;
     world.send(8192).await;
-    // Where the transcript will go: the folder `Apply` will choose, which a
-    // Claude Code entry is named after.
-    let name = WorkspaceName::new("Moving").unwrap();
-    let chosen =
-        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
-    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
-    fs::create_dir_all(&entry).unwrap();
+    let (chosen, entry) = world.chosen_entry();
     let old = entry.join(format!("{}.jsonl", world.conversation.uuid()));
     fs::write(&old, "the old transcript\n").unwrap();
 
     let worktree = apply(&world.shared, world.mv).await.unwrap();
-    assert_eq!(worktree, chosen.path);
+    assert_eq!(worktree, chosen);
     assert_eq!(fs::read_to_string(&old).unwrap(), "{\"type\":\"user\"}\n");
 
     assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
@@ -830,11 +804,7 @@ async fn discard_after_apply_leaves_no_worktree_no_ref_no_branch_and_puts_a_tran
 async fn a_transcript_place_holding_a_link_is_refused_before_it_is_journaled() {
     let world = world(true).await;
     world.send(8192).await;
-    let name = WorkspaceName::new("Moving").unwrap();
-    let chosen =
-        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
-    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
-    fs::create_dir_all(&entry).unwrap();
+    let (_, entry) = world.chosen_entry();
     let elsewhere = world.directory.path().join("elsewhere.txt");
     fs::write(&elsewhere, "not a transcript\n").unwrap();
     let link = entry.join(format!("{}.jsonl", world.conversation.uuid()));
@@ -850,15 +820,10 @@ async fn a_transcript_place_holding_a_link_is_refused_before_it_is_journaled() {
 async fn a_discard_that_cannot_put_a_transcript_back_leaves_the_arrival_uncommittable() {
     let world = world(true).await;
     world.send(8192).await;
-    let name = WorkspaceName::new("Moving").unwrap();
-    let chosen =
-        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
-    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
-    fs::create_dir_all(&entry).unwrap();
+    let (_, entry) = world.chosen_entry();
     let old = entry.join(format!("{}.jsonl", world.conversation.uuid()));
     fs::write(&old, "the old transcript\n").unwrap();
     apply(&world.shared, world.mv).await.unwrap();
-    // A folder where the transcript goes back: the put-back is refused.
     fs::remove_file(&old).unwrap();
     fs::create_dir(&old).unwrap();
 

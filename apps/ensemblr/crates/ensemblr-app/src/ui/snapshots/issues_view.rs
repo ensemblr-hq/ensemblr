@@ -14,12 +14,11 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{
     IssueState, LinearIssueId, LinearOrganizationId, Person, TeamRef, TrackerIssue, TrackerKey,
 };
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::crowded;
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::View;
 use crate::model::issues::reads::ListRead;
 use crate::model::issues::{IssuesModel, IssuesSaved, KnownTeam, LinkedIssue, OpenIssue};
@@ -31,12 +30,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Returns the Issues snapshot scenes; takes no inputs.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("issues-view", issues_view),
         scene("issues-view-kaneo", |c, w, x| {
@@ -105,18 +98,7 @@ pub(super) fn issues_view_mixed_chosen(
 fn account(n: u8, state: TrackerAccountState) -> LinearAccountInfo {
     let organization_name = if n == 1 { "Acme" } else { "Northstar" };
     LinearAccountInfo {
-        capabilities: ensemblr_core::integrations::IssueCapabilities {
-            label_filter: true,
-            assignee_filter: true,
-            search: true,
-            create: true,
-            update_state: true,
-            container_filter: true,
-            update_assignee: true,
-            update_priority: true,
-            comments: true,
-            assets: true,
-        },
+        capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
         id: format!("00000000-0000-0000-0000-{n:012}").parse().unwrap(),
         organization: LinearOrganizationId::new(format!("org-{n}")),
         organization_name: organization_name.to_owned(),
@@ -241,6 +223,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
             id: team_id(&acme),
             key: "TSC".to_owned(),
             name: "Desktop".to_owned(),
+            organization: None,
             states: vec![
                 StateChoice {
                     id: "started".to_owned(),
@@ -531,7 +514,8 @@ fn linked_issue(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(model, View::Workspace, chrome, window, cx).0
 }
 
-/// Returns a mixed-account scene, opening the Kaneo detail when `detail` is true.
+/// Returns a mixed-account model, opening the Kaneo detail when `detail` is
+/// true.
 pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
     let mut model = fixture(false);
     let mut account =
@@ -560,19 +544,11 @@ pub(crate) fn kaneo_fixture(detail: bool) -> IssuesModel {
         state_name: "In progress".into(),
         ..model.issues[0].clone()
     };
-    let issues = model
-        .issues
-        .iter()
-        .filter(|held| {
-            model.info.as_ref().is_some_and(|info| {
-                info.linear
-                    .iter()
-                    .any(|a| held.account == Some(a.id.into()))
-            })
-        })
-        .cloned()
-        .collect();
-    model.issues = issues;
+    let kept = model
+        .info
+        .as_ref()
+        .and_then(|info| info.linear.first().map(|a| a.id.into()));
+    model.issues.retain(|held| held.account == kept);
     model.issues.insert(0, row.clone());
     model.narrowed.clear();
     model.open = detail.then(|| OpenIssue {

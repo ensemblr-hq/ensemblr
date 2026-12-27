@@ -1,9 +1,9 @@
 //! Dictation: records the microphone and turns speech into text on this
 //! machine (ADR 0027, 0142).
 //!
-//! It runs on Linux and macOS and nowhere else, where every call reports
-//! [`DictationError::Unsupported`]. Audio never leaves the machine; the one
-//! network request is the model's first download.
+//! It runs on Linux and macOS, the platforms both apps ship on. Audio never
+//! leaves the machine; the one network request is the model's first
+//! download.
 //!
 //! - [`Dictation`] owns the model: whether it's on disk, the download that
 //!   puts it there, and the whisper.cpp context, loaded once and reused.
@@ -36,13 +36,6 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as microphone;
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod unsupported;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use unsupported as platform;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-use unsupported as microphone;
-
 use std::env;
 use std::fmt;
 use std::ops::ControlFlow;
@@ -51,7 +44,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use error::DictationError;
-pub use model::{BASE_EN, Model, ModelState};
+pub use model::{BASE_EN, Model, ModelState, partial_path};
 
 /// The longest a recording runs. Capture stops keeping audio past it, which
 /// bounds the memory a forgotten recording takes to a few tens of
@@ -102,7 +95,6 @@ impl Dictation {
     }
 
     /// Whether dictation can run on this machine at all, and if not, why:
-    /// [`DictationError::Unsupported`] off Linux and macOS, or
     /// [`DictationError::UnsupportedProcessor`]. Cheap; the UI asks it to
     /// decide whether to show the microphone button.
     ///
@@ -193,20 +185,21 @@ impl Dictation {
         self.transcriber.transcribe(audio)
     }
 
-    /// Starts recording from the default microphone. Returns once audio is
-    /// flowing, within a few seconds at most.
+    /// Starts recording from the default microphone for `app`, as the
+    /// desktop's mixer names it. Returns once audio is flowing, within a few
+    /// seconds at most.
     ///
     /// # Errors
     ///
     /// [`DictationError::ModelMissing`] before the model is downloaded, and
     /// [`Capture::start`]'s.
-    pub fn start(&self) -> Result<Recording, DictationError> {
+    pub fn start(&self, app: &'static str) -> Result<Recording, DictationError> {
         platform::check_support()?;
         if self.model_state() != ModelState::Ready {
             return Err(DictationError::ModelMissing);
         }
         Ok(Recording {
-            capture: Capture::start()?,
+            capture: Capture::start(app)?,
             transcriber: Arc::clone(&self.transcriber),
         })
     }
@@ -229,17 +222,17 @@ impl fmt::Debug for Capture {
 
 impl Capture {
     /// Starts recording from the default microphone, keeping at most
-    /// [`MAX_RECORDING`]. Returns once audio is flowing, within a few
-    /// seconds at most.
+    /// [`MAX_RECORDING`]. `app` is the recording app's name, which the
+    /// desktop's mixer and microphone indicator show. Returns once audio is
+    /// flowing, within a few seconds at most.
     ///
     /// # Errors
     ///
-    /// [`DictationError::Unsupported`] off Linux and macOS,
     /// [`DictationError::AudioServer`] without `PipeWire`,
     /// [`DictationError::NoMicrophone`] and [`DictationError::Capture`].
-    pub fn start() -> Result<Self, DictationError> {
+    pub fn start(app: &'static str) -> Result<Self, DictationError> {
         Ok(Self {
-            inner: microphone::Capture::start(MAX_RECORDING)?,
+            inner: microphone::Capture::start(app, MAX_RECORDING)?,
         })
     }
 
@@ -349,15 +342,12 @@ mod tests {
     fn recording_needs_the_model_first() {
         let directory = tempfile::tempdir().unwrap();
         let dictation = Dictation::new(directory.path());
-        let refused = dictation.start().unwrap_err();
+        let refused = dictation.start("Concierge").unwrap_err();
         if Dictation::check_support().is_ok() {
             assert!(matches!(refused, DictationError::ModelMissing), "{refused}");
         } else {
             assert!(
-                matches!(
-                    refused,
-                    DictationError::Unsupported | DictationError::UnsupportedProcessor
-                ),
+                matches!(refused, DictationError::UnsupportedProcessor),
                 "{refused}"
             );
         }
@@ -373,28 +363,5 @@ mod tests {
                 Err(DictationError::ModelMissing)
             ));
         }
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    #[test]
-    fn elsewhere_every_call_reports_unsupported() {
-        let directory = tempfile::tempdir().unwrap();
-        let dictation = Dictation::new(directory.path());
-        assert!(matches!(
-            Dictation::check_support(),
-            Err(DictationError::Unsupported)
-        ));
-        assert!(matches!(
-            dictation.download_model(|_, _| std::ops::ControlFlow::Continue(())),
-            Err(DictationError::Unsupported)
-        ));
-        assert!(matches!(
-            dictation.load_model(),
-            Err(DictationError::Unsupported)
-        ));
-        assert!(matches!(
-            dictation.start(),
-            Err(DictationError::Unsupported)
-        ));
     }
 }

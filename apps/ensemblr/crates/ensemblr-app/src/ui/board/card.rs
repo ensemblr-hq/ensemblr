@@ -14,9 +14,10 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, ElementId, Entity, FontWeight,
+    AnyElement, App, AppContext as _, BoxShadow, Context, Div, ElementId, Entity, FontWeight,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Point, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    point, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -75,28 +76,35 @@ struct Face {
     /// What it waits for while it is busy: a spinner takes the mark's place.
     busy: Option<crate::model::work_state::Busy>,
     unread: bool,
-    second: gpui::Div,
+    second: Div,
     project: SharedString,
     branch: SharedString,
-    stats: Option<gpui::Div>,
+    stats: Option<Div>,
     /// The count of its live child worktrees, while it has any.
-    worktrees: Option<gpui::Stateful<gpui::Div>>,
+    worktrees: Option<Stateful<Div>>,
     /// The Machine it runs on, while the app has more than one Environment.
     environment: Option<String>,
 }
 
+/// Returns what card `id` shows, read from `app` in `cx`; `None` for a
+/// Workspace the store no longer holds.
 fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
     let state = app.read(cx);
     let store = state.store();
     let summary = store.workspace(id)?;
     let standing = state.standing(id);
+    let failed = crate::model::chat::tabs::failed_session(store.sessions_of(id));
+    let mark = match store
+        .project(summary.project)
+        .and_then(|project| project.forge.as_ref())
+    {
+        Some(forge) => crate::ui::status_mark::of_workspace_on(summary, failed, Some(forge.forge)),
+        None => crate::ui::status_mark::of_workspace(summary, failed),
+    };
     Some(Face {
         id,
         name: summary.name.as_str().to_owned().into(),
-        mark: crate::ui::status_mark::of_workspace(
-            summary,
-            crate::model::chat::tabs::failed_session(store.sessions_of(id)),
-        ),
+        mark,
         busy: standing.busy(),
         unread: summary.activity.unread,
         second: crate::ui::move_to::progress::card_line(app, id, cx)
@@ -114,7 +122,7 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
             summary,
             cx,
         ),
-        environment: crate::ui::sidebar::environments::mark_text(state, id),
+        environment: state.environment_mark(id),
     })
 }
 
@@ -133,11 +141,19 @@ fn mark(face: &Face, id: &str, cx: &App) -> AnyElement {
     }
 }
 
-/// A card's surface, `width` wide: the name on up to two lines, the agent's
-/// last line on one, and the Project's line right under it, so a card holds
-/// no blank band. The name starts at the same inset on every card; the
-/// lines under it start there too unless the card is narrow.
-fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
+/// Returns `face`'s card surface, `width` wide, drawn through `cx`: the name on
+/// one or two lines from the top, the agent's last line on one, and the
+/// Project's line right under it, so a card holds no blank band. The name
+/// starts at the same inset on every card; the lines under it start there too
+/// unless the card is narrow.
+///
+/// A card that needs the user takes the attention edge and a faint tint,
+/// apart from the selection, a neutral inset edge. The mark sits on the first
+/// line's centre, as does the accent's unread dot, so titles keep one weight.
+/// The Machine gets a line of its own so the Project's name keeps its room.
+/// The Project and the stats share one line at every width: the stats keep
+/// their own column on the right, the Project truncates.
+fn surface(face: Face, width: f32, cx: &App) -> Div {
     let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
     let under_name = px(indent(width));
     v_flex()
@@ -147,8 +163,6 @@ fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
         .py(px(PAD_Y))
         .rounded_lg()
         .border_1()
-        // Needs you: the attention card's edge and a faint tint of the
-        // accent, apart from the selection, which is a neutral inset edge.
         .border_color(if needs {
             color(Tone::Needs, cx).opacity(ensemblr_ui::timeline::NEEDS_YOU_EDGE)
         } else {
@@ -156,13 +170,11 @@ fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
         })
         .bg(card_fill(needs, cx))
         .text_color(cx.theme().foreground)
-        // The name takes one line or two, from the top.
         .child(
             h_flex()
                 .flex_none()
                 .items_start()
                 .gap_2()
-                // The mark sits on the first line's centre.
                 .child(div().pt(px(4.)).child(mark(&face, "card-mark", cx)))
                 .child(
                     div()
@@ -174,27 +186,24 @@ fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
                         .font_weight(FontWeight::MEDIUM)
                         .child(face.name.clone()),
                 )
-                // One weight for every title: unread is the accent's dot,
-                // as on a chat tab, on the first line's centre.
                 .when(face.unread, |row| {
-                    row.child(div().pt(px(7.)).child(ensemblr_ui::tab_strip::unread_dot(cx)))
+                    row.child(
+                        div()
+                            .pt(px(7.))
+                            .child(ensemblr_ui::tab_strip::unread_dot(cx)),
+                    )
                 }),
         )
-        // One line of status: the name leads, and the card stays compact.
         .child(face.second.pl(under_name))
-        // The Machine it runs on, on a line of its own so the Project's
-        // name keeps its room.
         .children(face.environment.as_ref().map(|name| {
-            h_flex().pl(under_name).child(
-                crate::ui::sidebar::environments::chip(
+            h_flex()
+                .pl(under_name)
+                .child(crate::ui::sidebar::environments::chip(
                     SharedString::from(format!("card-environment-{}", face.id)).into(),
                     name,
                     cx,
-                ),
-            )
+                ))
         }))
-        // The Project and the stats share one line at every width: the
-        // stats keep their own column on the right, the Project truncates.
         .child(
             h_flex()
                 .justify_between()
@@ -231,35 +240,76 @@ fn card_fill(needs: bool, cx: &App) -> gpui::Hsla {
     }
 }
 
-/// Card `id` in its list: a click selects it, a double click opens it, a
-/// right click opens its menu, and it drags to another place.
-pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
-    let Some(face) = face(&view.app, id, cx) else {
-        return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
-    };
-    let app = view.app.read(cx);
-    let selected = app.cursor() == Some(id);
-    let from = app
+/// Returns what a drag of card `id` of `view`, called `name`, carries: the
+/// column it is lifted from, read in `cx`, and its width there.
+fn dragged(view: &BoardView, id: WorkspaceId, name: SharedString, cx: &App) -> DraggedCard {
+    let from = view
+        .app
+        .read(cx)
         .store()
         .workspace(id)
         .map(|summary| summary.column)
         .unwrap_or_default();
-    let width = super::column::card_width(view, from);
-    let dragged = DraggedCard {
+    DraggedCard {
         workspace: id,
         from,
-        name: face.name.clone(),
+        name,
         app: view.app.clone(),
-        width,
+        width: super::column::card_width(view, from),
+    }
+}
+
+/// Returns `card`, full or compact, with its pointer wiring, listening
+/// through `cx`: a click puts the cursor of `view` on the Workspace
+/// `dragged` names, a double click opens it, a right click opens its menu,
+/// and it drags as `dragged`. A drag gives the Board the keyboard, so
+/// Escape reaches it.
+fn wired(
+    card: Stateful<Div>,
+    view: &BoardView,
+    dragged: DraggedCard,
+    cx: &Context<'_, BoardView>,
+) -> Stateful<Div> {
+    let id = dragged.workspace;
+    let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
+    card.on_click(
+        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+            window.focus(&focus, cx);
+            if event.click_count() >= 2 {
+                this.app.update(cx, |app, cx| app.select(id, cx));
+            } else {
+                this.app.update(cx, |app, cx| app.set_cursor(Some(id), cx));
+            }
+        }),
+    )
+    .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+            this.open_menu(id, event.position, window, cx);
+        }),
+    )
+    .on_drag(dragged, move |dragged, _, window, cx| {
+        window.focus(&drag_focus, cx);
+        cx.new(|_| dragged.clone())
+    })
+}
+
+/// Returns card `id` of `view` in its list, read through `cx`: a click selects
+/// it, a double click opens it, a right click opens its menu, and it drags to
+/// another place. The selected card takes the light hover fill, not the
+/// sidebar's selected one, since its edge carries the selection; the edge sits
+/// inside the card so its neighbours can't clip it.
+pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> AnyElement {
+    let Some(face) = face(&view.app, id, cx) else {
+        return div().h(px(CARD_MIN_HEIGHT)).into_any_element();
     };
+    let selected = view.app.read(cx).cursor() == Some(id);
+    let dragged = dragged(view, id, face.name.clone(), cx);
+    let width = dragged.width;
     let rest = card_fill(
         matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. })),
         cx,
     );
-    let bounds = view.cursor_bounds.clone();
-    let board = cx.entity().downgrade();
-    let focus = view.focus.clone();
-    let drag_focus = view.focus.clone();
     div()
         .child(
             surface(face, width, cx)
@@ -273,48 +323,31 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
                     })
                 })
                 .when(selected, |card| {
-                    // The light hover fill, not the sidebar's selected one:
-                    // the edge carries the selection.
                     card.bg(Fill::Hover.on(rest, cx))
-                        // Inside the card, so its neighbours can't clip it.
                         .shadow(selected_edge(cx))
-                        .child(
-                            canvas(
-                                move |area, _, cx| {
-                                    // A menu asked for from the keyboard waits for this.
-                                    if bounds.replace(Some(area)).is_none() {
-                                        let _gone = board.update(cx, |_, cx| cx.notify());
-                                    }
-                                },
-                                |_, (), _, _| {},
-                            )
-                            .absolute()
-                            .size_full(),
-                        )
+                        .child(measure(view, id, cx))
                 })
-                .on_click(
-                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        window.focus(&focus, cx);
-                        if event.click_count() >= 2 {
-                            this.app.update(cx, |app, cx| app.select(id, cx));
-                        } else {
-                            this.app.update(cx, |app, cx| app.set_cursor(Some(id), cx));
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                        this.open_menu(id, event.position, window, cx);
-                    }),
-                )
-                .on_drag(dragged, move |dragged, _, window, cx| {
-                    // The Board takes the keyboard, so Escape reaches it.
-                    window.focus(&drag_focus, cx);
-                    cx.new(|_| dragged.clone())
-                }),
+                .map(|card| wired(card, view, dragged, cx)),
         )
         .into_any_element()
+}
+
+/// Records where card `id`, the selected one, is laid out in `view`: a menu
+/// asked for from the keyboard opens beside it, and waits for this.
+fn measure(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView>) -> impl IntoElement {
+    let bounds = view.cursor_bounds.clone();
+    let board = cx.entity().downgrade();
+    canvas(
+        move |area, _, cx| {
+            let had = bounds.replace(Some((id, area)));
+            if had.is_none_or(|(had, _)| had != id) {
+                let _gone = board.update(cx, |_, cx| cx.notify());
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// A compact card's pitch, in a collapsed well.
@@ -323,8 +356,9 @@ pub(super) const COMPACT_PITCH: f32 = 28.;
 /// A compact card's row, inside its pitch.
 const COMPACT_HEIGHT: f32 = 26.;
 
-/// Card `id` in a collapsed well: the mark and the name on one line. It
-/// clicks, opens its menu and drags as a full card does.
+/// Returns card `id` of `view` in a collapsed well, read through `cx`: the
+/// mark and the name on one line. It clicks, opens its menu and drags as a
+/// full card does.
 pub(super) fn compact(
     view: &BoardView,
     id: WorkspaceId,
@@ -333,21 +367,8 @@ pub(super) fn compact(
     let Some(face) = face(&view.app, id, cx) else {
         return div().h(px(COMPACT_PITCH)).into_any_element();
     };
-    let app = view.app.read(cx);
-    let selected = app.cursor() == Some(id);
-    let from = app
-        .store()
-        .workspace(id)
-        .map(|summary| summary.column)
-        .unwrap_or_default();
-    let dragged = DraggedCard {
-        workspace: id,
-        from,
-        name: face.name.clone(),
-        app: view.app.clone(),
-        width: super::column::card_width(view, from),
-    };
-    let (focus, drag_focus) = (view.focus.clone(), view.focus.clone());
+    let selected = view.app.read(cx).cursor() == Some(id);
+    let dragged = dragged(view, id, face.name.clone(), cx);
     div()
         .h(px(COMPACT_PITCH))
         .child(
@@ -365,33 +386,17 @@ pub(super) fn compact(
                     row.hover(|style| style.bg(Fill::Hover.color(cx)))
                 })
                 .when(selected, |row| {
-                    row.bg(Fill::Selected.color(cx)).shadow(selected_edge(cx))
+                    row.relative()
+                        .bg(Fill::Selected.color(cx))
+                        .shadow(selected_edge(cx))
+                        .child(measure(view, id, cx))
                 })
                 .child(mark(&face, "list-mark", cx))
                 .child(div().flex_1().min_w_0().truncate().child(face.name.clone()))
                 .when(face.unread, |row| {
                     row.child(ensemblr_ui::tab_strip::unread_dot(cx))
                 })
-                .on_click(
-                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        window.focus(&focus, cx);
-                        if event.click_count() >= 2 {
-                            this.app.update(cx, |app, cx| app.select(id, cx));
-                        } else {
-                            this.app.update(cx, |app, cx| app.set_cursor(Some(id), cx));
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                        this.open_menu(id, event.position, window, cx);
-                    }),
-                )
-                .on_drag(dragged, move |dragged, _, window, cx| {
-                    window.focus(&drag_focus, cx);
-                    cx.new(|_| dragged.clone())
-                }),
+                .map(|row| wired(row, view, dragged, cx)),
         )
         .into_any_element()
 }
@@ -498,8 +503,47 @@ fn ghost(app: &Entity<AppState>, id: WorkspaceId, width: f32, cx: &App) -> AnyEl
 mod tests {
     use ensemblr_ui::type_ramp::{BODY, SMALL};
 
-    use super::{LINE_GAP, PAD_Y};
+    use ensemblr_client::{ForgeInfo, WorkspacesEvent};
+    use ensemblr_core::forge::{Forge, ForgeCapabilities};
+    use ensemblr_core::review::pr::PrPill;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::{LINE_GAP, PAD_Y, face};
     use crate::model::board::CARD_MIN_HEIGHT;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+
+    #[gpui::test]
+    fn a_gitlab_workspaces_card_says_merge_request(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| AppState::offline());
+        let mut gitlab = project(1, "ensemblr");
+        gitlab.forge = Some(ForgeInfo {
+            forge: Forge::Gitlab,
+            host: "gitlab.com".to_owned(),
+            path: "you/ensemblr".to_owned(),
+            web_url: "https://gitlab.com/you/ensemblr".to_owned(),
+            capabilities: ForgeCapabilities::default(),
+        });
+        let mut reviewed = workspace(1, 1, "Build");
+        reviewed.pr = Some(PrPill::Open);
+        reviewed.pr_number = Some(12);
+        app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::Resubscribed {
+                    projects: vec![gitlab],
+                    workspaces: vec![reviewed],
+                    sessions: Vec::new(),
+                    harnesses: Vec::new(),
+                }),
+                cx,
+            );
+        });
+
+        let said = cx.read(|cx| face(&app, workspace_id(1), cx).map(|face| face.mark.1));
+
+        assert!(said.is_some_and(|said| said.contains("!12")));
+    }
 
     #[test]
     fn the_shortest_card_fits_its_minimum_with_nothing_to_spare() {

@@ -18,13 +18,12 @@ use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::checkpoint::TurnId;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::super::chat::fixtures::{NOW, kinds, session};
 use super::super::fixtures::{self, SELECTED};
-use super::super::{Chromes, Scene};
+use super::super::{Scene, scene};
 use crate::model::chat::TabKey;
 use crate::model::chat::draft::Draft;
 use crate::model::workspaces::testing::workspace_id;
@@ -38,12 +37,6 @@ use crate::ui::main_window::MainWindow;
 
 /// Every scene of checkpoints, attachments and linked directories.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("checkpoint-picker", picker),
         scene("restore-dialog", restore),

@@ -45,9 +45,14 @@ pub(crate) fn hold(shared: &Shared, workspace: WorkspaceId, held: Held) -> Resul
     Ok(())
 }
 
-/// Lifts the hold on `workspace`, answering it.
-pub(crate) fn release(shared: &Shared, workspace: WorkspaceId) -> Option<Held> {
-    shared.state.holds().remove(&workspace)
+/// Lifts `mv`'s hold on `workspace` in `shared`, answering it; `None` when
+/// the Workspace isn't held, or another Move holds it.
+pub(crate) fn release(shared: &Shared, workspace: WorkspaceId, mv: MoveId) -> Option<Held> {
+    let mut holds = shared.state.holds();
+    if holds.get(&workspace)?.mv != mv {
+        return None;
+    }
+    holds.remove(&workspace)
 }
 
 /// The Move that holds `workspace`, if one does.
@@ -77,11 +82,16 @@ pub(crate) fn touch(shared: &Shared, mv: MoveId) -> bool {
         .is_some()
 }
 
-/// Notes where `mv`'s package is, so lifting the hold deletes it.
-pub(crate) fn set_package(shared: &Shared, workspace: WorkspaceId, package: PathBuf) {
-    if let Some(held) = shared.state.holds().get_mut(&workspace) {
-        held.package = Some(package);
-    }
+/// Notes in `mv`'s hold in `shared` that its package is at `package`, so
+/// lifting the hold deletes it. `false` when no hold is `mv`'s.
+pub(crate) fn set_package(shared: &Shared, mv: MoveId, package: PathBuf) -> bool {
+    shared
+        .state
+        .holds()
+        .values_mut()
+        .find(|held| held.mv == mv)
+        .map(|held| held.package = Some(package))
+        .is_some()
 }
 
 /// Sets what is happening to `workspace` to `to` and shows it, if it is
@@ -95,16 +105,17 @@ pub(crate) fn set_work(shared: &Shared, workspace: WorkspaceId, from: WorkState,
     });
 }
 
-/// Lifts `workspace`'s hold for good, as Abandon, a failed Prepare and the
-/// expiry do: puts back what the Workspace was doing, deletes the package
+/// Lifts `mv`'s hold on `workspace` for good, as Abandon, a failed Prepare
+/// and the expiry do, and leaves another Move's alone: puts back what the Workspace was doing, deletes the package
 /// and, with a `state`, notes it in the ledger. The Workspace stays live as
 /// it was. Answers the hold that was lifted.
 pub(crate) fn lift(
     shared: &Shared,
     workspace: WorkspaceId,
+    mv: MoveId,
     state: Option<MoveState>,
 ) -> Option<Held> {
-    let held = release(shared, workspace)?;
+    let held = release(shared, workspace, mv)?;
     set_work(shared, workspace, WorkState::Moving, held.before);
     if let Some(package) = &held.package {
         remove_package(package);
@@ -157,7 +168,7 @@ pub(crate) fn watch(shared: &Arc<Shared>, workspace: WorkspaceId, mv: MoveId) {
             match find(&shared, mv) {
                 Some((_, held)) if held.touched + HOLD_EXPIRES <= Instant::now() => {
                     tracing::info!(%mv, %workspace, "a Move's hold ran out");
-                    lift(&shared, workspace, Some(MoveState::Expired));
+                    lift(&shared, workspace, mv, Some(MoveState::Expired));
                     return;
                 }
                 Some(_) => {}

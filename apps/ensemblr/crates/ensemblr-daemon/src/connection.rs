@@ -472,9 +472,7 @@ async fn answer(
             crate::projects::clone_hosted(&shared, host, repository, destination, &log).await
         }
         Request::Review(
-            request @ (ReviewRequest::SetChecksWant { .. }
-            | ReviewRequest::AppVisibility { .. }
-            | ReviewRequest::AppFocused { .. }),
+            request @ (ReviewRequest::SetChecksWant { .. } | ReviewRequest::AppVisibility { .. }),
         ) => review::connection_request(&shared, outbox.connection(), &request),
         request => ops::answer(&shared, request).await,
     };

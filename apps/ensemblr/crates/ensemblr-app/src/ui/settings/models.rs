@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use super::pane::PaneContext;
 use super::row::form::{Form, pane_view, stack};
 use super::row::setting_row;
+use crate::model::chat::composer::find_model;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::state::config::ConfigModel;
@@ -140,11 +141,7 @@ fn lines(
 /// catalogue, whatever Visibility's filter or hidden list leave out, else
 /// the id itself, for a model the catalogue doesn't list.
 fn display_name(catalogue: &Catalogue, id: &str) -> String {
-    catalogue
-        .groups
-        .iter()
-        .flat_map(|group| group.models.iter())
-        .find(|model| model.id == id)
+    find_model(catalogue, Some(id))
         .map_or_else(|| id.to_owned(), |model| model.display_name.clone())
 }
 
@@ -316,19 +313,8 @@ impl ModelsPane {
             .config()
             .read(cx)
             .catalogue()
-            .and_then(|catalogue| {
-                let models = catalogue
-                    .groups
-                    .iter()
-                    .flat_map(|group| group.models.iter());
-                let mut models = models;
-                match &chosen {
-                    Some(chosen) => models.find(|entry| &entry.id == chosen),
-                    None => models.find(|entry| entry.is_default),
-                }
-                .map(|entry| entry.levels.clone())
-            })
-            .unwrap_or_else(|| ThinkingLevel::ALL.to_vec());
+            .and_then(|catalogue| find_model(catalogue, chosen.as_deref()))
+            .map_or_else(|| ThinkingLevel::ALL.to_vec(), |entry| entry.levels.clone());
         let current = row.text().map(str::to_owned);
         let shown = current
             .as_deref()

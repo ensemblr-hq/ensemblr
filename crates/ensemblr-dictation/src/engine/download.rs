@@ -3,12 +3,12 @@
 //! only a file with the right size and checksum is renamed into the
 //! model's place, so a model on disk is always whole.
 
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use ensemblr_base::hex;
 use sha2::{Digest, Sha256};
 
 use crate::DictationError;
@@ -107,8 +107,19 @@ fn fill(
     receive(body.reader, file, hasher, have, expected, progress, partial)
 }
 
-/// Checks the whole `file` against `expected`, then renames it to `path`. A
-/// file with the wrong checksum is deleted.
+/// Checks the whole `file`, whose hash `hasher` holds, against `expected`,
+/// then renames it from `partial` to `path`. A file with the wrong checksum is
+/// deleted.
+///
+/// It is deleted while `file` still holds the lock, so no second download can
+/// take the bad part up between the unlock and the delete. The directory is
+/// synced to make the rename itself durable; a failure there leaves the model
+/// in place all the same.
+///
+/// # Errors
+///
+/// [`DictationError::ChecksumMismatch`] for a wrong checksum, or a storage
+/// error when the file can't be deleted or renamed.
 fn place(
     file: File,
     hasher: Sha256,
@@ -116,9 +127,7 @@ fn place(
     partial: &Path,
     path: &Path,
 ) -> Result<(), DictationError> {
-    if hex(&hasher.finalize()) != expected.sha256 {
-        // Deleted while `file` still holds the lock, so no second download
-        // can take the bad part up between the unlock and the delete.
+    if hex::encode(&hasher.finalize()) != expected.sha256 {
         fs::remove_file(partial).map_err(DictationError::storage(partial))?;
         drop(file);
         return Err(DictationError::ChecksumMismatch);
@@ -126,8 +135,6 @@ fn place(
     file.sync_all().map_err(DictationError::storage(partial))?;
     fs::rename(partial, path).map_err(DictationError::storage(path))?;
     if let Some(directory) = path.parent() {
-        // Makes the rename itself durable; a failure here leaves the model
-        // in place all the same.
         let _ = File::open(directory).and_then(|directory| directory.sync_all());
     }
     Ok(())
@@ -160,7 +167,7 @@ fn intact(path: &Path, expected: Expected<'_>) -> Result<bool, DictationError> {
 pub(super) fn hashes_to(reader: &mut impl Read, sha256: &str) -> io::Result<bool> {
     let mut hasher = Sha256::new();
     io::copy(reader, &mut hasher)?;
-    Ok(hex(&hasher.finalize()) == sha256)
+    Ok(hex::encode(&hasher.finalize()) == sha256)
 }
 
 /// Hashes what an earlier download left in `file` and leaves the cursor at
@@ -183,7 +190,15 @@ fn restart(file: &mut File, hasher: &mut Sha256) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies `reader` to the end of `file`, `have` bytes in, until it ends.
+/// Copies `reader` to the end of `file`, `have` bytes in, until it ends,
+/// feeding `hasher` and telling `progress` how far it is. `partial` is
+/// `file`'s path, which a storage error names.
+///
+/// # Errors
+///
+/// [`DictationError::Download`] when the read fails or the bytes don't come
+/// to the expected size, [`DictationError::DownloadCancelled`] when
+/// `progress` breaks, and a storage error when `file` can't be written.
 fn receive(
     mut reader: Box<dyn Read>,
     file: &mut File,
@@ -201,11 +216,7 @@ fn receive(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(DictationError::Download(error.to_string())),
         };
-        let Some(chunk) = buffer.get(..read) else {
-            return Err(DictationError::Download(
-                "the connection reported more bytes than it was given room for".to_owned(),
-            ));
-        };
+        let chunk = buffer.get(..read).unwrap_or_default();
         have += u64::try_from(read).unwrap_or(u64::MAX);
         if have > expected.size {
             return Err(DictationError::Download(
@@ -229,16 +240,6 @@ fn receive(
     Ok(())
 }
 
-/// `bytes` as lowercase hex.
-fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-            let _ = write!(out, "{byte:02x}");
-            out
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -248,7 +249,9 @@ mod tests {
 
     use sha2::{Digest, Sha256};
 
-    use super::{Body, Expected, Source, download, hex};
+    use ensemblr_base::hex;
+
+    use super::{Body, Expected, Source, download};
     use crate::DictationError;
     use crate::model::partial_path;
 
@@ -311,8 +314,9 @@ mod tests {
 
     const MODEL: &[u8] = b"a whisper model, or near enough for a test";
 
+    /// The SHA-256 of `bytes` in lowercase hex.
     fn sha256(bytes: &[u8]) -> String {
-        hex(&Sha256::digest(bytes))
+        hex::encode(&Sha256::digest(bytes))
     }
 
     fn expected(sha: &str) -> Expected<'_> {
@@ -324,15 +328,6 @@ mod tests {
 
     fn keep_going(_: u64, _: u64) -> ControlFlow<()> {
         ControlFlow::Continue(())
-    }
-
-    #[test]
-    fn hex_is_lowercase_and_two_digits_a_byte() {
-        assert_eq!(hex(&[0x00, 0x0f, 0xab, 0xff]), "000fabff");
-        assert_eq!(
-            sha256(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
     }
 
     #[test]

@@ -28,18 +28,24 @@ const PAGE_BYTES: usize = 4 << 20;
 
 /// A page, newest first: a range of `timeline`'s primary key, read
 /// backwards, so its cost is the page's whatever the transcript's length.
-const PAGE: &str =
-    "SELECT body FROM timeline WHERE session = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3";
+const PAGE: &str = "SELECT body FROM timeline WHERE session = ?1 AND seq < ?2 ORDER BY seq DESC";
 
 /// A page after a point, oldest first: the same range read forwards.
 const PAGE_AFTER: &str =
-    "SELECT body FROM timeline WHERE session = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3";
+    "SELECT body FROM timeline WHERE session = ?1 AND seq > ?2 ORDER BY seq ASC";
 
 /// Whether an entry follows a point.
 const ANY_AFTER: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND seq > ?2)";
 
 /// Whether an entry precedes a point.
 const ANY_BEFORE: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND seq < ?2)";
+
+/// Whether a Session's (`?1`) timeline holds more than what setting it up
+/// leaves there before its first message: a change of its modes, or of its
+/// linked directories.
+const USED: &str = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1
+     AND (kind <> 'notice' OR COALESCE(json_extract(body, '$.kind.notice.code'), '')
+          NOT IN ('modes_changed', 'linked_directories_applied')))";
 
 /// Which page `ReadTimeline` asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,9 +120,42 @@ pub(crate) async fn read(
     }
 }
 
+/// Whether nothing has been said in `session` of `shared` yet, its waiting
+/// entries written first: its timeline is empty but for what setting it up
+/// notes.
+///
+/// # Errors
+///
+/// `internal` when the timeline can't be read.
+pub(crate) async fn unused(shared: &Arc<Shared>, session: SessionId) -> Result<bool, Failure> {
+    let reading = Arc::clone(shared);
+    let answer = tokio::task::spawn_blocking(move || {
+        super::flush_timeline(&reading);
+        reading.state.store().read(|sql| {
+            let used: bool = sql
+                .prepare_cached(USED)?
+                .query_row([session.to_string()], |row| row.get(0))?;
+            Ok(!used)
+        })
+    })
+    .await;
+    match answer {
+        Ok(Ok(unused)) => Ok(unused),
+        Ok(Err(error)) => {
+            tracing::error!(%session, %error, "couldn't read whether a chat was used");
+            Err(Failure::Internal)
+        }
+        Err(error) => {
+            tracing::error!(%session, %error, "reading whether a chat was used panicked");
+            Err(Failure::Internal)
+        }
+    }
+}
+
 /// `session`'s page `at`, at most `limit` entries, oldest first, and
-/// whether entries lie past it on each side. A row that doesn't read, as
-/// one a newer daemon wrote, is left out and logged.
+/// whether entries lie past it on each side: one entry read past the page in
+/// the query's direction, or a page cut at its byte budget, says so. A row
+/// that doesn't read, as one a newer daemon wrote, is left out and logged.
 fn page(
     sql: &Connection,
     session: SessionId,
@@ -130,8 +169,6 @@ fn page(
         Page::After(after) => (PAGE_AFTER, seq(after)),
     };
     let (mut entries, cut) = rows(sql, session, query, from, limit)?;
-    // One row past the page, read in the query's direction, says whether
-    // more lie that way; so does a page cut at its byte budget.
     let beyond = cut || entries.len() > limit as usize;
     entries.truncate(limit as usize);
     if !matches!(at, Page::After(_)) {
@@ -161,7 +198,8 @@ fn page(
 }
 
 /// Up to `limit + 1` entries of `session` from `from`, as `query` reads
-/// them, and whether they stopped short at [`PAGE_BYTES`].
+/// them from `sql`, and whether they stopped short at [`PAGE_BYTES`]. A row
+/// that doesn't read takes no place among them.
 fn rows(
     sql: &Connection,
     session: SessionId,
@@ -170,13 +208,15 @@ fn rows(
     limit: u32,
 ) -> Result<(Vec<TimelineEntry>, bool), StoreError> {
     let mut select = sql.prepare_cached(query)?;
-    let rows = select.query_map(
-        params![session.to_string(), from, i64::from(limit) + 1],
-        |row| row.get::<_, String>(0),
-    )?;
+    let rows = select.query_map(params![session.to_string(), from], |row| {
+        row.get::<_, String>(0)
+    })?;
     let mut entries = Vec::new();
     let mut bytes = 0;
     for body in rows {
+        if entries.len() > limit as usize {
+            break;
+        }
         let body = body?;
         bytes += body.len();
         if bytes > PAGE_BYTES && !entries.is_empty() {
@@ -385,16 +425,38 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_doesnt_read_inside_a_page_hides_nothing_past_it() {
+        let (_dir, mut store) = store(4);
+        store
+            .local(|sql| {
+                sql.execute(
+                    "UPDATE timeline SET body = '{}' WHERE session = ?1 AND seq = 3",
+                    [session(1).to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let before = read(&store, None, 2);
+        let after = read_after(&store, 1, 1);
+
+        assert_eq!(seqs(&before), [2, 4]);
+        assert!(before.more);
+        assert_eq!(seqs(&after), [2]);
+        assert!(after.more_after);
+    }
+
+    #[test]
     fn a_page_is_one_range_of_the_primary_key_whatever_the_length() {
         let (_dir, store) = store(10_000);
 
         let plan: Vec<String> = store
             .read(|sql| {
                 let mut explain = sql.prepare(&format!("EXPLAIN QUERY PLAN {PAGE}"))?;
-                let rows = explain.query_map(
-                    rusqlite::params![session(1).to_string(), i64::MAX, 101],
-                    |row| row.get::<_, String>(3),
-                )?;
+                let rows = explain
+                    .query_map(rusqlite::params![session(1).to_string(), i64::MAX], |row| {
+                        row.get::<_, String>(3)
+                    })?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })
             .unwrap();

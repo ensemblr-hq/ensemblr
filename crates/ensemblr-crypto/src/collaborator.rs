@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 use crate::CryptoError;
 use crate::derive::{COLLABORATOR_INFO, expand};
 use crate::event::EventKey;
+use crate::recovery::decode_exact;
 use crate::secret::AccountKey;
 
 type Hpke = X25519HkdfSha256;
@@ -142,14 +143,7 @@ impl SealedKey {
     ///
     /// [`CryptoError::Malformed`] when `text` isn't base64 of the right length.
     pub fn from_base64(text: &str) -> Result<Self, CryptoError> {
-        let bytes = STANDARD
-            .decode(text.trim())
-            .map_err(|_| CryptoError::Malformed { what: "SealedKey" })?;
-        if bytes.len() == Self::LEN {
-            Ok(Self(bytes))
-        } else {
-            Err(CryptoError::Malformed { what: "SealedKey" })
-        }
+        decode_exact(text, Self::LEN, "SealedKey").map(Self)
     }
 }
 

@@ -92,7 +92,7 @@ integrations-linear-priority = 优先级
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = 已连接的组织。 在 { settings-rows-repository } › { settings-pane-settings-file } 中设置 [linear] teams，将问题关联到项目。
+integrations-linear-accounts-line = 已连接的组织。在 { settings-rows-repository } › { settings-pane-issues } 中选择哪些事项属于某个仓库。
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = 尚未连接 Linear 账户
 # All organizations.
@@ -209,7 +209,7 @@ integrations-linear-script-refused-not-found = 已连接的 Linear 组织中没�
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = 已连接的多个 Linear 组织都有 { $identifier }。请在事项视图中选择事项所属的组织，然后点击「{ integrations-linear-new-workspace }」。
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }。请在 Linear 中选择接收该事项的项目文件夹，或在项目设置文件的 [linear] teams 中添加该事项所属的团队。
+integrations-linear-script-refused-no-project = 没有项目适用于 { $identifier }。请在 Linear 中选择接收该事项的项目文件夹，或在设置 › { settings-rows-repository } › { settings-pane-issues } 中添加该事项所属的团队或项目。
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在 Linear 中选择其中一个项目里的文件夹。
 # A toast: several Projects fit the issue.
@@ -228,7 +228,7 @@ integrations-linear-open-in-view = 在事项视图中打开
 integrations-linear-open-in-browser = 在浏览器中打开
 integrations-linear-another-organization = 其他组织
 integrations-linear-waiting-for-organization = 请在浏览器中选择 { $organization } 以重新连接。
-integrations-issues-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在项目设置文件中用 [linear] teams 指定接收哪些团队的事项。
+integrations-issues-view-refused-project = 请在接收 { $identifier } 的项目中选择一个工作区，然后在此重试。可在设置 › { settings-rows-repository } › { settings-pane-issues } 中选择项目接收哪些事项。
 integrations-issues-view-refused-several-projects = { $identifier } 适用于多个项目：{ $projects }。请在其中一个项目中选择工作区，然后在此重试。
 
 integrations-linear-waiting = 正在等待设备群

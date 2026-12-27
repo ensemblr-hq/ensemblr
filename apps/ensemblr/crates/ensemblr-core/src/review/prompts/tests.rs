@@ -1,4 +1,4 @@
-use super::{BriefContext, CO_AUTHOR_TRAILER, Carried, PromptAction, compose, compose_for_forge};
+use super::{BriefContext, CO_AUTHOR_TRAILER, Carried, PromptAction, compose_for_forge};
 use crate::forge::Forge;
 use crate::review::pr::{Check, CheckState, PrRef};
 use crate::settings::Prompts;
@@ -30,6 +30,11 @@ fn context<'a>(
         pr: None,
         carried: None,
     }
+}
+
+/// The prompt for `action` in `context` on GitHub.
+fn compose(action: &PromptAction, context: &BriefContext<'_>) -> String {
+    compose_for_forge(action, context, Forge::Github)
 }
 
 #[test]

@@ -61,6 +61,10 @@ impl Registry {
     /// Makes a Project called `name` with `folders` attached, those of
     /// them `read_only` names read only, and its directory, in `account`
     /// or the Default Account (ADR 0097).
+    ///
+    /// Made before the Project is saved: a directory left over from a
+    /// failed save is empty and harmless, a saved Project without one
+    /// would only get it on its first Task.
     pub(crate) async fn create_project(
         &self,
         name: String,
@@ -77,19 +81,11 @@ impl Registry {
         for marked in folder::marked(project.folders(), read_only, "the Project's").await? {
             project = project.with_folder_mode(marked, FolderMode::ReadOnly);
         }
-        // Made before the Project is saved: a directory left over from a
-        // failed save is empty and harmless, a saved Project without one
-        // would only get it on its first Task.
         self.shared
             .layout
             .prepare_project(&project)
             .await
-            .map_err(|error| {
-                Failure::new(
-                    FailureKind::Internal,
-                    format!("Couldn't make the Project's directory. ({error})"),
-                )
-            })?;
+            .map_err(|error| unmade("the Project's directory", &error))?;
         self.shared
             .store
             .append_in(
@@ -133,12 +129,7 @@ impl Registry {
             .layout
             .prepare_instructions(&project)
             .await
-            .map_err(|error| {
-                Failure::new(
-                    FailureKind::Internal,
-                    format!("Couldn't make the Project's Instructions file. ({error})"),
-                )
-            })
+            .map_err(|error| unmade("the Project's Instructions file", &error))
     }
 
     /// The start of `project`'s Instructions, as the user would read it.
@@ -171,6 +162,8 @@ impl Registry {
     /// (ADR 0057), and so does a file deleted since. An Output another
     /// Machine recorded is listed at where this one has it, or with the name
     /// of the Machine it is on and no date (ADR 0076).
+    ///
+    /// A stat that doesn't answer in time keeps the files, undated.
     pub(crate) async fn project_outputs(
         &self,
         project: ProjectId,
@@ -215,7 +208,6 @@ impl Registry {
                 })
                 .collect::<Vec<_>>()
         });
-        // A stat that doesn't answer in time keeps the files, undated.
         let checked = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
             .await
             .ok()
@@ -254,12 +246,9 @@ impl Registry {
                     })
             })
             .collect();
-        // Newest first, the undated last, then by path.
         outputs.sort_by(|a, b| {
             b.modified
-                .is_some()
-                .cmp(&a.modified.is_some())
-                .then(b.modified.cmp(&a.modified))
+                .cmp(&a.modified)
                 .then_with(|| a.path.cmp(&b.path))
         });
         Ok(outputs)
@@ -326,6 +315,7 @@ impl Registry {
         for directory in [
             layout.project_directory(&current),
             layout.memory_directory(project),
+            layout.pending_memory_import(project),
         ] {
             match tokio::fs::remove_dir_all(&directory).await {
                 Ok(()) => {}
@@ -423,7 +413,7 @@ impl Registry {
 /// Runs `work` off the async threads, for as long as the Outputs are
 /// given. When the disk doesn't answer by then, the request fails with
 /// `late` instead of waiting on it.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     late: &'static str,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Failure> {

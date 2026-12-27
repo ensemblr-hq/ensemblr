@@ -7,10 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use ensemblr_core::{EnvironmentId, WorkspaceId};
+use ensemblr_desktop::files::write_atomically;
 use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
@@ -223,9 +224,12 @@ impl Layout {
         &self.saved
     }
 
-    /// Changes it as `change` says, redraws, and saves it once changes
-    /// pause, replacing the file whole, so a crash leaves the old layout or
-    /// the new one.
+    /// Changes it as `change` says, redraws through `cx`, and saves it once
+    /// changes pause, replacing the file whole, so a crash leaves the old
+    /// layout or the new one.
+    ///
+    /// A change to the window's own size and place alone changes no view, so
+    /// it doesn't redraw: a window drag would redraw the window on every move.
     pub(crate) fn update(
         &mut self,
         change: impl FnOnce(&mut SavedLayout),
@@ -236,8 +240,6 @@ impl Layout {
         if self.saved == before {
             return;
         }
-        // The window's own size and place change no view: a window drag
-        // doesn't redraw the window on every move.
         let only_window = SavedLayout {
             window: before.window,
             ..self.saved.clone()
@@ -245,8 +247,7 @@ impl Layout {
         if !only_window {
             cx.notify();
         }
-        // shortcut: a change in the last half second before quitting isn't
-        // written; add a flush to the quit path if that ever matters.
+        // shortcut: quitting drops the last half second's changes; flush on quit if that matters.
         let Some(file) = self.file.clone() else {
             return;
         };
@@ -261,7 +262,7 @@ impl Layout {
                 Ok(text) => {
                     let target = file.clone();
                     cx.background_executor()
-                        .spawn(async move { write(&target, &text) })
+                        .spawn(async move { write_atomically(&target, text.as_bytes()) })
                         .await
                 }
                 Err(error) => Err(io::Error::other(error)),
@@ -301,18 +302,6 @@ impl Layout {
             cx,
         );
     }
-}
-
-/// Replaces `file` with `text`: written beside it first, then renamed over
-/// it.
-fn write(file: &Path, text: &str) -> io::Result<()> {
-    if let Some(directory) = file.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    let mut partial = file.as_os_str().to_owned();
-    partial.push(".partial");
-    fs::write(&partial, text)?;
-    fs::rename(&partial, file)
 }
 
 #[cfg(test)]
@@ -370,7 +359,10 @@ mod tests {
         let saved = layout.read_with(cx, |layout, _| layout.saved().clone());
         let again = Layout::load(dir.path().join("app/layout.json"));
         assert_eq!(again.saved(), &saved);
-        assert!(!dir.path().join("app/layout.json.partial").exists());
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("app")).unwrap().count(),
+            1
+        );
     }
 
     #[test]

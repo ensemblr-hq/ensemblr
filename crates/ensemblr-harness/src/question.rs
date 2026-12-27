@@ -16,6 +16,10 @@ use serde_json::{Map, Value};
 
 use crate::permission::{PermissionDecision, PermissionRequestId};
 
+/// The name of Claude Code's tool that asks the user Questions, which every
+/// Harness records its Questions under (ADR 0038, 0089).
+pub const QUESTION_TOOL: &str = "AskUserQuestion";
+
 /// What Claude is told when the user declines to answer.
 pub const DECLINED: &str = "The user declined to answer these questions. Carry on without \
                             their answers, or ask in plain words if you can't.";

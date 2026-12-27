@@ -3,8 +3,6 @@
 //! directory before any Session runs, and kept in the `harness_catalogue`
 //! table so the next run offers them before its probe answers.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use ensemblr_core::HarnessId;
 use ensemblr_core::catalogue::{ANTHROPIC, ModelEntry, OPENAI};
 use ensemblr_fake_harness::FakeConfig;
@@ -103,17 +101,30 @@ pub(super) fn fake_entries(config: &FakeConfig) -> Vec<ModelEntry> {
         .collect()
 }
 
-/// `fresh` in place of `earlier`, keeping what `earlier` said of the
-/// defaults when `fresh` says nothing of them (Concierge ADR 0094): a live
-/// session's report doesn't always name the default model or its level.
-pub(super) fn keeping_defaults(earlier: &[ModelEntry], fresh: Vec<ModelEntry>) -> Vec<ModelEntry> {
+/// The models a fresh report's `options` list, keeping what `earlier` said
+/// of the defaults when the report says nothing of them (Concierge ADR 0094):
+/// a live session's report doesn't always name the default model or its
+/// level. An earlier level counts only while the model still offers it, or
+/// lists no levels at all; a report that withdraws effort support drops it.
+pub(super) fn keeping_defaults(
+    earlier: &[ModelEntry],
+    harness: HarnessId,
+    options: &SessionOptions,
+) -> Vec<ModelEntry> {
+    let fresh = entries(harness, options);
     let names_a_default = fresh.iter().any(|entry| entry.is_default);
     fresh
         .into_iter()
-        .map(|mut entry| {
+        .zip(&options.models)
+        .map(|(mut entry, option)| {
             if let Some(before) = earlier.iter().find(|before| before.id == entry.id) {
+                let offered = option.thinking_levels();
                 entry.is_default |= !names_a_default && before.is_default;
-                entry.default_level = entry.default_level.or(before.default_level);
+                entry.default_level = entry.default_level.or_else(|| {
+                    before.default_level.filter(|level| {
+                        offered.as_ref().is_none_or(|levels| levels.contains(level))
+                    })
+                });
             }
             entry
         })
@@ -202,11 +213,7 @@ pub(super) fn save(
     options: &SessionOptions,
 ) {
     let saved = encode(models, options).and_then(|(models, commands)| {
-        let at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-            });
+        let at = crate::control::dispatch::spend::now();
         shared.state.store().local(|sql| {
             sql.execute(
                 "INSERT INTO harness_catalogue (harness, models, commands, probed_at)
@@ -251,6 +258,8 @@ mod tests {
 
     use super::{entries, keeping_defaults};
 
+    /// A model `value` as a Harness lists it, with `extra`'s fields beside
+    /// its id.
     fn option(value: &str, extra: &Value) -> ModelOption {
         ModelOption {
             value: value.to_owned(),
@@ -312,10 +321,62 @@ mod tests {
             &options(&json!({"isDefault": true, "defaultReasoningEffort": "high"})),
         );
 
-        let kept = keeping_defaults(&earlier, entries(HarnessId::Codex, &options(&json!({}))));
+        let kept = keeping_defaults(&earlier, HarnessId::Codex, &options(&json!({})));
 
         assert!(kept[0].is_default);
         assert_eq!(kept[0].default_level, Some(ThinkingLevel::High));
         assert!(!kept[1].is_default);
+    }
+
+    #[test]
+    fn a_default_level_the_model_no_longer_offers_is_dropped() {
+        let options = |extra: &Value| SessionOptions {
+            models: vec![option("opus", extra)],
+            commands: Vec::new(),
+        };
+        let earlier = entries(
+            HarnessId::ClaudeCode,
+            &options(&json!({
+                "supportedEffortLevels": ["low", "high"],
+                "defaultReasoningEffort": "high",
+            })),
+        );
+        assert_eq!(earlier[0].default_level, Some(ThinkingLevel::High));
+
+        let kept = keeping_defaults(
+            &earlier,
+            HarnessId::ClaudeCode,
+            &options(&json!({"supportedEffortLevels": ["low"]})),
+        );
+
+        assert_eq!(kept[0].default_level, None);
+    }
+
+    #[test]
+    fn a_withdrawn_effort_support_drops_the_default_level_for_good() {
+        let options = |extra: &Value| SessionOptions {
+            models: vec![option("opus", extra)],
+            commands: Vec::new(),
+        };
+        let offers_high = options(&json!({"supportedEffortLevels": ["low", "high"]}));
+        let earlier = entries(
+            HarnessId::ClaudeCode,
+            &options(&json!({
+                "supportedEffortLevels": ["low", "high"],
+                "defaultReasoningEffort": "high",
+            })),
+        );
+
+        for withdrawal in [
+            json!({"supportsEffort": false}),
+            json!({"supportedEffortLevels": []}),
+        ] {
+            let withdrawn =
+                keeping_defaults(&earlier, HarnessId::ClaudeCode, &options(&withdrawal));
+            let again = keeping_defaults(&withdrawn, HarnessId::ClaudeCode, &offers_high);
+
+            assert_eq!(withdrawn[0].default_level, None, "{withdrawal}");
+            assert_eq!(again[0].default_level, None, "{withdrawal}");
+        }
     }
 }

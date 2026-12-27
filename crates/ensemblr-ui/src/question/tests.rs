@@ -1,6 +1,7 @@
 //! The card in a window of its own, its `send` recording what it was given:
 //! what each key does, what goes out and when.
 
+use crate::test_support::draw;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -189,14 +190,6 @@ fn other(text: &str) -> Reply {
 /// Wraps `replies` as an answer.
 fn replies(replies: &[Reply]) -> Answer {
     Answer::Replies(replies.to_vec())
-}
-
-/// Drains effects and draws the card in `cx`.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
 }
 
 /// Sends held `key` into `cx` without releasing it.

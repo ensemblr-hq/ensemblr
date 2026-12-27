@@ -50,7 +50,10 @@ fn caller(harness: HarnessId, lineage: Lineage) -> Caller {
 }
 
 /// The value `settings` sets `name` to last.
-fn variable<'a>(environment: &'a [(OsString, Option<OsString>)], name: &str) -> Option<&'a OsStr> {
+pub(crate) fn variable<'a>(
+    environment: &'a [(OsString, Option<OsString>)],
+    name: &str,
+) -> Option<&'a OsStr> {
     environment
         .iter()
         .rev()

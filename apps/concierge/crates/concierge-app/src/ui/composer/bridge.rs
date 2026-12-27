@@ -165,8 +165,9 @@ impl BridgeButton {
             .into_any_element()
     }
 
-    /// The title and how Ensemblr is, Settings' section for every Task's
-    /// default at the end, and what the Bridge does under them.
+    /// The title and how Ensemblr is, as `links` says, Settings' section for
+    /// every Task's default at the end, which `app` opens, and what the
+    /// Bridge does under them.
     fn heading(
         links: &Entity<EnsemblrLinksModel>,
         app: Entity<AppState>,
@@ -203,7 +204,7 @@ impl BridgeButton {
                             .children(status.map(|status| {
                                 h_flex()
                                     .min_w_0()
-                                    .gap_1p5()
+                                    .gap_2()
                                     .child(status_dot(status.tone, cx))
                                     .child(note(status.word, cx).truncate())
                             })),

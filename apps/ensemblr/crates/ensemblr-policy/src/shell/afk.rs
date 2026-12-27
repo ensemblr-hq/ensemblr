@@ -43,6 +43,9 @@ const GLAB_SECRET: &str = "`glab variable`, a token key of `glab config get`, `g
                            --show-token`, `glab ci get --with-variables` and `glab api` on \
                            variables or tokens print secrets.";
 
+const UNREADABLE: &str = "`env -S` splits its string by rules of its own, so what it runs can't be \
+                          checked. Write the command out.";
+
 /// The GraphQL mutations that merge a merge request or answer a discussion.
 const GLAB_MUTATIONS: &[&str] = &[
     "mergeRequestAccept",
@@ -99,9 +102,11 @@ fn within(command: &str, depth: u8) -> Option<&'static str> {
         Ok(segments) => segments,
         Err(violation) => return Some(violation.message),
     };
-    segments
-        .iter()
-        .find_map(|segment| dispatch(&words(segment), depth, within, program))
+    segments.iter().find_map(|segment| {
+        dispatch(&words(segment), depth, within, program, |_| {
+            Some(UNREADABLE)
+        })
+    })
 }
 
 /// The rule broken by the program `name` run with `args`.

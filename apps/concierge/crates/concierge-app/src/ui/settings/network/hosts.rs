@@ -5,7 +5,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use std::path::PathBuf;
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div,
     px,
@@ -81,8 +81,9 @@ pub(super) struct Adder<'a> {
     pub(super) localhost_note: Option<Msg>,
 }
 
-/// The field that adds a host, its Add button, and under them what is
-/// wrong with the entry or worth knowing about it.
+/// Returns the field `adder` describes that adds a host, its Add button,
+/// which calls `on_add`, and under them what is wrong with the entry or worth
+/// knowing about it. `cx` reads the theme.
 pub(super) fn adder(
     adder: Adder<'_>,
     on_add: impl Fn(&mut gpui::Window, &mut App) + 'static,
@@ -107,23 +108,13 @@ pub(super) fn adder(
         Entry::Ready { hints, .. } => hints
             .iter()
             .map(|hint| {
-                if hint.warning {
-                    line(
-                        IconName::TriangleAlert,
-                        theme.warning,
-                        theme.foreground,
-                        &hint.text,
-                        cx,
-                    )
+                let (icon, icon_color, text_color) = if hint.warning {
+                    (IconName::TriangleAlert, theme.warning, theme.foreground)
                 } else {
-                    line(
-                        IconName::Info,
-                        theme.muted_foreground,
-                        theme.muted_foreground,
-                        &hint.text,
-                        cx,
-                    )
-                }
+                    let muted = theme.muted_foreground;
+                    (IconName::Info, muted, muted)
+                };
+                line(icon, icon_color, text_color, &hint.text, cx)
             })
             .collect(),
     };

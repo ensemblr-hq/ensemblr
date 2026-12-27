@@ -8,14 +8,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::spare::spare;
+use crate::support::started_run;
 use std::time::Duration;
 
-use crate::support::{Fake, Harness, REPLY, eventually, turn_finished, updates_until};
-use concierge_client::{
-    AutomationSpec, Client, NewTaskDefaults, TaskInfo, TaskStatus, TriggerSpec, Update,
-};
+use crate::support::{Fake, Harness, REPLY, eventually, say, updates_until};
+use concierge_client::{AutomationSpec, Client, NewTaskDefaults, TaskStatus, TriggerSpec, Update};
 use concierge_core::{AccessLevel, ApprovalMode, ThinkingLevel};
-use concierge_daemon::WarmSpareSetup;
 
 /// Answers the handshake with Claude Code's pick, Opus and Haiku, each with
 /// the effort levels it supports.
@@ -44,17 +43,6 @@ async fn set_model_defaults(
         .unwrap();
 }
 
-/// Sends `task` a message and waits for the answer, so its `claude` has
-/// started and reported what it offers.
-async fn talk_to(client: &Client, task: &TaskInfo) {
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hi", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_task_starts_on_the_default_model_and_thinking_level() {
     let harness = harness();
@@ -62,7 +50,7 @@ async fn a_new_task_starts_on_the_default_model_and_thinking_level() {
     set_model_defaults(&client, Some("opus"), Some(ThinkingLevel::Max)).await;
 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task).await;
+    say(&client, task.id, "hi").await;
 
     assert_eq!(task.model.as_deref(), Some("opus"));
     assert_eq!(task.thinking_level, Some(ThinkingLevel::Max));
@@ -85,7 +73,7 @@ async fn without_defaults_a_new_task_starts_on_claude_codes_model_and_level() {
     let client = harness.client().await;
 
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task).await;
+    say(&client, task.id, "hi").await;
 
     assert_eq!((task.model, task.thinking_level), (None, None));
     let arguments = harness.arguments();
@@ -131,25 +119,25 @@ async fn a_claude_that_refuses_the_thinking_level_fails_the_task_saying_why() {
     );
 }
 
+/// The default itself stays as set.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_default_level_is_narrowed_to_the_closest_one_the_model_offers() {
     let harness = harness();
     let client = harness.client().await;
     let first = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &first).await;
+    say(&client, first.id, "hi").await;
 
     set_model_defaults(&client, Some("haiku"), Some(ThinkingLevel::Max)).await;
     let on_haiku = client.create_task(ApprovalMode::Ask).await.unwrap();
     set_model_defaults(&client, None, Some(ThinkingLevel::Max)).await;
     let on_default = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &on_haiku).await;
+    say(&client, on_haiku.id, "hi").await;
 
     assert_eq!(on_haiku.model.as_deref(), Some("haiku"));
     assert_eq!(on_haiku.thinking_level, Some(ThinkingLevel::Medium));
     assert!(harness.arguments().contains(&"--effort=medium".to_owned()));
     assert_eq!(on_default.model, None);
     assert_eq!(on_default.thinking_level, Some(ThinkingLevel::High));
-    // The default itself stays as set.
     let stored = client.new_task_defaults().await.unwrap();
     assert_eq!(stored.defaults.thinking_level, Some(ThinkingLevel::Max));
 }
@@ -159,11 +147,11 @@ async fn a_model_that_supports_no_effort_starts_without_effort() {
     let harness = harness();
     let client = harness.client().await;
     let first = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &first).await;
+    say(&client, first.id, "hi").await;
 
     set_model_defaults(&client, Some("plain"), Some(ThinkingLevel::High)).await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task).await;
+    say(&client, task.id, "hi").await;
 
     assert_eq!(task.model.as_deref(), Some("plain"));
     assert_eq!(task.thinking_level, None);
@@ -185,7 +173,7 @@ async fn a_default_model_no_longer_offered_gives_claude_codes_default_and_is_kep
     let harness = harness();
     let client = harness.client().await;
     let first = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &first).await;
+    say(&client, first.id, "hi").await;
 
     set_model_defaults(&client, Some("sonnet"), None).await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
@@ -268,27 +256,11 @@ async fn an_automations_run_starts_on_claude_codes_model_and_level_whatever_the_
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     let tasks = client.list_tasks(false).await.unwrap();
     let task = tasks.iter().find(|task| task.id == run.task).unwrap();
     assert_eq!((task.model.as_deref(), task.thinking_level), (None, None));
-}
-
-/// A spare checked often, so the test doesn't wait for the usual ten
-/// seconds.
-fn spare() -> WarmSpareSetup {
-    WarmSpareSetup {
-        enabled: true,
-        max_age: Duration::from_secs(3600),
-        check_every: Duration::from_millis(50),
-        unused_after: Duration::from_secs(3600),
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -328,17 +300,17 @@ async fn the_spare_follows_the_default_model_and_level_and_a_chat_on_them_takes_
     assert!(next.contains("--effort=xhigh"), "{next}");
 }
 
+/// No `claude` has started in this daemon, so only the list it kept says
+/// Claude Code's own pick stops at High.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restarted_daemon_fits_the_first_new_tasks_level_from_the_last_list() {
     let mut harness = harness();
     let client = harness.client().await;
     let first = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &first).await;
+    say(&client, first.id, "hi").await;
     set_model_defaults(&client, None, Some(ThinkingLevel::Max)).await;
     harness.stop().await;
 
-    // No `claude` has started in this daemon, so only the list it kept
-    // says Claude Code's own pick stops at High.
     harness.restart();
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();

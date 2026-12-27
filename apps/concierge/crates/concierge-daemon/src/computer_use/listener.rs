@@ -15,8 +15,7 @@ use tokio::io::BufReader;
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 use crate::registry::Registry;
 use ensemblr_socket::local::Listening;
@@ -30,31 +29,20 @@ const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 /// What a wrong or stale token is told.
 const REFUSED: &str = "Computer use stopped this request. Start the Task again.";
 
-/// Serves MCP servers until shutdown, then waits for their connections to
+/// Serves the MCP servers that connect to `listening`, as `registry` knows
+/// them, until `stopping` says shutdown, then waits for their connections to
 /// close.
 pub(crate) async fn accept(
     listening: Listening,
     registry: Arc<Registry>,
-    mut stopping: watch::Receiver<bool>,
+    stopping: watch::Receiver<bool>,
 ) {
-    let mut connections = JoinSet::new();
-    loop {
-        tokio::select! {
-            accepted = listening.accept() => match accepted {
-                Ok((stream, _)) => {
-                    connections.spawn(serve(stream, Arc::clone(&registry), stopping.clone()));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't accept a Computer use connection");
-                    sleep(Duration::from_millis(100)).await;
-                }
-            },
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-            _ = stopping.changed() => break,
-        }
-    }
-    drop(listening);
-    while connections.join_next().await.is_some() {}
+    let serving = stopping.clone();
+    listening
+        .accept_until(stopping, "Computer use connection", move |stream, _| {
+            serve(stream, Arc::clone(&registry), serving.clone())
+        })
+        .await;
 }
 
 /// Serves one MCP server: its hello, then its calls, one at a time.

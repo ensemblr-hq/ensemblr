@@ -15,8 +15,9 @@
 pub mod choices;
 pub mod nav;
 
-use crate::parts::{Dense as _, SmallText as _};
+use crate::parts::Dense as _;
 use crate::space;
+use crate::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
@@ -142,14 +143,24 @@ pub fn sections() -> Div {
 
 /// A section: its heading and an optional muted line under it, over
 /// `body`. The heading lines up with the rows' words, inside the group's
-/// edge.
+/// edge. `title` is the heading, `line` the note under it, and `cx` gives the
+/// theme. Returns the section.
 pub fn section(
     title: &'static str,
     line: Option<&'static str>,
     body: impl IntoElement,
     cx: &App,
 ) -> Div {
-    headed(div().child(title), line, body, cx)
+    v_flex()
+        .gap_3()
+        .child(
+            v_flex()
+                .px(px(space::CARD))
+                .gap_1()
+                .child(div().child(title).text_section())
+                .children(line.map(|line| note(line, cx))),
+        )
+        .child(body)
 }
 
 /// A [`section`] with `action`, the button that adds to it, at the right of
@@ -178,19 +189,6 @@ pub fn section_with_action(
                         .children(line.map(|line| note(line, cx))),
                 )
                 .child(div().flex_none().child(action)),
-        )
-        .child(body)
-}
-
-fn headed(title: Div, line: Option<&'static str>, body: impl IntoElement, cx: &App) -> Div {
-    v_flex()
-        .gap_3()
-        .child(
-            v_flex()
-                .px(px(space::CARD))
-                .gap_1()
-                .child(title.text_section())
-                .children(line.map(|line| note(line, cx))),
         )
         .child(body)
 }
@@ -337,6 +335,31 @@ pub fn one_line_row(
         .text_body()
         .font_weight(FontWeight::MEDIUM)
         .child(label.into());
+    row_of(label, description, control, below, cx)
+}
+
+/// An [`one_line_row`] for a name the user or a service gave something: the
+/// whole of it is in the label's tooltip, which `id` keeps apart from another
+/// row's.
+pub fn named_row(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<SharedString>,
+    description: Option<SharedString>,
+    control: AnyElement,
+    below: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    use crate::tooltip::Tipped as _;
+    let name = name.into();
+    let label = div().child(
+        div()
+            .id(id)
+            .truncate()
+            .text_body()
+            .font_weight(FontWeight::MEDIUM)
+            .child(name.clone())
+            .tip(name),
+    );
     row_of(label, description, control, below, cx)
 }
 
@@ -617,9 +640,13 @@ pub fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
     StyledText::new(plain).with_runs(runs)
 }
 
-/// A disclosure: a chevron and `label`, in the muted ink, that show or
-/// hide what follows it. It is pulled out by its own padding, so its
-/// chevron starts on the text edge of what stands above it.
+/// The one disclosure of settings, rows, notices, the sign-in run, the start
+/// block and the popovers: a chevron and `label`, in the muted ink with no
+/// underline and no accent, that show or hide what follows it, `open` saying
+/// which. It is pulled out by its own padding, so its chevron starts on the
+/// text edge of what stands above it and its quiet hover fill doesn't end
+/// flush on the label. The theme in `cx` gives the button its ink and fills.
+/// Returns the button, `id` its id; the caller adds `on_click`.
 pub fn disclosure(
     id: impl Into<gpui::ElementId>,
     open: bool,
@@ -676,7 +703,10 @@ pub fn chord_text(caps: &[String]) -> String {
 
 /// The caps of a global shortcut's keys as the desktop describes them,
 /// such as "Ctrl+Alt+Space", or as macOS writes them, its modifier symbols
-/// run together: "⌃⌥Space". Any other description is one cap.
+/// run together: "⌃⌥Space". Any other description is one cap. A `+` that is
+/// the key itself, written as its separators are, as in "Meta++" or
+/// "Meta + +", is a cap of its own; "Meta+ +" holds an empty field instead.
+/// Returns the caps.
 pub fn caps_of_trigger(keys: &str) -> Vec<String> {
     if !keys.contains('+') {
         let key = keys.trim_start_matches(MAC_MODIFIERS);
@@ -688,9 +718,14 @@ pub fn caps_of_trigger(keys: &str) -> Vec<String> {
             .chain((!key.trim().is_empty()).then(|| key.trim().to_owned()))
             .collect();
     }
-    keys.split('+')
+    let plus = keys
+        .strip_suffix('+')
+        .filter(|held| held.is_empty() || held.ends_with('+') || held.ends_with(" + "));
+    plus.unwrap_or(keys)
+        .split('+')
         .map(str::trim)
         .filter(|cap| !cap.is_empty())
+        .chain(plus.map(|_| "+"))
         .map(str::to_owned)
         .collect()
 }
@@ -700,7 +735,7 @@ const MAC_MODIFIERS: [char; 4] = ['⌃', '⌥', '⇧', '⌘'];
 
 #[cfg(test)]
 mod tests {
-    use super::chord_text;
+    use super::{caps_of_trigger, chord_text};
 
     #[test]
     fn a_chord_reads_as_its_platform_writes_it_in_one_cap() {
@@ -709,5 +744,14 @@ mod tests {
         assert_eq!(chord_text(&caps(&["⌥", "⌘", "↓"])), "⌥⌘↓");
         assert_eq!(chord_text(&caps(&["Ctrl", ","])), "Ctrl+,");
         assert_eq!(chord_text(&caps(&["Esc"])), "Esc");
+    }
+
+    #[test]
+    fn a_plus_key_keeps_a_cap_of_its_own() {
+        assert_eq!(caps_of_trigger("Meta++"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta + +"), ["Meta", "+"]);
+        assert_eq!(caps_of_trigger("Meta+ +"), ["Meta"]);
+        assert_eq!(caps_of_trigger("+"), ["+"]);
+        assert_eq!(caps_of_trigger("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
     }
 }

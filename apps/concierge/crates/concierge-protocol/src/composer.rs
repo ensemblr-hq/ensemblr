@@ -15,10 +15,8 @@ use serde::{Deserialize, Serialize};
 pub struct ClaudeOptions {
     /// The models, in Claude Code's order. The first is usually `default`,
     /// Claude Code's own pick.
-    #[serde(default)]
     pub models: Vec<ModelOption>,
     /// The slash commands and skills, each once.
-    #[serde(default)]
     pub commands: Vec<CommandOption>,
 }
 
@@ -56,21 +54,44 @@ pub struct ModelOption {
     pub default_level: Option<ThinkingLevel>,
 }
 
+impl ModelOption {
+    /// `level` fitted to the model `current` (`None` and `default` are
+    /// Claude Code's own pick) as `models` lists them (ADR 0040): `level` if
+    /// the model offers it, the closest one it does otherwise, and none on a
+    /// model that offers none, so `claude` gets no `--effort` it would
+    /// refuse. When `models` doesn't say what the model offers, as for a
+    /// model it doesn't list, `level` itself.
+    #[must_use]
+    pub fn fit_level(
+        models: &[Self],
+        current: Option<&str>,
+        level: Option<ThinkingLevel>,
+    ) -> Option<ThinkingLevel> {
+        let level = level?;
+        let value = current.unwrap_or("default");
+        let supported = models
+            .iter()
+            .find(|model| model.value == value)
+            .and_then(|model| model.thinking_levels.as_deref());
+        match supported {
+            Some(supported) => level.closest_supported(supported),
+            None => Some(level),
+        }
+    }
+}
+
 /// A slash command or skill the user can run by typing `/` and its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandOption {
     /// Its name, without the slash.
     pub name: String,
     /// What it does. Empty for a built-in Claude Code doesn't describe.
-    #[serde(default)]
     pub description: String,
     /// What to type after it, such as `<file>`. Empty when it takes
     /// nothing or Claude Code didn't say.
-    #[serde(default)]
     pub argument_hint: String,
     /// Whether it only works in Claude Code's interactive terminal, so
     /// running it in a Task does little or nothing.
-    #[serde(default)]
     pub terminal_only: bool,
 }
 
@@ -113,23 +134,15 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{ClaudeOptions, CommandOption, FileMatch, ModelOption, Place};
+    use crate::message::tests::round_trip;
     use crate::message::{RequestId, ServerFrame, Update};
     use crate::request::Request;
     use crate::response::Response;
-    use crate::task::{Author, EntryKind, TaskState};
+    use crate::task::{Author, EntryKind};
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
-    fn round_trip<T>(value: &T) -> Value
-    where
-        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-    {
-        let json = serde_json::to_value(value).unwrap();
-        let back: T = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(&back, value);
-        json
-    }
-
+    /// Options with one model and one command, every field set. Returns them.
     fn options() -> ClaudeOptions {
         ClaudeOptions {
             models: vec![ModelOption {
@@ -213,17 +226,15 @@ mod tests {
     }
 
     #[test]
-    fn a_command_says_whether_it_only_works_in_the_terminal_and_older_ones_read_as_not() {
+    fn a_command_says_whether_it_only_works_in_the_terminal() {
         let doctor = round_trip(&CommandOption {
             name: "doctor".to_owned(),
             description: String::new(),
             argument_hint: String::new(),
             terminal_only: true,
         });
-        let older: CommandOption = serde_json::from_value(json!({"name": "compact"})).unwrap();
 
         assert_eq!(doctor["terminal_only"], true);
-        assert!(!older.terminal_only);
     }
 
     #[test]
@@ -248,10 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_without_attachments_reads_as_having_none() {
-        let request: Request =
-            serde_json::from_value(json!({"type": "send_message", "task": TASK, "text": "hi"}))
-                .unwrap();
+    fn a_messages_attachments_are_written_with_it() {
         let with = round_trip(&Request::SendMessage {
             task: TASK.parse().unwrap(),
             text: "hi".to_owned(),
@@ -259,9 +267,6 @@ mod tests {
             without_unmapped: false,
         });
 
-        assert!(
-            matches!(request, Request::SendMessage { ref attachments, .. } if attachments.is_empty())
-        );
         assert_eq!(with["attachments"], json!(["/home/me/a.pdf"]));
     }
 
@@ -294,23 +299,6 @@ mod tests {
 
         assert_eq!(update["update"]["type"], "options_changed");
         assert_eq!(update["update"]["options"]["models"][0]["value"], "opus");
-    }
-
-    #[test]
-    fn a_task_state_without_options_reads_as_offering_nothing() {
-        let state = json!({
-            "task": {
-                "id": TASK, "title": null, "archived": false, "project": null,
-                "folders": [], "access": "full_access", "approval_mode": "ask",
-                "status": {"state": "idle"}, "created": 1, "last_activity": 1,
-            },
-            "last_entry": null, "partial": null, "prompts": [],
-        });
-
-        let state: TaskState = serde_json::from_value(state).unwrap();
-
-        assert_eq!(state.options, ClaudeOptions::default());
-        assert_eq!(state.task.model, None);
     }
 
     #[test]

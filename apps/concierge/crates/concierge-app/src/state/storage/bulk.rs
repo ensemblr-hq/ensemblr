@@ -11,10 +11,8 @@ use concierge_core::TaskId;
 use gpui::Context;
 
 use super::{StorageModel, TrashNotice};
-use crate::model::publishing::STILL_RUNNING;
 use crate::model::storage::bulk::{BulkDeletion, deleted_line, failed_line, selectable};
 use crate::model::storage::trashed_message;
-use crate::state::app::NOT_CONNECTED;
 use crate::words::tr_with;
 
 /// Whole sentences read as one note, spaced as the language on screen spaces them.
@@ -102,23 +100,16 @@ impl StorageModel {
     /// Deletes what `bulk` names, exactly as the question listed it.
     /// Shares the trash's one-at-a-time slot, so the pane locks while it
     /// runs. Whether it went out.
+    ///
+    /// `None`: the runtime stopped, as it does when the app quits.
     pub(crate) fn delete_tasks(&mut self, bulk: BulkDeletion, cx: &mut Context<'_, Self>) -> bool {
         if bulk.is_empty() {
             return false;
         }
-        if self.trashing.is_some() {
-            self.refusal = Some(STILL_RUNNING.to_string());
-            cx.notify();
-            return false;
-        }
-        let app = self.app.read(cx);
-        let Some(client) = app.client().cloned() else {
-            self.refusal = Some(NOT_CONNECTED.to_string());
-            cx.notify();
+        let Some(client) = self.take_trash_slot(cx) else {
             return false;
         };
-        self.refusal = None;
-        self.notice = None;
+        let app = self.app.read(cx);
         let ran = app
             .io()
             .run(async move { run(&client, &bulk.live, bulk.leftovers).await });
@@ -126,7 +117,6 @@ impl StorageModel {
             let ran = ran.await;
             let _gone = this.update(cx, |this, cx| {
                 this.trashing = None;
-                // `None`: the runtime stopped, as it does when the app quits.
                 if let Some(outcome) = ran {
                     this.bulk_deleted(outcome, cx);
                 }

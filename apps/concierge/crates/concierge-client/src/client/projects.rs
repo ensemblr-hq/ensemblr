@@ -125,7 +125,7 @@ impl Client {
         }
     }
 
-    /// Makes a Project called `name` with `folders` attached.
+    /// Makes a Project called `name` with `folders` attached. Returns it.
     ///
     /// # Errors
     ///
@@ -136,27 +136,14 @@ impl Client {
         name: impl Into<String>,
         folders: Vec<PathBuf>,
     ) -> Result<ProjectInfo, ClientError> {
-        self.create_project_reading(name, folders, Vec::new()).await
+        self.create_project_in(name, folders, Vec::new(), None)
+            .await
     }
 
-    /// Makes a Project like [`Client::create_project`], with `read_only`,
-    /// some of `folders`, read only for its Tasks (ADR 0093).
-    ///
-    /// # Errors
-    ///
-    /// The same as [`Client::create_project`].
-    pub async fn create_project_reading(
-        &self,
-        name: impl Into<String>,
-        folders: Vec<PathBuf>,
-        read_only: Vec<PathBuf>,
-    ) -> Result<ProjectInfo, ClientError> {
-        self.create_project_in(name, folders, read_only, None).await
-    }
-
-    /// Makes a Project like [`Client::create_project_reading`], in
-    /// `account`: This Machine only or one of the Machine's Accounts, or
-    /// the Default Account with `None` (ADR 0097).
+    /// Makes a Project called `name` with `folders` attached, like
+    /// [`Client::create_project`], with `read_only`, some of `folders`, read only for
+    /// its Tasks (ADR 0093), in `account`: This Machine only or one of the Machine's
+    /// Accounts, or the Default Account with `None` (ADR 0097). Returns it.
     ///
     /// # Errors
     ///

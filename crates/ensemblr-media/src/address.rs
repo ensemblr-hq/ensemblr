@@ -45,6 +45,12 @@ fn is_local_v4(address: Ipv4Addr) -> bool {
         || (first == 198 && (18..20).contains(&second))
 }
 
+/// Whether `address` is one only this machine or its network reaches.
+///
+/// Some forms carry an IPv4 address and lead to it: an IPv4-mapped one,
+/// NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`) and the old IPv4-compatible
+/// `::a.b.c.d`, which `::` and `::1` are read as too. The rest that is local
+/// is unique local (`fc00::/7`) or link local (`fe80::/10`).
 fn is_local_v6(address: Ipv6Addr) -> bool {
     if let Some(mapped) = address.to_ipv4_mapped() {
         return is_local_v4(mapped);
@@ -55,8 +61,6 @@ fn is_local_v6(address: Ipv6Addr) -> bool {
         let [c, d] = low.to_be_bytes();
         Ipv4Addr::new(a, b, c, d)
     };
-    // Forms that carry an IPv4 address lead to it: NAT64 (64:ff9b::/96),
-    // 6to4 (2002::/16) and the old IPv4-compatible ::a.b.c.d.
     if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || segments[..6] == [0; 6] {
         return is_local_v4(embedded(segments[6], segments[7]));
     }
@@ -64,11 +68,7 @@ fn is_local_v6(address: Ipv6Addr) -> bool {
         return is_local_v4(embedded(segments[1], segments[2]));
     }
     let first = segments[0];
-    address.is_loopback()
-        || address.is_unspecified()
-        // fc00::/7, unique local; fe80::/10, link local.
-        || (first & 0xfe00) == 0xfc00
-        || (first & 0xffc0) == 0xfe80
+    (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
 }
 
 #[cfg(test)]

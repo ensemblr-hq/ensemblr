@@ -5,8 +5,6 @@
 //! the list has one row or none. Both forges' owners come as [`ForgeOwners`].
 
 use ensemblr_client::settings::{ForgeOwner, ForgeOwnerKind, ForgeOwners};
-use ensemblr_core::forge::Forge;
-use ensemblr_core::setup::{CheckId, SetupReport};
 
 /// One row of the owner list: an owner of the host group at `group`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,44 +27,6 @@ pub(crate) enum OwnerChoice {
     },
 }
 
-/// A forge and host Quick start can publish to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Target {
-    /// Which forge.
-    pub(crate) forge: Forge,
-    /// Its host.
-    pub(crate) host: String,
-}
-
-/// The forges the user is signed in to, GitHub first, then one entry for each
-/// GitLab host `glab` has an account on. Before the daemon has said, GitHub
-/// alone; once it has, none when none is signed in: the Project then stays on
-/// this computer.
-///
-/// # Arguments
-///
-/// * `report`: the latest Setup report, if the daemon sent one.
-pub(crate) fn targets(report: Option<&SetupReport>) -> Vec<Target> {
-    let github = report.is_none_or(|report| {
-        report
-            .checks
-            .iter()
-            .find(|check| check.id == CheckId::GhSignedIn)
-            .is_none_or(|check| check.state.passes())
-    });
-    let github = github.then(|| Target {
-        forge: Forge::Github,
-        host: "github.com".to_owned(),
-    });
-    let gitlab = super::signed_in::signed_in_hosts(report)
-        .into_iter()
-        .map(|host| Target {
-            forge: Forge::Gitlab,
-            host,
-        });
-    github.into_iter().chain(gitlab).collect()
-}
-
 /// The rows of the owner list.
 ///
 /// # Arguments
@@ -87,6 +47,14 @@ pub(crate) fn entries<'a>(groups: impl IntoIterator<Item = Option<&'a ForgeOwner
         .collect()
 }
 
+/// Whether the owner at `path` is one of `owners` and can take a repository.
+pub(crate) fn takes(owners: &ForgeOwners, path: &str) -> bool {
+    owners
+        .owners
+        .iter()
+        .any(|owner| owner.path == path && owner.blocked.is_none())
+}
+
 /// The owner a group is published under unless the user picks another: the
 /// one used last when it can take a project, else the user.
 pub(crate) fn default_pick(owners: &ForgeOwners) -> Option<String> {
@@ -98,12 +66,7 @@ pub(crate) fn default_pick(owners: &ForgeOwners) -> Option<String> {
     owners
         .last
         .clone()
-        .filter(|last| {
-            owners
-                .owners
-                .iter()
-                .any(|owner| owner.path == *last && owner.blocked.is_none())
-        })
+        .filter(|last| takes(owners, last))
         .or(user)
 }
 

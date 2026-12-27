@@ -6,6 +6,7 @@
 
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::menu::{Menu, Row};
+use ensemblr_ui::timeline::GIT_BRANCH;
 use gpui::base::TextSelection;
 use gpui::{App, ClipboardItem, Div, Entity, IntoElement, Stateful, Window};
 use gpui_component::input::Copy;
@@ -17,9 +18,6 @@ use super::row;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
 use crate::ui::agent::files::RestorePoint;
-
-/// Lucide's branch (ISC licence, `crates/ensemblr-ui/assets/icons/LICENSE-LUCIDE`).
-const GIT_BRANCH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>"##;
 
 /// `element`, whose right click opens the text menu for `text`, with Branch
 /// from here at `branching` and phase 11's Restore item at `restoring`.

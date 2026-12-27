@@ -48,6 +48,12 @@ impl Protocol for Wire {
 }
 
 type Peer = (ReadHalf<DuplexStream>, WriteHalf<DuplexStream>);
+/// The text of the next request the client sends `peer`.
+async fn next_request(peer: &mut Peer) -> String {
+    let request = read_message::<(u64, String), _>(&mut peer.0).await;
+    request.unwrap().unwrap().1
+}
+
 /// Creates a client connection and its peer for a scripted exchange.
 fn pair() -> (Connection<Wire>, Peer) {
     let (a, b) = duplex(65536);
@@ -187,14 +193,7 @@ async fn cancelled_open_leaves_no_watcher() {
             request = read_message::<(u64, String), _>(&mut peer.0) => assert_eq!(request.unwrap().unwrap().0, 1),
         }
     }
-    assert_eq!(
-        read_message::<(u64, String), _>(&mut peer.0)
-            .await
-            .unwrap()
-            .unwrap()
-            .1,
-        "end 1"
-    );
+    assert_eq!(next_request(&mut peer).await, "end 1");
     write_message(&mut peer.1, &(1, "open")).await.unwrap();
     let mut live = open(&connection, &mut peer, &[]).await;
     {
@@ -207,14 +206,7 @@ async fn cancelled_open_leaves_no_watcher() {
         .await;
     }
     live.end();
-    assert_eq!(
-        read_message::<(u64, String), _>(&mut peer.0)
-            .await
-            .unwrap()
-            .unwrap()
-            .1,
-        "end 3"
-    );
+    assert_eq!(next_request(&mut peer).await, "end 3");
     let mut state = "old".to_owned();
     {
         let reopening = live.follow(
@@ -264,24 +256,10 @@ async fn overflow_and_retirement_reopen_only_the_lost_route() {
             Step::Disconnected
         );
         if !retire {
-            assert_eq!(
-                read_message::<(u64, String), _>(&mut peer.0)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .1,
-                "end 1"
-            );
+            assert_eq!(next_request(&mut peer).await, "end 1");
         }
         other.end();
-        assert_eq!(
-            read_message::<(u64, String), _>(&mut peer.0)
-                .await
-                .unwrap()
-                .unwrap()
-                .1,
-            "end 2"
-        );
+        assert_eq!(next_request(&mut peer).await, "end 2");
     }
 }
 
@@ -298,14 +276,7 @@ async fn termination_before_answer_is_a_refusal() {
     assert!(matches!(opening.await, Err(CallError::Daemon(_))));
     let mut other = open(&connection, &mut peer, &[]).await;
     other.end();
-    assert_eq!(
-        read_message::<(u64, String), _>(&mut peer.0)
-            .await
-            .unwrap()
-            .unwrap()
-            .1,
-        "end 2"
-    );
+    assert_eq!(next_request(&mut peer).await, "end 2");
 }
 
 #[tokio::test(start_paused = true)]

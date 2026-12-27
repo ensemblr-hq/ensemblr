@@ -20,9 +20,7 @@ use std::time::Duration;
 
 use ensemblr_bridge::ops::{CONCIERGE_LEASE_MS, LIVE_TOKENS_MAX, SETTINGS_PERMIT_MS};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{
-    AutomationName, AutomationRef, AutomationRunId, ProjectId, SessionId, WorkspaceId,
-};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
 use tokio::time::Instant;
@@ -89,43 +87,33 @@ impl Registry {
     /// tree is `tree` (`ws:<workspaceId>:<runId>`), minted the first time
     /// it is asked for.
     pub fn terminal(&self, workspace: WorkspaceId, tree: &str) -> Option<Token> {
-        let known = |origin: &Origin| matches!(&origin.kind, OriginKind::Terminal { tree: held } if held == tree);
-        let mut inner = self.lock();
-        prune(&mut inner, Instant::now());
-        if let Some(entry) = inner.live.iter().find(|entry| known(&entry.origin)) {
-            return Some(entry.token);
-        }
-        let token = fresh()?;
-        let origin = Origin {
-            kind: OriginKind::Terminal {
+        self.standing(
+            Some(workspace),
+            OriginKind::Terminal {
                 tree: tree.to_owned(),
             },
-            workspace: Some(workspace),
-            lineage: Lineage::ROOT,
-            has_chat_tab: false,
-            spelling: Spelling::Bare,
-        };
-        inner.live.push(Entry {
-            token,
-            origin: Arc::new(origin),
-            expires: None,
-        });
-        Some(token)
+        )
     }
 
     /// The Bridge token of this daemon run, minted the first time it is
     /// asked for: the one `control.json` holds.
     pub fn bridge(&self) -> Option<Token> {
-        let known = |origin: &Origin| origin.kind == OriginKind::Bridge;
+        self.standing(None, OriginKind::Bridge)
+    }
+
+    /// Returns the live token of the origin of `kind`, minting one that never
+    /// expires when there is none: a chatless root in `workspace`, spelled
+    /// bare. `None` when no token could be made.
+    fn standing(&self, workspace: Option<WorkspaceId>, kind: OriginKind) -> Option<Token> {
         let mut inner = self.lock();
         prune(&mut inner, Instant::now());
-        if let Some(entry) = inner.live.iter().find(|entry| known(&entry.origin)) {
+        if let Some(entry) = inner.live.iter().find(|entry| entry.origin.kind == kind) {
             return Some(entry.token);
         }
         let token = fresh()?;
         let origin = Origin {
-            kind: OriginKind::Bridge,
-            workspace: None,
+            kind,
+            workspace,
             lineage: Lineage::ROOT,
             has_chat_tab: false,
             spelling: Spelling::Bare,
@@ -220,25 +208,7 @@ impl Registry {
             .retain(|entry| entry.origin.automation() != Some(run));
         inner.live.push(Entry {
             token,
-            origin: Arc::new(Origin {
-                kind: OriginKind::Automation {
-                    project,
-                    automation,
-                    run,
-                },
-                workspace: None,
-                lineage: Lineage {
-                    automation: Some(AutomationRef {
-                        project,
-                        automation,
-                        run,
-                        pickup: false,
-                    }),
-                    ..Lineage::ROOT
-                },
-                has_chat_tab: false,
-                spelling: Spelling::Bare,
-            }),
+            origin: Arc::new(Origin::for_automation(project, automation, run)),
             expires: None,
         });
         Some(token)

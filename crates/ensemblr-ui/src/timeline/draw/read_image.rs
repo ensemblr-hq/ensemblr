@@ -9,15 +9,16 @@ use std::path::Path;
 use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
 };
-use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, v_flex};
 
 use super::{Column, READING_WIDTH, frame, tool_detail};
 use crate::focus::Reach as _;
 use crate::markdown::Opened;
 use crate::probe::Probe as _;
+use crate::settings_parts::disclosure;
 use crate::timeline::actions::{FilePlace, TabShown};
 use crate::timeline::model::{Id, ImageShown, Picture, ReadImage, ToolCall};
 use crate::timeline::words;
@@ -31,7 +32,10 @@ pub const PREVIEW_HEIGHT: f32 = 320.;
 /// What a picture's preview says on hover.
 const OPEN_PICTURE: Msg = msg("ui-timeline-draw-open-picture");
 
-/// What the opened read `call` of `image` shows.
+/// What the opened read `call` of `image` shows, on the line `id` of
+/// `column`: the picture, its Details control and, once open, the raw call.
+/// `cx` supplies what drawing the picture and the disclosure reads of the
+/// app. Returns it.
 pub(super) fn detail(
     column: &Column,
     id: &Id,
@@ -60,6 +64,9 @@ pub(super) fn detail(
             cx,
         ),
     };
+    let details = column.actions.details.clone();
+    let line_id = id.clone();
+    let selector = format!("read-details-{}", id.key);
     v_flex()
         .child(
             v_flex()
@@ -67,7 +74,19 @@ pub(super) fn detail(
                 .mt_1()
                 .gap_1()
                 .child(shown)
-                .child(details_toggle(column, id, image.details_open, cx)),
+                .child(
+                    div().flex().debug_selector(move || selector.clone()).child(
+                        disclosure(
+                            frame::element_id("read-details", id),
+                            image.details_open,
+                            words::DETAILS.get(),
+                            cx,
+                        )
+                        .when_some(details, |toggle, details| {
+                            toggle.on_click(move |_, window, cx| details(&line_id, window, cx))
+                        }),
+                    ),
+                ),
         )
         .when(image.details_open, |detail| {
             detail.child(tool_detail::detail(column, id, call, cx))
@@ -228,39 +247,6 @@ fn placeholder(
                 .child(why.to_owned()),
         )
         .into_any_element()
-}
-
-/// "Details" with its chevron: opens or folds the call's raw input and
-/// output.
-fn details_toggle(column: &Column, id: &Id, open: bool, cx: &App) -> Div {
-    let details = column.actions.details.clone();
-    let line_id = id.clone();
-    let key = id.key.clone();
-    let ink = cx.theme().foreground;
-    div().flex().child(
-        gpui_component::h_flex()
-            .id(frame::element_id("read-details", id))
-            .debug_selector(move || format!("read-details-{key}"))
-            .gap_1()
-            .rounded_md()
-            .text_small()
-            .text_color(cx.theme().muted_foreground)
-            .cursor_pointer()
-            .hover(move |style| style.text_color(ink))
-            .child(frame::icon(
-                if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                },
-                cx,
-            ))
-            .child(words::DETAILS)
-            .when_some(details, |toggle, details| {
-                toggle.on_click(move |_, window, cx| details(&line_id, window, cx))
-            })
-            .reachable(),
-    )
 }
 
 #[cfg(test)]

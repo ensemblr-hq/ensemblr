@@ -10,20 +10,19 @@ use ensemblr_core::bundle::{BundleRecord, GitOid};
 use ensemblr_core::{BaseBranch, BranchName, ProjectId, WorkspaceId, layers};
 use ensemblr_protocol::MoveFailure;
 
-use super::record;
+use super::{blocking, failed, record};
 use crate::git::cli;
 use crate::settings;
 use crate::shared::Shared;
 use crate::workspace_bundle::{self, BundleError};
 
-fn failed(reason: impl Into<String>) -> MoveFailure {
-    MoveFailure::Failed {
-        reason: reason.into(),
-    }
-}
-
-/// Runs git in `dir`, answering whether it exited 0 and what it printed.
-async fn git(shared: &Shared, dir: &Path, args: &[&OsStr]) -> Result<(bool, String), MoveFailure> {
+/// Runs `shared`'s git with `args` in `dir`, answering whether it exited 0 and
+/// what it printed.
+async fn git(
+    shared: &Shared,
+    dir: &Path,
+    args: &[impl AsRef<OsStr>],
+) -> Result<(bool, String), MoveFailure> {
     let output = cli::git(&shared.config, dir, &[])
         .args(args)
         .output()
@@ -36,10 +35,6 @@ async fn git(shared: &Shared, dir: &Path, args: &[&OsStr]) -> Result<(bool, Stri
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
     ))
-}
-
-fn os<'a>(args: &'a [&'a str]) -> Vec<&'a OsStr> {
-    args.iter().map(OsStr::new).collect()
 }
 
 /// Checks `branch` in the clone at `root` before the bundle is applied:
@@ -89,18 +84,13 @@ pub(super) async fn check(
     let (known, _) = git(
         shared,
         root,
-        &os(&["cat-file", "-e", &format!("{head}^{{commit}}")]),
+        &["cat-file", "-e", &format!("{head}^{{commit}}")],
     )
     .await?;
     if !known {
         return Err(failed("the bundle's head isn't in the clone"));
     }
-    let (ancestor, _) = git(
-        shared,
-        root,
-        &os(&["merge-base", "--is-ancestor", &local, head]),
-    )
-    .await?;
+    let (ancestor, _) = git(shared, root, &["merge-base", "--is-ancestor", &local, head]).await?;
     if ancestor {
         Ok(())
     } else {
@@ -178,7 +168,7 @@ pub(super) async fn ensemblr_refs(
     let (done, printed) = git(
         shared,
         root,
-        &os(&["for-each-ref", "--format=%(refname)", "refs/ensemblr/"]),
+        &["for-each-ref", "--format=%(refname)", "refs/ensemblr/"],
     )
     .await?;
     if !done {
@@ -204,9 +194,7 @@ pub(super) async fn derive(
     bundle: &Path,
 ) -> Result<BundleRecord, MoveFailure> {
     let path = bundle.to_owned();
-    let header = tokio::task::spawn_blocking(move || record::read_header(&path))
-        .await
-        .map_err(|_| failed("the daemon is stopping"))??;
+    let header = blocking(move || record::read_header(&path)).await??;
     let size = std::fs::metadata(bundle)
         .map_err(|_| failed("couldn't measure the bundle"))?
         .len();
@@ -226,7 +214,7 @@ pub(super) async fn derive(
     let (found, printed) = git(
         shared,
         root,
-        &os(&["rev-parse", "--verify", "--quiet", &format!("{wip}^")]),
+        &["rev-parse", "--verify", "--quiet", &format!("{wip}^")],
     )
     .await?;
     let head = found

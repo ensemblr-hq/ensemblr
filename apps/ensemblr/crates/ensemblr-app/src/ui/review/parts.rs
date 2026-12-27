@@ -5,6 +5,7 @@
 
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::Mark;
+use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
@@ -22,12 +23,29 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex}
 use super::palette;
 use crate::model::status::{shape, tone};
 use crate::state::review::ReviewState;
+use crate::strings::review::checks as checks_words;
 use crate::strings::review::panel as words;
 
 /// A file row's, a check's and a heading's height (DL §2.8).
 pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
+
+/// Who wrote a comment, as its thread names them: an agent by its Session's
+/// name in `review`'s app, read with `cx`.
+pub(crate) fn author_name(review: &ReviewState, author: &CommentAuthor, cx: &App) -> String {
+    let session = match author {
+        CommentAuthor::Agent { session } => review
+            .app()
+            .read(cx)
+            .store()
+            .sessions
+            .get(session)
+            .and_then(|summary| summary.name.clone()),
+        _ => None,
+    };
+    checks_words::author(author, session.as_deref())
+}
 
 /// The 12 px mark a pull request's state draws beside its pill or tab,
 /// when it has one: running checks turn, a failure is the crossed circle,

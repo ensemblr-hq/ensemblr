@@ -41,7 +41,6 @@ failures-folder-denied = Ensemblr no puede leer la carpeta.
 
 # Why the one-time move from Ensemblr 0.2 was refused.
 failures-cutover-wrong-channel = Solo una copia instalada de Ensemblr puede hacerlo.
-failures-cutover-unsupported-platform = Este sistema operativo no admite añadir elementos de Ensemblr 0.2.
 failures-cutover-legacy-running = Cierra Ensemblr 0.2 y vuelve a comprobarlo.
 failures-cutover-stale-plan = Los archivos de Ensemblr 0.2 cambiaron después de la revisión. Compruébalos de nuevo antes de aplicar el plan.
 failures-cutover-unsafe-source = La ruta de la carpeta de Ensemblr 0.2 no es segura. Elige otra carpeta.
@@ -131,12 +130,16 @@ failures-invalid-reply = Las respuestas no corresponden a las preguntas.
 # The composer's strip when a Harness refused a change to a Session setting, with the value asked for.
 failures-change-refused-value = { $harness } no aceptó este valor para { $setting ->
     [model] el modelo
-    [thinking] el nivel de razonamiento
-    *[permission] el modo de permisos
+   *[thinking] el nivel de razonamiento
     }: { $value }.
 # The same, when the value isn't known.
 failures-change-refused = { $harness } no aceptó el cambio de { $setting ->
     [model] modelo
-    [thinking] nivel de razonamiento
-    *[permission] modo de permisos
+   *[thinking] nivel de razonamiento
     }.
+
+failures-move-moving = Este Workspace se está moviendo.
+failures-move-refused = No se pudo mover el Workspace.
+failures-fleet-not-joined = Este equipo no pertenece a ninguna Fleet.
+failures-fleet-keyring = El llavero de este equipo no puede guardar su clave de la Fleet.
+failures-fleet-unknown-member = La Fleet no tiene ese miembro.

@@ -1,7 +1,7 @@
 //! The Workspace bundle: a Workspace's git state (a WIP commit through a
 //! temporary index, the commits origin doesn't have, the checkpoint and
 //! archive refs) written to a file and applied on another clone, with the
-//! places each Harness keeps a transcript and `.context/`'s ignore file.
+//! places each Harness keeps a transcript.
 //! Phase 19's Move builds and restores a Workspace from it. Every git
 //! command goes through `git::cli`, one at a time per Project's clone (its
 //! git lock), off the async threads.
@@ -10,17 +10,14 @@
 //! - `files`: the safe file helpers the rest uses: private temporary files,
 //!   placing a file inside a root, and refusing links.
 //! - `transcripts`: where each Harness keeps a transcript here.
-//! - `context`: `.context/` and its ignore file.
 
 mod bundle;
-mod context;
 mod files;
 mod git;
 #[cfg(test)]
 mod tests;
 mod transcripts;
 
-use std::fs::File;
 use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -30,11 +27,13 @@ use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
 pub(crate) use self::bundle::allowed;
-use self::files::Staged;
 use self::git::Git;
 pub(crate) use self::transcripts::Homes;
 use crate::shared::Shared;
 use crate::workspaces;
+use ensemblr_host::files::Staged;
+use ensemblr_host::files::sweep;
+pub(crate) use ensemblr_host::files::{create_private, private_directory};
 
 /// What the name of every temporary file a bundle makes starts with.
 const PREFIX: &str = ".ensemblr-bundle.";
@@ -49,17 +48,6 @@ pub(crate) enum BundleError {
     /// A commit the bundle needs is missing.
     #[error("commit {0} is missing")]
     BaseMissing(String),
-    /// The branch is checked out in another worktree.
-    #[error("the branch is checked out at {}", .0.display())]
-    BranchCheckedOut(PathBuf),
-    /// The bundle doesn't fit.
-    #[error("{size} bytes; at most {limit} move")]
-    TooLarge {
-        /// Its size.
-        size: u64,
-        /// The most.
-        limit: u64,
-    },
     /// git, or the disk, failed; the log says why.
     #[error("{0}")]
     Failed(String),
@@ -80,14 +68,19 @@ fn disk_failed(error: &io::Error, path: &Path) -> BundleError {
     BundleError::Failed(format!("couldn't use {}", path.display()))
 }
 
-/// The staging directory, made private, its stale leftovers swept.
+/// The staging directory of the daemon whose state is `shared`, made private,
+/// its stale leftovers swept.
+///
+/// # Errors
+///
+/// When it can't be made private or swept.
 fn staging(shared: &Shared) -> Result<PathBuf, BundleError> {
     let directory = shared.config.places.data_dir.join(STAGING);
-    files::private_directory(&directory).map_err(|error| disk_failed(&error, &directory))?;
+    private_directory(&directory).map_err(|error| disk_failed(&error, &directory))?;
     let leftovers: Vec<PathBuf> = std::fs::read_dir(&directory)
         .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
         .unwrap_or_default();
-    files::sweep(&leftovers);
+    sweep(&leftovers);
     Ok(directory)
 }
 
@@ -132,13 +125,12 @@ pub(crate) async fn write_for_move(
     };
     let lock = shared.state.project_lock(project);
     let _one_at_a_time = lock.lock().await;
-    let now = bundle::now(git, &place, workspace, &branch, (false, &staging)).await?;
+    let now = bundle::now(git, &place, workspace, &staging).await?;
     let mut staged = Staged::default();
     let written = bundle::write(
         git,
         (&place, workspace, &branch),
         &now,
-        &[],
         (&staging, &mut staged),
     )
     .await?;
@@ -441,7 +433,6 @@ pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
                     mode: metadata.mode() & 0o777,
                 });
             } else {
-                // A link, a socket or a pipe.
                 walked.skipped.push(named);
             }
         }
@@ -449,22 +440,4 @@ pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
     walked.files.sort_by(|one, two| one.name.cmp(&two.name));
     walked.skipped.sort();
     Ok(walked)
-}
-
-/// A new file at `path` only the user may read; it must not exist.
-///
-/// # Errors
-///
-/// What making it failed with.
-pub(crate) fn create_private(path: &Path) -> io::Result<File> {
-    files::create_private(path)
-}
-
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-///
-/// # Errors
-///
-/// What making them failed with.
-pub(crate) fn private_directory(directory: &Path) -> io::Result<()> {
-    files::private_directory(directory)
 }

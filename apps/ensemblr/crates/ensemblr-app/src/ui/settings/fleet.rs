@@ -9,7 +9,7 @@ mod runs_on;
 use std::collections::BTreeSet;
 
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
-use ensemblr_core::fleet::{HostnameProblem, MachineKey, check_hostname};
+use ensemblr_core::fleet::{MachineKey, check_hostname};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::{Dense as _, heading};
 use ensemblr_ui::pill::{self, Tone};
@@ -54,8 +54,12 @@ pub(super) struct FleetSection {
     anchor: ScrollAnchor,
     hostname: Entity<InputState>,
     port: Entity<InputState>,
-    /// The port the field was last filled with.
-    port_shown: Option<u16>,
+    /// The port field was typed in and may hold an edit the setting doesn't
+    /// have yet (`port_unsaved`).
+    port_typed: bool,
+    /// The hostname Add sent, which stays in its field until the Fleet view
+    /// lists it.
+    adding: Option<String>,
     /// What is wrong with the text in the hostname or port field.
     problem: Option<String>,
     /// The listening choices' one Tab stop.
@@ -76,25 +80,22 @@ fn port_text(port: Option<u16>) -> String {
     port.map(|port| port.to_string()).unwrap_or_default()
 }
 
-/// A hostname the user may not add, in words.
-fn hostname_problem(problem: HostnameProblem) -> &'static str {
-    crate::strings::appearance::hostname_problem(problem)
-}
-
 impl FleetSection {
+    /// The section over `app`, scrolled to through `scroll`, its fields in
+    /// `window`.
     pub(super) fn new(
         app: Entity<AppState>,
         scroll: ScrollHandle,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let port_shown = app
-            .read(cx)
-            .fleet()
-            .view
-            .as_ref()
-            .and_then(|view| view.setting.port);
-        let port_now = port_text(port_shown);
+        let port_now = port_text(
+            app.read(cx)
+                .fleet()
+                .view
+                .as_ref()
+                .and_then(|view| view.setting.port),
+        );
         let hostname = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder_following(window, cx, || words::HOSTNAME_PLACEHOLDER)
@@ -107,6 +108,7 @@ impl FleetSection {
         let subscriptions = vec![
             cx.observe_in(&app, window, |this, _, window, cx| {
                 this.sync_port(window, cx);
+                this.clear_added(window, cx);
                 cx.notify();
             }),
             cx.subscribe_in(
@@ -118,18 +120,23 @@ impl FleetSection {
                     }
                 },
             ),
-            cx.subscribe_in(&port, window, |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.save_port(window, cx);
-                }
-            }),
+            cx.subscribe_in(
+                &port,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => this.port_typed = true,
+                    InputEvent::PressEnter { .. } | InputEvent::Blur => this.save_port(window, cx),
+                    InputEvent::Focus => {}
+                },
+            ),
         ];
         Self {
             app,
             anchor: ScrollAnchor::for_handle(scroll),
             hostname,
             port,
-            port_shown,
+            port_typed: false,
+            adding: None,
             problem: None,
             listen_focus: RadioFocus::new(cx),
             reach_open: false,
@@ -178,35 +185,49 @@ impl FleetSection {
         self.listen(ListenChoice::Chosen.setting(chosen, now.port), cx);
     }
 
-    /// Shows the configured port in the field once the Fleet view has
-    /// loaded or the setting changed, unless the user is typing in it.
+    /// Whether the port field holds an edit the setting doesn't have yet.
+    /// The edit ends once no change is in flight and the setting says what the
+    /// field does, so neither a refused save nor an earlier save's answer
+    /// replaces what was typed.
+    fn port_unsaved(&mut self, cx: &App) -> bool {
+        self.port_typed = self.port_typed
+            && (self.changing(cx)
+                || self.port.read(cx).value().trim() != port_text(self.setting(cx).port));
+        self.port_typed
+    }
+
+    /// Shows the configured port in the field once the Fleet view has loaded
+    /// or the setting changed, unless the field is focused or holds an unsaved
+    /// edit.
     fn sync_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if !self.port.read(cx).focus_handle(cx).is_focused(window) {
+        if !self.port_unsaved(cx) && !self.port.read(cx).focus_handle(cx).is_focused(window) {
+            self.show_port(window, cx);
+        }
+    }
+
+    /// Fills the field with the configured port, when it doesn't say it
+    /// already.
+    fn show_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let text = port_text(self.setting(cx).port);
+        if self.port.read(cx).value() != text {
+            self.port
+                .update(cx, |field, cx| field.set_value(&text, window, cx));
+        }
+    }
+
+    /// Saves the typed port, or says why it can't be one. A field nobody typed
+    /// in shows the setting instead, so a change made meanwhile (the CLI,
+    /// another window) isn't overwritten. While a change is in flight the edit
+    /// stays in the field, for Enter or the next blur.
+    fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).fleet().view.is_none() {
+            return;
+        }
+        if !self.port_unsaved(cx) {
             self.show_port(window, cx);
             return;
         }
-        // Typing: a port the daemon confirmed is the field's baseline now; a
-        // refused one stays the user's text, so Enter sends it again.
-        let setting = self.setting(cx).port;
-        if self.port.read(cx).value().trim() == port_text(setting) {
-            self.port_shown = setting;
-        }
-    }
-
-    /// Shows the configured port in the field, when it isn't shown already.
-    fn show_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let setting = self.setting(cx).port;
-        if setting == self.port_shown {
-            return;
-        }
-        let text = port_text(setting);
-        self.port
-            .update(cx, |field, cx| field.set_value(&text, window, cx));
-        self.port_shown = setting;
-    }
-
-    fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.changing(cx) || self.app.read(cx).fleet().view.is_none() {
+        if self.changing(cx) {
             return;
         }
         let text = self.port.read(cx).value().to_string();
@@ -221,16 +242,10 @@ impl FleetSection {
                 }
             },
         };
-        // Left as it was shown: nothing to save, and a change made meanwhile
-        // (the CLI, another window) shows instead of being overwritten.
-        if port == self.port_shown {
-            self.show_port(window, cx);
-            return;
-        }
-        // `port_shown` moves once the daemon confirms (`sync_port`).
         let now = self.setting(cx);
         if now.port == port {
-            self.port_shown = port;
+            self.port_typed = false;
+            self.show_port(window, cx);
         } else {
             self.listen(ListenSetting { port, ..now }, cx);
         }
@@ -253,26 +268,41 @@ impl FleetSection {
         self.app.read(cx).fleet().busy.is_some()
     }
 
+    /// Adds the typed hostname, or says why it can't be one. It stays in the
+    /// field until the Fleet view lists it, so a refused save loses nothing.
     fn add_hostname(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.changing(cx) {
             return;
         }
         let text = self.hostname.read(cx).value().trim().to_owned();
         if let Err(problem) = check_hostname(&text) {
-            self.problem = Some(hostname_problem(problem).to_owned());
+            self.problem = Some(crate::strings::appearance::hostname_problem(problem).to_owned());
             cx.notify();
             return;
         }
         self.problem = None;
         let mut all = self.hostnames(cx);
         if !all.contains(&text) {
-            all.push(text);
+            all.push(text.clone());
         }
-        self.hostname
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.adding = Some(text);
+        self.clear_added(window, cx);
         self.app
             .update(cx, |app, cx| app.set_fleet_hostnames(all, cx));
         cx.notify();
+    }
+
+    /// Empties the hostname field once the Fleet view lists what Add sent,
+    /// unless the field holds something else by then.
+    fn clear_added(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let listed = self.hostnames(cx);
+        let Some(added) = self.adding.take_if(|added| listed.contains(added)) else {
+            return;
+        };
+        if self.hostname.read(cx).value().trim() == added {
+            self.hostname
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
     }
 
     fn remove_hostname(&mut self, at: usize, cx: &mut Context<'_, Self>) {
@@ -283,7 +313,9 @@ impl FleetSection {
                 .update(cx, |app, cx| app.set_fleet_hostnames(all, cx));
         }
     }
+}
 
+impl FleetSection {
     /// The listening choices as one segmented control, as Theme's are,
     /// each choice's line its tooltip.
     fn listen_control(
@@ -601,3 +633,6 @@ impl Render for FleetSection {
             ))
     }
 }
+
+#[cfg(test)]
+mod tests;

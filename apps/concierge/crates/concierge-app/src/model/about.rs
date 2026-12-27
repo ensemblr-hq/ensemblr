@@ -2,10 +2,8 @@
 //! Concierge was installed, who made it and what it is built from
 //! (ADR 0040).
 
-use std::ffi::OsStr;
-use std::path::Path;
-
 use concierge_client::report::Section;
+use concierge_core::Install;
 
 use crate::words::{tr, tr_with};
 
@@ -114,41 +112,20 @@ impl Build {
     }
 }
 
-/// How Concierge came to be on this machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Install {
-    AppImage,
-    Nix,
-    Source,
+/// How this process was installed.
+pub(crate) fn current_install() -> Install {
+    let appimage = std::env::var_os("APPIMAGE");
+    let executable = std::env::current_exe().ok();
+    Install::of(appimage.as_deref(), executable.as_deref())
 }
 
-impl Install {
-    /// How this process was installed.
-    pub(crate) fn current() -> Self {
-        let appimage = std::env::var_os("APPIMAGE");
-        let executable = std::env::current_exe().ok();
-        Self::of(appimage.as_deref(), executable.as_deref())
-    }
-
-    /// How a process was installed that has `appimage` for `$APPIMAGE` and
-    /// runs `executable`.
-    pub(crate) fn of(appimage: Option<&OsStr>, executable: Option<&Path>) -> Self {
-        if appimage.is_some_and(|path| !path.is_empty()) {
-            Self::AppImage
-        } else if executable.is_some_and(|path| path.starts_with("/nix/store")) {
-            Self::Nix
-        } else {
-            Self::Source
-        }
-    }
-
-    /// The install in words for the About rows and the copied version info.
-    pub(crate) fn text(self) -> &'static str {
-        match self {
-            Self::AppImage => "AppImage",
-            Self::Nix => "Nix",
-            Self::Source => tr("settings-m-about-install-source"),
-        }
+/// `install` in words for the About rows and the copied version info.
+pub(crate) fn install_words(install: Install) -> &'static str {
+    match install {
+        Install::AppImage => "AppImage",
+        Install::Nix => "Nix",
+        Install::MacApp => tr("settings-m-about-install-mac-app"),
+        Install::Source => tr("settings-m-about-install-source"),
     }
 }
 
@@ -178,7 +155,7 @@ impl VersionInfo {
             build,
             tr_with(
                 "settings-m-about-installed-line",
-                &[("install", self.install.text().into())],
+                &[("install", install_words(self.install).into())],
             ),
             tr_with(
                 "settings-m-about-app-id-line",
@@ -194,39 +171,25 @@ impl VersionInfo {
         lines.join("\n")
     }
 
-    /// The same facts as rows of the report's App section.
+    /// The same facts as rows of the report's App section, under the heading
+    /// `title`.
     pub(crate) fn section(&self, title: &str) -> Section {
         Section::new(title)
             .row(tr("settings-m-about-row-version"), VERSION)
             .row(tr("settings-m-about-row-build"), self.build.text())
-            .row(tr("settings-m-about-row-installed"), self.install.text())
+            .row(
+                tr("settings-m-about-row-installed"),
+                install_words(self.install),
+            )
             .row(tr("settings-m-about-row-app-id"), self.app_id)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-    use std::path::Path;
+    use concierge_core::Install;
 
-    use super::{Build, CRATE_LICENSES, Install, VERSION, VersionInfo};
-
-    #[test]
-    fn the_appimage_variable_wins_then_the_nix_store_then_source() {
-        let store = Path::new("/nix/store/abc-concierge/bin/concierge-app");
-        let home = Path::new("/home/me/src/concierge/target/debug/concierge-app");
-
-        assert_eq!(
-            Install::of(Some(OsStr::new("/home/me/Concierge.AppImage")), Some(store)),
-            Install::AppImage
-        );
-        assert_eq!(Install::of(None, Some(store)), Install::Nix);
-        assert_eq!(
-            Install::of(Some(OsStr::new("")), Some(home)),
-            Install::Source
-        );
-        assert_eq!(Install::of(None, None), Install::Source);
-    }
+    use super::{Build, CRATE_LICENSES, VERSION, VersionInfo};
 
     #[test]
     fn a_build_shows_twelve_characters_of_its_commit() {

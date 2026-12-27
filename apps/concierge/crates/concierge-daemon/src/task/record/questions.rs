@@ -6,7 +6,7 @@ use concierge_protocol::{
     AnsweredQuestion, EntryKind, Question, QuestionOption, QuestionPrompt, QuestionReply,
     plain_label,
 };
-use ensemblr_harness::{QuestionRequest, Reply};
+use ensemblr_harness::{QuestionRequest, Reply, plain_text};
 
 use super::capped;
 
@@ -128,7 +128,7 @@ pub(crate) fn summary(prompt: &QuestionPrompt, agent: &str) -> String {
     let Some(first) = prompt.questions.first() else {
         return format!("{agent} has a question.");
     };
-    let question = super::sanitize(&first.question);
+    let question = plain_text(&first.question);
     match prompt.questions.len() {
         1 => question,
         count => format!("{question} (and {} more)", count - 1),

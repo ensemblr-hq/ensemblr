@@ -5,11 +5,12 @@ use std::mem;
 
 use serde_json::Value;
 
-use super::{Open, Output, Translator, build, text, tools};
+use super::{Output, Translator, build, text, tools};
 
 impl Translator {
+    /// Whether the call `call` started and hasn't finished.
     pub(super) fn is_open(&self, call: &str) -> bool {
-        self.open.iter().any(|open| open.call == call)
+        self.open.iter().any(|open| open == call)
     }
 
     /// Starts the call `call` of Pi's tool `name`, unless it started
@@ -19,9 +20,7 @@ impl Translator {
             return;
         }
         let (tool, input) = tools::translate(name, input, &self.paths);
-        self.open.push(Open {
-            call: call.to_owned(),
-        });
+        self.open.push(call.to_owned());
         out.push(Output::Event(build::tool_use(
             &self.session,
             &self.model,
@@ -50,7 +49,7 @@ impl Translator {
         out: &mut Vec<Output>,
     ) {
         if self.is_open(call) {
-            self.open.retain(|open| open.call != call);
+            self.open.retain(|open| open != call);
             out.push(Output::Event(build::tool_result(
                 &self.session,
                 call,
@@ -65,7 +64,7 @@ impl Translator {
         for open in mem::take(&mut self.open) {
             out.push(Output::Event(build::tool_result(
                 &self.session,
-                &open.call,
+                &open,
                 why.into(),
                 true,
             )));

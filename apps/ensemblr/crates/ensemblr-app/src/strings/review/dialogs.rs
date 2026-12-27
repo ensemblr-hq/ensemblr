@@ -136,7 +136,6 @@ pub(crate) fn archive(archive: bool) -> &'static str {
 
 /// The override, with its warning: GitHub's.
 pub(crate) const OVERRIDE: Msg = msg("review-dialogs-override");
-/// Merge.
 pub(crate) const MERGE: Msg = msg("review-dialogs-merge");
 /// While it merges.
 pub(crate) const MERGING: Msg = msg("review-dialogs-merging");
@@ -146,13 +145,6 @@ pub(crate) const DISCARDING: Msg = msg("review-dialogs-discarding");
 /// The summary is on its way, asked of `forge`.
 pub(crate) fn preparing(forge: Option<Forge>) -> String {
     tr_with("review-dialogs-preparing", &[forge_arg(forge)])
-}
-
-/// What a merge did, in its toast, where the forge isn't known: the
-/// snapshots' and tests' way.
-#[cfg(any(test, feature = "ui-snapshots"))]
-pub(crate) fn merged(outcome: &MergeOutcome) -> String {
-    merged_on(outcome, None)
 }
 
 /// What a merge did, in its toast, in the words of `forge`.
@@ -273,7 +265,7 @@ pub(crate) fn discard(tracked: u32, untracked: u32) -> String {
 mod tests {
     use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, MergeOutcome};
 
-    use super::{discard_body, merged};
+    use super::{discard_body, merged_on};
 
     #[test]
     fn a_merge_says_each_step_that_did_something() {
@@ -284,7 +276,7 @@ mod tests {
             archived: false,
         };
         assert_eq!(
-            merged(&outcome),
+            merged_on(&outcome, None),
             "Merged #482. Its issue is closed. The local base is fast-forwarded."
         );
     }

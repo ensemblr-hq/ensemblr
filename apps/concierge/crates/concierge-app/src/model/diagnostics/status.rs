@@ -15,6 +15,7 @@ use crate::hotkey::OFF_SWITCH;
 use crate::model::status::{Connection, Hotkey};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::claude_sign_in;
 
 /// The colour of a status's dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,15 +56,11 @@ impl Status {
         }
     }
 
-    /// `self` with `command` for the user to run, after `reason`.
-    fn with_command(mut self, command: &str) -> Self {
-        self.command = Some(command.to_owned());
+    /// Returns `self` with `command`, if there is one, for the user to run
+    /// after `reason`.
+    fn with_command(mut self, command: Option<&str>) -> Self {
+        self.command = command.map(str::to_owned);
         self
-    }
-
-    /// [`Self::with_command`], when there is one.
-    fn with_command_of(self, command: Option<&str>) -> Self {
-        command.map_or(self.clone(), |command| self.with_command(command))
     }
 }
 
@@ -164,7 +161,7 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
                 None => harness::sign_in_step(check.harness).to_owned(),
             }),
         )
-        .with_command_of(harness::sign_in_terminal(check.harness)),
+        .with_command(harness::sign_in_terminal(check.harness)),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
             tr("diagnostics-word-unknown"),
@@ -205,7 +202,7 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
             tr("diagnostics-word-no"),
             Some(SIGN_IN_OR_RUN.get().to_owned()),
         )
-        .with_command("claude auth login"),
+        .with_command(Some("claude auth login")),
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
             tr("diagnostics-word-unknown"),
@@ -230,10 +227,10 @@ pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
                 &[("target", sign_in_target(*method).into())],
             )),
         ),
-        SignInProgress::Failed { message, .. } => Status::new(
+        SignInProgress::Failed { message, why, .. } => Status::new(
             Tone::Warning,
             tr("diagnostics-word-failed"),
-            Some(message.clone()),
+            Some(claude_sign_in::said(message, why.as_ref())),
         ),
     }
 }
@@ -342,20 +339,13 @@ pub(crate) fn sentence(text: &str) -> String {
     }
 }
 
-/// `text` with a capital first letter. A name a command goes by, such as
-/// `claude`, stays as it is.
+/// Returns `text` with a capital first letter. A name a command goes by, such
+/// as `claude`, stays as it is.
 fn capitalised(text: &str) -> String {
     if text.starts_with("claude ") {
         return text.to_owned();
     }
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(char::to_uppercase)
-        .into_iter()
-        .flatten()
-        .chain(chars)
-        .collect()
+    concierge_core::capitalised(text)
 }
 
 #[cfg(test)]
@@ -487,7 +477,7 @@ mod tests {
                 "No",
                 Some("Sign in below, or run this in a terminal:")
             )
-            .with_command("codex login")
+            .with_command(Some("codex login"))
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Pi, HarnessStatus::Ready)),
@@ -546,6 +536,7 @@ mod tests {
             sign_in(&SignInProgress::Failed {
                 method: SignInMethod::Subscription,
                 message: "claude auth login exited with code 1".to_owned(),
+                why: None,
                 lines: Vec::new(),
             }),
             status(

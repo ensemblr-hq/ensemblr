@@ -54,6 +54,9 @@ settings-pane-diagnostics = 診斷
 settings-pane-shortcuts = 快速鍵
 settings-pane-experimental = 實驗性功能
 settings-pane-secrets = 機密資料
+
+# The Repository pane that says which Linear and Kaneo issues belong to the repository.
+settings-pane-issues = 議題
 settings-pane-scripts = 指令碼
 settings-pane-settings-file = 設定檔
 settings-pane-actions = 動作

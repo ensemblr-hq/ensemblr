@@ -79,13 +79,31 @@ fn kind(definition: &Definition) -> ConnectorKind {
 }
 
 /// An app on this computer for a loopback URL, else an online service.
+/// Loopback is `localhost`, a name under it (either with a trailing dot),
+/// `127.0.0.0/8` or `::1`, as Concierge reads it.
+///
+/// # Arguments
+///
+/// * `url` - the server's URL.
+///
+/// # Returns
+///
+/// The kind; a URL that can't be read is an online service.
 pub(crate) fn reached_at(url: &str) -> ConnectorKind {
-    let host = url::Url::parse(url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_owned));
-    match host.as_deref() {
-        Some("localhost" | "127.0.0.1" | "[::1]" | "::1") => ConnectorKind::AppOnThisComputer,
-        _ => ConnectorKind::OnlineService,
+    let parsed = url::Url::parse(url).ok();
+    let loopback = match parsed.as_ref().and_then(url::Url::host) {
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    };
+    if loopback {
+        ConnectorKind::AppOnThisComputer
+    } else {
+        ConnectorKind::OnlineService
     }
 }
 
@@ -94,7 +112,22 @@ mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::connector::{ConnectorKind, ConnectorSource};
 
-    use super::{Listed, claude};
+    use super::{Listed, claude, reached_at};
+
+    #[test]
+    fn every_loopback_spelling_is_an_app_on_this_computer() {
+        for url in [
+            "http://127.0.0.2:3000/mcp",
+            "http://app.localhost/mcp",
+            "http://LocalHost./mcp",
+            "ws://[::1]:9/mcp",
+        ] {
+            assert_eq!(reached_at(url), ConnectorKind::AppOnThisComputer, "{url}");
+        }
+        for url in ["https://localhost.example.test/mcp", "not a url"] {
+            assert_eq!(reached_at(url), ConnectorKind::OnlineService, "{url}");
+        }
+    }
 
     fn names(listed: &[Listed]) -> Vec<(&str, ConnectorSource, ConnectorKind)> {
         listed

@@ -3,25 +3,28 @@
 //! built on (ADR 0040). Where there is no tray icon to quit from, Quit is
 //! at its foot.
 
+use ensemblr_ui::copied;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::trade_mark;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, Task, Window, div, px,
+    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::parts::sections;
 use super::parts::{code, fact, group, note, section};
-use crate::model::about::{BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION};
+use crate::model::about::{
+    BUILT_ON, CRATE_LICENSES, CREATOR, LICENSE, LINKS, VERSION, install_words,
+};
 use crate::model::shortcuts::Command;
 use crate::model::status::Tray;
 use crate::state::app::AppState;
-use crate::state::diagnostics::{COPIED_FOR, version_info};
+use crate::state::diagnostics::version_info;
 use crate::state::shortcuts;
 use crate::ui::parts::{brand_mark, muted};
 use crate::words::{msg, tr_with};
@@ -52,16 +55,7 @@ impl AboutPane {
     /// Puts the version info on the clipboard and says so for a moment.
     fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
         let text = version_info(self.app.read(cx)).text();
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.copied = true;
-        self.clearing = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.clearing = Some(copied::copy(self, text, |this| &mut this.copied, cx));
     }
 
     /// The mark, the name and the version.
@@ -100,7 +94,11 @@ impl AboutPane {
             .collect();
         let mut rows = vec![
             fact(msg("settings-about-build"), info.build.text(), cx),
-            fact(msg("settings-about-installed"), info.install.text(), cx),
+            fact(
+                msg("settings-about-installed"),
+                install_words(info.install),
+                cx,
+            ),
             fact(
                 msg("settings-about-creator"),
                 v_flex()

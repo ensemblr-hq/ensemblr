@@ -6,16 +6,19 @@
 use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 
 use super::AutomationView;
-use crate::ui::settings::choices::{Pick, picker};
+use crate::ui::placement::picks;
 use crate::ui::settings::parts::{group, row, section};
 use crate::words::{msg, tr};
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::picker;
 
 /// What the Account row says.
 const ACCOUNT_LINE: Msg = msg("automations-account-line");
 
 impl AutomationView {
     /// The Account row, or `None` when there is nothing to choose here.
+    ///
+    /// `editable` enables the picker; `cx` supplies the Account choices.
     pub(super) fn account_section(
         &self,
         editable: bool,
@@ -28,14 +31,7 @@ impl AutomationView {
         let accounts = self.app.read(cx).accounts().clone();
         let current = model.account(cx);
         let choices = accounts.choices();
-        let picks = choices
-            .iter()
-            .map(|&choice| Pick {
-                label: accounts.name(choice).into(),
-                detail: accounts.detail(choice).into(),
-                checked: choice == current,
-            })
-            .collect();
+        let picks = picks(&accounts, &choices, current);
         let chooser = self.model.clone();
         let control = div()
             .max_w_full()

@@ -32,7 +32,6 @@ mod queue;
 mod send;
 mod summaries;
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -46,9 +45,9 @@ use ensemblr_core::{HarnessId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
 use gpui_component::input::{InlineToken, InputContent};
 
-use crate::model::chat::TabKey;
 use crate::model::chat::composer::message;
 use crate::model::chat::draft::Draft;
+use crate::model::chat::{TabKey, Unwanted};
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
@@ -116,7 +115,7 @@ pub(crate) struct ComposerState {
     /// The tray items taken out while still being stored, shared with
     /// their stores, which outlive this composer: one of these is never
     /// handed to the tab's next composer.
-    unwanted: Rc<RefCell<HashSet<SharedString>>>,
+    unwanted: Unwanted,
     next: u32,
     popup: Option<Popup>,
     /// Where the word whose popup Escape closed starts.
@@ -188,13 +187,17 @@ impl ComposerState {
         let (given, problem) = app.update(cx, |app, _| {
             let chat = app.chat_mut();
             let given = chat.given_back.remove(&tab);
+            let unstored = chat.unstored.remove(&tab);
             let mut draft = chat.drafts.get(&tab).cloned().unwrap_or_default();
-            let problem = given.map(|(message, why)| {
-                let held = std::mem::take(&mut draft.message);
-                draft.message = crate::model::chat::composer::appended(held, message);
-                draft.cursor = draft.message.text.len();
-                SharedString::from(why)
-            });
+            let mut problem = None;
+            for (message, why) in given.into_iter().chain(unstored) {
+                if !message.is_blank() {
+                    let held = std::mem::take(&mut draft.message);
+                    draft.message = crate::model::chat::composer::appended(held, message);
+                    draft.cursor = draft.message.text.len();
+                }
+                problem = Some(SharedString::from(why));
+            }
             if problem.is_some() {
                 chat.drafts.insert(tab, draft.clone());
             }
@@ -242,12 +245,18 @@ impl ComposerState {
     }
 
     /// Its tab's Workspace was made again under `workspace` (an
-    /// Environment switch): the composer, its draft and its field stay.
-    /// What it knew of the first Machine (its models, the Workspace's saved
+    /// Environment switch): the composer, its draft and its field stay. The
+    /// files it knew were in the first worktree, which is gone, so an undo
+    /// brings none of them back. What it knew of the first Machine (its models, the Workspace's saved
     /// summaries, the Harness's slash commands) is asked of the new one;
     /// each answer replaces the old as it lands, so nothing blanks.
     pub(crate) fn rekey(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         self.workspace = workspace;
+        self.attached.retain(|_, attached| {
+            attached
+                .as_ref()
+                .is_none_or(|held| held.kind.is_reference())
+        });
         self.offered_commands = None;
         self.load_catalogue(cx);
         self.load_summaries(cx, |_| {});
@@ -434,14 +443,48 @@ impl ComposerState {
         content
     }
 
+    /// The field's content once `back` is given back to it: after what it
+    /// holds, `live`, a blank line between. `live`'s tokens keep their ids,
+    /// so one still being stored stays in the field. Returns that content.
+    pub(crate) fn content_after(&mut self, live: &InputContent, back: &Message) -> InputContent {
+        let back = self.content_of(back);
+        if live.text().trim().is_empty() && live.tokens().is_empty() {
+            return back;
+        }
+        let held = Message::text(live.text().to_string());
+        let added = Message::text(back.text().to_string());
+        let joined = crate::model::chat::composer::appended(held, added).text;
+        let shift = joined.len() - back.text().len();
+        let spans = live
+            .tokens()
+            .iter()
+            .map(|span| (span.range(), span.token()))
+            .chain(back.tokens().iter().map(|span| {
+                let range = span.range();
+                (range.start + shift..range.end + shift, span.token())
+            }));
+        let mut content = InputContent::new(joined);
+        for (range, token) in spans {
+            if let Ok(with) = content.clone().with_token(range, token.clone()) {
+                content = with;
+            }
+        }
+        content
+    }
+
     /// The field changed to `content`, the caret at byte `cursor`: the
-    /// draft is saved, telling nobody, and the popup follows the caret.
+    /// draft is saved, telling nobody through `cx`, and the popup follows the
+    /// caret. A token whose file the draft can't keep is taken out of the field
+    /// first, and the change that makes is the one saved.
     pub(crate) fn edited(
         &mut self,
         content: &InputContent,
         cursor: usize,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.drop_lost_files(content, cx) {
+            return;
+        }
         let message = self.message(content);
         self.disown_deleted(content);
         let tab = self.tab;
@@ -456,6 +499,39 @@ impl ComposerState {
             .map(gpui_component::input::InlineTokenSpan::range)
             .collect();
         self.follow_caret(content.text(), cursor, &tokens, cx);
+    }
+
+    /// Asks the field through `cx` to take out each token of `content` whose
+    /// file is gone or may go: one this composer no longer knows, and any file
+    /// while an Environment switch works on the Workspace, which the strip then
+    /// says. Returns whether there was one.
+    ///
+    /// A switch starts only from drafts without files and nothing is stored
+    /// while it works, so such a token is a deleted one an undo, a redo or a
+    /// paste brought back.
+    fn drop_lost_files(&mut self, content: &InputContent, cx: &mut Context<'_, Self>) -> bool {
+        let switching = self.app.read(cx).switch_works(self.workspace);
+        let is_file = |id: &str| {
+            self.attachment(id)
+                .is_some_and(|held| !held.kind.is_reference())
+        };
+        let lost: Vec<SharedString> = content
+            .tokens()
+            .iter()
+            .map(|span| span.token().id())
+            .filter(|id| !self.attached.contains_key(*id) || (switching && is_file(id)))
+            .cloned()
+            .collect();
+        if lost.is_empty() {
+            return false;
+        }
+        if switching {
+            self.say(crate::strings::chat::composer::SWITCHING, cx);
+        }
+        for id in lost {
+            cx.emit(ComposerEvent::Untoken(id));
+        }
+        true
     }
 
     /// Each field token still being stored that `content` no longer holds

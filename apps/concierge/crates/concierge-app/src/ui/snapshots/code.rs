@@ -5,14 +5,14 @@
 //! corner; and just after a click on it, which shows "Copied" until the
 //! pointer leaves. The button never covers the first line of code.
 
+use super::message;
 use std::path::Path;
 
-use concierge_client::{Author, ClaudeOptions, EntryKind, TaskInfo, TaskState, TaskStatus};
+use concierge_client::{Author, ClaudeOptions, TaskInfo, TaskState, TaskStatus};
 use gpui_component::ThemeMode;
 
 use super::surfaces::{Opened, open_main};
-use super::{entry, task_id, tasks};
-use crate::state::task::TaskFeed;
+use super::{task_id, tasks};
 
 const QUESTION: &str = "How do I find the biggest files in my Documents?";
 
@@ -43,39 +43,20 @@ const ON_BLOCK: (f32, f32) = (700., 300.);
 /// "Copy code" in the first block's header.
 const COPY: (f32, f32) = (1105., 223.);
 
-/// The question and the answer, the Task idle.
+/// The question and the answer on `opened`'s Task view, `task` idle and with
+/// the default options.
 fn attach(opened: &mut Opened, task: TaskInfo) {
-    let says = |author, text: &str| EntryKind::Message {
-        author,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        sender: None,
+    let state = TaskState {
+        options: ClaudeOptions::default(),
+        ..super::task_state(task)
     };
-    let main = opened.main.clone();
-    opened.cx.update(|cx| {
-        let model = main
-            .read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap();
-        model.update(cx, |model, cx| {
-            model.receive(
-                TaskFeed::Attached {
-                    history: vec![
-                        entry(1, says(Author::User, QUESTION)),
-                        entry(2, says(Author::Claude, ANSWER)),
-                    ],
-                    state: Box::new(TaskState {
-                        options: ClaudeOptions::default(),
-                        ..super::task_state(task)
-                    }),
-                },
-                cx,
-            );
-        });
-    });
-    opened.redraw();
+    opened.attach_state(
+        state,
+        vec![
+            message(1, Author::User, QUESTION),
+            message(2, Author::Claude, ANSWER),
+        ],
+    );
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {

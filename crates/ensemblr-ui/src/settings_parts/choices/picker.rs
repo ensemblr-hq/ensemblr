@@ -18,8 +18,9 @@ use super::{
     text_width,
 };
 use crate::menu::Menu;
-use crate::parts::{Dense as _, MenuCaret as _, SmallText as _};
+use crate::parts::{Dense as _, MenuCaret as _};
 use crate::probe::Probe as _;
+use crate::type_ramp::TypeRamp as _;
 
 /// How wide the name on a [`pick_button`] gets before it is cut.
 const NAME_CAP: f32 = 180.;

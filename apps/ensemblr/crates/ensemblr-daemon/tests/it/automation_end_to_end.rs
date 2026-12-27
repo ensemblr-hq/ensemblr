@@ -11,7 +11,6 @@
 //! the shell, `git` and the loopback control server.
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
@@ -19,14 +18,12 @@ mod rig;
 mod script;
 
 use crate::support::control;
-use std::collections::BTreeMap;
 
-use crate::support::control::{Endpoint, http};
+use crate::support::control::{Endpoint, first_result, http};
 use crate::support::sessions::{Follow, eventually};
 use ensemblr_client::Client;
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::{Mark, NeedsYou};
-use ensemblr_core::timeline::EntryKind;
 use ensemblr_protocol::RunOutcome;
 use rig::Rig;
 use serde_json::{Value, json};
@@ -74,29 +71,7 @@ async fn endpoint_of(client: &Client, session: SessionId) -> Endpoint {
     let view = subscription.view().clone();
     let mut follow = Follow { subscription, view };
     follow.until_idle().await;
-    let dump = follow
-        .view
-        .entries
-        .iter()
-        .find_map(|entry| match &entry.kind {
-            EntryKind::ToolResult { output, .. } => Some(output.clone()),
-            _ => None,
-        })
-        .expect("the dump's result");
-    let variables: BTreeMap<String, String> = dump
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect();
-    Endpoint {
-        session,
-        address: variables["ENSEMBLR_CONTROL_URL"]
-            .strip_prefix("http://")
-            .unwrap()
-            .to_owned(),
-        token: variables["ENSEMBLR_CONTROL_TOKEN"].clone(),
-        variables,
-    }
+    Endpoint::from_dump(session, &first_result(&follow))
 }
 
 #[tokio::test(flavor = "multi_thread")]

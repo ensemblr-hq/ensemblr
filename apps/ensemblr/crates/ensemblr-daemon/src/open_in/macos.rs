@@ -89,6 +89,8 @@ pub(super) fn discover(config: &Config) -> Vec<Found> {
     })
 }
 
+/// The curated apps `installed` finds by bundle id, each with the icon `icon`
+/// gives for its bundle.
 fn discover_with(
     mut installed: impl FnMut(&str) -> Option<PathBuf>,
     mut icon: impl FnMut(&str, &Path) -> Option<PathBuf>,
@@ -97,21 +99,15 @@ fn discover_with(
         .iter()
         .filter_map(|app| {
             let bundle = installed(app.id)?;
-            let icon = icon(app.id, &bundle);
             Some(Found {
                 target: OpenTarget {
                     id: app.id.to_owned(),
                     name: app.name.to_owned(),
                     kind: app.kind,
-                    icon: icon.clone(),
+                    icon: icon(app.id, &bundle),
                     ssh: super::remote::editor(app.id).is_some(),
                 },
-                entry: DesktopEntry {
-                    name: app.name.to_owned(),
-                    exec: OPEN.to_owned(),
-                    icon: icon.map(|path| path.to_string_lossy().into_owned()),
-                    ..DesktopEntry::default()
-                },
+                entry: DesktopEntry::default(),
                 file: bundle,
             })
         })
@@ -154,7 +150,8 @@ fn cache_icon(data_dir: &Path, channel: Channel, id: &str, bytes: &[u8]) -> Opti
 }
 
 /// Writes through a uniquely named file opened exclusively without following
-/// a link, then renames the complete file over the prior cache entry.
+/// a link, then renames the complete file over the prior cache entry and
+/// removes the 70 MB TIFF earlier builds cached in its place.
 fn cache_icon_with_token(
     data_dir: &Path,
     channel: Channel,
@@ -162,9 +159,6 @@ fn cache_icon_with_token(
     bytes: &[u8],
     token: &str,
 ) -> Option<PathBuf> {
-    if !safe_component(id) || !safe_component(token) {
-        return None;
-    }
     let directory = open_icon_cache(data_dir, channel).ok()?;
     let destination_name = format!("{id}.png");
     let temporary_name = format!(".{id}-{token}.tmp");
@@ -181,7 +175,6 @@ fn cache_icon_with_token(
         let _gone = rustix::fs::unlinkat(&directory, temporary_name.as_str(), AtFlags::empty());
         return None;
     }
-    // The 70 MB TIFF earlier builds cached in its place.
     let _gone = rustix::fs::unlinkat(&directory, format!("{id}.tiff").as_str(), AtFlags::empty());
     Some(icon_cache_dir(data_dir, channel).join(destination_name))
 }
@@ -199,13 +192,6 @@ fn open_icon_cache(data_dir: &Path, channel: Channel) -> std::io::Result<OwnedFd
         directory = rustix::fs::openat(&directory, component, directory_flags, Mode::empty())?;
     }
     Ok(directory)
-}
-
-fn safe_component(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
 fn fill(directory: &OwnedFd, name: &str, bytes: &[u8]) -> std::io::Result<()> {

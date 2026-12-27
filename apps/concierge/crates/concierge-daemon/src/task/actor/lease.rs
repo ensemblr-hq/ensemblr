@@ -12,7 +12,7 @@
 //! release that is still waiting for the files finds nothing left to release.
 
 use std::mem;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use concierge_core::TaskId;
@@ -22,6 +22,7 @@ use tokio::time::timeout;
 
 use super::{Actor, Command};
 use crate::registry::Shared;
+use crate::registry::lock;
 use crate::sync::turns::{self, Claim, Holder, Lease, Lost};
 use crate::sync::{self, files};
 
@@ -379,10 +380,6 @@ impl Actor {
 /// Machine that takes the turn next finds them (ADR 0077).
 const fn keeps_grant(holds_one: bool, working: bool, preparing: bool) -> bool {
     !holds_one && (working || !preparing)
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

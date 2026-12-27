@@ -16,7 +16,7 @@ use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::{parts, unavailable};
 use crate::state::review::ReviewState;
-use crate::state::review::actions::toast;
+use crate::state::toast::push as toast;
 use crate::strings::child_worktrees::DISCARD;
 use crate::strings::failures;
 use crate::strings::review::{dialogs as words, said, surface};

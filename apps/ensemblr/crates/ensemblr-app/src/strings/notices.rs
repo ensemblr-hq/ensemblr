@@ -17,7 +17,6 @@ pub(crate) fn of(notice: &Notice) -> String {
         Notice::BranchKept {
             reason: KeptBecause::Adopted,
         } => tr("notices-branch-kept-adopted").to_owned(),
-        Notice::SetupSkipped => tr("notices-setup-skipped").to_owned(),
         Notice::ArchiveScriptFailed { status } => match status {
             Some(status) => tr_with(
                 "notices-archive-script-failed",
@@ -44,14 +43,12 @@ fn forked_because(reason: ForkedBecause) -> &'static str {
     }
 }
 
-/// Why the base branch wasn't refreshed.
+/// Why the base branch wasn't refreshed, as `reason` says. Returns the words.
 fn refresh_skip(reason: RefreshSkip) -> &'static str {
     match reason {
         RefreshSkip::Offline => tr("notices-refresh-skip-offline"),
         RefreshSkip::NoUpstream => tr("notices-refresh-skip-no-upstream"),
         RefreshSkip::Diverged => tr("notices-refresh-skip-diverged"),
-        RefreshSkip::Dirty => tr("notices-refresh-skip-dirty"),
-        RefreshSkip::CheckedOut => tr("notices-refresh-skip-checked-out"),
         RefreshSkip::FetchFailed => tr("notices-refresh-skip-fetch-failed"),
     }
 }

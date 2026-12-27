@@ -69,21 +69,21 @@ impl Keyring {
     ) -> Result<(), Failure> {
         let _change = self.inner.changes.lock().await;
         let previous = self.get_unlocked(key).await?;
-        if let Err(failure) = self.delete_unlocked(key).await {
-            if let Some(previous) = previous
-                && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
-            {
-                tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "couldn't compensate a failed keyring delete");
-            }
-            return Err(failure);
-        }
-        let Err(failure) = commit() else {
+        let done = self
+            .delete_unlocked(key)
+            .await
+            .map_err(|failure| (failure, "couldn't compensate a failed keyring delete"))
+            .and_then(|()| {
+                commit()
+                    .map_err(|failure| (failure, "couldn't compensate a metadata delete failure"))
+            });
+        let Err((failure, why)) = done else {
             return Ok(());
         };
         if let Some(previous) = previous
             && let Err(cleanup) = self.set_unlocked(key, label, &previous).await
         {
-            tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "couldn't compensate a metadata delete failure");
+            tracing::error!(%cleanup, family = key.as_str().split(':').next().unwrap_or("unknown"), "{why}");
         }
         Err(failure)
     }
@@ -108,16 +108,15 @@ impl Keyring {
             .entries_prefix(prefix)
             .await
             .map_err(refused)?;
-        if let Err(failure) = self.delete_prefix_unlocked(prefix).await {
-            self.restore_family(&previous, "failed keyring family delete")
-                .await;
-            return Err(failure);
-        }
-        let Err(failure) = commit() else {
+        let done = self
+            .delete_prefix_unlocked(prefix)
+            .await
+            .map_err(|failure| (failure, "failed keyring family delete"))
+            .and_then(|_| commit().map_err(|failure| (failure, "metadata family delete failure")));
+        let Err((failure, why)) = done else {
             return Ok(());
         };
-        self.restore_family(&previous, "metadata family delete failure")
-            .await;
+        self.restore_family(&previous, why).await;
         Err(failure)
     }
 

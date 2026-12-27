@@ -68,18 +68,17 @@ impl From<Failure> for Unmade {
 ///
 /// * `shared` - the daemon's state.
 /// * `new` - the Workspace to make.
-/// * `admit` - awaited once git is done and before the Workspace is recorded;
-///   what it answers is held until the record is written.
+/// * `admit` - asked once git is done, right before the Workspace is recorded.
 ///
 /// # Errors
 ///
 /// [`Unmade::Taken`] when a Workspace holds the issue, [`Unmade::Unsure`] when
 /// `holder` can't tell, [`Unmade::Failed`] when the creation fails, else
 /// `admit`'s; nothing is left of it then.
-pub(crate) async fn create_for_issue<G>(
+pub(crate) async fn create_for_issue(
     shared: &Arc<Shared>,
     new: IssueWorkspace<'_>,
-    admit: impl Future<Output = Result<G, Unmade>>,
+    admit: impl FnOnce() -> Result<(), Unmade>,
 ) -> Result<(), Unmade> {
     let IssueWorkspace {
         id,

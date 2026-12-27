@@ -11,8 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::{Env, Isolation, Places, PlacesError, Platform};
-use crate::product::Channel;
+use crate::paths::{Isolation, Places};
 
 /// A folder the daemon keeps under the root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -185,43 +184,6 @@ fn is_forbidden(path: &Path, home: &Path, isolation: &Isolation) -> bool {
         socket: path.to_owned(),
     };
     crate::paths::forbidden(&only, home, isolation).is_some()
-}
-
-/// The places, with the root the local table keeps (`stored`) unless the
-/// environment sets one: [`crate::paths::resolve`] stays the one resolver
-/// (ADR 0106), and this only says which root wins.
-///
-/// # Errors
-///
-/// What [`crate::paths::resolve`] refuses.
-pub fn places(
-    env: &Env,
-    platform: Platform,
-    channel: Channel,
-    stored: Option<&Path>,
-) -> Result<(Places, RootSource), PlacesError> {
-    let set =
-        |value: &Option<std::ffi::OsString>| value.as_ref().is_some_and(|value| !value.is_empty());
-    if set(&env.root) || set(&env.dirs) {
-        return Ok((
-            crate::paths::resolve(env, platform, channel)?,
-            RootSource::Environment,
-        ));
-    }
-    let Some(stored) = stored else {
-        return Ok((
-            crate::paths::resolve(env, platform, channel)?,
-            RootSource::Default,
-        ));
-    };
-    let with_root = Env {
-        root: Some(stored.as_os_str().to_owned()),
-        ..env.clone()
-    };
-    Ok((
-        crate::paths::resolve(&with_root, platform, channel)?,
-        RootSource::Stored,
-    ))
 }
 
 #[cfg(test)]

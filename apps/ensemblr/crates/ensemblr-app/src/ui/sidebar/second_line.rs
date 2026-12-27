@@ -103,7 +103,7 @@ pub(super) fn second_line(
         (Some(work), _) => work,
         (None, project) => place_line(summary, project, cx),
     };
-    let mark = super::environments::mark_text(app, summary.id);
+    let mark = app.environment_mark(summary.id);
     h_flex()
         .relative()
         .w_full()

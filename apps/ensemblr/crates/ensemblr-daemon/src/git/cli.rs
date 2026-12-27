@@ -12,11 +12,13 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use ensemblr_core::BranchName;
+use ensemblr_core::env::GIT_ELSEWHERE;
 mod worktrees;
 use ensemblr_protocol::{Failure, GitCommand};
 use tokio::io::AsyncWriteExt as _;
@@ -28,19 +30,6 @@ pub(crate) use worktrees::{
 
 use crate::config::Config;
 use crate::spawn;
-
-/// Variables that would point git somewhere other than the directory it
-/// runs in, which the daemon may have inherited from a hook.
-const ELSEWHERE: [&str; 8] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_PREFIX",
-    "GIT_NAMESPACE",
-];
 
 /// Who Ensemblr's own commits are by (archive snapshots, child worktree
 /// merges, checkpoints), unless `Config::git_env` says.
@@ -61,11 +50,11 @@ struct Ran {
     stderr: String,
 }
 
-/// `git` in `dir`, with `defaults` under `Config::git_env` (phase 10's
-/// commands start here too, through `review::run`).
+/// Returns `config`'s `git` in `dir`, with `defaults` under `Config::git_env`
+/// (phase 10's commands start here too, through `review::run`).
 pub(crate) fn git(config: &Config, dir: &Path, defaults: &[(&str, &str)]) -> Command {
     let mut command = spawn::command(config, &config.git);
-    for name in ELSEWHERE {
+    for name in GIT_ELSEWHERE {
         command.env_remove(name);
     }
     command
@@ -189,18 +178,12 @@ pub(crate) async fn discover(config: &Config, path: &Path) -> Result<Option<Disc
     }))
 }
 
-/// The first line `git --version` prints.
+/// The first line `git --version` prints, run as `config` says; `None` when it
+/// can't be had.
 pub(crate) async fn version(config: &Config) -> Option<String> {
-    let mut command = git(config, Path::new("."), &[]);
-    command.arg("--version");
-    let ran = output(command, GitCommand::Read).await.ok()?;
-    (ran.status == Some(0))
-        .then(|| {
-            String::from_utf8_lossy(&ran.stdout)
-                .lines()
-                .next()
-                .map(str::to_owned)
-        })
+    read_line(config, Path::new("."), ["--version"])
+        .await
+        .ok()
         .flatten()
 }
 
@@ -237,6 +220,115 @@ pub(crate) async fn branch_delete(
     .map(|_| ())
 }
 
+/// Deletes `branch` of the repository at `repo`, and its config section, only
+/// while its tip is still `tip`: the comparison and the delete are one ref
+/// transaction, so a commit made after the caller looked is never lost. A
+/// symbolic `branch` goes itself, never the branch it points at. A branch a
+/// worktree has checked out, rebases or bisects stays, as `git branch -D`
+/// keeps it, and so does one of a repository that can't be discovered.
+/// `config` names the `git` to run.
+///
+/// # Errors
+///
+/// A `git` that didn't run, or a tip that moved.
+pub(crate) async fn branch_delete_at(
+    config: &Config,
+    repo: &Path,
+    branch: &BranchName,
+    tip: &str,
+) -> Result<(), Failure> {
+    let name = format!("refs/heads/{branch}");
+    let checked_out = run(
+        config,
+        repo,
+        ["for-each-ref", "--format=%(worktreepath)", &name],
+        GitCommand::Read,
+    )
+    .await?;
+    let busy = discover(config, repo)
+        .await?
+        .is_none_or(|found| rebased_or_bisected(&found.common_dir, branch));
+    if busy || !checked_out.trim_ascii().is_empty() {
+        tracing::warn!(%branch, "a worktree may use the branch; it stays");
+        return Ok(());
+    }
+    run(
+        config,
+        repo,
+        ["update-ref", "--no-deref", "-d", &name, tip],
+        GitCommand::UpdateRef,
+    )
+    .await?;
+    remove_branch_config(config, repo, branch).await;
+    Ok(())
+}
+
+/// Whether a worktree of the repository whose git directory is `common` is
+/// rebasing or bisecting `branch`. Its HEAD is detached then, so only git's
+/// state files name the branch. A state file that can't be read counts as
+/// naming it, so the branch stays.
+fn rebased_or_bisected(common: &Path, branch: &BranchName) -> bool {
+    let linked = match fs::read_dir(common.join("worktrees")) {
+        Ok(entries) => entries
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    };
+    let Ok::<Vec<PathBuf>, _>(linked) = linked else {
+        return true;
+    };
+    let name = format!("refs/heads/{branch}");
+    linked
+        .iter()
+        .map(PathBuf::as_path)
+        .chain([common])
+        .any(|dir| {
+            [
+                "rebase-merge/head-name",
+                "rebase-merge/update-refs",
+                "rebase-apply/head-name",
+                "BISECT_START",
+            ]
+            .iter()
+            .any(|state| match fs::read_to_string(dir.join(state)) {
+                Ok(text) => text
+                    .lines()
+                    .any(|line| line == name || line == branch.as_str()),
+                Err(error) => error.kind() != io::ErrorKind::NotFound,
+            })
+        })
+}
+
+/// Drops the `branch.<name>` section of the config of the repository at
+/// `repo` for `branch`, when it has one; most child branches have none.
+/// `config` names the `git` to run, which logs its own failure: the branch is
+/// gone already, so there is nothing to answer.
+async fn remove_branch_config(config: &Config, repo: &Path, branch: &BranchName) {
+    let listed = run(
+        config,
+        repo,
+        ["config", "--local", "--name-only", "--list"],
+        GitCommand::Read,
+    )
+    .await;
+    let section = format!("branch.{branch}");
+    let has_section = listed.is_ok_and(|names| {
+        String::from_utf8_lossy(&names)
+            .lines()
+            .any(|name| name.rsplit_once('.').is_some_and(|(of, _)| of == section))
+    });
+    if has_section {
+        let _logged = run(
+            config,
+            repo,
+            ["config", "--remove-section", &section],
+            GitCommand::Branch,
+        )
+        .await;
+    }
+}
+
 /// Why a fetch didn't happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FetchFailed {
@@ -253,7 +345,7 @@ pub(crate) enum FetchFailed {
 /// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
 /// terminal keeps the user's own `GIT_ASKPASS`. An agent's own dialog,
 /// such as gpg-agent's pinentry, isn't ssh's to stop: what keeps git off
-/// that one is `spawn::adopt_login_environment`.
+/// that one is `spawn::refresh_login_environment`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
 /// The `git fetch` of `refspec` from `remote`.
@@ -540,10 +632,7 @@ pub(crate) async fn ignored_matching(
 /// Runs `command` with `input` on its standard input and collects its
 /// output. A program that stops reading early is left to its exit status
 /// to explain, so the write's own error isn't looked at.
-pub(crate) async fn fed(
-    mut command: Command,
-    input: Vec<u8>,
-) -> std::io::Result<std::process::Output> {
+pub(crate) async fn fed(mut command: Command, input: Vec<u8>) -> io::Result<std::process::Output> {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -560,10 +649,35 @@ pub(crate) async fn fed(
     output
 }
 
+/// The git commands that, run in order on a temporary index, leave it holding
+/// a worktree's tracked changes and untracked files, but no ignored file and
+/// nothing in `.context/`, then write its tree; the last one prints the tree's
+/// id.
+///
+/// `.context/` is removed after the add, not excluded from it: git fails a
+/// pathspec that names a path .gitignore ignores, and many repositories
+/// ignore `.context/`.
+pub(crate) const TREE_STEPS: [&[&str]; 3] = [
+    &["add", "--all", "--", "."],
+    &[
+        "rm",
+        "--cached",
+        "-r",
+        "-q",
+        "--ignore-unmatch",
+        "--",
+        ".context",
+    ],
+    &["write-tree"],
+];
+
 /// Commits everything in `worktree`, tracked changes and untracked files
 /// but not `.context/`, onto its `HEAD`, without touching its index: the
 /// work goes through `index`, a copy of `git_dir`'s, then a tree and a
-/// commit with `message`. The commit's id.
+/// commit with `message`, on the git `config` names. The commit's id.
+///
+/// The copied index has the files' stat data, so the add hashes only what
+/// changed; with no index to copy it starts from `HEAD`'s tree.
 pub(crate) async fn snapshot(
     config: &Config,
     worktree: &Path,
@@ -572,7 +686,7 @@ pub(crate) async fn snapshot(
     message: &str,
 ) -> Result<String, Failure> {
     let what = GitCommand::Snapshot;
-    let failed = |error: std::io::Error| {
+    let failed = |error: io::Error| {
         tracing::warn!(%error, "couldn't prepare the snapshot's index");
         Failure::GitFailed {
             command: what,
@@ -587,51 +701,19 @@ pub(crate) async fn snapshot(
         command.env("GIT_INDEX_FILE", index).args(args);
         command
     };
-    // The Workspace's index has the files' stat data, so `add` hashes only
-    // what changed; without one, start from HEAD's tree.
     match fs::copy(git_dir.join("index"), index) {
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
             succeeded(output(indexed(&["read-tree", "HEAD"]), what).await?, what)?;
         }
         Err(error) => return Err(failed(error)),
     }
-    succeeded(
-        output(indexed(&["add", "--all", "--", "."]), what).await?,
-        what,
-    )?;
-    // Not `:(exclude).context` on the add: git fails a pathspec that names a
-    // path .gitignore ignores, and many repositories ignore `.context/`.
-    succeeded(
-        output(
-            indexed(&[
-                "rm",
-                "--cached",
-                "-r",
-                "-q",
-                "--ignore-unmatch",
-                "--",
-                ".context",
-            ]),
-            what,
-        )
-        .await?,
-        what,
-    )?;
-    let tree = succeeded(output(indexed(&["write-tree"]), what).await?, what)?;
+    let mut tree = Vec::new();
+    for step in TREE_STEPS {
+        tree = succeeded(output(indexed(step), what).await?, what)?;
+    }
     let tree = String::from_utf8_lossy(&tree).trim().to_owned();
-    let mut commit = git(config, worktree, &IDENTITY);
-    commit.args([
-        "commit-tree",
-        "--no-gpg-sign",
-        "-p",
-        "HEAD",
-        "-m",
-        message,
-        &tree,
-    ]);
-    let commit = succeeded(output(commit, what).await?, what)?;
-    Ok(String::from_utf8_lossy(&commit).trim().to_owned())
+    commit_tree(config, worktree, &tree, &["HEAD"], message).await
 }
 
 /// Puts `revision`'s tree into `worktree`'s files, unstaged: changed
@@ -650,4 +732,128 @@ pub(crate) async fn restore_snapshot(
     )
     .await
     .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use ensemblr_core::BranchName;
+    use ensemblr_core::paths::Places;
+
+    use super::branch_delete_at;
+    use crate::config::Config;
+    use crate::git::read::tests::git;
+
+    /// The names of `repo`'s branches, one a line.
+    fn branches(repo: &std::path::Path) -> String {
+        git(
+            repo,
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_symbolic_branch_is_deleted_without_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let config = Config::new(Places::under(repo));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+        git(repo, &["branch", "target"]);
+        git(
+            repo,
+            &["symbolic-ref", "refs/heads/alias", "refs/heads/target"],
+        );
+
+        branch_delete_at(&config, repo, &BranchName::new("alias").unwrap(), &tip)
+            .await
+            .unwrap();
+
+        assert_eq!(branches(repo), "main\ntarget");
+    }
+
+    #[tokio::test]
+    async fn a_branch_a_detached_worktree_rebases_or_bisects_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = &dir.path().join("repo");
+        std::fs::create_dir(repo).unwrap();
+        let config = Config::new(Places::under(dir.path()));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "three"]);
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+        for name in ["rebased", "bisected"] {
+            let folder = dir.path().join(name);
+            let folder = folder.to_str().unwrap();
+            git(repo, &["worktree", "add", "--quiet", "-b", name, folder]);
+        }
+        git(
+            &dir.path().join("rebased"),
+            &[
+                "-c",
+                "sequence.editor=echo break >",
+                "rebase",
+                "-i",
+                "HEAD~1",
+            ],
+        );
+        git(
+            &dir.path().join("bisected"),
+            &["bisect", "start", "HEAD", "HEAD~2"],
+        );
+
+        for name in ["rebased", "bisected"] {
+            let branch = BranchName::new(name).unwrap();
+            branch_delete_at(&config, repo, &branch, &tip)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(branches(repo), "bisected\nmain\nrebased");
+
+        let wrapper = dir.path().join("git-without-discovery");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\ncase \" $* \" in *\" --git-common-dir \"*) exit 128 ;; esac\nexec git \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut blind = Config::new(Places::under(dir.path()));
+        blind.git = wrapper;
+        let rebased = BranchName::new("rebased").unwrap();
+        branch_delete_at(&blind, repo, &rebased, &tip)
+            .await
+            .unwrap();
+
+        assert_eq!(branches(repo), "bisected\nmain\nrebased");
+    }
+
+    #[tokio::test]
+    async fn a_branch_is_deleted_only_at_the_tip_it_was_seen_at_and_never_checked_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let config = Config::new(Places::under(repo));
+        git(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "one"]);
+        let seen = git(repo, &["rev-parse", "HEAD"]);
+        git(repo, &["commit", "--quiet", "--allow-empty", "-m", "two"]);
+        git(repo, &["branch", "moved"]);
+        git(repo, &["branch", "held", &seen]);
+        git(repo, &["config", "branch.held.remote", "origin"]);
+        let branch = |name| BranchName::new(name).unwrap();
+        let tip = git(repo, &["rev-parse", "HEAD"]);
+
+        let moved = branch_delete_at(&config, repo, &branch("moved"), &seen).await;
+        let checked_out = branch_delete_at(&config, repo, &branch("main"), &tip).await;
+        let held = branch_delete_at(&config, repo, &branch("held"), &seen).await;
+
+        assert!(moved.is_err(), "{moved:?}");
+        checked_out.unwrap();
+        held.unwrap();
+        assert_eq!(branches(repo), "main\nmoved");
+        assert!(!git(repo, &["config", "--list", "--local"]).contains("branch.held."));
+    }
 }

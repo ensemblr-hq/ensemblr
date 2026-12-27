@@ -196,8 +196,9 @@ async fn flushes(shared: Weak<Shared>, wake: Arc<Notify>, mut keyring: watch::Re
     }
 }
 
-/// Sends every follower what waits for it.
-fn flush(shared: &Shared) {
+/// Sends every follower of `shared`'s feed what waits for it, waking the flush
+/// task again when a follower's queue is full.
+pub(super) fn flush(shared: &Shared) {
     let feed = &shared.integrations.feed;
     let (generation, dirty) = {
         let inner = lock(&feed.inner);

@@ -56,24 +56,25 @@ impl ProjectView {
         ensemblr_mark(lit, ink, cx).small()
     }
 
-    /// The Ensemblr tab's sections: the Project's setting for the Bridge,
-    /// then the Ensemblr Projects it links.
+    /// The Ensemblr tab's sections, read through `cx`: the Project's setting
+    /// for the Bridge, then the Ensemblr Projects it links.
     pub(super) fn ensemblr_sections(&self, cx: &Context<'_, Self>) -> Vec<AnyElement> {
         let field = div()
             .px_4()
             .py_3()
             .child(self.ensemblr_field.clone())
             .into_any_element();
-        let linked = (!self.ensemblr_hidden(cx)).then(|| {
-            section(
-                SECTION_TITLE.get(),
-                Some(PROJECT_LINE.get()),
-                group(vec![field], cx),
-                cx,
-            )
-            .into_any_element()
-        });
-        self.setting_section(cx).into_iter().chain(linked).collect()
+        let linked = section(
+            SECTION_TITLE.get(),
+            Some(PROJECT_LINE.get()),
+            group(vec![field], cx),
+            cx,
+        )
+        .into_any_element();
+        self.setting_section(cx)
+            .into_iter()
+            .chain([linked])
+            .collect()
     }
 
     /// The Project's setting for the Ensemblr Connector, with the warning

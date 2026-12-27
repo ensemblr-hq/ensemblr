@@ -5,7 +5,7 @@ mod chain;
 mod pipes;
 
 use std::future::Future;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,14 +14,13 @@ use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
     LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, apply_environment, await_reply, check_working_directory, lock,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time;
 
 use crate::cli::{Cli, OptionalFlags};
 use crate::command::{self, Opening};
@@ -31,7 +30,7 @@ use crate::mcp_status;
 use crate::outgoing::{self, Request};
 use crate::tracker::Tracker;
 use chain::Chain;
-use pipes::{Pending, lock};
+use pipes::Pending;
 
 /// How long a new process gets to answer the `initialize` handshake. Its
 /// `SessionStart` hooks run first, and a user can have slow ones.
@@ -166,15 +165,7 @@ async fn start_session(
     let cli = &backend.cli;
     let ledger = backend.ledger.clone();
     let directory = &settings.working_directory;
-    let usable = match tokio::fs::metadata(directory).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
-        Ok(_) => Err(io::Error::from(ErrorKind::NotADirectory)),
-        Err(error) => Err(error),
-    };
-    usable.map_err(|source| StartError::WorkingDirectory {
-        path: directory.clone(),
-        source,
-    })?;
+    check_working_directory(directory).await?;
 
     let (flags, version) = tokio::join!(cli.optional_flags(), cli.version());
     let flags = flags.unwrap_or_else(|error| {
@@ -391,8 +382,10 @@ impl CliSession {
         }
     }
 
-    /// Sends a control request and returns the wait for its answer, up to
-    /// `timeout`. The wait doesn't borrow the session.
+    /// Sends the control `request` and returns the wait for its answer, up to
+    /// `timeout`. The wait doesn't borrow the session, and the request is
+    /// forgotten however it ends, even when the caller gives up before
+    /// `timeout` does.
     fn send_control(
         &mut self,
         request: Request,
@@ -409,8 +402,6 @@ impl CliSession {
             }
             pending.controls.insert(id.clone(), sender);
         }
-        // Forgets the request however this ends, even when the caller gives
-        // up waiting before `timeout` does.
         let forget = Forget {
             pending: Arc::clone(&self.pending),
             id: id.clone(),
@@ -418,42 +409,10 @@ impl CliSession {
         self.send(outgoing::control_request(&id, request))?;
         Ok(async move {
             let _forget = forget;
-            match time::timeout(timeout, answer).await {
-                Ok(Ok(Ok(payload))) => Ok(payload),
-                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-                // The stdout reader dropped the sender: the process is gone.
-                Ok(Err(_)) => Err(SessionError::Exited),
-                Err(_) => Err(SessionError::Timeout(timeout)),
-            }
+            await_reply(answer, timeout)
+                .await?
+                .map_err(SessionError::Refused)
         })
-    }
-
-    fn answer(
-        &self,
-        request: &PermissionRequestId,
-        decision: PermissionDecision,
-    ) -> Result<(), SessionError> {
-        let (gate, asked) = {
-            let mut pending = lock(&self.pending);
-            if pending.closed {
-                return Err(SessionError::Exited);
-            }
-            (
-                pending.gates.remove(request),
-                pending.permissions.remove(request),
-            )
-        };
-        if gate {
-            return self.send(outgoing::gate_answer(request.as_str(), decision));
-        }
-        let Some(asked) = asked else {
-            return Err(SessionError::UnknownPermissionRequest(request.clone()));
-        };
-        self.send(outgoing::permission_answer(
-            request.as_str(),
-            decision,
-            &asked,
-        ))
     }
 }
 
@@ -592,13 +551,6 @@ impl Session for CliSession {
         }
     }
 
-    /// Applies `mode` to subsequent operations, or returns the control failure.
-    async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {
-        self.control(Request::SetPermissionMode(mode), CONTROL_TIMEOUT)
-            .await
-            .map(drop)
-    }
-
     /// Applies `model` to subsequent turns, or returns an invalid-model or control failure.
     async fn set_model(&mut self, model: Option<&str>) -> Result<(), SessionError> {
         let model = model
@@ -649,13 +601,35 @@ impl Session for CliSession {
         }))
     }
 
-    /// Queues the answer; the stdin writer sends it.
+    /// Queues `decision` on `request` for the stdin writer to send. Fails
+    /// when the session has closed, nothing waits under that id or the line
+    /// can't be queued.
     async fn answer_permission(
         &mut self,
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> Result<(), SessionError> {
-        self.answer(request, decision)
+        let (gate, asked) = {
+            let mut pending = lock(&self.pending);
+            if pending.closed {
+                return Err(SessionError::Exited);
+            }
+            (
+                pending.gates.remove(request),
+                pending.permissions.remove(request),
+            )
+        };
+        if gate {
+            return self.send(outgoing::gate_answer(request.as_str(), decision));
+        }
+        let Some(asked) = asked else {
+            return Err(SessionError::UnknownPermissionRequest(request.clone()));
+        };
+        self.send(outgoing::permission_answer(
+            request.as_str(),
+            decision,
+            &asked,
+        ))
     }
 
     /// Returns whether this Session's process has exited.

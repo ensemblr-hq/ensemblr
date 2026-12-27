@@ -272,12 +272,7 @@ impl TaskModel {
     /// while a Computer use session runs: a Folder widens what the Task
     /// reaches.
     pub(crate) fn attach_folder(&mut self, mode: FolderMode, cx: &mut Context<'_, Self>) {
-        if self.refuse_held_back(self.held_back(cx), cx) {
-            return;
-        }
-        if self.app.read(cx).client().is_none() {
-            self.error = Some(NOT_CONNECTED.to_string());
-            cx.notify();
+        if self.refuse_choosing(cx) {
             return;
         }
         self.choose_and_attach(mode, cx);
@@ -286,24 +281,47 @@ impl TaskModel {
     /// Opens the Folder chooser and sends the Folder it returns, to be
     /// attached as `mode` says.
     pub(super) fn choose_and_attach(&mut self, mode: FolderMode, cx: &mut Context<'_, Self>) {
+        self.choose_then(cx, move |this, folder, cx| {
+            let task = this.id;
+            this.request_failing_with(
+                cx,
+                tr("app-couldnt-attach-the-folder"),
+                move |client| async move { client.attach_folder_as(task, folder, mode).await },
+                |_, _, _| {},
+            );
+        });
+    }
+
+    /// Refuses to ask for a Folder while a Computer use session runs or
+    /// with no daemon to send it to. Returns whether it refused, having
+    /// said why.
+    pub(super) fn refuse_choosing(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        if self.refuse_held_back(self.held_back(cx), cx) {
+            return true;
+        }
+        let offline = self.app.read(cx).client().is_none();
+        if offline {
+            self.error = Some(NOT_CONNECTED.to_string());
+            cx.notify();
+        }
+        offline
+    }
+
+    /// Opens the Folder chooser and hands the directory it returns to
+    /// `then`. A Computer use session may have started while the chooser was
+    /// open, and then the directory is refused.
+    pub(super) fn choose_then(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Context<'_, Self>) + 'static,
+    ) {
         self.error = None;
         let chosen = choose_folder(cx);
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
             let _gone = this.update(cx, |this, cx| match chosen {
-                // A session may have started while the chooser was open.
                 Ok(Some(_)) if this.refuse_held_back(this.held_back(cx), cx) => {}
-                Ok(Some(folder)) => {
-                    let task = this.id;
-                    this.request_failing_with(
-                            cx,
-                            tr("app-couldnt-attach-the-folder"),
-                            move |client| async move {
-                                client.attach_folder_as(task, folder, mode).await
-                            },
-                            |_, _, _| {},
-                        );
-                }
+                Ok(Some(folder)) => then(this, folder, cx),
                 Ok(None) => {}
                 Err(error) => {
                     this.error = Some(error);

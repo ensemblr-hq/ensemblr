@@ -1,27 +1,11 @@
 //! Behaviour of the history's change interface.
 use super::{Change, Edit, Facts, Fold, History, Measure};
 use crate::model::rows::Row;
+use crate::model::rows::tests::facts;
 use crate::model::timeline::Timeline;
 use concierge_client::{TurnOutcome, Update};
 use std::collections::{HashMap, HashSet};
 
-/// Supplies neutral file and view facts for `timeline`, borrowing `gone` and `elsewhere`.
-fn facts<'a>(
-    timeline: &'a Timeline,
-    gone: &'a HashSet<std::path::PathBuf>,
-    elsewhere: &'a HashMap<std::path::PathBuf, String>,
-) -> Facts<'a> {
-    Facts {
-        timeline,
-        gone,
-        elsewhere,
-        files_revision: 0,
-        shared: false,
-        live: false,
-        working: false,
-        language: 0,
-    }
-}
 #[test]
 fn a_growing_answer_measures_its_row_and_nothing_else() {
     let mut timeline = Timeline::default();

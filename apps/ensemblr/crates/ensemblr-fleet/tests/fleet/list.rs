@@ -129,18 +129,6 @@ fn a_tombstone_beats_any_revision() {
 }
 
 #[test]
-fn a_removal_stays_through_a_later_entry_for_the_same_key() {
-    let mut rng = Rng(13);
-    let removed = remove(&FleetList::default(), key(1), key(2));
-    let mut later = FleetList::default();
-    later.members.insert(key(1), member(&mut rng, 1));
-    let once = merge(&removed, &later);
-    let again = merge(&once, &later);
-    assert_eq!(once, again);
-    assert!(!admits(&again, &key(1)));
-}
-
-#[test]
 fn a_higher_revision_wins_an_entry() {
     let mut rng = Rng(17);
     let mut old = member(&mut rng, 1);

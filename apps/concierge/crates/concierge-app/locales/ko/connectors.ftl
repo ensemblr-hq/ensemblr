@@ -206,6 +206,8 @@ connectors-bridge-tip-no-links = Ensemblr 브리지. { $no_links }
 # Tooltip while the Bridge is Off. $names lists Projects.
 connectors-bridge-tip-off = 이 작업의 Ensemblr 브리지가 꺼져 있어요. { $names } 프로젝트에 접근하려면 브리지를 켜세요.
 
+connectors-bridge-tip-pending = { $names }에 연결되어 있습니다.
+
 # Tooltip while Ensemblr isn't running. $word says how Ensemblr is; $names lists Projects.
 connectors-bridge-tip-not-running = { $word }. Ensemblr가 실행되면 이 작업에서 { $names } 프로젝트에 접근할 수 있어요.
 

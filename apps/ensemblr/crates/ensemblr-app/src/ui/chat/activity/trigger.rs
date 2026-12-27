@@ -128,7 +128,8 @@ fn chevron(cx: &App) -> Icon {
 /// The goal's one line: its mark, the objective cut to the room, the
 /// status, and the usage when it fits after them; while the strip is
 /// compact, its mark and the word "Goal", the objective and status in the
-/// tooltip.
+/// tooltip. `facts` are the strip's, `wide` that the usage fits, `open` that
+/// its popover is, and `cx` the theme.
 fn goal_button(facts: &Facts, wide: bool, open: bool, cx: &App) -> Button {
     let muted = cx.theme().muted_foreground;
     let ink = |goal: &GoalView| {
@@ -141,7 +142,7 @@ fn goal_button(facts: &Facts, wide: bool, open: bool, cx: &App) -> Button {
     let line = match &facts.goal {
         Some(goal) if facts.compact => goal_word(ink(goal), muted),
         None if facts.compact => goal_word(muted, muted),
-        Some(goal) => goal_line(goal, facts.stale, wide, cx),
+        Some(goal) => goal_line(goal, ink(goal), (facts.stale, wide), cx),
         None => goal_word(muted, muted),
     };
     let tip = match &facts.goal {
@@ -188,14 +189,10 @@ fn mark(ink: Hsla) -> Icon {
         .text_color(ink)
 }
 
-/// The text of a goal's trigger.
-fn goal_line(goal: &GoalView, stale: bool, wide: bool, cx: &App) -> AnyElement {
+/// The text of `goal`'s trigger, its mark in `ink`; `stale` words its status
+/// as last seen, `wide` adds its usage, and `cx` is the theme.
+fn goal_line(goal: &GoalView, ink: Hsla, (stale, wide): (bool, bool), cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let ink = if stale {
-        muted
-    } else {
-        status_ink(&goal.status, cx)
-    };
     h_flex()
         .w_full()
         .min_w_0()

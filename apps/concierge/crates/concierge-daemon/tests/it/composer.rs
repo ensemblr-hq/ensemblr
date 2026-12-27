@@ -2,6 +2,7 @@
 //! models and slash commands its `claude` offers, Attachments, and the
 //! files "@" finds (ADR 0026).
 
+use crate::support::users_messages;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -9,7 +10,7 @@ use std::path::PathBuf;
 use crate::support::{
     Fake, HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until, wait_for_file,
 };
-use concierge_client::{Author, ClientError, EntryKind, FailureKind, Place, Update};
+use concierge_client::{ClientError, EntryKind, FailureKind, Place, Update};
 use concierge_core::{AccessLevel, ApprovalMode};
 
 /// A handshake whose answer lists models and a command, then one turn.
@@ -486,6 +487,7 @@ async fn an_attachment_that_cant_be_read_sends_nothing() {
     );
 }
 
+/// The first message goes out first; its copy takes a while.
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_to_one_task_keep_their_order_while_attachments_copy() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
@@ -497,7 +499,6 @@ async fn messages_to_one_task_keep_their_order_while_attachments_copy() {
         .set_len(MAX_ATTACHMENT)
         .unwrap();
 
-    // The first goes out first; its copy takes a while.
     let (first, second) = tokio::join!(
         client.send_message(task.id, "first", vec![large]),
         client.send_message(task.id, "second", Vec::new()),
@@ -505,20 +506,7 @@ async fn messages_to_one_task_keep_their_order_while_attachments_copy() {
     first.unwrap();
     second.unwrap();
 
-    let history = client.history(task.id, None, 100).await.unwrap().entries;
-    let messages: Vec<String> = history
-        .iter()
-        .rev()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::Message {
-                author: Author::User,
-                text,
-                ..
-            } => Some(text.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(messages, ["first", "second"]);
+    assert_eq!(users_messages(&client, task.id).await, ["first", "second"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -60,6 +60,18 @@ impl Node {
 
     /// [`Self::start`] with its configuration as `tweak` leaves it.
     pub(crate) async fn start_with(tweak: impl FnOnce(Config) -> Config) -> Self {
+        let node = Self::unconfigured_with(tweak).await;
+        listen_on_loopback(&node.client).await;
+        node
+    }
+
+    /// A daemon that hasn't joined and was told nothing about listening.
+    pub(crate) async fn unconfigured() -> Self {
+        Self::unconfigured_with(|config| config).await
+    }
+
+    /// [`Self::unconfigured`] with its configuration as `tweak` leaves it.
+    async fn unconfigured_with(tweak: impl FnOnce(Config) -> Config) -> Self {
         let top = tempfile::tempdir().unwrap();
         let places = Places::under(&top.path().join("dirs"));
         let config = Config {
@@ -70,7 +82,6 @@ impl Node {
         let client = Client::connect(daemon.socket(), "fleet-test")
             .await
             .unwrap();
-        listen_on_loopback(&client).await;
         Self {
             daemon,
             client,

@@ -196,26 +196,15 @@ async fn an_empty_or_garbage_first_message_gets_no_byte() {
     }
 }
 
+/// The responder answers a replay with message 2, 2 + 48 bytes from a fresh
+/// ephemeral key, so not the one the real caller got. That the replayer can't
+/// use it is `stream`'s forged-frame test.
 #[tokio::test]
 async fn a_replayed_first_message_gets_a_second_the_replayer_cannot_use() {
     let recorded = record().await;
-    let (mut replayer, stream_of_responder) = replayed(&recorded).await;
+    let (mut replayer, _stream_of_responder) = replayed(&recorded).await;
 
-    // The responder answered with message 2: 2 + 48 bytes, from a fresh
-    // ephemeral key, so it is not the one the real caller got.
     let mut second = [0_u8; 50];
     replayer.read_exact(&mut second).await.expect("message 2");
     assert_eq!(&second[..2], &48_u16.to_be_bytes());
-
-    // The replayer holds neither the caller's static key nor the ephemeral it
-    // sent, so it has no transport state: whatever it sends fails its check
-    // and never becomes a byte on the responder's side.
-    let mut forged = 40_u16.to_be_bytes().to_vec();
-    forged.extend_from_slice(&[9_u8; 40]);
-    replayer.write_all(&forged).await.expect("write");
-    let (mut reader, _writer) = stream_of_responder.into_split();
-    let mut got = [0_u8; 8];
-    let error = reader.read(&mut got).await.expect_err("a forged message");
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    assert_eq!(got, [0_u8; 8]);
 }

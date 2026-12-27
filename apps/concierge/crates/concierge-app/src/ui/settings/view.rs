@@ -6,11 +6,11 @@
 //! pane is built the first time its section is shown and lives as long as
 //! this visit to Settings.
 
-use crate::ui::settings::choices::{PickRow, pick_button};
 use concierge_client::{ConnectorScope, Support};
 use ensemblr_ui::chrome::panel;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::settings_parts::{self, nav, with_code};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -218,7 +218,11 @@ impl SettingsView {
         }
     }
 
-    /// The pane for `section`, built the first time it is shown.
+    /// Returns the pane for `section`, built in `window` the first time it is
+    /// shown. `cx` builds and reloads it.
+    ///
+    /// The levels of Defaults grey out from the sandbox's status, which
+    /// Diagnostics reads, so it is read whichever section came first.
     fn pane(
         &mut self,
         section: SettingsSection,
@@ -235,8 +239,6 @@ impl SettingsView {
                 .into_any_element(),
             SettingsSection::Defaults => {
                 if self.defaults.is_none() {
-                    // The levels grey out from the sandbox's status, which
-                    // Diagnostics reads: read it now, whichever section came first.
                     self.build_diagnostics(cx);
                     let model = cx.new(|cx| DefaultsModel::new(app, cx));
                     self.share_sandbox(Some(&model), cx);
@@ -249,22 +251,20 @@ impl SettingsView {
                 )
             }
             SettingsSection::Account => {
-                match &self.account {
-                    // Coming back to the section reads the status again.
-                    Some((model, _)) if self.shown != Some(section) => {
-                        model.update(cx, AccountModel::load);
-                    }
-                    Some(_) => {}
-                    None => {
+                if self.shown != Some(section)
+                    && let Some((model, _)) = &self.account
+                {
+                    model.update(cx, AccountModel::load);
+                }
+                self.account
+                    .get_or_insert_with(|| {
                         let model = cx.new(|cx| AccountModel::new(app, cx));
                         let pane = cx.new(|cx| AccountPane::new(model.clone(), window, cx));
-                        self.account = Some((model, pane));
-                    }
-                }
-                self.account.as_ref().map_or_else(
-                    || div().into_any_element(),
-                    |(_, pane)| pane.clone().into_any_element(),
-                )
+                        (model, pane)
+                    })
+                    .1
+                    .clone()
+                    .into_any_element()
             }
             SettingsSection::Connectors => {
                 self.reload_connectors(section, cx);
@@ -327,47 +327,45 @@ impl SettingsView {
         }
     }
 
-    /// The Skills pane. Coming back to it reads the list again, and a
-    /// `SKILL.md` the user chose to add from an Output opens in the editor
-    /// as a new Skill, once no other draft is in it.
+    /// Returns the Skills pane, made in `window` the first time. Coming back
+    /// to it reads the list again, and a `SKILL.md` the user chose to add from
+    /// an Output opens in the editor as a new Skill, once no other draft is in
+    /// it. `cx` does the work.
     fn skills(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> AnyElement {
-        match &self.skills {
-            Some((model, _)) if self.shown != Some(SettingsSection::Skills) => {
-                model.update(cx, SkillsModel::load);
-            }
-            Some(_) => {}
-            None => {
-                let app = self.app.clone();
-                let model = cx.new(|cx| SkillsModel::new(app, cx));
-                let pane = cx.new(|cx| SkillsPane::new(model.clone(), window, cx));
-                self.skills = Some((model, pane));
-            }
+        if self.shown != Some(SettingsSection::Skills)
+            && let Some((model, _)) = &self.skills
+        {
+            model.update(cx, SkillsModel::load);
         }
-        if let Some((model, pane)) = &self.skills {
-            model.update(cx, SkillsModel::open_waiting_draft);
-            return pane.clone().into_any_element();
-        }
-        div().into_any_element()
+        let app = self.app.clone();
+        let (model, pane) = self.skills.get_or_insert_with(|| {
+            let model = cx.new(|cx| SkillsModel::new(app, cx));
+            let pane = cx.new(|cx| SkillsPane::new(model.clone(), window, cx));
+            (model, pane)
+        });
+        model.update(cx, SkillsModel::open_waiting_draft);
+        pane.clone().into_any_element()
     }
 
-    /// The General pane. Coming back to it reads the system's list of what
-    /// starts at login again: the user may have changed it there.
+    /// Returns the General pane. Coming back to it reads the system's list of
+    /// what starts at login again: the user may have changed it there. `cx`
+    /// does the work.
     fn general(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
-        match &self.general {
-            Some((model, _)) if self.shown != Some(SettingsSection::General) => {
-                model.update(cx, OpenAtLoginModel::load);
-            }
-            Some(_) => {}
-            None => {
-                let model = cx.new(|cx| OpenAtLoginModel::new(crate::open_at_login::system(), cx));
-                let pane = cx.new(|cx| GeneralPane::new(model.clone(), self.app.clone(), cx));
-                self.general = Some((model, pane));
-            }
+        if self.shown != Some(SettingsSection::General)
+            && let Some((model, _)) = &self.general
+        {
+            model.update(cx, OpenAtLoginModel::load);
         }
-        self.general.as_ref().map_or_else(
-            || div().into_any_element(),
-            |(_, pane)| pane.clone().into_any_element(),
-        )
+        let app = self.app.clone();
+        self.general
+            .get_or_insert_with(|| {
+                let model = cx.new(|cx| OpenAtLoginModel::new(crate::open_at_login::system(), cx));
+                let pane = cx.new(|cx| GeneralPane::new(model.clone(), app, cx));
+                (model, pane)
+            })
+            .1
+            .clone()
+            .into_any_element()
     }
 
     /// Builds the Diagnostics model and pane once, which reads the status
@@ -616,4 +614,4 @@ impl Render for SettingsView {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

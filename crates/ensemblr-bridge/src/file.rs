@@ -90,14 +90,7 @@ impl ControlFile {
     /// The bytes Ensemblr writes: one JSON object and a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let value = json!({
-            "version": self.version,
-            "url": self.url,
-            "token": self.token,
-            "appVersion": self.app_version,
-            "root": self.root,
-        });
-        format!("{value}\n")
+        format!("{}\n", json!(self))
     }
 
     /// `bytes` as a control file, once every check passes: at most

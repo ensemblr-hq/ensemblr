@@ -114,6 +114,8 @@ moving-refused-hash-mismatch = Τα αρχεία άλλαξαν κατά τη μ
 # What a refusal says, for the dialog's alert and the failure toast. Case: out-of-order-unknown-committed.
 moving-refused-out-of-order-unknown-committed = Οι δύο υπολογιστές διαφώνησαν για τη μετακίνηση. Δεν μετακινήθηκε τίποτα· δοκιμάστε ξανά.
 # What a refusal says, for the dialog's alert and the failure toast.
+moving-refused-names-collide = Το { $machine } δεν μπορεί να ξεχωρίσει τα { $first } και { $second }. Δεν μετακινήθηκε τίποτα. Μετονομάστε το ένα και δοκιμάστε ξανά.
+# What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-has-child-worktrees = Το { $workspace } έχει θυγατρικά worktree. Κάντε τους merge ή απορρίψτε τα και μετά μετακινήστε το.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = Η μετακίνηση απέτυχε: { $reason }. Δεν μετακινήθηκε τίποτα.

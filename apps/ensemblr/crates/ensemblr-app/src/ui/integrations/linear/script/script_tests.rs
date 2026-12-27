@@ -2,10 +2,8 @@
 //! offers, what pressing it asks of the daemon, and that another command is
 //! only replaced after a confirmation.
 use std::path::PathBuf;
-use std::time::Duration;
 
 use ensemblr_client::integrations::{LinearScriptKind, LinearScriptState};
-use ensemblr_core::paths::Places;
 use gpui::base::Root;
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
@@ -19,7 +17,9 @@ use crate::model::linear::LinearModel;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::fake_daemon::{
+    FakeDaemon, done, subscribed, wait_until, wait_until_window as settle,
+};
 
 /// A window holding only the row.
 struct Harness {
@@ -124,13 +124,10 @@ fn connected_row(
     &mut VisualTestContext,
 ) {
     FakeDaemon::allow(cx);
-    let subscribed = json!({"ok": {
-        "type": "workspaces_subscribed",
-        "projects": [serde_json::to_value(project(1, "ensemblr")).unwrap()],
-        "workspaces": [serde_json::to_value(workspace(1, 1, "One")).unwrap()],
-        "sessions": [],
-        "harnesses": [],
-    }});
+    let subscribed = subscribed(
+        &json!([serde_json::to_value(project(1, "ensemblr")).unwrap()]),
+        &json!([serde_json::to_value(workspace(1, 1, "One")).unwrap()]),
+    );
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed.clone(),
         Some("integrations")
@@ -155,14 +152,16 @@ fn connected_row(
     cx.update(ensemblr_ui::theme::init);
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let dir = std::env::temp_dir().join("ensemblr-app-test-linear-script-places");
-    let places = Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: fake.socket().to_path_buf(),
-    };
-    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in(
+                "ensemblr-app-test-linear-script-places",
+                fake.socket(),
+            ),
+            cx,
+        )
+    });
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
             app.store()
@@ -196,19 +195,6 @@ fn answer(kind: &str) -> Value {
         "integrations": "linear_script",
         "state": {"path": "/home/me/.linear/coding-tools.json", "kind": {"kind": kind}},
     }})
-}
-
-/// Runs the window until `done` holds, as the fake answers in real time.
-fn settle(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let started = std::time::Instant::now();
-    while !done(cx) {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the window never got there"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-        cx.run_until_parked();
-    }
 }
 
 /// The daemon's refusal to replace the command at `/bin/other` without being

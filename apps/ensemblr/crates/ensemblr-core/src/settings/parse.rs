@@ -118,7 +118,10 @@ impl Reader {
                 "automations" => settings.automations = self.automations(&path, item),
                 "git" => settings.git = self.git(&path, item),
                 "infisical" => settings.infisical = self.infisical(&path, item),
-                "kaneo" => settings.kaneo_projects = self.kaneo(&path, item).unwrap_or_default(),
+                "kaneo" => {
+                    let [projects] = self.string_lists(&path, item, ["projects"]);
+                    settings.kaneo_projects = projects.unwrap_or_default();
+                }
                 "linear" => {
                     [settings.linear_teams, settings.linear_projects] =
                         self.string_lists(&path, item, ["teams", "projects"]);
@@ -216,12 +219,6 @@ impl Reader {
             environment: environment?,
             ..infisical
         })
-    }
-
-    /// Reads `[kaneo]` at `path` from `item`, returning valid project claims or none.
-    fn kaneo(&mut self, path: &str, item: &Item) -> Option<Vec<String>> {
-        let [projects] = self.string_lists(path, item, ["projects"]);
-        projects
     }
 
     /// Reads the lists `names` of the table `item` at `path`, each returned
@@ -374,12 +371,13 @@ impl Reader {
         }
     }
 
-    /// A run script's icon; `play` unless it is one of the 57.
+    /// A run script's icon, read from `item` at `path`; `play` unless it is
+    /// one of the 57.
     fn icon(&mut self, path: &str, item: &Item) -> RunIcon {
         let Some(name) = self.notes.string(path, item) else {
             return RunIcon::default();
         };
-        RunIcon::deserialize(StrDeserializer::<NotAnIcon>::new(&name)).unwrap_or_else(|_| {
+        run_icon(&name).unwrap_or_else(|| {
             self.notes.warn(path, DiagnosticCode::InvalidValue);
             RunIcon::default()
         })
@@ -394,16 +392,14 @@ impl Reader {
         setting
     }
 
-    /// `run_mode`; unset unless it is one of the two.
+    /// `run_mode`, read from `item` at `path`; unset unless it is one of the
+    /// two.
     fn run_mode(&mut self, path: &str, item: &Item) -> Option<RunMode> {
-        match self.notes.string(path, item)?.as_str() {
-            "concurrent" => Some(RunMode::Concurrent),
-            "nonconcurrent" => Some(RunMode::Nonconcurrent),
-            _ => {
-                self.notes.warn(path, DiagnosticCode::InvalidValue);
-                None
-            }
+        let mode = run_mode(&self.notes.string(path, item)?);
+        if mode.is_none() {
+            self.notes.warn(path, DiagnosticCode::InvalidValue);
         }
+        mode
     }
 
     /// A key a block can't do without: a non-empty string. Its problems are
@@ -427,15 +423,9 @@ impl Reader {
         }
     }
 
-    /// The value of the required `key` of the block at `path`, `None` and
-    /// an error if the block lacks it.
-    fn present(
-        &mut self,
-        path: &str,
-        key: &str,
-        has: bool,
-        value: Option<String>,
-    ) -> Option<String> {
+    /// `value` of the required `key` of the block at `path`, with an error
+    /// when the block lacks the key (`has` is false).
+    fn present<T>(&mut self, path: &str, key: &str, has: bool, value: Option<T>) -> Option<T> {
         if !has {
             self.notes.error(
                 path,
@@ -465,6 +455,20 @@ impl Reader {
             self.notes.wrong_type(path, ValueKind::Table);
         }
         entries
+    }
+}
+
+/// The icon `name` spells, `None` when it is none of them.
+pub(super) fn run_icon(name: &str) -> Option<RunIcon> {
+    RunIcon::deserialize(StrDeserializer::<NotAnIcon>::new(name)).ok()
+}
+
+/// The run mode `word` spells, `None` when it is neither.
+pub(super) fn run_mode(word: &str) -> Option<RunMode> {
+    match word {
+        "concurrent" => Some(RunMode::Concurrent),
+        "nonconcurrent" => Some(RunMode::Nonconcurrent),
+        _ => None,
     }
 }
 

@@ -94,6 +94,8 @@ chat-composer-folder-remote = A folder on this computer can't go to a Workspace 
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Couldn't keep the pasted picture.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Nothing can be attached while the Workspace switches Environment. Try again once it has.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = A turn is running and follow-ups wait for it to end. Send again then, or use Send now.

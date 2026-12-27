@@ -1,5 +1,6 @@
 //! What an op answers (ADR 0111): `{ok: true, result}`, or the envelope
-//! `{ok: false, code, error}` with one of nine codes. Every envelope is an
+//! `{ok: false, code, error}` with one of nine codes; a refused merge adds
+//! its `refusal`, for the app's own card. Every envelope is an
 //! HTTP 200 (Q2); only the transport answers otherwise. `error` is English
 //! for the model (ADR 0115: model-facing text stays English) and ends with
 //! what to do instead.
@@ -38,6 +39,9 @@ pub struct Envelope {
     pub code: Code,
     /// What the agent is told.
     pub error: String,
+    /// The refusal as data, its own code and what it names, which the app
+    /// words in the user's language.
+    pub refusal: Option<Value>,
 }
 
 impl Envelope {
@@ -47,13 +51,29 @@ impl Envelope {
         Self {
             code,
             error: error.into(),
+            refusal: None,
         }
     }
 
-    /// The envelope as it goes on the wire: `{ok: false, code, error}`.
+    /// Returns the envelope with `refusal`, the same refusal as data.
+    #[must_use]
+    pub fn with_refusal(self, refusal: Value) -> Self {
+        Self {
+            refusal: Some(refusal),
+            ..self
+        }
+    }
+
+    /// The envelope as it goes on the wire: `{ok: false, code, error}`, with
+    /// its `refusal` when it has one.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        json!({"ok": false, "code": self.code, "error": self.error})
+        match &self.refusal {
+            None => json!({"ok": false, "code": self.code, "error": self.error}),
+            Some(refusal) => json!({
+                "ok": false, "code": self.code, "error": self.error, "refusal": refusal,
+            }),
+        }
     }
 }
 
@@ -81,6 +101,12 @@ mod tests {
         assert_eq!(
             wire(&Err(refused)),
             json!({"ok": false, "code": "denied-scope", "error": "Not yours."})
+        );
+        let merge = Envelope::new(Code::Conflict, "Clashes.");
+        let why = json!({"code": "conflicts", "files": ["a.rs"]});
+        assert_eq!(
+            wire(&Err(merge.with_refusal(why.clone()))),
+            json!({"ok": false, "code": "conflict", "error": "Clashes.", "refusal": why})
         );
         assert_eq!(
             wire(&Ok(json!({"focused": true}))),

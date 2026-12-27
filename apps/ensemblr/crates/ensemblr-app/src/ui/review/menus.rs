@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
-use gpui::{App, Context, Entity, Window};
+use gpui::{App, Context, Entity, Pixels, Point, Window};
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName};
 
@@ -23,6 +23,7 @@ use crate::command::{CommandId, Ctx, MenuPlace, action, availability};
 use crate::state::layout::SavedLayout;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::commands::label;
+use crate::ui::sidebar::menu::OpenMenu;
 
 /// What an item does when picked.
 type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
@@ -236,6 +237,28 @@ pub(crate) fn file_row(
             .map(|workspace| (workspace, path)),
         window,
         cx,
+    )
+}
+
+/// Makes `thread` the one the thread commands act on and opens its menu at
+/// `at` in `window`, for the view `cx` belongs to, which `closed` is run on
+/// once the menu is dismissed.
+pub(crate) fn open_thread<V: 'static>(
+    review: &Entity<ReviewState>,
+    thread_ref: ThreadRef,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut Context<'_, V>,
+    closed: fn(&mut V, &mut Context<'_, V>),
+) -> OpenMenu {
+    let review = review.clone();
+    review.update(cx, |review, _| review.set_thread(thread_ref.clone()));
+    OpenMenu::open(
+        at,
+        window,
+        cx,
+        move |menu, window, cx| thread(menu, &review, thread_ref, window, cx),
+        closed,
     )
 }
 

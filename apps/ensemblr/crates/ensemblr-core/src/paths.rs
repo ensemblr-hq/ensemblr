@@ -10,8 +10,9 @@
 //! [`Platform`] whose defaults apply.
 
 use std::ffi::OsString;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+pub use ensemblr_base::lexical;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -31,19 +32,6 @@ pub const SOCKET: &str = "ENSEMBLR_SOCKET";
 
 /// Every variable that moves a place, most specific last.
 pub const VARIABLES: [&str; 5] = [DIRS, ROOT, CONFIG_DIR, DATA_DIR, SOCKET];
-
-/// Every place variable for `channel`, most specific last.
-#[must_use]
-pub const fn variables(channel: Channel) -> [&'static str; 5] {
-    let environment = channel.spec().environment;
-    [
-        environment.dirs,
-        environment.root,
-        environment.config_dir,
-        environment.data_dir,
-        environment.socket,
-    ]
-}
 
 /// The platform whose defaults apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -631,23 +619,6 @@ fn protected(home: &Path, isolation: &Isolation) -> Vec<PathBuf> {
         }
     }
     protected
-}
-
-/// `path` with `.` and `..` resolved by name, without asking the file
-/// system.
-#[must_use]
-pub fn lexical(path: &Path) -> PathBuf {
-    path.components()
-        .fold(PathBuf::new(), |mut resolved, component| {
-            match component {
-                Component::ParentDir => {
-                    resolved.pop();
-                }
-                Component::CurDir => {}
-                other => resolved.push(other),
-            }
-            resolved
-        })
 }
 
 /// Whether `path` is `dir` or under it, component by component, ignoring

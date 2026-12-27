@@ -43,17 +43,16 @@ fn code_from(number: u32) -> Option<SignInCode> {
     }
 }
 
-/// A new token for a Machine.
+/// A new token for a Machine or for a visitor's session on the pages of
+/// Published copies: 32 random bytes in URL-safe base64.
+///
+/// # Errors
+///
+/// [`RandomnessFailed`] when the operating system gives no randomness.
 pub(crate) fn new_token() -> Result<MachineToken, RandomnessFailed> {
     let mut bytes = [0_u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes).map_err(RandomnessFailed)?;
     Ok(MachineToken::new(URL_SAFE_NO_PAD.encode(bytes)))
-}
-
-/// A visitor's session token for the pages of Published copies: 32 random
-/// bytes in URL-safe base64.
-pub(crate) fn new_session_token() -> Result<String, RandomnessFailed> {
-    new_token().map(|token| token.as_str().to_owned())
 }
 
 /// Sixteen random bytes, for an id.
@@ -116,7 +115,7 @@ pub(crate) fn hashes_match(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use ensemblr_base::{EmailAddress, SignInCode};
 
-    use super::{CodeKey, UNBIASED_BELOW, code_from, code_hash, hashes_match, new_code, new_token};
+    use super::{CodeKey, UNBIASED_BELOW, code_from, code_hash, hashes_match, new_token};
 
     #[test]
     fn numbers_in_the_biased_top_are_drawn_again() {
@@ -126,15 +125,6 @@ mod tests {
         assert!(code_from(u32::MAX).is_none());
         assert_eq!(code_from(42).unwrap().as_str(), "000042");
         assert_eq!(code_from(3_000_123).unwrap().as_str(), "000123");
-    }
-
-    #[test]
-    fn a_new_code_is_six_digits() {
-        for _ in 0..100 {
-            let code = new_code().unwrap();
-            assert_eq!(code.as_str().len(), 6);
-            assert!(code.as_str().chars().all(|c| c.is_ascii_digit()));
-        }
     }
 
     #[test]

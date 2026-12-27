@@ -26,40 +26,29 @@ pub(crate) fn send(
 }
 
 impl ChatTabsView {
-    /// Runs `recover` on the open tab: on the chat tabs themselves when
-    /// [`Self::recover_here`] takes it, on its composer otherwise.
+    /// Runs `recover`: New Session opens a draft tab beside the open one
+    /// with the failed prompt in it and the Session's model, Open Connectors
+    /// opens the composer's Connectors panel, and anything else runs on the
+    /// open tab's composer. Changes things through `cx`.
     pub(crate) fn recover(&mut self, recover: &Recover, cx: &mut Context<'_, Self>) {
-        if self.recover_here(recover, cx) {
-            return;
-        }
-        if let Some(composer) = self.composer_state(cx) {
-            let (recovery, turn) = (recover.recovery, recover.turn);
-            composer.update(cx, |composer, cx| match recover.echo {
-                Some(echo) => composer.recover_echo(recovery, echo, cx),
-                None => composer.recover(recovery, turn, cx),
-            });
-        }
-    }
-
-    /// Runs `recover` when it is New Session or Open Connectors, and says
-    /// whether it was: New Session opens a draft tab beside the open one
-    /// with the failed prompt in it and the Session's model, Open
-    /// Connectors opens the composer's Connectors panel.
-    fn recover_here(&mut self, recover: &Recover, cx: &mut Context<'_, Self>) -> bool {
         match recover.recovery {
-            Recovery::NewSession => {
-                self.new_session_from(recover.turn, cx);
-                true
-            }
+            Recovery::NewSession => self.new_session_from(recover.turn, cx),
             Recovery::OpenConnectors => {
                 if let Some((_, composer)) =
                     self.shown.as_ref().and_then(|shown| shown.composer.clone())
                 {
                     composer.update(cx, ComposerView::open_connectors);
                 }
-                true
             }
-            _ => false,
+            recovery => {
+                if let Some(composer) = self.composer_state(cx) {
+                    let turn = recover.turn;
+                    composer.update(cx, |composer, cx| match recover.echo {
+                        Some(echo) => composer.recover_echo(recovery, echo, cx),
+                        None => composer.recover(recovery, turn, cx),
+                    });
+                }
+            }
         }
     }
 
@@ -78,10 +67,6 @@ impl ChatTabsView {
         let Some(summary) = summary else {
             return;
         };
-        let pick = (summary.model.clone(), summary.thinking);
-        self.app.update(cx, |app, cx| {
-            app.open_new_session_draft(summary.workspace, prompt.unwrap_or_default(), pick);
-            cx.notify();
-        });
+        crate::ui::chat::start_problem::new_session(&self.app, &summary, prompt, cx);
     }
 }

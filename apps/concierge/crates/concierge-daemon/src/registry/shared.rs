@@ -23,7 +23,8 @@ impl Shared {
         let offered = Offered::cached(store.clone(), options::CACHE_KEY);
         let codex_offered = Offered::cached(store.clone(), options::CODEX_CACHE_KEY);
         let pi_offered = Offered::cached(store.clone(), options::PI_CACHE_KEY);
-        let accounts = Accounts::load(layout.accounts(), store.clone());
+        let tasks = Tasks::default();
+        let accounts = Accounts::load(layout.accounts(), store.clone(), tasks.clone());
         Self {
             updates: crate::updates::LocalUpdates::load(layout.data()),
             store,
@@ -60,11 +61,43 @@ impl Shared {
             files: FileSync::default(),
             skills: crate::skills::Written::default(),
             moves: crate::sync::Moves::default(),
-            tasks: Tasks::default(),
+            tasks,
             ensemblr: crate::ensemblr::Bridge::default(),
             media: crate::media::Fetches::default(),
             chat_idle: crate::config::CHAT_IDLE,
         }
+    }
+
+    /// Builds [`Shared`] for a test, with no Harness, no sandbox, no
+    /// notifications and the system clock.
+    ///
+    /// `store`, `layout` and `socket_directory` are where its data lives,
+    /// `unavailable` is why there is no sandbox and `webhook_port` is where
+    /// its webhooks listen. Returns the state.
+    #[cfg(test)]
+    pub(crate) fn for_tests(
+        store: StoreHandle,
+        layout: Layout,
+        socket_directory: PathBuf,
+        unavailable: &str,
+        webhook_port: u16,
+    ) -> Self {
+        Self::new(
+            store,
+            None,
+            layout,
+            Arc::new(crate::notify::SilentNotifier),
+            Sandboxing {
+                sandbox: Err(ensemblr_sandbox::Unavailable {
+                    reason: unavailable.to_owned(),
+                    fix: String::new(),
+                }),
+                settings: None,
+                socket_directory,
+            },
+            webhook_port,
+            Arc::new(crate::automation::SystemClock),
+        )
     }
 
     /// Whether the daemon is stopping, so what waits is about to be
@@ -190,8 +223,13 @@ impl Shared {
         })
     }
 
-    /// [`super::Registry::outputs`], for what holds only the shared state.
-    /// Drops locally deleted outputs and keeps outputs on other Machines.
+    /// The files `task` created or changed that are still there, by path,
+    /// each marked as an Output or a Work file (ADR 0057). Drops locally
+    /// deleted outputs and keeps outputs on other Machines. Returns them.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when the store can't be read or the Task isn't known.
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
         let layout = self.layout.clone();
         let this = self.store.stream_of(&Thing::Task(task));

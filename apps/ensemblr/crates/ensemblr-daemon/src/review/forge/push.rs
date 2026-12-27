@@ -30,7 +30,8 @@ const AUTH: [&str; 5] = [
 /// What GitHub says about a protected branch.
 const PROTECTED: [&str; 2] = ["protected branch", "gh006"];
 
-/// `Push`.
+/// `Push`: pushes the branch of `workspace` in `shared`, setting its upstream
+/// when it has none. Returns whether it set one.
 ///
 /// # Errors
 ///
@@ -60,17 +61,10 @@ pub(in crate::review) async fn push(
         return Err(Failure::Review(ReviewFailure::NoUpstream));
     }
     let target = format!("HEAD:{}", facts.branch);
-    let args: Vec<&str> = if set_upstream {
-        vec![
-            "push",
-            "--porcelain",
-            "--set-upstream",
-            &facts.remote,
-            &target,
-        ]
-    } else {
-        vec!["push", "--porcelain"]
-    };
+    let mut args = vec!["push", "--porcelain"];
+    if set_upstream {
+        args.extend(["--set-upstream", &facts.remote, &target]);
+    }
     let ran = run::git(config, &facts.worktree, args, ReviewGit::Push).await?;
     let pushed = outcome(&ran);
     shared.review.forge.inner.poke(workspace);

@@ -52,8 +52,10 @@ fn check_create_in(folder: &Path) -> io::Result<()> {
 }
 
 /// The device of `path`, or of its nearest ancestor that exists: where a
-/// folder that is yet to be made will be.
-fn device_of_nearest(path: &Path) -> Option<u64> {
+/// folder that is yet to be made will be. Returns `None` when none can be
+/// read.
+#[must_use]
+pub fn device_of_nearest(path: &Path) -> Option<u64> {
     path.ancestors()
         .find_map(|ancestor| fs::metadata(ancestor).ok())
         .map(|meta| meta.dev())

@@ -10,6 +10,7 @@ use gpui::{
 use gpui_component::text::{SelectionFormat, TextView, TextViewState};
 
 use super::{Cited, Confirmed, OpenPath, PathChips, label};
+use crate::markdown::tests::settle;
 use crate::markdown::{Answers, Shown};
 
 const KEY: &str = "answer-1";
@@ -64,7 +65,8 @@ impl Render for Drawn {
 }
 
 /// Opens a window drawing `markdown` through a state, with `paths` as the
-/// confirmed set and its generation, and returns its view.
+/// confirmed set and its generation and `open` called with a clicked chip's
+/// path. Returns the view and the window's context, which `cx` makes.
 fn open<'a>(
     markdown: &'static str,
     paths: Option<(Confirmed, u64)>,
@@ -84,18 +86,8 @@ fn open<'a>(
         held = Some(view.clone());
         Root::new(view, window, cx)
     });
-    settle(cx);
+    settle(cx, 3);
     (held.expect("the view was made"), cx)
-}
-
-/// Draws until the parse and the layout have landed.
-fn settle(cx: &mut VisualTestContext) {
-    for _ in 0..3 {
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    }
 }
 
 /// The selector of the chip whose span opens at byte `at`.
@@ -164,7 +156,7 @@ fn confirming_a_path_parses_the_answer_again(cx: &mut TestAppContext) {
         view.paths = Some((confirmed(&[("src/a.rs", "/work/src/a.rs")]), 1));
         cx.notify();
     });
-    settle(cx);
+    settle(cx, 3);
     assert!(cx.debug_bounds(chip(4)).is_some());
 }
 
@@ -182,7 +174,7 @@ fn selecting_across_a_chip_copies_the_text_as_written(cx: &mut TestAppContext) {
         view.format = SelectionFormat::Source;
         cx.notify();
     });
-    settle(cx);
+    settle(cx, 3);
     state.read_with(cx, |state, _| {
         assert_eq!(state.selected_text().trim(), markdown);
     });

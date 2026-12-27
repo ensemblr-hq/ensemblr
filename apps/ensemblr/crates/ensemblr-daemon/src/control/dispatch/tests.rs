@@ -21,7 +21,7 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::automation_tests::run_of;
+use super::automation_tests::{project, run_of};
 use super::confirm::confirm;
 use super::dispatch;
 use super::look::look;
@@ -34,7 +34,8 @@ const AFK: SessionModes = SessionModes {
     afk: true,
 };
 
-fn parsed(op: Op, arguments: Value) -> OpArgs {
+/// Parses `arguments` for `op` as the server does.
+pub(super) fn parsed(op: Op, arguments: Value) -> OpArgs {
     ensemblr_control::args::parse(op, arguments).unwrap()
 }
 
@@ -68,7 +69,8 @@ fn column(fixture: &Fixture) -> BoardColumn {
         .column
 }
 
-fn code(reply: &Reply) -> Option<Code> {
+/// The code `reply` was refused with, if it was.
+pub(super) fn code(reply: &Reply) -> Option<Code> {
     reply.as_ref().err().map(|envelope| envelope.code)
 }
 
@@ -78,26 +80,8 @@ async fn concierge_create_workspace_fails_closed_when_the_app_default_requires_a
     let mut config = fixture.shared.state.user_config();
     config.permission_mode = Some(PermissionMode::ApprovalRequired);
     fixture.shared.state.set_user_config(config);
-    let project = *fixture
-        .shared
-        .state
-        .records()
-        .projects
-        .keys()
-        .next()
-        .unwrap();
-    let origin = Origin {
-        kind: OriginKind::Concierge {
-            task: "task-1".to_owned(),
-            title: "Concierge task".to_owned(),
-            lease: LeaseId::from_bytes([1; 16]),
-            projects: vec![project],
-        },
-        workspace: None,
-        lineage: Lineage::ROOT,
-        has_chat_tab: false,
-        spelling: Spelling::Mcp,
-    };
+    let project = project(&fixture);
+    let origin = concierge_for(&fixture, "task-1");
 
     let before = fixture.shared.state.records().workspaces.len();
     let reply = dispatch(
@@ -240,11 +224,13 @@ async fn afk_refuses_a_settings_change_without_asking() {
     );
 }
 
+/// Past the confirmation, the handler refuses a model the caller's Harness
+/// doesn't run (`invalid-args`), which refunds the spawn.
 #[tokio::test]
 async fn a_frontier_model_asks_once_per_workspace() {
     let fixture = Fixture::new().await;
     let origin = fixture.root(SessionModes::OFF);
-    let start = json!({"prompt": "Think hard", "model": "gpt-6-pro"});
+    let start = json!({"prompt": "Think hard", "model": " gpt-6-pro "});
 
     let first = call(
         &fixture.shared,
@@ -260,8 +246,6 @@ async fn a_frontier_model_asks_once_per_workspace() {
         }
     );
     feed::answer(&fixture.shared, pending[0].id, true).unwrap();
-    // Past the confirmation, C's handler refuses a model the caller's
-    // Harness doesn't run (`invalid-args`), which refunds the spawn.
     assert_eq!(code(&first.await.unwrap()), Some(Code::InvalidArgs));
 
     let again = call(&fixture.shared, &origin, Op::StartConversation, start)
@@ -366,15 +350,8 @@ async fn a_caller_that_hangs_up_withdraws_its_question_and_spends_nothing() {
 }
 
 /// A Concierge Task token for `task` linking the fixture's Project.
-fn concierge_for(fixture: &Fixture, task: &str) -> Origin {
-    let project = *fixture
-        .shared
-        .state
-        .records()
-        .projects
-        .keys()
-        .next()
-        .unwrap();
+pub(super) fn concierge_for(fixture: &Fixture, task: &str) -> Origin {
+    let project = project(fixture);
     Origin {
         kind: OriginKind::Concierge {
             task: task.to_owned(),

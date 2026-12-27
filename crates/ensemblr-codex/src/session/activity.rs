@@ -12,7 +12,7 @@ use ensemblr_harness::{
     SessionCapabilities, SessionError,
 };
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::Instant;
 
 use super::{CallError, CodexSession, REQUEST_TIMEOUT};
 use crate::gate::Relay;
@@ -541,14 +541,6 @@ fn read_list_page(answer: &Value) -> Result<(Vec<Terminal>, Option<String>), Ses
 pub(super) async fn gate_event(gate: &mut Option<Relay>) -> Event {
     match gate {
         Some(gate) => gate.next_event().await,
-        None => pending().await,
-    }
-}
-
-/// Waits for a scheduled refresh or timeout; an absent deadline stays pending.
-pub(super) async fn wait_until(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => sleep_until(deadline).await,
         None => pending().await,
     }
 }

@@ -29,8 +29,21 @@ pub(crate) fn info(window: AnyWindowHandle, text: impl Into<gpui::SharedString>,
 
 /// A refusal from the daemon as a failure toast: its words, and under them
 /// the command it asks for in the command chip, when it asks for one.
+///
+/// `error` is the request's failure. Returns the toast.
 pub(crate) fn refusal(error: &ensemblr_client::ClientError) -> Notification {
-    let note = Notification::error(crate::strings::failures::of(error));
+    refusal_on(error, None)
+}
+
+/// [`refusal`], worded for `forge`, the forge of the Project the request
+/// was about, where the caller knows it.
+///
+/// `error` is the request's failure. Returns the toast.
+pub(crate) fn refusal_on(
+    error: &ensemblr_client::ClientError,
+    forge: Option<ensemblr_core::forge::Forge>,
+) -> Notification {
+    let note = Notification::error(crate::strings::failures::of_on(error, forge));
     match crate::strings::failures::command(error) {
         Some(command) => note.content(move |_, _, cx| {
             ensemblr_ui::parts::command_chip("toast-command", command.clone(), cx)

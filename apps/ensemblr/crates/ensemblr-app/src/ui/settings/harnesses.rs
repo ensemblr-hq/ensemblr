@@ -21,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_f
 use serde_json::Value;
 
 use super::diagnostics::setup_report;
-use super::pane::{Blank, PaneContext};
+use super::pane::{PaneContext, blank};
 use super::row::form::{Form, stack};
 use super::row::setting_row;
 use crate::model::fix_row;
@@ -39,7 +39,7 @@ const TABS: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let Some(config) = context.config.clone() else {
-        return Blank::view(cx);
+        return blank(cx);
     };
     let app = context.app.clone();
     cx.new(|cx| HarnessesPane {
@@ -98,20 +98,9 @@ const fn executable(harness: HarnessId) -> Option<SettingId> {
     }
 }
 
-/// A Harness's mark, from `ensemblr-ui`'s icons: the test agent's is a
-/// neutral one, never another Harness's.
-pub(crate) const fn mark_path(harness: HarnessId) -> &'static str {
-    match harness {
-        HarnessId::ClaudeCode => "icons/claude.svg",
-        HarnessId::Codex => "icons/codex.svg",
-        HarnessId::Pi => "icons/pi.svg",
-        HarnessId::Fake => "icons/test-tube.svg",
-    }
-}
-
 /// A Harness's mark.
 fn mark(harness: HarnessId) -> Icon {
-    Icon::default().path(mark_path(harness))
+    Icon::default().path(crate::ui::model_picks::mark(harness).path())
 }
 
 impl HarnessesPane {

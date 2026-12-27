@@ -62,41 +62,26 @@ fn sign_in_facts(harness: HarnessId, cx: &App) -> Option<SignInFacts> {
 }
 
 /// The name of the other Environment `timeline`'s Session runs on, when it
-/// isn't this computer's.
+/// isn't this computer's, whose sign-in this computer's Setup doesn't report.
+/// `cx` reads the app.
 fn environment_elsewhere(timeline: &SessionTimeline, cx: &App) -> Option<String> {
     row::workspace(timeline, cx)
         .and_then(|workspace| crate::ui::setup::environment_elsewhere(workspace, cx))
 }
 
-/// Whether `timeline`'s Session runs on another Environment, whose
-/// sign-in this computer's Setup doesn't report.
-fn on_another_environment(timeline: &SessionTimeline, cx: &App) -> bool {
-    environment_elsewhere(timeline, cx).is_some()
-}
-
 /// What the rows of `timeline` read beyond their entries: the newest
 /// failure, the armed Continue at reset and its refusal, the Session's
-/// modes and its Harness's Sign-in.
+/// modes and its Harness's Sign-in, read with `cx`.
 pub(super) fn facts<'a>(timeline: &'a SessionTimeline, cx: &App) -> ResetFacts<'a> {
     ResetFacts {
         latest_failure: latest_failure(timeline),
-        armed: timeline
-            .summary()
-            .map(|summary| summary.continue_at)
-            .or_else(|| row::summary_of(timeline, cx, |summary| summary.continue_at))
-            .flatten(),
+        armed: row::summary_of(timeline, cx, |summary| summary.continue_at).flatten(),
         refused: timeline.continue_refused(),
-        start_blocked: timeline
-            .summary()
-            .map(|summary| summary.problem.is_some())
-            .or_else(|| row::summary_of(timeline, cx, |summary| summary.problem.is_some()))
+        start_blocked: row::summary_of(timeline, cx, |summary| summary.problem.is_some())
             .unwrap_or(false),
-        modes: timeline
-            .summary()
-            .map(|summary| summary.modes)
-            .or_else(|| row::summary_of(timeline, cx, |summary| summary.modes)),
+        modes: row::summary_of(timeline, cx, |summary| summary.modes),
         sign_in: row::agent(timeline, cx).and_then(|harness| {
-            if on_another_environment(timeline, cx) {
+            if environment_elsewhere(timeline, cx).is_some() {
                 remote_sign_in_facts(harness)
             } else {
                 sign_in_facts(harness, cx)
@@ -143,16 +128,17 @@ mod tests {
     use gpui::{AppContext as _, TestAppContext};
     use std::sync::Arc;
 
-    /// One failed-turn row (seq 7, turn 1), the newest entry of a window.
+    /// One row of a turn failed by `failure` (seq 7, turn 1), the newest entry
+    /// of a window.
     ///
     /// Returns the rows a `SessionTimeline::with_rows` window holds.
-    fn failure_rows() -> Vec<Row> {
+    fn failure_rows(failure: TurnFailure) -> Vec<Row> {
         vec![Row::Entry(Arc::new(EntryRow {
             entry: entry(
                 7,
                 1,
                 EntryKind::Failure {
-                    failure: TurnFailure::Other,
+                    failure,
                     detail: None,
                 },
             ),
@@ -165,8 +151,10 @@ mod tests {
     fn a_window_holding_the_newest_entry_lets_its_failure_claim_the_switch(
         cx: &mut TestAppContext,
     ) {
-        let timeline =
-            cx.new(|_| SessionTimeline::with_rows(session(), failure_rows(), Vec::new(), None));
+        let timeline = cx.new(|_| {
+            let rows = failure_rows(TurnFailure::Other);
+            SessionTimeline::with_rows(session(), rows, Vec::new(), None)
+        });
         timeline.read_with(cx, |timeline, _| {
             assert!(timeline.holds_newest());
             assert_eq!(latest_failure(timeline), Some(TimelineSeq(7)));
@@ -183,18 +171,7 @@ mod tests {
 
     #[gpui::test]
     fn a_detached_window_with_a_rate_limit_row_gives_no_row_the_switch(cx: &mut TestAppContext) {
-        let rows = vec![Row::Entry(Arc::new(EntryRow {
-            entry: entry(
-                7,
-                1,
-                EntryKind::Failure {
-                    failure: TurnFailure::RateLimit { resets_at: Some(1) },
-                    detail: None,
-                },
-            ),
-            followers: Vec::new(),
-            steps: Vec::new(),
-        }))];
+        let rows = failure_rows(TurnFailure::RateLimit { resets_at: Some(1) });
         let timeline = cx.new(|cx| {
             let mut timeline = SessionTimeline::offline(session(), cx);
             timeline.show_detached_rows(rows);

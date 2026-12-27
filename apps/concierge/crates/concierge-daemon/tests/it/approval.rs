@@ -7,6 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::the_answer_to;
 use std::fs;
 
 use crate::support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
@@ -26,7 +27,12 @@ const RESULT: &str = r#"> {"type":"result","subtype":"success","is_error":false,
 /// A request to run `command` in Bash, as `perm-{n}` for the call
 /// `call-{n}`.
 fn asks_to_run(n: usize, command: &str) -> String {
-    let request = json!({
+    format!("> {}\n", run_request(n, command))
+}
+
+/// The `can_use_tool` request of [`asks_to_run`].
+fn run_request(n: usize, command: &str) -> Value {
+    json!({
         "type": "control_request",
         "request_id": format!("perm-{n}"),
         "request": {
@@ -35,23 +41,13 @@ fn asks_to_run(n: usize, command: &str) -> String {
             "input": {"command": command},
             "tool_use_id": format!("call-{n}"),
         },
-    });
-    format!("> {request}\n")
+    })
 }
 
 /// [`asks_to_run`], asked by the Subagent Claude Code knows as `agent`.
 fn subagent_asks_to_run(n: usize, command: &str, agent: &str) -> String {
-    let request = json!({
-        "type": "control_request",
-        "request_id": format!("perm-{n}"),
-        "request": {
-            "subtype": "can_use_tool",
-            "tool_name": "Bash",
-            "input": {"command": command},
-            "tool_use_id": format!("call-{n}"),
-            "agent_id": agent,
-        },
-    });
+    let mut request = run_request(n, command);
+    request["request"]["agent_id"] = agent.into();
     format!("> {request}\n")
 }
 
@@ -128,15 +124,7 @@ async fn task_at(
     (client, task, subscription)
 }
 
-/// The answer the fake `claude` got to `request`.
-fn the_answer_to(harness: &Harness, request: &str) -> Value {
-    harness
-        .stdin()
-        .into_iter()
-        .find(|line| line["response"]["request_id"] == request)
-        .unwrap_or_else(|| panic!("no answer to {request} in {:?}", harness.stdin()))
-}
-
+/// Whether the answer to `request` allowed or denied it, as `claude` got it.
 fn behavior(harness: &Harness, request: &str) -> String {
     the_answer_to(harness, request)["response"]["response"]["behavior"]
         .as_str()

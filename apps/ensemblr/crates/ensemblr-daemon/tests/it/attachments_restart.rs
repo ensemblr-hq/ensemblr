@@ -2,33 +2,17 @@
 //! by its bytes, an empty one is stored like any other, a folder from
 //! outside isn't attached but offered as a linked directory, and what was
 //! stored survives a restart and reaches the Harness in order.
-#![expect(
-    clippy::unwrap_used,
-    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
-)]
 
 use std::fs;
 use std::path::PathBuf;
 
-use crate::support::sessions::{World, ended, fake};
+use crate::support::sessions::{World, ended, fake, long_paste, worktree};
 use ensemblr_client::{AttachmentProblem, AttachmentSource, ClientError, Failure, NewSession};
 use ensemblr_core::attachment::{Attachment, AttachmentKind, STORE_DIR};
 use ensemblr_core::message::{Message, Token};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR rest of the picture";
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 async fn external(
     world: &World,
@@ -91,18 +75,7 @@ async fn what_was_stored_survives_a_restart_and_reaches_the_harness_in_order() {
     let worktree = worktree(&world).await;
     let shot = world.fixture.temp.path().join("shot.png");
     fs::write(&shot, PNG).unwrap();
-    let paste = world
-        .client
-        .store_attachment(
-            world.workspace,
-            AttachmentSource::Text {
-                text: "a long paste\nof two lines\n".to_owned(),
-                kind: AttachmentKind::Text,
-                name: "paste".to_owned(),
-            },
-        )
-        .await
-        .unwrap();
+    let paste = long_paste(&world).await;
     let picture = external(&world, shot, true).await.unwrap();
     let readme = world
         .client

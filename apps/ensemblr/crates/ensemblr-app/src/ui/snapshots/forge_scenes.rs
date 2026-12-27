@@ -227,26 +227,28 @@ fn diagnostics_github_only(chrome: Chrome, window: &mut Window, cx: &mut App) ->
     settings_with(Pane::Diagnostics, report(github_only()), chrome, window, cx)
 }
 
-/// The wizard's forge step with both forges ready: both rows, no button.
+/// The wizard's forge step with both forges ready: both rows, no button. In
+/// `chrome` and `window`, through `cx`.
 fn wizard_both_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    wizard(
-        report(both_ready()),
-        |onboarding, cx| {
-            onboarding.pick(Some(Start::Remote), cx);
-            onboarding.proceed(cx);
-            onboarding.proceed(cx);
-        },
-        chrome,
-        window,
-        cx,
-    )
+    wizard_at_forges(report(both_ready()), chrome, window, cx)
 }
 
 /// The wizard's forge step with GitHub ready and GitLab folded behind its
-/// "Set up GitLab too" button.
+/// "Set up GitLab too" button, in `chrome` and `window` through `cx`.
 fn wizard_one_folded(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    wizard_at_forges(report(github_only()), chrome, window, cx)
+}
+
+/// Returns the wizard at its forge step, its checks `report`, in `chrome`
+/// and `window` through `cx`.
+fn wizard_at_forges(
+    report: SetupReport,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     wizard(
-        report(github_only()),
+        report,
         |onboarding, cx| {
             onboarding.pick(Some(Start::Remote), cx);
             onboarding.proceed(cx);

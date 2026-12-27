@@ -190,7 +190,6 @@ fn every_request_reads_back_as_it_was_written() {
             Request::Unsubscribe {
                 subscription: RequestId(3),
             },
-            Request::Review(ReviewRequest::AppFocused { workspace: None }),
             Request::StartSession(new_session(Some(ThinkingLevel::Low))),
             Request::SendMessage {
                 prompt_id: None,
@@ -304,9 +303,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
                     Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
                     None,
                 ],
-                base: Some(vec![
-                    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
-                ]),
+                base: vec!["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()],
             },
             Request::ResumeQueue { session: session() },
             Request::SendQueued {
@@ -373,10 +370,6 @@ fn every_source_of_a_new_workspace_reads_back() {
             repo: Some("octocat/demo".to_owned()),
             number: 12,
         },
-        SourceRequest::IssueLink {
-            title: "Crash".to_owned(),
-            url: "https://linear.app/x".to_owned(),
-        },
     ] {
         let json = serde_json::to_value(&source).unwrap();
         assert_eq!(
@@ -411,65 +404,14 @@ fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
 }
 
 #[test]
-fn a_pull_request_list_from_an_older_client_asks_for_every_open_one() {
-    let older = serde_json::json!({"type": "list_pull_requests", "project": project()});
-
-    let read: Request = serde_json::from_value(older).unwrap();
-
-    assert_eq!(
-        read,
-        Request::ListPullRequests {
-            project: project(),
-            every_state: false,
-            search: String::new(),
-        }
-    );
-}
-
-#[test]
-fn a_queue_edit_from_an_older_client_reads_without_a_base() {
-    let older = serde_json::json!({
-        "type": "edit_queue",
-        "session": session(),
-        "queue": [message()],
-    });
-
-    let read: Request = serde_json::from_value(older).unwrap();
-
-    assert!(matches!(read, Request::EditQueue { base: None, .. }));
-}
-
-#[test]
-fn a_branch_request_without_an_id_lets_the_daemon_pick_one() {
+fn a_branch_request_that_leaves_the_id_to_the_daemon_writes_it_as_null() {
     let written = serde_json::to_value(Request::BranchSession {
         session: session(),
         at: TimelineSeq(4),
         id: None,
     })
     .unwrap();
-    let mut older = written.clone();
-    let stripped = strip_id(&mut older);
-    assert!(stripped, "the request names its id: {written}");
-    let read: Request = serde_json::from_value(older).unwrap();
-    assert_eq!(
-        read,
-        Request::BranchSession {
-            session: session(),
-            at: TimelineSeq(4),
-            id: None,
-        }
-    );
-}
-
-/// Takes the `id` field out of a request's JSON, wherever its tagging put
-/// the fields; whether there was one.
-fn strip_id(value: &mut serde_json::Value) -> bool {
-    match value {
-        serde_json::Value::Object(map) => {
-            map.remove("id").is_some() || map.values_mut().any(strip_id)
-        }
-        _ => false,
-    }
+    assert_eq!(written.get("id"), Some(&serde_json::Value::Null));
 }
 
 #[test]

@@ -35,6 +35,34 @@ pub(super) fn there() -> ProjectId {
     project_id(101)
 }
 
+/// Takes Studio off the network in `app`, through `window`.
+pub(super) fn disconnect_studio(app: &Entity<AppState>, window: &mut VisualTestContext) {
+    window.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.receive_from(
+                Slot::Other(0),
+                Feed::Event(WorkspacesEvent::Disconnected),
+                cx,
+            );
+        });
+    });
+    window.run_until_parked();
+}
+
+/// Returns a new runtime, the app's `Io` on it and a client of `fake` named
+/// `label`; keep the runtime alive as long as the client.
+fn connect(
+    fake: &FakeDaemon,
+    label: &str,
+) -> (tokio::runtime::Runtime, crate::runtime::Io, Client) {
+    let runtime = crate::runtime::start().expect("the runtime starts");
+    let io = crate::runtime::Io::new(runtime.handle().clone());
+    let client = runtime
+        .block_on(Client::connect(fake.socket(), label))
+        .expect("the fake answers");
+    (runtime, io, client)
+}
+
 /// The two Machines, each with its own Backlog for its own clone.
 pub(super) fn two_machines() -> AppState {
     AppState::two_environments()
@@ -152,16 +180,7 @@ fn reconnecting_drops_the_environments_backlog(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_destination_that_disconnects_says_it_is_unavailable_not_empty(cx: &mut TestAppContext) {
     let (window, app, dialog) = dialog_over(cx, two_machines(), there());
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
+    disconnect_studio(&app, window);
     dialog.read_with(window, |dialog, cx| {
         assert!(dialog.rows.is_empty());
         assert_eq!(dialog.status(cx).text, words::issues_offline("Studio"));
@@ -312,11 +331,7 @@ fn creating_from_another_machines_issue_goes_to_its_daemon_with_its_own_account(
 ) {
     FakeDaemon::allow(cx);
     let fake = studio();
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "create from tests"))
-        .expect("the fake answers");
+    let (_runtime, io, client) = connect(&fake, "create from tests");
     let state = two_machines()
         .with_io(&io)
         .with_environment_client(env(2), client);
@@ -363,11 +378,7 @@ fn the_remote_backlog_is_followed_through_its_client_once_and_dropped_when_it_le
         }
         _ => done(),
     });
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "follow tests"))
-        .expect("the fake answers");
+    let (_runtime, io, client) = connect(&fake, "follow tests");
     let app = cx.new(|_| {
         AppState::two_environments()
             .with_io(&io)
@@ -430,11 +441,7 @@ fn a_refused_first_subscribe_is_unavailable_until_try_again_brings_the_rows(
 ) {
     FakeDaemon::allow(cx);
     let fake = refusing_once(serde_json::to_value(mixed_backlog(there(), (7, 8))).unwrap());
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "retry tests"))
-        .expect("the fake answers");
+    let (_runtime, io, client) = connect(&fake, "retry tests");
     let state = AppState::two_environments()
         .with_io(&io)
         .with_environment_client(env(2), client);
@@ -539,11 +546,7 @@ fn an_empty_list_is_loading_or_unavailable_until_a_source_of_the_repository_answ
 fn an_explicit_retry_follows_this_machines_failed_feed_again(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let fake = refusing_once(serde_json::to_value(mixed_backlog(here(), (7, 8))).unwrap());
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "own retry tests"))
-        .expect("the fake answers");
+    let (_runtime, io, client) = connect(&fake, "own retry tests");
     let app = cx.new(|_| {
         AppState::two_environments()
             .with_io(&io)
@@ -612,11 +615,7 @@ fn a_failed_source_being_retried_is_loading_until_it_answers() {
 fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let fake = studio();
-    let runtime = crate::runtime::start().expect("the runtime starts");
-    let io = crate::runtime::Io::new(runtime.handle().clone());
-    let client = runtime
-        .block_on(Client::connect(fake.socket(), "offline refresh tests"))
-        .expect("the fake answers");
+    let (_runtime, io, client) = connect(&fake, "offline refresh tests");
     let state = two_machines()
         .with_io(&io)
         .with_environment_client(env(2), client);
@@ -630,16 +629,7 @@ fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext)
     wait_until(window, |_| asked() > 0);
     let opening = asked();
     dialog.read_with(window, |dialog, cx| assert!(!dialog.refresh_off(cx)));
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
+    disconnect_studio(&app, window);
     window.update(|window, cx| window.draw(cx).clear(cx));
     let refresh = window
         .debug_bounds("create-from-refresh")
@@ -663,16 +653,7 @@ fn refresh_is_off_while_the_destination_is_disconnected(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_machine_picker_stays_while_the_shown_machine_is_away(cx: &mut TestAppContext) {
     let (window, app, _) = dialog_over(cx, two_machines(), there());
-    window.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            app.receive_from(
-                Slot::Other(0),
-                Feed::Event(WorkspacesEvent::Disconnected),
-                cx,
-            );
-        });
-    });
-    window.run_until_parked();
+    disconnect_studio(&app, window);
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(window.debug_bounds("create-from-machine").is_some());
 }

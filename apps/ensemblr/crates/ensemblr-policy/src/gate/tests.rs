@@ -482,3 +482,123 @@ fn a_harness_launch_in_context_modes_shell_code_is_refused_outside_any_mode() {
         Gate::Pass
     );
 }
+
+#[test]
+fn a_heavy_command_in_context_modes_shell_code_goes_through_the_queue() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for (tool, input) in [
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_execute",
+            json!({"language": "shell", "code": "cargo test"}),
+        ),
+        (
+            "mcp__plugin_context-mode_context-mode__ctx_batch",
+            json!({"commands": ["ls", "cargo build"]}),
+        ),
+    ] {
+        let call = Call {
+            tool,
+            input: &input,
+            sub_agent: false,
+        };
+        assert!(
+            matches!(gate(&root, &call), Gate::Refuse(refusal) if refusal.code == RefuseReason::ComputeQueue),
+            "{tool}"
+        );
+    }
+}
+
+/// The refusal code for `command` from a shell tool in `moment`, or `None`
+/// when it passes.
+fn refused(moment: &Moment<'_>, command: &str) -> Option<RefuseReason> {
+    match bash(moment, command) {
+        Gate::Pass => None,
+        Gate::Refuse(refusal) => Some(refusal.code),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_command_inside_arithmetic_is_read() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for command in [
+        "echo $(( $(codex exec x) ))",
+        "echo $((codex exec x) )",
+        "echo \"$((1 + $(codex exec x)))\"",
+        "echo $(( $(echo ')))' >/dev/null; codex exec x >&2; echo 1) ))",
+    ] {
+        assert_eq!(
+            refused(&root, command),
+            Some(RefuseReason::HarnessLaunch),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        refused(&root, "echo $((1<<2))\ncodex exec x"),
+        Some(RefuseReason::HarnessLaunch)
+    );
+    assert_eq!(refused(&root, "echo $((1 + 2))"), None);
+}
+
+#[test]
+fn ls_remotes_exec_alias_runs_a_program() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+
+    assert_eq!(
+        refused(&reading, "git ls-remote --exec='touch x' ."),
+        Some(RefuseReason::ReadOnly)
+    );
+    assert_eq!(refused(&reading, "git ls-remote ."), None);
+}
+
+#[test]
+fn symbolic_ref_deletes_only_outside_reading() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+    for command in [
+        "git symbolic-ref -qd refs/remotes/origin/HEAD",
+        "git symbolic-ref --del refs/remotes/origin/HEAD",
+    ] {
+        assert_eq!(
+            refused(&reading, command),
+            Some(RefuseReason::ReadOnly),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&reading, "git symbolic-ref -q --short HEAD"), None);
+    assert_eq!(refused(&reading, "git symbolic-ref -- HEAD"), None);
+    assert_eq!(
+        refused(&reading, "git symbolic-ref -- HEAD refs/heads/x"),
+        Some(RefuseReason::ReadOnly)
+    );
+}
+
+#[test]
+fn gh_prints_its_token_in_no_spelling_while_reading() {
+    let reading = moment(false, PermissionMode::ReadOnly);
+    for command in ["gh auth status -at", "gh auth status --show-token=true"] {
+        assert_eq!(
+            refused(&reading, command),
+            Some(RefuseReason::ReadOnly),
+            "{command}"
+        );
+    }
+    assert_eq!(refused(&reading, "gh auth status --active"), None);
+}
+
+#[test]
+fn the_command_flock_runs_is_read() {
+    let root = moment(false, PermissionMode::WorkspaceTrusted);
+    for command in [
+        "flock /tmp/l codex exec x",
+        "flock -w 5 /tmp/l -c 'codex exec x'",
+        "flock /tmp/l --command 'codex exec x'",
+        "flock -xw 5 /tmp/l codex exec x",
+        "flock -xw5 /tmp/l codex exec x",
+    ] {
+        assert_eq!(
+            refused(&root, command),
+            Some(RefuseReason::HarnessLaunch),
+            "{command}"
+        );
+    }
+}

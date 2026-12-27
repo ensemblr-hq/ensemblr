@@ -519,8 +519,8 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
     Ok(Response::Agent(AgentResponse::Plan { plan, markdown }))
 }
 
-/// Saves `plan`, submitted by `session`'s tool call `call`, and puts it in
-/// front of the user. The plan as recorded.
+/// Saves `plan`, submitted as `title` by `session`'s tool call `call`, into
+/// `shared`, and puts it in front of the user. The plan as recorded.
 ///
 /// Holds [`Plans::serial`] throughout, so a mode change can't turn Plan
 /// Mode off between the check and the record, and two first submissions in
@@ -534,11 +534,7 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
 /// # Errors
 ///
 /// `agent` `not_planning`, `plan_too_long`, `plan_write_failed`.
-#[expect(
-    clippy::unused_async,
-    reason = "the frozen seam phase 12's exit_plan_mode awaits; the file write is synchronous"
-)]
-pub(crate) async fn submit(
+pub(crate) fn submit(
     shared: &Arc<Shared>,
     session: SessionId,
     call: &str,

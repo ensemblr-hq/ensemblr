@@ -101,6 +101,24 @@ impl Zoom {
         }
     }
 
+    /// Carried onto `stage`, whose picture changed size under it: no further
+    /// in than [`MAX_ZOOM`] times its fit, fitted once it is no larger than
+    /// that, and panned back where it covers the view.
+    #[must_use]
+    pub(crate) fn onto(self, stage: Stage) -> Self {
+        match (self, stage.fit()) {
+            (Self::Zoomed { scale, offset }, Some(fit)) => {
+                let scale = scale.min(fit * MAX_ZOOM);
+                if scale <= fit {
+                    Self::Fitted
+                } else {
+                    Self::Zoomed { scale, offset }.clamped(stage)
+                }
+            }
+            _ => self,
+        }
+    }
+
     /// Where a zoomed picture `picture` big draws: its size, and its
     /// top-left corner measured from the view's centre. None when fitted.
     pub(crate) fn frame(self, picture: Xy) -> Option<(Xy, Xy)> {

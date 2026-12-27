@@ -3,15 +3,14 @@
 //! Settings: every stop is reached, the same set both ways, and each
 //! region has stops of its own.
 
+pub(super) use ensemblr_ui::test_support::draw;
+use ensemblr_ui::test_support::walks_both_ways;
 use std::collections::BTreeSet;
 
 use ensemblr_client::SessionState;
 use ensemblr_core::terminal::TerminalKind;
 use ensemblr_ui::theme::{self, Look};
-use ensemblr_ui::title_bar::Chrome;
-use gpui::{
-    AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext, WindowControls,
-};
+use gpui::{AppContext as _, Entity, FocusHandle, TestAppContext, VisualTestContext};
 
 use crate::model::View;
 use crate::model::dock::DockTab;
@@ -21,6 +20,7 @@ use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
+use crate::ui::cutover::tests::linux;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::fixtures as review_data;
 use crate::ui::snapshots::chat::timeline;
@@ -30,25 +30,6 @@ const PRESSES: usize = 200;
 
 /// The crowded fixtures' selected Workspace.
 const SELECTED: u128 = 1;
-
-fn linux() -> Chrome {
-    Chrome::Linux {
-        controls: WindowControls {
-            fullscreen: true,
-            maximize: true,
-            minimize: true,
-            window_menu: true,
-        },
-        decorated: true,
-    }
-}
-
-pub(super) fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
-}
 
 /// The Main window on the selected Workspace with every region open: its
 /// chat tabs and a Session's transcript, the right panel on Changes and
@@ -106,58 +87,6 @@ pub(super) fn every_region(
     (app, main, cx)
 }
 
-fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
-    cx.update(|window, cx| window.focused(cx))
-}
-
-/// Presses `key` until focus comes back round, and returns each stop in
-/// order. A control that steps through its own parts on Tab keeps the
-/// keyboard for a few presses; the walk goes on until the keyboard leaves.
-fn walk(key: &str, cx: &mut VisualTestContext) -> Vec<FocusHandle> {
-    let mut stops: Vec<FocusHandle> = Vec::new();
-    for _ in 0..PRESSES {
-        cx.simulate_keystrokes(key);
-        draw(cx);
-        let now = focused(cx).expect("a press of Tab leaves the keyboard on a control");
-        if stops.last() == Some(&now) {
-            continue;
-        }
-        if let Some(start) = stops.iter().position(|stop| stop == &now) {
-            return stops.split_off(start);
-        }
-        stops.push(now);
-    }
-    stops
-}
-
-/// Tab and Shift+Tab visit the same stops, and each press moves the
-/// keyboard on; the stops Tab visited, in order.
-fn walks_both_ways(cx: &mut VisualTestContext, least: usize) -> Vec<FocusHandle> {
-    let forward = walk("tab", cx);
-    assert!(
-        forward.len() >= least,
-        "Tab reached {} controls, expected at least {least}",
-        forward.len()
-    );
-    for (at, stop) in forward.iter().enumerate() {
-        assert!(
-            !forward[at + 1..].contains(stop),
-            "Tab visited a control twice"
-        );
-    }
-    let backward = walk("shift-tab", cx);
-    assert_eq!(
-        forward.len(),
-        backward.len(),
-        "Shift+Tab visits another number of controls"
-    );
-    assert!(
-        forward.iter().all(|stop| backward.contains(stop)),
-        "Shift+Tab visits other controls"
-    );
-    forward
-}
-
 /// Where the keyboard is: the region, and in the centre the part (the
 /// chat tabs, the transcript, the composer), from the key contexts it is
 /// inside.
@@ -209,7 +138,7 @@ fn places(
 #[gpui::test]
 fn tab_and_shift_tab_reach_every_region_of_the_main_window(cx: &mut TestAppContext) {
     let (_, main, cx) = every_region(cx);
-    let stops = walks_both_ways(cx, 12);
+    let stops = walks_both_ways(PRESSES, 12, cx);
     let places = places(&stops, &main, cx);
     let reached: BTreeSet<&str> = places.iter().map(String::as_str).collect();
     for region in [
@@ -239,10 +168,8 @@ fn tab_and_shift_tab_reach_the_rows_of_the_agents_tab(cx: &mut TestAppContext) {
         );
     });
     draw(cx);
-    let stops = walks_both_ways(cx, 12);
+    let stops = walks_both_ways(PRESSES, 12, cx);
     let places = places(&stops, &main, cx);
-    // The crowded Workspace has several Sessions, each a row and a stop;
-    // the Agents tab has no tools, so the right panel's stops are its rows.
     let in_panel = places
         .iter()
         .filter(|place| *place == "right panel")
@@ -260,7 +187,7 @@ fn tab_and_shift_tab_reach_every_control_in_settings(cx: &mut TestAppContext) {
         app.show(View::Settings(Route::to(Pane::General)), cx);
     });
     draw(cx);
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }
 
 #[gpui::test]
@@ -270,7 +197,5 @@ fn tab_and_shift_tab_reach_appearance_s_segmented_controls(cx: &mut TestAppConte
         app.show(View::Settings(Route::to(Pane::Appearance)), cx);
     });
     draw(cx);
-    // Theme, contrast and motion are one stop each, beside the pickers,
-    // fields and switches below them.
-    walks_both_ways(cx, 8);
+    walks_both_ways(PRESSES, 8, cx);
 }

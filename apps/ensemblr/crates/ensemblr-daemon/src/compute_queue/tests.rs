@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ensemblr_control::Tree;
-use ensemblr_core::paths::Places;
 use ensemblr_core::queue::{JobId, JobOwner};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{AgentUpdate, JobState, JobView, RequestId, ServerFrame, Update};
@@ -22,34 +21,13 @@ use super::{
     runner, session_ended, start_now, stopping, subscribe, unfinished, unfinished_of, wait,
     workspace_closed,
 };
-use crate::config::Config;
 use crate::control::ops::workspace::tests::fixture::Fixture;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
 
 const PATIENCE: Duration = Duration::from_secs(20);
-
-/// Opens a daemon whose places are under `top`.
-///
-/// # Arguments
-///
-/// * `top` - the folder the daemon's places go under.
-///
-/// # Returns
-///
-/// The daemon's state.
-///
-/// # Panics
-///
-/// When the daemon can't be opened.
-fn open(top: &Path) -> Arc<Shared> {
-    Shared::open(Config {
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    })
-    .unwrap()
-}
 
 /// Waits until a job run in `worktree` writes `ready`, which it does once its
 /// `TERM` trap is set. A fixed wait isn't enough on a busy machine, where a
@@ -253,11 +231,10 @@ async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
 
     assert!(matches!(state(&shared, first), JobState::Running { .. }));
     assert!(matches!(state(&shared, second), JobState::Queued { .. }));
-    let ended = timeout(PATIENCE, wait(&shared, second))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(ended, Ok(JobState::Exited { code: Some(0) }));
+    assert_eq!(
+        ended(&shared, second).await,
+        JobState::Exited { code: Some(0) }
+    );
     assert_eq!(state(&shared, first), JobState::Exited { code: Some(0) });
     let log = std::fs::read_to_string(top.path().join(runner::log_path(second))).unwrap();
     assert_eq!(log, "second\n");
@@ -381,13 +358,9 @@ async fn start_now_and_a_users_own_script_take_a_slot_at_once() {
         .unwrap();
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
     drop(held);
-    let ended = timeout(PATIENCE, wait(&shared, next))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
     assert_eq!(
-        ended,
-        Ok(JobState::Exited { code: Some(0) }),
+        ended(&shared, next).await,
+        JobState::Exited { code: Some(0) },
         "the slot came back"
     );
     shared.close();
@@ -406,13 +379,7 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
     session_ended(&shared, session);
 
     assert_eq!(state(&shared, waiting), JobState::Cancelled);
-    assert_eq!(
-        timeout(PATIENCE, wait(&shared, running))
-            .await
-            .unwrap()
-            .map(|finished| finished.state),
-        Ok(JobState::Cancelled)
-    );
+    assert_eq!(ended(&shared, running).await, JobState::Cancelled);
     timeout(PATIENCE, async {
         while !matches!(state(&shared, other), JobState::Running { .. }) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -421,13 +388,7 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
     .await
     .expect("the slot went on");
     cancel(&shared, other).unwrap();
-    assert_eq!(
-        timeout(PATIENCE, wait(&shared, other))
-            .await
-            .unwrap()
-            .map(|finished| finished.state),
-        Ok(JobState::Cancelled)
-    );
+    assert_eq!(ended(&shared, other).await, JobState::Cancelled);
     assert!(cancel(&shared, JobId::from_uuid(uuid::Uuid::from_u128(1))).is_err());
     shared.close();
 }
@@ -455,16 +416,11 @@ async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
     );
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
 
-    let ended = timeout(PATIENCE, wait(&shared, stubborn))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(ended, Ok(JobState::Cancelled));
-    let next_ended = timeout(PATIENCE, wait(&shared, next))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
+    assert_eq!(ended(&shared, stubborn).await, JobState::Cancelled);
+    assert_eq!(
+        ended(&shared, next).await,
+        JobState::Exited { code: Some(0) }
+    );
     shared.close();
 }
 
@@ -498,11 +454,7 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     );
     assert!(matches!(state(&shared, next), JobState::Queued { .. }));
 
-    let ended = timeout(PATIENCE, wait(&shared, stubborn))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert_eq!(ended(&shared, stubborn).await, JobState::Cancelled);
     assert!(
         asked.elapsed() < super::CANCEL_GRACE + Duration::from_secs(2),
         "{:?}",
@@ -515,11 +467,10 @@ async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
     })
     .await;
     assert!(gone.is_ok(), "the member that ignores SIGTERM still runs");
-    let next_ended = timeout(PATIENCE, wait(&shared, next))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
+    assert_eq!(
+        ended(&shared, next).await,
+        JobState::Exited { code: Some(0) }
+    );
     shared.close();
 }
 
@@ -1017,11 +968,7 @@ async fn stop_finishes_release_before_the_signal() {
 
     cancel(&shared, job.id).unwrap();
 
-    let ended = timeout(PATIENCE, wait(&shared, job.id))
-        .await
-        .unwrap()
-        .map(|finished| finished.state);
-    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert_eq!(ended(&shared, job.id).await, JobState::Cancelled);
     assert_eq!(
         std::fs::read_to_string(top.path().join("seen")).unwrap(),
         "0\n"

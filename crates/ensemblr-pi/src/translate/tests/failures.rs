@@ -82,6 +82,11 @@ fn terminal_messages_classify_only_at_settlement() {
         ("error", Some("401 Unauthorized"), FailureKind::NotSignedIn),
         (
             "error",
+            Some("prompt is too long: 240140 tokens"),
+            FailureKind::Other,
+        ),
+        (
+            "error",
             Some("429 insufficient_quota"),
             FailureKind::Billing,
         ),

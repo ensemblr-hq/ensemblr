@@ -13,6 +13,7 @@ use ensemblr_core::terminal::{
     CursorView, Frame, GridSize, LinkSpan, Modes, Row, ScrollView, SelectionView, Side, Style,
 };
 use gpui::SharedString;
+use unicode_width::UnicodeWidthChar as _;
 
 pub(crate) use keys::{is_app_chord, is_printable, key_from_gpui};
 
@@ -76,27 +77,29 @@ impl Line {
     }
 }
 
-/// How many cells `text` covers: one a character, but those that join the
-/// one before (combining marks, joiners, variation selectors).
+/// How many cells `text`, a narrow run's, covers: one a character, but those
+/// that join the one before (combining marks, joiners, variation selectors).
 fn cells(text: &str) -> u16 {
     let count = text.chars().filter(|c| !joins(*c)).count();
     u16::try_from(count).unwrap_or(u16::MAX)
 }
 
+/// Returns the glyph `cell` cells into `text`, a narrow run's: its character
+/// with the marks that draw on it; `None` past the run's end.
+pub(crate) fn glyph_at(text: &str, cell: usize) -> Option<&str> {
+    let mut starts = text
+        .char_indices()
+        .filter(|(_, c)| !joins(*c))
+        .map(|(at, _)| at)
+        .skip(cell);
+    let start = starts.next()?;
+    text.get(start..starts.next().unwrap_or(text.len()))
+}
+
 /// Whether `c` draws on the character before it rather than in a cell of
-/// its own.
-const fn joins(c: char) -> bool {
-    matches!(
-        c as u32,
-        0x0300..=0x036F
-            | 0x1AB0..=0x1AFF
-            | 0x1DC0..=0x1DFF
-            | 0x200B..=0x200F
-            | 0x20D0..=0x20FF
-            | 0xFE00..=0xFE0F
-            | 0xFE20..=0xFE2F
-            | 0xE0100..=0xE01EF
-    )
+/// its own: one of no width, by the table the daemon's grid places it with.
+fn joins(c: char) -> bool {
+    c.width() == Some(0)
 }
 
 /// A terminal's screen, as its frames left it.

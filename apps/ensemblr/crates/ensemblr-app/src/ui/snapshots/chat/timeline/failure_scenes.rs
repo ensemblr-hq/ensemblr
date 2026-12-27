@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_client::SessionState;
 use ensemblr_core::HarnessId;
 use ensemblr_core::failure::ContinueBy;
 use ensemblr_core::modes::SessionModes;
@@ -15,12 +15,12 @@ use gpui::{AnyView, App, Window};
 
 use super::super::composer::{MakeTimeline, timeline_window};
 use super::super::fixtures;
-use super::{as_made, scene, timeline};
+use super::{as_made, scene, timeline, update_session};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::model::fix_row::testing::{claude_sign_in, harness, run, signed_out, with};
 use crate::model::onboarding::testing::none_ready;
-use crate::state::app::{AppState, Feed};
+use crate::state::app::AppState;
 use crate::state::prefs::Prefs;
 
 /// The Main window on an idle Session whose timeline is `rows`, the
@@ -201,22 +201,4 @@ fn arm(app: &mut AppState, by: Option<ContinueBy>) {
             ..fixtures::errors::armed(by)
         });
     });
-}
-
-/// Applies `change` to the fixture Session's summary and tells `app`.
-fn update_session(app: &mut AppState, change: impl Fn(&mut SessionSummary)) {
-    let workspace =
-        crate::model::workspaces::testing::workspace_id(super::super::super::fixtures::SELECTED);
-    let sessions: Vec<SessionSummary> = app
-        .store()
-        .sessions_of(workspace)
-        .cloned()
-        .map(|mut summary| {
-            if summary.id == fixtures::session() {
-                change(&mut summary);
-            }
-            summary
-        })
-        .collect();
-    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
 }

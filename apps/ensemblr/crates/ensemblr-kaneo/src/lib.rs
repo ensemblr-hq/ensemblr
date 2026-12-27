@@ -6,9 +6,8 @@ pub mod model;
 pub mod oauth;
 pub mod pacing;
 pub mod spec;
-mod token;
+pub use ensemblr_oauth::token::Token;
 pub use ensemblr_oauth::{callback, pkce};
-pub use token::Token;
 
 /// Validated browser and REST base addresses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +43,7 @@ impl Endpoints {
 /// # Errors
 /// Rejects credentials, queries, fragments and insecure remote hosts.
 fn normalize(address: &str) -> Result<String, KaneoError> {
-    let url = url::Url::parse(address).map_err(|_| KaneoError::Address)?;
+    let mut url = url::Url::parse(address).map_err(|_| KaneoError::Address)?;
     let local = url.host_str().is_some_and(|host| {
         host == "localhost"
             || host
@@ -61,11 +60,13 @@ fn normalize(address: &str) -> Result<String, KaneoError> {
     {
         return Err(KaneoError::Address);
     }
-    Ok(url
-        .as_str()
+    let path = url
+        .path()
         .trim_end_matches('/')
         .trim_end_matches("/api")
-        .to_owned())
+        .to_owned();
+    url.set_path(&path);
+    Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 /// Bearer credentials; neither variant exposes secrets through Debug.
 #[derive(Debug, Clone)]
@@ -127,6 +128,9 @@ mod tests {
         assert_eq!(e.web, "https://host/prefix");
         assert_eq!(e.api, "https://host/prefix/api");
         assert_eq!(Endpoints::cloud().web, "https://cloud.kaneo.app");
+        let named_api = Endpoints::new("https://api", None).unwrap();
+        assert_eq!(named_api.web, "https://api");
+        assert_eq!(named_api.api, "https://api/api");
         for c in [
             Credential::ApiKey(Token::new("secret-value".into())),
             Credential::Session(Token::new("secret-value".into())),

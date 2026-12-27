@@ -9,8 +9,8 @@ use std::time::Duration;
 use ensemblr_core::paths::{self, Isolation, Places};
 use ensemblr_protocol::places;
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::config::Config;
 use crate::connection::{self, Server};
@@ -33,9 +33,10 @@ const STORE_RELEASE_GRACE: Duration = Duration::from_secs(1);
 const CLOSE_GRACE: Duration = Duration::from_secs(10);
 
 /// Time to flush timeline entries. The two connection waits (2 s each),
-/// closing work (10 s), this flush (13 s), store release (1 s), and runtime
-/// exit (1 s) are budgeted for 29 s of the service manager's 30 s.
-const STORE_GRACE: Duration = Duration::from_secs(13);
+/// closing work (10 s), this flush (6 s), store release (1 s), and runtime
+/// exit (1 s) are budgeted for 22 s of the service manager's 30 s. A store
+/// held longer than this loses the rows still waiting.
+pub(crate) const STORE_GRACE: Duration = Duration::from_secs(6);
 
 /// A forbidden place by its written name or by the existing filesystem
 /// objects that name resolves through.
@@ -114,7 +115,7 @@ impl Daemon {
                     return;
                 };
                 if shared.config.harnesses {
-                    crate::spawn::adopt_login_environment(&shared.config).await;
+                    crate::spawn::refresh_login_environment(&shared.config).await;
                 }
                 crate::forge::refresh_hosts(&shared).await;
             });
@@ -325,32 +326,14 @@ fn wait_for_owners(shared: &Arc<Shared>, deadline: Instant) {
 /// for their connections to close. Backs off on errors such as descriptor exhaustion.
 /// A process an agent started gets `agent_process` and nothing else (ADR 0237).
 async fn accept(listener: Listening, server: Server) {
-    let mut stopping = server.stopping.clone();
-    let mut connections = JoinSet::new();
+    let stopping = server.stopping.clone();
     let mut next = 0;
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok((stream, pid)) => {
-                    next += 1;
-                    connections.spawn(connection::serve_local(
-                        stream,
-                        server.clone(),
-                        ConnectionId(next),
-                        pid,
-                    ));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't accept a connection");
-                    sleep(Duration::from_millis(100)).await;
-                }
-            },
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-            _ = stopping.changed() => break,
-        }
-    }
-    drop(listener);
-    while connections.join_next().await.is_some() {}
+    listener
+        .accept_until(stopping, "connection", move |stream, pid| {
+            next += 1;
+            connection::serve_local(stream, server.clone(), ConnectionId(next), pid)
+        })
+        .await;
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 fleet-section-title = 裝置群組
 
 # The note under the Fleet section's title.
-fleet-section-note = 群組中的裝置無須登入即可連線至彼此的環境，並共用 Linear、Kaneo 與 Infisical 帳號及密鑰。每部裝置保留自己的金鑰。
+fleet-section-note = 群組中的裝置無須登入即可連線至彼此的環境，並共用 Linear、Kaneo 與 Infisical 帳號、密鑰及各儲存庫的議題連結。每部裝置保留自己的金鑰。
 
 # Heading of the card describing this computer.
 fleet-this-title = 此裝置
@@ -208,4 +208,4 @@ fleet-remove-lost-rows-step = { $count ->
        *[other] 在其來源處更換值。
     }
 
-fleet-shared-notice = 群組現在會共用 Linear、Kaneo 與 Infisical 帳號及密鑰。各裝置間內容不同的項目會保留在各自裝置上，並標示為「僅限此裝置」。
+fleet-shared-notice = 群組現在會共用 Linear、Kaneo 與 Infisical 帳號、密鑰及各儲存庫的議題連結。各裝置間內容不同的密鑰會保留在各自裝置上，並標示為「僅限此裝置」。

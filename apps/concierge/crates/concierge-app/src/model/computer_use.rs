@@ -117,7 +117,7 @@ impl ComputerUse {
                     self.consents.push(ConsentRequest { task, request });
                 }
             }
-            Update::ComputerUseConsentResolved { request, .. } => self.close_consent(&request),
+            Update::ComputerUseConsentResolved { request, .. } => self.answered(&request),
             Update::ComputerUseOverlay {
                 task,
                 visible: true,
@@ -171,7 +171,8 @@ impl ComputerUse {
 
     /// The daemon took the answer to `request`: its prompt closes.
     pub(crate) fn answered(&mut self, request: &str) {
-        self.close_consent(request);
+        self.consents.retain(|asked| asked.request != request);
+        self.answering.remove(request);
     }
 
     /// The answer to `request` didn't reach the daemon; it can be given
@@ -209,11 +210,6 @@ impl ComputerUse {
     /// Records why a request about `task` failed.
     pub(crate) fn failed(&mut self, task: TaskId, error: String) {
         self.errors.insert(task, error);
-    }
-
-    fn close_consent(&mut self, request: &str) {
-        self.consents.retain(|asked| asked.request != request);
-        self.answering.remove(request);
     }
 
     pub(crate) fn consents(&self) -> &[ConsentRequest] {

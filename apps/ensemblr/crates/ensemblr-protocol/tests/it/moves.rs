@@ -21,16 +21,9 @@ use ensemblr_protocol::{
 };
 use serde_json::{Value, json};
 
-const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
+use super::agent::round_trip;
 
-fn round_trip<T>(value: &T) -> Value
-where
-    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
-{
-    let json = serde_json::to_value(value).unwrap();
-    assert_eq!(&serde_json::from_value::<T>(json.clone()).unwrap(), value);
-    json
-}
+const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
 
 fn mv() -> MoveId {
     ID.parse().unwrap()
@@ -324,6 +317,13 @@ fn every_refusal_reads_back_with_its_numbers() {
                 commit: "abc123".to_owned(),
             },
             "base_missing",
+        ),
+        (
+            MoveFailure::NamesCollide {
+                first: ".context/A.md".to_owned(),
+                second: ".context/a.md".to_owned(),
+            },
+            "names_collide",
         ),
         (MoveFailure::OutOfOrder { expected: 8 }, "out_of_order"),
         (MoveFailure::HashMismatch, "hash_mismatch"),

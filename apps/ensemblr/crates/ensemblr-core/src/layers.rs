@@ -168,15 +168,12 @@ pub struct Layers<'a> {
 }
 
 impl Layers<'_> {
-    /// The first of `config.json`'s layers that sets a key: the last
-    /// matching rule, then `repositoryDefaults`.
+    /// Returns what `key` reads from the first of `config.json`'s layers that
+    /// sets it, with which one: the last matching rule, then
+    /// `repositoryDefaults`.
     pub(crate) fn user<T>(&self, key: impl Fn(&RepoLayer) -> Option<T>) -> Option<(T, Provenance)> {
         self.config
-            .repository_rules
-            .iter()
-            .rev()
-            .filter(|rule| rule.applies_to(self.project_path))
-            .find_map(|rule| key(&rule.settings))
+            .rule_value(self.project_path, &key)
             .map(|value| (value, Provenance::UserRule))
             .or_else(|| {
                 key(&self.config.repository_defaults).map(|value| (value, Provenance::UserDefault))
@@ -204,9 +201,17 @@ pub fn forge(layers: &Layers<'_>) -> (ForgeSetting, Provenance) {
         .unwrap_or((ForgeSetting::Auto, Provenance::BuiltIn))
 }
 
-/// The files-to-copy patterns and where they came from: the first layer
-/// that declares any, not a union. `worktree_include` is the text of the
-/// `.worktreeinclude` in use; one with no pattern lines declares nothing.
+/// Returns the pattern lines of `text`, a `.worktreeinclude`: each without
+/// its trailing space, leaving out blank lines and lines that start with `#`.
+pub fn include_patterns(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim_start().is_empty() && !line.starts_with('#'))
+}
+
+/// Returns the files-to-copy patterns and where they came from: the first layer
+/// of `layers` that declares any, not a union. `worktree_include` is the text
+/// of the `.worktreeinclude` in use; one with no pattern lines declares nothing.
 /// An empty list anywhere else declares, and copies nothing.
 #[must_use]
 pub fn files_to_copy(
@@ -215,9 +220,7 @@ pub fn files_to_copy(
 ) -> (Vec<String>, Provenance) {
     let included: Vec<String> = worktree_include
         .into_iter()
-        .flat_map(str::lines)
-        .map(str::trim_end)
-        .filter(|line| !line.trim_start().is_empty() && !line.starts_with('#'))
+        .flat_map(include_patterns)
         .map(str::to_owned)
         .collect();
     if !included.is_empty() {

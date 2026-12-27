@@ -184,7 +184,8 @@ pub(crate) fn position(value: usize) -> u32 {
 
 /// Whether `name` is a variable name a shell takes, `[A-Za-z_][A-Za-z0-9_]*`:
 /// the one rule for config.json's and settings.toml's environments.
-pub(crate) fn is_variable_name(name: &str) -> bool {
+#[must_use]
+pub fn is_variable_name(name: &str) -> bool {
     let mut characters = name.chars();
     characters
         .next()

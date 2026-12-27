@@ -540,6 +540,7 @@ async fn open_upstream(
 enum ConnectError {
     /// Every address the name resolves to belongs to this machine.
     OnlyLocal,
+    /// Reading failed.
     Io(io::Error),
 }
 
@@ -634,42 +635,64 @@ async fn respond(client: &mut impl Client, code: u16, reason: &str, body: &str) 
     client.write_all(response.as_bytes()).await
 }
 
-enum HeadError {
+/// Why a request head couldn't be read.
+#[derive(Debug)]
+pub enum HeadError {
+    /// The head passed the size limit before its blank line.
     TooLarge,
+    /// The client didn't finish the head in time.
     Timeout,
     /// The client left before it finished the head.
     Closed,
     Io(io::Error),
 }
 
-/// Reads up to the blank line that ends the head. Returns the head, blank line
-/// included, and whatever followed it in the same reads.
+/// Reads `client` up to the blank line that ends the head. Returns the head,
+/// blank line included, and whatever followed it in the same reads.
+///
+/// # Errors
+///
+/// A [`HeadError`] when the head is too large or late, or the client can't be
+/// read.
 async fn read_head(client: &mut impl Client) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
-    timeout(HEAD_TIMEOUT, read_head_bytes(client))
+    timeout(HEAD_TIMEOUT, read_head_bytes(client, MAX_HEAD))
         .await
         .map_err(|_elapsed| HeadError::Timeout)?
 }
 
-async fn read_head_bytes(client: &mut impl Client) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
+/// Reads `reader` up to the blank line that ends an HTTP request head. Returns
+/// the head, blank line included, and whatever followed it in the same reads.
+///
+/// Each read is searched from three bytes before it, as the terminator may
+/// straddle the previous one.
+///
+/// # Errors
+///
+/// [`HeadError::TooLarge`] when the head is over `limit` bytes,
+/// [`HeadError::Closed`] when the client ends first and [`HeadError::Io`] when
+/// reading fails; never [`HeadError::Timeout`].
+pub async fn read_head_bytes(
+    reader: &mut (impl AsyncRead + Unpin),
+    limit: usize,
+) -> Result<(Vec<u8>, Vec<u8>), HeadError> {
     let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0_u8; 4096];
     loop {
-        let read = client.read(&mut chunk).await.map_err(HeadError::Io)?;
+        let read = reader.read(&mut chunk).await.map_err(HeadError::Io)?;
         if read == 0 {
             return Err(HeadError::Closed);
         }
-        // The terminator may straddle the previous read.
         let from = buffer.len().saturating_sub(3);
         buffer.extend_from_slice(chunk.get(..read).unwrap_or_default());
         if let Some(offset) = find(buffer.get(from..).unwrap_or_default(), b"\r\n\r\n") {
             let end = from + offset + 4;
-            if end > MAX_HEAD {
+            if end > limit {
                 return Err(HeadError::TooLarge);
             }
             let rest = buffer.split_off(end);
             return Ok((buffer, rest));
         }
-        if buffer.len() > MAX_HEAD {
+        if buffer.len() > limit {
             return Err(HeadError::TooLarge);
         }
     }
@@ -750,13 +773,10 @@ fn classify(request: &Head<'_>) -> Result<Target, BadRequest> {
     Ok(Target::Forward { host, port, path })
 }
 
+/// `text` past `prefix`, matched without regard to ASCII case.
 fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = text.get(..prefix.len())?;
-    if head.eq_ignore_ascii_case(prefix) {
-        text.get(prefix.len()..)
-    } else {
-        None
-    }
+    text.split_at_checked(prefix.len())
+        .and_then(|(head, tail)| head.eq_ignore_ascii_case(prefix).then_some(tail))
 }
 
 /// Splits `host:port` or `[v6]:port`. Without a port, `default_port` applies.

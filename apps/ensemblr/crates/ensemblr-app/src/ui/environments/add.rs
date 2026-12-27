@@ -295,17 +295,19 @@ impl AddView {
             })
     }
 
-    /// What happened to the last dial, in place.
+    /// Returns, drawn through `cx`, why the fields can't be dialed, else what
+    /// happened to the last dial.
     fn result(&self, cx: &App) -> Option<gpui::AnyElement> {
+        if let Some(problem) = self.problem {
+            return Some(alert(
+                IconName::TriangleAlert,
+                ensemblr_ui::theme::hues(cx).failed,
+                problem.text(),
+                cx,
+            ));
+        }
         match &self.adding.read(cx).progress {
-            Progress::Idle => self.problem.map(|problem| {
-                alert(
-                    IconName::TriangleAlert,
-                    ensemblr_ui::theme::hues(cx).failed,
-                    problem.text(),
-                    cx,
-                )
-            }),
+            Progress::Idle => None,
             Progress::Dialing => Some(
                 h_flex()
                     .gap_2()

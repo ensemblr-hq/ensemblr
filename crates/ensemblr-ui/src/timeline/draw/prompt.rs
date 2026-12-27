@@ -373,7 +373,9 @@ fn wrap(column: &Column, id: &Id, path: &Path, element: AnyElement, cx: &mut App
     }
 }
 
-/// `content` with what its state says under it.
+/// `content`, the bubble of `prompt` on the line `id` of `column`, with what
+/// its state says under it, muted as the theme of `cx` writes it, with a
+/// failed send's recovery controls. Returns it.
 fn state_under(
     column: &Column,
     id: &Id,
@@ -388,42 +390,39 @@ fn state_under(
             .text_color(cx.theme().muted_foreground)
             .child(text)
     };
-    match &prompt.state {
-        PromptState::Sent => content.into_any_element(),
+    let below = match &prompt.state {
+        PromptState::Sent => return content.into_any_element(),
         PromptState::Sending if column.preset.sending == Sending::WorkingRow => {
-            content.into_any_element()
+            return content.into_any_element();
         }
-        PromptState::Sending => v_flex()
-            .items_end()
-            .gap_1()
-            .child(content)
-            .child(muted(words::SENDING.into()))
-            .into_any_element(),
-        PromptState::Held(wait) => v_flex()
-            .items_end()
-            .gap_1()
-            .debug_selector(|| "held-message".to_owned())
-            .child(content.opacity(HELD_OPACITY))
-            .child(
-                h_flex()
-                    .gap_1()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
-                    .child(wait.clone()),
-            )
-            .into_any_element(),
-        PromptState::Unsent { note, recoveries } => v_flex()
-            .items_end()
-            .gap_1()
-            .child(content)
-            .child(notes::unsent(column, id, note, recoveries, cx))
-            .into_any_element(),
-        PromptState::Refused { reason, recoveries } => v_flex()
-            .items_end()
-            .gap_1()
-            .child(content)
-            .child(notes::not_sent(column, id, reason, recoveries, cx))
-            .into_any_element(),
-    }
+        PromptState::Sending => muted(words::SENDING.into()).into_any_element(),
+        PromptState::Held(wait) => {
+            return v_flex()
+                .items_end()
+                .gap_1()
+                .debug_selector(|| "held-message".to_owned())
+                .child(content.opacity(HELD_OPACITY))
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(Icon::new(gpui::assets::IconName::Clock).xsmall())
+                        .child(wait.clone()),
+                )
+                .into_any_element();
+        }
+        PromptState::Unsent { note, recoveries } => {
+            notes::unsent(column, id, note, recoveries, cx).into_any_element()
+        }
+        PromptState::Refused { reason, recoveries } => {
+            notes::not_sent(column, id, reason, recoveries, cx).into_any_element()
+        }
+    };
+    v_flex()
+        .items_end()
+        .gap_1()
+        .child(content)
+        .child(below)
+        .into_any_element()
 }

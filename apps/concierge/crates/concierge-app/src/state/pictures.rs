@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use concierge_client::{BlockReason, Client, MediaProblem};
 use concierge_core::TaskId;
-use ensemblr_ui::markdown::{Media, Resolver, Resolving, is_web, name_of};
+use ensemblr_ui::markdown::{Media, Resolver, Resolving, is_web};
 use gpui::{App, Entity, SharedString};
 
 use crate::runtime::Io;
@@ -57,9 +57,9 @@ impl TaskPictures {
                 Some(Ok(media)) => shown(media, &reference),
                 Some(Err(error)) => {
                     tracing::warn!(%error, "couldn't resolve a picture in an answer");
-                    unasked(&reference)
+                    Media::unasked(&reference, UNASKED)
                 }
-                None => unasked(&reference),
+                None => Media::unasked(&reference, UNASKED),
             }
         })
     }
@@ -129,15 +129,6 @@ pub(crate) fn why(reason: BlockReason) -> &'static str {
         BlockReason::Failed(MediaProblem::NotAnImage) => tr("app-picture-it-isnt-a-picture"),
         BlockReason::Failed(MediaProblem::LocalAddress) => tr("app-picture-local-address"),
         BlockReason::Failed(MediaProblem::Unreachable) => tr("app-picture-couldnt-reach-it"),
-    }
-}
-
-/// The placeholder of a picture the daemon couldn't be asked about.
-fn unasked(reference: &str) -> Media {
-    Media::Blocked {
-        name: name_of(reference).into(),
-        reason: UNASKED.into(),
-        load: false,
     }
 }
 

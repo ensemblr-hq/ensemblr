@@ -78,8 +78,8 @@ fn seconds(seq: u64) -> i64 {
     i64::try_from(seq).unwrap_or(i64::MAX / 30_000) * 15_000
 }
 
-/// `entry` as a row standing on its own.
-fn alone(entry: TimelineEntry) -> Row {
+/// Returns `entry` as a row standing on its own.
+pub(in crate::ui::snapshots) fn alone(entry: TimelineEntry) -> Row {
     Row::Entry(Arc::new(EntryRow {
         entry,
         followers: Vec::new(),

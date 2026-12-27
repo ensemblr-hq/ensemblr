@@ -64,13 +64,6 @@ pub(crate) struct Sandboxed {
     pub(crate) programs: Option<HostedPrograms>,
 }
 
-impl Sandboxed {
-    /// The hosts its proxy refused so far; see [`Prepared::refused_hosts`].
-    pub(crate) fn refused_hosts(&self) -> Vec<String> {
-        self.prepared.refused_hosts()
-    }
-}
-
 /// Puts the `claude` that `settings` describe in the sandbox of `level`,
 /// for a Task whose Scratch, Project directory and Folders `places` holds,
 /// with what its Connectors need as `connectors` plans it and `servers`,

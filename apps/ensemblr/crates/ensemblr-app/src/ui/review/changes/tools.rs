@@ -100,24 +100,20 @@ fn grouping_toggle(
         })
 }
 
-/// The source picked other than All changes: its short name, a click
-/// going back to All changes. It is the one tool that gives way when the
-/// strip runs short, its name cut rather than the tabs before it.
+/// The chip for `source`, the one picked other than All changes for the
+/// `workspace` `review` shows, drawn with `cx`: its short name, a click going
+/// back to All changes. It is the one tool that gives way when the strip runs
+/// short, its name cut rather than the tabs before it. Its probe names the
+/// source, so a scene can tell which one it picked.
 fn chip(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     source: DiffSource,
     cx: &App,
 ) -> AnyElement {
-    // The probe names the source, so a scene can tell which one it picked.
     let (label, mono, probe): (SharedString, bool, &str) = match source {
         DiffSource::Commit { commit } => (
-            commit
-                .to_string()
-                .chars()
-                .take(7)
-                .collect::<String>()
-                .into(),
+            words::commit_id(commit).into(),
             true,
             "changes-source-commit",
         ),
@@ -189,7 +185,7 @@ fn source_menu(
                     let commit = DiffSource::Commit { commit: info.id };
                     rows = rows.row(
                         Row::new(words::commit_subject(info))
-                            .badge(words::commit_id(info))
+                            .badge(words::commit_id(info.id))
                             .checked(source == commit)
                             .on_click(set(commit)),
                     );

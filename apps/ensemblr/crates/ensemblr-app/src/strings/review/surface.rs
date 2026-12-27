@@ -178,6 +178,7 @@ mod tests {
     fn big_counts_read_with_separators() {
         assert_eq!(thousands(12_000), "12,000");
         assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(0), "0");
         assert_eq!(thousands(1_234_567), "1,234,567");
     }
 }

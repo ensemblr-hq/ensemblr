@@ -19,7 +19,7 @@ use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::{Resolved, Source, resolve, setting_at, value_at};
@@ -33,7 +33,7 @@ use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use serde_json::Value;
 
 use crate::config::Config;
-use crate::outbox::{ConnectionId, Delivery, Subscriber};
+use crate::outbox::{ConnectionId, Follower, Subscriber, unfollow};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -69,13 +69,6 @@ struct Now {
     subscribers: Vec<Follower>,
     /// A retry flush is on its way.
     planned: bool,
-}
-
-/// A subscription and whether it still has the latest snapshot to hear.
-#[derive(Debug)]
-struct Follower {
-    subscriber: Subscriber,
-    dirty: bool,
 }
 
 /// The file's bytes, as far as noticing a change goes.
@@ -188,10 +181,7 @@ pub(crate) fn unsubscribe(
     subscription: RequestId,
 ) -> bool {
     let mut now = lock(&shared.settings.config.now);
-    let before = now.subscribers.len();
-    now.subscribers
-        .retain(|follower| !follower.subscriber.is(connection, subscription));
-    now.subscribers.len() != before
+    unfollow(&mut now.subscribers, connection, subscription)
 }
 
 /// Ends every config subscription of `connection`, which has gone.
@@ -436,8 +426,8 @@ fn publish(shared: &Arc<Shared>, now: &mut Now) -> u64 {
     now.revision
 }
 
-/// Sends the snapshot as it is to every subscriber that hasn't heard it; a
-/// full queue stays dirty and a gone client is forgotten.
+/// Sends the snapshot of `path` as `now` holds it to every subscriber that
+/// hasn't heard it; a full queue stays dirty and a gone client is forgotten.
 fn send_dirty(path: &Path, now: &mut Now) {
     if !now.subscribers.iter().any(|follower| follower.dirty) {
         return;
@@ -445,19 +435,8 @@ fn send_dirty(path: &Path, now: &mut Now) {
     let update = Update::Settings(SettingsUpdate::ConfigChanged {
         snapshot: Box::new(snapshot(path, now)),
     });
-    now.subscribers.retain_mut(|follower| {
-        if !follower.dirty {
-            return true;
-        }
-        match follower.subscriber.send(update.clone()) {
-            Delivery::Sent => {
-                follower.dirty = false;
-                true
-            }
-            Delivery::Full => true,
-            Delivery::Closed => false,
-        }
-    });
+    now.subscribers
+        .retain_mut(|follower| follower.retell(|| update.clone()));
 }
 
 /// Plans one retry [`RETRY`] from now, unless one is planned or nobody
@@ -504,8 +483,12 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 /// Now, in ms since the epoch.
-fn now_ms() -> u64 {
-    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or_default()
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 #[cfg(test)]

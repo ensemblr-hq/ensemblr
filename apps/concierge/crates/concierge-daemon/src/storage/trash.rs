@@ -13,10 +13,12 @@
 //!
 //! [Trash specification]: https://specifications.freedesktop.org/trash-spec/latest/
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+
+use ensemblr_host::files::private_directory;
 
 /// How many names the trash tries for one file before it gives up.
 const MAX_NAMES: u32 = 10_000;
@@ -137,14 +139,6 @@ fn trash_info(origin: &str) -> String {
     format!("[Trash Info]\nPath={origin}\nDeletionDate={deleted}\n")
 }
 
-/// Makes `directory` and any parent it lacks, readable by the user alone.
-fn private_directory(directory: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
-}
-
 #[cfg(target_os = "linux")]
 mod platform {
     use std::fs;
@@ -152,13 +146,22 @@ mod platform {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     use std::path::{Component, Path, PathBuf};
 
+    use ensemblr_update::preflight::device_of_nearest;
+
     use super::Trash;
 
     /// The sticky bit a shared `$topdir/.Trash` must have.
     const STICKY: u32 = 0o1000;
 
     /// The trash for `path`, whose metadata is `metadata`: the home trash
-    /// when they share a file system, else its own file system's.
+    /// when they share a file system, else its own file system's. Returns it.
+    ///
+    /// Another user could have made that one, or made it a link, on a shared
+    /// file system: then it isn't ours to write.
+    ///
+    /// # Errors
+    ///
+    /// When `path` has no folder, or the trash found isn't the user's.
     pub(super) fn trash_for(
         path: &Path,
         metadata: &fs::Metadata,
@@ -170,7 +173,7 @@ mod platform {
             top: None,
         };
         let device = metadata.dev();
-        if device_of(home_trash) == Some(device) {
+        if device_of_nearest(home_trash) == Some(device) {
             return Ok(home);
         }
         let parent = path
@@ -179,8 +182,6 @@ mod platform {
         let top = top_directory(parent, device);
         let uid = rustix::process::getuid().as_raw();
         let trash = top_trash(&top, uid);
-        // Another user could have made it, or made it a link, on a shared
-        // file system: then it isn't ours to write.
         for folder in trash.files.ancestors().take(2).chain(trash.info.as_deref()) {
             if let Ok(metadata) = fs::symlink_metadata(folder)
                 && (!metadata.is_dir() || metadata.uid() != uid)
@@ -192,13 +193,6 @@ mod platform {
             }
         }
         Ok(trash)
-    }
-
-    /// The device of `path`, or of its nearest ancestor that exists.
-    fn device_of(path: &Path) -> Option<u64> {
-        path.ancestors()
-            .find_map(|ancestor| fs::metadata(ancestor).ok())
-            .map(|metadata| metadata.dev())
     }
 
     /// The highest folder above `directory` still on `device`: its file

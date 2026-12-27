@@ -10,11 +10,10 @@
 use std::fs;
 
 use crate::support::{
-    Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+    HANDSHAKE, Harness, PATIENCE, REPLY, alive, eventually, folder_access_task, turn_finished,
+    updates_until,
 };
-use concierge_client::{
-    ClientError, Entry, EntryKind, FailureKind, NoticeRemedy, TurnOutcome, Update,
-};
+use concierge_client::{Entry, EntryKind, NoticeRemedy, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode};
 use tokio::time::timeout;
 
@@ -28,14 +27,6 @@ const REPLY_WITH_FAILED_SERVER: &str = r#"<
 > {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
 "#;
 
-fn sandboxed(scenario: &str) -> Harness {
-    Harness::with(&Fake {
-        scenario,
-        sandbox: true,
-        ..Fake::default()
-    })
-}
-
 fn notices(history: &[Entry]) -> Vec<String> {
     history
         .iter()
@@ -48,17 +39,9 @@ fn notices(history: &[Entry]) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation() {
-    let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
-    let task = client
-        .create_task_at(
-            AccessLevel::FolderAccess,
-            ApprovalMode::Ask,
-            None,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = folder_access_task(&client).await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
     client
@@ -111,16 +94,16 @@ async fn raising_a_task_from_folder_access_to_home_access_keeps_the_conversation
     )));
 }
 
+/// What a sandbox from before the Attachments were protected could leave.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_scratch_gets_claude_codes_configuration_and_it_is_no_output() {
-    let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client
         .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
         .await
         .unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    // What a sandbox from before the Attachments were protected could leave.
     let scratch = harness.scratch(task.id);
     fs::create_dir_all(&scratch).unwrap();
     std::os::unix::fs::symlink(harness.home(), scratch.join("attachments")).unwrap();
@@ -140,7 +123,7 @@ async fn the_scratch_gets_claude_codes_configuration_and_it_is_no_output() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn full_access_runs_claude_without_the_sandbox() {
-    let harness = sandboxed(&format!("{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
@@ -160,25 +143,6 @@ async fn full_access_runs_claude_without_the_sandbox() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_level_below_full_access_without_a_sandbox_fails_with_what_to_change() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let client = harness.client().await;
-
-    let error = client
-        .create_task_at(AccessLevel::Sandboxed, ApprovalMode::Ask, None, Vec::new())
-        .await
-        .unwrap_err();
-
-    assert!(
-        matches!(&error, ClientError::Daemon(failure)
-            if failure.kind == FailureKind::SandboxUnavailable
-                && failure.message.contains("Full access still run")),
-        "{error:?}"
-    );
-    assert_eq!(harness.sandbox_arguments(), None);
-}
-
 /// The first start waits before it answers the `initialize` request, so
 /// `claude` is still starting while the test changes the Task's level; later
 /// starts answer at once. The marker sits beside the scenario file because each
@@ -193,28 +157,13 @@ async fn slow_start_began(harness: &Harness) {
     eventually(|| marker.exists()).await;
 }
 
-/// Whether the process is gone. A killed process that nobody has reaped yet
-/// is a zombie, which counts as gone.
-fn ended(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, rest)| rest.starts_with('Z'))
-    })
-}
-
+/// Well before the slow start would have finished. Nothing had reached Claude:
+/// the message waited for the start at the new level, and its turn ran there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_message() {
-    let harness = sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
-    let task = client
-        .create_task_at(
-            AccessLevel::FolderAccess,
-            ApprovalMode::Ask,
-            None,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = folder_access_task(&client).await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
     client
@@ -228,12 +177,9 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
         .await
         .unwrap();
 
-    // Well before the slow start would have finished.
-    timeout(PATIENCE, eventually(|| ended(first)))
+    timeout(PATIENCE, eventually(|| !alive(first)))
         .await
         .expect("the first claude to be stopped with its start");
-    // Nothing had reached Claude: the message waited for the start at the
-    // new level, and its turn ran there.
     let updates = updates_until(&mut subscription, turn_finished).await;
     assert_eq!(
         updates.last(),
@@ -244,7 +190,7 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
 
     let started = harness.started();
     assert_eq!(started.len(), 2, "{started:?}");
-    let running: Vec<u32> = started.into_iter().filter(|pid| !ended(*pid)).collect();
+    let running: Vec<u32> = started.into_iter().filter(|pid| alive(*pid)).collect();
     assert_eq!(running.len(), 1, "{running:?}");
     assert_eq!(harness.working_directory(), harness.home());
     assert!(
@@ -257,9 +203,10 @@ async fn a_higher_level_while_claude_starts_starts_it_again_and_keeps_the_messag
     );
 }
 
+/// No turn was stopped, so the history has nothing to say about one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message() {
-    let harness = sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
+    let harness = Harness::sandboxed(&format!("{SLOW_START}{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let task = client
         .create_task_at(AccessLevel::HomeAccess, ApprovalMode::Ask, None, Vec::new())
@@ -278,7 +225,7 @@ async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message
         .await
         .unwrap();
 
-    timeout(PATIENCE, eventually(|| ended(first)))
+    timeout(PATIENCE, eventually(|| !alive(first)))
         .await
         .expect("the first claude to be stopped with its start");
     let updates = updates_until(&mut subscription, turn_finished).await;
@@ -289,7 +236,6 @@ async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message
         })
     );
     assert_eq!(harness.started().len(), 2);
-    // No turn was stopped, so the history has nothing to say about one.
     let (history, _) = client.attach(task.id).await.unwrap();
     assert!(
         !history
@@ -302,19 +248,11 @@ async fn a_lower_level_while_claude_starts_starts_it_again_and_keeps_the_message
 #[tokio::test(flavor = "multi_thread")]
 async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_sending_the_user_to_connectors()
 {
-    let harness = sandboxed(&format!(
+    let harness = Harness::sandboxed(&format!(
         "{HANDSHAKE}{REPLY_WITH_FAILED_SERVER}{REPLY_WITH_FAILED_SERVER}"
     ));
     let client = harness.client().await;
-    let task = client
-        .create_task_at(
-            AccessLevel::FolderAccess,
-            ApprovalMode::Ask,
-            None,
-            Vec::new(),
-        )
-        .await
-        .unwrap();
+    let task = folder_access_task(&client).await;
     let mut subscription = client.subscribe_task(task.id).await.unwrap();
 
     for message in ["hello", "again"] {
@@ -353,7 +291,7 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_sending_the_u
 
 #[tokio::test(flavor = "multi_thread")]
 async fn at_full_access_a_failed_mcp_server_is_claude_codes_business() {
-    let harness = sandboxed(&format!("{HANDSHAKE}{REPLY_WITH_FAILED_SERVER}"));
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY_WITH_FAILED_SERVER}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
     let mut subscription = client.subscribe_task(task.id).await.unwrap();

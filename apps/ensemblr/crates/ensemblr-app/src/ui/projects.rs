@@ -18,7 +18,7 @@ mod tests;
 
 use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -69,12 +69,8 @@ pub(crate) enum Loaded<T> {
     Failed(String),
 }
 
-/// Opens the Open repository dialog.
-pub(crate) fn open_project(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    show_open_project(app, window, cx);
-}
-
-/// Opens it and answers its view, for the scenes to feed.
+/// Opens the Open repository dialog of `app` in `window`, and answers its
+/// view, for the scenes to feed.
 pub(crate) fn show_open_project(
     app: &Entity<AppState>,
     window: &mut Window,
@@ -83,12 +79,8 @@ pub(crate) fn show_open_project(
     show(app, window, cx, OpenProjectDialog::new)
 }
 
-/// Opens the Quick start dialog.
-pub(crate) fn quick_start(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
-    show_quick_start(app, window, cx);
-}
-
-/// Opens it and answers its view, for the scenes to feed.
+/// Opens the Quick start dialog of `app` in `window`, and answers its view,
+/// for the scenes to feed.
 pub(crate) fn show_quick_start(
     app: &Entity<AppState>,
     window: &mut Window,
@@ -173,6 +165,38 @@ fn location_row(
             .disabled(disabled)
             .on_click(browse),
     )
+}
+
+/// Asks, through `window` and `cx`, for a folder on `env` under `prompt`, and
+/// hands the one picked to `keep` on the view; nothing on Cancel.
+fn choose_folder<V: 'static>(
+    app: &Entity<AppState>,
+    env: ensemblr_core::EnvironmentId,
+    prompt: &'static str,
+    keep: impl FnOnce(&mut V, PathBuf) + 'static,
+    window: &mut Window,
+    cx: &mut Context<'_, V>,
+) {
+    let picked = crate::state::folders::pick(
+        app,
+        env,
+        crate::state::folders::Pick::folder_on(prompt),
+        window,
+        cx,
+    );
+    cx.spawn(async move |this, cx| {
+        let Some(path) = picked
+            .await
+            .and_then(|picked| picked.paths.into_iter().next())
+        else {
+            return;
+        };
+        let _gone = this.update(cx, |this, cx| {
+            keep(this, path);
+            cx.notify();
+        });
+    })
+    .detach();
 }
 
 /// The choice of Environment a new Project goes to, at the top of its flow:

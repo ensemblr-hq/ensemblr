@@ -13,8 +13,9 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, ThemeStyled as _, h_flex};
 
 use super::{Choice, Choose, Radios, keyed, ringed};
-use crate::parts::{DENSE_CONTROL, SmallText as _};
+use crate::parts::DENSE_CONTROL;
 use crate::tooltip::Tipped as _;
+use crate::type_ramp::TypeRamp as _;
 
 /// The room between the track's edge and the raised choice.
 pub const INSET: f32 = 2.;

@@ -2,13 +2,18 @@
 //! turns runs; a backup checkpoint of how the files are now first, so the
 //! restore can itself be undone; then the paths added since are removed
 //! (and the folders they leave empty), and the rest written back from the
-//! checkpoint with `git restore --worktree`. The index and `HEAD` stay,
-//! so everything shows as unstaged changes. Each open Session of the
+//! checkpoint with `git restore --worktree`. An ignored file the checkpoint
+//! would be written over goes into the backup too, and a repository nested
+//! in the worktree stays as it is: a backup can't hold its history. The
+//! index and `HEAD` stay, so everything shows as unstaged changes. Each open
+//! Session of the
 //! Workspace gets a `checkpoint_restored` notice and a note for its next
 //! turn; with `branch`, the prompt's Session branches there.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -63,35 +68,115 @@ pub(crate) async fn restore(
     }))
 }
 
-/// How many of `workspace`'s Sessions run a turn or wait in one.
-fn turns_running(shared: &Shared, workspace: WorkspaceId) -> u32 {
+/// How many of `workspace`'s Sessions in `shared` run a turn or wait in one.
+/// Returns the count.
+pub(crate) fn turns_running(shared: &Shared, workspace: WorkspaceId) -> u32 {
     let running = shared
         .live
         .hub
         .session_feeds()
         .iter()
         .map(|feed| feed.summary())
-        .filter(|summary| summary.workspace == workspace && crate::links::working(summary.state))
+        .filter(|summary| summary.workspace == workspace && summary.state.in_turn())
         .count();
     u32::try_from(running).unwrap_or(u32::MAX)
 }
 
-/// Takes the backup `backup`, then puts the files back as `commit` has
-/// them: how many paths changed.
+/// Takes the backup `backup` of how the files of `repo` are now, under
+/// `workspace`'s refs. It holds every file putting `commit` back would
+/// overwrite, an ignored one too. Returns how `commit` differs from it: each
+/// path with its status letter.
+async fn take_backup(
+    repo: &Repo<'_>,
+    workspace: WorkspaceId,
+    commit: &str,
+    backup: TurnId,
+) -> Result<Vec<(u8, Vec<u8>)>, GitFailed> {
+    let mut now = repo.state_tree().await?;
+    let mut changes = repo.diff(commit, &now).await?;
+    let ignored = in_the_way(repo, &changes);
+    if !ignored.is_empty() {
+        now = repo.state_tree_with(&ignored).await?;
+        changes = repo.diff(commit, &now).await?;
+    }
+    let saved = repo.commit(&now, &subject(workspace, backup, None)).await?;
+    repo.create_ref(&ref_name(workspace, backup), &saved)
+        .await?;
+    Ok(changes)
+}
+
+/// What the state tree of `repo` left out though writing back a path
+/// `changes` marks deleted would overwrite it: a file at the path or on the
+/// way to it, or the folder now there. Nothing inside a nested repository,
+/// which stays. Returns git's bytes for those paths.
+fn in_the_way(repo: &Repo<'_>, changes: &[(u8, Vec<u8>)]) -> Vec<Vec<u8>> {
+    changes
+        .iter()
+        .filter(|(status, _)| *status == b'D')
+        .filter_map(|(_, path)| {
+            let path = Path::new(OsStr::from_bytes(path));
+            let mut at = PathBuf::new();
+            for part in path.components() {
+                at.push(part);
+                let full = repo.worktree.join(&at);
+                let meta = fs::symlink_metadata(&full).ok()?;
+                if !meta.is_dir() {
+                    break;
+                }
+                if at != path && full.join(".git").exists() {
+                    return None;
+                }
+            }
+            Some(at.into_os_string().into_vec())
+        })
+        .collect()
+}
+
+/// Whether `path` is a folder itself, not a link to one.
+fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// Whether writing `path`, under `worktree`, would reach into a repository
+/// nested in it: a folder of its own `.git` at the path or above it.
+fn in_nested_repository(worktree: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .take_while(|folder| *folder != worktree)
+        .any(|folder| is_folder(folder) && folder.join(".git").exists())
+}
+
+/// Takes the backup `backup`, then puts the files of `repo`, `workspace`'s,
+/// back as `commit` has them, leaving nested repositories alone: a folder
+/// where the backup lists an added path is one made since. Returns how many
+/// paths changed.
 async fn put_back(
     repo: Repo<'_>,
     workspace: WorkspaceId,
     commit: &str,
     backup: TurnId,
 ) -> Result<u32, GitFailed> {
-    let now = repo.state_tree().await?;
-    let saved = repo.commit(&now, &subject(workspace, backup, None)).await?;
-    repo.create_ref(&ref_name(workspace, backup), &saved)
-        .await?;
-    let changes = repo.diff(commit, &now).await?;
+    let changes = take_backup(&repo, workspace, commit, backup).await?;
     let (added, rest): (Vec<_>, Vec<_>) = changes.iter().partition(|(status, _)| *status == b'A');
     let worktree = repo.worktree.to_owned();
-    let added: Vec<PathBuf> = added.iter().map(|(_, path)| repo.path(path)).collect();
+    let (repositories, added): (Vec<PathBuf>, Vec<PathBuf>) = added
+        .iter()
+        .map(|(_, path)| repo.path(path))
+        .partition(|path| is_folder(path));
+    let added: Vec<PathBuf> = added
+        .into_iter()
+        .filter(|path| !in_nested_repository(&worktree, path))
+        .collect();
+    let rest: Vec<Vec<u8>> = rest
+        .into_iter()
+        .map(|(_, path)| path)
+        .filter(|path| {
+            let path = repo.path(path);
+            !in_nested_repository(&worktree, &path)
+                && !repositories.iter().any(|nested| nested.starts_with(&path))
+        })
+        .cloned()
+        .collect();
+    let files = added.len() + rest.len();
     tokio::task::spawn_blocking(move || remove_added(&worktree, &added))
         .await
         .map_err(|_| GitFailed)?
@@ -99,9 +184,8 @@ async fn put_back(
             tracing::warn!(%error, "couldn't remove a file a restore takes away");
             GitFailed
         })?;
-    let rest: Vec<Vec<u8>> = rest.into_iter().map(|(_, path)| path.clone()).collect();
     repo.restore(commit, &rest).await?;
-    Ok(u32::try_from(changes.len()).unwrap_or(u32::MAX))
+    Ok(u32::try_from(files).unwrap_or(u32::MAX))
 }
 
 /// Removes `paths`, files the checkpoint didn't have, and each folder of

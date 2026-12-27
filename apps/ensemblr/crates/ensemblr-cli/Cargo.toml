@@ -31,7 +31,7 @@ tempfile.workspace = true
 # The daemon in the tests' own process, as `concierge`'s tests have it.
 ensemblr-daemon.workspace = true
 # The fake daemon of the version-mismatch tests speaks the handshake.
-ensemblr-protocol.workspace = true
+ensemblr-protocol = { workspace = true, features = ["test-support"] }
 # The fake Harness of the session-modes test.
 ensemblr-fake-harness.workspace = true
 portable-pty.workspace = true

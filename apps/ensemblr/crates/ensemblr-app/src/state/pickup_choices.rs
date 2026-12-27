@@ -126,7 +126,7 @@ impl PickupChoices {
         let held = app.clone();
         self.ask(
             app,
-            async move { asked.integrations_info().await },
+            async move { asked.integrations_overview().await },
             move |this, info, cx| this.accounts(&info, &held, Some(&client), cx),
             cx,
         );
@@ -187,7 +187,7 @@ impl PickupChoices {
             };
             self.ask(
                 app,
-                async move { client.linear_metadata(account).await },
+                async move { client.linear_metadata_with_refresh(account, false).await },
                 move |this, metadata, _| this.table(kind, organization, metadata),
                 cx,
             );

@@ -207,6 +207,10 @@ async fn reaches_web(registry: &Registry, task: TaskId) -> Result<bool, Failure>
 ///
 /// A [`Failure`] for a Task the daemon doesn't know, or a store that can't
 /// be read.
+///
+/// Folders are where this Machine has them, as the Task's launch reaches them,
+/// not where they were attached, and an Output only on another Machine says
+/// nothing of what is at its path here (ADR 0076).
 async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, PathBuf), Failure> {
     let machine = registry.shared.store.machine();
     let read = registry
@@ -225,8 +229,6 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
         return Err(unknown_task(task));
     };
     let layout = &registry.shared.layout;
-    // Where this Machine has each Folder, as the Task's launch reaches
-    // them, not where it was attached (ADR 0076).
     let mut directories: Vec<PathBuf> = folders
         .placed()
         .iter()
@@ -235,11 +237,10 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
         .collect();
     directories.push(layout.scratch(task));
     let outputs = registry
+        .shared
         .outputs(task)
         .await?
         .into_iter()
-        // One only on another Machine says nothing of what is at its path
-        // here (ADR 0076).
         .filter(|output| output.elsewhere.is_none())
         .map(|output| output.path)
         .collect();

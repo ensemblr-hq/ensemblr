@@ -6,8 +6,8 @@
 
 use concierge_core::{AccessLevel, Grant};
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::SmallText as _;
 pub(crate) use ensemblr_ui::settings_parts::choices::{choice, choice_extra};
+use ensemblr_ui::type_ramp::TypeRamp as _;
 #[cfg(any(test, feature = "ui-snapshots"))]
 use gpui::Window;
 use gpui::{App, ParentElement as _, SharedString, Styled as _, div, px};

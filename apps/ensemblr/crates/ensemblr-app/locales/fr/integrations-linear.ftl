@@ -94,7 +94,7 @@ integrations-linear-priority = Priorité
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Organisations connectées. Définissez [linear] teams dans { settings-rows-repository } › { settings-pane-settings-file } pour associer les tickets à un projet.
+integrations-linear-accounts-line = Organisations connectées. Choisissez dans { settings-rows-repository } › { settings-pane-issues } les tickets qui concernent chaque dépôt.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Aucun compte Linear n'est connecté
 # All organizations.
@@ -214,7 +214,7 @@ integrations-linear-script-refused-not-found = Aucune organisation Linear connec
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = Plusieurs organisations Linear connectées ont { $identifier }. Dans la vue Tickets, choisissez l’organisation du ticket, puis « { integrations-linear-new-workspace } ».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier }. Dans Linear, choisissez un dossier d’un projet qui accepte le ticket ou ajoutez son équipe à [linear] teams dans le fichier de réglages du projet.
+integrations-linear-script-refused-no-project = Aucun projet ne correspond à { $identifier }. Dans Linear, choisissez un dossier d’un projet qui accepte le ticket ou ajoutez son équipe ou son projet dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Choisissez dans Linear un dossier de l'un d'eux.
 # A toast: several Projects fit the issue.
@@ -233,7 +233,7 @@ integrations-linear-open-in-view = Ouvrir dans la vue Tickets
 integrations-linear-open-in-browser = Ouvrir dans le navigateur
 integrations-linear-another-organization = Autre organisation
 integrations-linear-waiting-for-organization = Sélectionnez { $organization } dans le navigateur pour la reconnecter.
-integrations-issues-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous pouvez associer les tickets au projet via [linear] teams dans son fichier de réglages.
+integrations-issues-view-refused-project = Sélectionnez un espace de travail dans un projet qui accepte { $identifier }, puis réessayez ici. Vous choisissez les tickets qu’un projet accepte dans Réglages › { settings-rows-repository } › { settings-pane-issues }.
 integrations-issues-view-refused-several-projects = { $identifier } correspond à plusieurs projets : { $projects }. Sélectionnez un espace de travail dans l’un d’eux, puis réessayez ici.
 
 integrations-linear-waiting = En attente de la flotte

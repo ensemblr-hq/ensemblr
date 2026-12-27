@@ -294,9 +294,9 @@ impl ProjectView {
             )
     }
 
-    /// A tab's sections in a column as wide as Settings' panes, scrolling
-    /// on its own, its left edge under the Project's name and tabs.
-    fn column(id: &'static str, sections: Vec<AnyElement>) -> AnyElement {
+    /// `sections` in a column as wide as Settings' panes, scrolling on its
+    /// own under `id`, its left edge under the Project's name and tabs.
+    pub(crate) fn column(id: &'static str, sections: Vec<AnyElement>) -> AnyElement {
         h_flex()
             .id(id)
             .size_full()

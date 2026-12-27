@@ -10,9 +10,7 @@ use crate::error::LogError;
 /// A database's size before and after [`compact`], in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Compacted {
-    /// Before.
     pub before: u64,
-    /// After.
     pub after: u64,
 }
 

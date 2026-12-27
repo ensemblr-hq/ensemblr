@@ -3,17 +3,15 @@
 //! two reservations racing for the last slot, the slots held, and a
 //! restart keeping the lifetime count.
 
-use std::path::Path;
 use std::sync::{Arc, Barrier};
 
 use ensemblr_control::envelope::Code;
 use ensemblr_control::guardrails::{Spend, WINDOW_MS};
 use ensemblr_core::config::control::ControlConfig;
-use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 
 use super::{Ask, refund, reserve, reset_lifetime_at, settle, settle_with};
-use crate::config::Config;
+use crate::control::ops::workspace::tests::open_harnessless as open;
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -31,14 +29,6 @@ fn capped() -> ControlConfig {
         spawns_per_tree: 20,
         ..ControlConfig::default()
     }
-}
-
-fn open(top: &Path) -> Arc<Shared> {
-    Shared::open(Config {
-        harnesses: false,
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
-    })
-    .unwrap()
 }
 
 fn ask(spend: Spend, key: &str) -> Ask<'_> {

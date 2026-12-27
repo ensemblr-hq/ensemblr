@@ -187,7 +187,8 @@ fn frame(id: ElementId, active: bool, enabled: bool, cx: &App) -> Stateful<Div> 
 mod tests {
     #[test]
     fn settings_nav_rows_draw_the_shared_nav_row() {
-        let nav = include_str!("nav.rs");
+        let source = include_str!("nav.rs");
+        let nav = source.split("#[cfg(test)]").next().unwrap_or_default();
         assert!(nav.contains("nav_row::frame("));
         assert!(nav.contains("nav_row::list()"));
     }

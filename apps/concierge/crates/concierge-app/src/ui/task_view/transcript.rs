@@ -2,6 +2,7 @@
 //! message under the pointer, Select All in a message's menu selects that
 //! message, and the button under Claude's answer copies it.
 
+use ensemblr_ui::copied::COPIED_FOR;
 use gpui::base::TextSelection;
 use gpui::{
     ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -11,7 +12,6 @@ use gpui_component::input::SelectAll;
 use gpui_component::message_scroller::MessageScroller;
 
 use crate::model::timeline::Item;
-use crate::state::diagnostics::COPIED_FOR;
 use crate::ui::task_view::TaskView;
 use crate::ui::task_view::history::render_row;
 

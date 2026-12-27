@@ -3,17 +3,9 @@
 use ensemblr_harness::{Event, FailureKind, LimitKind, Turns};
 use serde_json::{Value, json};
 
+use crate::translate::steering_tests::{THREAD, translator as attached};
 use crate::translate::{Output, Translator};
 use crate::wire;
-
-const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
-
-/// Opens a translator attached to the fixture's thread.
-fn attached() -> Translator {
-    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
-    translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
-    translator
-}
 
 /// Feeds a JSON-RPC message to the translator and returns the emitted events.
 fn feed(translator: &mut Translator, message: &Value) -> Vec<Event> {

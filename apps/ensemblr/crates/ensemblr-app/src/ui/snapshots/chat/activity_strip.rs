@@ -14,7 +14,6 @@ use ensemblr_client::{
     GoalCapability, GoalStatus, GoalView, SessionActivity, SessionCapabilities, SessionDetail,
     SessionState, SessionSummary, TaskUsage,
 };
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
@@ -28,7 +27,7 @@ use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::ui::snapshots::{Chromes, Scene};
+use crate::ui::snapshots::{Scene, scene};
 
 /// What a Claude Code Session offers: a goal through its slash command, a
 /// stop and the output of one task.
@@ -50,12 +49,6 @@ const CODEX: SessionCapabilities = SessionCapabilities {
 
 /// This part's scenes.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("activity-none", none),
         scene("activity-goal-claude-reported", goal_claude),

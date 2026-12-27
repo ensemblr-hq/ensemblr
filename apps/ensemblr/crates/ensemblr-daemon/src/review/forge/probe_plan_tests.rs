@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::forge::{Forge, ForgeRepo};
 use ensemblr_core::review::pr::{CheckState, PrState};
 use tokio::time::Instant;
@@ -12,16 +11,10 @@ use tokio::time::Instant;
 use super::fixture::{demo, watched};
 use super::monitor::{Inner, Watched};
 use super::probe::{Job, plan};
+use crate::hub::tests::workspace_id as workspace;
 use crate::outbox::ConnectionId;
 
 const NOW_MS: i64 = 1_800_000_000_000;
-
-/// A Workspace id from `n`.
-fn workspace(n: u8) -> WorkspaceId {
-    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
-        .parse()
-        .unwrap()
-}
 
 /// An `Inner` that watches `watched` as Workspace 1.
 fn inner_with(watched: Watched) -> Inner {

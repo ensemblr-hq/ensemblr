@@ -5,10 +5,10 @@
 use std::collections::HashSet;
 
 use ensemblr_core::integrations::{
-    IssueState, LinearAccountId, LinearIssueId, LinearTeamId, Person, TeamRef, TrackerIssue,
-    TrackerKey,
+    IssueState, LinearAccountId, LinearIssueId, LinearOrganizationId, LinearProjectRef,
+    LinearTeamId, Person, TeamRef, TrackerIssue, TrackerKey,
 };
-use ensemblr_linear::model::{Issue, Metadata};
+use ensemblr_linear::model::{Issue, Metadata, ProjectRef};
 use rusqlite::{OptionalExtension as _, Row as SqlRow, Transaction, params};
 
 use super::accounts::Row as Account;
@@ -98,19 +98,20 @@ fn upsert_one(
     let changed = sql.execute(
         "INSERT INTO linear_issues (account, id, identifier, team_id, team_key, title, state_id, \
          state_type, priority, assignee_id, assignee_name, project_name, url, branch_name, \
-         updated_at, scopes, state_name) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+         updated_at, scopes, state_name, project_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
          ON CONFLICT(account, id) DO UPDATE SET identifier = excluded.identifier, \
          team_id = excluded.team_id, team_key = excluded.team_key, title = excluded.title, \
          state_id = excluded.state_id, state_type = excluded.state_type, \
          state_name = excluded.state_name, \
          priority = excluded.priority, assignee_id = excluded.assignee_id, \
          assignee_name = excluded.assignee_name, project_name = excluded.project_name, \
+         project_id = excluded.project_id, \
          url = excluded.url, branch_name = excluded.branch_name, updated_at = excluded.updated_at, \
          scopes = excluded.scopes \
          WHERE (identifier, team_id, team_key, title, state_id, state_type, priority, assignee_id, \
-                assignee_name, project_name, url, branch_name, updated_at, scopes, state_name) \
-         IS NOT (?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                assignee_name, project_name, url, branch_name, updated_at, scopes, state_name, project_id) \
+         IS NOT (?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             account,
             issue.id,
@@ -132,6 +133,10 @@ fn upsert_one(
             issue.updated_at,
             scopes,
             issue.state.name,
+            issue
+                .project
+                .as_ref()
+                .and_then(|project| project.id.as_deref()),
         ],
     )?;
     Ok(changed != 0)
@@ -175,19 +180,34 @@ pub(super) fn prune(
     Ok(changed)
 }
 
-/// The rows of `accounts` with `bit` (any scope for 0), of `team` if one,
-/// most recently updated first. Window is capped per account before filtering by team.
+/// The rows in `shared` of `accounts` with `bit` (any scope for 0), of `team` if
+/// one, most recently updated first. Window is capped per account before
+/// filtering by team.
 pub(super) fn rows(
     shared: &Shared,
     accounts: &[Account],
     bit: i64,
     team: Option<&LinearTeamId>,
 ) -> Vec<TrackerIssue> {
+    rows_in_projects(shared, accounts, bit, team)
+        .into_iter()
+        .map(|(issue, _)| issue)
+        .collect()
+}
+
+/// [`rows`] of `shared` for `accounts`, `bit` and `team`, each with the Linear
+/// project it is in, for the Issue links that name one (ADR 0278).
+pub(super) fn rows_in_projects(
+    shared: &Shared,
+    accounts: &[Account],
+    bit: i64,
+    team: Option<&LinearTeamId>,
+) -> Vec<(TrackerIssue, Option<LinearProjectRef>)> {
     let mask = if bit == 0 { -1 } else { bit };
     let read = shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_type, priority, assignee_id, \
-             assignee_name, project_name, url, updated_at, state_name FROM ( \
+             assignee_name, project_name, url, updated_at, state_name, project_id FROM ( \
                  SELECT * FROM linear_issues WHERE account = ?1 AND scopes & ?2 != 0 \
                  ORDER BY updated_at DESC, id LIMIT ?4 \
              ) WHERE (?3 IS NULL OR team_id = ?3) ORDER BY updated_at DESC, id",
@@ -206,7 +226,13 @@ pub(super) fn rows(
                     team.map(LinearTeamId::as_str),
                     limit
                 ],
-                |row| tracker_issue(account, row),
+                |row| {
+                    let project = project_ref(row.get(13)?, row.get(9)?);
+                    Ok((
+                        tracker_issue(account, row)?,
+                        project.map(super::project_ref),
+                    ))
+                },
             )?;
             for row in rows {
                 found.push(row?);
@@ -218,7 +244,7 @@ pub(super) fn rows(
         tracing::warn!(%error, "couldn't read the Linear cache");
         Vec::new()
     });
-    found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    found.sort_by(|(a, _), (b, _)| b.updated_at.cmp(&a.updated_at));
     found
 }
 
@@ -387,6 +413,40 @@ pub(super) fn put_source(
     })
 }
 
+/// The project a row `found` reads with this `id` and `name` is in; `None`
+/// when it has neither.
+fn project_ref(id: Option<String>, name: Option<String>) -> Option<ProjectRef> {
+    (id.is_some() || name.is_some()).then_some(ProjectRef { id, name })
+}
+
+/// The Linear project the cached `issue` of `organization` in `shared` is in;
+/// `None` when it is in none or isn't cached. An account that has cached the
+/// project's id goes before one that hasn't.
+pub(super) fn project_of(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+    issue: &LinearIssueId,
+) -> Option<LinearProjectRef> {
+    let read = shared.state.store().read(|db| {
+        Ok(db
+            .query_row(
+                "SELECT i.project_id, i.project_name FROM linear_issues i \
+                 JOIN linear_accounts a ON a.id = i.account \
+                 WHERE a.organization_id = ?1 AND i.id = ?2 \
+                 ORDER BY i.project_id IS NULL LIMIT 1",
+                params![organization.as_str(), issue.as_str()],
+                |row| Ok(project_ref(row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .flatten()
+            .map(super::project_ref))
+    });
+    read.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read an issue's project in the Linear cache");
+        None
+    })
+}
+
 /// The state of a row `found` reads: its id, its name, then its type.
 fn state_ref(row: &SqlRow<'_>) -> rusqlite::Result<ensemblr_linear::model::StateRef> {
     Ok(ensemblr_linear::model::StateRef {
@@ -399,13 +459,21 @@ fn state_ref(row: &SqlRow<'_>) -> rusqlite::Result<ensemblr_linear::model::State
 /// `account`'s cached rows, of `team` if one, as Linear's own rows: the
 /// control port's list. Applies the Window cap before filtering by team.
 /// A row cached before names were kept has its type for its name.
-pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str>) -> Vec<Issue> {
-    use ensemblr_linear::model::{NameOnly, TeamKey, User};
-    let read = shared.state.store().read(|db| {
+///
+/// # Errors
+///
+/// The store or a row couldn't be read.
+pub(super) fn found(
+    shared: &Shared,
+    account: LinearAccountId,
+    team: Option<&str>,
+) -> Result<Vec<Issue>, StoreError> {
+    use ensemblr_linear::model::{TeamKey, User};
+    shared.state.store().read(|db| {
         let mut statement = db.prepare(
             "SELECT id, identifier, team_id, team_key, title, state_id, state_type, priority, \
              assignee_id, assignee_name, project_name, url, branch_name, updated_at, \
-             coalesce(nullif(state_name, ''), state_type) \
+             coalesce(nullif(state_name, ''), state_type), project_id \
              FROM (SELECT * FROM linear_issues WHERE account = ?1 AND scopes & ?3 != 0 \
                    ORDER BY updated_at DESC, id LIMIT ?4) \
              WHERE (?2 IS NULL OR team_id = ?2) ORDER BY updated_at DESC, id",
@@ -439,9 +507,7 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
                             })
                         })
                         .transpose()?,
-                    project: row
-                        .get::<_, Option<String>>(10)?
-                        .map(|name| NameOnly { name: Some(name) }),
+                    project: project_ref(row.get(15)?, row.get(10)?),
                     url: row.get(11)?,
                     branch_name: row.get(12)?,
                     updated_at: row.get(13)?,
@@ -454,6 +520,5 @@ pub(super) fn found(shared: &Shared, account: LinearAccountId, team: Option<&str
             },
         )?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    });
-    read.unwrap_or_default()
+    })
 }

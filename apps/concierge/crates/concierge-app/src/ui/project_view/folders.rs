@@ -25,9 +25,9 @@ use crate::model::projects::screen::{detaching, project_tasks};
 use crate::ui::folder_mode::attach_menu_button;
 use crate::ui::main_window::confirm::{Question, confirm};
 use crate::ui::parts::muted;
-use crate::ui::settings::choices::{PickRow, labelled_pick_button};
 use crate::ui::settings::parts::{group, row, section};
 use crate::words::tr;
+use ensemblr_ui::settings_parts::choices::{PickRow, labelled_pick_button};
 
 impl ProjectView {
     pub(super) fn folders_section(&self, cx: &Context<'_, Self>) -> AnyElement {

@@ -22,21 +22,27 @@ impl Render for Answer {
 }
 
 /// Opens a window showing `markdown`, drawn until its tables know their
-/// width.
+/// width, and returns the context of the window `cx` makes.
 fn open<'a>(markdown: &'static str, cx: &'a mut TestAppContext) -> &'a mut VisualTestContext {
     cx.update(gpui_component::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| Answer(markdown));
         Root::new(view, window, cx)
     });
-    cx.run_until_parked();
-    draw(cx);
-    cx.run_until_parked();
-    draw(cx);
+    settle(cx, 2);
     cx
 }
 
-fn draw(cx: &mut VisualTestContext) {
+/// Draws `cx`'s window `passes` times, letting it settle before each, so the
+/// parse and the layout have landed.
+pub(super) fn settle(cx: &mut VisualTestContext, passes: usize) {
+    for _ in 0..passes {
+        crate::test_support::draw(cx);
+    }
+}
+
+/// Draws `cx`'s window as it is.
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
@@ -44,8 +50,8 @@ fn draw(cx: &mut VisualTestContext) {
 
 /// Drags from `from` to `to` and returns what the window has selected. The
 /// pointer gets to `from` first, as a mouse's does, so the window knows what
-/// is under it when it presses.
-fn drag(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) -> String {
+/// is under it when it presses. The mouse events go to `cx`'s window.
+pub(super) fn drag(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) -> String {
     cx.simulate_mouse_move(from, None, Modifiers::default());
     draw(cx);
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
@@ -64,17 +70,13 @@ const AROUND: &str = "Before the table.\n\n\
 | Name | Tone |\n| --- | --- |\n| Servan | Warm |\n| Heinzel | Playful |\n\n\
 After the table.";
 
-/// How far a table's box sits below where the table starts: nothing, as
-/// "Copy table" floats above it.
-const STRIP: f32 = 0.;
-
 /// The middle of a table's first row, from the top of its box.
-const FIRST_ROW: f32 = 12. + STRIP;
+const FIRST_ROW: f32 = 12.;
 
 /// A point in the header's first cell, and one in the first cell of the
 /// second row, in [`AROUND`], under its first paragraph and a 1 rem gap.
-const IN_HEADER: (f32, f32) = (40., 54. + STRIP);
-const IN_ROW: (f32, f32) = (40., 84. + STRIP);
+const IN_HEADER: (f32, f32) = (40., 54.);
+const IN_ROW: (f32, f32) = (40., 84.);
 
 /// Past the end of everything, nearer the table's last row than the last
 /// line of text.
@@ -94,7 +96,7 @@ fn a_drag_inside_a_cell_selects_part_of_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_drag_from_cell_to_cell_carries_on_in_reading_order(cx: &mut TestAppContext) {
     let cx = open(TABLE, cx);
-    let selected = drag(at((10., FIRST_ROW)), at((40., 60. + STRIP)), cx);
+    let selected = drag(at((10., FIRST_ROW)), at((40., 60.)), cx);
     assert_eq!(selected.trim_end(), "Name\n\nTone\n\nSer");
 }
 

@@ -6,6 +6,7 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::str::FromStr;
 
+use ensemblr_base::same_name;
 use ensemblr_client::{Client, ProjectInfo, SessionSummary, WorkspaceSummary};
 use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 
@@ -113,10 +114,9 @@ where
     if let Some((id, _)) = candidates.clone().find(|(id, _)| id.to_string() == lowered) {
         return Ok(id);
     }
-    let folded = typed.to_uppercase();
     let named: Vec<Id> = candidates
         .clone()
-        .filter(|(_, name)| name.to_uppercase() == folded)
+        .filter(|(_, name)| same_name(name, typed))
         .map(|(id, _)| id)
         .collect();
     let matching = if named.is_empty() {
@@ -170,6 +170,7 @@ mod tests {
             workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a1", "Dvořák"),
             workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a2", "Élan"),
             workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a3", "ΟΣ"),
+            workspace("0190f0e2-6c1e-7b1a-9f00-0000000000a4", "Straße"),
         ];
         let pick = |typed: &str| typed.parse::<WorkspaceRef>().unwrap().pick(&workspaces);
 
@@ -177,6 +178,7 @@ mod tests {
         assert_eq!(pick("élan").unwrap(), workspaces[1].id);
         assert_eq!(pick("οσ").unwrap(), workspaces[2].id);
         assert_eq!(pick("ος").unwrap(), workspaces[2].id);
+        assert_eq!(pick("STRAẞE").unwrap(), workspaces[3].id);
     }
 
     #[test]

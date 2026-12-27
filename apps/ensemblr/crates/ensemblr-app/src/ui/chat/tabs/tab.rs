@@ -10,7 +10,7 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -65,23 +65,6 @@ impl Render for DraggedPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         drag_chip(self.label.clone(), cx)
     }
-}
-
-/// What follows the pointer while a tab is dragged: its label on a chip.
-fn drag_chip(label: SharedString, cx: &App) -> Div {
-    div()
-        .max_w(px(220.))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .truncate()
-        .text_body()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .shadow_md()
-        .child(label)
 }
 
 /// A preview tab's leading or trailing drop half.

@@ -3,11 +3,11 @@
 //! as it is typed, the hosts a Task's proxy refused that nothing reaches
 //! yet, and the lines the pane says.
 
-use std::path::Path;
-
 use concierge_client::{NetworkSettings, ServerException, ServerHosts};
 use concierge_core::{HostAdvice, HostPattern};
 use ensemblr_lang::Msg;
+
+pub(crate) use ensemblr_ui::paths::shown_path;
 
 use crate::words::{msg, tr_with};
 
@@ -98,6 +98,23 @@ pub(crate) struct Hint {
     pub(crate) warning: bool,
 }
 
+/// Returns `advice` as the app's language words it.
+fn advice_text(advice: &HostAdvice) -> String {
+    match advice {
+        HostAdvice::ApexNotCovered { apex } => {
+            tr_with("settings-m-network-apex", &[("apex", apex.as_str().into())])
+        }
+        HostAdvice::SharedService { service } => tr_with(
+            "settings-m-network-shared-service",
+            &[("service", service.as_str().into())],
+        ),
+        HostAdvice::TopLevelDomain { domain } => tr_with(
+            "settings-m-network-top-level",
+            &[("domain", domain.as_str().into())],
+        ),
+    }
+}
+
 /// What adding `text` to `list` would do.
 pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> Entry {
     if text.trim().is_empty() {
@@ -105,7 +122,12 @@ pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> 
     }
     let pattern = match text.parse::<HostPattern>() {
         Ok(pattern) => pattern,
-        Err(error) => return Entry::Refused(format!("{error}.")),
+        Err(error) => {
+            return Entry::Refused(tr_with(
+                "settings-m-network-invalid",
+                &[("host", error.text.as_str().into())],
+            ));
+        }
     };
     if let Some(why) = already_reached(settings, list, &pattern) {
         return Entry::Refused(why);
@@ -119,7 +141,7 @@ pub(crate) fn check(settings: &NetworkSettings, list: &HostList, text: &str) -> 
         })
         .map(|advice| Hint {
             warning: !matches!(advice, HostAdvice::ApexNotCovered { .. }),
-            text: advice.to_string(),
+            text: advice_text(&advice),
         })
         .collect();
     Entry::Ready {
@@ -315,15 +337,6 @@ pub(crate) fn request(
 /// Whether the daemon can change the file `settings` came from.
 pub(crate) const fn editable(settings: &NetworkSettings) -> bool {
     settings.file.is_some() && settings.read_only.is_none() && settings.problem.is_none()
-}
-
-/// `path` with `home` at its start shown as `~`.
-pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
 }
 
 #[cfg(test)]

@@ -432,3 +432,21 @@ ui-trade-mark-label = 商標
 
 # The row's value. $number is the mark's number in the EU register, $owner its owner's name. Name the EU, and never use the ® symbol.
 ui-trade-mark-notice = Ensemblr は { $owner } の欧州連合登録商標です（登録番号 { $number }）。
+
+# Why signing in to Claude Code failed. `claude auth login` is a command: keep it as it is.
+# Its program, $program, is in none of the $directories directories searched.
+ui-claude-sign-in-not-found = { $directories } 個のディレクトリを探しましたが、{ $program } が見つかりませんでした。
+# Its program, the file $program, couldn't be started. $detail is the system's own message.
+ui-claude-sign-in-not-launched = { $program } を実行できませんでした: { $detail }
+# It ended with an exit code, having printed $said last.
+ui-claude-sign-in-exited-saying = サインインが完了しませんでした。もう一度お試しください。 (claude auth login、終了コード { $code }: { $said })
+# It ended with an exit code and printed nothing.
+ui-claude-sign-in-exited = サインインが完了しませんでした。もう一度お試しください。 (claude auth login、終了コード { $code })
+# It was stopped, having printed $said last.
+ui-claude-sign-in-stopped-saying = サインインが完了しませんでした。もう一度お試しください。 (claude auth login は停止されました: { $said })
+# It was stopped and had printed nothing.
+ui-claude-sign-in-stopped = サインインが完了しませんでした。もう一度お試しください。 (claude auth login は停止されました)
+# Nobody finished in the browser in time.
+ui-claude-sign-in-timed-out = { $minutes } 分以内にサインインが完了しなかったため、待機を終了しました。
+# Ensemblr can't tell how it ended. $detail is the system's own message.
+ui-claude-sign-in-lost-track = サインインの状態を確認できなくなりました: { $detail }

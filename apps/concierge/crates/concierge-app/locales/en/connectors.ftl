@@ -207,6 +207,9 @@ connectors-bridge-tip-no-links = Ensemblr Bridge. { $no_links }
 # Tooltip while the Bridge is Off. $names lists Projects.
 connectors-bridge-tip-off = The Ensemblr Bridge is Off for this Task. Turn it on to reach { $names }.
 
+# Tooltip before the daemon has said whether the Bridge is on for the Task. $names lists Projects.
+connectors-bridge-tip-pending = Linked to { $names }.
+
 # Tooltip while Ensemblr isn't running. $word says how Ensemblr is; $names lists Projects.
 connectors-bridge-tip-not-running = { $word }. This Task reaches { $names } once it runs.
 

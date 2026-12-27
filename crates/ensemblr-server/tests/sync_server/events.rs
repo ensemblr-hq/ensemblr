@@ -14,16 +14,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::MachineId;
 use ensemblr_event::Hlc;
+use ensemblr_server::testing::opaque;
 use ensemblr_server::{ByteSize, Clock as _};
 use ensemblr_sync::wire::{
-    ErrorKind, EventBatch, EventsStored, Held, MAX_PULL_EVENTS, MachineToken, PullRequest, Pulled,
-    WireEvent,
+    ErrorKind, EventBatch, EventsStored, MAX_PULL_EVENTS, MachineToken, Pulled, WireEvent,
 };
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::envelope::opaque;
-use crate::support::{PUSH_INTERVAL, TestServer, assert_none, machine};
+use crate::support::{PUSH_INTERVAL, TestServer, assert_none, machine, pull};
 
 const ADA: &str = "ada@example.com";
 const BOB: &str = "bob@example.com";
@@ -69,26 +68,6 @@ fn push(
     server.run(server.client().push_events(token, &EventBatch { events }))
 }
 
-fn pull(server: &TestServer, token: &MachineToken, holds: &[(MachineId, u64)]) -> Pulled {
-    let holds = holds
-        .iter()
-        .map(|(machine, sequence)| Held {
-            machine: *machine,
-            sequence: *sequence,
-        })
-        .collect();
-    server
-        .run(server.client().pull(
-            token,
-            &PullRequest {
-                holds,
-                shared_applied: None,
-                removed_after: None,
-            },
-        ))
-        .unwrap()
-}
-
 fn sequences(pulled: &Pulled, machine: MachineId) -> Vec<u64> {
     pulled
         .events
@@ -111,7 +90,7 @@ fn a_machines_events_are_pulled_by_the_other_with_their_payload_untouched() {
     let stored = push(&server, &ada, sent.clone()).unwrap();
 
     assert_eq!(stored, EventsStored { held: 3 });
-    let pulled = pull(&server, &bob, &[]);
+    let pulled = pull(&server, &bob, None, &[]);
     assert_eq!(pulled.events, sent);
     assert!(!pulled.more);
     assert_eq!(pulled.yours, 0);
@@ -125,12 +104,12 @@ fn a_pull_answers_how_far_the_server_holds_the_askers_own_events() {
     push(&server, &ada, events(&server, machine(1), 1..=2)).unwrap();
     push(&server, &bob, events(&server, machine(2), 1..=4)).unwrap();
 
-    let pulled = pull(&server, &bob, &[]);
+    let pulled = pull(&server, &bob, None, &[]);
 
     assert_eq!(pulled.yours, 4);
     assert_eq!(sequences(&pulled, machine(1)), [1, 2]);
     assert!(sequences(&pulled, machine(2)).is_empty(), "never its own");
-    assert_eq!(pull(&server, &ada, &[]).yours, 2);
+    assert_eq!(pull(&server, &ada, None, &[]).yours, 2);
 }
 
 #[test]
@@ -142,20 +121,20 @@ fn a_pull_leaves_out_what_the_machine_says_it_holds() {
     push(&server, &ada, events(&server, machine(1), 1..=5)).unwrap();
     push(&server, &cy, events(&server, machine(3), 1..=2)).unwrap();
 
-    let pulled = pull(&server, &bob, &[(machine(1), 3), (machine(3), 2)]);
+    let pulled = pull(&server, &bob, None, &[(machine(1), 3), (machine(3), 2)]);
 
     assert_eq!(sequences(&pulled, machine(1)), [4, 5]);
     assert_none(&sequences(&pulled, machine(3)));
 }
 
+/// Ada writes, then Cy, then Ada again, so a page boundary falls inside Ada's
+/// second run.
 #[test]
 fn a_long_log_comes_down_in_pages_each_machines_events_unbroken() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));
     let bob = server.machine_token(ADA, machine(2));
     let cy = server.machine_token(ADA, machine(3));
-    // Ada writes, then Cy, then Ada again, so a page boundary falls inside
-    // Ada's second run.
     push(&server, &ada, events(&server, machine(1), 1..=600)).unwrap();
     push(&server, &cy, events(&server, machine(3), 1..=300)).unwrap();
     push(&server, &ada, events(&server, machine(1), 601..=1200)).unwrap();
@@ -164,7 +143,7 @@ fn a_long_log_comes_down_in_pages_each_machines_events_unbroken() {
     let mut pages = Vec::new();
     loop {
         let holds: Vec<_> = held.iter().map(|(machine, n)| (*machine, *n)).collect();
-        let page = pull(&server, &bob, &holds);
+        let page = pull(&server, &bob, None, &holds);
         for event in &page.events {
             let next = held.entry(event.machine).or_default();
             assert_eq!(
@@ -208,7 +187,10 @@ fn a_batch_sent_again_is_held_once() {
         push(&server, &ada, Vec::new()).unwrap(),
         EventsStored { held: 3 }
     );
-    assert_eq!(sequences(&pull(&server, &bob, &[]), machine(1)), [1, 2, 3]);
+    assert_eq!(
+        sequences(&pull(&server, &bob, None, &[]), machine(1)),
+        [1, 2, 3]
+    );
 }
 
 #[test]
@@ -223,7 +205,10 @@ fn an_event_held_with_other_contents_is_a_conflict_and_the_batch_is_dropped() {
     let error = push(&server, &ada, batch).unwrap_err();
 
     assert_eq!(error.kind(), Some(ErrorKind::EventConflict));
-    assert_eq!(sequences(&pull(&server, &bob, &[]), machine(1)), [1, 2]);
+    assert_eq!(
+        sequences(&pull(&server, &bob, None, &[]), machine(1)),
+        [1, 2]
+    );
 }
 
 #[test]
@@ -252,12 +237,13 @@ fn a_batch_that_skips_events_is_a_gap_that_names_the_one_expected() {
     .unwrap_err();
     assert_eq!(in_the_middle.kind(), Some(ErrorKind::EventGap));
     assert_eq!(
-        sequences(&pull(&server, &bob, &[]), machine(1)),
+        sequences(&pull(&server, &bob, None, &[]), machine(1)),
         [1],
         "all or nothing"
     );
 }
 
+/// Once the clock moves, the stamp is fifty seconds ahead, which is allowed.
 #[test]
 fn an_event_stamped_too_far_ahead_refuses_the_whole_batch_until_the_clock_catches_up() {
     let server = TestServer::start();
@@ -271,11 +257,10 @@ fn an_event_stamped_too_far_ahead_refuses_the_whole_batch_until_the_clock_catche
     assert_eq!(error.kind(), Some(ErrorKind::ClockAhead));
     assert!(error.to_string().contains("90 seconds ahead"), "{error}");
     assert!(
-        pull(&server, &bob, &[]).events.is_empty(),
+        pull(&server, &bob, None, &[]).events.is_empty(),
         "nothing was kept"
     );
     server.clock.advance(Duration::from_secs(40));
-    // Fifty seconds ahead now, which is allowed.
     assert_eq!(
         push(&server, &ada, batch).unwrap(),
         EventsStored { held: 2 }
@@ -334,10 +319,10 @@ fn another_accounts_events_are_never_seen() {
     push(&server, &ada, events(&server, machine(1), 1..=2)).unwrap();
     push(&server, &bob, events(&server, machine(2), 1..=1)).unwrap();
 
-    let seen = pull(&server, &bob, &[]);
+    let seen = pull(&server, &bob, None, &[]);
     assert_none(&seen.events);
     assert_eq!(seen.yours, 1);
-    let named = pull(&server, &bob, &[(machine(1), 0)]);
+    let named = pull(&server, &bob, None, &[(machine(1), 0)]);
     assert_none(&named.events);
 }
 
@@ -352,7 +337,10 @@ fn a_signed_out_machines_events_stay_for_the_others() {
         .run(server.client().sign_out_machine(&bob, machine(1)))
         .unwrap();
 
-    assert_eq!(sequences(&pull(&server, &bob, &[]), machine(1)), [1, 2]);
+    assert_eq!(
+        sequences(&pull(&server, &bob, None, &[]), machine(1)),
+        [1, 2]
+    );
 }
 
 #[test]

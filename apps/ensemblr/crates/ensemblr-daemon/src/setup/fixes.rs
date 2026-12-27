@@ -193,9 +193,8 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Off
                 url: PI_PROVIDERS.to_owned(),
             }],
         ),
-        Readiness::ProbeTimedOut | Readiness::ModelsUnreadable => {
-            failed(HarnessProblem::ProbeTimedOut, Vec::new())
-        }
+        Readiness::ProbeTimedOut => failed(HarnessProblem::ProbeTimedOut, Vec::new()),
+        Readiness::ModelsUnreadable => failed(HarnessProblem::ModelsUnreadable, Vec::new()),
     }
 }
 
@@ -240,14 +239,11 @@ fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> V
 /// The Install a Harness has on macOS, and who it comes from.
 fn install_plan(harness: HarnessId) -> Option<(&'static InstallPlan, &'static str)> {
     match harness {
-        HarnessId::ClaudeCode => Some((&CLAUDE_PLAN, "Anthropic's installer")),
-        HarnessId::Codex => Some((&CODEX_PLAN, "OpenAI's installer")),
+        HarnessId::ClaudeCode => Some((&ensemblr_claude::INSTALL_PLAN, "Anthropic's installer")),
+        HarnessId::Codex => Some((&ensemblr_codex::INSTALL_PLAN, "OpenAI's installer")),
         HarnessId::Pi | HarnessId::Fake => None,
     }
 }
-
-const CLAUDE_PLAN: InstallPlan = ensemblr_claude::INSTALL_PLAN;
-const CODEX_PLAN: InstallPlan = ensemblr_codex::INSTALL_PLAN;
 
 /// The fix for a Harness that isn't signed in: the Sign-in the daemon runs
 /// for Claude Code and Codex, or Pi's provider documentation.
@@ -326,6 +322,22 @@ mod tests {
             program: Some(PathBuf::from("/bin/codex")),
             can_branch: false,
         }
+    }
+
+    #[test]
+    fn a_harness_whose_models_cant_be_read_isnt_called_timed_out() {
+        let outcome = harness(
+            HarnessId::Codex,
+            Some(&info(HarnessId::Codex, Readiness::ModelsUnreadable)),
+            Offer { brew: true },
+        );
+
+        assert_eq!(
+            outcome.state,
+            CheckState::Failed(CheckProblem::Harness {
+                problem: HarnessProblem::ModelsUnreadable
+            })
+        );
     }
 
     #[test]

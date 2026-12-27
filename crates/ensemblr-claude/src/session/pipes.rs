@@ -4,9 +4,9 @@
 //! stdout reader never waits on stdin to keep reading.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
-use ensemblr_harness::{Event, Lines, PermissionDecision, PermissionRequestId};
+use ensemblr_harness::{Event, Lines, PermissionDecision, PermissionRequestId, lock};
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -168,11 +168,6 @@ fn queue(stdin: &mpsc::WeakUnboundedSender<String>, line: String) -> bool {
     stdin
         .upgrade()
         .is_some_and(|stdin| stdin.send(line).is_ok())
-}
-
-/// Locks `mutex`, taking its data back from a holder that panicked.
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]

@@ -231,7 +231,7 @@ Plan Mode and Read only refuse a Connector tool they can't show is safe. To vouc
 
 Builds, test runs and installs can slow a machine that runs several agents. The compute queue runs these heavy commands through a small number of slots, one at a time by default, so the computer stays usable.
 
-An agent that tries a heavy command in its shell is refused with an instruction to run it through the `run_queued` control tool instead. The tool starts the command as a queue job and returns its result. Built-in heavy commands include test runners (`cargo test`, `vitest`, `jest`, `pytest`, `go test`), compilers and checkers (`cargo build`, `cargo check`, `cargo clippy`, `tsc`, `make`, `gradle`, `xcodebuild`), bundlers (`vite build`, `webpack`, `next build`), package builds and installs, and Nix builds. A `just` recipe isn't heavy unless you add it.
+An agent that tries a heavy command in its shell, or in shell code that a context-mode tool runs, is refused with an instruction to run it through the `run_queued` control tool instead. The tool starts the command as a queue job and returns its result. Built-in heavy commands include test runners (`cargo test`, `vitest`, `jest`, `pytest`, `go test`), compilers and checkers (`cargo build`, `cargo check`, `cargo clippy`, `tsc`, `make`, `gradle`, `xcodebuild`), bundlers (`vite build`, `webpack`, `next build`), package builds and installs, and Nix builds. A `just` recipe isn't heavy unless you add it.
 
 Plan Mode refuses `run_queued` outright, because running a job isn't reading.
 

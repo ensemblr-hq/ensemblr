@@ -34,6 +34,7 @@ chrono.workspace = true
 clap.workspace = true
 ensemblr-base.workspace = true
 ensemblr-event.workspace = true
+ensemblr-host.workspace = true
 ensemblr-sync.workspace = true
 form_urlencoded.workspace = true
 futures-util.workspace = true
@@ -57,13 +58,13 @@ tokio = { workspace = true, features = [
 ] }
 toml.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 uuid.workspace = true
 
 # `testing`: a server for other crates' tests, Concierge's compatibility
 # tests and Ensemblr's daemon's (phase 16).
 tempfile = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, optional = true }
+tokio-util = { workspace = true, features = ["io"] }
 ureq = { workspace = true, optional = true, features = ["json"] }
 
 [dev-dependencies]

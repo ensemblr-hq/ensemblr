@@ -13,6 +13,8 @@ pub(crate) mod avatar;
 pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
+#[cfg(test)]
+mod contrast;
 pub(crate) mod control;
 pub(crate) mod create_from;
 pub(crate) mod cutover;
@@ -28,6 +30,7 @@ pub(crate) mod folder_browser;
 pub(crate) mod forge_mark;
 pub(crate) mod history;
 pub(crate) mod integrations;
+pub(crate) mod issue_links;
 mod keyboard;
 pub(crate) mod lockup;
 pub(crate) mod main_window;

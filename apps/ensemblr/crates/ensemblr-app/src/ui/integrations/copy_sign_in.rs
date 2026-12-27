@@ -185,7 +185,10 @@ pub(crate) struct SignInView {
 }
 
 impl SignInView {
-    /// Selects Kaneo `account` with `label` and `expires_at`; `cx` redraws the dialog.
+    /// Selects Kaneo `account` with `label` and `expires_at`, and keeps only
+    /// the targets outside the edited Environment's Fleet, which shares its
+    /// accounts itself and so would be offered no sign-in; `cx` redraws the
+    /// dialog.
     pub(crate) fn prefer_kaneo(
         &mut self,
         account: ensemblr_core::integrations::KaneoAccountId,
@@ -198,8 +201,31 @@ impl SignInView {
             label,
             expires_at,
         });
+        self.keep_targets_outside_the_fleet(cx);
         self.offer(cx);
         cx.notify();
+    }
+
+    /// Drops the targets in the source's Fleet, and picks the first one left
+    /// when the picked one went; `cx` reads the Fleet and asks the new
+    /// target where it keeps secrets.
+    fn keep_targets_outside_the_fleet(&mut self, cx: &mut Context<'_, Self>) {
+        let view = self.route.app.read(cx).fleet().view.as_ref();
+        let from = self.route.from.id;
+        self.route
+            .targets
+            .retain(|to| !copy::same_fleet(view, from, to.id));
+        if self
+            .route
+            .targets
+            .iter()
+            .any(|to| Some(to.id) == self.route.selected)
+        {
+            return;
+        }
+        self.route.selected = self.route.targets.first().map(|to| to.id);
+        self.file_store = None;
+        self.ask_store(cx);
     }
 
     /// The dialog for `route`; `window` builds the GitLab host field, which
@@ -263,9 +289,8 @@ impl SignInView {
             let _gone = this.update(cx, |this, cx| {
                 this.loaded = true;
                 if let Some(Ok(found)) = found {
-                    let gone =
-                        select_sign_ins(found.what.clone(), this.preferred.as_ref()).is_empty();
-                    this.held = found.what;
+                    let gone = select_sign_ins(found.clone(), this.preferred.as_ref()).is_empty();
+                    this.held = found;
                     this.chosen = 0;
                     this.offer(cx);
                     this.nothing_to_copy = this.preferred.is_some() && gone;

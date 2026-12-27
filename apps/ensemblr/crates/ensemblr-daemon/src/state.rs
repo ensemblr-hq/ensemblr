@@ -78,8 +78,6 @@ pub(crate) struct Held {
 /// A setup script that is running.
 #[derive(Debug)]
 pub(crate) struct Running {
-    /// The process group it leads, once it started.
-    pub(crate) leader: Option<u32>,
     /// The task waiting for it.
     pub(crate) task: AbortHandle,
 }

@@ -35,7 +35,6 @@ pub enum Changes {
 /// One file a turn made or changed, as a tile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileTile {
-    /// The file.
     pub path: PathBuf,
     /// Its name as the tile shows it.
     pub name: SharedString,
@@ -115,10 +114,7 @@ impl FileDiff {
     /// Returns this file's name without its parent folders.
     #[must_use]
     pub fn name(&self) -> SharedString {
-        let (_, name) = self
-            .path
-            .rsplit_once('/')
-            .unwrap_or(("", self.path.as_ref()));
+        let name = self.path.rsplit('/').next().unwrap_or_default();
         name.to_owned().into()
     }
 
@@ -189,7 +185,6 @@ fn chip_prefix(
 pub struct DiffLine {
     /// Which side it is on.
     pub side: DiffSide,
-    /// Its text.
     pub text: SharedString,
 }
 

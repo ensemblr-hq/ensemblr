@@ -7,6 +7,7 @@ mod lifecycle;
 mod machine;
 mod moves;
 mod pickup;
+mod pickup_links;
 mod pickup_machine;
 mod pickup_sources;
 mod pickup_starts;

@@ -5,7 +5,7 @@
 //! cascades; scope refuses deadlocks; reviews; the questionnaire; plans;
 //! the reads and records.
 
-use std::ffi::OsString;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,23 +16,20 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_event::Subject;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
-use ensemblr_protocol::{
-    Failure, NewSession, NewWorkspace, QuestionAnswer, QuestionReply, Request, Response,
-    SourceRequest,
-};
+use ensemblr_protocol::{Failure, NewSession, QuestionAnswer, QuestionReply, Request, Response};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::{self, Fixture};
 use crate::shared::Shared;
-use crate::{ops, sessions, spawn, workspaces};
+use crate::{ops, sessions, workspaces};
 
 mod activity;
 mod automation;
@@ -47,8 +44,12 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// minute.
 const RATE: f64 = 10.0;
 
-const SCRIPTS: [(&str, &str); 3] = [
+const SCRIPTS: [(&str, &str); 4] = [
     ("hello", r#"{"step":"text","literal":"Hello."}"#),
+    (
+        "unstartable",
+        "{\"step\":\"script\",\"name\":\"unstartable\",\"version\":1,\"start_failure\":{\"cause\":\"unready\",\"exit\":9,\"stderr\":\"No start\"},\"resume_failure\":{\"cause\":\"not_found\",\"stderr\":\"No start\"}}\n{\"step\":\"text\",\"literal\":\"Never.\"}",
+    ),
     (
         "long",
         "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":600000}\n{\"step\":\"text\",\"literal\":\"Done.\"}",
@@ -57,15 +58,6 @@ const SCRIPTS: [(&str, &str); 3] = [
         "control",
         r#"{"step":"tool","name":"mcp__ensemblr__ensemblr_get_workspace_status","input":{},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
     ),
-];
-
-const GIT_ENV: [(&str, &str); 6] = [
-    ("GIT_CONFIG_GLOBAL", "/dev/null"),
-    ("GIT_CONFIG_NOSYSTEM", "1"),
-    ("GIT_AUTHOR_NAME", "Test"),
-    ("GIT_AUTHOR_EMAIL", "test@example.com"),
-    ("GIT_COMMITTER_NAME", "Test"),
-    ("GIT_COMMITTER_EMAIL", "test@example.com"),
 ];
 
 fn fake() -> FakeConfig {
@@ -82,25 +74,25 @@ fn fake() -> FakeConfig {
     }
 }
 
+/// The config of the shared fixture under `top`, with the stock fake Harness.
 fn config(top: &Path) -> Config {
     Config {
-        gh: top.join("no-gh"),
-        git_env: GIT_ENV
-            .iter()
-            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
-            .collect(),
-        harnesses: false,
         fake: Some(fake()),
-        ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
+        ..fixture::config(top)
     }
 }
 
 /// A daemon's state on the fake with one Workspace, in a temporary
-/// directory.
-struct World {
-    temp: tempfile::TempDir,
-    shared: Arc<Shared>,
-    workspace: WorkspaceId,
+/// directory: the control tests' fixture, whose fields it reads through.
+struct World(Fixture);
+
+impl Deref for World {
+    type Target = Fixture;
+
+    /// The fixture underneath.
+    fn deref(&self) -> &Fixture {
+        &self.0
+    }
 }
 
 /// Opens the conversation fixture on the stock fake Harness.
@@ -108,53 +100,9 @@ async fn world() -> World {
     world_with_fake(fake()).await
 }
 
-/// Opens the conversation fixture with a caller-selected fake Harness.
+/// Opens the conversation fixture on the `fake` Harness.
 async fn world_with_fake(fake: FakeConfig) -> World {
-    let temp = tempfile::tempdir().unwrap();
-    let top = temp.path().to_owned();
-    let root = top.join("repo");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("README.md"), "# repo\n").unwrap();
-    let config = Config {
-        fake: Some(fake),
-        ..config(&top)
-    };
-    let made = spawn::script(
-        &config,
-        "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",
-    )
-    .current_dir(&root)
-    .envs(config.git_env.iter().map(|(name, value)| (name, value)))
-    .status()
-    .await
-    .unwrap();
-    assert!(made.success());
-    let shared = Shared::open(config).unwrap();
-    let Ok(Response::Project { project }) =
-        ops::handle(&shared, Request::AddProject { path: root }).await
-    else {
-        panic!("no Project");
-    };
-    let created = ops::handle(
-        &shared,
-        Request::CreateWorkspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        }),
-    )
-    .await;
-    let Ok(Response::Workspace { summary, .. }) = created else {
-        panic!("{created:?}");
-    };
-    World {
-        temp,
-        shared,
-        workspace: summary.id,
-    }
+    World(Fixture::with_config(|config| config.fake = Some(fake)).await)
 }
 
 impl World {
@@ -252,10 +200,42 @@ impl World {
             .clone()
     }
 
-    fn close(self) -> tempfile::TempDir {
-        self.shared.close();
-        self.temp
+    /// Until `session` has a questionnaire waiting, or, with `waiting` false,
+    /// none.
+    async fn until_asked(&self, session: SessionId, waiting: bool) {
+        let what = if waiting {
+            "the question shows"
+        } else {
+            "the question goes"
+        };
+        self.until(what, |shared| {
+            let detail = shared.live.hub.session(session).unwrap().detail();
+            detail.questions.is_empty() != waiting
+        })
+        .await;
     }
+
+    /// Stops the daemon and removes its directory.
+    fn close(self) {
+        drop(self);
+    }
+}
+
+/// The daemon state of `world` reopened, so every Session is stopped.
+fn restarted(mut world: World) -> World {
+    world.shared.close();
+    world.0.shared = Shared::open(config(world.temp.path())).unwrap();
+    world
+}
+
+/// A secret `value` that `world` redacts everywhere.
+fn remember(world: &World, value: &str) {
+    let secret = ensemblr_secrets::Secret::from(value.to_owned());
+    world
+        .shared
+        .integrations
+        .secrets
+        .remember(world.workspace, &[("API_KEY".to_owned(), secret)]);
 }
 
 /// Parses `args` for `op` as the server does, then runs the handler.
@@ -704,14 +684,7 @@ async fn a_review_is_one_per_caller_and_stays_a_review_after_a_restart() {
     let review = id(&opened["agentSessionId"]);
     assert_eq!(world.record(review).lineage.spawn, Some(SpawnKind::Review));
     assert_eq!(world.record(review).lineage.depth, 0);
-    let workspace = world.workspace;
-    let temp = world.close();
-    let shared = Shared::open(config(temp.path())).unwrap();
-    let world = World {
-        temp,
-        shared,
-        workspace,
-    };
+    let world = restarted(world);
     assert_eq!(
         world.record(review).lineage.spawn,
         Some(SpawnKind::Review),
@@ -792,18 +765,7 @@ async fn a_questionnaire_waits_for_its_answer_and_one_waits_at_a_time() {
         Op::AskUserQuestion,
         questions(&header),
     ));
-    world
-        .until("the question shows", |shared| {
-            !shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, true).await;
     let shown = world.detail(root).questions[0].clone();
     assert_eq!(
         shown.questions[0].header.chars().count(),
@@ -858,33 +820,11 @@ async fn a_questionnaire_whose_caller_goes_away_is_withdrawn() {
         Op::AskUserQuestion,
         questions("Parser"),
     ));
-    world
-        .until("the question shows", |shared| {
-            !shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, true).await;
 
     asking.abort();
 
-    world
-        .until("the question goes", |shared| {
-            shared
-                .live
-                .hub
-                .session(root)
-                .unwrap()
-                .detail()
-                .questions
-                .is_empty()
-        })
-        .await;
+    world.until_asked(root, false).await;
     world.close();
 }
 
@@ -1075,13 +1015,11 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
             spelling: Spelling::Mcp,
         })
         .unwrap();
-    // `fake/hello` answers "Hello.", a secret of another Workspace here.
     let secret = ensemblr_secrets::Secret::from("Hello.".to_owned());
     world
         .shared
         .integrations
         .secrets
-        .redaction
         .remember(elsewhere, &[("API_KEY".to_owned(), secret)]);
     let prompt = format!("env says ENSEMBLR_CONTROL_TOKEN={}", token.hex());
     let root = world.root("fake/hello", None, Some(&prompt)).await;
@@ -1120,5 +1058,389 @@ async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
         );
     }
     assert!(!page.to_string().contains("Hello."), "{page}");
+    world.close();
+}
+
+/// A terminal of `world`'s Workspace, whose tabs are roots, and a Concierge
+/// Task, which may start a conversation in one.
+fn tab_origins(world: &World) -> (Origin, Origin) {
+    let terminal = Origin {
+        kind: OriginKind::Terminal {
+            tree: format!("ws:{}:test", world.workspace),
+        },
+        workspace: Some(world.workspace),
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: Spelling::Mcp,
+    };
+    let concierge = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Plan".to_owned(),
+            lease: ensemblr_control::LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
+        },
+        workspace: None,
+        ..terminal.clone()
+    };
+    (terminal, concierge)
+}
+
+#[tokio::test]
+async fn a_tab_whose_harness_failed_to_start_in_plan_mode_takes_the_conversation_again() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+    let tab = world
+        .call(&terminal, Op::SpawnChatTab, json!({}))
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let workspace = world.workspace;
+    let start = |model: &str| {
+        json!({
+            "prompt": "Work.",
+            "model": model,
+            "workspaceId": workspace.to_string(),
+            "chatTabId": tab.to_string(),
+            "planMode": true,
+        })
+    };
+
+    let failed = world
+        .call(&concierge, Op::StartConversation, start("fake/unstartable"))
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    world
+        .until("the mode notice is stored", |shared| {
+            sessions::timeline_end(shared, tab).seq == 1
+        })
+        .await;
+    world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await
+        .unwrap();
+
+    assert!(world.record(tab).modes.plan);
+    world.settled(tab).await;
+    let world = restarted(world);
+    let used = world
+        .call(&concierge, Op::StartConversation, start("fake/hello"))
+        .await;
+    assert_eq!(code(&used), Some(Code::DeniedScope), "{used:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_conversation_started_in_an_empty_tab_takes_the_modes_the_concierge_asks_for() {
+    let world = world().await;
+    let (terminal, concierge) = tab_origins(&world);
+
+    for (asked, modes) in [
+        (
+            "planMode",
+            SessionModes {
+                plan: true,
+                afk: false,
+            },
+        ),
+        (
+            "afkMode",
+            SessionModes {
+                plan: false,
+                afk: true,
+            },
+        ),
+    ] {
+        let tab = world
+            .call(&terminal, Op::SpawnChatTab, json!({}))
+            .await
+            .unwrap();
+        let tab = id(&tab["chatTabId"]);
+        let mut args = json!({
+            "prompt": "Work.",
+            "model": "fake/hello",
+            "workspaceId": world.workspace.to_string(),
+            "chatTabId": tab.to_string(),
+        });
+        args[asked] = json!(true);
+
+        world
+            .call(&concierge, Op::StartConversation, args)
+            .await
+            .unwrap();
+
+        assert_eq!(world.record(tab).modes, modes, "{asked}");
+    }
+    world.close();
+}
+
+#[tokio::test]
+async fn a_peer_is_refused_the_callers_own_empty_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap();
+    let tab = id(&tab["chatTabId"]);
+
+    let refused = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Work.", "title": "Peer", "peer": true, "chatTabId": tab.to_string()}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::InvalidArgs), "{refused:?}");
+    assert_eq!(sessions::timeline_end(&world.shared, tab).seq, 0);
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_still_replaces_the_daemons_own_name_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_leaves_an_agents_name_the_user_chose_again_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let named = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Parser"}))
+        .await
+        .unwrap();
+    assert_eq!(named["applied"], true, "{named}");
+    for name in ["Review", "Parser"] {
+        let request = Request::RenameSession {
+            session: root,
+            name: name.to_owned(),
+        };
+        ops::handle(&world.shared, request).await.unwrap();
+    }
+    let world = restarted(world);
+
+    let refused = world
+        .call(&world.origin(root), Op::SetName, json!({"title": "Theirs"}))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (&refused["applied"], &refused["title"]),
+        (&json!(false), &json!("Parser"))
+    );
+    assert_eq!(world.record(root).name.as_deref(), Some("Parser"));
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_does_not_blame_the_user_when_it_cannot_read_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE local_settings", [])?;
+            Ok(())
+        })
+        .unwrap();
+
+    let refused = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_timeline_that_cannot_be_read_is_a_failure_not_an_empty_report() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let child = world.child(root, "fake/hello").await;
+    world.settled(child).await;
+    let me = world.origin(root);
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute("DROP TABLE timeline", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let target = child.to_string();
+
+    for (op, args) in [
+        (Op::GetLastMessage, json!({"agentSessionId": target})),
+        (
+            Op::ReadConversation,
+            json!({"agentSessionId": target, "ordinal": 1}),
+        ),
+        (Op::ReadConversation, json!({"agentSessionId": target})),
+    ] {
+        let refused = world.call(&me, op, args).await;
+        assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    }
+    let waited = world
+        .call(&me, Op::WaitForAgents, json!({"timeoutMs": 5000}))
+        .await
+        .unwrap();
+    assert!(
+        waited["completed"][0]["reportError"].is_string(),
+        "{waited}"
+    );
+    assert!(
+        waited["completed"][0].get("lastMessage").is_none(),
+        "{waited}"
+    );
+    world.close();
+}
+
+/// Makes `world`'s store refuse to keep who named a tab, or lets it again
+/// when `refuse` is false.
+fn refuse_given_names(world: &World, refuse: bool) {
+    let statement = if refuse {
+        "CREATE TRIGGER no_given_names BEFORE INSERT ON local_settings \
+         WHEN NEW.key LIKE 'tab_name/%' BEGIN SELECT RAISE(ABORT, 'no'); END"
+    } else {
+        "DROP TRIGGER no_given_names"
+    };
+    world
+        .shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(statement, [])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn set_name_renames_nothing_when_it_cannot_keep_who_named_the_tab() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let title = json!({"title": "Parser fix"});
+    refuse_given_names(&world, true);
+
+    let refused = world.call(&me, Op::SetName, title.clone()).await;
+
+    assert_eq!(code(&refused), Some(Code::Internal), "{refused:?}");
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+    let retried = world.call(&me, Op::SetName, title).await.unwrap();
+    assert_eq!(retried["applied"], true, "{retried}");
+    world.close();
+}
+
+#[tokio::test]
+async fn a_first_message_names_no_tab_when_it_cannot_keep_who_named_it() {
+    let world = world().await;
+    refuse_given_names(&world, true);
+    let root = world.root("fake/hello", None, Some("Fix the parser")).await;
+    world.settled(root).await;
+    assert_eq!(world.record(root).name, None);
+    refuse_given_names(&world, false);
+
+    let named = world
+        .call(
+            &world.origin(root),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_of_a_tab_whose_harness_first_failed_to_start() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let me = world.origin(root);
+    let tab = world.call(&me, Op::SpawnChatTab, json!({})).await.unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let failed = world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({
+                "prompt": "Work.",
+                "title": "Parser",
+                "model": "fake/unstartable",
+                "chatTabId": tab.to_string(),
+            }),
+        )
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(world.record(tab).name.as_deref(), Some("Parser"));
+    world
+        .call(
+            &me,
+            Op::StartConversation,
+            json!({"prompt": "Work.", "model": "fake/hello", "chatTabId": tab.to_string()}),
+        )
+        .await
+        .unwrap();
+    let world = restarted(world);
+
+    let named = world
+        .call(
+            &world.origin(tab),
+            Op::SetName,
+            json!({"title": "Parser fix"}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
+    world.close();
+}
+
+#[tokio::test]
+async fn set_name_replaces_the_title_a_tab_was_opened_with_after_a_restart() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let tab = world
+        .call(
+            &world.origin(root),
+            Op::SpawnChatTab,
+            json!({"title": "Later"}),
+        )
+        .await
+        .unwrap();
+    let tab = id(&tab["chatTabId"]);
+    let world = restarted(world);
+
+    let named = world
+        .call(&world.origin(tab), Op::SetName, json!({"title": "Now"}))
+        .await
+        .unwrap();
+
+    assert_eq!(named["applied"], true, "{named}");
     world.close();
 }

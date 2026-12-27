@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{BlobPlace, BlockReason, Client, ClientError, MediaProblem};
 use ensemblr_core::SessionId;
-use ensemblr_ui::markdown::{Media, Resolver, Resolving, is_web, name_of};
+use ensemblr_ui::markdown::{Media, Resolver, Resolving, is_web};
 use gpui::{App, SharedString};
 
 use crate::runtime::Io;
@@ -68,17 +68,17 @@ impl SessionPictures {
                         Some(Ok(path)) => Media::file(path),
                         Some(Err(error)) => {
                             tracing::warn!(%error, "couldn't fetch a picture in an answer");
-                            unasked(&reference)
+                            Media::unasked(&reference, UNASKED)
                         }
-                        None => unasked(&reference),
+                        None => Media::unasked(&reference, UNASKED),
                     }
                 }
                 Some(Ok(media)) => shown(media, &reference),
                 Some(Err(error)) => {
                     tracing::warn!(%error, "couldn't resolve a picture in an answer");
-                    unasked(&reference)
+                    Media::unasked(&reference, UNASKED)
                 }
-                None => unasked(&reference),
+                None => Media::unasked(&reference, UNASKED),
             }
         })
     }
@@ -115,15 +115,6 @@ pub(crate) fn shown(media: ensemblr_client::Media, reference: &str) -> Media {
         },
         ensemblr_client::Media::Pending => Media::Pending,
         ensemblr_client::Media::Link => Media::Link,
-    }
-}
-
-/// The placeholder of a picture the daemon couldn't be asked about.
-fn unasked(reference: &str) -> Media {
-    Media::Blocked {
-        name: name_of(reference).into(),
-        reason: UNASKED.into(),
-        load: false,
     }
 }
 

@@ -2,30 +2,13 @@
 //! (ADR 0251), for the Linear view, the script and an automation run's
 //! `createWorkspace`: none or two matching accounts is a refusal.
 
-use ensemblr_control::{Code, Op, Origin, OriginKind};
-use ensemblr_core::control::Lineage;
-use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
-use ensemblr_policy::Spelling;
+use ensemblr_control::{Code, Op};
 use ensemblr_protocol::{Failure, IntegrationsFailure};
 use serde_json::json;
 
 use super::{sign_in, world};
+use crate::control::run_of;
 use crate::integrations::linear::work_on_issue::identify;
-
-/// An automation run's origin for `project`, with no Workspace of its own.
-fn run_of(project: ProjectId) -> Origin {
-    Origin {
-        kind: OriginKind::Automation {
-            project,
-            automation: AutomationName::new("factory-dispatch").unwrap(),
-            run: AutomationRunId::from_uuid(uuid::Uuid::from_u128(1)),
-        },
-        workspace: None,
-        lineage: Lineage::ROOT,
-        has_chat_tab: false,
-        spelling: Spelling::Bare,
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_identifier_resolves_to_its_one_account_and_none_or_two_is_refused() {

@@ -1,5 +1,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::state::app::tests::connected;
+use concierge_core::front_matter_value as front;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -7,7 +9,7 @@ use tokio::runtime::Runtime;
 use super::{Phase, SkillsModel};
 use crate::model::skills::TEMPLATE;
 use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use crate::state::app::AppState;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 
 /// One Concierge Skill as the fake keeps it: name, description, on or off.
@@ -21,7 +23,8 @@ fn skill(name: &str, description: &str, enabled: bool) -> Skill {
 fn list(skills: &[Skill]) -> Value {
     json!({
         "concierge": skills.iter().map(|(name, description, enabled)| {
-            json!({"name": name, "description": description, "enabled": enabled})
+            json!({"name": name, "description": description, "enabled": enabled,
+                "account": "this-machine"})
         }).collect::<Vec<_>>(),
         "directory": "/data/concierge/skills",
         "harnesses": [{
@@ -38,14 +41,6 @@ fn list(skills: &[Skill]) -> Value {
 
 fn skills(list: &Value) -> Value {
     json!({"ok": {"type": "skills", "skills": list}})
-}
-
-/// The value of `key:` in a SKILL.md's front matter.
-fn front(text: &str, key: &str) -> Option<String> {
-    text.lines()
-        .find_map(|line| line.strip_prefix(&format!("{key}:")))
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
 }
 
 /// A daemon that keeps Concierge Skills the way the real one does: it saves
@@ -101,18 +96,7 @@ fn loaded(
     fake: &FakeDaemon,
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<SkillsModel>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(fake, cx);
     let model = cx.new(|cx| SkillsModel::new(app.clone(), cx));
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.list().is_some())

@@ -10,7 +10,7 @@ pub use copy::{
     edit_paused_label, reopen_label, restart_label, send_paused_label, unavailable_label,
 };
 pub use ensemblr_update_client::{
-    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates,
+    RequestFailure, RunningWork, UpdateEndpoint, UpdateSubscription, Updates, local_endpoint,
 };
 pub use view::{confirm, reopen_toast, settings, settings_with, toast};
 

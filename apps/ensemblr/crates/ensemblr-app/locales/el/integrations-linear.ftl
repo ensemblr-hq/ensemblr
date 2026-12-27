@@ -92,7 +92,7 @@ integrations-linear-priority = Προτεραιότητα
 # Same as English.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Συνδεδεμένοι οργανισμοί. Ορίστε το [linear] teams στο { settings-rows-repository } › { settings-pane-settings-file } για να αντιστοιχίσετε ζητήματα σε ένα έργο.
+integrations-linear-accounts-line = Συνδεδεμένοι οργανισμοί. Επιλέξτε στο { settings-rows-repository } › { settings-pane-issues } ποια ζητήματά τους ανήκουν σε κάθε αποθετήριο.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = Δεν έχει συνδεθεί κανένας λογαριασμός Linear
 # All organizations.
@@ -209,7 +209,7 @@ integrations-linear-script-refused-not-found = Καμία συνδεδεμένη
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = Περισσότερες από μία συνδεδεμένες οργανώσεις του Linear έχουν το { $identifier }. Επιλέξτε την οργάνωση του ζητήματος στην προβολή Ζητημάτων και μετά «{ integrations-linear-new-workspace }».
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = Κανένα έργο δεν ταιριάζει με το { $identifier }. Διαλέξτε στο Linear έναν φάκελο σε έργο που δέχεται το ζήτημα ή προσθέστε την ομάδα του στο [linear] teams του αρχείου ρυθμίσεων του έργου.
+integrations-linear-script-refused-no-project = Κανένα έργο δεν ταιριάζει με το { $identifier }. Διαλέξτε στο Linear έναν φάκελο σε έργο που δέχεται το ζήτημα ή προσθέστε την ομάδα ή το έργο του στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Διαλέξτε στο Linear έναν φάκελο ενός από αυτά.
 # A toast: several Projects fit the issue.
@@ -228,7 +228,7 @@ integrations-linear-open-in-view = Άνοιγμα στην προβολή Ζητ
 integrations-linear-open-in-browser = Άνοιγμα στο πρόγραμμα περιήγησης
 integrations-linear-another-organization = Άλλος οργανισμός
 integrations-linear-waiting-for-organization = Επιλέξτε { $organization } στο πρόγραμμα περιήγησης για επανασύνδεση.
-integrations-issues-view-refused-project = Επιλέξτε έναν χώρο εργασίας σε έργο που δέχεται το { $identifier } και δοκιμάστε ξανά εδώ. Το [linear] teams στο αρχείο ρυθμίσεων του έργου ορίζει ποια ζητήματα δέχεται.
+integrations-issues-view-refused-project = Επιλέξτε έναν χώρο εργασίας σε έργο που δέχεται το { $identifier } και δοκιμάστε ξανά εδώ. Στις Ρυθμίσεις › { settings-rows-repository } › { settings-pane-issues } επιλέγετε ποια ζητήματα δέχεται ένα έργο.
 integrations-issues-view-refused-several-projects = Το { $identifier } ταιριάζει με πολλά έργα: { $projects }. Επιλέξτε έναν χώρο εργασίας σε ένα από αυτά και δοκιμάστε ξανά εδώ.
 
 integrations-linear-waiting = Αναμονή για το Fleet

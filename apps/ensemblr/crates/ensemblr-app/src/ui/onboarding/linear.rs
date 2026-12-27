@@ -51,9 +51,9 @@ pub(super) fn body(onboarding: &Onboarding, cx: &App) -> AnyElement {
             } else {
                 crate::strings::integrations::linear::CONNECT
             })
-            .on_click(move |_, window, cx| {
+            .on_click(move |_, _, cx| {
                 app.update(cx, |app, cx| {
-                    app.connect_linear(Some(window.window_handle()), cx);
+                    app.start_linear_sign_in(None, cx);
                 });
             })
             .into_any_element()

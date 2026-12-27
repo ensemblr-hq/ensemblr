@@ -1,10 +1,9 @@
 use std::collections::HashMap;
-use std::env;
-use std::io::{BufRead as _, BufReader};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use concierge_core::{Harness, TaskId};
+use ensemblr_host::notify::{NOTIFICATIONS, NOTIFICATIONS_PATH};
+use ensemblr_host::test_bus::PrivateBus;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use zbus::connection::Builder;
@@ -15,8 +14,8 @@ use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, fdo};
 
 use super::{
-    APP_ID, CONTROL_PATH, DEFAULT_ACTION, DesktopNotifier, NOTIFICATIONS, NOTIFICATIONS_PATH, Open,
-    REMEMBERED, Raised, notify_arguments,
+    APP_ID, CONTROL_PATH, DEFAULT_ACTION, DesktopNotifier, Open, REMEMBERED, Raised,
+    notify_arguments,
 };
 use crate::PATIENCE;
 use crate::notify::{Need, Notice, Notifier as _};
@@ -138,46 +137,7 @@ fn a_notification_body_shows_markup_characters_as_written() {
     );
 }
 
-/// A `dbus-daemon --session` of its own, stopped when dropped. Without
-/// `dbus-daemon` the test that asked for it skips, unless
-/// `CONCIERGE_REQUIRE_DBUS` is set.
-struct PrivateBus {
-    daemon: Child,
-    address: String,
-}
-
-impl PrivateBus {
-    fn start() -> Option<Self> {
-        let started = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
-            .stdout(Stdio::piped())
-            .spawn();
-        let mut daemon = match started {
-            Ok(daemon) => daemon,
-            Err(error) if env::var_os("CONCIERGE_REQUIRE_DBUS").is_none() => {
-                eprintln!("skipped: dbus-daemon can't be started ({error})");
-                return None;
-            }
-            Err(error) => panic!("dbus-daemon can't be started: {error}"),
-        };
-        let stdout = daemon.stdout.take().expect("the daemon's stdout is piped");
-        let mut address = String::new();
-        BufReader::new(stdout)
-            .read_line(&mut address)
-            .expect("the daemon prints its address");
-        let address = address.trim().to_owned();
-        assert!(!address.is_empty(), "dbus-daemon printed no address");
-        Some(Self { daemon, address })
-    }
-}
-
-impl Drop for PrivateBus {
-    fn drop(&mut self) {
-        let _killed = self.daemon.kill();
-        let _reaped = self.daemon.wait();
-    }
-}
-
+/// A connection to the bus at `address`, or why it couldn't be opened.
 async fn connect(address: String) -> zbus::Result<Connection> {
     Builder::address(address.as_str())?.build().await
 }
@@ -276,13 +236,17 @@ impl FakeApp {
     }
 }
 
+/// The fake server answers as KDE Plasma does: the activation token, then the
+/// click, to the raiser alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn clicking_a_notification_asks_the_running_app_to_open_its_task() {
     let Some(bus) = PrivateBus::start() else {
         return;
     };
     let (on_notify, mut notifications) = mpsc::unbounded_channel();
-    let server = connect(bus.address.clone()).await.expect("a connection");
+    let server = connect(bus.address().to_owned())
+        .await
+        .expect("a connection");
     server
         .object_server()
         .at(
@@ -299,13 +263,15 @@ async fn clicking_a_notification_asks_the_running_app_to_open_its_task() {
         .await
         .expect("the server's name");
     let (on_open, mut opened) = mpsc::unbounded_channel();
-    let app = connect(bus.address.clone()).await.expect("a connection");
+    let app = connect(bus.address().to_owned())
+        .await
+        .expect("a connection");
     app.object_server()
         .at(CONTROL_PATH, FakeApp { opened: on_open })
         .await
         .expect("the app serves");
     app.request_name(APP_ID).await.expect("the app's name");
-    let address = bus.address.clone();
+    let address = bus.address().to_owned();
     let notifier = DesktopNotifier::on(move || connect(address.clone()));
 
     notifier.user_needed(notice());
@@ -313,7 +279,6 @@ async fn clicking_a_notification_asks_the_running_app_to_open_its_task() {
         .await
         .expect("the notification is raised")
         .expect("the server is up");
-    // As KDE Plasma does: the token, then the click, to the raiser alone.
     let emitter = SignalEmitter::new(&server, NOTIFICATIONS_PATH)
         .expect("an emitter")
         .set_destination(BusName::try_from(raise.sender.clone()).expect("a unique name"));

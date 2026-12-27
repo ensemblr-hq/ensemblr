@@ -256,12 +256,6 @@ impl fmt::Debug for TerminalSubscription {
 }
 
 impl TerminalSubscription {
-    /// The terminal.
-    #[must_use]
-    pub const fn terminal(&self) -> TerminalId {
-        self.terminal
-    }
-
     /// The full frame the subscription started with.
     #[must_use]
     pub fn first(&self) -> &Frame {

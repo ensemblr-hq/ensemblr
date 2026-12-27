@@ -142,13 +142,6 @@ pub(crate) fn extent() -> (f32, f32) {
 /// The wordmark alone; whoever places it centres or aligns it.
 pub(crate) struct Lockup;
 
-impl Lockup {
-    /// The wordmark.
-    pub(crate) const fn word() -> Self {
-        Self
-    }
-}
-
 impl Render for Lockup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let dark = cx.theme().is_dark();

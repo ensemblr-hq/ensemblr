@@ -56,14 +56,11 @@ pub fn quiet(button: Button, cx: &App) -> Button {
 }
 
 /// The hairline between two groups of the quiet line under the frame, so
-/// what the chat may do and where it works read apart.
+/// what the chat may do and where it works read apart, in the border colour
+/// of `cx`'s theme.
 #[must_use]
 pub fn line_rule(cx: &App) -> Div {
-    div()
-        .flex_none()
-        .w(gpui::px(1.))
-        .h(gpui::px(LINE_RULE_HEIGHT))
-        .bg(cx.theme().border)
+    group_rule(cx).h(gpui::px(LINE_RULE_HEIGHT))
 }
 
 /// Whether the toolbar's last button is Stop rather than Send: Send and

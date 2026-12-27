@@ -3,9 +3,9 @@
 //! without waiting on anyone itself.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
-use ensemblr_harness::Lines;
+use ensemblr_harness::{Lines, lock};
 use serde_json::Value;
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
@@ -90,8 +90,4 @@ pub(super) async fn read_stdout(
 /// command.
 pub(super) fn close(waiting: &Mutex<Waiting>) {
     lock(waiting).take();
-}
-
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

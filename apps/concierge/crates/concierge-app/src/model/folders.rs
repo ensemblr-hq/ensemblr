@@ -2,6 +2,7 @@
 //! what each Folder says about it, which ones the Composer warns about
 //! before sending, and the words for both.
 
+use ensemblr_ui::parts::file_name;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{FolderPlace, FolderTarget};
@@ -75,14 +76,6 @@ pub(crate) fn reachable(folders: &[PathBuf], places: &[FolderPlace]) -> Vec<Path
         .collect()
 }
 
-/// A Folder's name: the last part of its path.
-pub(crate) fn folder_name(folder: &Path) -> String {
-    folder.file_name().map_or_else(
-        || folder.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
 /// A Folder of a Task, or of its Project, with no path on this Machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unmapped {
@@ -97,7 +90,7 @@ pub(crate) struct Unmapped {
 impl Unmapped {
     /// The Folder's name.
     pub(crate) fn name(&self) -> String {
-        folder_name(&self.folder)
+        file_name(&self.folder)
     }
 }
 

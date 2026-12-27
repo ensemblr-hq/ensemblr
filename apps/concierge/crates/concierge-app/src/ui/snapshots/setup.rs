@@ -5,14 +5,15 @@
 //! browser, and either found while the daemon restarts to use it; and the
 //! Quick panel's line pointing to it.
 
+use super::open_root;
 use std::path::Path;
 
 use concierge_client::{
-    ClaudeCheck, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus, InstallProgress, InstallWay,
-    SetupCheck, SignInMethod, SignInProgress,
+    ClaudeCheck, ClaudeSignInFailure, ClaudeStatus, Fixes, HarnessCheck, HarnessStatus,
+    InstallProgress, InstallWay, SetupCheck, SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
-use gpui::{AppContext as _, Entity, px, size};
+use gpui::{AppContext as _, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::headless_app;
@@ -128,6 +129,7 @@ fn check(scene: Scene) -> SetupCheck {
     }
 }
 
+/// What the daemon found of Claude Code in `scene`. Returns that check.
 fn claude_check(scene: Scene) -> ClaudeCheck {
     let found = ClaudeCheck {
         status: ClaudeStatus::LoggedOut,
@@ -171,9 +173,11 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
         Scene::SignInFailed => ClaudeCheck {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Subscription,
-                message: "The sign-in ended before it finished: claude auth login exited with \
-                          code 1."
-                    .to_owned(),
+                message: String::new(),
+                why: Some(ClaudeSignInFailure::Ended {
+                    code: Some(1),
+                    said: "Error: the browser didn't answer".to_owned(),
+                }),
                 lines: vec!["Error: the browser didn't answer".to_owned()],
             }),
             ..found
@@ -194,6 +198,7 @@ fn claude_check(scene: Scene) -> ClaudeCheck {
     }
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -205,25 +210,21 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(820.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
+    let (main, window) = open_root(&mut cx, size(px(1280.), px(820.)), |window, cx| {
+        cx.new(|cx| MainWindow::new(app.clone(), window, cx))
+    });
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
         main.update(cx, |_, cx| cx.notify());
     });
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 
+/// Writes the Quick panel with a failure, in `mode`'s theme, to `path`. A
+/// headless window draws again only when a view it shows notifies.
 fn render_quick_panel(mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -231,26 +232,18 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
             app.setup_checked(Ok(check(Scene::Missing)), cx);
         });
     });
-    let mut panel = None;
-    let window = cx
-        .open_window(
-            size(px(WIDTH), px(COMPACT_HEIGHT + ERROR_HEIGHT)),
-            |window, cx| {
-                let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
-                panel = Some(view.clone());
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            },
-        )
-        .unwrap();
-    let panel: Entity<QuickPanel> = panel.unwrap();
-    // A headless window draws again only when a view it shows notifies.
+    let (panel, window) = open_root(
+        &mut cx,
+        size(px(WIDTH), px(COMPACT_HEIGHT + ERROR_HEIGHT)),
+        |window, cx| cx.new(|cx| QuickPanel::new(app.clone(), window, cx)),
+    );
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
         panel.update(cx, |_, cx| cx.notify());
     });
     cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 

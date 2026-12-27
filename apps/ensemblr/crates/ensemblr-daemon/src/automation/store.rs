@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_core::automation::interval::Cause;
-use ensemblr_core::automation::state::Approval;
+use ensemblr_core::automation::state::{Approval, Fingerprint};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use ensemblr_protocol::{AutomationRunView, RunOutcome};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
@@ -199,7 +199,7 @@ fn runs_where(
 /// * `store` - the store to write.
 /// * `project` - the Project the automation belongs to.
 /// * `automation` - the automation to turn on.
-/// * `fingerprint` - the SHA-256 of the command the user was shown.
+/// * `fingerprint` - of what the user was shown.
 /// * `enabled_at` - when they turned it on, in milliseconds since the Unix
 ///   epoch.
 ///
@@ -210,7 +210,7 @@ pub(crate) fn enable(
     store: &mut Store,
     project: ProjectId,
     automation: AutomationName,
-    fingerprint: [u8; 32],
+    fingerprint: Fingerprint,
     enabled_at: i64,
 ) -> Result<(), StoreError> {
     store.local(|sql| {
@@ -222,10 +222,21 @@ pub(crate) fn enable(
             params![
                 project.to_string(),
                 automation.as_str(),
-                &fingerprint[..],
+                &fingerprint.action[..],
                 enabled_at
             ],
         )?;
+        sql.execute(
+            "DELETE FROM automation_approved_links WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str()],
+        )?;
+        if let Some(links) = fingerprint.links {
+            sql.execute(
+                "INSERT INTO automation_approved_links (project, automation, fingerprint)
+                 VALUES (?1, ?2, ?3)",
+                params![project.to_string(), automation.as_str(), &links[..]],
+            )?;
+        }
         sql.execute(
             "UPDATE automation_state SET last_fired_at = ?3 WHERE project = ?1 AND automation = ?2",
             params![project.to_string(), automation.as_str(), enabled_at],
@@ -273,8 +284,10 @@ pub(crate) fn enabled(
 ) -> Result<BTreeMap<AutomationName, Approval>, StoreError> {
     store.read(|connection| {
         let mut query = connection.prepare_cached(
-            "SELECT automation, fingerprint, enabled_at, invalidated
-             FROM automation_enabled WHERE project = ?1",
+            "SELECT automation, approved.fingerprint, enabled_at, invalidated, links.fingerprint
+             FROM automation_enabled AS approved
+             LEFT JOIN automation_approved_links AS links USING (project, automation)
+             WHERE project = ?1",
         )?;
         let rows = query.query_map(params![project.to_string()], |row| {
             Ok((
@@ -282,13 +295,19 @@ pub(crate) fn enabled(
                 row.get::<_, Vec<u8>>(1)?,
                 row.get::<_, i64>(2)?,
                 row.get::<_, bool>(3)?,
+                row.get::<_, Option<Vec<u8>>>(4)?,
             ))
         })?;
         let mut found = BTreeMap::new();
         for row in rows {
-            let (name, fingerprint, enabled_at, invalidated) = row?;
-            let fingerprint = <[u8; 32]>::try_from(fingerprint.as_slice())
-                .map_err(|_| corrupt("fingerprint", &name))?;
+            let (name, action, enabled_at, invalidated, links) = row?;
+            let print = |bytes: Vec<u8>| {
+                <[u8; 32]>::try_from(bytes).map_err(|_| corrupt("fingerprint", &name))
+            };
+            let fingerprint = Fingerprint {
+                action: print(action)?,
+                links: links.map(print).transpose()?,
+            };
             found.insert(
                 name_of(&name)?,
                 Approval {
@@ -458,10 +477,7 @@ pub(crate) fn set_last_fired(
     automation: AutomationName,
     at: i64,
 ) -> Result<(), StoreError> {
-    store.local(|sql| {
-        upsert_last_fired(sql, project, automation, at)?;
-        Ok(())
-    })
+    store.local(|sql| upsert_last_fired(sql, project, automation, at))
 }
 
 /// Writes `automation`'s last-fired time.
@@ -592,9 +608,7 @@ pub(crate) struct Ended {
     pub(crate) outcome: RunOutcome,
     /// When its command started.
     pub(crate) started_at: Option<i64>,
-    /// When it ended.
     pub(crate) finished_at: i64,
-    /// Its exit code.
     pub(crate) exit_code: Option<i32>,
     /// Why it didn't finish, if it didn't.
     pub(crate) reason: Option<String>,
@@ -762,6 +776,7 @@ pub(crate) fn drop_project(store: &mut Store, project: ProjectId) -> Result<(), 
     store.local(|sql| {
         for table in [
             "automation_enabled",
+            "automation_approved_links",
             "automation_state",
             "automation_runs",
             "automation_checkout",

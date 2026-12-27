@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use ensemblr_lang::{TARGET_MARKER, split_at_target};
-use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words};
+use ensemblr_ui::timeline::{CallInput, DiffLine, DiffSide, ToolKind, shell_words, unified_lines};
 use serde_json::Value;
 
 use crate::model::timeline::{ToolCall, is_subagent_tool};
@@ -278,38 +278,31 @@ fn mcp(tool: &str) -> Option<(String, String)> {
 
 /// An MCP call in words: a search with a query is "Searched Gmail for
 /// invoices"; anything else is "Used GitHub: create issue".
+///
+/// `server` and `name` are the tool's, `input` what it was called with, and
+/// `running` whether it has no result yet. Returns the line's words and what
+/// stands in the target's place.
 fn mcp_words(server: &str, name: &str, input: &Value, running: bool) -> (String, Option<String>) {
     let server = server_name(server);
     let query = ["query", "q", "search", "text"]
         .iter()
         .find_map(|field| input.get(field).and_then(Value::as_str));
     let searches = name.starts_with("search") || name.starts_with("find");
+    let arguments = [("server", server.as_str().into()), target()[0].clone()];
     match query.filter(|_| searches) {
         Some(query) => (
             if running {
-                tr_with(
-                    "tools-mcp-searching",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-searching", &arguments)
             } else {
-                tr_with(
-                    "tools-mcp-searched",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-searched", &arguments)
             },
             Some(query.to_owned()),
         ),
         None => (
             if running {
-                tr_with(
-                    "tools-mcp-using",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-using", &arguments)
             } else {
-                tr_with(
-                    "tools-mcp-used",
-                    &[("server", server.as_str().into()), target()[0].clone()],
-                )
+                tr_with("tools-mcp-used", &arguments)
             },
             Some(name.replace(['_', '-'], " ")),
         ),
@@ -364,8 +357,27 @@ fn written(content: Option<&str>) -> CallInput {
     )
 }
 
-/// An edit as a compact −/+ diff: what it took out, then what it put in.
+/// An edit as a compact −/+ diff.
+///
+/// `input` is an edit tool's input: Codex's `Edit` carries a unified `diff`,
+/// Claude Code's `Edit` and `NotebookEdit` carry what they take out and put
+/// in, and `MultiEdit` a list of those in `edits`. Returns the diff, or
+/// [`CallInput::None`] when the input changes no line.
 fn edited(input: &Value) -> CallInput {
+    let lines = match input.get("diff").and_then(Value::as_str) {
+        Some(diff) => unified_lines(diff),
+        None => replaced_lines(input),
+    };
+    if lines.is_empty() {
+        CallInput::None
+    } else {
+        CallInput::Diff(lines)
+    }
+}
+
+/// What each edit in `input` took out, then what it put in. Returns the lines
+/// of every entry of `edits`, or of `input` itself when it has none.
+fn replaced_lines(input: &Value) -> Vec<DiffLine> {
     let edits: Vec<&Value> = match input.get("edits").and_then(Value::as_array) {
         Some(edits) => edits.iter().collect(),
         None => vec![input],
@@ -382,7 +394,7 @@ fn edited(input: &Value) -> CallInput {
             })
             .collect()
     };
-    let lines: Vec<DiffLine> = edits
+    edits
         .iter()
         .flat_map(|edit| {
             let new = if edit.get("new_source").is_some() {
@@ -394,12 +406,7 @@ fn edited(input: &Value) -> CallInput {
                 .into_iter()
                 .chain(side(edit, new, DiffSide::Added))
         })
-        .collect();
-    if lines.is_empty() {
-        CallInput::None
-    } else {
-        CallInput::Diff(lines)
-    }
+        .collect()
 }
 
 /// The panel heading for `total` questions, of which the user `answered` some or all.
@@ -536,6 +543,29 @@ mod tests {
         };
         let sides: Vec<DiffSide> = lines.iter().map(|line| line.side).collect();
         assert_eq!(sides, [DiffSide::Removed, DiffSide::Added, DiffSide::Added]);
+    }
+
+    #[test]
+    fn a_codex_edit_opens_as_its_unified_diff() {
+        let edit = call(
+            "Edit",
+            r#"{"file_path": "/a/notes.md", "diff": "@@ -1,2 +1,2 @@\n kept\n-one\n+two\n\\ No newline at end of file\n"}"#,
+        );
+        let CallInput::Diff(lines) = words(&edit, false, &[]).input else {
+            panic!("no diff");
+        };
+        let shown: Vec<(DiffSide, &str)> = lines
+            .iter()
+            .map(|line| (line.side, line.text.as_ref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (DiffSide::Context, "kept"),
+                (DiffSide::Removed, "one"),
+                (DiffSide::Added, "two"),
+            ]
+        );
     }
 
     #[test]

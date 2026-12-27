@@ -12,16 +12,14 @@ use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::MachineId;
 use ensemblr_event::{BlobHash, Hlc};
 use ensemblr_server::Clock as _;
-use ensemblr_sync::wire::{
-    ErrorKind, EventBatch, Held, MachineToken, PullRequest, Pulled, Removed, WireEvent,
-};
+use ensemblr_server::testing::{opaque, scope};
+use ensemblr_sync::wire::{ErrorKind, EventBatch, Held, MachineToken, Removed, WireEvent};
 use rusqlite::Connection;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::copy_support::{ADA, BOB, account_of, on_disk, task, upload};
-use crate::envelope::{opaque, scope};
-use crate::support::{TestServer, address, assert_none, machine};
+use crate::copy_support::{ADA, BOB, account_of, on_disk, push, task, upload};
+use crate::support::{TestServer, address, assert_none, machine, pull};
 
 const CY: &str = "cy@example.com";
 
@@ -62,12 +60,6 @@ fn event(
     }
 }
 
-fn push(server: &TestServer, token: &MachineToken, events: Vec<WireEvent>) {
-    server
-        .run(server.client().push_events(token, &EventBatch { events }))
-        .unwrap();
-}
-
 fn try_push(
     server: &TestServer,
     token: &MachineToken,
@@ -77,19 +69,6 @@ fn try_push(
         .run(server.client().push_events(token, &EventBatch { events }))
         .map(drop)
         .map_err(|error| error.kind().unwrap())
-}
-
-fn pull(server: &TestServer, token: &MachineToken, removed_after: Option<u64>) -> Pulled {
-    server
-        .run(server.client().pull(
-            token,
-            &PullRequest {
-                holds: Vec::<Held>::new(),
-                shared_applied: None,
-                removed_after,
-            },
-        ))
-        .unwrap()
 }
 
 fn remove_scopes(server: &TestServer, token: &MachineToken, scopes: Vec<Uuid>) {
@@ -109,7 +88,7 @@ fn the_server_stores_and_returns_payloads_it_cannot_read_and_keeps_no_json_of_th
 
     push(&server, &ada, sent.clone());
 
-    assert_eq!(pull(&server, &other, None).events, sent);
+    assert_eq!(pull(&server, &other, None, &[]).events, sent);
     let database = Connection::open(server.database()).unwrap();
     let mut statement = database.prepare("SELECT payload FROM events").unwrap();
     let payloads: Vec<String> = statement
@@ -196,12 +175,15 @@ fn an_event_pushed_as_a_tombstone_is_kept_empty_and_its_live_original_is_no_conf
     push(&server, &ada, vec![tombstone.clone()]);
     push(&server, &ada, vec![live]);
 
-    let pulled = pull(&server, &other, None).events;
+    let pulled = pull(&server, &other, None, &[]).events;
     assert_eq!(pulled.len(), 1);
     assert!(pulled[0].tombstone && pulled[0].payload.is_empty());
     assert_eq!(pulled[0].task, tombstone.task);
 }
 
+/// Another Account's events with the same scope are its own and stay, a later
+/// event of the removed scope comes in as a numbered tombstone, and a removal
+/// repeated changes nothing.
 #[test]
 fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
     let server = TestServer::start();
@@ -218,7 +200,6 @@ fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
             event(&server, machine(1), 3, (Some(task(5)), Some(task(5)))),
         ],
     );
-    // Another Account's events with the same scope are its own.
     push(
         &server,
         &bob,
@@ -227,7 +208,7 @@ fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
 
     remove_scopes(&server, &ada, vec![project]);
 
-    let pulled = pull(&server, &ada_b, None);
+    let pulled = pull(&server, &ada_b, None, &[]);
     assert_eq!(pulled.removed, [project]);
     assert!(pulled.removed_through.is_some());
     let tombstoned: Vec<(u64, bool)> = pulled
@@ -236,13 +217,12 @@ fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
         .map(|event| (event.sequence, event.tombstone && event.payload.is_empty()))
         .collect();
     assert_eq!(tombstoned, [(1, true), (2, false), (3, false)]);
-    // A later event of the removed scope comes in as a tombstone, numbered.
     push(
         &server,
         &ada,
         vec![event(&server, machine(1), 4, (None, Some(project)))],
     );
-    let again = pull(&server, &ada_b, pulled.removed_through);
+    let again = pull(&server, &ada_b, pulled.removed_through, &[]);
     assert_none(&again.removed);
     let late = again
         .events
@@ -250,11 +230,10 @@ fn removing_a_scope_tombstones_its_events_and_the_ones_that_come_later() {
         .find(|event| event.sequence == 4)
         .unwrap();
     assert!(late.tombstone && late.payload.is_empty());
-    // Bob's copy is untouched, and a removal repeated changes nothing.
     remove_scopes(&server, &ada, vec![project]);
-    assert_none(&pull(&server, &ada_b, pulled.removed_through).removed);
+    assert_none(&pull(&server, &ada_b, pulled.removed_through, &[]).removed);
     let bobs = server.machine_token(BOB, machine(4));
-    assert!(!pull(&server, &bobs, None).events[0].tombstone);
+    assert!(!pull(&server, &bobs, None, &[]).events[0].tombstone);
 }
 
 /// `event`, as a move copies it into the Account (ADR 0133).
@@ -278,9 +257,13 @@ fn sending_a_batch_with_a_moved_in_event_again_adds_nothing_and_is_no_conflict()
     push(&server, &ada, batch.clone());
     push(&server, &ada, batch);
     let fresh = server.machine_token(ADA, machine(4));
-    assert_eq!(pull(&server, &fresh, None).events.len(), 1);
+    assert_eq!(pull(&server, &fresh, None, &[]).events.len(), 1);
 }
 
+/// The move back's copies come marked, and what follows them isn't. Both
+/// removals then say how far they reach, for a Machine that applies them only
+/// now, where the older answer listed them as reaching it all. Moving it away
+/// again removes all of it.
 #[test]
 fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_before() {
     let server = TestServer::start();
@@ -304,9 +287,8 @@ fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_befor
         vec![event(&server, machine(2), 1, (None, Some(project)))],
     );
     remove_scopes(&server, &ada, vec![project, kept]);
-    let before = pull(&server, &ada_b, None);
+    let before = pull(&server, &ada_b, None, &[]);
 
-    // The move back: its copies come marked, and what follows them isn't.
     push(
         &server,
         &ada,
@@ -323,7 +305,7 @@ fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_befor
     );
 
     let fresh = server.machine_token(ADA, machine(4));
-    let pulled = pull(&server, &fresh, None);
+    let pulled = pull(&server, &fresh, None, &[]);
     let tombstoned: Vec<(MachineId, u64, bool)> = pulled
         .events
         .iter()
@@ -341,8 +323,6 @@ fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_befor
             (machine(2), 2, false),
         ]
     );
-    // Both removals now say how far they reach, for a Machine that applies
-    // them only now, and the older answer listed them as reaching it all.
     let held = |machine, sequence| Held { machine, sequence };
     assert_eq!(pulled.removed, [project, kept]);
     assert_eq!(
@@ -366,9 +346,8 @@ fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_befor
     );
     assert_eq!(before.removals.len(), 2);
 
-    // Moving it away again removes it again, all of it.
     remove_scopes(&server, &ada, vec![project]);
-    let again = pull(&server, &ada_b, pulled.removed_through);
+    let again = pull(&server, &ada_b, pulled.removed_through, &[]);
     assert_eq!(
         again.removals,
         [Removed {
@@ -381,7 +360,7 @@ fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_befor
         &ada,
         vec![event(&server, machine(1), 6, (None, Some(project)))],
     );
-    let late = pull(&server, &fresh, None);
+    let late = pull(&server, &fresh, None, &[]);
     assert!(
         late.events
             .iter()
@@ -432,6 +411,7 @@ fn a_blob_only_a_removed_scopes_events_named_goes_with_them() {
     assert!(!on_disk(&server, &late));
 }
 
+/// Bob's own events reach Ada, but not his forged start or invitation.
 #[test]
 fn sharing_runs_on_the_envelope_alone() {
     let server = TestServer::start();
@@ -461,7 +441,6 @@ fn sharing_runs_on_the_envelope_alone() {
             },
         ],
     );
-    // Bob's own events reach Ada, but not his forged start or invitation.
     push(
         &server,
         &bob,
@@ -482,7 +461,7 @@ fn sharing_runs_on_the_envelope_alone() {
         ],
     );
 
-    let theirs = pull(&server, &bob, None);
+    let theirs = pull(&server, &bob, None, &[]);
     let seen: Vec<u64> = theirs
         .shared
         .iter()
@@ -493,10 +472,10 @@ fn sharing_runs_on_the_envelope_alone() {
         theirs.shared[1].event.sealed, sealed,
         "keys pass on untouched"
     );
-    let adas = pull(&server, &ada, None);
+    let adas = pull(&server, &ada, None, &[]);
     let seen: Vec<u64> = adas.shared.iter().map(|item| item.event.sequence).collect();
     assert_eq!(seen, [1], "a Collaborator can't start, invite or remove");
-    let cys = pull(&server, &cy, None);
+    let cys = pull(&server, &cy, None, &[]);
     assert!(cys.shared.is_empty(), "Bob's invitation of Cy did nothing");
 }
 
@@ -628,6 +607,9 @@ fn finding_an_account_answers_its_public_key_and_a_wrapped_key_must_be_base64() 
     assert_eq!(junk.status, 400, "{junk:?}");
 }
 
+/// A sealed key the server can't hand on as base64 is a bad request, and many
+/// events that each stay in bounds can still name too many blobs together.
+/// What is at the limits goes in.
 #[test]
 fn an_envelope_over_a_limit_is_refused_with_its_own_kind_and_nothing_of_it_is_kept() {
     use ensemblr_sync::wire::{
@@ -664,12 +646,10 @@ fn an_envelope_over_a_limit_is_refused_with_its_own_kind_and_nothing_of_it_is_ke
         too_large
     );
     assert_eq!(one(&|e| e.blobs = blobs(MAX_EVENT_BLOBS + 1)), too_large);
-    // A sealed key the server can't hand on as base64 is a bad request.
     assert_eq!(
         one(&|e| e.sealed = vec![sealed("not base64!".to_owned())]),
         Err(ErrorKind::InvalidRequest)
     );
-    // Many events that each stay in bounds still name too many blobs together.
     let batch: Vec<_> = (1..=u64::try_from(MAX_BATCH_BLOBS / MAX_EVENT_BLOBS + 1).unwrap())
         .map(|n| {
             let mut sent = event(&server, machine(1), n, (None, None));
@@ -678,9 +658,8 @@ fn an_envelope_over_a_limit_is_refused_with_its_own_kind_and_nothing_of_it_is_ke
         })
         .collect();
     assert_eq!(try_push(&server, &ada, batch), too_large);
-    assert_none(&pull(&server, &other, None).events);
+    assert_none(&pull(&server, &other, None, &[]).events);
 
-    // What is at the limits goes in.
     assert_eq!(
         one(&|e| {
             e.key = "k".repeat(MAX_KEY_BYTES);

@@ -41,7 +41,17 @@ const SIDE: f32 = 24.;
 /// one scrolls the text view's own list, which builds only what shows.
 const WHOLE_UP_TO: u32 = 800;
 
-/// The preview of `doc`, a Markdown file, scrolled by `scroll`.
+/// The preview of `doc`, a Markdown file, scrolled by `scroll`, its links
+/// opened through `review`, drawn with `cx`.
+///
+/// GPUI fetches a path-like image URI over HTTP, so a worktree image made a
+/// path under the root is drawn from that file, within the picture budget: a
+/// small GIF can unpack into gigabytes. The box spans the pane, so its
+/// scrollbar sits on the pane's edge, and the text's padding keeps it in the
+/// centred column. A short file is laid out whole, not as the text view's own
+/// list, which keeps its padding outside what scrolls and would cut the text
+/// off short of the edges. A longer one scrolls in the text view, named apart
+/// for the menu scan, which looks for a menu's scroll flag.
 pub(crate) fn preview(
     review: &Entity<ReviewState>,
     doc: &CodeDoc,
@@ -62,18 +72,10 @@ pub(crate) fn preview(
     let workspace = doc.workspace();
     let worktree = doc.worktree();
     let opener = review.clone();
-    let body: SharedString = match &document {
-        Some(document) => {
-            markdown_doc::rewrite_images(split.body, document, root.as_deref()).into()
-        }
-        None => split.body.to_owned().into(),
-    };
+    let body = doc.preview_body();
     let title = doc.title();
     let whole = lays_out_whole(lines.len());
     let view = TextView::markdown(SharedString::from(format!("preview-{title}")), body);
-    // GPUI fetches a path-like image URI over HTTP: a worktree image the
-    // rewrite made a path under `root` is drawn from that file, within the
-    // picture budget: a small GIF can unpack into gigabytes.
     let images = root.clone();
     let view = view.image_source(move |uri| {
         markdown_doc::local_image(uri, images.as_deref())
@@ -106,14 +108,9 @@ pub(crate) fn preview(
             Target::Plain => {}
         }
     });
-    // The box spans the pane, so its scrollbar sits on the pane's edge;
-    // the text's padding keeps it in the centred column, clear of the bar.
     let room = px(side_room(doc.width() + ensemblr_ui::scrollbars::GUTTER));
     let pane = div().flex_1().min_h_0().w_full().text_reading();
     let pane = if whole {
-        // Laid out whole, not as the text view's own list: that list keeps
-        // its padding outside what scrolls, cutting the text off short of
-        // the edges.
         let scrolled = div()
             .id(SharedString::from(format!("preview-scroll-{title}")))
             .size_full()
@@ -129,8 +126,6 @@ pub(crate) fn preview(
             .child(ensemblr_ui::scrollbars::pane_edge(scroll))
     } else {
         // shortcut: past WHOLE_UP_TO lines the padding stays put, upgrade when gpui-base's TextView lets its list carry padding
-        // A text view's own scrolling, named so the menu scan, which looks
-        // for a menu's scroll flag, can tell it apart.
         pane.child(TextView::scrollable(view, true).size_full().px(room).py_4())
     };
     v_flex()

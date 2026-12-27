@@ -169,30 +169,19 @@ impl Message {
 /// control layer's terminal tools (ADR 0188).
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
-    if attachment.kind == AttachmentKind::Terminal {
-        let mut block = String::from("<attached_terminal terminalId=\"");
-        escape(&attachment.path.to_string_lossy(), &mut block);
-        block.push_str("\" command=\"");
-        escape(&attachment.name, &mut block);
-        block.push_str("\"/>");
-        return block;
-    }
-    if attachment.kind == AttachmentKind::Session {
-        let mut block = String::from("<attached_session agentSessionId=\"");
-        escape(&attachment.path.to_string_lossy(), &mut block);
-        block.push_str("\" name=\"");
-        escape(&attachment.name, &mut block);
-        block.push_str("\"/>");
-        return block;
-    }
-    let (tag, at) = if attachment.kind.is_link() {
-        ("attached_link", "url")
-    } else {
-        ("attached_file", "path")
+    let kind = attachment.kind;
+    let (tag, id, label, word) = match kind {
+        AttachmentKind::Terminal => ("attached_terminal", "terminalId", "command", None),
+        AttachmentKind::Session => ("attached_session", "agentSessionId", "name", None),
+        _ if kind.is_link() => ("attached_link", "url", "name", Some(kind.word())),
+        _ => ("attached_file", "path", "name", Some(kind.word())),
     };
-    let mut block = format!("<{tag} {at}=\"");
+    let mut block = format!("<{tag} {id}=\"");
     escape(&attachment.path.to_string_lossy(), &mut block);
-    let _infallible = write!(block, "\" kind=\"{}\" name=\"", attachment.kind.word());
+    if let Some(word) = word {
+        let _infallible = write!(block, "\" kind=\"{word}");
+    }
+    let _infallible = write!(block, "\" {label}=\"");
     escape(&attachment.name, &mut block);
     block.push_str("\"/>");
     block

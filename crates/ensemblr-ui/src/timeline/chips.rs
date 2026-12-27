@@ -39,11 +39,14 @@ const SCHEME: &str = "ensemblr-chip:";
 /// The plugin's node name.
 const NAME: &str = "prompt-chip";
 
-/// What stands for a token while the words go through `verbatim`: private
-/// use characters, which it leaves as they are.
-const OPEN: char = '\u{E000}';
-/// See [`OPEN`].
-const CLOSE: char = '\u{E001}';
+/// The private use characters, which `verbatim` leaves as they are. One the
+/// words don't hold stands around a token's index while they go through it.
+const PRIVATE_USE: std::ops::RangeInclusive<char> = '\u{E000}'..='\u{F8FF}';
+
+/// The private use planes, searched when the words hold all of
+/// [`PRIVATE_USE`].
+const SPARE_PRIVATE_USE: [std::ops::RangeInclusive<char>; 2] =
+    ['\u{F0000}'..='\u{FFFFD}', '\u{100000}'..='\u{10FFFD}'];
 
 /// The widest a chip's name gets before it is cut.
 const NAME_WIDTH: f32 = 220.;
@@ -68,9 +71,20 @@ pub struct Marked {
 
 /// `shown`, a prompt's words `full` or the cut of them, as Markdown that
 /// reads as typed, each of `tokens` (bytes of `full`) that shows the same
-/// in `shown`, outside a pasted block, a chip.
+/// in `shown`, outside a pasted block, a chip. Words that hold every private
+/// use character get no chips.
 #[must_use]
 pub fn markdown(full: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
+    let Some(mark) = std::iter::once(PRIVATE_USE)
+        .chain(SPARE_PRIVATE_USE)
+        .flatten()
+        .find(|&c| !shown.contains(c))
+    else {
+        return Marked {
+            markdown: verbatim(shown),
+            inline: Vec::new(),
+        };
+    };
     let mut marked = String::with_capacity(shown.len());
     let mut at = 0;
     for (n, range) in tokens.iter().enumerate() {
@@ -82,21 +96,23 @@ pub fn markdown(full: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
         });
         if text.is_some() {
             marked.push_str(shown.get(at..range.start).unwrap_or_default());
-            marked.push(OPEN);
+            marked.push(mark);
             marked.push_str(&n.to_string());
-            marked.push(CLOSE);
+            marked.push(mark);
             at = range.end;
         }
     }
     marked.push_str(shown.get(at..).unwrap_or_default());
     // shortcut: a token glued to a web address can end up in its link;
     // it then reads as the address's text. Mark links first if it matters.
-    swap_marks(&verbatim(&marked), shown, tokens)
+    swap_marks(&verbatim(&marked), mark, shown, tokens)
 }
 
 /// `markdown` with each token's mark a link to it, or in a code block its
-/// text again.
-fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
+/// text again. `mark` surrounds each index, `shown` are the words and
+/// `tokens` their token ranges. `verbatim` escapes every backtick in a paragraph, so a line of
+/// backticks alone opens or closes one of its fences. Returns the result.
+fn swap_marks(markdown: &str, mark: char, shown: &str, tokens: &[Range<usize>]) -> Marked {
     let mut out = String::with_capacity(markdown.len());
     let mut inline = Vec::new();
     let mut fence: Option<usize> = None;
@@ -104,8 +120,6 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
         if number > 0 {
             out.push('\n');
         }
-        // `verbatim` escapes every backtick in a paragraph, so a line of
-        // backticks alone opens or closes one of its fences.
         let ticks = line.len();
         if ticks >= 3 && line.bytes().all(|byte| byte == b'`') {
             fence = match fence {
@@ -115,29 +129,28 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
             };
         }
         let mut rest = line;
-        while let Some((before, after)) = rest.split_once(OPEN) {
+        while let Some((before, after)) = rest.split_once(mark) {
             out.push_str(before);
-            let Some((number, tail)) = after.split_once(CLOSE) else {
-                out.push(OPEN);
+            let token = after.split_once(mark).and_then(|(number, tail)| {
+                let n: usize = number.parse().ok()?;
+                let text = shown.get(tokens.get(n)?.clone())?;
+                Some((n, text, tail))
+            });
+            let Some((n, text, tail)) = token else {
+                out.push(mark);
                 rest = after;
-                break;
+                continue;
             };
-            let n: Option<usize> = number.parse().ok();
-            let text = n
-                .and_then(|n| tokens.get(n))
-                .and_then(|range| shown.get(range.clone()))
-                .unwrap_or_default();
-            match n {
-                Some(n) if fence.is_none() => {
-                    out.push('[');
-                    out.push_str(&escaped(text));
-                    out.push_str("](");
-                    out.push_str(SCHEME);
-                    out.push_str(&n.to_string());
-                    out.push(')');
-                    inline.push(n);
-                }
-                _ => out.push_str(text),
+            if fence.is_none() {
+                out.push('[');
+                out.push_str(&escaped(text));
+                out.push_str("](");
+                out.push_str(SCHEME);
+                out.push_str(&n.to_string());
+                out.push(')');
+                inline.push(n);
+            } else {
+                out.push_str(text);
             }
             rest = tail;
         }

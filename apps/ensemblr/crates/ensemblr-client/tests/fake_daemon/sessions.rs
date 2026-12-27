@@ -43,7 +43,10 @@ async fn a_message_and_a_steer_say_what_the_daemon_did_with_them() {
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
         let sent = client.send_message(session_id(), "later").await.unwrap();
-        let steered = client.steer(session_id(), "now").await.unwrap();
+        let steered = client
+            .send(session_id(), Message::text("now"), SendHow::Steer)
+            .await
+            .unwrap();
         let refused = client.send_message(session_id(), "blocked").await;
         let dropped = client.close_session(session_id()).await.unwrap();
         (sent, steered, refused, dropped)
@@ -127,12 +130,16 @@ async fn a_summaries_subscription_starts_with_the_harnesses_and_follows_their_ch
 /// Builds an empty Session opening named `name` for replay ordering tests.
 fn view(name: &str) -> Box<ensemblr_protocol::SessionView> {
     Box::new(ensemblr_protocol::SessionView {
-        summary: serde_json::from_value(serde_json::json!({
-            "id": SESSION, "workspace": super::WORKSPACE, "harness": "codex",
-            "name": name, "state": {"state": "idle"}, "unread": 0,
-            "last_line": "", "queued": 0
-        }))
-        .unwrap(),
+        summary: ensemblr_protocol::SessionSummary {
+            name: Some(name.to_owned()),
+            ..ensemblr_protocol::SessionSummary::new(
+                session_id(),
+                super::WORKSPACE.parse().unwrap(),
+                HarnessId::Codex,
+                None,
+                ensemblr_protocol::SessionState::Idle,
+            )
+        },
         detail: ensemblr_protocol::SessionDetail::default(),
         entries: vec![],
         live: vec![],

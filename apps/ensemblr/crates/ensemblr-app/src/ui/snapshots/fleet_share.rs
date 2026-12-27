@@ -7,19 +7,16 @@ use ensemblr_client::integrations::{
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Window};
+use gpui::{AnyView, App, Window};
 
 use super::Chromes;
+use super::environments::settings::on_route;
 use super::fixtures::crowded;
 use super::surface::Surface;
-use crate::model::View;
 use crate::model::issues::IssuesModel;
 use crate::model::secrets::RowScope;
 use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::project_id;
-use crate::state::layout::Layout;
-use crate::state::prefs::Prefs;
-use crate::ui::main_window::MainWindow;
 
 /// Returns the four scenes, each scrolled to what it is about.
 pub(super) fn surfaces() -> Vec<Surface> {
@@ -146,18 +143,13 @@ fn framed(
         }
     }
     cx.set_global(fixture);
-    let app = cx.new(|_| crowded());
-    Prefs::offline(&app, cx);
-    if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
-        config.update(cx, |config, cx| {
-            config.receive(super::settings::snapshot(&super::settings::usual()), cx);
-        });
-    }
-    app.update(cx, |app, cx| app.set_issues_fixture(model, cx));
-    let layout = cx.new(|_| Layout::in_memory());
-    let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
-    app.update(cx, |app, cx| {
-        app.show(View::Settings(Route { pane, project }), cx);
-    });
-    main.into()
+    on_route(
+        crowded(),
+        Route { pane, project },
+        Some(model),
+        chrome,
+        window,
+        cx,
+    )
+    .0
 }

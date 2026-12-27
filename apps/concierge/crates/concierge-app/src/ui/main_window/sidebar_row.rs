@@ -15,8 +15,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, px,
 };
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -31,11 +31,6 @@ const ICON_SLOT: f32 = icon_size::ROW;
 
 /// The leading slot and the gap after it: where a row's title starts.
 const TITLE_LEAD: f32 = ICON_SLOT + space::INLINE;
-
-/// The fill under the pointer, and under a dragged row that would drop.
-pub(super) fn hover_fill(cx: &App) -> Hsla {
-    nav_row::hover_bg(cx)
-}
 
 /// A sidebar row being put together. [`SidebarRow::render`] makes it a
 /// row the pointer and the keyboard reach; [`SidebarRow::frame`] draws it
@@ -114,9 +109,11 @@ impl SidebarRow {
 
     /// The row as one the pointer and the keyboard reach: the pointer's
     /// fill under it, the focus ring when the keyboard is on it.
+    ///
+    /// `id` identifies the row; `cx` supplies the hover fill.
     pub(super) fn render(self, id: impl Into<ElementId>, cx: &App) -> Reachable {
         let selected = self.selected;
-        let fill = hover_fill(cx);
+        let fill = nav_row::hover_bg(cx);
         self.frame(cx)
             .cursor_pointer()
             .when(!selected, |row| row.hover(move |style| style.bg(fill)))

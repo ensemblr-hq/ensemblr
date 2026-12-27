@@ -3,8 +3,12 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+use linux::read as platform_sample;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+use macos::read as platform_sample;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,16 +103,6 @@ fn read_sample(pid: u32) -> Option<Sample> {
         daemon_rss: daemon.rss,
         bench_cpu_ns: bench.cpu_ns,
     })
-}
-
-#[cfg(target_os = "linux")]
-fn platform_sample(pid: u32) -> Option<ProcessSample> {
-    linux::read(pid)
-}
-
-#[cfg(target_os = "macos")]
-fn platform_sample(pid: u32) -> Option<ProcessSample> {
-    macos::read(pid)
 }
 
 #[cfg(test)]

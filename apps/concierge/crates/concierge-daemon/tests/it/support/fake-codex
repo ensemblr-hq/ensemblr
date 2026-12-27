@@ -23,6 +23,9 @@
 #                  GitHub (connector_76) and Linear (connector_77)
 #   anything else  an empty result
 #
+# While a file `codex-signs-out` sits beside FAKE_CODEX_THREADS, `app-server`
+# removes it, signs Codex out and exits at once.
+#
 # The daemon writes requests as `{"id":N,"method":"...",...}`, keys in
 # that order, which is all the parsing here relies on.
 
@@ -49,6 +52,13 @@ turns=0
 reviewer=user
 if [ -n "$FAKE_CODEX_THREADS" ] && [ -e "$(dirname "$FAKE_CODEX_THREADS")/codex-managed-reviewer" ]; then
     reviewer=auto_review
+fi
+
+signs_out="$(dirname "$threads")/codex-signs-out"
+if [ -e "$signs_out" ]; then
+	rm -f "$signs_out"
+	: >"$FAKE_CODEX_LOGGED_OUT"
+	exit 1
 fi
 
 answer() {

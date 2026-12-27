@@ -4,18 +4,14 @@
 use ensemblr_core::AutomationRunId;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_protocol::{
-    AutomationFailure, AutomationRequest, AutomationResponse, AutomationUpdate, LOG_MAX,
-    RunOutcome, Update,
+    AutomationFailure, AutomationRequest, AutomationResponse, AutomationUpdate, Failure, LOG_MAX,
+    RunOutcome, Update, UpdateState,
 };
+use ensemblr_update::daemon::InstallAction;
 
-use super::fixture::{Fixture, MINUTE, T0, command_of, git, name, settings};
-use crate::automation::places;
+use super::fixture::{Fixture, MINUTE, T0, command_of, git, name, one, settle};
+use crate::automation::{handle, places};
 use crate::hub::tests::{subscriber, updates};
-
-/// A settings file with one automation, `job`, every minute.
-fn one(command: &str) -> String {
-    settings(&[("job", "1m", command, "30s")])
-}
 
 #[tokio::test]
 async fn enable_refuses_a_command_the_user_was_not_shown() {
@@ -210,6 +206,8 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
         busy,
         fetch_error: None,
         active_pickups: 0,
+        links: Vec::new(),
+        links_shown: [0; 32],
     };
 
     hub.automations_changed(&list(false));
@@ -224,11 +222,6 @@ async fn a_subscriber_that_is_behind_hears_only_the_newest_list_of_a_project() {
     assert!(newest.busy);
 }
 
-/// Lets a spawned task run until it waits for something.
-async fn settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-}
-
 #[tokio::test]
 async fn disable_waits_for_the_projects_gate_so_it_cannot_land_inside_an_admission() {
     let fixture = Fixture::new(&one("echo hello")).await;
@@ -240,7 +233,7 @@ async fn disable_waits_for_the_projects_gate_so_it_cannot_land_inside_an_admissi
         let shared = std::sync::Arc::clone(&fixture.shared);
         let project = fixture.project;
         async move {
-            crate::automation::handle(
+            handle(
                 &shared,
                 AutomationRequest::Disable {
                     project,
@@ -271,7 +264,7 @@ async fn a_run_now_queued_behind_a_disable_is_refused_and_records_nothing() {
     let disabling = tokio::spawn({
         let shared = std::sync::Arc::clone(&shared);
         async move {
-            crate::automation::handle(
+            handle(
                 &shared,
                 AutomationRequest::Disable {
                     project,
@@ -283,7 +276,7 @@ async fn a_run_now_queued_behind_a_disable_is_refused_and_records_nothing() {
     });
     settle().await;
     let running = tokio::spawn(async move {
-        crate::automation::handle(
+        handle(
             &shared,
             AutomationRequest::RunNow {
                 project,
@@ -324,6 +317,36 @@ async fn a_command_reverted_after_a_change_stays_changed_until_the_user_enables_
     );
     fixture.enable_declared("job").await;
     assert_eq!(fixture.view("job").await.state, AutomationState::On);
+}
+
+#[tokio::test]
+async fn run_now_while_an_update_installs_names_the_update() {
+    let fixture = Fixture::new(&one("echo hello")).await;
+    fixture.enable_declared("job").await;
+    let updates = &fixture.shared.updates;
+    updates.set_enabled(true);
+    updates.set_state_for_test(UpdateState::Ready {
+        version: "0.3.1".into(),
+    });
+    let restart = InstallAction::Restart {
+        approved: 0,
+        desktop: None,
+    };
+    assert_eq!(updates.reserve_for_test("0.3.1", restart, || 0), Ok(true));
+
+    let refused = handle(
+        &fixture.shared,
+        AutomationRequest::RunNow {
+            project: fixture.project,
+            automation: name("job"),
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(refused, Err(Failure::UpdateInProgress)),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]

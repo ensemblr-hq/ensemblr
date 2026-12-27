@@ -8,10 +8,10 @@ use crate::ui::parts::no_text_selection;
 use crate::words::{tr, tr_with};
 use concierge_client::TaskStatus;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement, IntoElement,

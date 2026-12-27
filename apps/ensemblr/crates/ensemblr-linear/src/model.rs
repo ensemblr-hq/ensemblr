@@ -49,6 +49,16 @@ pub struct NameOnly {
     pub name: Option<String>,
 }
 
+/// The project an issue is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectRef {
+    /// Its id; `None` in a row cached before ids were kept.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Its name.
+    pub name: Option<String>,
+}
+
 /// An organization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,7 +210,7 @@ pub struct Issue {
     /// Who has it.
     pub assignee: Option<User>,
     /// Its project.
-    pub project: Option<NameOnly>,
+    pub project: Option<ProjectRef>,
     /// Markdown, in a detail.
     #[serde(default)]
     pub description: Option<String>,

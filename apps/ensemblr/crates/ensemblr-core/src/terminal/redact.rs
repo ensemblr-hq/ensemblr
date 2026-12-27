@@ -35,13 +35,25 @@ impl Redactor {
 
     /// One that replaces each of `values`, by name, with
     /// `[redacted:NAME]`. Empty values are ignored.
+    ///
+    /// A value of several lines is also looked for as a terminal writes it:
+    /// a PTY's `ONLCR` turns each `\n` into `\r\n`.
+    ///
+    /// Where two start together the longest wins (leftmost-longest), the
+    /// order the search without an automaton chooses by too.
     #[must_use]
     pub fn with(values: Vec<(String, Vec<u8>)>) -> Self {
         let values: Vec<(String, Vec<u8>)> = values
             .into_iter()
             .filter(|(_, value)| !value.is_empty())
+            .flat_map(|(name, value)| {
+                let written = value.contains(&b'\n').then(|| {
+                    let value = value.split(|byte| *byte == b'\n').collect::<Vec<_>>();
+                    (name.clone(), value.join(&b"\r\n"[..]))
+                });
+                [Some((name, value)), written].into_iter().flatten()
+            })
             .collect();
-        // Leftmost start, then longest: the order `earliest` always chose by.
         let automaton = AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
             .build(values.iter().map(|(_, value)| value))
@@ -136,7 +148,8 @@ impl Redactor {
     }
 
     /// The first value in `text` from `at`, the longest of those that start
-    /// there; the echo counts only if it ends before `newline`.
+    /// there, as its start, length and mask; the echo counts only if it ends
+    /// before `newline`.
     fn earliest(
         &self,
         text: &[u8],
@@ -155,15 +168,9 @@ impl Redactor {
                 }),
             None => self.earliest_value_slow(text, at),
         };
-        let echo = self
-            .echo
-            .as_deref()
-            .map(|value| (value, Mask::Echo))
-            .filter(|_| newline.is_none_or(|newline| newline >= at));
-        let echo = echo.and_then(|(value, mask)| {
-            let start = at + find(text.get(at..)?, value)?;
-            let ends_in_time = newline.is_none_or(|newline| start + value.len() <= newline);
-            ends_in_time.then_some((start, value.len(), mask))
+        let echo = self.echo.as_deref().and_then(|value| {
+            let before_newline = text.get(at..newline.unwrap_or(text.len()))?;
+            Some((at + find(before_newline, value)?, value.len(), Mask::Echo))
         });
         found
             .into_iter()

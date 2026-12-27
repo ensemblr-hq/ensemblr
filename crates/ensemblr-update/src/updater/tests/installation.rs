@@ -84,28 +84,47 @@ fn only_candidate_failures_retire_a_release() {
     }
 }
 
+/// Reports the copy at `staged` as `0.3.0` in a newer format than any other.
+/// Returns the inspector.
+fn inspector(
+    staged: &Path,
+) -> impl Fn(&Path) -> io::Result<crate::inspect::CopyReport> + Copy + '_ {
+    move |path| {
+        Ok(if path == staged {
+            report("0.3.0", 2)
+        } else {
+            report("0.2.6", 1)
+        })
+    }
+}
+
+/// Installs a fresh rig's staged `0.3.0` over its `0.2.6` and exchanges the
+/// two copies. Returns the rig, the staged update and the installation.
+fn exchanged() -> (Rig, Staged, Installed) {
+    let rig = Rig::new("0.2.6");
+    let staged = rig.staged();
+    let installed = rig
+        .updater
+        .install_for(
+            &staged,
+            fixture_owner(&rig.updater),
+            false,
+            inspector(&staged.path),
+            || true,
+        )
+        .unwrap();
+    installed
+        .exchange(&installed.layout.lock().unwrap())
+        .unwrap();
+    (rig, staged, installed)
+}
+
 /// A missing candidate or signature releases the lane and allows the same release again.
 #[test]
 fn a_proven_missing_forward_candidate_can_be_downloaded_and_installed_again() {
     for missing_signature in [false, true] {
-        let rig = Rig::new("0.2.6");
-        let staged = rig.staged();
-        let inspect = |path: &Path| {
-            Ok(if path == staged.path {
-                report("0.3.0", 2)
-            } else {
-                report("0.2.6", 1)
-            })
-        };
-        let installed = rig
-            .updater
-            .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
-                true
-            })
-            .unwrap();
-        installed
-            .exchange(&installed.layout.lock().unwrap())
-            .unwrap();
+        let (rig, staged, installed) = exchanged();
+        let inspect = inspector(&staged.path);
         let signature = staged.path.with_added_extension("minisig");
         fs::remove_file(if missing_signature {
             &signature
@@ -142,24 +161,8 @@ fn a_proven_missing_forward_candidate_can_be_downloaded_and_installed_again() {
 /// An error reading the signature during the missing-file check leaves the marker reserved.
 #[test]
 fn a_forward_missing_file_probe_error_keeps_its_marker() {
-    let rig = Rig::new("0.2.6");
-    let staged = rig.staged();
-    let inspect = |path: &Path| {
-        Ok(if path == staged.path {
-            report("0.3.0", 2)
-        } else {
-            report("0.2.6", 1)
-        })
-    };
-    let installed = rig
-        .updater
-        .install_for(&staged, fixture_owner(&rig.updater), false, inspect, || {
-            true
-        })
-        .unwrap();
-    installed
-        .exchange(&installed.layout.lock().unwrap())
-        .unwrap();
+    let (rig, staged, installed) = exchanged();
+    let inspect = inspector(&staged.path);
     let signature = staged.path.with_added_extension("minisig");
     let result = rig.updater.finish_install(
         &installed,

@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use ensemblr_ui::dictation::{self as voice, Actions, Voice};
-use gpui::{AnyElement, App, Context, Entity, EntityId, Window};
+use gpui::{AnyElement, Context, Entity, EntityId, Window};
 
 use super::ComposerView;
 use crate::model::dictation::retry_label;
@@ -35,25 +35,6 @@ impl voice::Source for DictationModel {
     fn actions(model: &Entity<Self>, owner: EntityId) -> Actions {
         actions(model, owner)
     }
-}
-
-/// The microphone button; `None` where dictation can't run.
-pub(super) fn microphone(
-    dictation: &Entity<DictationModel>,
-    owner: EntityId,
-    cx: &App,
-) -> Option<AnyElement> {
-    voice::microphone_of(dictation, owner, cx)
-}
-
-/// The status line for the dictation `owner` started; `None` when there is
-/// nothing to say.
-pub(super) fn status(
-    dictation: &Entity<DictationModel>,
-    owner: EntityId,
-    cx: &App,
-) -> Option<AnyElement> {
-    voice::status_of(dictation, owner, cx)
 }
 
 /// The model's phase as the shared part draws it.
@@ -171,16 +152,18 @@ impl ComposerView {
         true
     }
 
-    /// The microphone, where the settings show it and it can run.
+    /// The microphone, where the settings show it and it can run; `cx` reads the
+    /// dictation.
     pub(super) fn microphone(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         if !self.facts.dictation {
             return None;
         }
-        microphone(self.dictation.as_ref()?, cx.entity_id(), cx)
+        voice::microphone_of(self.dictation.as_ref()?, cx.entity_id(), cx)
     }
 
-    /// This composer's dictation status line.
+    /// This composer's dictation status line, read with `cx`; `None` when there
+    /// is nothing to say.
     pub(super) fn dictation_status(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        status(self.dictation.as_ref()?, cx.entity_id(), cx)
+        voice::status_of(self.dictation.as_ref()?, cx.entity_id(), cx)
     }
 }

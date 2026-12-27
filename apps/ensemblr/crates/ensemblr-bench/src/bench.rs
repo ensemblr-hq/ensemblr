@@ -578,7 +578,7 @@ fn ms(nanos: u64) -> f64 {
 }
 
 /// Milliseconds of `duration`.
-fn duration_ms(duration: Duration) -> f64 {
+pub(crate) fn duration_ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1e3
 }
 
@@ -731,7 +731,6 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Result<Vec<Measure>, BenchEr
 fn worst_of_steps(app: &AppInfo) -> Vec<Measure> {
     let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
     let mut measures = Vec::new();
-    // The worst of the unified and the split scroll, as of the streams.
     let scrolls = || {
         app.report.phases.iter().filter_map(|phase| match phase {
             AppPhase::DiffScroll { frame_ms, .. } => Some(*frame_ms),

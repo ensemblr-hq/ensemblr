@@ -210,7 +210,8 @@ fn nickname(expression: &str) -> Option<&'static str> {
     })
 }
 
-/// The common shapes, or `None` for a line with no sentence of its own.
+/// The common shape the `minute`, `hour`, `day`, `month` and `weekday` fields
+/// make, or `None` for a line with no sentence of its own.
 fn shape_of(
     minute: &str,
     hour: &str,
@@ -235,7 +236,7 @@ fn shape_of(
         return (days == ScheduleDays::Every && 24 % step == 0 && step > 1)
             .then_some(ScheduleShape::Hours { step, minute });
     }
-    let times = list(hour, 0, 23)?
+    let times = list(hour, |part| number(part, 0, 23))?
         .into_iter()
         .filter_map(|hour| NaiveTime::from_hms_opt(hour.into(), minute.into(), 0))
         .collect();
@@ -287,19 +288,19 @@ fn number(field: &str, min: u8, max: u8) -> Option<u8> {
         .filter(|value| (min..=max).contains(value))
 }
 
-/// `field` as numbers from `min` to `max`, listed with commas or as one
-/// range, smallest first and each once.
-fn list(field: &str, min: u8, max: u8) -> Option<Vec<u8>> {
+/// `field` as the numbers `parse` reads from each part, listed with commas or
+/// as ranges, smallest first and each once.
+fn list(field: &str, parse: impl Fn(&str) -> Option<u8>) -> Option<Vec<u8>> {
     let mut values = Vec::new();
     for part in field.split(',') {
         if let Some((from, to)) = part.split_once('-') {
-            let (from, to) = (number(from, min, max)?, number(to, min, max)?);
+            let (from, to) = (parse(from)?, parse(to)?);
             if from > to {
                 return None;
             }
             values.extend(from..=to);
         } else {
-            values.push(number(part, min, max)?);
+            values.push(parse(part)?);
         }
     }
     values.sort_unstable();
@@ -310,16 +311,7 @@ fn list(field: &str, min: u8, max: u8) -> Option<Vec<u8>> {
 /// The weekdays a weekday field names, Sunday as 0 whether it was written
 /// as 0, 7 or SUN.
 fn weekdays(field: &str) -> Option<Vec<u8>> {
-    let numbered: Vec<String> = field
-        .split(',')
-        .map(|part| {
-            part.split('-')
-                .map(|day| weekday_number(day).map(|day| day.to_string()))
-                .collect::<Option<Vec<_>>>()
-                .map(|days| days.join("-"))
-        })
-        .collect::<Option<_>>()?;
-    let mut days: Vec<u8> = list(&numbered.join(","), 0, 7)?
+    let mut days: Vec<u8> = list(field, weekday_number)?
         .into_iter()
         .map(|day| day % 7)
         .collect();

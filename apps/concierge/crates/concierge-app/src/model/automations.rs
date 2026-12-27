@@ -11,13 +11,13 @@ use concierge_client::{
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, FolderMode, Grant, InvalidSchedule,
-    NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId,
+    NEW_AUTOMATION_ACCESS_LEVEL, ProjectId, Schedule, Slug, TaskId, marked_paths,
 };
 
-use crate::model::folder_mode::marked;
 use crate::model::tasks::TaskList;
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::parts::file_name;
 
 pub(crate) mod form;
 pub(crate) mod header;
@@ -146,7 +146,25 @@ impl DraftError {
     }
 }
 
+/// Returns what the editor says about a schedule refused for `why`, in the
+/// app's language. The parser's own reason for an expression it refuses is
+/// English, so it is left out and stays in the error for diagnostics.
+fn schedule_fault(why: &InvalidSchedule) -> String {
+    let why = match why {
+        InvalidSchedule::Blank => tr("automations-schedule-fault-blank").to_owned(),
+        InvalidSchedule::FieldCount(count) => tr_with(
+            "automations-schedule-fault-fields",
+            &[("count", (*count).into())],
+        ),
+        InvalidSchedule::Unreadable(_) => {
+            return tr("automations-header-bad-schedule").to_owned();
+        }
+    };
+    tr_with("automations-error-bad-schedule", &[("why", why.into())])
+}
+
 impl fmt::Display for DraftError {
+    /// Writes into `f` what the editor says under the field.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BlankName => f.write_str(tr("automations-error-blank-name")),
@@ -155,10 +173,7 @@ impl fmt::Display for DraftError {
                 "automations-error-blank-schedule",
                 &[("time", words::nine().into())],
             )),
-            Self::BadSchedule(why) => f.write_str(&tr_with(
-                "automations-error-bad-schedule",
-                &[("why", why.to_string().into())],
-            )),
+            Self::BadSchedule(why) => f.write_str(&schedule_fault(why)),
             Self::NoWatchedFolder => f.write_str(tr("automations-error-no-watched-folder")),
             Self::RelativeWatchedFolder => {
                 f.write_str(tr("automations-error-relative-watched-folder"))
@@ -364,10 +379,10 @@ impl AutomationDraft {
         self.project = project;
     }
 
-    /// Makes `folder`, one of the draft's or its Project's, read only or
-    /// read and write for each Run.
+    /// Sets `folder`, one of the draft's or its Project's, to `mode`, read
+    /// only or read and write, for each Run.
     pub(crate) fn set_folder_mode(&mut self, folder: &Path, mode: FolderMode) {
-        self.read_only = marked(&self.read_only, folder, mode);
+        self.read_only = marked_paths(&self.read_only, folder, mode);
     }
 
     /// Changes the Access level, dropping the Grants it doesn't permit, as
@@ -543,13 +558,6 @@ fn state(info: &AutomationInfo, now: u64) -> (String, Option<String>) {
         (trigger, _) => TriggerKind::of(trigger).label().to_owned(),
     };
     (text, None)
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// `distance` in whole `unit`s, halves rounded up.

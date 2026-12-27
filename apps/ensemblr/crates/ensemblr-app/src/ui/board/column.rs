@@ -11,7 +11,7 @@ use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
+    AnyElement, App, Context, DragMoveEvent, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ListState, ParentElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, UniformListScrollHandle, div, linear_color_stop, linear_gradient, list, px,
     uniform_list,
@@ -27,6 +27,7 @@ use crate::model::board::{
     drop_index, expanded, expanded_width, is_expanded,
 };
 use crate::model::issue_mark::column_shape;
+use crate::model::trackers::Filters;
 use crate::state::board::DraggedCard;
 use crate::strings::board as words;
 
@@ -266,18 +267,7 @@ fn well(
                 return well.child(compact_list(kind, shown.len(), &tracked, cx));
             }
             if shown.is_empty() {
-                let filtered = !view.filter_text.trim().is_empty()
-                    || view.app.read(cx).trackers.backlog.board_project.is_some();
-                let says = if filtered {
-                    words::NO_MATCHES.get()
-                } else if kind == BoardColumn::Backlog
-                    && view.app.read(cx).trackers.backlog.freshness().is_empty()
-                {
-                    crate::strings::integrations::trackers::NO_TRACKERS.get()
-                } else {
-                    words::empty(kind)
-                };
-                return well.child(empty(says, cx));
+                return well.child(empty(says_empty(view, kind, cx), cx));
             }
             let total = shown.len();
             sync_count(cards, total);
@@ -304,6 +294,23 @@ fn well(
             well.child(list)
         })
         .into_any_element()
+}
+
+/// Returns what the empty well of `kind` in `view` says: that no card
+/// matches while a filter hides some, that no tracker is connected in an
+/// unfiltered Backlog without one, else the column's own words.
+pub(super) fn says_empty(view: &BoardView, kind: BoardColumn, cx: &App) -> &'static str {
+    let backlog = &view.app.read(cx).trackers.backlog;
+    let filtered = !view.filter_text.trim().is_empty()
+        || backlog.board_project.is_some()
+        || (kind == BoardColumn::Backlog && backlog.board != Filters::default());
+    if filtered {
+        words::NO_MATCHES.get()
+    } else if kind == BoardColumn::Backlog && backlog.freshness().is_empty() {
+        crate::strings::integrations::trackers::NO_TRACKERS.get()
+    } else {
+        words::empty(kind)
+    }
 }
 
 /// The places in `shown` of the cards other than `dragged` and the

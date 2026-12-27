@@ -1,7 +1,7 @@
 //! Sealing blobs: attachments, files and the like, stored by content.
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, siv_open, siv_seal};
+use crate::aead::{NONCE_LEN, Siv, open, seal};
 use crate::secret::secret_key;
 
 secret_key! {
@@ -34,7 +34,7 @@ impl BlobKey {
     ///
     /// [`CryptoError::Malformed`] when `plaintext` is too long for the cipher.
     pub fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        siv_seal(self.as_bytes(), NONCE, &[], plaintext)
+        seal::<Siv>(self.as_bytes(), NONCE, &[], plaintext)
     }
 
     /// Opens a sealed blob.
@@ -43,7 +43,7 @@ impl BlobKey {
     ///
     /// [`CryptoError::Unreadable`] when the key is another or the bytes changed.
     pub fn open(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        siv_open(self.as_bytes(), NONCE, &[], ciphertext)
+        open::<Siv>(self.as_bytes(), NONCE, &[], ciphertext)
     }
 }
 

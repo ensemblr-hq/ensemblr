@@ -4,25 +4,19 @@
 //! different Workspace. With nothing unread the bell is not drawn, so there
 //! is no empty state to show.
 
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::fixtures::crowded;
-use super::{Chromes, Scene};
+use super::{Scene, scene};
 use crate::model::notifications::{Notification, NotificationId};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
+use crate::ui::sidebar::OpenPopover;
 
 /// Every notifications scene.
 pub(super) fn scenes() -> Vec<Scene> {
-    let scene = |name, build| Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    };
     vec![
         scene("notifications-bell", bell),
         scene("notifications-popover", popover),
@@ -68,7 +62,8 @@ fn unread() -> Vec<Notification> {
     ]
 }
 
-/// The Main window with the three messages unread, the popover `open` or not.
+/// The Main window with the three messages unread, the popover `open` or not,
+/// in `chrome` and `window`, made through `cx`.
 fn shown(open: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| crowded());
     app.update(cx, |app, cx| app.notifications_reset(None, unread(), cx));
@@ -76,7 +71,9 @@ fn shown(open: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
     let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
     if open {
         let sidebar = main.read(cx).sidebar().clone();
-        sidebar.update(cx, |sidebar, cx| sidebar.set_inbox_open(true, cx));
+        sidebar.update(cx, |sidebar, cx| {
+            sidebar.set_popover_open(OpenPopover::Inbox, true, cx);
+        });
     }
     main.into()
 }

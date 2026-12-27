@@ -5,6 +5,7 @@
 //! keeps the exact usage. Text is measured in the strip's own type, so the
 //! answer follows the words, not a fixed width.
 
+use ensemblr_ui::measure::advance_width;
 use ensemblr_ui::type_ramp::SMALL;
 use gpui::{App, FontWeight, font, px};
 use gpui_component::ActiveTheme as _;
@@ -60,18 +61,7 @@ pub(super) fn text_width(text: &str, cx: &App) -> f32 {
         weight: FontWeight::NORMAL,
         ..face
     };
-    let system = cx.text_system();
-    let id = system.resolve_font(&face);
-    let size = px(SMALL.size);
-    let advances: Option<f32> = text
-        .chars()
-        .map(|ch| {
-            system
-                .advance(id, size, ch)
-                .ok()
-                .map(|advance| f32::from(advance.width))
-        })
-        .sum();
+    let advances = advance_width(text, &face, px(SMALL.size), cx);
     #[expect(
         clippy::cast_precision_loss,
         reason = "a count of letters, far under f32's integers"

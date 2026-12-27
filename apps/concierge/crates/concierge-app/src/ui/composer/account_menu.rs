@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use crate::model::placement::{CHIP_TOOLTIP, offers_account, short_name};
 use crate::state::composer::ComposerState;
 use crate::state::task::TaskModel;
-use crate::ui::settings::choices::{PickRow, labelled_pick_button};
+use ensemblr_ui::settings_parts::choices::{PickRow, labelled_pick_button};
 
 /// The icon for `choice`: a person for an Account, a screen for This
 /// Machine only.

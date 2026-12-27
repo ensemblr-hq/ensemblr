@@ -33,14 +33,12 @@ use crate::state::lock;
 pub(super) enum Job {
     /// A Project's recently updated pull requests.
     Repo {
-        /// The Project.
         project: ProjectId,
         /// Its repository.
         forge: ForgeRepo,
     },
     /// One Workspace's pull request and head commit.
     Workspace {
-        /// The Workspace.
         workspace: WorkspaceId,
         /// Its repository.
         forge: ForgeRepo,
@@ -272,9 +270,9 @@ async fn call(
     }
 }
 
-/// The Project's repository probe: which Workspaces' pull requests differ
-/// from their snapshots, and whether a pull request merged since the last
-/// one.
+/// The Project's repository probe of `forge` for `project`: which Workspaces'
+/// pull requests differ from their snapshots, and whether a pull request
+/// merged since the last one, as what the monitor is to do.
 async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> Vec<Effect> {
     let inner = &shared.review.forge.inner;
     let project_id = gitlab::project_id(shared, forge);
@@ -302,14 +300,6 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
     let Some(answer) = call(shared, forge, Lane::Background, &path, etag.as_deref()).await else {
         return Vec::new();
     };
-    if answer.status == 304 {
-        lock(&inner.state)
-            .projects
-            .entry(project)
-            .or_default()
-            .last_successful = Some(chrono::Utc::now().timestamp());
-        return Vec::new();
-    }
     if !answer.ok() {
         return Vec::new();
     }
@@ -374,7 +364,8 @@ async fn repo_probe(shared: &Shared, project: ProjectId, forge: &ForgeRepo) -> V
 }
 
 /// One Workspace's probe: its pull request while an active window shows it,
-/// and its head commit's checks while they run.
+/// and its head commit's checks while they run. `job` is a
+/// [`Job::Workspace`]; returns a poke when it needs a refresh.
 async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
     let Job::Workspace {
         workspace,
@@ -388,27 +379,20 @@ async fn workspace_probe(shared: &Shared, job: &Job) -> Vec<Effect> {
     else {
         return Vec::new();
     };
-    if forge.forge == Forge::Gitlab {
-        return if gitlab::workspace_probe(shared, *workspace, forge, *number, sha, *awaiting, *pull)
-            .await
-        {
-            vec![Effect::Poke(*workspace)]
-        } else {
-            Vec::new()
-        };
-    }
-    let mut poke = false;
-    if *pull && pull_probe(shared, *workspace, forge, *number).await {
-        shared.review.forge.inner.poke(*workspace);
-    }
-    if *checks {
-        poke |= checks_probe(shared, *workspace, forge, sha, *awaiting).await;
-    }
-    if poke {
-        vec![Effect::Poke(*workspace)]
-    } else {
-        Vec::new()
-    }
+    let poke = match forge.forge {
+        Forge::Gitlab => {
+            gitlab::workspace_probe(shared, *workspace, forge, *number, sha, *awaiting, *pull).await
+        }
+        Forge::Github => {
+            if *pull && pull_probe(shared, *workspace, forge, *number).await {
+                shared.review.forge.inner.poke(*workspace);
+            }
+            *checks && checks_probe(shared, *workspace, forge, sha, *awaiting).await
+        }
+    };
+    poke.then_some(Effect::Poke(*workspace))
+        .into_iter()
+        .collect()
 }
 
 /// Asks about `workspace`'s pull request, conditionally; whether it differs

@@ -7,7 +7,7 @@
 //! C serves `ask_user_question`. It spends the user's account: each test
 //! that calls it is ignored and skips unless its variable is `1`.
 
-use ensemblr_client::{Client, NewSession, NewWorkspace, SourceRequest};
+use ensemblr_client::{Client, NewSession};
 use ensemblr_core::HarnessId;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::EntryKind;
@@ -15,6 +15,7 @@ use ensemblr_daemon::{Config, Daemon};
 use ensemblr_policy::Spelling;
 
 use crate::support::Fixture;
+use crate::support::live::workspace;
 use crate::support::sessions::Follow;
 
 /// What the Session is asked to do.
@@ -33,20 +34,7 @@ pub(crate) async fn control(harness: HarnessId, model: Option<String>) {
     let client = Client::connect(daemon.socket(), "live control test")
         .await
         .unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let workspace = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary
-        .id;
+    let workspace = workspace(&client, &fixture).await;
     let session = client
         .open_session(NewSession {
             prompt_id: None,

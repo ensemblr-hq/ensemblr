@@ -6,13 +6,13 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use ensemblr_control::audience::Audience;
 use ensemblr_control::{plugin, server as control};
 use ensemblr_core::SessionId;
+use ensemblr_host::files::write_private;
 use ensemblr_policy::Spelling;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -27,12 +27,9 @@ fn root(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("control")
 }
 
-/// The staged `ensemblr` plugin, for `SpawnSettings::skills`; `None` while
-/// it has no files, or when it can't be written.
+/// The staged `ensemblr` plugin, for `SpawnSettings::skills`; `None` when it
+/// can't be written.
 pub(super) fn plugin(shared: &Shared) -> Option<PathBuf> {
-    if plugin::FILES.is_empty() {
-        return None;
-    }
     logged(stage(&root(shared).join("plugin"), plugin::FILES), "plugin")
 }
 
@@ -45,8 +42,9 @@ pub(super) fn pi_extension(shared: &Shared) -> Option<PathBuf> {
     logged(directory, "Pi extension").map(|directory| directory.join(EXTENSION))
 }
 
-/// Writes `session`'s tools file: the tools `audience` is listed, as Pi
-/// spells them, the same cut `tools/list` serves.
+/// Writes `session`'s tools file: the tools `audience` is listed, as Pi spells
+/// them, the same cut `tools/list` serves, under the daemon state in `shared`.
+/// Returns its path, or `None` when it couldn't be written.
 pub(super) fn tools_file(
     shared: &Shared,
     session: SessionId,
@@ -54,7 +52,11 @@ pub(super) fn tools_file(
 ) -> Option<PathBuf> {
     let tools = Value::Array(control::tool_list(&audience, Spelling::Bare));
     let path = tools_path(shared, session);
-    logged(private(&path, tools.to_string().as_bytes()), "tools file").map(|()| path)
+    logged(
+        write_private(&path, tools.to_string().as_bytes()),
+        "tools file",
+    )
+    .map(|_file| path)
 }
 
 /// Removes `session`'s tools file, if it has one.
@@ -78,26 +80,6 @@ fn logged<T>(result: io::Result<T>, what: &str) -> Option<T> {
     result
         .map_err(|error| tracing::warn!(%error, "couldn't stage the control layer's {what}"))
         .ok()
-}
-
-/// Writes `bytes` to `path` readable by its owner alone, its directory
-/// `0700`.
-fn private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)?;
-    }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)?;
-    // A file that was there keeps its mode through `open`.
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    file.write_all(bytes)
 }
 
 /// `files` in a directory of `parent` named by their hash, written if it
@@ -145,9 +127,7 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
-    use super::{private, stage};
+    use super::stage;
 
     #[test]
     fn staged_files_land_once_in_a_directory_named_by_their_hash() {
@@ -191,20 +171,5 @@ mod tests {
             "two"
         );
         assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn a_private_file_is_its_owners_alone_even_when_it_was_there() {
-        let top = tempfile::tempdir().unwrap();
-        let path = top.path().join("sessions/x.json");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "old").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-
-        private(&path, b"[]").unwrap();
-
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
     }
 }

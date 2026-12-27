@@ -212,16 +212,13 @@ impl Publisher {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::HarnessId;
-    use ensemblr_core::control::Lineage;
     use ensemblr_core::failure::{DETAIL_MAX, FailureDetail};
-    use ensemblr_core::modes::SessionModes;
     use ensemblr_secrets::Secret;
 
     use super::*;
     use crate::control::ops::workspace::tests::fixture::Fixture;
-    use crate::hub::sessions::SessionFeed;
-    use crate::sessions::{normalize::Normalizer, recorded, timeline};
+    use crate::sessions::actor::quiet_tests::publisher;
+    use crate::sessions::timeline;
 
     /// EOF keeps the settled failure only while it still describes the current turn.
     #[tokio::test]
@@ -236,7 +233,7 @@ mod tests {
             (SessionState::Running, 1, Some(1), false, crash),
             (failed, 2, Some(1), false, crash),
         ] {
-            let mut out = publisher(&fixture, state);
+            let mut out = publisher(&fixture, 0, state);
             let mut expected_failures = Vec::new();
             if let Some(failed_turn) = failed_turn {
                 out.turn = failed_turn;
@@ -282,7 +279,7 @@ mod tests {
     #[tokio::test]
     async fn grace_retirement_preserves_an_answered_turn() {
         let fixture = Fixture::new().await;
-        let mut out = publisher(&fixture, SessionState::Idle);
+        let mut out = publisher(&fixture, 0, SessionState::Idle);
         out.exited(
             Ok(Exit {
                 code: None,
@@ -302,7 +299,7 @@ mod tests {
     #[tokio::test]
     async fn a_crash_detail_masks_a_split_secret_before_capping_stderr() {
         let fixture = Fixture::new().await;
-        let mut out = publisher(&fixture, SessionState::Running);
+        let mut out = publisher(&fixture, 0, SessionState::Running);
         out.turn_open = true;
         let prefix = "fixture-token-";
         let suffix = "private-suffix-that-crosses-the-cap-window";
@@ -311,7 +308,6 @@ mod tests {
             .shared
             .integrations
             .secrets
-            .redaction
             .remember(fixture.workspace, &[("API_KEY".to_owned(), secret)]);
         let filler = "x".repeat(DETAIL_MAX - suffix.len());
         out.exited(
@@ -348,31 +344,5 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    /// Creates a publisher for a Session in `fixture` with the supplied `state`.
-    fn publisher(fixture: &Fixture, state: SessionState) -> Publisher {
-        let id = fixture.session(Lineage::ROOT, SessionModes::OFF);
-        let shared = Arc::clone(&fixture.shared);
-        let workspace = fixture.workspace;
-        let (_, record) = recorded(&shared, id).unwrap();
-        let feed = Arc::new(SessionFeed::new(id, workspace, record, state, false));
-        shared.live.hub.put_session(Arc::clone(&feed));
-        Publisher {
-            shared,
-            id,
-            workspace,
-            harness: HarnessId::Fake,
-            feed,
-            normalizer: Normalizer::default(),
-            changes: Vec::new(),
-            seq: 0,
-            turn: 1,
-            turn_open: false,
-            failed_turn: None,
-            state,
-            resumable: false,
-            unkept: Vec::new(),
-        }
     }
 }

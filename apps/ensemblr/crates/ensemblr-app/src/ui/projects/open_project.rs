@@ -34,7 +34,7 @@ use super::forge_dialog::{
     AVATAR, CloneLog, Cloned, LOG_HEIGHT, ROW, VISIBLE, empty_state, log_box, status, step_row,
 };
 use super::open_input::{Operand, Source, Typed, parse, sources};
-use super::signed_in::{follow_setup, settled};
+use super::signed_in::{follow_into, settled};
 use super::{CONTROL, Loaded, field, location_row};
 use crate::state::app::AppState;
 use crate::strings::{failures, settings as open_words, setup as words};
@@ -58,6 +58,24 @@ enum Entry {
         source: Source,
         repository: ForgeRepoInfo,
     },
+}
+
+impl Entry {
+    /// Returns whether `other` is the same row: the typed address, or the
+    /// same repository of the same host.
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Address, Self::Address) => true,
+            (
+                Self::Listed { source, repository },
+                Self::Listed {
+                    source: there,
+                    repository: listed,
+                },
+            ) => source == there && repository.path == listed.path,
+            _ => false,
+        }
+    }
 }
 
 /// What the dialog keeps.
@@ -86,6 +104,11 @@ pub(crate) struct OpenProjectDialog {
     /// The sign-in checks of the Environment haven't settled: no host is
     /// known to be signed out yet.
     discovering: bool,
+    /// Why the Environment's sign-ins couldn't be followed.
+    failed: Option<String>,
+    /// The row the user moved the selection to since typing last: an answer
+    /// keeps the selection on it.
+    picked: Option<Entry>,
     _changed: Subscription,
 }
 
@@ -106,14 +129,15 @@ impl OpenProjectDialog {
         let changed = cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 filter.read(cx).value().trim().clone_into(&mut this.text);
+                this.picked = None;
                 this.refilter(cx);
             }
         });
         let env = crate::state::folders::own(&app, cx);
         let report = crate::state::prefs::Prefs::get(cx)
             .and_then(|prefs| prefs.setup.read(cx).report().cloned());
-        let cold = report.as_ref().is_some_and(|report| !settled(report));
-        let found = sources(report.as_ref());
+        let cold = report.as_ref().is_none_or(|report| !settled(report));
+        let found = sources(report.as_ref(), false);
         let mut dialog = Self {
             app,
             env,
@@ -130,6 +154,8 @@ impl OpenProjectDialog {
             scene_online: false,
             follow: None,
             discovering: false,
+            failed: None,
+            picked: None,
             _changed: changed,
         };
         dialog.load(cx);
@@ -253,10 +279,12 @@ impl OpenProjectDialog {
         self.filter
             .update(cx, |input, cx| input.set_value(text.to_owned(), window, cx));
         text.trim().clone_into(&mut self.text);
+        self.picked = None;
         self.refilter(cx);
     }
 
-    /// The repository the typed text names.
+    /// The repository the typed text names. A path without a host names
+    /// none while the sign-ins that decide its host are still being checked.
     fn typed(&self) -> Option<Typed> {
         let gitlab_hosts: Vec<String> = self
             .listings
@@ -268,10 +296,12 @@ impl OpenProjectDialog {
             .listings
             .iter()
             .any(|listing| listing.source.forge == Forge::Github);
-        parse(&self.text, &gitlab_hosts, github)
+        parse(&self.text, &gitlab_hosts, github).filter(|typed| typed.explicit || !self.discovering)
     }
 
-    /// Works the shown rows out again.
+    /// Works the shown rows out again, the selection staying on the
+    /// repository the user moved it to, else on the first. A picked address
+    /// a listing now covers stays on that listed repository.
     fn refilter(&mut self, cx: &mut Context<'_, Self>) {
         let needle = self.text.to_lowercase();
         let typed = self.typed();
@@ -300,9 +330,29 @@ impl OpenProjectDialog {
             shown.push(Entry::Address);
         }
         shown.extend(listed);
+        self.selected = self
+            .picked
+            .as_ref()
+            .and_then(|picked| {
+                shown
+                    .iter()
+                    .position(|entry| entry.same(picked))
+                    .or_else(|| {
+                        let typed = typed
+                            .as_ref()
+                            .filter(|_| covered && matches!(picked, Entry::Address))?;
+                        shown.iter().position(|entry| match entry {
+                            Entry::Listed { source, repository } => {
+                                typed.is(source, &repository.path)
+                            }
+                            Entry::Address => false,
+                        })
+                    })
+            })
+            .unwrap_or(0);
         self.shown = Rc::from(shown);
-        self.selected = 0;
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.scroll
+            .scroll_to_item(self.selected, ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -336,6 +386,7 @@ impl OpenProjectDialog {
             by,
             &self.scroll,
         ) {
+            self.picked = self.shown.get(self.selected).cloned();
             cx.notify();
         }
     }

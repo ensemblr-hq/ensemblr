@@ -113,28 +113,7 @@ pub(crate) fn colors(cx: &App) -> DiffColors {
 #[cfg(test)]
 mod tests {
     use super::{DEFAULT, RED_GREEN, TRITAN};
-
-    /// The relative luminance of `hex`, WCAG's.
-    fn luminance(hex: u32) -> f32 {
-        let channel = |shift: u32| {
-            #[expect(clippy::cast_precision_loss, reason = "a byte")]
-            let value = ((hex >> shift) & 0xff) as f32 / 255.;
-            if value <= 0.039_28 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.0722f32.mul_add(
-            channel(0),
-            0.2126f32.mul_add(channel(16), 0.7152 * channel(8)),
-        )
-    }
-
-    fn contrast(a: u32, b: u32) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
+    use crate::ui::contrast::contrast;
 
     #[test]
     fn line_text_reads_on_every_tint_of_every_set() {

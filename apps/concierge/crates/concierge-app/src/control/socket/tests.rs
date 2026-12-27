@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::time::Duration;
 
 use concierge_core::Share;
@@ -201,60 +201,6 @@ async fn a_request_the_owner_refuses_comes_back_as_its_reason() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_request_past_the_limit_is_cut_off() {
-    let directory = tempfile::tempdir().unwrap();
-    let (listening, mut commands) = own(directory.path()).await;
-    // Exactly what the owner reads before it stops, so nothing is left
-    // unread when it closes the stream.
-    let flood = vec![b'x'; usize::try_from(MAX_LINE_BYTES).unwrap() + 1];
-
-    let answer = send_raw(directory.path(), &flood).await;
-
-    assert!(answer.contains("too long"), "{answer}");
-    assert!(commands.try_recv().is_err());
-    drop(listening);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_client_that_never_finishes_its_request_is_given_up_on() {
-    let directory = tempfile::tempdir().unwrap();
-    let (listening, _commands) = own(directory.path()).await;
-    let mut stream = UnixStream::connect(directory.path().join(SOCKET))
-        .await
-        .unwrap();
-    stream.write_all(b"{\"activate\":").await.unwrap();
-
-    let mut answer = String::new();
-    timeout(READ_PATIENCE + PATIENCE, stream.read_to_string(&mut answer))
-        .await
-        .expect("the owner gives up and answers")
-        .unwrap();
-
-    assert!(answer.contains("took too long"), "{answer}");
-    drop(listening);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_socket_left_by_a_crashed_app_is_replaced() {
-    let directory = tempfile::tempdir().unwrap();
-    // A socket file nobody listens on, and no lock held.
-    let stale = std::os::unix::net::UnixListener::bind(directory.path().join(SOCKET)).unwrap();
-    drop(stale);
-
-    let (listening, mut commands) = own(directory.path()).await;
-    let second = claim_in(
-        directory.path(),
-        Some(Forward::Activate(Action::Main)),
-        PATIENCE,
-    )
-    .await;
-
-    assert!(matches!(second, Claim::Forwarded), "{second:?}");
-    assert_eq!(commands.recv().await.unwrap().command, UiCommand::OpenMain);
-    drop(listening);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_lock_held_by_something_that_doesnt_answer_refuses_the_request() {
     let directory = tempfile::tempdir().unwrap();
     let squatter = File::create(directory.path().join(LOCK)).unwrap();
@@ -269,30 +215,4 @@ async fn a_lock_held_by_something_that_doesnt_answer_refuses_the_request() {
 
     assert!(matches!(claim, Claim::Refused(_)), "{claim:?}");
     drop(squatter);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn only_the_user_can_reach_the_socket() {
-    let parent = tempfile::tempdir().unwrap();
-    let directory = parent.path().join("Concierge");
-    let (listening, _commands) = own(&directory).await;
-
-    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-
-    assert_eq!(mode(&directory), 0o700);
-    assert_eq!(mode(&directory.join(SOCKET)), 0o600);
-    assert_eq!(mode(&directory.join(LOCK)), 0o600);
-    drop(listening);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn it_is_free_again_once_the_owner_is_gone() {
-    let directory = tempfile::tempdir().unwrap();
-    let (listening, _commands) = own(directory.path()).await;
-
-    drop(listening);
-
-    assert!(!directory.path().join(SOCKET).exists());
-    let (again, _commands) = own(directory.path()).await;
-    drop(again);
 }

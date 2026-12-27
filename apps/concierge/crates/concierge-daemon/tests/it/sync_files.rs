@@ -8,121 +8,25 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fmt::Write as _;
+use crate::support::transcript::{INIT, RESULT, turn};
+use crate::sync::Pair;
 use std::fs;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, turn_finished, updates_until};
+use crate::support::{
+    HANDSHAKE, Harness, PATIENCE, file_with, say, turn_finished, until, updates_until,
+};
 use concierge_client::{Client, FolderTarget, TaskEvent, TaskListEvent, Update};
-use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId};
 use ensemblr_sandbox::claude_projects_entry;
-use tokio::time::{sleep, timeout};
-
-const ADA: &str = "ada@example.com";
-
-/// What starts a turn: the init line.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// What ends it.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
+use tokio::time::timeout;
 
 /// A turn that answers at once, with nothing written.
 fn quick() -> String {
     format!(
         "{HANDSHAKE}<\n{INIT}> {{\"type\":\"assistant\",\"message\":{{\"id\":\"m1\",\"content\":[{{\"type\":\"text\",\"text\":\"Hello\"}}]}},\"session_id\":\"{{{{session_id}}}}\",\"parent_tool_use_id\":null}}\n{RESULT}"
     )
-}
-
-/// The shell that finds this `claude`'s transcript, in `$t`: the entry of
-/// the directory it runs in, and the session it was started with.
-const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
-
-/// A turn that copies the transcript it finds when it starts to `seen`,
-/// writes `files` into `scratch` and appends a line saying `marker` to the
-/// transcript, as Claude Code would.
-fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
-    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
-    writeln!(
-        steps,
-        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
-        seen.display()
-    )
-    .unwrap();
-    for (name, text) in files {
-        let path = scratch.join(name);
-        writeln!(
-            steps,
-            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
-            path.parent().unwrap().display(),
-            path.display()
-        )
-        .unwrap();
-    }
-    steps.push_str(RESULT);
-    steps
-}
-
-/// Two daemons signed in to one Account on one server.
-struct Pair {
-    _server: Server,
-    a: Harness,
-    b: Harness,
-    ac: Client,
-    bc: Client,
-}
-
-impl Pair {
-    async fn start() -> Self {
-        let server = Server::start(open()).await;
-        let (a, b) = (Harness::start(&quick()), Harness::start(&quick()));
-        let (ac, bc) = (a.client().await, b.client().await);
-        server.sign_in(&ac, ADA).await;
-        server.sign_in(&bc, ADA).await;
-        Self {
-            _server: server,
-            a,
-            b,
-            ac,
-            bc,
-        }
-    }
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// The text of the file at `path`, once it is there.
-async fn file_with(what: &str, path: PathBuf, text: &str) {
-    until(what, || async {
-        (fs::read_to_string(&path).ok()? == text).then_some(())
-    })
-    .await;
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
 }
 
 /// The Claude Code session `harness`'s last `claude` ran.
@@ -175,9 +79,18 @@ fn written_later(path: &Path, text: &str) {
         .unwrap();
 }
 
+/// The Scratch comes down on B as soon as A's turn ends.
+///
+/// B continues the Task: its `claude` finds A's transcript where it
+/// looks, and what it makes goes back.
+///
+/// A continues it again: before its turn starts, the transcript it finds
+/// holds both turns.
+///
+/// The transcripts name their own Machine's directories.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_it() {
-    let pair = Pair::start().await;
+    let pair = Pair::start(&quick(), &quick()).await;
     let task = pair.ac.create_task(ApprovalMode::Auto).await.unwrap().id;
     let (a_seen, b_seen) = (pair.a.home().join("seen"), pair.b.home().join("seen"));
     pair.a.play(&turn(
@@ -188,7 +101,6 @@ async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_
     ));
     say(&pair.ac, task, "first, from A").await;
 
-    // The Scratch comes down on B as soon as A's turn ends.
     file_with(
         "A's report on B",
         pair.b.scratch(task).join("report.md"),
@@ -202,8 +114,6 @@ async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_
     )
     .await;
 
-    // B continues the Task: its `claude` finds A's transcript where it
-    // looks, and what it makes goes back.
     pair.b.play(&turn(
         &pair.b.scratch(task),
         &[("b.txt", "from B")],
@@ -219,8 +129,6 @@ async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_
     )
     .await;
 
-    // A continues it again: before its turn starts, the transcript it finds
-    // holds both turns.
     pair.a.play(&turn(
         &pair.a.scratch(task),
         &[("c.txt", "from A again")],
@@ -232,7 +140,6 @@ async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_
         text(&a_seen).as_deref(),
         Some("{\"turn\":\"a1\"}\n{\"turn\":\"b1\"}\n")
     );
-    // The transcripts name their own Machine's directories.
     let session = session(&pair.a);
     assert_ne!(
         transcript(&pair.a, &session).parent(),
@@ -240,10 +147,25 @@ async fn a_tasks_scratch_and_transcript_follow_it_to_the_machine_that_continues_
     );
 }
 
+/// A turn ends in the Project, which sends its files.
+///
+/// B is off while both edit the same line, B's edit the later.
+///
+/// The log's version is as new as the clock reading of the event that sent
+/// it, which A makes after its turn ends; B's file is made the later by
+/// its modification time, whichever clock ran first.
+///
+/// B's edit is the newer, so it stays the Instructions, and A's is kept
+/// beside it. The Project shows the badge, by absolute path.
+///
+/// Both reach A: the later version is its Instructions and it has the
+/// copy and the badge too.
+///
+/// Deleting the copy on A clears the badge on both.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_and_a_badge_on_both_machines()
  {
-    let mut pair = Pair::start().await;
+    let mut pair = Pair::start(&quick(), &quick()).await;
     let project = pair
         .ac
         .create_project("Taxes", Vec::new())
@@ -260,7 +182,6 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
     fs::create_dir_all(&a_memory).unwrap();
     fs::write(a_memory.join("MEMORY.md"), "- [facts](facts.md)\n").unwrap();
     fs::write(a_memory.join("facts.md"), "Ada files in April.\n").unwrap();
-    // A turn ends in the Project, which sends its files.
     let first = pair
         .ac
         .create_task_with(ApprovalMode::Auto, Some(project), Vec::new())
@@ -282,7 +203,6 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
         "nothing conflicts yet"
     );
 
-    // B is off while both edit the same line, B's edit the later.
     pair.b.stop().await;
     fs::write(&a_file, "Intro\n\nRule: be very brief.\n\nEnd\n").unwrap();
     let second = pair
@@ -291,15 +211,10 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
         .await
         .unwrap();
     say(&pair.ac, second.id, "hello again").await;
-    // The log's version is as new as the clock reading of the event that sent
-    // it, which A makes after its turn ends; B's file is made the later by
-    // its modification time, whichever clock ran first.
     written_later(&b_file, "Intro\n\nRule: be thorough.\n\nEnd\n");
     pair.b.restart();
     pair.bc = pair.b.client().await;
 
-    // B's edit is the newer, so it stays the Instructions, and A's is kept
-    // beside it. The Project shows the badge, by absolute path.
     let copies = badge("B", &pair.bc).await;
     assert_eq!(copies.len(), 1);
     assert!(copies[0].is_absolute(), "{copies:?}");
@@ -320,8 +235,6 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
         Some("Intro\n\nRule: be thorough.\n\nEnd\n")
     );
 
-    // Both reach A: the later version is its Instructions and it has the
-    // copy and the badge too.
     file_with(
         "B's version on A",
         a_file.clone(),
@@ -338,7 +251,6 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
         Some("Intro\n\nRule: be very brief.\n\nEnd\n")
     );
 
-    // Deleting the copy on A clears the badge on both.
     fs::remove_file(&on_a[0]).unwrap();
     let third = pair
         .ac
@@ -355,9 +267,14 @@ async fn a_conflicting_edit_of_a_projects_instructions_leaves_a_conflict_copy_an
     .await;
 }
 
+/// The Task reaches the other Machine with its first message (ADR 0097).
+///
+/// B maps it, and its clients hear the Task changed.
+///
+/// A path that isn't a directory is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it() {
-    let pair = Pair::start().await;
+    let pair = Pair::start(&quick(), &quick()).await;
     let mut list = pair.bc.subscribe_task_list().await.unwrap();
     let taxes = pair.a.folder("Taxes");
     let task = pair
@@ -365,7 +282,6 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
         .create_task_with(ApprovalMode::Auto, None, vec![taxes.clone()])
         .await
         .unwrap();
-    // The Task reaches the other Machine with its first message (ADR 0097).
     let mut watching = pair.ac.subscribe_task(task.id).await.unwrap();
     pair.ac
         .send_message(task.id, "the first message", Vec::new())
@@ -403,7 +319,6 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
     assert_eq!(on_a.places[0].here.as_deref(), Some(taxes.as_path()));
     assert_eq!(on_a.places[0].attached_on, None);
 
-    // B maps it, and its clients hear the Task changed.
     let mine = pair.b.folder("My Taxes");
     let mut subscription = pair.bc.subscribe_task(task.id).await.unwrap();
     pair.bc
@@ -433,7 +348,6 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
         listed(&pair.bc).await.unwrap().places[0].here.as_deref(),
         Some(mine.as_path())
     );
-    // A path that isn't a directory is refused.
     assert!(
         pair.bc
             .map_folder(
@@ -448,7 +362,7 @@ async fn a_folder_one_machine_attached_is_unmapped_on_the_other_until_it_maps_it
 
 #[tokio::test(flavor = "multi_thread")]
 async fn mapping_a_projects_folder_tells_every_client_of_the_projects() {
-    let pair = Pair::start().await;
+    let pair = Pair::start(&quick(), &quick()).await;
     let bank = pair.a.folder("Bank");
     let project = pair
         .ac
@@ -491,9 +405,17 @@ async fn mapping_a_projects_folder_tells_every_client_of_the_projects() {
     assert_eq!(projects[0].places[0].here.as_deref(), Some(mine.as_path()));
 }
 
+/// The Scratch's files are Outputs by being there; one outside it, in the
+/// Project's directory, is one only when Claude's Write tool names it.
+///
+/// B lists the Scratch file at its own Scratch, with a date, and the one
+/// in the Project's directory, which only A has, by the Machine it is on,
+/// with none.
+///
+/// A has both, as it recorded them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projects_outputs_from_another_machine_are_where_this_one_has_them_or_name_the_machine() {
-    let pair = Pair::start().await;
+    let pair = Pair::start(&quick(), &quick()).await;
     let project = pair.ac.create_project("Taxes", Vec::new()).await.unwrap();
     let task = pair
         .ac
@@ -507,8 +429,6 @@ async fn a_projects_outputs_from_another_machine_are_where_this_one_has_them_or_
         .unwrap()
         .id;
     let summary = pair.a.project_directory(project.id).join("notes.md");
-    // The Scratch's files are Outputs by being there; one outside it, in the
-    // Project's directory, is one only when Claude's Write tool names it.
     let scenario = turn(
         &pair.a.scratch(task),
         &[("report.md", "# Report")],
@@ -528,9 +448,6 @@ async fn a_projects_outputs_from_another_machine_are_where_this_one_has_them_or_
     let report = pair.b.scratch(task).join("report.md");
     file_with("A's report on B", report.clone(), "# Report").await;
 
-    // B lists the Scratch file at its own Scratch, with a date, and the one
-    // in the Project's directory, which only A has, by the Machine it is on,
-    // with none.
     let listed = until("A's Outputs on B", || async {
         let outputs = pair.bc.project_outputs(project.id).await.ok()?;
         outputs
@@ -550,7 +467,6 @@ async fn a_projects_outputs_from_another_machine_are_where_this_one_has_them_or_
     assert!(there.elsewhere.is_some(), "{there:?}");
     assert_eq!(there.modified, None);
 
-    // A has both, as it recorded them.
     let on_a = pair.ac.project_outputs(project.id).await.unwrap();
     assert_eq!(on_a.len(), 2);
     assert!(on_a.iter().all(|output| output.elsewhere.is_none()));

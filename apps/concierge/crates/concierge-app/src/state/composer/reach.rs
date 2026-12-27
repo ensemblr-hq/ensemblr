@@ -50,7 +50,9 @@ impl ComposerState {
 
     /// Asks the daemon again when the files or the Task's Account changed
     /// since it was last asked. With no Account on the Machine, or no file,
-    /// there is nothing to warn about.
+    /// there is nothing to warn about. A question that fails takes the old
+    /// warning away, which may be about other files, and the next change to
+    /// the Task asks again. `cx` asks and redraws.
     pub(super) fn check_reach(&mut self, cx: &mut Context<'_, Self>) {
         let task = self.task.read(cx);
         let app = task.app().read(cx);
@@ -92,9 +94,11 @@ impl ComposerState {
                         let accounts = this.task.read(cx).app().read(cx).accounts().clone();
                         this.reach = reach_line(&warnings, &accounts);
                     }
-                    // Nothing the user asked for failed; the next change
-                    // asks again.
-                    Err(error) => tracing::warn!(%error, "couldn't ask what a message reaches"),
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't ask what a message reaches");
+                        this.reach = None;
+                        this.reach_asked = Asked::default();
+                    }
                 }
                 cx.notify();
             });

@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 /// A grid's size in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct GridSize {
-    /// Columns.
     pub cols: u16,
-    /// Rows.
     pub rows: u16,
 }
 
@@ -44,9 +42,7 @@ impl GridSize {
 /// program's `CSI 14 t`. Zero means unknown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CellPx {
-    /// Its width.
     pub width: u16,
-    /// Its height.
     pub height: u16,
 }
 
@@ -97,10 +93,8 @@ pub struct Style {
     /// Its cells' colour.
     #[serde(default, skip_serializing_if = "is_default")]
     pub bg: TermColor,
-    /// Bold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bold: bool,
-    /// Italic.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub italic: bool,
     /// Faint: the app draws its text at two thirds.
@@ -175,7 +169,6 @@ pub enum CursorShape {
 pub struct CursorView {
     /// Its line on screen.
     pub line: u16,
-    /// Its column.
     pub col: u16,
     /// Its shape.
     pub shape: CursorShape,
@@ -277,7 +270,6 @@ pub struct Frame {
     pub selection: Option<SelectionView>,
     /// The scroll position.
     pub scroll: ScrollView,
-    /// The modes.
     pub modes: Modes,
 }
 

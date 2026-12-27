@@ -117,11 +117,28 @@ pub fn fold(parts: &[Part]) -> Folded {
 const NOTE_CHARS: usize = 280;
 
 impl Part {
-    /// What the rule needs to know of `entry`: an app that lays its own
-    /// rows out folds them by this, so both apps fold one way.
+    /// What the rule needs to know of `entry`, including whether to keep it
+    /// in view: an app that lays its own rows out folds them by this, so both
+    /// apps fold one way. Returns it.
     #[must_use]
     pub fn of(entry: &Entry) -> Self {
-        part(entry)
+        match entry {
+            Entry::Answer(answer) => Self::said(&answer.markdown),
+            Entry::Tool(call) => match call.state {
+                CallState::AwaitingApproval => Part::Kept,
+                CallState::Failed { .. } => Part::Call { failed: true },
+                _ => Part::Call { failed: false },
+            },
+            Entry::Notice(notice) if notice.action.is_some() => Part::Kept,
+            Entry::Thinking(_)
+            | Entry::Printed(_)
+            | Entry::Tasks(_)
+            | Entry::Notice(_)
+            | Entry::Loading
+            | Entry::Work(_)
+            | Entry::Approval(Approval::Resolved { .. }) => Part::Other,
+            _ => Part::Kept,
+        }
     }
 
     /// The agent's words `text`: long when they take more than one line or
@@ -132,26 +149,5 @@ impl Part {
         Self::Said {
             long: text.contains('\n') || text.chars().count() > NOTE_CHARS,
         }
-    }
-}
-
-/// What the rule needs to know of `entry`, including whether to keep it in view.
-fn part(entry: &Entry) -> Part {
-    match entry {
-        Entry::Answer(answer) => Part::said(&answer.markdown),
-        Entry::Tool(call) => match call.state {
-            CallState::AwaitingApproval => Part::Kept,
-            CallState::Failed { .. } => Part::Call { failed: true },
-            _ => Part::Call { failed: false },
-        },
-        Entry::Notice(notice) if notice.action.is_some() => Part::Kept,
-        Entry::Thinking(_)
-        | Entry::Printed(_)
-        | Entry::Tasks(_)
-        | Entry::Notice(_)
-        | Entry::Loading
-        | Entry::Work(_)
-        | Entry::Approval(Approval::Resolved { .. }) => Part::Other,
-        _ => Part::Kept,
     }
 }

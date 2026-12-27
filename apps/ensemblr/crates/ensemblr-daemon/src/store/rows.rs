@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
 use ensemblr_core::{ProjectId, WorkspaceId};
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 
 use super::{ArchiveRow, ProjectPlace, SetupMark, StoreError, WorkspacePlace};
 
@@ -37,13 +37,15 @@ pub(crate) fn put_project_place(
     Ok(())
 }
 
-/// Forgets `project`'s place and personal overrides in `sql`.
+/// Forgets `project`'s place, its personal overrides and the Issue links
+/// picked under its own id in `sql`.
 pub(crate) fn drop_project(sql: &Transaction<'_>, project: ProjectId) -> Result<(), StoreError> {
     forget(
         sql,
         ("project", &project.to_string()),
         &["project_places", "personal_settings"],
-    )
+    )?;
+    crate::integrations::links::drop_project(sql, project)
 }
 
 /// Inserts `place` for `workspace` in `sql`.
@@ -157,12 +159,13 @@ pub(crate) fn local_setting(
     connection: &Connection,
     key: &str,
 ) -> Result<Option<String>, StoreError> {
-    let mut statement = connection.prepare("SELECT value FROM local_settings WHERE key = ?1")?;
-    let mut rows = statement.query(params![key])?;
-    Ok(match rows.next()? {
-        Some(row) => Some(row.get(0)?),
-        None => None,
-    })
+    Ok(connection
+        .query_row(
+            "SELECT value FROM local_settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// Sets the local setting for `key` to `value` in `sql`, or removes it

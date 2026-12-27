@@ -112,6 +112,8 @@ moving-refused-hash-mismatch = 이동 중에 파일이 바뀌어 이동하지 �
 # What a refusal says, for the dialog's alert and the failure toast. Case: out-of-order-unknown-committed.
 moving-refused-out-of-order-unknown-committed = 두 기기의 이동 상태가 일치하지 않아 이동하지 않았어요. 다시 시도하세요.
 # What a refusal says, for the dialog's alert and the failure toast.
+moving-refused-names-collide = { $machine }에서 { $first } 파일과 { $second } 파일을 구분할 수 없어 이동하지 않았어요. 둘 중 하나의 이름을 바꾼 뒤 다시 시도하세요.
+# What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-has-child-worktrees = { $workspace }에 하위 워크트리가 있어요. 루트에 병합하거나 폐기한 뒤 이동하세요.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = 이동 실패({ $reason }). 이동한 항목은 없어요.

@@ -8,33 +8,17 @@ use gpui_component::tag::Tag;
 use crate::model::automations::DISABLED;
 use crate::words::msg;
 
-/// What the header's tag says about a saved Automation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Standing {
-    Armed,
-    NotArmed,
-    Disabled,
-}
-
-impl Standing {
-    pub(super) const fn of(enabled: bool, armed: bool) -> Self {
-        match (enabled, armed) {
-            (false, _) => Self::Disabled,
-            (true, true) => Self::Armed,
-            (true, false) => Self::NotArmed,
-        }
+/// The header's tag for a saved Automation, from whether it is `enabled` and,
+/// when it is, whether it is `armed`.
+pub(super) fn standing_tag(enabled: bool, armed: bool) -> Tag {
+    match (enabled, armed) {
+        (false, _) => Tag::secondary().child(DISABLED),
+        (true, true) => Tag::success()
+            .outline()
+            .child(msg("automations-standing-listening")),
+        (true, false) => Tag::secondary().child(msg("automations-standing-not-listening")),
     }
-
-    pub(super) fn tag(self) -> Tag {
-        match self {
-            Self::Armed => Tag::success()
-                .outline()
-                .child(msg("automations-standing-listening")),
-            Self::NotArmed => Tag::secondary().child(msg("automations-standing-not-listening")),
-            Self::Disabled => Tag::secondary().child(DISABLED),
-        }
-        .xsmall()
-        .text_small()
-        .rounded_full()
-    }
+    .xsmall()
+    .text_small()
+    .rounded_full()
 }

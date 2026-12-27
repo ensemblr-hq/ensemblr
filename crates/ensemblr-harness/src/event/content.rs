@@ -3,7 +3,7 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use super::{known_or_raw, null_as_default};
+use super::null_as_default;
 
 /// A message shaped like a Messages API message.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -39,20 +39,24 @@ pub struct UserContent {
 
 /// One block of a message. Each known kind keeps the fields this crate
 /// doesn't read in `extra`, such as a thinking block's signature.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentBlock {
     /// Text.
     Text {
         /// The text.
         text: String,
         /// Everything else in the block.
+        #[serde(flatten)]
         extra: Map<String, Value>,
     },
     /// Claude's reasoning before it answers.
     Thinking {
         /// The reasoning, as far as the API shows it.
+        #[serde(default)]
         thinking: String,
         /// Everything else in the block.
+        #[serde(flatten)]
         extra: Map<String, Value>,
     },
     /// A tool call.
@@ -62,8 +66,10 @@ pub enum ContentBlock {
         /// The tool's name.
         name: String,
         /// The arguments, whose shape depends on the tool.
+        #[serde(default)]
         input: Value,
         /// Everything else in the block.
+        #[serde(flatten)]
         extra: Map<String, Value>,
     },
     /// What a tool call returned.
@@ -71,13 +77,17 @@ pub enum ContentBlock {
         /// The id of the call this answers.
         tool_use_id: String,
         /// What the tool returned: a string or a list of blocks.
+        #[serde(default)]
         content: Value,
         /// Whether the call failed or was refused.
+        #[serde(default, deserialize_with = "null_as_default")]
         is_error: bool,
         /// Everything else in the block.
+        #[serde(flatten)]
         extra: Map<String, Value>,
     },
     /// A block this crate doesn't know, kept as it arrived.
+    #[serde(untagged)]
     Other(Value),
 }
 
@@ -188,82 +198,6 @@ fn tool_name(text: &str) -> Option<(&str, &str)> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
     (shaped && named).then_some((tool, after))
-}
-
-/// The blocks this crate knows, as they're written.
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum KnownBlock {
-    Text {
-        text: String,
-        #[serde(flatten)]
-        extra: Map<String, Value>,
-    },
-    Thinking {
-        #[serde(default)]
-        thinking: String,
-        #[serde(flatten)]
-        extra: Map<String, Value>,
-    },
-    ToolUse {
-        id: String,
-        name: String,
-        #[serde(default)]
-        input: Value,
-        #[serde(flatten)]
-        extra: Map<String, Value>,
-    },
-    ToolResult {
-        tool_use_id: String,
-        #[serde(default)]
-        content: Value,
-        #[serde(default, deserialize_with = "null_as_default")]
-        is_error: bool,
-        #[serde(flatten)]
-        extra: Map<String, Value>,
-    },
-}
-
-impl From<KnownBlock> for ContentBlock {
-    fn from(block: KnownBlock) -> Self {
-        match block {
-            KnownBlock::Text { text, extra } => Self::Text { text, extra },
-            KnownBlock::Thinking { thinking, extra } => Self::Thinking { thinking, extra },
-            KnownBlock::ToolUse {
-                id,
-                name,
-                input,
-                extra,
-            } => Self::ToolUse {
-                id,
-                name,
-                input,
-                extra,
-            },
-            KnownBlock::ToolResult {
-                tool_use_id,
-                content,
-                is_error,
-                extra,
-            } => Self::ToolResult {
-                tool_use_id,
-                content,
-                is_error,
-                extra,
-            },
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for ContentBlock {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        Ok(known_or_raw::<KnownBlock, _>(
-            value,
-            Self::from,
-            Self::Other,
-        ))
-    }
 }
 
 fn text_or_blocks<'de, D: Deserializer<'de>>(

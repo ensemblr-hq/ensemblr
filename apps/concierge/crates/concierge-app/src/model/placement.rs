@@ -9,7 +9,7 @@ pub(crate) mod groups;
 
 use std::collections::BTreeSet;
 
-use concierge_client::{AccountEntry, ReachWarning};
+use concierge_client::{AccountEntry, ReachWarning, server_host};
 use concierge_core::{AccountChoice, AccountId};
 use ensemblr_lang::Msg;
 
@@ -156,7 +156,7 @@ impl Accounts {
             .count()
             > 1;
         if shared {
-            host(&known.server).to_owned()
+            server_host(&known.server).to_owned()
         } else {
             known.email.clone()
         }
@@ -175,12 +175,12 @@ impl Accounts {
                         "composer-placement-detail-alias",
                         &[
                             ("email", known.email.as_str().into()),
-                            ("host", host(&known.server).into()),
+                            ("host", server_host(&known.server).into()),
                         ],
                     ),
                     None => tr_with(
                         "composer-placement-detail-syncs",
-                        &[("host", host(&known.server).into())],
+                        &[("host", server_host(&known.server).into())],
                     ),
                 },
             ),
@@ -193,17 +193,8 @@ impl Accounts {
         choice
             .account()
             .and_then(|account| self.get(account))
-            .map(|known| host(&known.server))
+            .map(|known| server_host(&known.server))
     }
-}
-
-/// `server` without its scheme or a trailing slash: `sync.example.com`.
-pub(crate) fn host(server: &str) -> &str {
-    let bare = server
-        .strip_prefix("https://")
-        .or_else(|| server.strip_prefix("http://"))
-        .unwrap_or(server);
-    bare.trim_end_matches('/')
 }
 
 /// Whether the Composer shows the Account chip: the Machine has two
@@ -368,7 +359,8 @@ pub(crate) fn move_failed(name: &str) -> String {
 }
 
 /// The strip above the Composer for a message that takes files from other
-/// Accounts' things to the Task's server: "This message takes 2 files from
+/// Accounts' things to the Task's server, from the `warnings` about its files
+/// and the signed-in `accounts`: "This message takes 2 files from
 /// ada@home.example to sync.work.example." `None` when no file does.
 pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts) -> Option<String> {
     let warned: Vec<&ReachWarning> = warnings.iter().flatten().collect();
@@ -385,7 +377,7 @@ pub(crate) fn reach_line(warnings: &[Option<ReachWarning>], accounts: &Accounts)
             ("count", warned.len().into()),
             ("from", from.into()),
             ("name", name.into()),
-            ("host", host(&first.server).into()),
+            ("host", server_host(&first.server).into()),
         ],
     ))
 }

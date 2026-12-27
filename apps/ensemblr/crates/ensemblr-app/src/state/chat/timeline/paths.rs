@@ -418,41 +418,36 @@ fn ask_batch(
 mod tests {
     use std::path::Path;
 
-    use ensemblr_client::{Client, LiveBlock, LiveKind, SessionChange};
+    use ensemblr_client::{LiveBlock, LiveKind, SessionChange};
     use ensemblr_core::WorktreeId;
     use ensemblr_core::timeline::{EntryKind, SubagentOutcome, TimelineSeq};
     use gpui::{Entity, TestAppContext};
     use serde_json::json;
 
     use super::{KnownPaths, ProbeState, SessionTimeline, citations};
-    use crate::runtime::{self, Io};
+    use crate::runtime;
     use crate::state::chat::timeline::TimelineFeed;
-    use crate::state::chat::timeline::tests::{feed, prompt, text, timeline, view};
+    use crate::state::chat::timeline::tests::{connected, feed, prompt, text, view};
     use crate::state::fake_daemon::{FakeDaemon, wait_until};
-
-    /// Attaches `fake`'s client on `runtime` to a manually fed timeline in `cx`.
-    fn connected(
-        fake: &FakeDaemon,
-        runtime: &tokio::runtime::Runtime,
-        cx: &mut TestAppContext,
-    ) -> Entity<SessionTimeline> {
-        FakeDaemon::allow(cx);
-        let client = runtime
-            .block_on(Client::connect(fake.socket(), "answer path tests"))
-            .unwrap();
-        let timeline = timeline(cx);
-        timeline.update(cx, |timeline, _| {
-            timeline.client = Some(client);
-            timeline.io = Some(Io::new(runtime.handle().clone()));
-        });
-        timeline
-    }
 
     /// Runs the lookup for `timeline` once the Workspace root is known, in `cx`.
     fn ask(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) {
         timeline.update(cx, |timeline, cx| {
             let workspace = timeline.summary().unwrap().workspace;
             timeline.ask_paths_in(workspace, Path::new("/workspace"), None, cx);
+        });
+    }
+
+    /// Waits in `cx` until no lookup of `timeline` is still on its way.
+    fn wait_for_probes(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) {
+        wait_until(cx, |cx| {
+            timeline.read_with(cx, |timeline, _| {
+                !timeline
+                    .paths
+                    .checked
+                    .values()
+                    .any(|state| matches!(state, ProbeState::Pending(_)))
+            })
         });
     }
 
@@ -467,7 +462,7 @@ mod tests {
             }
         });
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         let entries = vec![
             text(1, "`src/a.rs:10` and `src/a.rs:20`"),
             text(2, "`missing.rs`"),
@@ -569,22 +564,14 @@ mod tests {
             }
         });
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         feed(
             &timeline,
             view(vec![text(1, "`a.rs`")], Vec::new(), false),
             cx,
         );
         ask(&timeline, cx);
-        wait_until(cx, |cx| {
-            timeline.read_with(cx, |timeline, _| {
-                !timeline
-                    .paths
-                    .checked
-                    .values()
-                    .any(|state| matches!(state, ProbeState::Pending(_)))
-            })
-        });
+        wait_for_probes(&timeline, cx);
         ask(&timeline, cx);
         assert_eq!(fake.requests("review").len(), 1);
         timeline.update(cx, |timeline, _| timeline.revision += 1);
@@ -600,7 +587,7 @@ mod tests {
     fn paths_stop_retrying_after_three_failures(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(|_| crate::state::fake_daemon::done());
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         feed(
             &timeline,
             view(vec![text(1, "`a.rs`")], Vec::new(), false),
@@ -608,15 +595,7 @@ mod tests {
         );
         for expected in [1, 2, 3, 3, 3] {
             ask(&timeline, cx);
-            wait_until(cx, |cx| {
-                timeline.read_with(cx, |timeline, _| {
-                    !timeline
-                        .paths
-                        .checked
-                        .values()
-                        .any(|state| matches!(state, ProbeState::Pending(_)))
-                })
-            });
+            wait_for_probes(&timeline, cx);
             assert_eq!(fake.requests("review").len(), expected);
             timeline.update(cx, |timeline, _| timeline.revision += 1);
         }
@@ -632,7 +611,7 @@ mod tests {
             |_| json!({"ok": {"type": "review", "review": "existing", "paths": ["a.rs"]}}),
         );
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         let markdown = format!("{} `a.rs`", "word ".repeat(1024));
         feed(
             &timeline,
@@ -665,7 +644,7 @@ mod tests {
             |_| json!({"ok": {"type": "review", "review": "existing", "paths": ["a.rs"]}}),
         );
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         let markdown = format!("{} `a.rs`", "word ".repeat(1024));
         feed(
             &timeline,
@@ -699,7 +678,7 @@ mod tests {
     fn a_streaming_answer_asks_nothing(cx: &mut TestAppContext) {
         let fake = FakeDaemon::start(|_| crate::state::fake_daemon::done());
         let runtime = runtime::start().unwrap();
-        let timeline = connected(&fake, &runtime, cx);
+        let timeline = connected(&fake, &runtime, "answer path tests", cx);
         let live = vec![LiveBlock {
             block: 1,
             kind: LiveKind::Text,

@@ -567,6 +567,7 @@ pub(crate) fn worktree_why<'a>(code: Option<&str>, reason: Option<&'a str>) -> &
         Some("conflicts") => tr("chat-timeline-worktree-why-conflicts"),
         Some("child_dirty") => tr("chat-timeline-worktree-why-child-dirty"),
         Some("root_dirty") => tr("chat-timeline-worktree-why-root-dirty"),
+        Some("root_detached") => tr("chat-timeline-worktree-why-root-detached"),
         Some("child_busy") => tr("chat-timeline-worktree-why-child-busy"),
         Some("nothing_to_merge") => tr("chat-timeline-worktree-why-nothing-to-merge"),
         Some("git_too_old") => tr("chat-timeline-worktree-why-git-too-old"),

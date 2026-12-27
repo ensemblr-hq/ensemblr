@@ -4,13 +4,13 @@ use std::path::PathBuf;
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent, WorktreeSummary};
 use ensemblr_core::bundle::GitOid;
 use ensemblr_core::worktree::MergeRefusal;
-use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId, WorktreeName, WorktreeState};
+use ensemblr_core::{HarnessId, SessionId, WorktreeId, WorktreeState};
 
 use super::{Act, Child, WorktreeMark, rows, unavailable};
 use crate::model::agents::AgentRow;
 use crate::model::chat::ChatTabs;
 use crate::model::workspaces::Store;
-use crate::model::workspaces::testing::{workspace, workspace_id};
+use crate::model::workspaces::testing::{child_worktree, workspace, workspace_id};
 use crate::strings::child_worktrees as words;
 
 fn sid(n: u128) -> SessionId {
@@ -23,19 +23,9 @@ fn wid(n: u128) -> WorktreeId {
     ))
 }
 
+/// Child worktree `n`, named `name`, in `state`.
 fn child(n: u128, name: &str, state: WorktreeState) -> WorktreeSummary {
-    WorktreeSummary {
-        id: wid(n),
-        name: WorktreeName::new(name).unwrap(),
-        branch: BranchName::new(format!("you/alpha--{name}")).unwrap(),
-        state,
-        ahead: None,
-        behind: None,
-        dirty: None,
-        sessions: 0,
-        working: 0,
-        path: None,
-    }
+    child_worktree(wid(n), name, state)
 }
 
 fn session(
@@ -136,16 +126,18 @@ fn a_merged_or_discarded_child_marks_only_the_closed_sessions_that_are_listed() 
     let rows = placed(&store, &none());
     assert_eq!(rows.len(), 2);
     assert_eq!(child_of(&rows[1]).mark, WorktreeMark::Discarded);
-    let hidden = rows_hidden(&store);
+    let hidden = super::rows(
+        &store,
+        &ChatTabs::default(),
+        workspace_id(1),
+        false,
+        &none(),
+    );
     assert_eq!(
         hidden.len(),
         1,
         "hidden closed Sessions leave their mark out too"
     );
-}
-
-fn rows_hidden(store: &Store) -> Vec<AgentRow> {
-    rows(store, &ChatTabs::default(), workspace_id(1), false, &none())
 }
 
 #[test]
@@ -305,7 +297,7 @@ fn a_live_childs_menu_offers_four_acts_and_an_ended_childs_none() {
         [Act::Merge, Act::Terminal, Act::Reveal, Act::Discard]
     );
     assert_eq!(child_of(&rows[1]).acts(), []);
-    for act in rows_acts() {
+    for act in [Act::Merge, Act::Discard, Act::Terminal, Act::Reveal] {
         assert!(
             ensemblr_ui::menu::is_title_case(act.label()),
             "{}",
@@ -314,10 +306,10 @@ fn a_live_childs_menu_offers_four_acts_and_an_ended_childs_none() {
     }
 }
 
+/// An Orchestrator (1) in the root with a Manager (2) in a child, whose Leaf
+/// (3) works in the root again.
 #[test]
 fn a_tree_split_across_worktrees_stays_one_tree_with_each_row_marked() {
-    // An Orchestrator (1) in the root with a Manager (2) in a child, whose
-    // Leaf (3) works in the root again.
     let store = store(
         vec![child(1, "api", WorktreeState::Live)],
         vec![
@@ -335,8 +327,4 @@ fn a_tree_split_across_worktrees_stays_one_tree_with_each_row_marked() {
         rows.iter()
             .all(|row| row.hue == rows[0].hue && row.hue.is_some())
     );
-}
-
-fn rows_acts() -> [Act; 4] {
-    [Act::Merge, Act::Discard, Act::Terminal, Act::Reveal]
 }

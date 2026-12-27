@@ -84,18 +84,16 @@ mod system {
         at: NaiveDateTime,
     ) -> String {
         LAST.with_borrow_mut(|slot| {
-            let reusable = slot.as_ref().is_some_and(|made| {
-                made.styles == (date_style, time_style) && made.at.elapsed() < REUSE
-            });
-            if !reusable {
-                *slot = Some(Made {
-                    styles: (date_style, time_style),
+            let styles = (date_style, time_style);
+            let made = slot
+                .take()
+                .filter(|made| made.styles == styles && made.at.elapsed() < REUSE)
+                .unwrap_or_else(|| Made {
+                    styles,
                     at: Instant::now(),
                     formatter: formatter(date_style, time_style),
                 });
-            }
-            slot.as_ref()
-                .map_or_else(String::new, |made| written(&made.formatter, at))
+            written(&slot.insert(made).formatter, at)
         })
     }
 

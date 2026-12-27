@@ -360,9 +360,15 @@ impl Actor {
             .map_err(|error| internal(&error))
     }
 
-    pub(super) async fn detach_folder(&mut self, candidates: &[PathBuf]) -> Result<(), Failure> {
-        self.refuse_not_owner(CHANGE_FOLDERS)?;
-        let folder = folder::find(self.task.own_folders(), candidates)
+    /// The Folder attached to this Task itself under one of `candidates`.
+    ///
+    /// # Errors
+    ///
+    /// An invalid request that names the first candidate when the Task has
+    /// none of them itself. `change` says what happens on the Project to a
+    /// Folder that comes from it, as in "detached from".
+    fn own_folder(&self, candidates: &[PathBuf], change: &str) -> Result<Folder, Failure> {
+        folder::find(self.task.own_folders(), candidates)
             .cloned()
             .ok_or_else(|| {
                 let path = candidates
@@ -372,10 +378,22 @@ impl Actor {
                     FailureKind::InvalidRequest,
                     format!(
                         "{path} isn't attached to this Task itself. A Folder that comes from its \
-                         Project is detached from the Project."
+                         Project is {change} the Project."
                     ),
                 )
-            })?;
+            })
+    }
+
+    /// Detaches the Task's own Folder attached under one of `candidates`,
+    /// which only its owner may do, and tells the Task's clients.
+    ///
+    /// # Errors
+    ///
+    /// Fails for someone else's Task, a Folder the Task doesn't have itself,
+    /// or an event that can't be saved.
+    pub(super) async fn detach_folder(&mut self, candidates: &[PathBuf]) -> Result<(), Failure> {
+        self.refuse_not_owner(CHANGE_FOLDERS)?;
+        let folder = self.own_folder(candidates, "detached from")?;
         let task = self.task.id();
         self.record(vec![
             TaskEvent::FolderDetached {
@@ -391,28 +409,20 @@ impl Actor {
     }
 
     /// Records where this Machine has the Task's own Folder attached under
-    /// one of `candidates`, or with `None` that it has it nowhere, and
-    /// tells the Task's clients (ADR 0076). A Folder of its Project is
+    /// one of `candidates`, `path`, or with `None` that it has it nowhere,
+    /// and tells the Task's clients (ADR 0076). A Folder of its Project is
     /// mapped through the Project.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a Folder the Task doesn't have itself, or an event that
+    /// can't be saved.
     pub(super) async fn map_folder(
         &mut self,
         candidates: &[PathBuf],
         path: Option<Folder>,
     ) -> Result<(), Failure> {
-        let folder = folder::find(self.task.own_folders(), candidates)
-            .cloned()
-            .ok_or_else(|| {
-                let path = candidates
-                    .first()
-                    .map_or_else(String::new, |path| path.display().to_string());
-                Failure::new(
-                    FailureKind::InvalidRequest,
-                    format!(
-                        "{path} isn't attached to this Task itself. A Folder that comes from its \
-                         Project is mapped on the Project."
-                    ),
-                )
-            })?;
+        let folder = self.own_folder(candidates, "mapped on")?;
         let task = self.task.id();
         self.record(vec![TaskEvent::FolderMapped { task, folder, path }.into()])
             .await?;

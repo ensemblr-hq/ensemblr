@@ -38,8 +38,8 @@
 
 use gpui::base::motion::Transition;
 use gpui::{
-    App, AppContext as _, Context, Empty, Entity, EntityId, FocusHandle, Hsla, IntoElement,
-    Keystroke, Pixels, Render, SharedString, Task, Window, px,
+    App, AppContext as _, Context, Empty, Entity, FocusHandle, Hsla, IntoElement, Keystroke,
+    Pixels, Render, SharedString, Task, Window, px,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariant;
@@ -51,6 +51,10 @@ mod place;
 mod tests;
 
 pub(crate) use opening::finish;
+pub use opening::{dismiss, submit, working};
+#[cfg(test)]
+pub(crate) use place::shown;
+pub(crate) use place::{begin_frame, clear_shown as forget_shown};
 
 /// Binds field Enter to fresh key-down routing inside dialog bodies in `cx`.
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -81,26 +85,6 @@ pub(crate) fn field_enter(keystroke: &Keystroke, cx: &App) -> Enter {
         secondary: keystroke.modifiers.secondary(cx),
         shift: keystroke.modifiers.shift,
     }
-}
-
-/// Where `window`'s open dialog was last laid out, for the frame's tests.
-#[cfg(test)]
-pub(crate) fn shown(window: &Window) -> Option<gpui::Bounds<Pixels>> {
-    place::shown(window)
-}
-
-/// Where the frame of `window` lays its dialog's shadow this frame, as a
-/// frame with a dialog open begins: the newest dialog's box, unless that
-/// dialog closed.
-#[must_use]
-pub(crate) fn begin_frame(window: &mut Window) -> Option<gpui::Bounds<Pixels>> {
-    place::begin_frame(window)
-}
-
-/// Forgets where `window`'s last dialog was, once none is open: a dialog
-/// opened some other way must never get a closed one's shadow.
-pub(crate) fn forget_shown(window: &Window) {
-    place::clear_shown(window);
 }
 
 /// A dialog's surface: the page's in light; one step up in dark, the
@@ -263,27 +247,6 @@ pub fn confirm(
         window,
         cx,
     );
-}
-
-/// Presses the top dialog's button, for a control in its body: a row clicked
-/// twice, a second way in. Runs after the current event, so a listener may
-/// call it.
-pub fn submit(window: &mut Window, cx: &mut App) {
-    opening::submit(window, cx);
-}
-
-/// Leaves the top dialog as Esc does, for a Cancel in its body and the
-/// window's own Dismiss command.
-pub fn dismiss(window: &mut Window, cx: &mut App) {
-    opening::dismiss(window, cx);
-}
-
-/// Whether `view`'s dialog is open and waiting for the work it submitted. Its
-/// fields are off while it is, and work that must stop once the user leaves
-/// asks it before its next step.
-#[must_use]
-pub fn working(view: EntityId) -> bool {
-    opening::working(view)
 }
 
 /// What a [`confirm`] does once its button is pressed.

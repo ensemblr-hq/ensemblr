@@ -21,9 +21,6 @@ fn preserves_wire<T: Serialize + DeserializeOwned>(fixture: &str) {
 #[test]
 fn linear_requests_preserve_the_frozen_wire() {
     preserves_wire::<IntegrationsRequest>(include_str!("../fixtures/tracker-wire/requests.jsonl"));
-    preserves_wire::<IntegrationsRequest>(include_str!(
-        "../fixtures/kaneo-wire/legacy-requests.jsonl"
-    ));
 }
 
 /// Verifies the captured Linear answers; takes no inputs and returns nothing.
@@ -32,18 +29,12 @@ fn linear_responses_preserve_the_frozen_wire() {
     preserves_wire::<IntegrationsResponse>(include_str!(
         "../fixtures/tracker-wire/responses.jsonl"
     ));
-    preserves_wire::<IntegrationsResponse>(include_str!(
-        "../fixtures/kaneo-wire/legacy-responses.jsonl"
-    ));
 }
 
 /// Verifies all Integrations update variants; takes no inputs and returns nothing.
 #[test]
 fn integrations_updates_preserve_the_frozen_wire() {
     preserves_wire::<IntegrationsUpdate>(include_str!("../fixtures/tracker-wire/updates.jsonl"));
-    preserves_wire::<IntegrationsUpdate>(include_str!(
-        "../fixtures/kaneo-wire/legacy-updates.jsonl"
-    ));
 }
 
 /// Verifies a Linear Workspace creation event; takes no inputs and returns nothing.
@@ -51,9 +42,6 @@ fn integrations_updates_preserve_the_frozen_wire() {
 fn a_workspace_from_a_linear_issue_preserves_its_synced_event() {
     preserves_wire::<WorkspaceEvent>(include_str!(
         "../fixtures/tracker-wire/workspace-events.jsonl"
-    ));
-    preserves_wire::<WorkspaceEvent>(include_str!(
-        "../fixtures/kaneo-wire/legacy-workspace-events.jsonl"
     ));
 }
 

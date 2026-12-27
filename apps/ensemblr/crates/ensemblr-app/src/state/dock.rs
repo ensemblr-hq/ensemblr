@@ -365,6 +365,26 @@ pub(crate) fn select(layout: &Entity<Layout>, workspace: WorkspaceId, shown: Sho
     });
 }
 
+/// Opens `workspace`'s Dock in `layout` on the tab of `terminal`; `cx` saves it.
+pub(crate) fn show_terminal_tab(
+    layout: &Entity<Layout>,
+    workspace: WorkspaceId,
+    terminal: TerminalId,
+    cx: &mut App,
+) {
+    layout.update(cx, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.set_dock_open(workspace, true);
+                saved
+                    .dock_tabs
+                    .insert(workspace, DockTab::Terminal { terminal });
+            },
+            cx,
+        );
+    });
+}
+
 /// Starts `start` in `workspace`, then does what `after` says.
 pub(crate) fn start(
     app: &Entity<AppState>,

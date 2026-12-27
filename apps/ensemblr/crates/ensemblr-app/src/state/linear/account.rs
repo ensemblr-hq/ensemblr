@@ -3,31 +3,21 @@
 
 use ensemblr_client::ClientError;
 use ensemblr_core::integrations::{LinearAccountId, SignInId};
-use gpui::{AnyWindowHandle, Context};
+use gpui::Context;
 
 use crate::state::app::AppState;
 use crate::state::issues::upsert_account;
 use crate::strings::failures;
 
 impl AppState {
-    /// Starts OAuth, opens Linear, then waits for the loopback callback.
-    pub(crate) fn connect_linear(
+    /// Starts OAuth for a connect or reconnect, opens Linear, waits for the
+    /// loopback callback and publishes its progress through `cx`.
+    /// `organization`, when reconnecting, tells the user what to select.
+    pub(crate) fn start_linear_sign_in(
         &mut self,
-        _window: Option<AnyWindowHandle>,
+        organization: Option<String>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.start_linear_sign_in(None, cx);
-    }
-
-    /// Starts browser sign-in with `organization` named in the waiting row.
-    /// `cx` runs the request and opens the authorize page.
-    pub(crate) fn reconnect_linear(&mut self, organization: String, cx: &mut Context<'_, Self>) {
-        self.start_linear_sign_in(Some(organization), cx);
-    }
-
-    /// Starts OAuth for a connect or reconnect and publishes its progress through `cx`.
-    /// `organization` tells the user what to select when reconnecting.
-    fn start_linear_sign_in(&mut self, organization: Option<String>, cx: &mut Context<'_, Self>) {
         if self.linear.sign_in_starting || self.linear.sign_in.is_some() {
             return;
         }

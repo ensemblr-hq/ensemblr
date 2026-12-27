@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::support::text;
+
 /// Records its arguments and the Share on its stdin, then answers as
 /// `FAKE_ANSWER` says, or fails with `FAKE_FAIL` on stderr.
 const FAKE_APP: &str = r#"#!/bin/sh
@@ -78,10 +80,6 @@ impl Fake {
     fn arguments(&self) -> String {
         fs::read_to_string(self.path().join("arguments")).unwrap()
     }
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 #[test]

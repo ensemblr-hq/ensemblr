@@ -89,9 +89,17 @@ pub(crate) struct Identity {
     pub(crate) added_at: i64,
 }
 
-/// Every Machine Identity of `shared`, for what a Fleet shares.
-pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
-    let read = shared.state.store().read(|sql| {
+/// A Machine Identity as stored: id, label, site URL, client id and when it
+/// was added.
+type IdentityRow = (String, String, String, String, i64);
+
+/// Every Machine Identity row of `shared` as stored, oldest first.
+///
+/// # Errors
+///
+/// Returns the database's failure.
+fn identity_rows(shared: &Shared) -> Result<Vec<IdentityRow>, StoreError> {
+    shared.state.store().read(|sql| {
         let mut statement = sql.prepare(
             "SELECT id, label, site_url, client_id, added_at \
              FROM infisical_accounts ORDER BY added_at, id",
@@ -106,8 +114,12 @@ pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
             ))
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    });
-    let rows = read.unwrap_or_else(|error| {
+    })
+}
+
+/// Every Machine Identity of `shared`, for what a Fleet shares.
+pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
+    let rows = identity_rows(shared).unwrap_or_else(|error| {
         tracing::warn!(%error, "the Machine Identities couldn't be read");
         Vec::new()
     });
@@ -128,23 +140,8 @@ pub(crate) fn identities(shared: &Shared) -> Vec<Identity> {
 /// # Errors
 /// Returns a storage or decoding failure.
 pub(crate) fn try_identities(shared: &Shared) -> Result<Vec<Identity>, StoreError> {
-    let rows = shared.state.store().read(|sql| {
-        let mut statement = sql.prepare(
-            "SELECT id, label, site_url, client_id, added_at \
-             FROM infisical_accounts ORDER BY added_at, id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, i64>(4)?,
-            ))
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    })?;
-    rows.into_iter()
+    identity_rows(shared)?
+        .into_iter()
         .map(|(id, label, site_url, client_id, added_at)| {
             Ok(Identity {
                 id: id
@@ -291,7 +288,7 @@ async fn fresh(shared: &Shared, row: &Row, deadline: Duration) -> Result<AccessT
 
 /// `account`, for another Environment (ADR 0191): its row and its client
 /// secret from the keyring. The one place a client secret leaves the daemon.
-pub(super) async fn export(
+pub(in crate::integrations) async fn export(
     shared: &Shared,
     account: InfisicalAccountId,
 ) -> Result<ensemblr_protocol::SignInExport, Failure> {
@@ -383,29 +380,22 @@ pub(super) async fn add(
     let client = shared.integrations.infisical.client(&site, ASK_DEADLINE)?;
     let token = login(client, client_id, &secret).await.map_err(failure)?;
     let turn = shared.fleet.items.lock().await;
-    let fleet_identities = if items::me(shared).is_some() {
-        Some(try_identities(shared).map_err(|_| Failure::Internal)?)
+    let held = if items::me(shared).is_some() {
+        try_identities(shared).map_err(|_| Failure::Internal)?
     } else {
-        None
+        identities(shared)
     };
-    let existing = match &fleet_identities {
-        Some(identities) => identities
-            .iter()
-            .find(|row| row.site_url == site && row.client_id == client_id)
-            .map(|row| row.id),
-        None => rows(shared)
-            .into_iter()
-            .find(|row| row.site_url == site && row.client_id == client_id)
-            .map(|row| row.id),
-    };
+    let existing = held
+        .iter()
+        .find(|row| row.site_url == site && row.client_id == client_id)
+        .map(|row| row.id);
     let id = existing.unwrap_or_else(|| InfisicalAccountId::from_uuid(uuid::Uuid::now_v7()));
     let label = label
         .map(|label| label.trim().to_owned())
         .filter(|label| !label.is_empty())
         .unwrap_or_else(|| host(&site));
     let now = chrono::Utc::now().timestamp_millis();
-    let identities = fleet_identities.unwrap_or_else(|| identities(shared));
-    let added_at = identities
+    let added_at = held
         .iter()
         .find(|identity| identity.id == id)
         .map_or(now, |identity| identity.added_at);
@@ -555,14 +545,33 @@ pub(super) async fn projects(shared: &Shared) -> Response {
 
 /// `row`'s projects, logging in again once when its token is refused.
 async fn listed(shared: &Shared, row: &Row) -> Result<Vec<ensemblr_infisical::Project>, Trouble> {
+    asked(shared, row, ASK_DEADLINE, |client, token| {
+        client.projects(token)
+    })
+    .await
+}
+
+/// What `ask` gets from `row`'s site with its access token, each call bounded
+/// by `deadline`; a refused token is logged in for again, once.
+///
+/// # Errors
+///
+/// Returns the site URL's, the keyring's or Infisical's failure.
+pub(super) async fn asked<T: Send + 'static>(
+    shared: &Shared,
+    row: &Row,
+    deadline: Duration,
+    ask: impl Fn(&Client, &AccessToken) -> Result<T, ensemblr_infisical::Error> + Clone + Send + 'static,
+) -> Result<T, Trouble> {
     let client = shared
         .integrations
         .infisical
-        .client(&row.site_url, ASK_DEADLINE)
+        .client(&row.site_url, deadline)
         .map_err(|_| ensemblr_infisical::Error::InsecureUrl)?;
     for attempt in 0..2 {
-        let token = token(shared, row, ASK_DEADLINE).await?;
-        let answer = blocking(Arc::clone(&client), move |client| client.projects(&token))
+        let token = token(shared, row, deadline).await?;
+        let ask = ask.clone();
+        let answer = blocking(Arc::clone(&client), move |client| ask(client, &token))
             .await
             .map_err(Trouble::from);
         match answer {
@@ -742,17 +751,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failed_account_update_restores_the_previous_client_secret() {
-        let (_temp, fake, shared) = opened().await;
-        add(
-            &shared,
-            Some("Test".to_owned()),
-            &fake.url(),
-            CLIENT_ID,
-            &SecretValue::new(ORIGINAL.to_owned()),
-        )
-        .await
-        .unwrap();
-        let account = rows(&shared)[0].id;
+        let (_temp, fake, shared, account) = added().await;
         shared
             .state
             .store()
@@ -788,17 +787,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failed_account_delete_restores_its_client_secret_and_fallbacks() {
-        let (_temp, fake, shared) = opened().await;
-        add(
-            &shared,
-            Some("Test".to_owned()),
-            &fake.url(),
-            CLIENT_ID,
-            &SecretValue::new(ORIGINAL.to_owned()),
-        )
-        .await
-        .unwrap();
-        let account = rows(&shared)[0].id;
+        let (_temp, _fake, shared, account) = added().await;
         let fallback = keys::infisical_fallback(account, "scope");
         shared
             .integrations
@@ -845,17 +834,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_keyring_cleanup_failure_keeps_the_account_for_retry() {
-        let (_temp, fake, shared) = opened().await;
-        add(
-            &shared,
-            Some("Test".to_owned()),
-            &fake.url(),
-            CLIENT_ID,
-            &SecretValue::new(ORIGINAL.to_owned()),
-        )
-        .await
-        .unwrap();
-        let account = rows(&shared)[0].id;
+        let (_temp, _fake, shared, account) = added().await;
         shared
             .integrations
             .keyring

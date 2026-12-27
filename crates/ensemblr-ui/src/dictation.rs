@@ -27,8 +27,8 @@ use gpui_component::{
 use crate::parts::Dense as _;
 use ensemblr_lang::Msg;
 
-use crate::parts::SmallText as _;
 use crate::tooltip::Tipped as _;
+use crate::type_ramp::TypeRamp as _;
 use crate::words::{msg, tr, tr_with};
 
 pub use hold::{Hold, Stage};

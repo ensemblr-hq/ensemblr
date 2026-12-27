@@ -18,17 +18,13 @@
 //! waits for it, as Claude Code's `control_cancel_request` does.
 
 use ensemblr_harness::{
-    DECLINED, Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
-    SessionError,
+    DECLINED, Event, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
+    QuestionRequest, SessionError,
 };
 use serde_json::{Map, Value, json};
 
 use super::{Output, Translator, text, tools};
 use crate::wire;
-
-/// The name of Claude Code's Questions tool, which the extension adds to
-/// Pi under the same name.
-const QUESTION_TOOL: &str = "AskUserQuestion";
 
 /// The dialogs that wait for the user, in the order they came.
 #[derive(Debug, Default)]

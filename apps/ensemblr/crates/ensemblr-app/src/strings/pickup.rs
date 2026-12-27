@@ -26,6 +26,7 @@ pub(crate) const FILE_CHANGED: Msg = msg("pickup-file-changed");
 pub(crate) const FILE_UNWRITABLE: Msg = msg("pickup-file-unwritable");
 pub(crate) const SCOPE_TITLE: Msg = msg("pickup-scope-title");
 pub(crate) const LINEAR_TEAMS: Msg = msg("pickup-scope-linear-teams");
+pub(crate) const LINEAR_TEAMS_ALL: Msg = msg("pickup-scope-linear-teams-all");
 pub(crate) const LINEAR_TEAMS_HINT: Msg = msg("pickup-scope-linear-teams-hint");
 pub(crate) const LINEAR_PROJECTS: Msg = msg("pickup-scope-linear-projects");
 pub(crate) const LINEAR_PROJECTS_ALL: Msg = msg("pickup-scope-linear-projects-all");
@@ -33,10 +34,12 @@ pub(crate) const KANEO_PROJECTS: Msg = msg("pickup-scope-kaneo-projects");
 pub(crate) const ADD_TEAM: Msg = msg("pickup-scope-add-team");
 pub(crate) const ADD_LINEAR_PROJECT: Msg = msg("pickup-scope-add-linear-project");
 pub(crate) const ADD_KANEO_PROJECT: Msg = msg("pickup-scope-add-kaneo-project");
+pub(crate) const FROM_APP: Msg = msg("pickup-scope-from-app");
 pub(crate) const MERGED_NONE: Msg = msg("pickup-scope-merged-none");
 pub(crate) const UNKNOWN: Msg = msg("pickup-scope-unknown");
 pub(crate) const MARKED: Msg = msg("pickup-row-marked");
 pub(crate) const CHANGED: Msg = msg("pickup-row-changed");
+pub(crate) const LINKS_CHANGED: Msg = msg("pickup-row-links-changed");
 pub(crate) const NOT_MERGED: Msg = msg("pickup-row-not-merged");
 pub(crate) const SWITCH_NOT_MERGED: Msg = msg("pickup-row-switch-not-merged");
 pub(crate) const FORM_ADD_TITLE: Msg = msg("pickup-form-add-title");
@@ -69,6 +72,11 @@ pub(crate) const GONE: Msg = msg("pickup-run-gone");
 /// A list with nothing in it, naming the tracker that picks up nothing.
 pub(crate) fn scope_none(source: IssueSource) -> String {
     tr_with("pickup-scope-none", &[("tracker", source.name().into())])
+}
+
+/// Under a list of the file that the links picked for `source` replace.
+pub(crate) fn scope_picked(source: IssueSource) -> String {
+    tr_with("pickup-scope-picked", &[("tracker", source.name().into())])
 }
 
 /// The × button of the chip `name`.
@@ -130,6 +138,10 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
             tracker: IssueSource::Kaneo,
         } => tr("pickup-skip-kaneo").to_owned(),
         PickupNotice::NoScope { .. } => tr("pickup-skip-linear").to_owned(),
+        PickupNotice::LinksUnreadable { tracker } => tr_with(
+            "pickup-skip-links-unreadable",
+            &[("tracker", tracker.name().into())],
+        ),
         PickupNotice::Ambiguous {
             tracker: IssueSource::Kaneo,
             key,
@@ -152,6 +164,7 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
 pub(crate) fn run_notice(notice: &PickupNotice) -> String {
     match notice {
         PickupNotice::NoScope { .. }
+        | PickupNotice::LinksUnreadable { .. }
         | PickupNotice::Ambiguous { .. }
         | PickupNotice::ForgeUnknown => skip(notice).unwrap_or_default(),
         PickupNotice::NotConnected { tracker: source } => tr_with(
@@ -243,6 +256,14 @@ pub(crate) fn held(held: Held, source: IssueSource) -> String {
         ),
         Held::NoTeam => NO_TEAM.get().to_owned(),
         Held::NoProject => NO_PROJECT.get().to_owned(),
+        Held::NonePicked => tr_with(
+            "pickup-choices-none-picked",
+            &[("tracker", source.name().into())],
+        ),
+        Held::LinksUnreadable => tr_with(
+            "pickup-skip-links-unreadable",
+            &[("tracker", source.name().into())],
+        ),
     }
 }
 

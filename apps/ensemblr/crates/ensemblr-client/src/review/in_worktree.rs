@@ -45,8 +45,9 @@ impl Client {
         .await
     }
 
-    /// The commits of `worktree`, a Child worktree of `workspace`, or of
-    /// its root worktree for `None`.
+    /// The branch's commits since the merge base, newest first, at most
+    /// `limit` of them: those of `worktree`, a Child worktree of
+    /// `workspace`, or of its root worktree for `None`.
     ///
     /// # Errors
     ///
@@ -97,8 +98,9 @@ impl Client {
         }
     }
 
-    /// Follows the files of `worktree`, a Child worktree of `workspace`, or
-    /// of its root worktree for `None`; hold it only while All files shows.
+    /// Follows the files and folders appearing, going and being renamed in
+    /// `worktree`, a Child worktree of `workspace`, or in its root worktree for
+    /// `None`; hold it only while All files shows. Returns the feed.
     ///
     /// # Errors
     ///

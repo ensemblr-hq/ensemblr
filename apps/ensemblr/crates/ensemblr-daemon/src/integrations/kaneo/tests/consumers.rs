@@ -13,7 +13,6 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
     let project = shared.state.records().workspaces[&fixture.workspace]
         .workspace
         .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
     let create = || {
         Request::CreateWorkspace(NewWorkspace {
             id: None,
@@ -28,12 +27,9 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
         })
     };
     assert_eq!(consumer_backlog(shared).len(), 1);
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['other']\n",
-    )
-    .unwrap();
+    assert_eq!(takers(shared).await, [project]);
+    write_settings(&fixture, "[kaneo]\nprojects=['other']\n");
+    assert_eq!(takers(shared).await, []);
     assert!(matches!(
         crate::ops::handle(shared, create()).await,
         Err(Failure::Integrations(
@@ -41,12 +37,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
         ))
     ));
     assert_eq!(consumer_backlog(shared), []);
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['kan']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['kan']\n");
     assert_eq!(consumer_backlog(shared).len(), 1);
     let response = crate::ops::handle(shared, create()).await.unwrap();
     let Response::Workspace { summary, .. } = response else {
@@ -104,16 +95,7 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
-    let project = shared.state.records().workspaces[&fixture.workspace]
-        .workspace
-        .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['kan']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['kan']\n");
     let mut notices = crate::integrations::linear::tests::follow(shared);
     assert_eq!(consumer_backlog(shared), []);
     assert!(
@@ -124,11 +106,11 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
                 ensemblr_protocol::IntegrationsNotice::KaneoProjectKeyAmbiguous { .. }
             ))
     );
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['project']\n",
-    )
-    .unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![ensemblr_core::setup::CheckProblem::KaneoKeyAmbiguous { key: "kan".into() }]
+    );
+    write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
     assert_eq!(consumer_backlog(shared).len(), 1);
     let linked = LinkedIssue {
         url: "http://example.test/issue".into(),
@@ -146,6 +128,27 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(consumer_backlog(shared), []);
+}
+
+/// Returns the Projects of `shared` that take the seeded issue, as the chooser of another Machine asks.
+async fn takers(shared: &Arc<Shared>) -> Vec<ensemblr_core::ProjectId> {
+    let request = R::IssueTakers {
+        issue: TrackerKey::Kaneo {
+            organization: KaneoOrganizationId::new("org"),
+            key: "KAN-1".into(),
+        },
+        container: IssueContainer {
+            id: "project".into(),
+            key: "KAN".into(),
+            name: String::new(),
+        },
+    };
+    let Response::Integrations(IntegrationsResponse::IssueTakers { projects }) =
+        crate::integrations::handle(shared, request).await.unwrap()
+    else {
+        panic!("expected the takers")
+    };
+    projects
 }
 
 /// Returns the Backlog through the subscription boundary of `shared`.
@@ -172,16 +175,7 @@ async fn repository_setup_reports_kaneo_health() {
     let shared = &fixture.shared;
     let account = connect(shared, &fake).await;
     sync::refresh(shared, account, true).await.unwrap();
-    let project = shared.state.records().workspaces[&fixture.workspace]
-        .workspace
-        .project;
-    let root = shared.state.records().projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(
-        root.join(".ensemblr/settings.toml"),
-        "[kaneo]\nprojects=['missing']\n",
-    )
-    .unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['missing']\n");
     assert_eq!(
         Implementation.check(shared),
         vec![CheckProblem::KaneoUnreachable {
@@ -278,16 +272,117 @@ async fn backlog_uses_actual_column_flags() {
         let shared = &fixture.shared;
         let account = connect(shared, &fake).await;
         sync::refresh(shared, account, true).await.unwrap();
-        let project = shared.state.records().workspaces[&fixture.workspace]
-            .workspace
-            .project;
-        let root = shared.state.records().projects[&project].place.path.clone();
-        std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-        std::fs::write(
-            root.join(".ensemblr/settings.toml"),
-            "[kaneo]\nprojects=['project']\n",
-        )
-        .unwrap();
+        write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
         assert_eq!(consumer_backlog(shared).len(), expected, "{slug}");
     }
+}
+
+/// Verifies a picked Kaneo link wins over the settings file for the Backlog, and Setup names it as it was called.
+#[tokio::test]
+async fn a_picked_link_scopes_the_backlog_and_names_a_missing_project() {
+    use ensemblr_core::integrations::{IssueLink, LinkChange, LinkKind, LinkTracker};
+    use ensemblr_core::setup::CheckProblem;
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    write_settings(&fixture, "[kaneo]\nprojects=['other']\n");
+    assert_eq!(consumer_backlog(shared), []);
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let change = |change| {
+        crate::integrations::handle(
+            shared,
+            R::ChangeIssueLinks {
+                project,
+                tracker: LinkTracker::Kaneo,
+                change,
+            },
+        )
+    };
+    let add = |id: &str, name: &str| LinkChange::Add {
+        link: IssueLink {
+            kind: LinkKind::Container,
+            id: id.to_owned(),
+            name: name.to_owned(),
+            teams: Vec::new(),
+        },
+    };
+    let remove = |id: &str| LinkChange::Remove {
+        kind: LinkKind::Container,
+        id: id.to_owned(),
+    };
+
+    change(add("project", "Website")).await.unwrap();
+    change(remove("other")).await.unwrap();
+    assert_eq!(consumer_backlog(shared).len(), 1);
+    assert_eq!(Implementation.check(shared), vec![]);
+
+    change(add("gone", "Old site")).await.unwrap();
+    change(remove("project")).await.unwrap();
+    assert_eq!(consumer_backlog(shared), []);
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoUnreachable {
+            project: "Old site".into()
+        }]
+    );
+}
+
+/// Verifies that an account with no project in it is read in full once, not each time Settings asks.
+#[tokio::test]
+async fn an_account_that_lists_nothing_isnt_synced_again_for_each_question() {
+    let fake = fake().await;
+    fake.set("/project", json!([]));
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let project = shared.state.records().workspaces[&fixture.workspace]
+        .workspace
+        .project;
+    let asked = fake.requests().len();
+
+    let answer = crate::integrations::handle(shared, R::IssueLinks { project }).await;
+
+    let Ok(Response::Integrations(IntegrationsResponse::IssueLinks { info })) = answer else {
+        panic!("expected the links")
+    };
+    assert_eq!(info.kaneo.accounts.len(), 1);
+    assert_eq!(info.kaneo.choices, []);
+    assert_eq!(fake.requests().len(), asked);
+}
+
+/// Verifies one open Setup subscription hears of a picked project as the account's cache gains it, and of the
+/// account's sign-out.
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_follows_the_cache_and_the_account_a_picked_project_is_reached_through() {
+    use crate::integrations::links::tests::{container, kaneo_stands, pick};
+    use ensemblr_core::setup::{CheckProblem, CheckState};
+    let fake = fake().await;
+    let listed = json!([{"id":"project","workspaceId":"org","slug":"KAN","name":"Project","createdAt":"x","position":0,"lastTaskNumber":1}]);
+    fake.set("/project", json!([]));
+    let node = crate::fleet::tests::node_with(|_| {}).await;
+    let shared = node.shared();
+    let account = connect(shared, &fake).await;
+    sync::refresh(shared, account, true).await.unwrap();
+    let (project, _) = node.project(None).await;
+    let mut setup = node.client.subscribe_setup().await.unwrap();
+
+    let link = [container("project")];
+    pick(shared, project, LinkTracker::Kaneo, Some(&link), 1).await;
+    let unreached = CheckProblem::KaneoUnreachable {
+        project: link[0].name.clone(),
+    };
+    kaneo_stands(&mut setup, &CheckState::Warning(unreached)).await;
+
+    fake.set("/project", listed);
+    sync::refresh(shared, account, true).await.unwrap();
+    kaneo_stands(&mut setup, &CheckState::Passed).await;
+
+    handle(shared, R::KaneoSignOut { account }).await.unwrap();
+    let unconnected = CheckState::Warning(CheckProblem::KaneoNotConnected);
+    kaneo_stands(&mut setup, &unconnected).await;
 }

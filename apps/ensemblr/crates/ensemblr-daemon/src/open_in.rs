@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ensemblr_core::desktop_entry::{DesktopEntry, TargetKind};
+use ensemblr_core::env::DISPLAY_VARIABLES;
 use ensemblr_core::{Lifecycle, RepoPath, WorkspaceId};
 use ensemblr_protocol::settings::{LaunchEnv, OpenTarget, SettingsFailure, SettingsResponse};
 use ensemblr_protocol::{Failure, Response};
@@ -48,17 +49,6 @@ const PREFERRED: [&str; 8] = [
     "org.kde.kate.desktop",
     "sublime_text.desktop",
     "org.gnome.gedit.desktop",
-];
-
-/// The variables a launched program takes from the app's session; nothing
-/// else the app sends reaches it.
-const DISPLAY_VARIABLES: [&str; 6] = [
-    "WAYLAND_DISPLAY",
-    "DISPLAY",
-    "XDG_SESSION_TYPE",
-    "XDG_CURRENT_DESKTOP",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "DESKTOP_STARTUP_ID",
 ];
 
 /// One target, as found.
@@ -266,8 +256,9 @@ fn terminal<'a>(shared: &Shared, found: &'a [Found]) -> Option<&'a Found> {
         .or_else(|| terminals().next())
 }
 
-/// What a launched program gets from the app: its display's variables,
-/// from a fixed list, and the activation token that lets it take focus.
+/// What a launched program gets from the app's `launch`: its display's
+/// variables, from [`DISPLAY_VARIABLES`], and the activation token that lets it
+/// take focus. Returns them as names and values.
 fn environment(launch: &LaunchEnv) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = launch
         .display

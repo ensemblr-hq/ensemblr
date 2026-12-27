@@ -69,8 +69,6 @@ pub fn context_window(model: &str) -> u64 {
 /// What a compaction left of the conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Compaction {
-    /// How many tokens the conversation took before it.
-    pub before: Option<u64>,
     /// How many it takes now, or `None` when Claude Code didn't say.
     pub after: Option<u64>,
 }
@@ -205,7 +203,6 @@ impl SystemMessage {
                 .and_then(Value::as_u64)
         };
         Some(Compaction {
-            before: tokens("pre_tokens"),
             after: tokens("post_tokens"),
         })
     }

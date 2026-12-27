@@ -32,6 +32,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::command::{CommandId, handlers};
+use crate::model::create_from::request_label;
 use crate::model::review::checks::{
     BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, forge_of, next,
     primary,
@@ -205,6 +206,7 @@ fn state_ink(said: Option<BandWords>, tone: parts::Tone, cx: &App) -> Hsla {
 /// The pull request's number in its tone's ink with the external mark; a
 /// click opens it on GitHub. Its press is its own, not the band's move.
 /// `state`: the state's words, for the tooltip, while the band hides them.
+/// `pr` is the request on `forge`, inked by `tone`; `cx` reads the theme.
 fn chip(
     pr: &PrSnapshot,
     forge: Option<Forge>,
@@ -243,15 +245,7 @@ fn chip(
                 .font_weight(FontWeight::SEMIBOLD)
                 .font_family(cx.theme().mono_font_family.clone())
                 .font_features(parts::tnum())
-                .child(format!(
-                    "{}{}",
-                    if forge == Some(Forge::Gitlab) {
-                        '!'
-                    } else {
-                        '#'
-                    },
-                    pr.pr.number
-                )),
+                .child(request_label(forge, pr.pr.number)),
         )
         .child(Icon::new(IconName::ExternalLink).size_3())
         .tip(tip)

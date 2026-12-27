@@ -17,18 +17,14 @@ use std::time::{Duration, Instant};
 
 use ensemblr_core::SessionId;
 use gpui::base::Root;
-use gpui::{
-    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WindowHandle,
-    point, px,
-};
+use gpui::{AsyncApp, Entity, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, monotonic_ns, ms_of};
+use super::{Frames, count, main_window, monotonic_ns, ms_of, painted, wheel};
 use crate::model::chat::TabKey;
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::state::chat::timeline::SessionTimeline;
-use crate::ui::main_window::MainWindow;
 use ensemblr_ui::highlight::HighlightCache;
 
 /// How long one open may take to show its content.
@@ -37,11 +33,9 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// How often an open is looked at while it loads.
 const POLL: Duration = Duration::from_millis(1);
 
-/// How long the open waits for a frame once its content is in, before it
-/// asks the window to draw one.
-const FRAME_WAIT: Duration = Duration::from_millis(50);
-
 /// Plays `step`, an `OpenTranscript` or a `Fling`.
+///
+/// It acts on `app` and `main` through `cx`, counting `frames`.
 pub(super) async fn play(
     step: &Step,
     app: &Entity<AppState>,
@@ -57,21 +51,16 @@ pub(super) async fn play(
             session,
             px_per_s,
             ms,
-        } => fling(*session, *px_per_s, *ms, app, main, frames, cx).await,
+        } => fling(*session, *px_per_s, *ms, main, frames, cx).await,
         _ => Err("not a transcript step".to_owned()),
     }
 }
 
 /// The visible Workspace's tabs, from the Main window.
+///
+/// Read from `main` through `cx`.
 fn tabs(main: WindowHandle<Root>, cx: &mut AsyncApp) -> Result<Entity<TabsModel>, String> {
-    let view = cx
-        .update(|cx| {
-            main.update(cx, |root, _, _| {
-                root.view().clone().downcast::<MainWindow>().ok()
-            })
-        })
-        .map_err(|error| error.to_string())?
-        .ok_or("the Main window isn't Ensemblr's")?;
+    let view = main_window(main, cx)?;
     cx.update(|cx| view.read(cx).chat().read(cx).current().cloned())
         .ok_or_else(|| "the visible Workspace shows no tabs".to_owned())
 }
@@ -115,6 +104,8 @@ fn shows_content(timeline: Option<&Entity<SessionTimeline>>, cx: &mut AsyncApp) 
 }
 
 /// `repeat` cold opens of `long`'s tab.
+///
+/// The tab is in `main`, of `app`; `frames` times each open, through `cx`.
 async fn open_transcript(
     long: SessionId,
     repeat: u32,
@@ -142,13 +133,7 @@ async fn open_transcript(
             .map_err(|_| format!("open {index}: no frame was drawn"))?;
         any_paint.push(ms_of(shown.present.present_end.duration_since(at)));
         let ready = until_content(long, &tabs, at, cx).await?;
-        let painted = if let Ok(frame) = frames.first_after(ready, FRAME_WAIT, cx).await {
-            frame
-        } else {
-            // Nothing changed after the content landed: draw it again.
-            let _gone = cx.update(|cx| main.update(cx, |_, window, _| window.refresh()));
-            frames.first_after(ready, PATIENCE, cx).await?
-        };
+        let painted = painted(main, ready, PATIENCE, frames, cx).await?;
         first_paint.push(ms_of(painted.present.present_end.duration_since(at)));
     }
     let none = || "no transcript was opened".to_owned();
@@ -183,16 +168,16 @@ async fn until_content(
 
 /// Flings up through `long`'s timeline from its newest entry at
 /// `px_per_s` for `ms`, a wheel event a frame.
+///
+/// Drives `main` through `cx`, counting `frames`.
 async fn fling(
     long: SessionId,
     px_per_s: u32,
     ms: u64,
-    app: &Entity<AppState>,
     main: WindowHandle<Root>,
     frames: &mut Frames,
     cx: &mut AsyncApp,
 ) -> Result<Phase, String> {
-    let _ = app;
     let tabs = tabs(main, cx)?;
     activate(&tabs, TabKey::Session(long), cx);
     let timeline = timeline_of(&tabs, long, cx).ok_or("the long tab has no timeline")?;
@@ -217,20 +202,7 @@ async fn fling(
             clippy::cast_possible_truncation,
             reason = "a frame's scroll is a few hundred pixels"
         )]
-        let delta = point(px(0.), px(step as f32));
-        let event = PlatformInput::Scroll(ScrollEvent {
-            position: at,
-            delta: ScrollDelta::Pixels(delta),
-            modifiers: Modifiers::default(),
-            touch_phase: TouchPhase::Moved,
-            ..Default::default()
-        });
-        cx.update(|cx| {
-            main.update(cx, |_, window, cx| {
-                let _handled = window.dispatch_event(event, cx);
-            })
-        })
-        .map_err(|error| error.to_string())?;
+        wheel(main, at, step as f32, cx)?;
     }
     let to = Instant::now();
     frames.drain();

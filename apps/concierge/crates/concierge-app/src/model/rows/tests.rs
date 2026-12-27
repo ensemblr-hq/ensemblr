@@ -1,7 +1,7 @@
 //! The fold of a timeline into the Task view's rows: what folds, what stays
 //! in view, where Outputs go, and what the working row says.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use concierge_client::{Author, Entry, EntryId, EntryKind, PermissionPrompt, TurnOutcome, Update};
@@ -11,15 +11,6 @@ use super::{
     Activity, Facts, Fold, History, OutputFile, Row, WorkSummary, activity, tally, turn_began,
 };
 use crate::model::timeline::Timeline;
-
-/// What the work row of `summary` says, as the shared timeline words it.
-fn worked(summary: &WorkSummary) -> String {
-    ensemblr_ui::timeline::words::worked(&ensemblr_ui::timeline::WorkLine {
-        worked: summary.took.map(std::time::Duration::from_millis),
-        calls: summary.tools,
-        ..ensemblr_ui::timeline::WorkLine::default()
-    })
-}
 
 const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 
@@ -33,7 +24,7 @@ fn timeline(kinds: Vec<EntryKind>) -> Timeline {
 }
 
 /// Adds the entry `kind` to `timeline`, written at `sequence` seconds.
-fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
+pub(crate) fn add(timeline: &mut Timeline, sequence: u64, kind: EntryKind) {
     timeline.apply(Update::Entry {
         entry: Entry {
             id: EntryId {
@@ -53,7 +44,26 @@ fn finish(timeline: &mut Timeline) {
     });
 }
 
-fn says(author: Author, text: &str) -> EntryKind {
+/// Supplies neutral file and view facts for `timeline`, borrowing `gone` and `elsewhere`.
+pub(super) fn facts<'a>(
+    timeline: &'a Timeline,
+    gone: &'a HashSet<PathBuf>,
+    elsewhere: &'a HashMap<PathBuf, String>,
+) -> Facts<'a> {
+    Facts {
+        timeline,
+        gone,
+        elsewhere,
+        files_revision: 0,
+        shared: false,
+        live: false,
+        working: false,
+        language: 0,
+    }
+}
+
+/// A message by `author` saying `text`.
+pub(crate) fn says(author: Author, text: &str) -> EntryKind {
     EntryKind::Message {
         author,
         text: text.to_owned(),
@@ -63,7 +73,8 @@ fn says(author: Author, text: &str) -> EntryKind {
     }
 }
 
-fn calls(call: &str, tool: &str) -> EntryKind {
+/// The call `call` of the tool `tool`, without input.
+pub(crate) fn calls(call: &str, tool: &str) -> EntryKind {
     EntryKind::ToolCall {
         call: call.to_owned(),
         tool: tool.to_owned(),
@@ -97,7 +108,6 @@ fn works(path: &str) -> EntryKind {
     }
 }
 
-/// A turn: the user asks, Claude says it'll look, runs two tools, the
 /// Lays out `timeline` with the given live state and opened folds, returning its rows.
 pub(crate) fn rows_of(
     timeline: &Timeline,
@@ -106,16 +116,11 @@ pub(crate) fn rows_of(
     open: &[Fold<'static>],
 ) -> Vec<Row> {
     let gone = HashSet::new();
-    let elsewhere = std::collections::HashMap::new();
+    let elsewhere = HashMap::new();
     let now = Facts {
-        timeline,
-        gone: &gone,
-        elsewhere: &elsewhere,
-        files_revision: 0,
-        shared: false,
         live,
         working,
-        language: 0,
+        ..facts(timeline, &gone, &elsewhere)
     };
     let mut history = History::default();
     history.follow(&now);
@@ -416,6 +421,7 @@ fn a_turns_card_leaves_its_work_files_out_of_the_count_and_the_chips() {
     );
 }
 
+/// The card records what the turn did, so the gone file still counts.
 #[test]
 fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
     let timeline = timeline(vec![
@@ -424,17 +430,8 @@ fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
         writes("/s/notes.md", OutputChange::Created),
     ]);
     let gone = HashSet::from([PathBuf::from("/s/chart.png")]);
-    let elsewhere = std::collections::HashMap::new();
-    let now = Facts {
-        timeline: &timeline,
-        gone: &gone,
-        elsewhere: &elsewhere,
-        files_revision: 0,
-        shared: false,
-        live: false,
-        working: false,
-        language: 0,
-    };
+    let elsewhere = HashMap::new();
+    let now = facts(&timeline, &gone, &elsewhere);
     let mut history = History::default();
     history.follow(&now);
     let Row::Outputs { files, .. } = history.rows().last().unwrap() else {
@@ -445,7 +442,6 @@ fn an_output_that_is_gone_keeps_its_chip_marked_gone() {
         .map(|file| (file.path.to_str().unwrap(), file.gone))
         .collect();
     assert_eq!(marked, [("/s/chart.png", true), ("/s/notes.md", false)]);
-    // The card records what the turn did, so the gone file still counts.
     assert_eq!(tally(files), "2 files created");
 }
 
@@ -508,28 +504,6 @@ fn a_stopped_turn_folds_its_work_and_keeps_saying_it_stopped() {
         }
     ));
     assert_eq!(rows[2], item(2));
-}
-
-#[test]
-fn the_work_row_says_how_long_claude_worked_and_why_the_turn_failed() {
-    let summary = WorkSummary {
-        tools: 6,
-        took: Some(83_000),
-        failure: Some("Claude took as many steps as it may.".to_owned()),
-    };
-    assert_eq!(worked(&summary), "Worked for 1m 23s · 6 tool calls");
-    assert_eq!(
-        summary.failure(),
-        Some("Claude took as many steps as it may.")
-    );
-
-    let quick = WorkSummary {
-        tools: 1,
-        took: Some(400),
-        failure: None,
-    };
-    assert_eq!(worked(&quick), "1 tool call");
-    assert_eq!(quick.failure(), None);
 }
 
 #[test]
@@ -743,13 +717,8 @@ fn finished_turn() -> Vec<EntryKind> {
 /// Follows `timeline` in `history` with `live` and pending messages controlling the working row.
 fn follow(history: &mut History, timeline: &Timeline, live: bool) -> super::Change {
     history.follow(&Facts {
-        timeline,
-        gone: &HashSet::new(),
-        elsewhere: &std::collections::HashMap::new(),
-        files_revision: 0,
-        shared: false,
         live,
         working: live || timeline.awaits_claude(),
-        language: 0,
+        ..facts(timeline, &HashSet::new(), &HashMap::new())
     })
 }

@@ -13,10 +13,12 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use ensemblr_base::hex;
 use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
 use ensemblr_core::product::Product;
 use ensemblr_secrets::{Key, Secret, Store};
+use subtle::ConstantTimeEq as _;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::askpass::{LINE_MAX, Reply, Request, variable};
@@ -82,12 +84,12 @@ pub(crate) fn password_key(env: EnvironmentId) -> Key {
     Key::new(format!("ssh:{env}:password"))
 }
 
-/// The keyring key of the passphrase of the key at `file`: the digest of
+/// The keyring key of `env`'s passphrase of the key at `file`: the digest of
 /// its path, so a path never sits in a key name.
 pub(crate) fn passphrase_key(env: EnvironmentId, file: &str) -> Key {
     use sha2::{Digest as _, Sha256};
     let digest = Sha256::digest(file.as_bytes());
-    Key::new(format!("ssh:{env}:passphrase:{}", hex(&digest)))
+    Key::new(format!("ssh:{env}:passphrase:{}", hex::encode(&digest)))
 }
 
 /// The key a `kind` is remembered under for `env`, when it can be.
@@ -231,9 +233,11 @@ impl Broker {
     /// Whether `token`'s dial still asks: a revoked one (an Add stopped or
     /// finished) keeps nothing the user answers late.
     pub(crate) fn is_live(&self, token: &str) -> bool {
-        self.tokens
-            .lock()
-            .is_ok_and(|tokens| tokens.keys().any(|live| same(live, token)))
+        self.tokens.lock().is_ok_and(|tokens| {
+            tokens
+                .keys()
+                .any(|live| live.as_bytes().ct_eq(token.as_bytes()).into())
+        })
     }
 
     /// Lets `env`'s questions reach the user again. A refused question
@@ -264,26 +268,7 @@ fn token() -> Option<String> {
     std::fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
         .ok()?;
-    Some(hex(&bytes))
-}
-
-/// `bytes` as lowercase hexadecimal.
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _written = write!(out, "{byte:02x}");
-        out
-    })
-}
-
-/// Compares in time that doesn't depend on where the strings differ.
-pub(crate) fn same(left: &str, right: &str) -> bool {
-    let (left, right) = (left.as_bytes(), right.as_bytes());
-    let mut diff = left.len() ^ right.len();
-    for (at, byte) in left.iter().enumerate() {
-        diff |= usize::from(*byte ^ right.get(at).copied().unwrap_or(0));
-    }
-    diff == 0
+    Some(hex::encode(&bytes))
 }
 
 fn accept(
@@ -308,8 +293,17 @@ fn accept(
     }
 }
 
-/// One question: read it, check its token, hand it to the app, and write
-/// back what the app says.
+/// One question on `stream`: read it, check its token against `tokens`, hand
+/// it to the app through `sender`, and write back what the app says.
+/// `declined` holds the Environments the user refused, whose questions are no
+/// longer asked.
+///
+/// The wait for the app has no limit of its own: the user may take a while,
+/// and `ssh` has its own. An app that went away refused nothing.
+///
+/// # Errors
+///
+/// When the question can't be read or the answer written.
 fn serve(
     stream: &UnixStream,
     tokens: &Tokens,
@@ -323,7 +317,7 @@ fn serve(
     let context = tokens.lock().ok().and_then(|tokens| {
         tokens
             .iter()
-            .find(|(token, _)| same(token, &request.token))
+            .find(|(token, _)| token.as_bytes().ct_eq(request.token.as_bytes()).into())
             .map(|(token, context)| (token.clone(), context.clone()))
     });
     let answer = match context {
@@ -352,12 +346,10 @@ fn serve(
                 if sender.send(incoming).is_err() {
                     None
                 } else {
-                    // The user may take a while; `ssh` has its own limit.
                     let said = waiting.recv();
                     let refused = match &said {
                         Ok(None) => true,
                         Ok(Some(answer)) => refusal == Some(answer.as_str()),
-                        // The app went away: nobody refused anything.
                         Err(_) => false,
                     };
                     if let (true, Some(env), Ok(mut declined)) = (refused, env, declined.lock()) {
@@ -435,7 +427,6 @@ const REFUSED_WITHIN: Duration = Duration::from_secs(60);
 /// fresh login (a redial, a dropped transport) is a new `ssh` that asks
 /// again within `REFUSED_WITHIN` without having refused anything. `ssh`
 /// re-prompts a wrong password in-process, so only the same pid is a refusal.
-/// An older askpass sends no pid (`None`), which matches itself: per dial.
 #[derive(Default)]
 pub(crate) struct Recalls(HashMap<(String, Option<u32>, Key), Instant>);
 
@@ -551,9 +542,6 @@ mod tests {
         assert!(recalls.may_send("a", Some(1), &key, start));
         assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(5)));
         assert!(!recalls.may_send("a", Some(2), &key, start + Duration::from_secs(6)));
-        // An older askpass sends no pid: per dial, as before.
-        assert!(recalls.may_send("a", None, &key, start));
-        assert!(!recalls.may_send("a", None, &key, start + Duration::from_secs(1)));
     }
 
     #[test]
@@ -599,16 +587,13 @@ mod tests {
             .1
             .to_owned();
         assert!(broker.is_live(&token));
+        let last = if token.ends_with('0') { '1' } else { '0' };
+        let changed = format!("{}{last}", &token[..token.len() - 1]);
+        assert!(!broker.is_live(&changed));
+        assert!(!broker.is_live(&format!("{token}0")));
+        assert!(!broker.is_live(""));
         broker.revoke(&askpass);
         assert!(!broker.is_live(&token));
-    }
-
-    #[test]
-    fn tokens_compare_whole() {
-        assert!(same("abc", "abc"));
-        assert!(!same("abc", "abd"));
-        assert!(!same("abc", "abcd"));
-        assert!(!same("", "a"));
     }
 
     #[test]

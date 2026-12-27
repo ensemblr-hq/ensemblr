@@ -7,8 +7,8 @@
 use concierge_core::Share;
 use ensemblr_lang::Msg;
 use ensemblr_ui::language::FollowsLanguage as _;
-use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight,
@@ -29,7 +29,7 @@ use crate::state::share::{Picked, SelectionRead, SharePickerState};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::overlay::{self, Fallback, Keyboard, Overlay};
 use crate::ui::parts::{brand_mark, now_ms};
-use crate::ui::window_frame;
+use crate::ui::quick_panel::floating_frame;
 use crate::words::{msg, tr, tr_with};
 
 /// The picker's size.
@@ -45,9 +45,6 @@ const TOP_FRACTION: f32 = 0.18;
 
 /// Where it sits when the display's height isn't known.
 const TOP_FALLBACK: f32 = 160.;
-
-/// How opaque its background is, as the Quick panel's.
-const BACKGROUND_OPACITY: f32 = 0.88;
 
 /// How many file chips the preview shows before "and N more".
 const SHOWN_FILES: usize = 4;
@@ -470,23 +467,12 @@ fn leading(icon: Option<IconName>, cx: &App) -> impl IntoElement {
 }
 
 impl Render for SharePicker {
+    /// Draws the picker through `cx`.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().map(str::to_owned);
         let shared = headline(state.share());
-        v_flex()
-            .id("share-picker")
-            .size_full()
-            .p_3()
-            .gap_2()
-            .rounded(window_frame::RADIUS)
-            .border_1()
-            .border_color(cx.theme().window_border)
-            .bg(window_frame::see_through(
-                cx.theme().background.opacity(BACKGROUND_OPACITY),
-                cx,
-            ))
-            .text_color(cx.theme().foreground)
+        floating_frame(v_flex().id("share-picker"), cx)
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_tab))

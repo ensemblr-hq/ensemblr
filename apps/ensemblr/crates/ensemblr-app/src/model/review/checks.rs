@@ -444,18 +444,13 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
             Extra::Run(ReviewCommand::CreateDraftPr),
             Extra::Run(ReviewCommand::CreatePrManually),
         ]),
-        Next::Closed => rows.extend([
+        Next::Archive if !new_work(checks) => {}
+        Next::Closed | Next::Archive => rows.extend([
             Extra::Create,
             Extra::Run(ReviewCommand::CreateDraftPr),
             Extra::Run(ReviewCommand::CreatePrManually),
         ]),
-        Next::Archive if new_work(checks) => rows.extend([
-            Extra::Create,
-            Extra::Run(ReviewCommand::CreateDraftPr),
-            Extra::Run(ReviewCommand::CreatePrManually),
-        ]),
-        Next::Archive
-        | Next::NotGithub
+        Next::NotGithub
         | Next::CommitPush
         | Next::Push
         | Next::MarkReady

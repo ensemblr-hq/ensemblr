@@ -13,6 +13,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::layers;
 use ensemblr_core::settings::{FILE, RepoSettings};
 use ensemblr_core::{DiagnosticCode, ProjectId};
@@ -54,22 +55,11 @@ const LOOKUP_TIMEOUT: Duration = if cfg!(test) {
 /// names the Base branch.
 const FALLBACK_BRANCHES: [&str; 2] = ["main", "master"];
 
-/// Where a diagnostic points at the Linear projects a Project's teams are
-/// narrowed to.
-const LINEAR_PROJECTS: &str = "$.linear.projects";
-
 /// Why the checkout couldn't be brought to the Base branch's tip; the message
 /// is what the user sees as the fetch's error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub(crate) struct CheckoutError(pub(crate) String);
-
-/// Where a refresh left the checkout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Refreshed {
-    /// The Base branch's remote tip the checkout is at.
-    pub(crate) revision: String,
-}
 
 /// Whether the Project's automation checkout exists.
 ///
@@ -120,9 +110,10 @@ pub(crate) fn load_pinned(shared: &Shared, project: ProjectId) -> Cached {
 ///
 /// # Returns
 ///
-/// The cache holding its declarations and settings. A `[linear] projects` that
-/// can't be read whole leaves the Project no Linear teams, since without it a
-/// pickup would take every issue of those the file names.
+/// The cache holding its declarations and settings. When `[linear] teams` or
+/// `[linear] projects` can't be read, the file names nothing on Linear: each
+/// narrows the other, so one alone would have a pickup take issues the file
+/// leaves out.
 ///
 /// # Errors
 ///
@@ -143,13 +134,10 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
             "ignoring a problem in the automation checkout's settings"
         );
     }
-    let widened = parsed
-        .diagnostics
-        .iter()
-        .any(|diagnostic| is_of(LINEAR_PROJECTS, &diagnostic.path));
-    let settings = if widened {
+    let settings = if parsed.unread_links(LinkTracker::Linear).is_some() {
         RepoSettings {
             linear_teams: None,
+            linear_projects: None,
             ..parsed.settings
         }
     } else {
@@ -160,12 +148,6 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
         settings: Some(std::sync::Arc::new(settings)),
         fetch_error: None,
     })
-}
-
-/// Whether a diagnostic at `path` is about the list `list` or an entry of it.
-fn is_of(list: &str, path: &str) -> bool {
-    path.strip_prefix(list)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('['))
 }
 
 /// What a fetch verified: the commit, the settings file's text there and the
@@ -289,15 +271,16 @@ async fn settings_at(
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 ///
+/// # Returns
+///
+/// The Base branch's remote tip the checkout is at.
+///
 /// # Errors
 ///
 /// A [`CheckoutError`] naming what failed: the Project is unknown, no Base
 /// branch is known, the fetch failed or timed out, or git couldn't place the
 /// checkout.
-pub(crate) async fn refresh(
-    shared: &Shared,
-    project: ProjectId,
-) -> Result<Refreshed, CheckoutError> {
+pub(crate) async fn refresh(shared: &Shared, project: ProjectId) -> Result<String, CheckoutError> {
     let clone = {
         let records = shared.state.records();
         records
@@ -323,7 +306,7 @@ pub(crate) async fn refresh(
         .ok_or_else(|| CheckoutError(format!("couldn't read the branch {branch}")))?
         .ok_or_else(|| CheckoutError(format!("the remote has no branch {branch}")))?;
     place(&shared.config, &clone, &checkout, &revision).await?;
-    Ok(Refreshed { revision })
+    Ok(revision)
 }
 
 /// The arguments of the fetch of `branch` from `remote` into its
@@ -630,4 +613,39 @@ async fn git_bytes(
         "git {operation} exited with {}",
         output.status
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Linear teams and projects a verified file with the `[linear]` table
+    /// `table` names.
+    fn linear(table: &str) -> (Option<Vec<String>>, Option<Vec<String>>) {
+        let text = format!("[linear]\n{table}\n");
+        let cached = parsed(ProjectId::from_uuid(uuid::Uuid::nil()), "abc", &text).unwrap();
+        let settings = cached.settings.unwrap();
+        (
+            settings.linear_teams.clone(),
+            settings.linear_projects.clone(),
+        )
+    }
+
+    #[test]
+    fn a_linear_list_that_cannot_be_read_never_widens_the_other() {
+        let named = |name: &str| Some(vec![name.to_owned()]);
+        for unread in [
+            "teams = [\"ENG\"]\nprojects = \"Website\"",
+            "teams = [\"ENG\"]\nprojects = [\"Website\", 3]",
+            "teams = \"ENG\"\nprojects = [\"Website\"]",
+            "teams = [\"ENG\", 3]\nprojects = [\"Website\"]",
+        ] {
+            assert_eq!(linear(unread), (None, None), "{unread}");
+        }
+        assert_eq!(
+            linear("projects = [\"Website\"]").1,
+            named("Website"),
+            "projects alone are a scope"
+        );
+    }
 }

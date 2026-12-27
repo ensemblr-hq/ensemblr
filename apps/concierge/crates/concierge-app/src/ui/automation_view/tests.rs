@@ -1,5 +1,5 @@
+use crate::state::automation::tests::automation_id;
 use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -19,37 +19,20 @@ const END_OF_TEXT: &str = if cfg!(target_os = "macos") {
     "ctrl-end"
 };
 
-fn automation_id() -> AutomationId {
-    "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
-}
-
+/// The fixture Automation named `name` that sends `prompt`, without Folders
+/// and not yet due.
 fn receipts(name: &str, prompt: &str) -> AutomationInfo {
+    let base = crate::state::automation::tests::receipts();
     AutomationInfo {
-        id: automation_id(),
         slug: concierge_core::Slug::of(name).to_string(),
         spec: AutomationSpec {
             name: name.to_owned(),
             prompt: prompt.to_owned(),
-            project: None,
             folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
-            trigger: TriggerSpec::Schedule {
-                cron: "0 9 * * MON".to_owned(),
-            },
-            machines: None,
+            ..base.spec.clone()
         },
-        machine_names: Vec::new(),
-        runs_here: true,
-        enabled: true,
-        armed: true,
-        problem: None,
         next_run: None,
-        last_run: None,
-        webhook: None,
-        account: concierge_core::AccountChoice::ThisMachineOnly,
+        ..base
     }
 }
 

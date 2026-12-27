@@ -8,12 +8,12 @@ use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
 use ensemblr_harness::{
     AssistantError, Background, BackgroundEnded, BackgroundKind, BackgroundStarted,
     BackgroundStatus, BackgroundTask, Event, Goal, GoalCapability, GoalStatus, SessionCapabilities,
+    background_kind,
 };
 use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProblem};
 use tokio::time::Instant;
 
 use super::{Actor, Reply};
-use crate::sessions::normalize::background_kind;
 pub(crate) use ops::ActivityCommand;
 pub(super) use ops::ClearReply;
 use ops::OutputReads;
@@ -258,7 +258,9 @@ impl Activity {
         self.foreground.remove(index)
     }
 
-    /// Applies a Harness patch for `id` and publishes live membership or status changes.
+    /// Applies a Harness patch for `id`'s `run`: its new `status`, whether it
+    /// `is_backgrounded` and whether that is an `error`. Publishes live
+    /// membership or status changes and returns what changed.
     fn update_task(
         &mut self,
         id: &str,
@@ -279,13 +281,11 @@ impl Activity {
         if self.known_task_mut(id, run).is_none() {
             return replaced;
         }
-        let uncertain = self.uncertain_stops.get_mut(id);
-        if let Some((_, before_stop)) = uncertain
-            && let Some(status) = status
-        {
-            *before_stop = status;
-        }
-        let uncertain = self.uncertain_stops.contains_key(id);
+        let uncertain = self
+            .uncertain_stops
+            .get_mut(id)
+            .map(|(_, before_stop)| *before_stop = status.unwrap_or(*before_stop))
+            .is_some();
         let Some((row, live)) = self.known_task_mut(id, run) else {
             return Update::None;
         };

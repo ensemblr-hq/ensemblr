@@ -373,9 +373,10 @@ pub(crate) fn action(command: SettingsCommand) -> Box<dyn Action> {
     }
 }
 
-/// `root` with this table's Window- and Workspace-scope handlers.
+/// Returns `root` with this table's Window- and Workspace-scope handlers,
+/// which act on `app` and `layout` where `ctx` says they are live.
 pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<Layout>) -> Div {
-    let root = shell::attach(root, ctx, app, layout);
+    let root = shell::attach(root, ctx, app);
     tools::attach(root, ctx, app, layout)
 }
 
@@ -385,8 +386,8 @@ pub(crate) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
     tools::app_actions(app, cx);
 }
 
-/// Runs a Workspace-scope command of this table on `workspace`, from its
-/// row or card menu.
+/// Runs `command`, a Workspace-scope one of this table, on `workspace`, from
+/// its row or card menu in `window`, over `app` through `cx`.
 pub(crate) fn run(
     command: SettingsCommand,
     app: &Entity<AppState>,
@@ -395,7 +396,9 @@ pub(crate) fn run(
     cx: &mut App,
 ) {
     match command {
-        SettingsCommand::OpenRepoSettings => shell::run(command, app, workspace, window, cx),
+        SettingsCommand::OpenRepoSettings => {
+            open_repo(app, workspace, SettingsPane::RepoEnvironment, cx);
+        }
         _ => tools::run(command, app, workspace, window, cx),
     }
 }

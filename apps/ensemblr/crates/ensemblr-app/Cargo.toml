@@ -17,6 +17,7 @@ bench = ["gpui/profiler", "dep:rustix"]
 # test worker cannot do. Normal builds leave all fixtures and test support out.
 ui-snapshots = [
     "dep:image",
+    "ensemblr-client/test-support",
     "ensemblr-ui/test-support",
     "gpui/test-support",
 ]
@@ -26,8 +27,11 @@ ui-snapshots = [
 # desktop, quitting, notifications and the bench.
 [dependencies]
 # Every part.
+ensemblr-base.workspace = true
 ensemblr-client.workspace = true
 ensemblr-core.workspace = true
+ensemblr-harness.workspace = true
+ensemblr-host.workspace = true
 ensemblr-runtime.workspace = true
 # The composer's microphone; the daemon keeps the model and transcribes
 # (ADR 0142).
@@ -42,8 +46,11 @@ gpui-component.workspace = true
 chrono.workspace = true
 url.workspace = true
 serde.workspace = true
+# The paths of the files a paste names (`ui::chat::composer`).
+percent-encoding.workspace = true
 semver.workspace = true
 serde_json.workspace = true
+subtle.workspace = true
 markdown.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
@@ -53,7 +60,6 @@ ensemblr-desktop.workspace = true
 # The language the UI is in, and every string in each (ADR 0212).
 ensemblr-lang.workspace = true
 rustix = { workspace = true, features = ["time"], optional = true }
-tracing-subscriber.workspace = true
 # A draft tab names the Session its first message opens.
 uuid = { workspace = true, features = ["v7"] }
 # Phase 10, C: the code surface's wrap columns (a wide character takes two).
@@ -82,16 +88,17 @@ objc2-foundation = { workspace = true, features = ["NSError", "NSObject", "NSStr
 objc2-user-notifications.workspace = true
 
 [dev-dependencies]
+ensemblr-client = { workspace = true, features = ["test-support"] }
 ensemblr-control.workspace = true
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
-chrono.workspace = true
 image.workspace = true
 ensemblr-ui = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 # B: fixed ids for the fixtures.
-uuid.workspace = true
 # A: the layout file's tests write under a temporary directory (ADR 0106).
 tempfile.workspace = true
+# The takers' limit is tested on a paused clock.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

@@ -6,26 +6,13 @@
     reason = "a request that isn't what the test expects should fail it"
 )]
 
-use ensemblr_sync::wire::{MachineToken, PullRequest, Pulled};
+use ensemblr_sync::wire::MachineToken;
 use serde_json::json;
 
 use crate::copy_support::{
     ADA, BOB, account_of, created, invited, on_disk, push, renamed, scratch_stored, task, upload,
 };
-use crate::support::{Cli as _, TestServer, assert_none, machine};
-
-fn pull(server: &TestServer, token: &MachineToken) -> Pulled {
-    server
-        .run(server.client().pull(
-            token,
-            &PullRequest {
-                holds: Vec::new(),
-                shared_applied: None,
-                removed_after: None,
-            },
-        ))
-        .unwrap()
-}
+use crate::support::{Cli as _, TestServer, assert_none, machine, pull};
 
 fn sign_out(server: &TestServer, token: &MachineToken, n: u128) -> bool {
     server
@@ -37,6 +24,7 @@ fn is_signed_in(server: &TestServer, token: &MachineToken) -> bool {
     server.run(server.client().account(token)).is_ok()
 }
 
+/// Signing in again makes a new Account that holds nothing.
 #[test]
 fn signing_out_the_last_machine_deletes_the_account_its_events_and_blobs() {
     let server = TestServer::start();
@@ -58,9 +46,8 @@ fn signing_out_the_last_machine_deletes_the_account_its_events_and_blobs() {
     assert!(!is_signed_in(&server, &ada));
     assert!(!on_disk(&server, &blob));
     assert!(!String::from_utf8_lossy(&server.cli(&["accounts", "list"]).stdout).contains(ADA));
-    // Signing in again makes a new Account that holds nothing.
     let again = server.machine_token(ADA, machine(1));
-    assert_eq!(pull(&server, &again).events, []);
+    assert_eq!(pull(&server, &again, None, &[]).events, []);
 }
 
 #[test]
@@ -83,7 +70,7 @@ fn signing_out_one_of_two_machines_deletes_nothing() {
     assert!(is_signed_in(&server, &first));
     assert!(on_disk(&server, &blob));
     let third = server.machine_token(ADA, machine(3));
-    assert_eq!(pull(&server, &third).events.len(), 2);
+    assert_eq!(pull(&server, &third, None, &[]).events.len(), 2);
 }
 
 #[test]
@@ -113,6 +100,7 @@ fn the_cli_signing_out_the_last_machine_deletes_the_account_too() {
     assert!(!String::from_utf8_lossy(&server.cli(&["accounts", "list"]).stdout).contains(ADA));
 }
 
+/// Bob's Account and his other Task are untouched.
 #[test]
 fn a_shared_task_the_account_started_is_removed_for_its_collaborator() {
     let server = TestServer::start();
@@ -145,14 +133,13 @@ fn a_shared_task_the_account_started_is_removed_for_its_collaborator() {
         server.next_push(&mut socket).unwrap(),
         json!({"type": "events"})
     );
-    let pulled = pull(&server, &bob);
+    let pulled = pull(&server, &bob, None, &[]);
     assert_eq!(pulled.removed, [shared]);
     assert_eq!(pulled.shared, []);
     assert!(!on_disk(&server, &theirs));
-    // Bob's Account and his other Task are untouched.
     assert!(is_signed_in(&server, &bob));
     let fresh = server.machine_token(BOB, machine(5));
-    let events = pull(&server, &fresh).events;
+    let events = pull(&server, &fresh, None, &[]).events;
     assert!(
         events
             .iter()
@@ -166,6 +153,8 @@ fn a_shared_task_the_account_started_is_removed_for_its_collaborator() {
     );
 }
 
+/// Ada can still remove the Task, and Bob's departure leaves no one else to
+/// hear of it.
 #[test]
 fn deleting_a_collaborator_account_leaves_the_starters_task_alone() {
     let server = TestServer::start();
@@ -186,13 +175,11 @@ fn deleting_a_collaborator_account_leaves_the_starters_task_alone() {
 
     assert!(is_signed_in(&server, &ada));
     let fresh = server.machine_token(ADA, machine(2));
-    let pulled = pull(&server, &fresh);
+    let pulled = pull(&server, &fresh, None, &[]);
     assert_none(&pulled.removed);
     assert!(pulled.events.iter().all(|event| !event.tombstone));
     assert_eq!(pulled.events.len(), 2);
-    // Ada can still remove the Task, and Bob's departure left no one else
-    // to hear of it.
     server.run(server.client().remove_task(&ada, id)).unwrap();
-    let removed = pull(&server, &fresh);
+    let removed = pull(&server, &fresh, None, &[]);
     assert_eq!(removed.removed, [id]);
 }

@@ -8,6 +8,10 @@ rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[features]
+# The protocol crates' source fingerprint, for their tests.
+test-support = []
+
 [dependencies]
 rustix = { workspace = true, features = ["fs", "process", "net"] }
 serde.workspace = true

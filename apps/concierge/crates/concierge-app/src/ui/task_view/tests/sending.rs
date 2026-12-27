@@ -9,46 +9,34 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskStatus, Update};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
-use super::{Kept, attach, draw, entry, history, shown, task_view};
+use super::{Kept, attach, draw, entry, history, said, shown, task_view};
 use crate::model::rows::{Activity, Row, activity};
-use crate::state::app::{ListFeed, NOT_CONNECTED};
+use crate::state::app::NOT_CONNECTED;
 use crate::state::fake_daemon::{FakeDaemon, done, refused};
 use crate::state::task::{Refused, TaskFeed, TaskModel};
 
 /// A window too short for the whole history, so it scrolls.
 const WINDOW_HEIGHT: f32 = 400.;
 
-/// Connects the app `model` belongs to to `fake`.
-fn connect(model: &Entity<TaskModel>, fake: &FakeDaemon, kept: &Kept, cx: &mut VisualTestContext) {
-    let client = fake.client(&kept.runtime, cx);
+/// Connects the app `model` belongs to to `fake`, on `kept`'s runtime.
+pub(super) fn connect(
+    model: &Entity<TaskModel>,
+    fake: &FakeDaemon,
+    kept: &Kept,
+    cx: &mut VisualTestContext,
+) {
     let app = model.read_with(cx, |model, _| model.app().clone());
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    fake.connect(&app, &kept.runtime, cx);
 }
 
-/// The daemon's copy of the user's message `text`, written now.
+/// The daemon's copy of the user's message `text`, written now. Returns the
+/// feed update carrying it as the entry numbered `sequence`.
 fn copy(sequence: u64, text: &str) -> TaskFeed {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     TaskFeed::Update(Update::Entry {
         entry: Entry {
             at: u64::try_from(now.as_millis()).unwrap(),
-            ..entry(
-                sequence,
-                EntryKind::Message {
-                    author: Author::User,
-                    text: text.to_owned(),
-                    attachments: Vec::new(),
-                    mentions: Vec::new(),
-                    sender: None,
-                },
-            )
+            ..said(sequence, Author::User, text, None)
         },
     })
 }

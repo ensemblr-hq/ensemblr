@@ -8,7 +8,7 @@
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::nested::Inner;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, drag_chip};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::timeline::words::preview_line;
@@ -31,7 +31,6 @@ use crate::model::project::AppProject;
 use crate::model::sidebar::{
     Group, HEADER_HEIGHT, ROW_HEIGHT, Row, group_of, keep, projects_placed, workspace_placed,
 };
-use crate::model::status::{self, Weight};
 use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -275,8 +274,9 @@ struct DraggedProject {
 }
 
 impl Render for DraggedProject {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
 }
 
@@ -309,26 +309,10 @@ pub(crate) fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) 
 }
 
 impl Render for DraggedRow {
+    /// Draws the chip that follows the pointer, in `cx`'s theme. Returns it.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        preview(self.name.clone(), cx)
+        drag_chip(self.name.clone(), cx)
     }
-}
-
-/// What follows the pointer while a row is dragged: its name.
-pub(crate) fn preview(name: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .max_w(px(220.))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .truncate()
-        .text_body()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .shadow_md()
-        .child(name)
 }
 
 /// A Project header's slot: its GitHub owner's avatar, else its own mark
@@ -410,12 +394,18 @@ fn add_workspace(
         )
 }
 
-/// A Project's header: its mark ([`project_mark`]), its name, its count
-/// while folded over some Workspaces, Repository settings and Create
-/// Workspace from… while hovered ([`super::header_actions`]), and +, which
-/// makes a Workspace in this Project and says so. A click
-/// folds it, a right click opens its menu, dragging it orders the
-/// Projects.
+/// Returns the header of the Project `facts` describes in `sidebar`, built
+/// with `cx`: its mark ([`project_mark`]), its name, its count while folded
+/// over some Workspaces, Repository settings and Create Workspace from…
+/// while hovered ([`super::header_actions`]), and +, which makes a Workspace
+/// in this Project and says so. A click folds it, a right click opens its
+/// menu, and a dragged Project takes this one's place in the user's order.
+///
+/// The header a menu is open for keeps the pointer's fill meanwhile, and the
+/// keyboard's header takes it too: its actions sit on it, as a Workspace
+/// row's do. The + keeps one inset on every side, the trailing one too. The
+/// count stands in for the rows a fold hides: unfolded, the rows say it, and
+/// a fold that hides nothing has nothing to count.
 fn project_header(
     sidebar: &Sidebar,
     facts: Header,
@@ -429,7 +419,7 @@ fn project_header(
         &sidebar.app,
         (id, create_in),
         (&group, facts.keyboard),
-        hover_fill(cx),
+        ensemblr_ui::nav_row::hover_bg(cx),
     );
     let app = sidebar.app.read(cx);
     let project = sidebar
@@ -446,13 +436,11 @@ fn project_header(
         || app.is_creating(id),
         |project| project.clones.iter().any(|clone| app.is_creating(clone.id)),
     );
-    // The header a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.project_menu_for == Some(id);
     let fold = sidebar.layout.clone();
     let reorder = (sidebar.app.clone(), sidebar.layout.clone());
     let creator = sidebar.app.clone();
     header(ElementId::from(group.clone()), cx)
-        // The + keeps one inset on every side, the trailing one too.
         .pr(px(ensemblr_ui::nested::inset(HEADER_HEIGHT)))
         .debug_selector({
             let name = group.to_string();
@@ -461,16 +449,12 @@ fn project_header(
         .probe(group.clone())
         .group(group)
         .cursor_pointer()
-        // The keyboard's header takes the pointer's fill, which its actions
-        // sit on, as a Workspace row does.
         .when(targeted || facts.keyboard, |header| {
-            header.bg(hover_fill(cx))
+            header.bg(ensemblr_ui::nav_row::hover_bg(cx))
         })
-        .hover(|style| style.bg(hover_fill(cx)))
+        .hover(|style| style.bg(ensemblr_ui::nav_row::hover_bg(cx)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-        // The count stands in for the rows a fold hides; unfolded, the rows
-        // say it, and a fold that hides nothing has nothing to count.
         .when(facts.collapsed && count > 0, |header| {
             header.child(
                 div()
@@ -513,7 +497,6 @@ fn project_header(
                 landing(style, dragged.ix, ix, cx)
             }
         })
-        // The dragged Project takes this one's place in the user's order.
         .on_drop(move |dragged: &DraggedProject, _, cx| {
             let moved = dragged.id;
             dropped(&reorder, cx, |_, projects, _| {
@@ -588,7 +571,6 @@ fn workspace_row(
     } else {
         FontWeight::MEDIUM
     };
-    let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let standing = app.standing(id);
     let forge = app
         .store()
@@ -616,13 +598,17 @@ fn workspace_row(
         sidebar.app.clone(),
         (sidebar.app.clone(), sidebar.layout.clone()),
     );
-    let hover = hover_fill(cx);
+    let hover = ensemblr_ui::nav_row::hover_bg(cx);
     let glyphs = glyphs(
         sidebar,
         id,
         pinned || summary.pinned,
         (&hover_group, keyboard),
-        if selected { selected_fill(cx) } else { hover },
+        if selected {
+            ensemblr_ui::nav_row::selected_bg(cx)
+        } else {
+            hover
+        },
         cx,
     );
     let wide = sidebar.layout.read(cx).saved().sidebar_width >= STATS_FROM;
@@ -645,7 +631,7 @@ fn workspace_row(
         .text_color(cx.theme().sidebar_foreground)
         .relative()
         .when(selected, |row| {
-            row.bg(selected_fill(cx))
+            row.bg(ensemblr_ui::nav_row::selected_bg(cx))
                 .child(ensemblr_ui::nav_row::selected_mark(cx))
         })
         .when(!selected && (targeted || keyboard), |row| row.bg(hover))
@@ -653,7 +639,7 @@ fn workspace_row(
         .child(title_line(
             summary,
             (mark, said, standing.busy()),
-            (weight, unread),
+            (weight, activity.unread),
             stats,
             cx,
         ))
@@ -761,17 +747,6 @@ fn title_line(
         .children(stats)
 }
 
-/// A sidebar row's fill under the pointer, the nav row's, opaque on the
-/// sidebar.
-pub(super) fn hover_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::nav_row::hover_bg(cx)
-}
-
-/// The selected row's fill, the nav row's, opaque on the sidebar.
-pub(super) fn selected_fill(cx: &App) -> gpui::Hsla {
-    ensemblr_ui::nav_row::selected_bg(cx)
-}
-
 /// How far the pin and menu sit from the row's right edge and from its
 /// bottom: the inner controls' inset in a row this tall
 /// (`ensemblr_ui::nested`), 8 px round 28 px buttons, the nav row's inset.
@@ -784,26 +759,25 @@ const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 /// the text it covers trails off rather than being cut.
 const ACTION_FADE: f32 = 16.;
 
-/// What the agent last said, as text: its last line, or its mark's name.
-fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> String {
+/// Returns what `summary`'s agent last said, as text: its last line, or its
+/// mark's name, which isn't copied.
+fn status_text(summary: &ensemblr_client::WorkspaceSummary) -> SharedString {
     match &summary.activity.last_line {
-        Some(said) => preview_line(said),
-        None => words::mark_name(status::name(&summary.activity.mark)).to_owned(),
+        Some(said) => preview_line(said).into(),
+        None => words::mark_name(&summary.activity.mark).into(),
     }
 }
 
-/// A Board card's second line: always a status in the UI face, the agent's
-/// last line or, before it has said anything, its mark's name.
+/// Returns the second line of `summary`'s Board card, drawn in `cx`'s theme:
+/// always a status in the UI face, the agent's last line or, before it has
+/// said anything, its mark's name.
 pub(crate) fn status_line(summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let line = div()
+    div()
         .w_full()
         .truncate()
         .text_small()
-        .text_color(cx.theme().muted_foreground);
-    match &summary.activity.last_line {
-        Some(said) => line.child(preview_line(said)),
-        None => line.child(words::mark_name(status::name(&summary.activity.mark))),
-    }
+        .text_color(cx.theme().muted_foreground)
+        .child(status_text(summary))
 }
 
 /// The pin and menu glyphs a row shows under the pointer or the keyboard,

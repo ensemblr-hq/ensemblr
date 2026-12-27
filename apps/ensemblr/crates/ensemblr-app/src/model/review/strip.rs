@@ -93,13 +93,10 @@ impl Trailing {
     }
 }
 
-/// How wide a tab is with its icon and its `label`.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a label's length is far below 2^23"
-)]
+/// How wide a tab is with its icon, its `label` and what trails it,
+/// `trailing`. Returns the width in px.
 pub(crate) fn full_width(label: &str, trailing: Trailing) -> f32 {
-    let label = UnicodeWidthStr::width(label) as f32 * CHAR_WIDTH;
+    let label = text_width(label);
     2. * TAB_PAD + TAB_ICON + INLINE + label + trailing.after(INLINE)
 }
 

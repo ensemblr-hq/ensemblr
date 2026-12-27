@@ -58,7 +58,9 @@ pub(crate) fn first_choice(kind: FixKind, again: bool) -> &'static str {
 /// What the run says while it goes on.
 pub(crate) fn working(program: Program, kind: FixKind, state: &RunState) -> String {
     match (kind, state) {
-        (_, RunState::Failed { message, .. }) => message.clone(),
+        (_, RunState::Failed { message, why, .. }) => {
+            ensemblr_ui::claude_sign_in::said(message, why.as_ref())
+        }
         (FixKind::Install, _) if program == Program::Git => {
             tr("fixes-working-git-installer").to_owned()
         }

@@ -19,9 +19,8 @@
 
 use ensemblr_core::review::merge::{Blocker, SquashOption};
 use ensemblr_core::review::pr::PrPill;
-use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, AppContext as _, Entity, Window};
+use gpui::{App, AppContext as _, Entity, Window};
 
 pub(super) mod activity;
 mod agents;
@@ -43,7 +42,7 @@ use self::panels::{
     agents_working, changes, changes_empty, changes_folders, checks, files, files_icons,
     missing_worktree,
 };
-use super::{Chromes, Scene, fixtures};
+use super::{Chromes, Scene, fixtures, scene};
 use crate::model::layout;
 use crate::model::review::PanelTab;
 use crate::model::workspaces::testing::workspace_id;
@@ -52,16 +51,6 @@ use crate::state::layout::Layout;
 use crate::state::review::ReviewState;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::fixtures as data;
-
-/// A scene named `name` that `build` builds, at every size in both chromes.
-fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
-    Scene {
-        name,
-        sizes: &SIZES,
-        chromes: Chromes::Both,
-        build,
-    }
-}
 
 /// The review scenes for GitLab merge requests.
 fn gitlab_scenes() -> Vec<Scene> {

@@ -79,4 +79,4 @@ fixes-sign-in-host = { $host }에 로그인
 fixes-says-sign-in-terminal = glab 로그인 명령이 입력된 터미널을 열어요. 브라우저, 코드, 토큰 중 무엇을 쓸지는 거기서 고르세요.
 
 # Under a GitLab sign-in command while no Workspace is open to run it in.
-fixes-terminal-needs-workspace = 명령을 복사해 직접 터미널에서 실행하거나, 워크스페이스를 열어 여기서 실행하세요.
+fixes-terminal-needs-workspace = 명령을 복사해 직접 터미널에서 실행하거나, 이 컴퓨터의 워크스페이스를 열어 여기서 실행하세요.

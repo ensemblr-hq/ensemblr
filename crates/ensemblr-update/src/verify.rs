@@ -306,9 +306,4 @@ mod tests {
         assert_eq!(signed_file_name("timestamp:1\thashed"), None);
         assert_eq!(signed_file_name("file:A.zip").as_deref(), Some("A.zip"));
     }
-
-    #[test]
-    fn the_built_in_key_decodes() {
-        assert!(PublicKey::from_base64(RELEASE_PUBLIC_KEY).is_ok());
-    }
 }

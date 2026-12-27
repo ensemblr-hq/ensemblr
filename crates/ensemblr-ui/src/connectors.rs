@@ -129,8 +129,9 @@ pub fn row(row: Row, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The title, and where it comes from after it in a quieter line.
-fn title_line(title: SharedString, origin: Option<SharedString>, cx: &App) -> impl IntoElement {
+/// `title`, and `origin`, where it comes from, after it in a quieter line that
+/// takes its colour from `cx`'s theme.
+pub fn title_line(title: SharedString, origin: Option<SharedString>, cx: &App) -> impl IntoElement {
     h_flex()
         .min_w_0()
         .gap_2()

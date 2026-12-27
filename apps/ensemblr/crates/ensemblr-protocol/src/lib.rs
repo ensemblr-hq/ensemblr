@@ -62,6 +62,8 @@ mod session;
 pub mod settings;
 pub mod start;
 mod terminals;
+#[cfg(feature = "test-support")]
+pub mod testing;
 mod upload;
 
 pub use activity::{
@@ -76,8 +78,8 @@ pub use agent::{
 pub use automation::{
     AutomationFailure, AutomationHost, AutomationList, AutomationRequest, AutomationResponse,
     AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut, LeftOutReason,
-    MachineRef, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport, PickupStatus,
-    RunOutcome, StartProblem, Stopping,
+    MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport,
+    PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use blob::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
@@ -123,11 +125,13 @@ pub use integrations::{
     InfisicalEnvironment, InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem,
     InfisicalProject, IntegrationsFailure, IntegrationsInfo, IntegrationsNotice,
     IntegrationsRequest, IntegrationsResponse, IntegrationsUpdate, IssueComment, IssueDetail,
-    IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
+    IssueLinksInfo, IssueMetadata, IssuePatch, IssueScope, KaneoAccountInfo, KaneoAccountState,
     KaneoCredentialKind, KaneoOrganization, KaneoRelay, KeyringProblem, KeyringState,
-    LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkOrigin, NamedChoice,
-    SecretRow, SecretRowReach, SecretValue, SignInExport, SignInRef, SourceFreshness,
-    SourceProblem, StateChoice, TrackerAccountState, TrackerFilter, TrackerProblem, TrackerSource,
+    LinearAccountInfo, LinearRelay, LinearScriptKind, LinearScriptState, LinkAccount, LinkChoice,
+    LinkOrigin, LinkReach, LinkRow, LinkSource, LinkState, Listed, NamedChoice, SecretRow,
+    SecretRowReach, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem,
+    StateChoice, TrackerAccountState, TrackerFilter, TrackerLinksInfo, TrackerProblem,
+    TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};

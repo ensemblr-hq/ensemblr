@@ -70,10 +70,16 @@ impl Client {
     /// Default Account with `None`. One in a Project lives where the
     /// Project does (ADR 0097).
     ///
+    /// `connectors` are `ConnectorChangeSpec`s made in order to choices that
+    /// say nothing, in the same write as the Automation, so no Run starts
+    /// without them (ADR 0056).
+    ///
     /// # Errors
     ///
-    /// As [`Client::create_automation_with_connectors`], and an Account
-    /// the Machine isn't signed in to, or another than its Project's.
+    /// As [`Client::create_automation`], an Account the Machine isn't signed
+    /// in to or another than its Project's, and a name that can't be a
+    /// Connector's fails with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
     pub async fn create_automation_in(
         &self,
         spec: AutomationSpec,
@@ -86,25 +92,6 @@ impl Client {
             account,
         })
         .await
-    }
-
-    /// Makes an Automation from `spec` that says `connectors` about
-    /// Connectors from the start, in one write, so no Run starts without
-    /// them: `ConnectorChangeSpec`s made in order to choices that say
-    /// nothing (ADR 0056).
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::create_automation`], and a name that can't be a
-    /// Connector's fails with
-    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
-    pub async fn create_automation_with_connectors(
-        &self,
-        spec: AutomationSpec,
-        connectors: Vec<ConnectorChangeSpec>,
-    ) -> Result<AutomationInfo, ClientError> {
-        self.create_automation_in(spec, Some(connectors), None)
-            .await
     }
 
     /// Replaces what the user edits in `automation`. A webhook keeps its

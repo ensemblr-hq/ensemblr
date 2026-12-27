@@ -113,6 +113,8 @@ moving-refused-hash-mismatch = 転送中にファイルが変わりました。�
 # What a refusal says, for the dialog's alert and the failure toast. Case: out-of-order-unknown-committed.
 moving-refused-out-of-order-unknown-committed = 2 台のコンピューターで移動の認識が食い違いました。何も移動していません。もう一度お試しください。
 # What a refusal says, for the dialog's alert and the failure toast.
+moving-refused-names-collide = { $machine } では { $first } と { $second } を区別できません。何も移動していません。どちらかの名前を変更してから、もう一度お試しください。
+# What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-has-child-worktrees = { $workspace } には子ワークツリーがあります。マージバックするか破棄してから移動してください。
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = 移動に失敗しました：{ $reason }。何も移動していません。

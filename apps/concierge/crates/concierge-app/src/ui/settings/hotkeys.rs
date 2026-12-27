@@ -9,20 +9,19 @@
 //! moves to another section or closes.
 
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::command_chip;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement, Keystroke,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::clipboard::Clipboard;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
 };
 
-use super::choices::{Choice, RadioFocus, Radios, radios};
 use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, KeyStyle, Keys, Modifiers, SendKey, Shortcuts};
@@ -32,6 +31,7 @@ use crate::state::shortcuts::{self, ShortcutsModel};
 use crate::ui::parts::{brand, muted};
 use crate::words::{msg, tr_with};
 use ensemblr_lang::Msg;
+use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, radios};
 
 /// What the recorder says while it waits.
 const RECORDING: Msg = msg("settings-hotkeys-recording");
@@ -461,35 +461,14 @@ fn global_row(
     row(shortcut.description, None, control, below, cx)
 }
 
-/// How to bind a global shortcut where the desktop has no portal: the
-/// command to bind, and a button that copies it.
+/// Returns how to bind a global shortcut where the desktop has no portal: the
+/// `command` to bind, in a command box whose ids come from `index`. `cx` reads
+/// the theme.
 fn bind_by_hand(index: usize, command: &'static str, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
         .child(note(msg("settings-hotkeys-bind-by-hand"), cx))
-        .child(
-            h_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .px_2()
-                        .py_1()
-                        .rounded(cx.theme().radius)
-                        .bg(cx.theme().secondary)
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_small()
-                        .child(command),
-                )
-                .child(
-                    div()
-                        .id(("copy-command-tip", index))
-                        .flex_none()
-                        .child(Clipboard::new(("copy-command", index)).value(command))
-                        .tip(msg("settings-hotkeys-copy-command")),
-                ),
-        )
+        .child(command_chip(("copy-command", index), command, cx))
         .into_any_element()
 }
 

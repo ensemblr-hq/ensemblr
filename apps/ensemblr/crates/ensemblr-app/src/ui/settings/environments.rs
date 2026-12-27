@@ -34,6 +34,7 @@ use super::fleet::FleetSection;
 use super::pane::PaneContext;
 use crate::model::fleet::{Busy, Pick};
 use crate::state::app::AppState;
+use crate::state::ask::said;
 use crate::state::environments::Slot;
 use crate::state::environments::list::{Removal, Row, RowState};
 use crate::strings::environments as words;
@@ -61,6 +62,34 @@ enum Log {
     Asking,
     /// The last lines.
     Lines(Vec<String>),
+    /// It couldn't be read.
+    Failed {
+        /// What the failure says.
+        why: SharedString,
+        /// What the row's last dial said.
+        dial: Vec<String>,
+    },
+}
+
+/// Returns what `log` shows under its card, drawn in `cx`'s theme.
+fn log_view(log: &Log, cx: &App) -> AnyElement {
+    let lines = |lines: &[String]| {
+        code(lines.join("\n"), cx)
+            .p_3()
+            .rounded_lg()
+            .bg(cx.theme().muted)
+            .into_any_element()
+    };
+    match log {
+        Log::Asking => note(words::CONNECTING, cx).into_any_element(),
+        Log::Lines(read) if read.is_empty() => note(words::LOG_EMPTY, cx).into_any_element(),
+        Log::Lines(read) => lines(read),
+        Log::Failed { why, dial } => v_flex()
+            .gap_2()
+            .child(alert(IconName::CircleX, cx.theme().danger, why.clone(), cx))
+            .when(!dial.is_empty(), |failed| failed.child(lines(dial)))
+            .into_any_element(),
+    }
 }
 
 struct EnvironmentsPane {
@@ -134,13 +163,17 @@ impl EnvironmentsPane {
         Some(button.into_any_element())
     }
 
+    /// Opens or closes the log under `row`'s card, asking its daemon through
+    /// `cx`.
+    ///
+    /// An Environment that doesn't answer has what its last dial said, which
+    /// also stands under the failure when the daemon can't give its log.
     fn toggle_log(&mut self, row: &Row, cx: &mut Context<'_, Self>) {
         let key = (row.slot, row.id);
         if self.logs.remove(&key).is_some() {
             cx.notify();
             return;
         }
-        // An Environment that doesn't answer has what its last dial said.
         let (client, ssh) = {
             let app = self.app.read(cx);
             (app.client_in(row.slot), app.ssh_places())
@@ -152,14 +185,21 @@ impl EnvironmentsPane {
         };
         self.logs.insert(key, Log::Asking);
         let running = ssh.io.run(async move { client.log_tail(LOG_LINES).await });
+        let dial = row.log.clone();
         cx.spawn(async move |this, cx| {
-            let lines = match running.await {
-                Some(Ok((lines, _))) => lines,
-                _ => Vec::new(),
+            let answered = match running
+                .await
+                .unwrap_or(Err(ensemblr_client::ClientError::Disconnected))
+            {
+                Ok((lines, _)) => Log::Lines(lines),
+                Err(error) => Log::Failed {
+                    why: said(&error),
+                    dial,
+                },
             };
             let _gone = this.update(cx, |this, cx| {
                 if let Some(log) = this.logs.get_mut(&key) {
-                    *log = Log::Lines(lines);
+                    *log = answered;
                     cx.notify();
                 }
             });
@@ -318,6 +358,8 @@ impl EnvironmentsPane {
         )
     }
 
+    /// Returns `row`'s card, with its log and Details when open, drawn with
+    /// `cx`.
     fn card(&self, row: &Row, cx: &mut Context<'_, Self>) -> AnyElement {
         let hues = ensemblr_ui::theme::hues(cx);
         let greyed = matches!(row.state, RowState::Unreachable | RowState::Duplicate(_));
@@ -338,15 +380,10 @@ impl EnvironmentsPane {
         } else {
             hues.failed
         };
-        let log = self.logs.get(&(row.slot, row.id)).map(|log| match log {
-            Log::Asking => note(words::CONNECTING, cx).into_any_element(),
-            Log::Lines(lines) if lines.is_empty() => note(words::LOG_EMPTY, cx).into_any_element(),
-            Log::Lines(lines) => code(lines.join("\n"), cx)
-                .p_3()
-                .rounded_lg()
-                .bg(cx.theme().muted)
-                .into_any_element(),
-        });
+        let log = self
+            .logs
+            .get(&(row.slot, row.id))
+            .map(|log| log_view(log, cx));
         let (slot, id) = (row.slot, row.id);
         let body = card(
             v_flex()
@@ -484,5 +521,75 @@ impl Render for EnvironmentsPane {
                 cx,
             ))
             .child(self.fleet.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, ScrollHandle};
+    use serde_json::json;
+
+    use super::{EnvironmentsPane, Log};
+    use crate::state::app::AppState;
+    use crate::state::environments::Slot;
+    use crate::state::environments::list::{Row, RowState};
+    use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+    #[gpui::test]
+    fn a_log_that_cannot_be_read_says_why_over_the_last_dial(cx: &mut gpui::TestAppContext) {
+        FakeDaemon::allow(cx);
+        let fake = FakeDaemon::start(|request| {
+            if request["type"] == "subscribe_workspaces" {
+                subscribed(&json!([]), &json!([]))
+            } else {
+                done()
+            }
+        });
+        let runtime = crate::runtime::start().expect("runtime");
+        let io = crate::runtime::Io::new(runtime.handle().clone());
+        let app = cx
+            .new(|cx| AppState::connect(&io, crate::state::app::tests::places(fake.socket()), cx));
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| app.client_in(Slot::Own).is_some())
+        });
+        cx.update(ensemblr_ui::theme::init);
+        let mut pane = None;
+        let (_, window) = cx.add_window_view(|window, cx| {
+            let view =
+                cx.new(|cx| EnvironmentsPane::new(app.clone(), ScrollHandle::new(), window, cx));
+            pane = Some(view.clone());
+            gpui_component::Root::new(view, window, cx)
+        });
+        let pane = pane.expect("pane");
+        let row = Row {
+            slot: Slot::Own,
+            id: None,
+            name: "This Mac".to_owned(),
+            own: true,
+            route: String::new(),
+            removal: None,
+            over_ssh_only: false,
+            removed: false,
+            state: RowState::Ready,
+            version: None,
+            addresses: Vec::new(),
+            message: None,
+            detail: None,
+            log: vec!["ssh: connection refused".to_owned()],
+        };
+
+        window.update(|_, cx| pane.update(cx, |pane, cx| pane.toggle_log(&row, cx)));
+        wait_until(window, |cx| {
+            pane.read_with(cx, |pane, _| {
+                !matches!(pane.logs.get(&(Slot::Own, None)), Some(Log::Asking))
+            })
+        });
+
+        pane.read_with(window, |pane, _| {
+            assert!(matches!(
+                pane.logs.get(&(Slot::Own, None)),
+                Some(Log::Failed { dial, .. }) if *dial == row.log
+            ));
+        });
     }
 }

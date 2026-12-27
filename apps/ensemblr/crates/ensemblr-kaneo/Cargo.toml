@@ -24,7 +24,6 @@ tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
 ureq.workspace = true
 rustls-native-certs.workspace = true
 url.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 log.workspace = true

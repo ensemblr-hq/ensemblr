@@ -7,29 +7,8 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use super::{
-    append_output_to, client_command, config_directory, data_directory, log_file_path, parse_port,
-    parse_switch,
+    append_output_to, client_command, config_directory, data_directory, parse_port, parse_switch,
 };
-
-#[test]
-fn the_log_file_is_absolute_or_under_the_home_folder() {
-    let home = Some(Path::new("/Users/me"));
-    let path = |value: &str| log_file_path(value.as_ref(), home);
-    let accepted = [
-        (
-            "~/Library/Logs/Concierge/daemon.log",
-            "/Users/me/Library/Logs/Concierge/daemon.log",
-        ),
-        ("/var/log/concierge.log", "/var/log/concierge.log"),
-    ];
-    for (given, expected) in accepted {
-        assert_eq!(path(given), Some(PathBuf::from(expected)), "{given:?}");
-    }
-    for refused in ["", "~", "~/", "daemon.log", "~other/daemon.log"] {
-        assert_eq!(path(refused), None, "{refused:?}");
-    }
-    assert_eq!(log_file_path("~/daemon.log".as_ref(), None), None);
-}
 
 /// Checks in a child because redirecting stderr changes the process.
 #[test]

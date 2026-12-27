@@ -233,29 +233,23 @@ impl<'a> Keyring<'a> {
     }
 
     /// The keys of `task` that `envelope` seals to this Account, as sealed
-    /// by `sender`. None when this Machine has no key for `sender`.
+    /// by `sender`, another Account. Returns none when this Machine has no
+    /// key for `sender`.
     fn unseal(
         &self,
         envelope: &WireEvent,
         task: TaskId,
         sender: AccountId,
     ) -> Vec<(u32, EventKey)> {
-        let mine = envelope
-            .sealed
-            .iter()
-            .filter(|sealed| sealed.account == self.account);
-        let public = if sender == self.account {
-            Some(self.keys.public())
-        } else {
-            self.senders.get(&sender).copied()
-        };
-        let Some(public) = public else {
-            if mine.clone().next().is_some() {
-                tracing::warn!(%task, %sender, "left out Task keys sealed by an Account whose key this Machine doesn't have");
-            }
+        let Some(public) = self.senders.get(&sender).copied() else {
+            tracing::warn!(%task, %sender, "left out Task keys sealed by an Account whose key this Machine doesn't have");
             return Vec::new();
         };
-        mine.filter_map(|sealed| {
+        envelope
+            .sealed
+            .iter()
+            .filter(|sealed| sealed.account == self.account)
+            .filter_map(|sealed| {
                 let opened = SealedKey::from_base64(&sealed.key).and_then(|key| {
                     open_task_key(self.keys.pair(), &public, task.uuid(), sealed.epoch, &key)
                 });
@@ -456,4 +450,4 @@ pub(super) const fn id_of(wire: &WireEvent) -> (MachineId, u64) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::sync) mod tests;

@@ -268,11 +268,7 @@ async fn change(client: &Client, command: WorkspaceCommand) -> Result<(), CliErr
             eprint!("{}", render::notices(&restored.notices));
             eprintln!("Restored {}.", visible(restored.summary.name.as_str()));
         }
-        WorkspaceCommand::Delete { workspace, yes } => {
-            // clap refuses the command without --yes; this keeps it so.
-            if !yes {
-                return Err(CliError::Usage("deleting needs --yes".to_owned()));
-            }
+        WorkspaceCommand::Delete { workspace, .. } => {
             let id = workspace.resolve(client).await?;
             client.delete_workspace(id).await?;
             eprintln!("Deleted the Workspace.");

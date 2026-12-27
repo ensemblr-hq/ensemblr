@@ -1,10 +1,12 @@
 //! The links in a message the user typed: `http://` and `https://`
 //! addresses, bare `www.` hosts, `mailto:` addresses and bare e-mail
 //! addresses. A sentence's own punctuation after a link stays out of it:
-//! a trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)` or `]` that
+//! a trailing `.`, `,`, `;`, `:`, `!`, `?` or quote, and a `)`, `]` or `}` that
 //! closes nothing inside the link.
 
 use std::ops::Range;
+
+use ensemblr_base::trim_link;
 
 /// A link found in a text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +50,12 @@ fn part(text: &str, range: Range<usize>) -> &str {
     text.get(range).unwrap_or_default()
 }
 
-/// The link that starts at byte `at` of `text`, if one does.
+/// Returns the link that starts at byte `at` of `text`, if one does.
+///
+/// The run is scanned to its end only where a link starts and can hold: at
+/// every word start, or at every candidate that fails, that would make a long
+/// unbroken line quadratic. A web host has a name under its `www.`, so
+/// `www.localhost` isn't one.
 fn link_at(text: &str, at: usize) -> Option<Found> {
     if !starts_word(text, at) {
         return None;
@@ -56,16 +63,13 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
     let rest = from(text, at);
     let lower = opening(rest);
     let scheme = SCHEMES.iter().find(|scheme| lower.starts_with(**scheme));
-    // Scanned to the run's end only where a link starts and can hold: at
-    // every word start, or at every candidate that fails, it would make a
-    // long unbroken line quadratic.
     if scheme.is_none() && !lower.starts_with("www.") {
         return email_at(text, at);
     }
     if !may_hold(text, at, scheme.copied()) {
         return None;
     }
-    let end = at + trimmed(part(rest, 0..run(rest)));
+    let end = at + trim_link(part(rest, 0..run(rest))).len();
     let link = part(text, at..end);
     if let Some(scheme) = scheme {
         let body = from(link, scheme.len());
@@ -80,7 +84,6 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
         });
     }
     let host = link.split(['/', '?', '#']).next().unwrap_or_default();
-    // A web host has a name under its `www.`: `www.localhost` isn't one.
     (is_domain(host) && host.split('.').count() >= 3).then(|| Found {
         range: at..end,
         href: format!("https://{link}"),
@@ -201,34 +204,6 @@ fn ends_run(c: char) -> bool {
     c.is_whitespace() || "<>\"`".contains(c)
 }
 
-/// How many bytes of `link` are the link, without the punctuation of the
-/// sentence around it.
-fn trimmed(link: &str) -> usize {
-    // Counted once and kept as characters drop: recounting at each one
-    // makes a long run of closing brackets quadratic.
-    let count = |c: char| link.matches(c).count();
-    let mut parens = (count('('), count(')'));
-    let mut brackets = (count('['), count(']'));
-    let mut shown = link;
-    while let Some(last) = shown.chars().next_back() {
-        let drops = match last {
-            ')' => parens.1 > parens.0,
-            ']' => brackets.1 > brackets.0,
-            _ => ".,;:!?'".contains(last),
-        };
-        if !drops {
-            break;
-        }
-        match last {
-            ')' => parens.1 -= 1,
-            ']' => brackets.1 -= 1,
-            _ => {}
-        }
-        shown = part(shown, 0..shown.len() - last.len_utf8());
-    }
-    shown.len()
-}
-
 /// Whether `host` reads as a domain: labels of letters, digits and
 /// hyphens, at least two, the last of two letters or more.
 fn is_domain(host: &str) -> bool {
@@ -297,6 +272,24 @@ mod tests {
             [(
                 "https://en.wikipedia.org/wiki/Rust_(programming_language)",
                 "https://en.wikipedia.org/wiki/Rust_(programming_language)".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_closing_brace_the_link_didnt_open_stays_out() {
+        assert_eq!(
+            links("{https://example.com/page}"),
+            [(
+                "https://example.com/page",
+                "https://example.com/page".to_owned()
+            )]
+        );
+        assert_eq!(
+            links("https://example.com/{id}"),
+            [(
+                "https://example.com/{id}",
+                "https://example.com/{id}".to_owned()
             )]
         );
     }

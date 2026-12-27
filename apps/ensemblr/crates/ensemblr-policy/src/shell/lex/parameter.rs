@@ -67,7 +67,7 @@ fn plain_word(word: &[u8]) -> bool {
 
 /// How long the shell name `bytes` starts with is: a letter or `_`, then
 /// letters, digits and `_`.
-fn name_len(bytes: &[u8]) -> usize {
+pub(super) fn name_len(bytes: &[u8]) -> usize {
     match bytes.first() {
         Some(&byte) if byte == b'_' || byte.is_ascii_alphabetic() => bytes
             .iter()

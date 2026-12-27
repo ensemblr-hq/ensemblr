@@ -81,17 +81,7 @@ impl Facts {
 pub(in crate::review) fn of(shared: &Shared, workspace: WorkspaceId) -> Result<Facts, Failure> {
     let layers = settings::workspace_layers(shared, workspace)?;
     let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    let project =
-        records
-            .projects
-            .get(&entry.workspace.project)
-            .ok_or(Failure::UnknownProject {
-                project: entry.workspace.project,
-            })?;
+    let (entry, project) = records.workspace_and_project(workspace)?;
     Ok(Facts {
         workspace,
         project: entry.workspace.project,

@@ -576,7 +576,12 @@ fn a_leftover_download_is_removed_before_transfer_and_on_discard() {
         .unwrap()
         .child(Path::new("download/interrupted"), true)
         .unwrap();
-    rig.updater.discard_staged().expect("discarded");
+    assert!(
+        rig.updater_at("0.3.0")
+            .staged()
+            .expect("discarded")
+            .is_none()
+    );
     assert!(!leftover.exists());
 }
 

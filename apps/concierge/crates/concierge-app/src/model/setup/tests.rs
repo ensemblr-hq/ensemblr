@@ -8,7 +8,9 @@ use super::{Mark, Setup, setup};
 use crate::model::fix::Fix;
 use crate::model::status::Connection;
 
-fn check(status: ClaudeStatus) -> ClaudeCheck {
+/// Returns Claude Code's check in `status`: found on disk unless it is
+/// missing.
+pub(crate) fn check(status: ClaudeStatus) -> ClaudeCheck {
     let found = status != ClaudeStatus::Missing;
     ClaudeCheck {
         status,

@@ -2,37 +2,14 @@
 //! Task's marks follow the log, survive a rebuild, and records from before
 //! Folders could be read only read as read and write.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "helpers outside #[test] functions fail the test by panicking"
-)]
-
 use crate::common::{folder, project, project_id, store, task, task_id};
-use concierge_core::{Folder, FolderMode, Project, Task};
+use crate::common::{project_of, task_of};
+use concierge_core::{Folder, FolderMode};
 use concierge_event::{Event, ProjectEvent, TaskEvent};
 use concierge_store::Store;
 
 /// No Folders.
 const NONE: [Folder; 0] = [];
-
-fn project_of(store: &Store) -> Project {
-    store
-        .reader()
-        .unwrap()
-        .project(project_id(1))
-        .unwrap()
-        .unwrap()
-}
-
-fn task_of(store: &Store) -> Task {
-    store
-        .reader()
-        .unwrap()
-        .task(task_id(1))
-        .unwrap()
-        .unwrap()
-        .task
-}
 
 #[test]
 fn a_projects_read_only_folders_follow_the_log_and_survive_a_rebuild() {

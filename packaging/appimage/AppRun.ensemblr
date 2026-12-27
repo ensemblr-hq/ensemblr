@@ -24,16 +24,13 @@ check_glibc "$minimum_glibc" 'Use an up-to-date Linux distribution, or reinstall
 # extract variables make any other AppImage unpack itself. APPIMAGE and
 # APPDIR stay, which the app and the daemon read.
 unset ARGV0 OWD APPIMAGE_EXTRACT_AND_RUN NO_CLEANUP TARGET_APPIMAGE FUSERMOUNT_PROG
-tmpdir_was_unset=${ENSEMBLR_TMPDIR_WAS_UNSET-}
-original_tmpdir_set=${ENSEMBLR_ORIGINAL_TMPDIR+x}
-original_tmpdir=${ENSEMBLR_ORIGINAL_TMPDIR-}
-unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
-if [ -n "$tmpdir_was_unset" ]; then
+if [ -n "${ENSEMBLR_TMPDIR_WAS_UNSET-}" ]; then
     unset TMPDIR
-elif [ -n "$original_tmpdir_set" ]; then
-    TMPDIR=$original_tmpdir
+elif [ "${ENSEMBLR_ORIGINAL_TMPDIR+x}" = x ]; then
+    TMPDIR=$ENSEMBLR_ORIGINAL_TMPDIR
     export TMPDIR
 fi
+unset ENSEMBLR_ORIGINAL_TMPDIR ENSEMBLR_TMPDIR_WAS_UNSET
 case "${1-}" in
 daemon)
     shift

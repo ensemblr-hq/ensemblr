@@ -8,8 +8,6 @@ notices-forked-from-local-base = Ξεκίνησε από τον τοπικό β�
 notices-no-base-branch = Δεν είναι γνωστός βασικός κλάδος, οπότε οι αλλαγές δεν μπορούν να συγκριθούν ακόμη.
 # A toast when archiving kept a branch the Workspace adopted.
 notices-branch-kept-adopted = Ο κλάδος παραμένει: ο χώρος εργασίας τον υιοθέτησε.
-# A toast when setup didn't run again.
-notices-setup-skipped = Η εγκατάσταση δεν εκτελέστηκε ξανά: δεν άλλαξε τίποτα από όσα εξαρτάται.
 # A toast when the archive script failed. $status is its exit status.
 notices-archive-script-failed = Το σενάριο αρχειοθέτησης απέτυχε με κατάσταση { $status }.
 # A toast when the archive script was cut short without a status.
@@ -30,6 +28,4 @@ notices-forked-because-replay-conflicted = τα commits μετά την κορυ
 notices-refresh-skip-offline = είστε εκτός σύνδεσης
 notices-refresh-skip-no-upstream = δεν έχει upstream
 notices-refresh-skip-diverged = έχει αποκλίνει από το upstream του
-notices-refresh-skip-dirty = το checkout του έχει αλλαγές
-notices-refresh-skip-checked-out = είναι checked out αλλού
 notices-refresh-skip-fetch-failed = η λήψη απέτυχε

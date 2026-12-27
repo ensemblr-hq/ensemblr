@@ -307,9 +307,14 @@ impl Timeline {
         timeline
     }
 
-    /// Starts again from a fresh read of the history, as after a reconnect,
-    /// when updates may have been missed. The user's pending messages stay
-    /// at its end, but for those it now has a copy of.
+    /// Starts again from a fresh read of the `history` and `state`, as after a
+    /// reconnect, when updates may have been missed. The user's pending
+    /// messages stay at its end, but for those it now has a copy of.
+    ///
+    /// The history doesn't say where turns end, so all but the last message are
+    /// taken as answered while Claude works. A Task that is Failed doesn't say
+    /// its last turn failed: the daemon also fails one whose `claude` ended
+    /// between turns.
     pub(crate) fn reread(&mut self, history: Vec<Entry>, state: &TaskState) {
         let mut timeline = Self {
             pending: mem::take(&mut self.pending),
@@ -328,13 +333,9 @@ impl Timeline {
         timeline.prompts.clone_from(&state.prompts);
         timeline.questions.clone_from(&state.questions);
         timeline.running.clone_from(&state.subagents);
-        // The history doesn't say where turns end: all but the last message
-        // are taken as answered while Claude works.
         timeline.answered = timeline
             .asked
-            .saturating_sub(usize::from(is_on_a_turn(&state.task.status)));
-        // A Task that is Failed doesn't say its last turn failed: the daemon
-        // also fails one whose `claude` ended between turns.
+            .saturating_sub(usize::from(state.task.status.is_busy()));
         *self = timeline;
     }
 
@@ -424,7 +425,12 @@ impl Timeline {
         !self.prompts.is_empty() || !self.questions.is_empty()
     }
 
-    /// Applies one update from the Task's subscription.
+    /// Applies one `update` from the Task's subscription.
+    ///
+    /// The Task view reads some of them from the Task itself, and the app
+    /// closes a deleted Task when the Task list says it's gone. Computer use
+    /// reaches only an overlay host's subscription, and the Task list refreshes
+    /// what another Machine changed.
     pub(crate) fn apply(&mut self, update: Update) {
         let grows = matches!(update, Update::Text { .. }) && self.partial().is_some();
         if !grows {
@@ -452,18 +458,19 @@ impl Timeline {
             Update::SubagentsChanged { running } => self.running = running,
             Update::Status { status } => {
                 self.elsewhere = elsewhere_of(&status);
-                if !is_on_a_turn(&status) {
+                if !status.is_busy() {
                     self.answered = self.asked;
                 }
             }
-            Update::TaskChanged { task } => self.elsewhere = elsewhere_of(&task.status),
+            Update::TaskChanged { task } => {
+                self.harness = task.harness;
+                self.elsewhere = elsewhere_of(&task.status);
+            }
             Update::HeldChanged { held } => self.held = held,
             Update::TurnFinished { outcome } => self.finish_turn(outcome),
-            // The Task view reads these from the Task itself, and the app
-            // closes a deleted Task when the Task list says it's gone;
-            // Computer use reaches only an overlay host's subscription.
             Update::TaskDeleted { .. }
             | Update::OptionsChanged { .. }
+            | Update::AnswerStarted { .. }
             | Update::ContextWindowChanged { .. }
             | Update::WaitingChanged { .. }
             | Update::ComputerUseConsent { .. }
@@ -472,21 +479,22 @@ impl Timeline {
             | Update::ConnectorsChanged
             | Update::SharingChanged { .. }
             | Update::TypingChanged { .. }
-            // The Task list refreshes what another Machine changed.
             | Update::ProjectsChanged
             | Update::AutomationsChanged => {}
         }
     }
 
-    /// A turn ended: the answer Claude was writing is done, and the turn's
-    /// end shows when it wasn't the usual one.
+    /// A turn ended as `outcome` says: the answer Claude was writing is done,
+    /// and the turn's end shows when it wasn't the usual one.
+    ///
+    /// A turn's end comes untimed, so it takes the time of the item before it.
+    /// The daemon records a failure's notice just before the end; one from a
+    /// daemon that didn't is said here.
     fn finish_turn(&mut self, outcome: TurnOutcome) {
         self.partial = None;
         let turn = self.turn_of(self.answered);
         self.answered = (self.answered + 1).min(self.asked);
-        // A turn's end comes untimed; it takes the time of the item
-        // before it.
-        let at = self.last_stamp();
+        let at = self.stamps.last().copied().unwrap_or_default();
         match outcome {
             TurnOutcome::Completed => {}
             TurnOutcome::Interrupted => {
@@ -494,8 +502,6 @@ impl Timeline {
                 self.push_notice(NoticeText::Stopped, None, at);
             }
             TurnOutcome::Failed { message } => {
-                // The daemon records the notice just before; one
-                // from a daemon that didn't is said here.
                 let text = turn_failed_notice(&message);
                 let recorded = matches!(
                     self.items.last(),
@@ -503,7 +509,7 @@ impl Timeline {
                 );
                 let notice = Some(self.items.len() - usize::from(recorded));
                 if !recorded {
-                    self.notice(text, at);
+                    self.push_notice(NoticeText::Said(text), None, at);
                 }
                 self.ends.insert(
                     turn,
@@ -733,11 +739,6 @@ impl Timeline {
         index
     }
 
-    /// Says `text` in the history, as of `at`.
-    fn notice(&mut self, text: String, at: u64) {
-        self.push_notice(NoticeText::Said(text), None, at);
-    }
-
     /// Adds a notice saying `text`, as of `at`, with the link `remedy`.
     fn push_notice(&mut self, text: NoticeText, remedy: Option<NoticeRemedy>, at: u64) {
         self.push(Item::Notice { text, remedy }, at);
@@ -756,11 +757,6 @@ impl Timeline {
         self.stamps.push(at);
         self.owners.push(owner);
     }
-
-    /// The time of the last item, or 0 when there is none.
-    fn last_stamp(&self) -> u64 {
-        self.stamps.last().copied().unwrap_or_default()
-    }
 }
 
 /// The Machine that runs a turn in a Task with `status`, when it isn't this
@@ -770,12 +766,6 @@ fn elsewhere_of(status: &TaskStatus) -> Option<(String, Option<String>)> {
         TaskStatus::Elsewhere { machine, by } => Some((machine.clone(), by.clone())),
         _ => None,
     }
-}
-
-/// Whether a Task with `status` is on a turn: working on it, or waiting for
-/// the user to answer a permission request or Questions in it.
-pub(crate) const fn is_on_a_turn(status: &TaskStatus) -> bool {
-    status.is_busy()
 }
 
 #[cfg(test)]

@@ -9,7 +9,9 @@ use concierge_client::{AccountEntry, AccountsStatus, Client};
 use concierge_core::AccountChoice;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::account::{listed_refs, server_host};
+use concierge_client::server_host;
+
+use crate::account::listed_refs;
 use crate::{CliError, out};
 
 /// The Account `wanted` names exactly: its email address or its Sync
@@ -53,7 +55,7 @@ pub(crate) struct Leaving {
 }
 
 /// `count` and `noun`, plural when it isn't one.
-fn counted(count: usize, noun: &str) -> String {
+pub(crate) fn counted(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 

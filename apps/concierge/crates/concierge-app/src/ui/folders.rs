@@ -12,7 +12,7 @@ use std::path::Path;
 use concierge_client::{FolderPlace, FolderTarget, ProjectInfo, TaskInfo};
 use concierge_core::{FolderMode, TaskId};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
     Anchor, AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,

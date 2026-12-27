@@ -16,10 +16,7 @@ mod redact;
 mod tests;
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use ensemblr_control::args::terminal::{
@@ -36,12 +33,13 @@ use ensemblr_protocol::{
     Failure, Response, StartTerminal as Start, TerminalFailure, TerminalInfo, TerminalOp,
     TerminalRequest, TerminalResponse,
 };
+use futures_util::FutureExt as _;
 use serde_json::{Value, json};
 
-pub(crate) use self::redact::redact;
 use crate::control::dispatch::look;
 use crate::control::dispatch::scope::target;
 use crate::control::server;
+use crate::integrations::secrets::redact_text as redact;
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::terminals;
@@ -73,6 +71,8 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Re
 /// How many terminals `tree` holds open (a dock terminal while listed, a
 /// script terminal while it runs), for B's terminal guardrail. Forgets the
 /// ones that are gone.
+///
+/// `shared` holds the terminals and which tree started each.
 pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
     let Some(daemon) = server::daemon(shared) else {
         return 0;
@@ -86,9 +86,11 @@ pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
     let mut open = 0;
     let mut gone = Vec::new();
     for (id, workspace) in started {
-        let dock = docks
-            .entry(workspace)
-            .or_insert_with(|| listed_now(&daemon, workspace));
+        let dock = docks.entry(workspace).or_insert_with(|| {
+            listed(&daemon, workspace)
+                .now_or_never()
+                .unwrap_or_default()
+        });
         match dock.iter().find(|info| info.id == id) {
             Some(info) if info.kind.is_kept() || info.state == TerminalState::Running => open += 1,
             Some(_) => {}
@@ -100,33 +102,6 @@ pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
         started.remove(&id);
     }
     open
-}
-
-/// How many of `tree`'s compute-queue jobs haven't finished, for B's
-/// queue guardrail.
-pub(crate) fn unfinished_jobs(shared: &Shared, tree: &Tree) -> usize {
-    crate::compute_queue::unfinished(shared, tree)
-}
-
-/// `workspace`'s terminals, read without waiting: the terminal service's
-/// list answers at once.
-fn listed_now(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInfo> {
-    let listing = pin!(terminals::handle(
-        shared,
-        TerminalRequest::List { workspace }
-    ));
-    match poll_once(listing) {
-        Some(Ok(Response::Terminal(TerminalResponse::List { terminals }))) => terminals,
-        _ => Vec::new(),
-    }
-}
-
-/// `future`'s output if it is ready on its first poll.
-fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
-    match future.poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(output) => Some(output),
-        Poll::Pending => None,
-    }
 }
 
 /// Starts the setup script, a run script or a shell for `origin` using `args`.
@@ -153,9 +128,9 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         StartKind::Setup => {
             if restart {
                 if shared.updates.admit().is_none() {
-                    return Err(refused(&Failure::Unsupported, origin.spelling));
+                    return Err(refused(&Failure::UpdateInProgress, origin.spelling));
                 }
-                stop_running_setup(shared, workspace, worktree).await?;
+                stop_running_setup_as(shared, workspace, worktree, origin.spelling).await?;
             }
             Start::Setup
         }
@@ -174,12 +149,14 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     Ok(json!({"terminalId": info.id}))
 }
 
-/// Stops the setup script that runs in `worktree` of `workspace`, if one
-/// does, and waits for it. A sibling worktree's Setup is left alone.
-async fn stop_running_setup(
+/// Stops the setup script that runs in `worktree` of `workspace`, through
+/// `shared`'s terminals, if one does, and waits for it. A sibling worktree's
+/// Setup is left alone. A refusal names tools as `spelling` has them.
+async fn stop_running_setup_as(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: Option<WorktreeId>,
+    spelling: Spelling,
 ) -> Result<(), Envelope> {
     let running = listed(shared, workspace).await.into_iter().find(|info| {
         info.kind == TerminalKind::Setup
@@ -195,7 +172,7 @@ async fn stop_running_setup(
     };
     terminals::handle(shared, stop)
         .await
-        .map_err(|failure| refused(&failure, Spelling::Bare))?;
+        .map_err(|failure| refused(&failure, spelling))?;
     if tokio::time::timeout(RESTART_WAIT, terminals::exit_code(shared, running.id))
         .await
         .is_err()
@@ -488,7 +465,8 @@ async fn list_terminals(shared: &Arc<Shared>, origin: &Origin, args: &ListTermin
     Ok(json!({"terminals": terminals}))
 }
 
-/// `workspace`'s terminals.
+/// `workspace`'s terminals, as `shared`'s terminal service lists them, which
+/// it does at once; empty when it can't.
 async fn listed(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInfo> {
     match terminals::handle(shared, TerminalRequest::List { workspace }).await {
         Ok(Response::Terminal(TerminalResponse::List { terminals })) => terminals,
@@ -496,10 +474,12 @@ async fn listed(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInf
     }
 }
 
-/// The terminal a call names, by its id or as the setup or run script of
-/// the caller's Workspace (or the one `named` names), and its Workspace.
-/// Another Workspace's terminal is `denied-scope`; the Concierge may name
-/// any of its linked Projects'.
+/// The terminal a call by `origin` names, by its `id` or as the setup or run
+/// script (`kind`) of its Workspace (or the one `named` names), and its
+/// Workspace, as `shared`'s terminals list them. A setup is the one of the
+/// caller's own worktree, since each has its own. Another Workspace's
+/// terminal is `denied-scope`; the Concierge may name any of its linked
+/// Projects'.
 async fn find(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -509,8 +489,9 @@ async fn find(
 ) -> Result<(WorkspaceId, TerminalInfo), Envelope> {
     if let Some(kind) = kind {
         let workspace = acting(shared, origin, named)?;
+        let worktree = super::worktree::callers_worktree(shared, origin);
         let wanted = |info: &TerminalInfo| match kind {
-            ScriptKind::Setup => info.kind == TerminalKind::Setup,
+            ScriptKind::Setup => info.kind == TerminalKind::Setup && info.worktree == worktree,
             ScriptKind::Run => matches!(info.kind, TerminalKind::Run { .. }),
         };
         return listed(shared, workspace)
@@ -658,6 +639,11 @@ fn refused(failure: &Failure, spelling: Spelling) -> Envelope {
         Failure::WorkspaceBusy { .. } => (
             Code::Conflict,
             "The Workspace is being archived or deleted. Wait, then check it.".to_owned(),
+        ),
+        Failure::UpdateInProgress => (
+            Code::Conflict,
+            "Ensemblr is installing an update, so nothing new starts. Retry once it has restarted."
+                .to_owned(),
         ),
         Failure::WorktreeNotFound => (
             Code::NotFound,

@@ -241,6 +241,8 @@ settings-m-storage-trashed = { $count ->
 # Storage settings, tooltip on a deleted Task that can't be picked for bulk cleanup.
 settings-m-storage-nothing-to-clean = フォルダまたはホームディレクトリ内のファイルだけが残っています。1 件ずつ削除してください。
 
+settings-m-storage-hidden-tasks = ディスクに何も残っていない削除済みタスク{ $count }件は非表示です。
+
 # Storage settings, bulk summary under the list. "Tasks" are Concierge Tasks.
 settings-m-storage-bulk-summary = { $count ->
    *[other] タスク{ $count }件、{ $size }
@@ -350,6 +352,11 @@ settings-m-network-already-in-list = `{ $host }` はすでにこの一覧にあ�
 # Refusal under the host field when a listed pattern covers the typed host.
 settings-m-network-list-covers = この一覧の `{ $listed }` が、すでに `{ $host }` を含んでいます。
 
+settings-m-network-invalid = `{ $host }` はホスト名、`*.` ワイルドカード、IPアドレスのいずれでもありません。
+settings-m-network-apex = これは{ $apex }のサブドメインが対象で、{ $apex }自体は含みません。必要な場合は{ $apex }も追加してください。
+settings-m-network-shared-service = { $service }は誰のサイトでもホストするため、*.{ $service }ではタスクが他人のものを含むすべてのサイトにアクセスできます。正確なホストを指定してください。
+settings-m-network-top-level = *.{ $domain }は.{ $domain }のすべてのサイトが対象です。必要なホストを指定してください。
+
 # Refusal under the host field when a built-in host is reached at every access level.
 settings-m-network-reached-every-level = どのレベルでも、すでに `{ $host }` にアクセスできます。
 
@@ -366,6 +373,7 @@ settings-m-network-reached-folder-access-through = フォルダアクセスで�
 settings-m-about-development-build = 開発ビルド
 
 # About, "Installed" row: the app was built from source, not installed as an AppImage or from Nix.
+settings-m-about-install-mac-app = Mac アプリ
 settings-m-about-install-source = ソースからビルド
 
 # Copied version info line. { $build } is a commit and date, or the development build text.
@@ -820,9 +828,6 @@ settings-hotkeys-turned-off = { $switch } によりオフになっています�
 
 # Hotkeys pane, above the command to bind by hand.
 settings-hotkeys-bind-by-hand = デスクトップの設定で、このコマンドをキーに割り当ててください：
-
-# Hotkeys pane, tooltip of the button that copies the command to bind by hand.
-settings-hotkeys-copy-command = コマンドをコピー
 
 # Network pane, button that adds a refused host to the allowed hosts; keep it short.
 settings-network-add = 追加

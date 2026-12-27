@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use ensemblr_harness::{
-    AssistantError, Background, BackgroundOutcome, CommandOutput, ContentBlock, Delta, Event,
-    ResultSubtype, StreamEvent, starts_subagent,
+    AssistantError, AssistantMessage, Background, BackgroundOutcome, CommandOutput, ContentBlock,
+    Delta, Event, ResultSubtype, StreamEvent, starts_subagent,
 };
 use serde_json::{Map, Value, json};
 
@@ -32,7 +32,8 @@ fn incoming(fixture: &str) -> Vec<Incoming> {
         .collect()
 }
 
-fn events(fixture: &str) -> Vec<Event> {
+/// The events among the lines of `fixture`, in order.
+pub(super) fn events(fixture: &str) -> Vec<Event> {
     incoming(fixture)
         .into_iter()
         .filter_map(|incoming| match incoming {
@@ -42,7 +43,8 @@ fn events(fixture: &str) -> Vec<Event> {
         .collect()
 }
 
-fn parse_event(value: &Value) -> Event {
+/// Parses the frame `value`, which has to be an event.
+pub(super) fn parse_event(value: &Value) -> Event {
     match parse_line(&value.to_string()).unwrap() {
         Incoming::Event(event) => *event,
         other => panic!("not an event: {other:?}"),
@@ -397,7 +399,15 @@ fn a_resumed_session_continues_the_same_conversation() {
 fn a_user_who_is_not_logged_in_gets_a_typed_error_not_a_parse_failure() {
     let events = events(NOT_LOGGED_IN);
 
-    let Some(Event::Assistant(assistant)) = events.iter().find(|e| e.is_not_logged_in()) else {
+    let Some(Event::Assistant(assistant)) = events.iter().find(|event| {
+        matches!(
+            event,
+            Event::Assistant(AssistantMessage {
+                error: Some(AssistantError::AuthenticationFailed),
+                ..
+            })
+        )
+    }) else {
         panic!("nothing says the user isn't logged in");
     };
     assert_eq!(assistant.error, Some(AssistantError::AuthenticationFailed));

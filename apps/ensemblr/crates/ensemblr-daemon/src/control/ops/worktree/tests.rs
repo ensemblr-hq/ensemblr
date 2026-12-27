@@ -133,6 +133,8 @@ async fn the_callers_worktree_is_its_sessions_record() {
     );
 }
 
+/// What a Bridge caller, which spells the tools bare, is told of `refusal`.
+/// Returns that envelope.
 fn refusal(refusal: MergeRefusal) -> Envelope {
     let origin = Origin {
         kind: ensemblr_control::OriginKind::Bridge,
@@ -172,6 +174,10 @@ fn a_conflict_tells_the_orchestrator_to_have_the_child_merge_the_root_branch() {
         envelope.error.contains("then merge again"),
         "{}",
         envelope.error
+    );
+    assert_eq!(
+        envelope.refusal,
+        Some(json!({"code": "conflicts", "files": ["src/a.rs", "src/b.rs"]}))
     );
 }
 
@@ -214,8 +220,10 @@ fn every_other_refusal_says_what_to_do_next() {
     ];
 
     for (case, expected, words) in cases {
+        let data = serde_json::to_value(&case).unwrap();
         let envelope = refusal(case);
 
+        assert_eq!(envelope.refusal, Some(data));
         assert_eq!(envelope.code, expected);
         assert!(envelope.error.contains(words), "{}", envelope.error);
     }

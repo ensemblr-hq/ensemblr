@@ -112,9 +112,13 @@ struct IdleReader {
 }
 
 impl IdleReader {
+    /// Reads `source` on a thread of its own, giving up on it after `idle`
+    /// without data.
+    ///
+    /// The thread is one chunk ahead, so it reads while the caller writes to
+    /// disk but doesn't run away from it. A thread that can't start is the
+    /// reader's first error.
     fn new<R: Read + Send + 'static>(mut source: R, idle: Duration) -> Self {
-        // One chunk ahead, so the thread reads while the caller writes to
-        // disk but doesn't run away from it.
         let (sender, chunks) = mpsc::sync_channel(1);
         let spawned = thread::Builder::new()
             .name("dictation-download".to_owned())
@@ -131,16 +135,14 @@ impl IdleReader {
                     }
                 }
             });
-        if let Err(error) = spawned {
-            // The sender went with the closure; the reader reports it.
-            let (failed, chunks) = mpsc::sync_channel(1);
-            let _ = failed.send(Err(error));
-            return Self::with(chunks, idle);
-        }
-        Self::with(chunks, idle)
-    }
-
-    fn with(chunks: Receiver<io::Result<Vec<u8>>>, idle: Duration) -> Self {
+        let chunks = match spawned {
+            Ok(_) => chunks,
+            Err(error) => {
+                let (failed, chunks) = mpsc::sync_channel(1);
+                let _ = failed.send(Err(error));
+                chunks
+            }
+        };
         Self {
             chunks,
             idle,

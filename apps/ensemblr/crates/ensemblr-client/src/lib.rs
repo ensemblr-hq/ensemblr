@@ -79,6 +79,8 @@ pub use dial::{
 pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
+#[cfg(feature = "test-support")]
+pub use ensemblr_protocol::testing;
 pub use ensemblr_protocol::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
     BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
@@ -102,8 +104,8 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
-    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    PickupStatus, RunOutcome, StartProblem, Stopping,
+    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice,
+    PickupReport, PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,

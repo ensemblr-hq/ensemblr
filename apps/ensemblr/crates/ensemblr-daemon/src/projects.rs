@@ -2,6 +2,7 @@
 //! and forget one, never its files (phase 4, Builder C).
 
 mod folder;
+mod github;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,9 @@ use crate::shared::Shared;
 use crate::state::ProjectEntry;
 use crate::store::{self, ProjectPlace};
 use crate::{gh, workspaces};
+
+pub(crate) use github::github_repository;
+use github::github_repository_path;
 
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
@@ -100,14 +104,10 @@ pub(crate) fn list(shared: &Shared) -> Response {
     Response::Projects { projects }
 }
 
-/// Tells the hub every Project, as the daemon starts.
+/// Tells the hub every Project of `shared`, as the daemon starts.
 pub(crate) fn publish_all(shared: &Shared) {
-    let projects: Vec<_> = entries(shared)
-        .iter()
-        .map(|entry| info(shared, entry))
-        .collect();
-    for project in projects {
-        shared.live.hub.put_project(project);
+    for entry in entries(shared) {
+        shared.live.hub.put_project(info(shared, &entry));
     }
 }
 
@@ -435,7 +435,7 @@ struct CloneSource {
     /// The forge repository the address names, when its host has a forge.
     target: Option<ensemblr_core::forge::ForgeRepo>,
     /// Whether the user wrote a whole address (`https://…`, `ssh://…`,
-    /// `git@host:…`), which is preserved for plain-git fallback.
+    /// `user@host:…`), which is preserved for plain-git fallback.
     explicit: bool,
 }
 
@@ -541,15 +541,21 @@ fn clone_remote(target: &ensemblr_core::forge::ForgeRepo, repository: &str) -> O
 
 /// Works out how to clone `input`, a whole address or a forge shorthand, using
 /// `shared`'s known hosts. Refuses an option-like value, credentials, a query
-/// or fragment, a scheme other than `https` and `ssh`, an SSH user other than
-/// `git`, an empty or dash-led host and a path with an unsafe segment. A host
-/// no forge owns is allowed.
+/// or fragment, a scheme other than `https` and `ssh`, an SSH user that isn't
+/// plain, an empty, dash-led or dot-led host and a path with an unsafe
+/// segment. A host no forge owns is allowed.
 fn clone_source(shared: &Shared, input: &str) -> Option<CloneSource> {
     use ensemblr_core::forge::{Forge, ForgeRepo, ForgeSetting};
     if input.starts_with('-') || input.contains(['?', '#', '%', '\\']) {
         return None;
     }
-    if input.contains("://") || input.starts_with("git@") {
+    let names_user = |input: &str| {
+        input
+            .split('/')
+            .next()
+            .is_some_and(|first| first.contains('@'))
+    };
+    if input.contains("://") || names_user(input) {
         return explicit_source(shared, input);
     }
     let parts: Vec<_> = input.trim_end_matches('/').split('/').collect();
@@ -594,15 +600,19 @@ fn explicit_source(shared: &Shared, input: &str) -> Option<CloneSource> {
         let parsed = url::Url::parse(input).ok()?;
         if !matches!(parsed.scheme(), "https" | "ssh")
             || parsed.password().is_some()
-            || parsed.host_str().is_none_or(|host| host.starts_with('-'))
+            || parsed.host_str().is_none()
             || (parsed.scheme() == "https" && !parsed.username().is_empty())
-            || (parsed.scheme() == "ssh" && !matches!(parsed.username(), "" | "git"))
         {
             return None;
         }
     }
-    let (_, path) = ensemblr_core::project_key::host_and_path(input)?;
-    path.split('/').all(is_safe_segment).then_some(())?;
+    let (host, path) = ensemblr_core::project_key::host_and_path(input)?;
+    if host.starts_with(['-', '.'])
+        || !ensemblr_core::project_key::takes_ssh_user(input)
+        || !path.split('/').all(is_safe_segment)
+    {
+        return None;
+    }
     Some(CloneSource {
         address: input.to_owned(),
         target: crate::forge::classify_url(shared, input, ForgeSetting::Auto),
@@ -655,34 +665,6 @@ pub(crate) async fn remote_github_repository(
         .urls
         .iter()
         .find_map(|url| github_repository(url))
-}
-
-/// `owner/repo` from a GitHub URL, either form.
-pub(crate) fn github_repository(remote: &str) -> Option<String> {
-    const SCP_PREFIX: &str = "git@github.com:";
-    if let Some(path) = remote.strip_prefix(SCP_PREFIX) {
-        return github_repository_path(path);
-    }
-    let remote = url::Url::parse(remote).ok()?;
-    if !matches!(remote.scheme(), "git" | "http" | "https" | "ssh")
-        || remote.host_str() != Some("github.com")
-        || remote.query().is_some()
-        || remote.fragment().is_some()
-    {
-        return None;
-    }
-    github_repository_path(remote.path())
-}
-
-/// `owner/repo` from the path part of a verified GitHub remote.
-fn github_repository_path(path: &str) -> Option<String> {
-    let rest = path.trim_start_matches('/');
-    let rest = rest.trim_end_matches('/');
-    let rest = rest.strip_suffix(".git").unwrap_or(rest);
-    let mut parts = rest.split('/');
-    let (owner, repo) = (parts.next()?, parts.next()?);
-    (parts.next().is_none() && !owner.is_empty() && !repo.is_empty())
-        .then(|| format!("{owner}/{repo}"))
 }
 
 /// Records a new Project at `path` in `shared`, with `cloned` provenance and
@@ -916,36 +898,46 @@ pub(crate) fn set_personal(
 
 #[cfg(test)]
 mod tests {
-    use super::github_repository;
+    use super::clone_source;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
 
-    #[test]
-    fn a_github_url_names_its_repository() {
-        for url in [
-            "git@github.com:octocat/hello.git",
-            "https://github.com/octocat/hello",
-            "https://github.com/octocat/hello.git/",
-            "ssh://git@github.com/octocat/hello.git",
+    #[tokio::test]
+    async fn an_explicit_ssh_address_keeps_a_plain_user_and_refuses_any_other() {
+        let fixture = Fixture::with_config(|_| {}).await;
+        for address in [
+            "org-123@github.com:org/repo.git",
+            "a.b_c@git.example.test:team/sub/app.git",
+            ".bot@github.com:org/repo.git",
+            ".bot@git.example.test:team/sub/app.git",
+            "ssh://.bot@github.com/org/repo.git",
+            "ssh://org-123@github.com/org/repo.git",
+            "git@github.com:org/repo.git",
         ] {
-            assert_eq!(
-                github_repository(url).as_deref(),
-                Some("octocat/hello"),
-                "{url}"
-            );
+            let source = clone_source(&fixture.shared, address).expect(address);
+            assert!(source.explicit, "{address}");
+            assert_eq!(source.address, address);
         }
-        assert_eq!(github_repository("/srv/git/hello.git"), None);
-    }
-
-    #[test]
-    fn a_host_that_only_contains_githubs_name_is_not_github() {
-        for url in [
-            "https://evilgithub.com/octocat/hello.git",
-            "https://github.com.evil.example/octocat/hello.git",
-            "git@evilgithub.com:octocat/hello.git",
-            "git@github.com.evil.example:octocat/hello.git",
-            "https://github.com/octocat/hello.git?token=secret",
-            "https://github.com/octocat/hello.git#fragment",
+        for refused in [
+            "-oProxyCommand=x@github.com:org/repo.git",
+            "ssh://-oProxyCommand=x@github.com/org/repo.git",
+            "ssh://-l@github.com/org/repo.git",
+            "ssh://user:password@github.com/org/repo.git",
+            "a$b@github.com:org/repo.git",
+            "a$b@github.com:org/sub/repo.git",
+            "a@b@github.com:org/repo.git",
+            "git@-oProxyCommand:org/repo.git",
+            ".bot@-oProxyCommand:org/repo.git",
+            ".bot@github.com/org/repo",
+            "./bot@github.com:org/repo.git",
+            "../bot@github.com:org/repo.git",
+            "./repo",
+            "../repo",
+            "org-123@github.com/org/repo",
         ] {
-            assert_eq!(github_repository(url), None, "{url}");
+            assert!(
+                clone_source(&fixture.shared, refused).is_none(),
+                "{refused}"
+            );
         }
     }
 }

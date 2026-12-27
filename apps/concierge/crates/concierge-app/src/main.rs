@@ -42,8 +42,6 @@
 //!   doesn't answer and to restart one too old to be asked.
 //! - `shortcuts`: the in-app shortcuts and the composers' send key, kept
 //!   between runs, like the layout, in a `saved_file`.
-//! - `test_bus` (Linux tests only): a private session bus for the D-Bus
-//!   tests.
 
 mod app;
 #[cfg(any(target_os = "macos", test))]
@@ -73,8 +71,6 @@ mod saved_file;
 mod service;
 mod shortcuts;
 mod state;
-#[cfg(all(target_os = "linux", test))]
-mod test_bus;
 mod tray;
 mod ui;
 mod words;

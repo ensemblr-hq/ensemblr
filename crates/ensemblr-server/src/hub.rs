@@ -36,21 +36,11 @@ struct Socket {
 
 /// Every open push socket, by Machine, and the signal that the server is
 /// stopping.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Hub {
     sockets: Mutex<HashMap<MachineId, Vec<Socket>>>,
     next_id: AtomicU64,
     stopping: watch::Sender<bool>,
-}
-
-impl Default for Hub {
-    fn default() -> Self {
-        Self {
-            sockets: Mutex::default(),
-            next_id: AtomicU64::new(0),
-            stopping: watch::Sender::new(false),
-        }
-    }
 }
 
 impl Hub {

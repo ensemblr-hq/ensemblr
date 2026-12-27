@@ -65,18 +65,20 @@ pub(crate) async fn restore(
     };
     if archived {
         let moved = entry.workspace.moved_to.as_ref().map(|moved| moved.mv);
-        workspaces::record(shared, workspace, &WorkspaceEvent::Restored, |sql| {
+        let recorded = workspaces::record(shared, workspace, &WorkspaceEvent::Restored, |sql| {
             moved.map_or(Ok(()), |mv| {
                 crate::moves::ledger::out_set(sql, mv, MoveState::Reclaimed)
                     .map_err(|failure| StoreError::Encode(failure.to_string()))
             })
-        })?;
+        });
+        if let Err(failure) = recorded {
+            workspaces::set_work(shared, workspace, entry.work);
+            return Err(failure);
+        }
     }
     workspaces::set_work(shared, workspace, WorkState::Ready);
     workspaces::reread_settings(shared, workspace);
-    if let Ok(git) = workspaces::git(shared, workspace) {
-        shared.live.worktree_changed(workspace, Some(&git));
-    }
+    super::names::branch_moved(shared, workspace);
     setup::start(shared, workspace);
     workspaces::answer(shared, workspace, notices)
 }

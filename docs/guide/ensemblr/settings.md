@@ -214,9 +214,9 @@ About shows the version, the **Build** (**Debug** or **Release**), how Ensemblr 
 
 ## Repository panes
 
-Below the **You** group, the **Repository** group holds seven panes about one Project: **Variables**, **Secrets**, **Git**, **Scripts**, **Settings file**, **Actions** and **Security**. Pick a Project in the list at the top of the group first. Until you do, the panes are off and the page says `Choose a Project in the list on the left to see its settings.` The picker's choice stays as you move between panes. From a Workspace, the **Workspace** menu's **Repository** submenu and the **Repository Settings…** command open these panes directly.
+Below the **You** group, the **Repository** group holds eight panes about one Project: **Variables**, **Secrets**, **Issues**, **Git**, **Scripts**, **Settings file**, **Actions** and **Security**. Pick a Project in the list at the top of the group first. Until you do, the panes are off and the page says `Choose a Project in the list on the left to see its settings.` The picker's choice stays as you move between panes. From a Workspace, the **Workspace** menu's **Repository** submenu and the **Repository Settings…** command open these panes directly.
 
-Each pane reads three layers: the Project's `.ensemblr/settings.toml`, your own settings for this Project, and your `config.json`. A row shows `In effect:` with the value and where it comes from: `settings.toml`, `your own value`, `a config.json rule`, `config.json` or `the default`. **Set in … places** lists every layer that sets the key. Where you can override a value, a field labeled **Your override** holds yours, and the first choice of a switch, **Default (on)** or **Default (off)**, defers to the lower layers. If the file doesn't parse, its values are ignored and nothing writes to it until you fix it. [Terminals](terminals.md) has the full `.ensemblr/settings.toml` reference.
+Except for **Issues**, each pane reads three layers: the Project's `.ensemblr/settings.toml`, your own settings for this Project, and your `config.json`. A row shows `In effect:` with the value and where it comes from: `settings.toml`, `your own value`, `a config.json rule`, `config.json` or `the default`. **Set in … places** lists every layer that sets the key. Where you can override a value, a field labeled **Your override** holds yours, and the first choice of a switch, **Default (on)** or **Default (off)**, defers to the lower layers. If the file doesn't parse, its values are ignored and nothing writes to it until you fix it. [Terminals](terminals.md) has the full `.ensemblr/settings.toml` reference.
 
 Ensemblr never writes a Project's own checkout. Changes to `settings.toml` go onto a Workspace's branch and reach the Project when that branch merges.
 
@@ -224,6 +224,7 @@ Ensemblr never writes a Project's own checkout. Changes to `settings.toml` go on
 | --- | --- |
 | **Variables** | **In effect** lists the variables this Project's agents, Run scripts and terminals get, and where each comes from. **Yours** holds your own, one `NAME=value` a line, for this Project on this computer. `settings.toml` wins over them name by name, and they win over `config.json`. |
 | **Secrets** | The secrets this Project's agents get. [Integrations](integrations.md) covers it. |
+| **Issues** | Which Linear teams and projects and which Kaneo projects belong to this repository. **Add** opens a search, and **Remove** takes one out. **Share** appears when only this clone uses the list. [Integrations](integrations.md#which-issues-belong-to-which-repository) covers it. |
 | **Git** | **Branch from**, **Branch prefix**, **Remote**, **Delete the branch on archive**, **Archive after merge**, **Update the base after merge**, **Set the upstream on push**, **Upstream issues** and **Files to copy** (ignored files a new Workspace gets from the checkout, separated by commas). **Branch from** can follow the Project's default branch. |
 | **Scripts** | **Writes to** picks the Workspace whose `settings.toml` takes your changes. **Lifecycle** has the **Setup** and **Archive** commands. **Run scripts in** picks **Several Workspaces at once** or **One Workspace at a time**. **Run after setup** starts the default Run script when setup finishes. **Run scripts** lists the commands the Dock's Run tab starts, each with an icon, and **Default script** picks the first one. **Add a Run script** takes a name and a command. If there's no Workspace to write to, **Create a Workspace for scripts** makes one. |
 | **Settings file** | Handles edits made directly in the Project's checkout. When the checkout's `.ensemblr/settings.toml` has edits that are on no branch, pick a Workspace in **Publish to**, choose **Preview merge** to see the lines that change, then **Publish to** that Workspace. A merge with conflicts changes neither file, so you edit the Workspace's file by hand. **Restore** puts the checkout's file back to its last commit after the edits are safe on a branch, and keeps a copy of the edited file. |
@@ -421,7 +422,8 @@ Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can 
 | --- | --- |
 | **Install** | Ensemblr runs the program's own installer. macOS only (below). |
 | **Sign in** | Ensemblr starts the program's own sign-in and waits for it to end. macOS and Linux. |
-| **Run in a terminal** | Copies the command, which you run in a terminal and then check again. |
+| **Run in a terminal** | Starts `glab`'s GitLab sign-in in a Dock terminal of the selected Workspace, which must be on this computer. |
+| **Copy** | Copies the command, which you run in your own terminal before checking again. |
 | **Open instructions** | Opens the vendor's install page. |
 | **Open** `<pane>`, **Open config.json** | Opens the Settings pane or the file that holds the problem. |
 | **Choose program** | Picks the Harness program by hand, for a program installed somewhere unusual. |

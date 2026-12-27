@@ -8,6 +8,56 @@ use serde::{Deserialize, Serialize};
 
 use crate::wire;
 
+/// What a client can ask the daemon about Concierge Skills.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SkillRequest {
+    /// Concierge Skills and each installed Harness's own. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    #[serde(rename = "list_skills")]
+    List,
+    /// The whole `SKILL.md` of a Concierge Skill. Answered with
+    /// [`Response::SkillText`](crate::Response::SkillText).
+    #[serde(rename = "read_skill")]
+    Read {
+        /// The Skill's name.
+        name: String,
+    },
+    /// Keeps a Concierge Skill, named by the `name:` in its front matter:
+    /// a new one starts on. With `previous` naming another Skill, it
+    /// replaces that one, renamed. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    #[serde(rename = "save_skill")]
+    Save {
+        /// The Skill this edits: its own name to save it again, another to
+        /// rename it. `None` makes a new Skill, refused when one is already
+        /// called what `text` names.
+        #[serde(default)]
+        previous: Option<String>,
+        /// The whole `SKILL.md`.
+        text: String,
+        /// A new Skill's Account, or `None` for the Default Account.
+        #[serde(default, with = "wire::optional_account_choice")]
+        account: Option<AccountChoice>,
+    },
+    /// Turns a Concierge Skill on or off for new Tasks. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    #[serde(rename = "set_skill_enabled")]
+    SetEnabled {
+        /// The Skill's name.
+        name: String,
+        /// Whether new Tasks get it.
+        enabled: bool,
+    },
+    /// Deletes a Concierge Skill on every Machine. Answered with
+    /// [`Response::Skills`](crate::Response::Skills).
+    #[serde(rename = "delete_skill")]
+    Delete {
+        /// The Skill's name.
+        name: String,
+    },
+}
+
 /// Every Skill a new Task gets: Concierge's own, then each installed
 /// Harness's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,10 +81,7 @@ pub struct ConciergeSkill {
     /// Whether new Tasks get it.
     pub enabled: bool,
     /// Where it lives (ADR 0097): its Account, or This Machine only.
-    #[serde(
-        default = "wire::account_choice::this_machine_only",
-        with = "wire::account_choice"
-    )]
+    #[serde(with = "wire::account_choice")]
     pub account: AccountChoice,
 }
 
@@ -56,7 +103,6 @@ pub struct HarnessSkill {
     /// Its name.
     pub name: String,
     /// When to use it, from its front matter, if it says.
-    #[serde(default)]
     pub description: Option<String>,
     /// Its `SKILL.md`.
     pub path: PathBuf,

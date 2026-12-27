@@ -163,24 +163,7 @@ mod tests {
     use ensemblr_core::terminal::TermColor;
 
     use super::{ColourSet, indexed, palette, resolve};
-
-    /// WCAG's relative luminance.
-    fn luminance(rgb: [u8; 3]) -> f64 {
-        let channel = |value: u8| {
-            let value = f64::from(value) / 255.;
-            if value <= 0.039_28 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
-    }
-
-    fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
+    use crate::ui::contrast::contrast;
 
     #[test]
     fn every_colour_reads_on_the_terminals_ground_in_every_set() {

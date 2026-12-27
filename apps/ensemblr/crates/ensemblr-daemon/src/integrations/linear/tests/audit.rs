@@ -3,11 +3,13 @@
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use ensemblr_linear::fake::{Failure as FakeFailure, Issue, Recorded};
+use ensemblr_core::integrations::{LinearAccountId, TrackerIssue};
+use ensemblr_linear::fake::{Failure as FakeFailure, FakeLinear, Issue, Recorded};
 use ensemblr_protocol::{IntegrationsResponse, IssueScope, Response, TrackerFilter};
 use serde_json::json;
 
 use super::{R, accounts, backlog, follow, handle, issue, notices, org, run, sign_in, sync, world};
+use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::linear::{self, problem::Problem, reads};
 
 /// A fresh scope picks up multiple pages and removes archived issues.
@@ -20,22 +22,10 @@ async fn a_fresh_board_uses_a_paged_delta_and_removes_archived_issues() {
     sync::sync(shared, account, IssueScope::Unstarted)
         .await
         .unwrap();
-    let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let mut issues = (0..51)
-        .map(|id| {
-            let mut row = issue(
-                &format!("new-{id}"),
-                &format!("NEW-{id}"),
-                "team-a",
-                "unstarted",
-                0,
-            );
-            row.updated_at.clone_from(&timestamp);
-            row
-        })
-        .collect::<Vec<_>>();
+    let now = Utc::now();
+    let mut issues = recent_issues(51, now);
     let mut archived = issue("a-1", "ENG-1", "team-a", "unstarted", 1);
-    archived.updated_at = timestamp;
+    archived.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     issues.push(archived);
     fake.seed(org("org-a", "Acme", "team-a", issues));
     fake.archive("org-a", "a-1");
@@ -53,13 +43,7 @@ async fn a_fresh_board_uses_a_paged_delta_and_removes_archived_issues() {
             .count(),
         51
     );
-    assert_eq!(
-        fake.requests()
-            .iter()
-            .filter(|request| request.operation.as_deref() == Some("IssuesDelta"))
-            .count(),
-        2
-    );
+    assert_eq!(deltas(fake.requests()).len(), 2);
 }
 
 /// A timestamp tie spanning five pages is caught up in two eligible reads.
@@ -115,20 +99,8 @@ async fn a_large_delta_resumes_at_its_cursor_on_the_next_eligible_read() {
 /// A rejected saved cursor restarts the next eligible delta at the watermark.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invalid_delta_cursor_restarts_from_the_watermark() {
-    let (fake, fixture) = world().await;
+    let (fake, fixture, account, timestamp) = mid_range().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, IssueScope::Unstarted)
-        .await
-        .unwrap();
-    let timestamp = Utc::now();
-    fake.seed(org(
-        "org-a",
-        "Acme",
-        "team-a",
-        recent_issues(201, timestamp),
-    ));
-    linear::refresh(shared, false).await;
 
     fake.fail("org-a", FakeFailure::InvalidDeltaCursor);
     sync::make_delta_due(shared, account).await;
@@ -151,20 +123,8 @@ async fn an_invalid_delta_cursor_restarts_from_the_watermark() {
 /// next eligible delta at the watermark.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_resumed_read_restarts_the_next_delta_at_the_watermark() {
-    let (fake, fixture) = world().await;
+    let (fake, fixture, account, timestamp) = mid_range().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, IssueScope::Unstarted)
-        .await
-        .unwrap();
-    let timestamp = Utc::now();
-    fake.seed(org(
-        "org-a",
-        "Acme",
-        "team-a",
-        recent_issues(201, timestamp),
-    ));
-    linear::refresh(shared, false).await;
 
     fake.fail("org-a", FakeFailure::Http500);
     sync::make_delta_due(shared, account).await;
@@ -185,20 +145,8 @@ async fn a_failed_resumed_read_restarts_the_next_delta_at_the_watermark() {
 /// A successful full sync of the account drops an unfinished delta cursor.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_sync_drops_an_unfinished_delta_cursor() {
-    let (fake, fixture) = world().await;
+    let (fake, fixture, account, timestamp) = mid_range().await;
     let shared = &fixture.shared;
-    let account = sign_in(shared, &fake, "org-a").await;
-    sync::sync(shared, account, IssueScope::Unstarted)
-        .await
-        .unwrap();
-    let timestamp = Utc::now();
-    fake.seed(org(
-        "org-a",
-        "Acme",
-        "team-a",
-        recent_issues(201, timestamp),
-    ));
-    linear::refresh(shared, false).await;
     let before = deltas(fake.requests()).len();
 
     sync::sync(shared, account, IssueScope::Unstarted)
@@ -272,10 +220,7 @@ async fn a_delta_after_a_long_idle_spell_starts_at_the_watermark() {
     let sent = deltas(fake.requests());
     let since = (watermark - Duration::from_secs(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
     assert_eq!(sent[0].variables["since"], since);
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
 }
 
 /// A failed page with partial data discards the whole attempt and keeps its since value.
@@ -378,6 +323,27 @@ fn recent_issues(count: usize, timestamp: DateTime<Utc>) -> Vec<Issue> {
             row
         })
         .collect()
+}
+
+/// Signs in to Acme, syncs it, then has 201 issues tied at one timestamp
+/// arrive and refreshes once, which leaves an unfinished delta range. Returns
+/// the fake, the daemon, the account and that timestamp.
+async fn mid_range() -> (FakeLinear, Fixture, LinearAccountId, DateTime<Utc>) {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    let account = sign_in(shared, &fake, "org-a").await;
+    sync::sync(shared, account, IssueScope::Unstarted)
+        .await
+        .unwrap();
+    let timestamp = Utc::now();
+    fake.seed(org(
+        "org-a",
+        "Acme",
+        "team-a",
+        recent_issues(201, timestamp),
+    ));
+    linear::refresh(shared, false).await;
+    (fake, fixture, account, timestamp)
 }
 
 /// Returns the delta calls from the fake's recorded `requests`.
@@ -574,7 +540,7 @@ async fn a_successful_read_of_another_account_does_not_repeat_a_narrowed_notice(
     let other = sign_in(shared, &fake, "org-b").await;
     let mut feed = follow(shared);
     fake.fail("org-a", FakeFailure::Http500);
-    let get = |account: ensemblr_core::integrations::LinearAccountId, quiet| {
+    let get = |account: LinearAccountId, quiet| {
         handle(
             shared,
             R::Issues {
@@ -688,10 +654,7 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
     fake.archive("org-a", "a-1");
 
     linear::refresh(shared, false).await;
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
     assert!(
         handle(
             shared,
@@ -705,16 +668,13 @@ async fn a_detail_read_cannot_restore_an_issue_removed_by_the_archive_delta() {
         .await
         .is_ok()
     );
-    assert_eq!(
-        backlog(shared),
-        [] as [ensemblr_core::integrations::TrackerIssue; 0]
-    );
+    assert_eq!(backlog(shared), [] as [TrackerIssue; 0]);
 }
 
 /// Waits until a new account's background warm-up has sent its request for
 /// the Unstarted scope, which is the second page read of a test that also
 /// syncs the Window itself.
-async fn warmed_up(fake: &ensemblr_linear::fake::FakeLinear) {
+async fn warmed_up(fake: &FakeLinear) {
     let deadline = tokio::time::Instant::now() + crate::PATIENCE;
     while tokio::time::Instant::now() < deadline {
         let pages = fake
@@ -805,15 +765,20 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
             .iter()
             .any(|issue| issue.identifier == "ENG-9")
     );
-    assert_eq!(cache::found(shared, account, Some("team-alt")).len(), 1);
+    assert_eq!(
+        cache::found(shared, account, Some("team-alt"))
+            .unwrap()
+            .len(),
+        1
+    );
 
     let mut newest = issue("fresh", "ENG-10", "team-a", "unstarted", 0);
     newest.updated_at = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     fake.seed(org("org-a", "Acme", "team-a", vec![newest]));
     sync::each(shared, &[account], IssueScope::Window, false).await;
-    assert_eq!(cache::found(shared, account, None).len(), 250);
+    assert_eq!(cache::found(shared, account, None).unwrap().len(), 250);
     assert_eq!(
-        cache::found(shared, account, Some("team-alt")),
+        cache::found(shared, account, Some("team-alt")).unwrap(),
         [] as [ensemblr_linear::model::Issue; 0]
     );
     let Response::Integrations(IntegrationsResponse::Issues { issues, .. }) = handle(
@@ -831,7 +796,7 @@ async fn the_window_prunes_displaced_rows_and_limits_both_lists_before_the_team_
     .unwrap() else {
         panic!("expected cached issues");
     };
-    assert_eq!(issues, [] as [ensemblr_core::integrations::TrackerIssue; 0]);
+    assert_eq!(issues, [] as [TrackerIssue; 0]);
 }
 
 /// Verifies a top-level account selector narrows cached reads; takes no input.

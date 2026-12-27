@@ -6,7 +6,7 @@
 )]
 
 use ensemblr_server::ByteSize;
-use ensemblr_sync::wire::{ErrorKind, Held, MachineToken, PullRequest, Pulled};
+use ensemblr_sync::wire::{ErrorKind, MachineToken, PullRequest};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -14,25 +14,7 @@ use crate::copy_support::{
     ADA, BOB, account_of, copy_of, created, file, invited, on_disk, publish, push, renamed,
     scratch_stored, task, upload,
 };
-use crate::support::{TestServer, assert_none, machine};
-
-fn pull(
-    server: &TestServer,
-    token: &MachineToken,
-    removed_after: Option<u64>,
-    holds: &[Held],
-) -> Pulled {
-    server
-        .run(server.client().pull(
-            token,
-            &PullRequest {
-                holds: holds.to_vec(),
-                shared_applied: None,
-                removed_after,
-            },
-        ))
-        .unwrap()
-}
+use crate::support::{TestServer, assert_none, machine, pull};
 
 fn remove(server: &TestServer, token: &MachineToken, id: Uuid) -> Result<(), ErrorKind> {
     server

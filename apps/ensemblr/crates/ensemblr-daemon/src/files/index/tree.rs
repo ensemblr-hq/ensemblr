@@ -64,11 +64,6 @@ impl Tree {
         }
     }
 
-    /// Whether it holds `path`.
-    pub(super) fn contains(&self, path: &str) -> bool {
-        self.paths.contains_key(path)
-    }
-
     /// Marks it capped: a walk stopped at the cap.
     pub(super) const fn set_capped(&mut self) {
         self.capped = true;

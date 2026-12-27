@@ -371,6 +371,7 @@ chat-timeline-task-tip = 작업 { $id }
 chat-timeline-worktree-why-conflicts = 루트와 충돌이 발생해요
 chat-timeline-worktree-why-child-dirty = 커밋하지 않은 변경 사항이 있어요
 chat-timeline-worktree-why-root-dirty = 루트에 커밋하지 않은 변경 사항이 있어요
+chat-timeline-worktree-why-root-detached = 루트에 체크아웃된 브랜치가 없어요
 chat-timeline-worktree-why-child-busy = 워크트리의 세션이 아직 작업 중이에요
 chat-timeline-worktree-why-nothing-to-merge = 병합할 변경 사항이 없어요
 chat-timeline-worktree-why-git-too-old = Git 버전이 너무 오래됐어요

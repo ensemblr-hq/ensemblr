@@ -7,12 +7,12 @@
 //! asker rather than the Harness.
 
 use ensemblr_core::SessionId;
-use ensemblr_core::timeline::{EntryKind, QuestionItem};
+use ensemblr_core::timeline::EntryKind;
 use ensemblr_harness::QuestionRequest;
-use ensemblr_protocol::{Failure, PendingQuestion, QuestionAnswer, QuestionReply};
+use ensemblr_protocol::{Failure, QuestionAnswer, QuestionReply};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Pending, item, problem, reply, without_previews};
+use super::{Pending, problem, reply};
 use crate::sessions::actor::{Actor, Command};
 use crate::shared::Shared;
 
@@ -125,8 +125,9 @@ pub(crate) async fn ask(
 }
 
 impl Actor {
-    /// `ask_user_question`'s Questions (phase 12): held like a Harness's
-    /// own, one questionnaire at a time, refused while AFK is on.
+    /// `ask_user_question`'s Questions (phase 12) in `request`: held like a
+    /// Harness's own, one questionnaire at a time, refused while AFK is on.
+    /// `reply` takes the answer; returns what became of them.
     pub(in crate::sessions) async fn ask(
         &mut self,
         request: QuestionRequest,
@@ -143,17 +144,7 @@ impl Actor {
         if busy {
             return Asked::Busy;
         }
-        let questions: Vec<QuestionItem> = request.questions.iter().map(item).collect();
-        let shown = PendingQuestion {
-            request: request.id.as_str().to_owned(),
-            questions,
-            parent_call: None,
-        };
-        let kind = EntryKind::QuestionAsked {
-            request: shown.request.clone(),
-            questions: without_previews(&shown.questions),
-        };
-        self.out.record(kind, None).await;
+        let shown = self.record_question(&request).await;
         self.gate.pending.push(Pending::Asked {
             request,
             shown,

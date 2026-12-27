@@ -132,14 +132,7 @@ pub(crate) fn accounts(shared: &Shared) -> Vec<InfisicalAccountInfo> {
         .collect()
 }
 
-/// The Machine Identity `account`, with its client secret, for another
-/// Environment (ADR 0191).
-pub(crate) async fn export(
-    shared: &Shared,
-    account: InfisicalAccountId,
-) -> Result<ensemblr_protocol::SignInExport, Failure> {
-    account::export(shared, account).await
-}
+pub(super) use account::export;
 
 /// The code for a client's `error`.
 fn failure(error: ensemblr_infisical::Error) -> Failure {

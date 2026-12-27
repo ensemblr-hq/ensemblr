@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::commands::on_file;
 use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep, show_merge};
+use super::fixtures::diff_content;
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::testing::check;
 use crate::model::review::diff_rows::DiffRow;
@@ -53,22 +54,6 @@ fn diff_preview() -> Preview {
         workspace: workspace_id(1),
         source: ensemblr_core::review::DiffSource::AllChanges,
         path: ensemblr_core::RepoPath::parse("src/state/review.rs").unwrap(),
-    }
-}
-
-/// The diff fixture the snapshots draw.
-fn diff_content() -> Content {
-    super::fixtures::diff_content()
-}
-
-/// Where the app looks for the fake's socket.
-fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
-    let dir = std::env::temp_dir().join("ensemblr-app-review-test-places");
-    ensemblr_core::paths::Places {
-        root: dir.join("root"),
-        config_dir: dir.join("config"),
-        data_dir: dir.join("data"),
-        socket: socket.to_path_buf(),
     }
 }
 
@@ -569,9 +554,23 @@ fn connected(
     connected_with(cx, workspace(1, 1, "Review the diff"), review)
 }
 
-/// [`connected`] with `summary` as Workspace 1.
+/// [`connected`] in `cx`, the GPUI test context, with `summary` as
+/// Workspace 1 and `review` answering the review requests. Returns the fake
+/// daemon, the runtime to keep alive and the review side.
 pub(super) fn connected_with(
     cx: &mut TestAppContext,
+    summary: ensemblr_client::WorkspaceSummary,
+    review: impl Fn(&Value) -> Value + Send + Sync + 'static,
+) -> (FakeDaemon, tokio::runtime::Runtime, Entity<ReviewState>) {
+    connected_in(cx, project(1, "ensemblr"), summary, review)
+}
+
+/// [`connected_with`] with `held` as the Workspace's Project, in `cx`,
+/// with `summary` as Workspace 1 and `review` answering the review requests.
+/// Returns the daemon, the runtime to keep alive and the review side.
+fn connected_in(
+    cx: &mut TestAppContext,
+    held: ensemblr_client::ProjectInfo,
     summary: ensemblr_client::WorkspaceSummary,
     review: impl Fn(&Value) -> Value + Send + Sync + 'static,
 ) -> (FakeDaemon, tokio::runtime::Runtime, Entity<ReviewState>) {
@@ -579,7 +578,7 @@ pub(super) fn connected_with(
     cx.update(ensemblr_ui::theme::init);
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => crate::state::fake_daemon::subscribed(
-            &json!([serde_json::to_value(project(1, "ensemblr")).unwrap()]),
+            &json!([serde_json::to_value(&held).unwrap()]),
             &json!([serde_json::to_value(&summary).unwrap()]),
         ),
         Some("review") => review(request),
@@ -587,7 +586,8 @@ pub(super) fn connected_with(
     });
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
-    let places = places(fake.socket());
+    let places =
+        crate::state::app::tests::places_in("ensemblr-app-review-test-places", fake.socket());
     let app = cx.new(|cx| AppState::connect(&io, places, cx));
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store().workspaces().count() == 1)
@@ -758,16 +758,8 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
         front_path(Some(diff_preview()), cx).as_deref(),
         Some("src/state/review.rs")
     );
-    let file = Preview::File {
-        worktree: None,
-        workspace: workspace_id(1),
-        file: ensemblr_client::FileRef::Workspace {
-            path: ensemblr_core::RepoPath::parse("README.md").unwrap(),
-        },
-    };
+    let file = file_preview("README.md");
     assert_eq!(front_path(Some(file), cx).as_deref(), Some("README.md"));
-    // A chat tab in front, another Workspace's preview, a file outside the
-    // worktree: no row is selected.
     assert_eq!(front_path(None, cx), None);
     let elsewhere = Preview::Conflict {
         workspace: workspace_id(2),
@@ -1043,4 +1035,37 @@ fn a_draft_written_before_any_pull_request_stays(cx: &mut TestAppContext) {
         review.receive_checks(Box::new(ensemblr_client::ChecksView::default()), cx);
     });
     review.read_with(cx, |review, _| assert_eq!(review.draft().title, "Mine"));
+}
+
+#[gpui::test]
+fn a_gitlab_projects_merge_refusal_says_merge_request(cx: &mut TestAppContext) {
+    let mut held = project(1, "ensemblr");
+    held.forge = Some(ensemblr_client::ForgeInfo {
+        forge: ensemblr_core::forge::Forge::Gitlab,
+        host: "gitlab.com".to_owned(),
+        path: "acme/ensemblr".to_owned(),
+        web_url: "https://gitlab.com/acme/ensemblr".to_owned(),
+        capabilities: ensemblr_core::forge::ForgeCapabilities::default(),
+    });
+    let refusal = ensemblr_client::Failure::Review(ensemblr_client::ReviewFailure::NoPullRequest);
+    let refused = json!({"err": serde_json::to_value(refusal).unwrap()});
+    let summary = workspace(1, 1, "Review the diff");
+    let (_fake, _runtime, review) = connected_in(cx, held, summary, move |request| {
+        match request["review"].as_str() {
+            Some("preview_merge") => refused.clone(),
+            _ => review_answer(request),
+        }
+    });
+    let _dialog = cx.new(|cx| MergeDialog::new(review.clone(), cx));
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| review.merge_failure().is_some())
+    });
+    let why = review.read_with(cx, |review, _| {
+        review.merge_failure().map(|failure| failure.why.clone())
+    });
+    assert!(
+        why.as_ref()
+            .is_some_and(|why| why.contains("merge request")),
+        "{why:?}"
+    );
 }

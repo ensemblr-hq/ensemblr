@@ -30,9 +30,9 @@ fn a_codex_sign_in_that_hits_the_time_limit_says_so_and_keeps_the_lines() {
 }
 
 #[test]
-fn a_stopped_codex_sign_in_is_a_failure_but_a_successful_one_leaves_nothing() {
+fn a_lost_codex_sign_in_is_a_failure_but_a_successful_one_leaves_nothing() {
     assert!(matches!(
-        codex_ended(ended(EndKind::Stopped)),
+        codex_ended(ended(EndKind::Lost("its task is gone".to_owned()))),
         CodexSignIn::Failed { .. }
     ));
     assert!(matches!(
@@ -67,10 +67,11 @@ fn an_install_that_hits_the_time_limit_offers_the_command_to_copy() {
 
 #[test]
 fn pi_has_no_install_command() {
-    let state = install_ended(Harness::Pi, InstallWay::Homebrew, ended(EndKind::Stopped));
+    let lost = ended(EndKind::Lost("its task is gone".to_owned()));
+    let state = install_ended(Harness::Pi, InstallWay::Homebrew, lost);
 
     let Some(InstallState::Failed { command, .. }) = state else {
-        panic!("a stopped install fails");
+        panic!("a lost install fails");
     };
     assert_eq!(command, "");
 }

@@ -223,6 +223,22 @@ pub struct RepoRule {
     pub settings: RepoLayer,
 }
 
+impl UserConfig {
+    /// Returns the value `key` reads from the last of `repositoryRules` that
+    /// applies to the Project at `path` and sets it, `None` when none does.
+    pub fn rule_value<'a, T>(
+        &'a self,
+        path: &Path,
+        key: impl Fn(&'a RepoLayer) -> Option<T>,
+    ) -> Option<T> {
+        self.repository_rules
+            .iter()
+            .rev()
+            .filter(|rule| rule.applies_to(path))
+            .find_map(|rule| key(&rule.settings))
+    }
+}
+
 impl RepoRule {
     /// Whether the rule applies to the repository at `path`.
     #[must_use]

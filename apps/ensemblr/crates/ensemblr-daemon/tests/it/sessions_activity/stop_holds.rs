@@ -3,7 +3,7 @@
 
 use crate::support::PATIENCE;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_core::SessionId;
@@ -14,7 +14,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TurnFailure};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{Failure, NewSession, Request, Response, SessionState};
 
-use super::{Fixture, entries, marked, start, world};
+use super::{entries, marked, running, world};
 
 /// A `claude` whose turn runs until it is interrupted. The marker files
 /// beside it choose what it does then:
@@ -143,20 +143,6 @@ async fn send(
     assert!(matches!(response, Response::Sent { .. }), "{response:?}");
 }
 
-/// A Session on the fixture with the `markers` files beside it, its first
-/// turn running.
-async fn running(markers: &[&str]) -> (Fixture, InProcess, PathBuf, SessionId) {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    for marker in markers {
-        fs::write(bin.join(marker), "").unwrap();
-    }
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
-    (fixture, daemon, bin, session)
-}
-
 /// Whether `entries` record a prompt that says `said`.
 fn prompted(entries: &[TimelineEntry], said: &str) -> bool {
     entries
@@ -202,12 +188,7 @@ fn says(kind: &EntryKind, said: &str) -> bool {
 
 #[tokio::test]
 async fn a_run_claude_starts_by_itself_after_a_stop_is_stopped_without_a_second_notice() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    fs::write(bin.join("late-run"), "").unwrap();
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["late-run"]).await;
 
     stop(&daemon, session).await;
 
@@ -229,12 +210,7 @@ async fn a_run_claude_starts_by_itself_after_a_stop_is_stopped_without_a_second_
 
 #[tokio::test]
 async fn a_stop_before_claude_starts_the_turn_is_repeated_when_it_does() {
-    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
-    let bin = fixture.temp.path().join("bin");
-    fs::write(bin.join("early"), "").unwrap();
-    let session = start(&daemon, workspace, "claude-code/opus", "work")
-        .await
-        .id;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["early"]).await;
 
     stop(&daemon, session).await;
 
@@ -290,7 +266,7 @@ async fn a_stop_while_the_session_starts_stops_its_first_message() {
 
 #[tokio::test]
 async fn a_message_sent_while_the_stopped_turn_ends_goes_ahead_of_what_the_stop_held() {
-    let (_fixture, daemon, bin, session) = running(&["hold-stopped"]).await;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["hold-stopped"]).await;
     send(&daemon, session, "later", SendHow::Queue, None).await;
     stop(&daemon, session).await;
 
@@ -305,7 +281,7 @@ async fn a_message_sent_while_the_stopped_turn_ends_goes_ahead_of_what_the_stop_
 
 #[tokio::test]
 async fn a_message_sent_while_an_unasked_run_ends_is_sent_once_it_has() {
-    let (_fixture, daemon, bin, session) = running(&["late-run", "hold-late"]).await;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["late-run", "hold-late"]).await;
     stop(&daemon, session).await;
     lines_reach(&bin.join("interrupts"), 2).await;
 
@@ -319,7 +295,7 @@ async fn a_message_sent_while_an_unasked_run_ends_is_sent_once_it_has() {
 
 #[tokio::test]
 async fn a_queued_message_sent_now_while_the_stopped_turn_ends_is_sent_once_it_has() {
-    let (_fixture, daemon, bin, session) = running(&["hold-stopped"]).await;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["hold-stopped"]).await;
     let chosen = PromptId::from_uuid(uuid::Uuid::now_v7());
     send(&daemon, session, "first queued", SendHow::Queue, None).await;
     send(&daemon, session, "chosen", SendHow::Queue, Some(chosen)).await;
@@ -342,7 +318,7 @@ async fn a_queued_message_sent_now_while_the_stopped_turn_ends_is_sent_once_it_h
 
 #[tokio::test]
 async fn an_approval_waiting_at_a_stop_cant_be_allowed_afterwards() {
-    let (_fixture, daemon, bin, session) = running(&["approval", "hold-stopped"]).await;
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["approval", "hold-stopped"]).await;
     let asked = timeline_with(&daemon, session, |kind| {
         matches!(kind, EntryKind::ApprovalRequested { .. })
     })

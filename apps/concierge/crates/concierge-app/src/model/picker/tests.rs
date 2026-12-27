@@ -1,7 +1,7 @@
 use concierge_client::{HarnessModels, ModelOption};
 use concierge_core::{Harness, ThinkingLevel};
 
-use super::{Facts, picker_data};
+use super::{Facts, mark, picker_data};
 use crate::model::harness::ModelLists;
 
 fn model(value: &str, name: &str, levels: Option<&[ThinkingLevel]>) -> ModelOption {
@@ -97,4 +97,17 @@ fn before_the_daemon_lists_harnesses_the_tasks_own_is_shown() {
         data.empty.as_deref(),
         Some("The models show up once Claude has started.")
     );
+}
+
+#[test]
+fn every_harness_has_a_mark_the_app_bundles() {
+    use gpui::AssetSource as _;
+
+    for harness in Harness::ALL {
+        let path = mark(harness).path();
+        assert!(
+            crate::ui::assets::Assets.load(path).unwrap().is_some(),
+            "{path}"
+        );
+    }
 }

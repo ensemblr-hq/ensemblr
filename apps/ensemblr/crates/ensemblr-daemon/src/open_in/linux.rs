@@ -320,14 +320,9 @@ pub(super) fn remote_argv(
 ) -> Result<Vec<String>, super::remote::Refused> {
     let editor =
         super::remote::editor(&found.target.id).ok_or(super::remote::Refused::Malformed)?;
-    let program = desktop_entry::exec_words(&found.entry, &found.file)
-        .into_iter()
-        .next()
-        .ok_or(super::remote::Refused::Malformed)?;
     let address = super::remote::address(editor, remote, false)?;
-    let mut argv = vec![program];
-    argv.extend(super::remote::words(editor, address));
-    Ok(argv)
+    super::remote::entry_argv(editor, &found.entry, &found.file, address)
+        .ok_or(super::remote::Refused::Malformed)
 }
 
 /// The argv that opens `folder` in `found`, a program that runs in a

@@ -30,6 +30,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 use super::permission::{Permission, guidance};
+use super::session::whole;
 use crate::backend::BackendError;
 use crate::frame::{self, FrameError, PixelFormat, RawFrame};
 
@@ -173,22 +174,10 @@ fn capture(
 }
 
 /// The size of the picture of a display `points` big at `scale` pixels a
-/// point: its pixels, scaled down to [`frame::MAX_EDGE`].
+/// point: its pixels, scaled down to [`frame::MAX_EDGE`]. Returns the width
+/// and height.
 fn picture_size(points: CGSize, scale: f64) -> (u32, u32) {
-    let pixels = |edge: f64| {
-        let pixels = (edge * scale.max(1.0)).round();
-        if pixels.is_finite() && pixels >= 1.0 && pixels <= f64::from(u32::MAX) {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "checked to be a whole number inside u32"
-            )]
-            let pixels = pixels as u32;
-            pixels
-        } else {
-            1
-        }
-    };
+    let pixels = |edge: f64| whole(edge * scale.max(1.0));
     frame::scaled_size(pixels(points.width), pixels(points.height))
 }
 

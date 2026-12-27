@@ -162,7 +162,7 @@ impl Review {
             records: records::Records::default(),
             changes: changes::Changes::new(config),
             comments: comments::Comments::default(),
-            forge: forge::Monitor::new(config),
+            forge: forge::Monitor::new(),
             hosts: crate::forge::Hosts::default(),
             merge: merge::Merges::new(),
         }
@@ -170,6 +170,7 @@ impl Review {
 }
 
 /// Answers the one-off review `request` against the daemon's `shared` state.
+/// The connection sends a subscription to `subscribe` instead.
 ///
 /// # Errors
 ///
@@ -179,7 +180,6 @@ pub(crate) async fn handle(
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
     match request {
-        // The connection sends these to `subscribe`.
         ReviewRequest::SubscribeChanges { .. }
         | ReviewRequest::SubscribeFiles { .. }
         | ReviewRequest::SubscribeReview { .. }
@@ -205,7 +205,6 @@ pub(crate) async fn handle(
         | ReviewRequest::SetTodoDone { .. }
         | ReviewRequest::RemoveTodo { .. }) => comments::handle(shared, request).await,
         request @ (ReviewRequest::RefreshPullRequest { .. }
-        | ReviewRequest::AppFocused { .. }
         | ReviewRequest::SetChecksWant { .. }
         | ReviewRequest::AppVisibility { .. }
         | ReviewRequest::Push { .. }
@@ -320,7 +319,8 @@ pub(crate) fn stopping(shared: &Shared) {
 /// while it is watched): All files and Changes subscribers, relocation,
 /// the PR monitor's push trigger, the Checks feed and the sidebar's pull
 /// request hear of it, and with moved refs the child worktrees, which may be
-/// ahead of and behind the root by other counts.
+/// ahead of and behind the root by other counts, and the Issue links, which go
+/// by the `origin`.
 pub(crate) fn worktree_changed(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -338,6 +338,7 @@ pub(crate) fn worktree_changed(
     forge::observe(shared, workspace, batch);
     forge::worktree_changed(shared, workspace, batch.refs || batch.rescan);
     if batch.refs {
+        crate::integrations::links::refs_moved(shared, workspace);
         workspaces::children::refresh_soon(shared, workspace);
     }
 }

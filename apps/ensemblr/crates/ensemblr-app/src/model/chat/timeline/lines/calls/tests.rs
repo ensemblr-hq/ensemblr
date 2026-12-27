@@ -201,6 +201,10 @@ fn a_streaming_input_shows_its_fields_as_far_as_they_got() {
         partial_input(r#"{"file_path": "src/a \"b\".rs", "old_"#),
         json!({"file_path": "src/a \"b\".rs"})
     );
+    assert_eq!(
+        partial_input(r#"{"command": "printf 'a\\n'\nls \"#),
+        json!({"command": "printf 'a\\n'\nls \\"}),
+    );
     assert_eq!(partial_input("{"), json!({}));
 }
 

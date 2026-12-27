@@ -273,12 +273,6 @@ fn an_init_counts_each_servers_tools_and_keeps_what_was_known() {
 
 #[test]
 fn pi_and_the_fake_harness_follow_their_own_rules() {
-    // Pi reports no servers of its own: nothing is listed, nothing locked.
-    assert_eq!(
-        of_status(HarnessId::Pi, &[], &ConnectorChoices::new()),
-        Vec::new()
-    );
-    // The fake stands in for Claude Code: its Connectors can be set.
     let choices = ConnectorChoices::from([("docs".to_owned(), ConnectorSetting::Off)]);
     assert_eq!(rules(HarnessId::Fake, &choices).len(), 1);
     assert_eq!(rules(HarnessId::Pi, &choices).len(), 1);

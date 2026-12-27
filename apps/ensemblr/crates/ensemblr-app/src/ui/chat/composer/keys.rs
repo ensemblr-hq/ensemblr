@@ -12,6 +12,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::followup::SendHow;
 use gpui::{ClipboardEntry, Context, Focusable as _, Window};
 use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, OutdentInline, Paste};
+use percent_encoding::percent_decode_str;
 
 use super::ComposerView;
 use crate::model::chat::SendKey;
@@ -184,48 +185,24 @@ impl ComposerView {
     }
 }
 
-/// The files a `text/uri-list` copied as text names (a file manager's copy
-/// on Linux arrives so, `docs/gpui.md` §Clipboard): every line a
-/// `file://` URI, or nothing.
+/// The files `text`, a `text/uri-list` copied as text, names (a file
+/// manager's copy on Linux arrives so, `docs/gpui.md` §Clipboard): every
+/// line a `file://` URI, or nothing. Returns their paths.
 // shortcut: plain absolute paths stay text, as they may be meant as text;
 // read the clipboard's `text/uri-list` itself (Concierge's clipboard.rs)
 // if file managers that copy bare paths turn out common.
 fn file_uris(text: &str) -> Vec<PathBuf> {
-    let lines: Vec<&str> = text
-        .lines()
+    text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .collect();
-    if lines.is_empty() || !lines.iter().all(|line| line.starts_with("file://")) {
-        return Vec::new();
-    }
-    lines
-        .into_iter()
-        .filter_map(|line| line.strip_prefix("file://"))
-        .map(|path| PathBuf::from(unescape(path)))
-        .collect()
-}
-
-/// A URI's `%XX` escapes undone.
-fn unescape(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while let Some(&byte) = bytes.get(at) {
-        let escaped = (byte == b'%')
-            .then(|| bytes.get(at + 1..at + 3))
-            .flatten()
-            .and_then(|hex| std::str::from_utf8(hex).ok())
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-        if let Some(decoded) = escaped {
-            out.push(decoded);
-            at += 3;
-        } else {
-            out.push(byte);
-            at += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+        .map(|line| {
+            let path = line.strip_prefix("file://")?;
+            Some(PathBuf::from(
+                percent_decode_str(path).decode_utf8_lossy().as_ref(),
+            ))
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

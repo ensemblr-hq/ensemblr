@@ -72,9 +72,10 @@ impl MainWindow {
                 Some(settings.clone().into_any_element())
             }
             View::Onboarding => {
-                let onboarding = self.overlays.onboarding.get_or_insert_with(|| {
-                    cx.new(|cx| OnboardingView::new(app, layout, window, cx))
-                });
+                let onboarding = self
+                    .overlays
+                    .onboarding
+                    .get_or_insert_with(|| cx.new(|cx| OnboardingView::new(app, cx)));
                 Some(onboarding.clone().into_any_element())
             }
             View::Workspace | View::Board | View::History | View::Issues => None,

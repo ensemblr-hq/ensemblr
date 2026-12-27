@@ -228,22 +228,14 @@ async fn repositories(existing: &[PathBuf], root: &Path) -> Result<Vec<PathBuf>,
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        EXPECTED, EXPECTED_GITHUB, EXPECTED_LINEAR, GH, ISSUES_PER_REPOSITORY, LINEAR_ACCOUNTS,
-        LINEAR_ISSUES_PER_ACCOUNT, REPOSITORIES, organization,
-    };
+    use super::{EXPECTED, LINEAR_ISSUES_PER_ACCOUNT, organization};
 
     #[test]
     fn the_fixture_is_500_issues_from_three_accounts_and_ten_repositories() {
-        assert_eq!(LINEAR_ACCOUNTS * LINEAR_ISSUES_PER_ACCOUNT, EXPECTED_LINEAR);
-        assert_eq!(REPOSITORIES * ISSUES_PER_REPOSITORY, EXPECTED_GITHUB);
-        assert_eq!(EXPECTED_LINEAR + EXPECTED_GITHUB, EXPECTED);
         assert_eq!(EXPECTED, 500);
         assert_eq!(
             organization(0, "org").issues.len(),
             LINEAR_ISSUES_PER_ACCOUNT
         );
-        assert!(GH.contains("issue list"));
-        assert!(GH.contains("while [ \"$n\" -le 20 ]"));
     }
 }

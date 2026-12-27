@@ -9,7 +9,9 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use ensemblr_client::{FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo};
+use ensemblr_client::{
+    ClientError, FileMatch, FileMatches, IndexState, SEARCH_MAX, SessionDetail, SlashCommandInfo,
+};
 use ensemblr_core::HarnessId;
 use ensemblr_lang::Msg;
 use gpui::{Context, SharedString};
@@ -62,8 +64,13 @@ impl Popup {
 }
 
 impl ComposerState {
-    /// Opens, moves or closes the popup for the word at `cursor` of
-    /// `text`.
+    /// Opens, moves or closes the popup for the word at `cursor` of `text`,
+    /// outside the attachments' `tokens`, telling `cx`.
+    ///
+    /// The `@` rows the last query found stay until the next answer, and with no
+    /// daemon to ask it says so rather than draw nothing. `/` lists commands again
+    /// when the picked Harness changed since the last answer, as when the catalogue
+    /// lands or the user picks another model.
     pub(super) fn follow_caret(
         &mut self,
         text: &str,
@@ -71,12 +78,17 @@ impl ComposerState {
         tokens: &[Range<usize>],
         cx: &mut Context<'_, Self>,
     ) {
-        let trigger = composer::trigger_at(text, cursor, tokens, self.tray.is_empty())
-            .filter(|trigger| self.dismissed_at() != Some(trigger.at));
-        let Some(trigger) = trigger else {
+        let Some(trigger) = composer::trigger_at(text, cursor, tokens, self.tray.is_empty()) else {
             self.close_popup(cx);
             return;
         };
+        if self.dismissed == Some(trigger.at) {
+            self.search = None;
+            if self.popup.take().is_some() {
+                cx.notify();
+            }
+            return;
+        }
         if self
             .popup
             .as_ref()
@@ -85,7 +97,6 @@ impl ComposerState {
             return;
         }
         let (items, index) = match trigger.sigil {
-            // The rows the last query found stay until the next answer.
             Sigil::Files => {
                 let kept = self
                     .popup
@@ -97,7 +108,6 @@ impl ComposerState {
                     let (files, index) = kept.unwrap_or_default();
                     (with_chats(chats, files), index)
                 } else {
-                    // No daemon to ask: say so rather than draw nothing.
                     let failed = vec![PopupItem::Note(words::SEARCH_FAILED)];
                     (with_chats(chats, failed), None)
                 }
@@ -107,8 +117,6 @@ impl ComposerState {
                     .popup
                     .as_ref()
                     .is_none_or(|popup| popup.trigger.sigil != Sigil::Commands);
-                // The picked Harness changed since the last answer, as when
-                // the catalogue lands or the user picks another model.
                 let harness = self.commands_harness(cx);
                 let other = self
                     .offered_commands
@@ -191,11 +199,7 @@ impl ComposerState {
         true
     }
 
-    /// Where the popup Escape closed starts, while the word is there.
-    const fn dismissed_at(&self) -> Option<usize> {
-        self.dismissed
-    }
-
+    /// Forgets the word Escape closed and closes the popup, telling `cx`.
     fn close_popup(&mut self, cx: &mut Context<'_, Self>) {
         self.dismissed = None;
         self.search = None;
@@ -208,9 +212,7 @@ impl ComposerState {
     /// the daemon says its Harness offers here, so a draft lists them too.
     fn commands(&self, query: &str, cx: &Context<'_, Self>) -> Vec<PopupItem> {
         let own = self
-            .timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
+            .detail(cx)
             .map(|detail| detail.commands.clone())
             .unwrap_or_default();
         let commands = if own.is_empty() {
@@ -238,6 +240,13 @@ impl ComposerState {
         }
     }
 
+    /// Returns what the tab's Session waits on and offers, once `cx` has it.
+    pub(super) fn detail<'cx>(&self, cx: &'cx gpui::App) -> Option<&'cx SessionDetail> {
+        self.timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+    }
+
     /// The Harness whose commands the tab lists: its Session's, else the
     /// one its model picker shows; `None` until the catalogue names it,
     /// which the daemon reads as the one a new Session opens on.
@@ -259,9 +268,7 @@ impl ComposerState {
     /// offline.
     fn list_commands(&mut self, cx: &mut Context<'_, Self>) {
         let listed = self
-            .timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
+            .detail(cx)
             .is_some_and(|detail| !detail.commands.is_empty());
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (
@@ -343,32 +350,50 @@ impl ComposerState {
                 .run(async move { client.search_files(workspace, query, SEARCH_MAX).await })
                 .await;
             let _closed = this.update(cx, |this, cx| {
-                if this.searches != generation {
-                    return;
+                if this.searches == generation {
+                    this.files_searched(found, cx);
                 }
-                let Some(query) = this.popup.as_ref().map(|popup| popup.trigger.query.clone())
-                else {
-                    return;
-                };
-                let chats = this.chat_rows(&query, cx);
-                let Some(popup) = this.popup.as_mut() else {
-                    return;
-                };
-                let (files, index) = match found {
-                    Some(Ok(found)) => files_found(found),
-                    Some(Err(error)) => {
-                        tracing::warn!(%error, "couldn't search the Workspace's files");
-                        (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
-                    }
-                    None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
-                };
-                popup.items = with_chats(chats, files);
-                popup.index = index;
-                popup.selected = 0;
-                cx.notify();
             });
         }));
         true
+    }
+
+    /// The file index answered the latest `@` search with `found` (`None`:
+    /// it couldn't be asked): an open `@` popup shows it, telling `cx`.
+    ///
+    /// # Remarks
+    ///
+    /// The sigil is checked because moving the caret into a `#` or `/` word
+    /// starts no new `@` search, so the old one is still the latest.
+    pub(crate) fn files_searched(
+        &mut self,
+        found: Option<Result<FileMatches, ClientError>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(query) = self
+            .popup
+            .as_ref()
+            .filter(|popup| popup.trigger.sigil == Sigil::Files)
+            .map(|popup| popup.trigger.query.clone())
+        else {
+            return;
+        };
+        let chats = self.chat_rows(&query, cx);
+        let Some(popup) = self.popup.as_mut() else {
+            return;
+        };
+        let (files, index) = match found {
+            Some(Ok(found)) => files_found(found),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "couldn't search the Workspace's files");
+                (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
+            }
+            None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
+        };
+        popup.items = with_chats(chats, files);
+        popup.index = index;
+        popup.selected = 0;
+        cx.notify();
     }
 
     /// The Workspace's other Sessions `@` lists for `query`: all but the

@@ -11,23 +11,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::support::settings;
 use crate::support::{Fixture, add_project, create, git, list, new_workspace};
 use ensemblr_core::root::{ManagedDir, RootProblem, RootSource, RootVerdict};
-use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::settings::{
     SettingsFailure, SettingsNotice, SettingsRequest, SettingsResponse,
 };
-use ensemblr_protocol::{Failure, Notice, Request, Response, SourceRequest, WorkState};
-
-async fn settings(
-    daemon: &InProcess,
-    request: SettingsRequest,
-) -> Result<SettingsResponse, Failure> {
-    match daemon.request(Request::Settings(request)).await? {
-        Response::Settings(response) => Ok(response),
-        other => panic!("not a settings answer: {other:?}"),
-    }
-}
+use ensemblr_protocol::{Failure, Notice, SourceRequest, WorkState};
 
 /// The worktree folders under `root`'s `workspaces/demo/`.
 fn worktrees(root: &Path) -> Vec<PathBuf> {

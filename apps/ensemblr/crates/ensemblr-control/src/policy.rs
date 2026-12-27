@@ -310,7 +310,7 @@ pub fn withheld(audience: &Audience, op: Op, spelling: Spelling) -> Result<(), E
     let refusal =
         if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
             format!(
-                "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's six \
+                "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's own \
              ops. Mint a Concierge Task token and call it with that.",
                 named(op, spelling)
             )
@@ -349,6 +349,21 @@ mod tests {
         withheld(&audience, op, Spelling::Mcp)
             .err()
             .map(|envelope| envelope.code)
+    }
+
+    #[test]
+    fn the_bridge_is_refused_without_a_count_of_its_ops() {
+        let bridge = Audience {
+            kind: AudienceKind::Bridge,
+            ..ROOT
+        };
+        let refused = withheld(&bridge, Op::ListModels, Spelling::Mcp).unwrap_err();
+        assert_eq!(refused.code, Code::DeniedScope);
+        let message = format!("{refused:?}");
+        assert!(
+            message.contains("takes only the Bridge's own ops"),
+            "{message}"
+        );
     }
 
     #[test]

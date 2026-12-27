@@ -8,6 +8,7 @@
 )]
 
 use crate::support::PATIENCE;
+use crate::support::until;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -15,10 +16,12 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use concierge_client::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Client, HarnessStatus, SignInMethod,
-    SignInProgress,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Client, ClientError, FixAction,
+    HarnessFix, HarnessStatus, SignInMethod, SignInProgress,
 };
+use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
+use ensemblr_base::ClaudeSignInFailure;
 use ensemblr_claude::Cli;
 use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
@@ -107,28 +110,44 @@ impl Setup {
         .unwrap()
     }
 
+    /// Has the daemon start `claude auth login` for `method`, returning the
+    /// client's answer.
+    async fn sign_in(&self, method: SignInMethod) -> Result<(), ClientError> {
+        self.fix_claude(FixAction::SignIn { method }).await
+    }
+
+    /// Stops the sign-in the daemon started for Claude Code, returning the
+    /// client's answer.
+    async fn cancel_sign_in(&self) -> Result<(), ClientError> {
+        self.fix_claude(FixAction::StopSignIn).await
+    }
+
+    /// Asks the daemon to carry out `action` for Claude Code, returning the
+    /// client's answer.
+    async fn fix_claude(&self, action: FixAction) -> Result<(), ClientError> {
+        self.client
+            .fix_harness(HarnessFix {
+                harness: Harness::ClaudeCode,
+                action,
+            })
+            .await
+    }
+
     async fn check(&self) -> ClaudeCheck {
         self.client.check_setup().await.unwrap().claude
     }
 
     /// Checks until `done` holds of the check.
     async fn check_until(&self, done: impl Fn(&ClaudeCheck) -> bool) -> ClaudeCheck {
-        timeout(PATIENCE, async {
-            loop {
-                let check = self.check().await;
-                if done(&check) {
-                    return check;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
+        until("Claude Code's setup check", || async {
+            Some(self.check().await).filter(&done)
         })
         .await
-        .unwrap()
     }
 }
 
 /// Waits until the process `pid` is gone.
-async fn gone(pid: &str) {
+pub(crate) async fn gone(pid: &str) {
     timeout(PATIENCE, async {
         while Command::new("kill")
             .args(["-0", pid])
@@ -183,12 +202,8 @@ async fn the_setup_check_carries_codex_and_pi_beside_claude_code() {
     assert_eq!(
         found,
         [
-            (
-                concierge_core::Harness::Codex,
-                HarnessStatus::Missing,
-                false
-            ),
-            (concierge_core::Harness::Pi, HarnessStatus::Missing, false),
+            (Harness::Codex, HarnessStatus::Missing, false),
+            (Harness::Pi, HarnessStatus::Missing, false),
         ]
     );
 }
@@ -222,17 +237,14 @@ async fn the_diagnostics_leave_out_who_the_account_is() {
     );
 }
 
+/// The fake `claude` signs in a moment after it starts, as Claude Code does
+/// once the user is done in the browser.
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_in_runs_claude_auth_login_until_claude_code_is_signed_in() {
-    // Claude Code signs in once the user is done in the browser.
     let setup = Setup::with_claude("2.1.296", "sleep 0.3; touch \"$dir/signed-in\"").await;
     assert_eq!(setup.check().await.status, ClaudeStatus::LoggedOut);
 
-    setup
-        .client
-        .sign_in_claude(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let waiting = setup.check().await;
     let signed_in = setup
         .check_until(|check| check.status == ClaudeStatus::Ready && check.sign_in.is_none())
@@ -259,15 +271,11 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
     let setup =
         Setup::with_claude("2.1.296", "echo 'OAuth error: access denied' >&2; exit 1").await;
 
-    setup
-        .client
-        .sign_in_claude(SignInMethod::Console)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Console).await.unwrap();
     let failed = setup
         .check_until(|check| matches!(check.sign_in, Some(SignInProgress::Failed { .. })))
         .await;
-    setup.client.cancel_sign_in().await.unwrap();
+    setup.cancel_sign_in().await.unwrap();
 
     assert_eq!(
         failed.sign_in,
@@ -276,6 +284,10 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
             message: "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth \
                       error: access denied)"
                 .to_owned(),
+            why: Some(ClaudeSignInFailure::Ended {
+                code: Some(1),
+                said: "OAuth error: access denied".to_owned(),
+            }),
             lines: vec!["OAuth error: access denied".to_owned()],
         })
     );
@@ -293,13 +305,9 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
 async fn cancelling_a_sign_in_stops_claude_auth_login() {
     let setup = Setup::with_claude("2.1.296", WAITS).await;
 
-    setup
-        .client
-        .sign_in_claude(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let pid = setup.login_pid().await;
-    setup.client.cancel_sign_in().await.unwrap();
+    setup.cancel_sign_in().await.unwrap();
     gone(&pid).await;
 
     let check = setup.check().await;
@@ -307,14 +315,33 @@ async fn cancelling_a_sign_in_stops_claude_auth_login() {
     assert_eq!(check.status, ClaudeStatus::LoggedOut);
 }
 
+/// `claude` can go between the daemon's start and the sign-in, as an uninstall
+/// takes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_gone_since_the_daemon_started_says_why_the_sign_in_did_not_start() {
+    let setup = Setup::with_claude("2.1.296", "exit 0").await;
+    let program = setup.path("claude");
+    fs::remove_file(&program).unwrap();
+
+    let refused = setup.sign_in(SignInMethod::Subscription).await;
+
+    let Err(ClientError::Daemon(failure)) = refused else {
+        panic!("a sign-in that can't start is refused: {refused:?}");
+    };
+    let program = program.display().to_string();
+    let detail = std::io::Error::from_raw_os_error(2).to_string();
+    assert_eq!(failure.message, format!("Couldn't run {program}: {detail}"));
+    assert_eq!(
+        failure.sign_in,
+        Some(ClaudeSignInFailure::NotLaunched { program, detail })
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_in_without_a_claude_is_refused() {
     let setup = Setup::start(tempfile::tempdir().unwrap(), None, ClaudeSearch::Off).await;
 
-    let refused = setup
-        .client
-        .sign_in_claude(SignInMethod::Subscription)
-        .await;
+    let refused = setup.sign_in(SignInMethod::Subscription).await;
 
     assert!(refused.is_err());
     assert_eq!(setup.check().await.status, ClaudeStatus::Missing);
@@ -345,14 +372,9 @@ async fn a_daemon_without_claude_finds_one_installed_later_and_restarts_to_use_i
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_still_waiting_stops_once_claude_code_is_signed_in_another_way() {
     let setup = Setup::with_claude("2.1.296", WAITS).await;
-    setup
-        .client
-        .sign_in_claude(SignInMethod::Subscription)
-        .await
-        .unwrap();
+    setup.sign_in(SignInMethod::Subscription).await.unwrap();
     let pid = setup.login_pid().await;
 
-    // The user signed in from a terminal instead.
     fs::write(setup.path("signed-in"), "").unwrap();
     let check = setup.check().await;
     gone(&pid).await;
@@ -366,7 +388,7 @@ async fn a_second_sign_in_replaces_the_one_waiting() {
     let setup = Setup::with_claude("2.1.296", "sleep 1; touch \"$dir/finished$3\"").await;
 
     for method in [SignInMethod::Subscription, SignInMethod::Console] {
-        setup.client.sign_in_claude(method).await.unwrap();
+        setup.sign_in(method).await.unwrap();
     }
     let check = setup.check().await;
     sleep(Duration::from_millis(1500)).await;

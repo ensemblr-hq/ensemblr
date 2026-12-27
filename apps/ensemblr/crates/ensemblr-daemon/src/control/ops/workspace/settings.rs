@@ -21,14 +21,15 @@ use serde_json::{Map, Value, json};
 use crate::shared::Shared;
 
 /// Routes the settings', the gate's and the retired ops: the
-/// last of the router's areas, so it answers any op left.
+/// last of the router's areas, so it answers any op left. `args` is the
+/// call `origin` made of the daemon in `shared`. The other areas route the
+/// rest first.
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Reply {
     match args {
         Args::RecallMemory(_) => Err(memory_retired()),
-        Args::GetAppSettings(_) => Ok(app_settings(shared)),
+        Args::GetAppSettings(_) => Ok(sections(shared, &SECTIONS)),
         Args::UpdateAppSettings(args) => update_app_settings(shared, args).await,
         Args::CheckPlanModeTool(args) => Ok(check_plan_mode_tool(shared, origin, args)),
-        // The other areas route the rest first.
         _ => Err(Envelope::new(
             Code::Internal,
             "Ensemblr routed this call nowhere. Retry once; if it fails again, tell the user.",
@@ -54,11 +55,6 @@ pub(super) fn memory_retired() -> Envelope {
         "Recalling memory is retired: what Ensemblr remembers about a Project is the \
          Concierge's Project Memory now. Work from the workspace and its files instead.",
     )
-}
-
-/// `get_app_settings`: the editable sections of `app`, as resolved now.
-pub(super) fn app_settings(shared: &Shared) -> Value {
-    sections(shared, &SECTIONS)
 }
 
 /// `sections` of `app` as resolved now, each key an agent may read.

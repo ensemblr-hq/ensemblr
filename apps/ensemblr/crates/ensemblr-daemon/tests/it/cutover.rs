@@ -3,7 +3,7 @@
     reason = "a broken synthetic cutover fixture should fail at the exact assertion"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, new_workspace};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
@@ -18,7 +18,9 @@ use ensemblr_client::settings::Followed;
 use ensemblr_client::{Client, connect_or_start_for_desktop};
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::cutover::{CutoverPathProblem, CutoverSkipReason, CutoverVerdict};
+use ensemblr_core::cutover::{
+    CutoverFingerprint, CutoverPathProblem, CutoverSkipReason, CutoverVerdict,
+};
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_core::root::{RootProblem, RootVerdict};
@@ -98,14 +100,6 @@ async fn dry_run(daemon: &InProcess) -> ensemblr_core::cutover::CutoverPlan {
 #[tokio::test]
 async fn dry_run_is_pure_deterministic_and_explicit() {
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
-    let _shared_fixture_parts = (
-        &fixture.malformed_config,
-        &fixture.singleton_lock,
-        &fixture.electron_dir,
-        &fixture.fake_proc,
-        &fixture.workspaces,
-        &fixture.harness,
-    );
     let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let before = fixture.manifest().unwrap();
     let outside_before = fixture.outside_manifest().unwrap();
@@ -372,10 +366,7 @@ async fn linked_checkouts_under_repos_cannot_become_projects() {
             assert_eq!(names, [main_name]);
         }
         daemon
-            .request(Request::Cutover(CutoverRequest::ApplyReview {
-                confirmed_root: root,
-                fingerprint: plan.fingerprint,
-            }))
+            .request(apply_request(root, plan.fingerprint))
             .await
             .unwrap();
         daemon.close();
@@ -513,10 +504,10 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     let before_refusal = fixture.manifest().unwrap();
 
     let stale = daemon
-        .request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: reviewed.fingerprint,
-        }))
+        .request(apply_request(
+            fixture.places.root.clone(),
+            reviewed.fingerprint,
+        ))
         .await;
     let Err(Failure::Cutover(CutoverFailure::StalePlan { expected, actual })) = stale else {
         panic!("stale apply answered {stale:?}");
@@ -532,10 +523,7 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
     let plan = dry_run(&daemon).await;
     let before_apply = fixture.manifest().unwrap();
     let applied = daemon
-        .request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: plan.fingerprint,
-        }))
+        .request(apply_request(fixture.places.root.clone(), plan.fingerprint))
         .await
         .unwrap();
     assert!(matches!(
@@ -577,10 +565,10 @@ async fn apply_checks_the_exact_rescan_and_a_repeat_is_idempotent() {
 
     let repeat = dry_run(&daemon).await;
     let repeated = daemon
-        .request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: repeat.fingerprint,
-        }))
+        .request(apply_request(
+            fixture.places.root.clone(),
+            repeat.fingerprint,
+        ))
         .await
         .unwrap();
     assert!(matches!(
@@ -607,14 +595,10 @@ fn names(folder: &Path) -> BTreeSet<OsString> {
 /// Cuts a Workspace of `project` from its default branch.
 async fn cut(daemon: &InProcess, project: ProjectId) {
     daemon
-        .request(Request::CreateWorkspace(ensemblr_protocol::NewWorkspace {
-            id: None,
+        .request(Request::CreateWorkspace(new_workspace(
             project,
-            source: ensemblr_protocol::SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        }))
+            ensemblr_protocol::SourceRequest::DefaultBranch,
+        )))
         .await
         .unwrap();
 }
@@ -628,7 +612,8 @@ async fn a_cutover_keeps_a_projects_own_folder_and_a_folder_a_restore_returns_to
     let workspaces = fixture.places.root.join("workspaces");
     let gamma = &fixture.repositories[2];
     let theirs = workspaces.join("demo/theirs");
-    git_text(
+    fixture_git(
+        &fixture,
         gamma,
         &[
             "worktree",
@@ -638,16 +623,11 @@ async fn a_cutover_keeps_a_projects_own_folder_and_a_folder_a_restore_returns_to
             "theirs",
             theirs.to_str().unwrap(),
         ],
-        fixture.command_environment(),
-    )
-    .unwrap();
+    );
     let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let plan = dry_run(&daemon).await;
     daemon
-        .request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: plan.fingerprint,
-        }))
+        .request(apply_request(fixture.places.root.clone(), plan.fingerprint))
         .await
         .unwrap();
     let Response::Projects { projects } = daemon.request(Request::ListProjects).await.unwrap()
@@ -691,12 +671,11 @@ async fn a_cutover_keeps_a_projects_own_folder_and_a_folder_a_restore_returns_to
         .unwrap();
     let _ = fs::remove_dir(workspaces.join("demo"));
     let demo = fixture.places.root.join("repos/demo");
-    git_text(
+    fixture_git(
+        &fixture,
         gamma,
         &["clone", "--quiet", ".", demo.to_str().unwrap()],
-        fixture.command_environment(),
-    )
-    .unwrap();
+    );
     let Response::Project { project } = daemon
         .request(Request::AddProject { path: demo })
         .await
@@ -718,10 +697,7 @@ async fn simultaneous_apply_requests_are_serialized_around_the_rescan_and_writes
     let fixture = LegacyRoot::build(ConfigCase::Valid).unwrap();
     let daemon = InProcess::open(config(&fixture, UpdatePolicy::SelfUpdating)).unwrap();
     let plan = dry_run(&daemon).await;
-    let request = Request::Cutover(CutoverRequest::ApplyReview {
-        confirmed_root: fixture.places.root.clone(),
-        fingerprint: plan.fingerprint,
-    });
+    let request = apply_request(fixture.places.root.clone(), plan.fingerprint);
 
     let (one, two) = tokio::join!(daemon.request(request.clone()), daemon.request(request));
     let answers = [one, two];
@@ -767,10 +743,7 @@ async fn apply_refuses_a_path_swap_before_any_daemon_write() {
 
     assert!(matches!(
         daemon
-            .request(Request::Cutover(CutoverRequest::ApplyReview {
-                confirmed_root: fixture.places.root.clone(),
-                fingerprint: plan.fingerprint,
-            }))
+            .request(apply_request(fixture.places.root.clone(), plan.fingerprint))
             .await,
         Err(Failure::Cutover(CutoverFailure::StalePlan { .. }))
     ));
@@ -889,7 +862,7 @@ async fn review_scan_does_not_block_settings_or_decline() {
     let concurrent = async {
         signal.wait().await;
         let completed = timeout(PATIENCE, async {
-            let saved = daemon.request(language_patch()).await;
+            let saved = daemon.request(language_patch("fr")).await;
             let declined = daemon
                 .request(Request::Cutover(CutoverRequest::Decline))
                 .await;
@@ -923,10 +896,7 @@ async fn project_discovery_timeout_releases_settings() {
     signal.arm_after_scan();
     let result = timeout(
         PATIENCE,
-        daemon.request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: plan.fingerprint,
-        })),
+        daemon.request(apply_request(fixture.places.root.clone(), plan.fingerprint)),
     )
     .await;
     fs::write(&signal.release, b"\n").unwrap();
@@ -939,7 +909,7 @@ async fn project_discovery_timeout_releases_settings() {
     );
     assert!(!receipt.exists());
     assert!(
-        timeout(PATIENCE, daemon.request(language_patch()))
+        timeout(PATIENCE, daemon.request(language_patch("fr")))
             .await
             .unwrap()
             .is_ok()
@@ -947,13 +917,27 @@ async fn project_discovery_timeout_releases_settings() {
     daemon.close();
 }
 
-/// Builds a valid Settings write for the fixture.
-fn language_patch() -> Request {
+/// The request applying the reviewed cutover plan `fingerprint` to the root
+/// the user confirmed, `confirmed_root`.
+fn apply_request(confirmed_root: PathBuf, fingerprint: CutoverFingerprint) -> Request {
+    Request::Cutover(CutoverRequest::ApplyReview {
+        confirmed_root,
+        fingerprint,
+    })
+}
+
+/// The one change that sets the language to `value`.
+fn language_change(value: &str) -> Vec<ConfigChange> {
+    vec![ConfigChange {
+        id: SettingId::Language,
+        value: Some(serde_json::json!(value)),
+    }]
+}
+
+/// Builds a valid Settings write setting the fixture's language to `value`.
+fn language_patch(value: &str) -> Request {
     Request::Settings(ensemblr_protocol::settings::SettingsRequest::PatchConfig {
-        changes: vec![ConfigChange {
-            id: SettingId::Language,
-            value: Some(serde_json::json!("fr")),
-        }],
+        changes: language_change(value),
     })
 }
 
@@ -979,10 +963,7 @@ async fn apply_refuses_a_managed_folder_swapped_during_scan() {
         symlink(&moved, &workspaces).unwrap();
         fs::write(&signal.release, b"\n").unwrap();
     };
-    let request = Request::Cutover(CutoverRequest::ApplyReview {
-        confirmed_root: fixture.places.root.clone(),
-        fingerprint: plan.fingerprint,
-    });
+    let request = apply_request(fixture.places.root.clone(), plan.fingerprint);
     let (answer, ()) = tokio::join!(daemon.request(request), swapping);
     assert_eq!(
         answer,
@@ -1014,10 +995,7 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     let daemon = InProcess::open(daemon_config).unwrap();
     let plan = dry_run(&daemon).await;
     signal.arm_after_scan();
-    let request = Request::Cutover(CutoverRequest::ApplyReview {
-        confirmed_root: fixture.places.root.clone(),
-        fingerprint: plan.fingerprint,
-    });
+    let request = apply_request(fixture.places.root.clone(), plan.fingerprint);
     let source = PathBuf::from(plan.facts.projects[0].source.as_str());
     let replacement = PathBuf::from(plan.facts.projects[1].source.as_str());
     let moved = fixture.top().join("moved-during-revalidation");
@@ -1026,9 +1004,12 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
         signal.wait().await;
         assert!(installed_config.is_file());
         assert!(
-            timeout(Duration::from_millis(100), daemon.request(language_patch()))
-                .await
-                .is_err()
+            timeout(
+                Duration::from_millis(100),
+                daemon.request(language_patch("fr"))
+            )
+            .await
+            .is_err()
         );
         fs::rename(&source, &moved).unwrap();
         symlink(&replacement, &source).unwrap();
@@ -1079,10 +1060,10 @@ async fn apply_revalidates_a_path_swap_after_the_fingerprint_rescan() {
     );
     assert!(matches!(
         daemon
-            .request(Request::Cutover(CutoverRequest::ApplyReview {
-                confirmed_root: fixture.places.root.clone(),
-                fingerprint: retry.fingerprint,
-            }))
+            .request(apply_request(
+                fixture.places.root.clone(),
+                retry.fingerprint
+            ))
             .await
             .unwrap(),
         Response::Cutover(CutoverResponse::Applied {
@@ -1223,13 +1204,7 @@ async fn settings_write_keeps_the_reviewed_legacy_input() {
     assert_eq!(reviewed.facts.config.imported.as_slice(), &[]);
     assert!(!config.places.data_dir.join("electron-config.json").exists());
     for value in ["fr", "de"] {
-        client
-            .patch_config(vec![ConfigChange {
-                id: SettingId::Language,
-                value: Some(serde_json::json!(value)),
-            }])
-            .await
-            .unwrap();
+        client.patch_config(language_change(value)).await.unwrap();
         assert_ne!(fs::read(target.join("config.json")).unwrap(), original);
         assert_eq!(fs::read_link(&fixture.places.config_dir).unwrap(), target);
         assert_eq!(
@@ -1288,10 +1263,7 @@ async fn review_follows_the_legacy_config_directory_alias() {
             ensemblr_core::cutover::ConfigDigest::of(bytes)
         );
         daemon
-            .request(Request::Cutover(CutoverRequest::ApplyReview {
-                confirmed_root: fixture.places.root.clone(),
-                fingerprint: plan.fingerprint,
-            }))
+            .request(apply_request(fixture.places.root.clone(), plan.fingerprint))
             .await
             .unwrap();
         assert_eq!(fs::read_link(&fixture.places.config_dir).unwrap(), target);
@@ -1332,13 +1304,7 @@ async fn ordinary_settings_are_not_electron_evidence() {
             .unwrap()
             .is_none()
     );
-    client
-        .patch_config(vec![ConfigChange {
-            id: SettingId::Language,
-            value: Some(serde_json::json!("fr")),
-        }])
-        .await
-        .unwrap();
+    client.patch_config(language_change("fr")).await.unwrap();
     assert_eq!(
         fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
         br#"{"schemaVersion":1}"#
@@ -1392,10 +1358,7 @@ async fn reviewed_settings_transfer_preserves_existing_values() {
         ]
     );
     daemon
-        .request(Request::Cutover(CutoverRequest::ApplyReview {
-            confirmed_root: fixture.places.root.clone(),
-            fingerprint: plan.fingerprint,
-        }))
+        .request(apply_request(fixture.places.root.clone(), plan.fingerprint))
         .await
         .unwrap();
     assert_eq!(
@@ -1439,13 +1402,7 @@ async fn settings_snapshot_does_not_change_a_symlink_target() {
     let original = fs::read(&target).unwrap();
     let daemon = Daemon::start(config.clone()).await.unwrap();
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
-    client
-        .patch_config(vec![ConfigChange {
-            id: SettingId::Language,
-            value: Some(serde_json::json!("fr")),
-        }])
-        .await
-        .unwrap();
+    client.patch_config(language_change("fr")).await.unwrap();
     assert_eq!(fs::read(&target).unwrap(), original);
     assert_eq!(
         fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
@@ -1592,13 +1549,7 @@ async fn large_snapshot_does_not_block_settings() {
     fs::write(&fixture.config, &original).unwrap();
     let daemon = Daemon::start(config.clone()).await.unwrap();
     let client = Client::connect(daemon.socket(), "cutover").await.unwrap();
-    client
-        .patch_config(vec![ConfigChange {
-            id: SettingId::Language,
-            value: Some(serde_json::json!("fr")),
-        }])
-        .await
-        .unwrap();
+    client.patch_config(language_change("fr")).await.unwrap();
     assert_eq!(
         fs::read(config.places.data_dir.join("electron-config.json")).unwrap(),
         original

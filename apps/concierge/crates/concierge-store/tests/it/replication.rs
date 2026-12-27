@@ -1,32 +1,13 @@
 //! Machines replicate the log: what a store holds of each Machine, its own
 //! events going out, and other Machines' events coming in (ADR 0011, 0073).
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "helpers outside #[test] functions fail the test by panicking"
-)]
-
+use crate::common::own_after;
+use crate::common::{automation, message, run};
 use crate::common::{deliver, name, project, project_id, store_at, task, task_id};
-use concierge_core::{
-    Access, AccessLevel, ApprovalMode, Automation, AutomationId, MachineId, Run, RunCause, RunId,
-    RunMachines, RunOutcome, TaskDefinition, Trigger, TriggerKind,
-};
-use concierge_event::{
-    Author, AutomationEvent, Event, EventId, Hlc, ProjectEvent, Replicated, TaskActivity, TaskEvent,
-};
+use concierge_core::{MachineId, RunOutcome};
+use concierge_event::{AutomationEvent, Event, EventId, Hlc, ProjectEvent, Replicated, TaskEvent};
 use concierge_store::StoreError;
 use uuid::Uuid;
-
-fn message(n: u128, text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(n),
-        author: Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
-}
 
 fn renamed(n: u128, title: &str) -> Event {
     Event::Task(TaskEvent::Renamed {
@@ -37,31 +18,6 @@ fn renamed(n: u128, title: &str) -> Event {
 
 fn created(n: u128) -> Event {
     Event::Task(TaskEvent::Created(task(n)))
-}
-
-fn automation(home: MachineId) -> Automation {
-    let definition = TaskDefinition::new(
-        "Summarise my inbox",
-        Access::new(AccessLevel::Sandboxed),
-        ApprovalMode::Auto,
-    )
-    .unwrap();
-    Automation::new(
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        name("Inbox digest"),
-        definition,
-        Trigger::LoginOrWake,
-        RunMachines::one(home),
-    )
-}
-
-fn run() -> Run {
-    Run::new(
-        RunId::from_uuid(Uuid::from_u128(0x400)),
-        AutomationId::from_uuid(Uuid::from_u128(0x300)),
-        task_id(1),
-        RunCause::Trigger(TriggerKind::LoginOrWake),
-    )
 }
 
 /// An event of a Machine this one never heard of, as another version of
@@ -99,7 +55,7 @@ fn a_store_that_holds_nothing_holds_no_machines() {
     let (_a, a, _) = store_at(1_000);
 
     assert_eq!(a.holds().unwrap(), []);
-    assert_eq!(a.last_own_sequence(), 0);
+    assert_eq!(a.last_sequence(a.machine()), 0);
     assert_eq!(a.reader().unwrap().last_own_sequence().unwrap(), 0);
 }
 
@@ -111,8 +67,8 @@ fn the_last_own_sequence_counts_what_this_machine_wrote_and_not_what_it_took_in(
     b.append(created(2)).unwrap();
     deliver(&a, &mut b);
 
-    assert_eq!(a.last_own_sequence(), 2);
-    assert_eq!(b.last_own_sequence(), 1);
+    assert_eq!(a.last_sequence(a.machine()), 2);
+    assert_eq!(b.last_sequence(b.machine()), 1);
     assert_eq!(b.reader().unwrap().last_own_sequence().unwrap(), 1);
 }
 
@@ -122,7 +78,7 @@ fn own_events_come_out_in_sequence_order_after_the_given_one() {
     a.append_all([created(1), message(1, "one"), message(1, "two")])
         .unwrap();
 
-    let events = a.own_events_after(1, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 1, 100, usize::MAX).unwrap();
 
     let sequences: Vec<u64> = events.iter().map(|event| event.id.sequence).collect();
     assert_eq!(sequences, [2, 3]);
@@ -130,13 +86,6 @@ fn own_events_come_out_in_sequence_order_after_the_given_one() {
     assert_eq!(events[0].task, Some(task_id(1)));
     assert!(events[0].at < events[1].at);
     assert!(events[0].payload.contains("\"one\""));
-    assert_eq!(
-        a.reader()
-            .unwrap()
-            .own_events_after(1, 100, usize::MAX)
-            .unwrap(),
-        events
-    );
 }
 
 #[test]
@@ -147,7 +96,7 @@ fn own_events_leave_out_those_of_other_machines() {
     b.append(created(2)).unwrap();
     deliver(&a, &mut b);
 
-    let events = b.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&b, 0, 100, usize::MAX).unwrap();
 
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].id.machine, b.machine());
@@ -159,10 +108,10 @@ fn own_events_stop_at_the_most_events_asked_for() {
     a.append_all((0..5).map(|n| message(1, &format!("m{n}"))))
         .unwrap();
 
-    assert_eq!(a.own_events_after(0, 2, usize::MAX).unwrap().len(), 2);
-    assert_eq!(a.own_events_after(0, 0, usize::MAX).unwrap(), []);
-    assert_eq!(a.own_events_after(0, 1, usize::MAX).unwrap().len(), 1);
-    assert_eq!(a.own_events_after(0, 100, usize::MAX).unwrap().len(), 5);
+    assert_eq!(own_after(&a, 0, 2, usize::MAX).unwrap().len(), 2);
+    assert_eq!(own_after(&a, 0, 0, usize::MAX).unwrap(), []);
+    assert_eq!(own_after(&a, 0, 1, usize::MAX).unwrap().len(), 1);
+    assert_eq!(own_after(&a, 0, 100, usize::MAX).unwrap().len(), 5);
 }
 
 #[test]
@@ -170,12 +119,10 @@ fn own_events_stop_before_the_one_that_would_pass_the_most_bytes_asked_for() {
     let (_a, mut a, _) = store_at(1_000);
     a.append_all((0..4).map(|n| message(1, &format!("m{n}"))))
         .unwrap();
-    let one = a.own_events_after(0, 1, usize::MAX).unwrap()[0]
-        .payload
-        .len();
+    let one = own_after(&a, 0, 1, usize::MAX).unwrap()[0].payload.len();
 
-    assert_eq!(a.own_events_after(0, 100, one * 3).unwrap().len(), 3);
-    assert_eq!(a.own_events_after(0, 100, one * 3 - 1).unwrap().len(), 2);
+    assert_eq!(own_after(&a, 0, 100, one * 3).unwrap().len(), 3);
+    assert_eq!(own_after(&a, 0, 100, one * 3 - 1).unwrap().len(), 2);
 }
 
 #[test]
@@ -184,12 +131,12 @@ fn own_events_include_the_first_one_even_when_it_is_bigger_than_the_most_bytes()
     a.append_all([message(1, &"x".repeat(5_000)), message(1, "small")])
         .unwrap();
 
-    let events = a.own_events_after(0, 100, 10).unwrap();
+    let events = own_after(&a, 0, 100, 10).unwrap();
 
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].id.sequence, 1);
-    assert_eq!(a.own_events_after(1, 100, 10).unwrap().len(), 1);
-    assert_eq!(a.own_events_after(2, 100, 10).unwrap(), []);
+    assert_eq!(own_after(&a, 1, 100, 10).unwrap().len(), 1);
+    assert_eq!(own_after(&a, 2, 100, 10).unwrap(), []);
 }
 
 #[test]
@@ -221,8 +168,8 @@ fn events_taken_in_come_back_out_as_recorded_in_log_order() {
     b.append(renamed(1, "Early")).unwrap();
     clock_b.set(1_800);
     b.append(renamed(1, "Middle")).unwrap();
-    let mut events = a.own_events_after(0, 100, usize::MAX).unwrap();
-    events.extend(b.own_events_after(0, 100, usize::MAX).unwrap());
+    let mut events = own_after(&a, 0, 100, usize::MAX).unwrap();
+    events.extend(own_after(&b, 0, 100, usize::MAX).unwrap());
 
     let ingested = c.ingest(events).unwrap();
 
@@ -242,7 +189,7 @@ fn an_event_already_held_is_skipped() {
     let (_a, mut a, _) = store_at(1_000);
     let (_b, mut b, _) = store_at(2_000);
     a.append_all([created(1), message(1, "one")]).unwrap();
-    let events = a.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 0, 100, usize::MAX).unwrap();
     b.ingest(events.clone()).unwrap();
 
     let again = b.ingest(events).unwrap();
@@ -265,7 +212,7 @@ fn an_event_already_held_is_skipped() {
 fn this_machines_own_events_coming_back_are_skipped() {
     let (_a, mut a, _) = store_at(1_000);
     a.append(created(1)).unwrap();
-    let events = a.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 0, 100, usize::MAX).unwrap();
 
     let ingested = a.ingest(events).unwrap();
 
@@ -280,11 +227,11 @@ fn an_event_held_with_other_content_is_refused_and_its_batch_is_not_stored() {
     let (_c, mut c, _) = store_at(3_000);
     a.append(message(1, "original")).unwrap();
     b.append(message(2, "fresh")).unwrap();
-    let original = a.own_events_after(0, 1, usize::MAX).unwrap();
+    let original = own_after(&a, 0, 1, usize::MAX).unwrap();
     c.ingest(original.clone()).unwrap();
     let mut forged = original;
     forged[0].payload = forged[0].payload.replace("original", "forged");
-    let mut batch = b.own_events_after(0, 1, usize::MAX).unwrap();
+    let mut batch = own_after(&b, 0, 1, usize::MAX).unwrap();
     batch.extend(forged);
 
     let error = c.ingest(batch).unwrap_err();
@@ -304,7 +251,7 @@ fn an_event_that_leaves_a_gap_is_refused() {
     let (_b, mut b, _) = store_at(2_000);
     a.append_all([created(1), message(1, "one"), message(1, "two")])
         .unwrap();
-    let events = a.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 0, 100, usize::MAX).unwrap();
 
     let error = b.ingest(events[1..].to_vec()).unwrap_err();
 
@@ -322,7 +269,7 @@ fn events_of_one_batch_count_towards_what_the_next_one_must_follow() {
     let (_c, mut c, _) = store_at(3_000);
     a.append_all([created(1), message(1, "one"), message(1, "two")])
         .unwrap();
-    let events = a.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 0, 100, usize::MAX).unwrap();
 
     let ingested = b.ingest(events.clone()).unwrap();
     let error = c
@@ -343,7 +290,7 @@ fn an_event_twice_in_one_batch_is_stored_once() {
     let (_a, mut a, _) = store_at(1_000);
     let (_b, mut b, _) = store_at(2_000);
     a.append(created(1)).unwrap();
-    let events = a.own_events_after(0, 100, usize::MAX).unwrap();
+    let events = own_after(&a, 0, 100, usize::MAX).unwrap();
 
     let ingested = b
         .ingest(vec![events[0].clone(), events[0].clone()])
@@ -358,12 +305,12 @@ fn the_clock_moves_past_the_events_taken_in() {
     let (_a, mut a, _) = store_at(9_000_000);
     let (_b, mut b, _) = store_at(1_000);
     a.append(created(1)).unwrap();
-    let remote = a.own_events_after(0, 1, usize::MAX).unwrap()[0].at;
+    let remote = own_after(&a, 0, 1, usize::MAX).unwrap()[0].at;
 
     deliver(&a, &mut b);
     b.append(message(1, "after")).unwrap();
 
-    let own = b.own_events_after(0, 1, usize::MAX).unwrap();
+    let own = own_after(&b, 0, 1, usize::MAX).unwrap();
     assert!(own[0].at > remote, "{} after {remote}", own[0].at);
 }
 

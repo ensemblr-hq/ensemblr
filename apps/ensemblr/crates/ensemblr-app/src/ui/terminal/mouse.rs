@@ -22,7 +22,7 @@ use crate::model::terminal::cell_at;
 /// Whether the link key and a click open `url`: on a terminal of another
 /// Machine only the web, since a path in it isn't one here.
 fn openable(url: &str, remote: bool) -> bool {
-    !remote || url.starts_with("http://") || url.starts_with("https://")
+    !remote || ensemblr_ui::markdown::is_web(url)
 }
 
 /// What a held button is doing.
@@ -227,7 +227,9 @@ impl TerminalView {
         .detach();
     }
 
-    /// A middle click pastes the primary selection, on Linux.
+    /// A middle button press at `event`, on Linux: it is reported to a program
+    /// that asked for the mouse, else it pastes the primary selection into
+    /// `window`. `cx` reads the model.
     pub(super) fn middle(
         &mut self,
         event: &MouseDownEvent,
@@ -241,6 +243,7 @@ impl TerminalView {
             if let Some((line, col, _)) = self.cell(event.position) {
                 let button = Some(TerminalButton::Middle);
                 self.report(MouseKind::Press, button, (line, col), event.modifiers, cx);
+                self.middle_reported = true;
             }
             return;
         }
@@ -249,15 +252,16 @@ impl TerminalView {
         }
     }
 
-    /// The middle button came up: a program told it went down is told it
-    /// came up, so its click completes.
+    /// The middle button came up at `event`, over the pane or not: a program
+    /// told it went down is told it came up, so its click completes. `cx`
+    /// reads the model.
     pub(super) fn middle_up(
         &mut self,
         event: &MouseUpEvent,
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if MAC || !self.reporting(event.modifiers, cx) {
+        if !std::mem::take(&mut self.middle_reported) {
             return;
         }
         if let Some((line, col, _)) = self.cell(event.position) {
@@ -353,6 +357,7 @@ mod link_tests {
     fn a_remote_terminal_opens_only_web_links() {
         assert!(openable("https://example.com/a", true));
         assert!(openable("http://example.com", true));
+        assert!(openable("HTTPS://example.com", true));
         assert!(!openable("file:///home/x/a.png", true));
         assert!(!openable("mailto:a@b.c", true));
     }

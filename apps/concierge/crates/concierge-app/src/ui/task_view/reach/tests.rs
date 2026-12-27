@@ -1,8 +1,9 @@
 //! The header's one menu for what the Task can reach: each row opens its
 //! choices, and the choice picked there is the one asked for.
 
-use concierge_client::{ClaudeOptions, TaskInfo, TaskState, TaskStatus};
-use concierge_core::{AccessLevel, ApprovalMode, Grant, TaskId};
+use crate::state::app::tests::connected;
+use concierge_client::{TaskInfo, TaskStatus};
+use concierge_core::Grant;
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
@@ -13,41 +14,12 @@ use gpui_component::menu::PopupMenu;
 use serde_json::{Value, json};
 
 use super::{ROWS_WIDTH, reach_menu};
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::state::task::tests::{info, state};
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::access::SUBMENU_WIDTH;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
-
-fn info(grants: &[Grant]) -> TaskInfo {
-    TaskInfo {
-        id: TASK.parse::<TaskId>().unwrap(),
-        title: Some("Notes".to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: grants.to_vec(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status: TaskStatus::Idle,
-        created: 0,
-        last_activity: 0,
-        place: 0,
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
-}
 
 /// How wide the window is: room for a submenu on either side of the menu.
 const WINDOW_WIDTH: f32 = 1000.;
@@ -90,6 +62,8 @@ const CHANGES: [&str; 3] = ["set_access_level", "set_approval_mode", "set_grant"
 
 /// An attached Task, the daemon answering every change, and what keeps the
 /// daemon running.
+///
+/// `cx` creates the attached Task with `grants`.
 fn attached_task(
     cx: &mut TestAppContext,
     grants: &[Grant],
@@ -98,37 +72,16 @@ fn attached_task(
         Some(kind) if CHANGES.contains(&kind) => done(),
         _ => refused("unsupported", "not in this test"),
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = connected(&fake, cx);
     let task = cx.new(|cx| TaskModel::new(TASK.parse().unwrap(), app, cx));
     task.update(cx, |task, cx| {
         task.receive(
             TaskFeed::Attached {
                 history: Vec::new(),
-                state: Box::new(TaskState {
-                    task: info(grants),
-                    last_entry: None,
-                    partial: None,
-                    prompts: Vec::new(),
-                    questions: Vec::new(),
-                    options: ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
-                    held: Vec::new(),
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
-                }),
+                state: Box::new(state(TaskInfo {
+                    grants: grants.to_vec(),
+                    ..info(TaskStatus::Idle)
+                })),
             },
             cx,
         );

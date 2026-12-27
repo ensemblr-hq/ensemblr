@@ -5,32 +5,34 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use ensemblr_base::AccountId;
 use ensemblr_sync::wire::{ErrorKind, MAX_REMOVED_SCOPES, Push, ScopeRemovals};
-use uuid::Uuid;
 
 use super::extract::{Authenticated, JsonBody};
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, task_id};
 use crate::rate::Rule;
 use crate::store::{Removal, ScopesRemoval};
 
+/// `DELETE /v1/tasks/{task}`: removes the Task from the server for
+/// `signed_in`'s Account and tells its Machines, answering 204, or the
+/// refusal.
+///
+/// A move asks again from its first Task after a refusal, so a Task this
+/// Account removed already costs nothing: asking again changes nothing. Even
+/// a Task the server holds nothing of leaves rows behind, so the rest are
+/// rate limited. The Machines pull at once and hear of it in the answer.
 pub(super) async fn remove_task(
     State(state): State<AppState>,
     signed_in: Authenticated,
     Path(task): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let task: Uuid = task
-        .parse()
-        .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+    let task = task_id(&task)?;
     let account = signed_in.owner.account.id;
     let now = state.now();
-    // A move asks again from its first Task after a refusal, so a Task this
-    // Account removed already costs nothing: asking again changes nothing.
     if state
         .store(move |store| store.removed_task(account, task))
         .await?
     {
         return Ok(StatusCode::NO_CONTENT);
     }
-    // Even a Task the server holds nothing of leaves rows behind.
     let key = account.to_string();
     state
         .0
@@ -59,7 +61,6 @@ pub(super) async fn remove_task(
         }
     };
     tracing::info!(%account, %task, "a Task was removed from the server");
-    // The Machines pull at once and hear of it in the answer.
     push_events_to(&state, accounts).await;
     Ok(StatusCode::NO_CONTENT)
 }

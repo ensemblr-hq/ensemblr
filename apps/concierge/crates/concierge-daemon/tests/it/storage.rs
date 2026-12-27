@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::support::{Fake, HANDSHAKE, Harness, turn_finished, updates_until};
-use concierge_client::{Client, StorageItem, StorageItemKind, StorageReport, TaskStorage};
+use concierge_client::{
+    Client, StorageItem, StorageItemKind, StorageReport, TaskInfo, TaskStorage,
+};
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, OutputChange, TaskId};
 use ensemblr_sandbox::claude_projects_entry;
 
@@ -459,12 +461,12 @@ async fn a_tasks_work_folder_is_listed_on_its_own_and_its_work_files_are_not() {
     );
 }
 
-/// A daemon with the fake `codex`, and a Codex Task that has run a turn, so
-/// Codex gave it a thread.
-async fn codex_task(harness: &Harness, client: &Client) -> (TaskId, String) {
+/// A Task on `harness` that has run one turn, made through `client`. Returns
+/// it.
+async fn task_after_a_turn(client: &Client, harness: TaskHarness) -> TaskInfo {
     let task = client
         .create_task_on(
-            Some(TaskHarness::Codex),
+            Some(harness),
             Some(AccessLevel::FullAccess),
             Some(ApprovalMode::Ask),
             None,
@@ -479,6 +481,13 @@ async fn codex_task(harness: &Harness, client: &Client) -> (TaskId, String) {
         .await
         .unwrap();
     updates_until(&mut subscription, turn_finished).await;
+    task
+}
+
+/// A Codex Task of the daemon of `harness` that has run a turn, so Codex gave
+/// it a thread, made through `client`. Returns the Task and the thread.
+async fn codex_task(harness: &Harness, client: &Client) -> (TaskId, String) {
+    let task = task_after_a_turn(client, TaskHarness::Codex).await;
     (task.id, harness.codex_threads().remove(0))
 }
 
@@ -583,6 +592,7 @@ async fn a_codex_task_lists_its_state_directory_and_rollout_and_deleting_it_move
     }
 }
 
+/// Another session of the user's own is never touched.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pi_task_lists_its_session_directory_and_deleting_it_moves_that_to_the_trash() {
     let harness = Harness::with(&Fake {
@@ -591,23 +601,7 @@ async fn a_pi_task_lists_its_session_directory_and_deleting_it_moves_that_to_the
         ..Fake::default()
     });
     let client = harness.client().await;
-    let task = client
-        .create_task_on(
-            Some(TaskHarness::Pi),
-            Some(AccessLevel::FullAccess),
-            Some(ApprovalMode::Ask),
-            None,
-            Vec::new(),
-            Some(Vec::new()),
-        )
-        .await
-        .unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
+    let task = task_after_a_turn(&client, TaskHarness::Pi).await;
     let sessions = harness.home().join(".pi/agent/sessions");
     let mut own: Vec<PathBuf> = fs::read_dir(&sessions)
         .unwrap()
@@ -615,7 +609,6 @@ async fn a_pi_task_lists_its_session_directory_and_deleting_it_moves_that_to_the
         .collect();
     assert_eq!(own.len(), 1, "{own:?}");
     let own = own.remove(0);
-    // Another session of the user's own, which must never be touched.
     let other = sessions.join("--home--/2026-01-02T03-04-05-000Z_other.jsonl");
     fs::create_dir_all(other.parent().unwrap()).unwrap();
     fs::write(&other, "{}\n").unwrap();

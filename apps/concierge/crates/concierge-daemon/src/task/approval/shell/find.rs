@@ -2,8 +2,6 @@
 //! `-exec` family runs, read like any other command with `{}` standing for
 //! what `find` finds.
 
-use std::path::Path;
-
 use super::super::lex::{Op, Word};
 use super::super::paths::Target;
 use super::{Call, Found, Input, Reader};
@@ -111,7 +109,7 @@ impl Reader {
             git_env: false,
         };
         let mut child = self.child();
-        child.run_words(words, call.here.map(Path::to_path_buf), &template);
+        child.run_words(words, call.here, &template);
         for delete in &mut child.found {
             if call.from_input {
                 delete.targets.push(None);

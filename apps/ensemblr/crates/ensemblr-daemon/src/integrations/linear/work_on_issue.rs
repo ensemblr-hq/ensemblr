@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearOrganizationId, LinearTeamId, TeamRef, team_claims,
+    LinearAccountId, LinearIssueId, LinearOrganizationId, LinearProjectRef, LinearTeamId, TeamRef,
+    links_name,
 };
 use ensemblr_core::{Lifecycle, ProjectId, Source, Tracker, WorkspaceId};
 use ensemblr_protocol::{
@@ -14,9 +15,12 @@ use ensemblr_protocol::{
 };
 
 use super::accounts;
-use crate::control::ops::workspace::linear::{Backend, IssueLookupFailure, Trouble, lookup_issue};
+use crate::control::ops::workspace::trackers::{
+    Backend, IssueLookupFailure, Trouble, lookup_issue,
+};
+use crate::integrations::links;
 use crate::shared::Shared;
-use crate::{control, settings, workspaces};
+use crate::{control, workspaces};
 
 /// Opens Linear's `identifier` on `shared`, using `work_dir` as a Project hint.
 /// A request from the Issues view names its `account` and gets its result directly.
@@ -68,6 +72,8 @@ pub(crate) struct Identified {
     pub(crate) issue: LinearIssueId,
     /// Its team.
     pub(crate) team: TeamRef,
+    /// Its Linear project, if it is in one.
+    pub(crate) linear_project: Option<LinearProjectRef>,
 }
 
 /// Finds the issue `identifier` names in the named `account`, or across
@@ -109,6 +115,7 @@ pub(crate) async fn identify(
             id: LinearTeamId::new(found.team_id),
             key: found.team_key,
         },
+        linear_project: found.project,
     })
 }
 
@@ -125,11 +132,8 @@ async fn resolve(
     work_dir: Option<&Path>,
     account: Option<LinearAccountId>,
 ) -> Result<(WorkspaceId, bool), Failure> {
-    let Identified {
-        account,
-        issue,
-        team,
-    } = identify(shared, identifier, account).await?;
+    let found = identify(shared, identifier, account).await?;
+    let (account, issue) = (found.account, found.issue.clone());
     let _opening = shared.integrations.linear.opening.lock().await;
     let row = accounts::get(shared, account).ok_or(Failure::Integrations(
         IntegrationsFailure::UnknownLinearAccount { account },
@@ -137,7 +141,7 @@ async fn resolve(
     if let Some(workspace) = existing(shared, &row.organization, &issue) {
         return Ok((workspace, false));
     }
-    let project = select_project(shared, identifier, work_dir, &team)?;
+    let project = select_project(shared, identifier, work_dir, &found)?;
     let response = Box::pin(workspaces::create(
         shared,
         NewWorkspace {
@@ -220,20 +224,21 @@ fn existing(
 }
 
 /// Selects a local Project for `identifier` on `shared`. Matches `work_dir`
-/// against its checkouts or worktrees first, then tries Projects that name `team`.
-/// When no team matches, Projects without team mappings are the candidates.
+/// against its checkouts or worktrees first, then tries Projects whose Issue
+/// links name `found`'s team or Linear project. When none does, Projects
+/// without a link are the candidates.
 fn select_project(
     shared: &Shared,
     identifier: &str,
     work_dir: Option<&Path>,
-    team: &TeamRef,
+    found: &Identified,
 ) -> Result<ProjectId, Failure> {
     let mut projects = work_dir
         .and_then(|path| path.canonicalize().ok())
         .filter(|path| path.is_dir())
         .map_or_else(Vec::new, |path| projects_at(shared, &path));
     if projects.is_empty() {
-        projects = projects_for_team(shared, team);
+        projects = projects_for(shared, found);
     }
     match projects.as_slice() {
         [project] => Ok(*project),
@@ -251,23 +256,20 @@ fn select_project(
     }
 }
 
-/// Returns the Projects on `shared` mapping `team`, or those without mappings
-/// when no Project claims it.
-fn projects_for_team(shared: &Shared, team: &TeamRef) -> Vec<ProjectId> {
-    let roots: Vec<_> = shared
-        .state
-        .records()
-        .projects
-        .values()
-        .map(|entry| (entry.project.id, entry.place.path.clone()))
-        .collect();
+/// Returns the Projects on `shared` whose Issue links name `found`'s team or
+/// Linear project, or those without a Linear link when none does. One whose
+/// pick can't be read is in neither.
+fn projects_for(shared: &Shared, found: &Identified) -> Vec<ProjectId> {
     let mut matching = Vec::new();
     let mut unmapped = Vec::new();
-    for (project, root) in roots {
-        match settings::read(&root).settings.linear_teams.as_deref() {
-            None | Some([]) => unmapped.push(project),
-            Some(teams) if team_claims(teams, team) => matching.push(project),
-            Some(_) => {}
+    for (project, links) in links::all(shared) {
+        let Some(links) = links.linear else {
+            continue;
+        };
+        if links.is_empty() {
+            unmapped.push(project);
+        } else if links_name(&links, &found.team, found.linear_project.as_ref()) {
+            matching.push(project);
         }
     }
     if matching.is_empty() {

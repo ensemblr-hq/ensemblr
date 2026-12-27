@@ -44,7 +44,7 @@ fn detail() -> Detail {
             runs: 7,
             typical_ms: Some(100_000),
             last: Some(PastRun {
-                outcome: Outcome::Exited(Some(0)),
+                outcome: Outcome::Exited { code: Some(0) },
                 duration_ms: 98_000,
                 ended_at: 500,
             }),

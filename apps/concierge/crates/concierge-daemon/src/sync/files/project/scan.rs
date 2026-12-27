@@ -11,16 +11,13 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use concierge_core::Project;
+use concierge_core::{Instructions, Project};
 use concierge_event::{BlobHash, ProjectFile, ProjectFileRoot};
 use concierge_store::KnownHash;
 
 use crate::registry::Shared;
 use crate::sync::files::disk::{self, Stamp};
 use crate::sync::files::merge;
-
-/// The file name of a Project's Instructions.
-const INSTRUCTIONS: &str = "CLAUDE.md";
 
 /// The most files of a Project's Memory a pass reads.
 const MAX_MEMORY_FILES: usize = 2_000;
@@ -160,7 +157,8 @@ impl Listed {
 /// Whether `name`, at the top of a Project's directory, is a file of the
 /// Project: its Instructions or a Conflict copy of them.
 fn is_instructions(name: &Path) -> bool {
-    name == Path::new(INSTRUCTIONS) || merge::is_conflict_copy(ProjectFileRoot::Directory, name)
+    name == Path::new(Instructions::FILE_NAME)
+        || merge::is_conflict_copy(ProjectFileRoot::Directory, name)
 }
 
 /// The regular files at the top of `directory`, links left out, whose names
@@ -432,17 +430,13 @@ mod tests {
     use concierge_store::KnownHash;
 
     use super::{Key, Places, list_conflicts, scan};
+    use crate::sync::files::tests::support::write;
 
     fn places(root: &Path) -> Places {
         Places {
             directory: root.join("projects/p"),
             memory: root.join("claude/projects/-p/memory"),
         }
-    }
-
-    fn write(path: &Path, text: &str) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
     }
 
     #[test]

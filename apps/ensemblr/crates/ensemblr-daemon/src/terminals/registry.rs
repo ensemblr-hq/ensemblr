@@ -58,7 +58,7 @@ pub(super) fn get(
 
 /// The Child worktree `terminal` runs in; `None` for the root's, or a terminal
 /// the registry doesn't hold.
-pub(super) fn worktree_of(shared: &Shared, terminal: TerminalId) -> Option<WorktreeId> {
+pub(crate) fn worktree_of(shared: &Shared, terminal: TerminalId) -> Option<WorktreeId> {
     lock(&shared.terminals.registry).get(&terminal)?.worktree
 }
 

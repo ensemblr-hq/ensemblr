@@ -132,21 +132,23 @@ impl fmt::Display for NotSyncServerAnswer<'_> {
 struct Unsupported(u32);
 
 impl fmt::Display for Unsupported {
+    /// Writes to `f` the two API versions and which side to update.
+    ///
+    /// # Errors
+    ///
+    /// The formatter's own.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let api = self.0;
-        if api > API_VERSION {
-            write!(
-                f,
-                "the Sync server speaks API v{api} and this Concierge speaks v{API_VERSION}: \
-                 update Concierge"
-            )
+        let outdated = if api > API_VERSION {
+            "Concierge"
         } else {
-            write!(
-                f,
-                "the Sync server speaks API v{api} and this Concierge speaks v{API_VERSION}: \
-                 update the Sync server"
-            )
-        }
+            "the Sync server"
+        };
+        write!(
+            f,
+            "the Sync server speaks API v{api} and this Concierge speaks v{API_VERSION}: \
+             update {outdated}"
+        )
     }
 }
 

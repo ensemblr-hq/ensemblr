@@ -60,19 +60,6 @@ impl StorageReport {
             .filter(|item| item.exists && item.removable)
             .collect()
     }
-
-    /// The line under the list of Tasks that says how many deleted Tasks
-    /// it leaves out, or `None` when it leaves out none (ADR 0085).
-    #[must_use]
-    pub fn hidden_line(&self) -> Option<String> {
-        match self.hidden_deleted_tasks {
-            0 => None,
-            1 => Some("1 deleted Task with nothing left on disk is hidden.".to_owned()),
-            count => Some(format!(
-                "{count} deleted Tasks with nothing left on disk are hidden."
-            )),
-        }
-    }
 }
 
 /// The space each kind of file takes, in bytes. A file two Tasks both
@@ -92,10 +79,8 @@ pub struct StorageTotals {
     pub claude_sessions: u64,
     /// Codex's files for Tasks: each one's rollout and its state
     /// directory.
-    #[serde(default)]
     pub codex_sessions: u64,
     /// Pi's session files for Tasks: each one's session directory.
-    #[serde(default)]
     pub pi_sessions: u64,
     /// The speech models dictation downloaded.
     pub speech_models: u64,
@@ -130,7 +115,6 @@ pub struct TaskStorage {
     #[serde(default, with = "wire::optional_id")]
     pub project: Option<ProjectId>,
     /// That Project's name, deleted Projects' included.
-    #[serde(default)]
     pub project_name: Option<String>,
     /// When it started, in milliseconds since the Unix epoch.
     pub created: u64,
@@ -139,7 +123,6 @@ pub struct TaskStorage {
     pub last_activity: u64,
     /// When it was deleted, in milliseconds since the Unix epoch, or `None`
     /// for a live Task.
-    #[serde(default)]
     pub deleted: Option<u64>,
     /// The bytes its items that are still there take.
     pub size: u64,
@@ -153,7 +136,6 @@ pub struct TaskStorage {
     /// is deleted, this Machine is signed in to a Sync server, and this
     /// Account started it, since only the Account that started a Task may
     /// remove it (ADR 0095).
-    #[serde(default)]
     pub removable_from_server: bool,
 }
 
@@ -171,18 +153,15 @@ pub struct StorageItem {
     /// Whether it is still there. An Output stays listed after it is gone.
     pub exists: bool,
     /// Whether it is a folder.
-    #[serde(default)]
     pub directory: bool,
     /// The bytes it takes, everything inside a folder included; 0 when it
     /// is gone.
     pub size: u64,
     /// Whether the daemon moves it to the trash when asked. A live Task's
     /// Scratch and Claude Code files aren't: the Task still needs them.
-    #[serde(default)]
     pub removable: bool,
     /// Whether "Clean up deleted Tasks" takes it: a deleted Task's Scratch
     /// or Claude Code file.
-    #[serde(default)]
     pub cleanup: bool,
 }
 
@@ -193,7 +172,6 @@ pub enum StorageItemKind {
     /// A Task's Scratch (ADR 0006), everything in it included.
     Scratch {
         /// The bytes its attachments take, part of the Scratch's size.
-        #[serde(default)]
         attachments: u64,
     },
     /// A file the Task created or changed (ADR 0014).
@@ -203,7 +181,6 @@ pub enum StorageItemKind {
         change: OutputChange,
         /// Whether it is in the Task's Scratch, so the Scratch's size
         /// already counts it.
-        #[serde(default)]
         in_scratch: bool,
     },
     /// The work folder in a Task's Scratch, `.work`, where Claude keeps the
@@ -234,7 +211,6 @@ pub struct TrashOutcome {
     /// The bytes those took.
     pub freed: u64,
     /// What stayed, and why.
-    #[serde(default)]
     pub refused: Vec<TrashRefusal>,
     /// Everything Concierge keeps on disk, measured again afterwards.
     pub report: StorageReport,
@@ -281,38 +257,22 @@ mod tests {
             serde_json::to_value(output).unwrap(),
             json!({"type": "output", "change": "created", "in_scratch": false})
         );
-        assert_eq!(
-            serde_json::from_value::<StorageItemKind>(json!({"type": "scratch"})).unwrap(),
-            StorageItemKind::Scratch { attachments: 0 }
-        );
     }
 
     #[test]
-    fn a_codex_item_is_tagged_codex_and_a_total_without_codex_reads_as_zero() {
+    fn a_codex_item_is_tagged_codex() {
         assert_eq!(
             serde_json::to_value(StorageItemKind::Codex).unwrap(),
             json!({"type": "codex"})
         );
-        let totals: StorageTotals = serde_json::from_value(json!({
-            "scratch": 0, "attachments": 0, "outputs_elsewhere": 0,
-            "claude_sessions": 0, "speech_models": 0, "database": 0,
-        }))
-        .unwrap();
-        assert_eq!(totals.codex_sessions, 0);
     }
 
     #[test]
-    fn a_pi_item_is_tagged_pi_and_a_total_without_pi_reads_as_zero() {
+    fn a_pi_item_is_tagged_pi() {
         assert_eq!(
             serde_json::to_value(StorageItemKind::Pi).unwrap(),
             json!({"type": "pi"})
         );
-        let totals: StorageTotals = serde_json::from_value(json!({
-            "scratch": 0, "attachments": 0, "outputs_elsewhere": 0,
-            "claude_sessions": 0, "speech_models": 0, "database": 0,
-        }))
-        .unwrap();
-        assert_eq!(totals.pi_sessions, 0);
     }
 
     #[test]
@@ -380,28 +340,5 @@ mod tests {
 
         assert_eq!(paths, [PathBuf::from("/s")]);
         assert_eq!(report.removable_orphans().len(), 1);
-    }
-
-    #[test]
-    fn the_hidden_line_counts_the_deleted_tasks_left_out_and_says_nothing_for_none() {
-        let mut report: StorageReport = serde_json::from_value(json!({
-            "totals": serde_json::to_value(StorageTotals::default()).unwrap(),
-            "tasks": [],
-        }))
-        .unwrap();
-        assert_eq!(report.hidden_deleted_tasks, 0);
-        assert_eq!(report.hidden_line(), None);
-
-        report.hidden_deleted_tasks = 1;
-        assert_eq!(
-            report.hidden_line().as_deref(),
-            Some("1 deleted Task with nothing left on disk is hidden.")
-        );
-
-        report.hidden_deleted_tasks = 41;
-        assert_eq!(
-            report.hidden_line().as_deref(),
-            Some("41 deleted Tasks with nothing left on disk are hidden.")
-        );
     }
 }

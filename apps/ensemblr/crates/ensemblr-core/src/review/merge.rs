@@ -170,20 +170,13 @@ pub struct MergePreview {
     pub methods: Vec<MergeMethod>,
     /// How many Child worktrees of the Workspace haven't merged back. The
     /// dialog warns; it never blocks (ADR 0205).
-    #[serde(default)]
     pub unmerged_worktrees: u32,
     /// What a GitLab project forces on the merge; `None` on GitHub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_policy: Option<GitlabMergePolicy>,
     /// Whether the dialog may offer to merge past failing or pending checks
     /// (GitHub's `--admin`); false on GitLab, which has no such override.
-    #[serde(default = "override_available_by_default")]
     pub override_available: bool,
-}
-
-/// What a preview written before GitLab says: the override is there.
-const fn override_available_by_default() -> bool {
-    true
 }
 
 /// What became of the linked issue.

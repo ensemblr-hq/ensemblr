@@ -547,6 +547,12 @@ impl Automation {
         self.start(machine, RunCause::RunNow, ids)
     }
 
+    /// Starts the Run `cause` asks for on `machine`, as the Run and its Task
+    /// with `ids`.
+    ///
+    /// # Errors
+    ///
+    /// [`NotARunMachine`] when `machine` isn't one of its Run machines.
     fn start(
         &self,
         machine: MachineId,
@@ -554,9 +560,7 @@ impl Automation {
         ids: RunIds,
     ) -> Result<(Run, Task), NotARunMachine> {
         if !self.runs_on(machine) {
-            return Err(NotARunMachine {
-                machines: self.machines.clone(),
-            });
+            return Err(NotARunMachine);
         }
         let run = Run::new(ids.run, self.id, ids.task, cause);
         Ok((
@@ -580,11 +584,8 @@ impl Error for BlankPrompt {}
 
 /// A Run that was refused because it would have started on a Machine that
 /// isn't one of the Automation's Run machines.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NotARunMachine {
-    /// The Machines where the Run can happen.
-    pub machines: RunMachines,
-}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotARunMachine;
 
 impl fmt::Display for NotARunMachine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -735,12 +736,7 @@ mod tests {
 
         assert!(automation.runs_on(HOME));
         assert!(!automation.runs_on(LAPTOP));
-        assert_eq!(
-            automation.fire(LAPTOP, ids()),
-            Err(NotARunMachine {
-                machines: RunMachines::one(HOME)
-            })
-        );
+        assert_eq!(automation.fire(LAPTOP, ids()), Err(NotARunMachine));
     }
 
     #[test]
@@ -786,15 +782,6 @@ mod tests {
             automation.clone().with_enabled(false).with_enabled(true),
             automation
         );
-    }
-
-    #[test]
-    fn run_now_on_another_machine_points_at_the_run_machines() {
-        let automation = automation(Trigger::TerminalCommand);
-
-        let refused = automation.run_now(LAPTOP, ids()).unwrap_err();
-
-        assert_eq!(refused.machines, RunMachines::one(HOME));
     }
 
     #[test]

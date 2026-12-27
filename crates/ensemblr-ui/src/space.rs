@@ -45,11 +45,8 @@ pub mod rows {
     /// A title over a caption.
     pub const TWO_LINE: f32 = 44.;
 
-    /// A caption, a title and a line under it; or a title over two lines.
-    pub const THREE_LINE: f32 = 64.;
-
     /// Every row height, shortest first.
-    pub const HEIGHTS: [f32; 4] = [DENSE, ROW, TWO_LINE, THREE_LINE];
+    pub const HEIGHTS: [f32; 3] = [DENSE, ROW, TWO_LINE];
 }
 
 #[cfg(test)]
@@ -74,6 +71,5 @@ mod tests {
     #[test]
     fn a_two_line_row_fits_a_title_over_a_caption() {
         const { assert!(rows::TWO_LINE >= BODY.line + SMALL.line + super::TIGHT) };
-        const { assert!(rows::THREE_LINE >= 2. * SMALL.line + BODY.line + super::INLINE) };
     }
 }

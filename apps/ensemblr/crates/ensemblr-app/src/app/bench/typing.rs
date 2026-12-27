@@ -8,10 +8,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::base::Root;
-use gpui::{App, AppContext as _, AsyncApp, Entity, Keystroke, WindowHandle};
+use gpui::{AsyncApp, Entity, Keystroke, WindowHandle};
 
-use super::report::{Phase, Stats, Step};
-use super::{Frames, KEYS, count, monotonic_ns, ns_ms, until};
+use super::report::{Phase, Step};
+use super::{Frames, KEYS, count, in_window, input_latency, input_since, monotonic_ns, until};
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
 
@@ -28,7 +28,10 @@ const PREFILL_SETTLE: Duration = Duration::from_millis(50);
 /// How long the chat tabs get to draw the open tab's composer.
 const COMPOSER_PATIENCE: Duration = Duration::from_secs(2);
 
-/// Plays `step`, a `ComposerTyping`.
+/// Plays `step`, a `ComposerTyping`, in `main`'s composer through `cx`, its
+/// frames counted by `frames`. Afterwards the field empties and loses the
+/// keyboard, so the idle window that follows has no draft and no caret
+/// blinking.
 pub(super) async fn play(
     step: &Step,
     main: WindowHandle<Root>,
@@ -48,14 +51,10 @@ pub(super) async fn play(
         .iter()
         .map(|key| Keystroke::parse(key).map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
-    let in_window = |cx: &mut AsyncApp, act: &dyn Fn(&mut gpui::Window, &mut App)| {
-        cx.update_window(main.into(), |_, window, cx| act(window, cx))
-            .map_err(|error| error.to_string())
-    };
     let composer = composer(main, cx).await?;
     let draft = prefill(usize::try_from(*prefill_chars).unwrap_or(usize::MAX));
     let filled = Instant::now();
-    in_window(cx, &|window, cx| {
+    in_window(main, cx, &|window, cx| {
         composer.update(cx, |composer, cx| {
             composer.fill(&draft, window, cx);
             composer.focus(window, cx);
@@ -68,48 +67,31 @@ pub(super) async fn play(
     cx.background_executor().timer(PREFILL_SETTLE).await;
     frames.drain();
     frames.take();
-    let before = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?;
+    let before = input_latency(main, cx)?;
     let every = Duration::from_secs_f64(1.0 / f64::from((*keys_per_s).max(1)));
     let from = Instant::now();
     let end = from + Duration::from_millis(*ms);
     let mut sent = 0_usize;
     while Instant::now() < end {
         let key = keys[sent % keys.len()].clone();
-        in_window(cx, &move |window, cx| {
+        in_window(main, cx, &move |window, cx| {
             let _handled = window.dispatch_keystroke(key.clone(), cx);
         })?;
         sent += 1;
         cx.background_executor().timer(every).await;
     }
     let to = Instant::now();
-    // The field empties and loses the keyboard, so the idle window that
-    // follows has no draft and no caret blinking.
-    in_window(cx, &|window, cx| {
+    in_window(main, cx, &|window, cx| {
         composer.update(cx, |composer, cx| composer.fill("", window, cx));
         window.blur(cx);
     })?;
-    let mut latency = cx
-        .update(|cx| main.update(cx, |_, window, _| window.input_latency_snapshot()))
-        .map_err(|error| error.to_string())?
-        .latency_histogram;
-    latency
-        .subtract(&before.latency_histogram)
-        .map_err(|error| error.to_string())?;
-    if latency.is_empty() {
-        return Err("no key reached a frame".to_owned());
-    }
+    let input_ms = input_since(main, &before, "no key reached a frame", cx)?;
     Ok(Phase::ComposerTyping {
         label: label.clone(),
         from_ns: monotonic_ns(from),
         to_ns: monotonic_ns(to),
         keys: count(sent),
-        input_ms: Stats {
-            p50: ns_ms(latency.value_at_quantile(0.5)),
-            p99: ns_ms(latency.value_at_quantile(0.99)),
-            max: ns_ms(latency.max()),
-        },
+        input_ms,
     })
 }
 

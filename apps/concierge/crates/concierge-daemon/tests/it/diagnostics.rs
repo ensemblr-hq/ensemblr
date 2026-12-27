@@ -5,6 +5,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::daemon_without_claude;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -97,18 +98,7 @@ async fn the_daemon_reports_the_claude_it_runs_with_its_version_and_login() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_claude_the_diagnostics_say_it_is_missing_and_still_answer() {
     let directory = tempfile::tempdir().unwrap();
-    fs::create_dir(directory.path().join("home")).unwrap();
-    let socket = directory.path().join("concierge").join("daemon.sock");
-    let config = Config::new(
-        &socket,
-        directory.path(),
-        directory.path().join("home"),
-        None,
-    );
-    let daemon = Daemon::start(config).unwrap();
-    let client = concierge_client::Client::connect(&socket, "tests")
-        .await
-        .unwrap();
+    let (daemon, client) = daemon_without_claude(directory.path()).await;
 
     let diagnostics = client.diagnostics().await.unwrap();
 

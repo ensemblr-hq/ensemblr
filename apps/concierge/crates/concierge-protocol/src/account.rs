@@ -11,16 +11,13 @@ use crate::wire;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct AccountsStatus {
     /// The Accounts, the earliest signed in first.
-    #[serde(default)]
     pub accounts: Vec<AccountEntry>,
     /// The code the server mailed for the next Account, while the daemon
     /// waits for it, or `None`.
-    #[serde(default)]
     pub signing_in: Option<PendingSignIn>,
     /// What the user should know about the last sign-in or sign-out, such
     /// as another Machine signing this one out of an Account, or a code
     /// that expired, or `None`.
-    #[serde(default)]
     pub notice: Option<String>,
 }
 
@@ -57,15 +54,12 @@ pub struct AccountEntry {
     /// earliest signed in first. What the server said the last time it
     /// answered, so it can be out of date while `problem` is set, and
     /// empty if it never answered.
-    #[serde(default)]
     pub machines: Vec<AccountMachine>,
     /// Why the server couldn't be asked just now, in words a person can
     /// act on, or `None` when it answered.
-    #[serde(default)]
     pub problem: Option<String>,
     /// How this Machine's log stands with the server, or `None` from a
     /// daemon that doesn't sync yet.
-    #[serde(default)]
     pub sync: Option<SyncStatus>,
     /// Whether another of the Account's Machines, or the Sync server's
     /// operator, signed this Machine out (ADR 0097). Its Tasks, Projects
@@ -92,7 +86,6 @@ pub struct AccountAlias {
     pub account: AccountId,
     /// The Alias, which the daemon trims. `None` or a blank one takes the
     /// Alias away.
-    #[serde(default)]
     pub alias: Option<String>,
 }
 
@@ -101,14 +94,11 @@ pub struct AccountAlias {
 pub struct SyncStatus {
     /// When this Machine last pushed and pulled everything, in
     /// milliseconds since the Unix epoch, or `None` if it never has.
-    #[serde(default)]
     pub last_synced: Option<i64>,
     /// Why syncing is stuck, in words a person can act on, or `None` while
     /// it goes well.
-    #[serde(default)]
     pub problem: Option<String>,
     /// How many of this Machine's events the server doesn't hold yet.
-    #[serde(default)]
     pub unsent: u64,
 }
 
@@ -148,7 +138,6 @@ pub struct AccountKeyStatus {
     /// [`Request::NewRecoveryKey`](crate::Request::NewRecoveryKey). Shown
     /// until [`Request::RecoveryKeySeen`](crate::Request::RecoveryKeySeen),
     /// and kept in memory only: a daemon that restarts forgets it.
-    #[serde(default)]
     pub recovery_key: Option<String>,
 }
 

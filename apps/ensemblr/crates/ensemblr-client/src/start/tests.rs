@@ -341,66 +341,49 @@ fn concurrent_starts_unpack_to_different_folders_of_the_same_version() {
 fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
     let home = Path::new("/Users/tester");
     let bundled = Path::new("/Applications/Ensemblr.app/Contents/MacOS/ensemblr-daemon");
-    {
-        let channel = Channel::Release;
-        let product = Product {
-            channel,
-            update_policy: UpdatePolicy::SelfUpdating,
-        };
-        let defaults = resolve(
-            &Env {
-                home: Some(home.as_os_str().to_owned()),
-                ..Env::default()
-            },
-            Platform::Macos,
-            channel,
+    let channel = Channel::Release;
+    let product = Product {
+        channel,
+        update_policy: UpdatePolicy::SelfUpdating,
+    };
+    let defaults = resolve(
+        &Env {
+            home: Some(home.as_os_str().to_owned()),
+            ..Env::default()
+        },
+        Platform::Macos,
+        channel,
+    )
+    .unwrap();
+    let matches = |places: &ensemblr_core::paths::Places,
+                   daemon: &Path,
+                   process_home: &Path,
+                   overridden: bool| {
+        matches_launchd_defaults(
+            places,
+            daemon,
+            bundled,
+            Some(process_home),
+            Some(home),
+            product,
+            overridden,
         )
-        .unwrap();
+    };
+    let isolated = ensemblr_core::paths::Places::under(Path::new("/tmp/isolated"));
 
-        assert!(matches_launchd_defaults(
-            &defaults,
-            bundled,
-            bundled,
-            Some(home),
-            Some(home),
-            product,
-            false,
-        ));
-        assert!(!matches_launchd_defaults(
-            &ensemblr_core::paths::Places::under(Path::new("/tmp/isolated")),
-            bundled,
-            bundled,
-            Some(home),
-            Some(home),
-            product,
-            false,
-        ));
-        assert!(!matches_launchd_defaults(
-            &defaults,
-            Path::new("/tmp/custom-daemon"),
-            bundled,
-            Some(home),
-            Some(home),
-            product,
-            false,
-        ));
-        assert!(!matches_launchd_defaults(
-            &defaults,
-            bundled,
-            bundled,
-            Some(home),
-            Some(home),
-            product,
-            true,
-        ));
-        assert!(!matches_launchd_defaults(
-            &defaults,
-            bundled,
-            bundled,
-            Some(Path::new("/tmp/custom-home")),
-            Some(home),
-            product,
-            false,
-        ));
-    }
+    assert!(matches(&defaults, bundled, home, false));
+    assert!(!matches(&isolated, bundled, home, false));
+    assert!(!matches(
+        &defaults,
+        Path::new("/tmp/custom-daemon"),
+        home,
+        false
+    ));
+    assert!(!matches(&defaults, bundled, home, true));
+    assert!(!matches(
+        &defaults,
+        bundled,
+        Path::new("/tmp/custom-home"),
+        false
+    ));
 }

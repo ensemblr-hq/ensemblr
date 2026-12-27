@@ -91,7 +91,7 @@ integrations-linear-priority = Priority
 # Accounts.
 integrations-linear-accounts = Linear
 # Accounts line.
-integrations-linear-accounts-line = Connected organizations. Route issues to a Project by setting [linear] teams in { settings-rows-repository } › { settings-pane-settings-file }.
+integrations-linear-accounts-line = Connected organizations. Choose which of their issues belong to a repository in { settings-rows-repository } › { settings-pane-issues }.
 # The connect row's name while no account is listed.
 integrations-linear-not-connected = No Linear account is connected
 # All organizations.
@@ -208,7 +208,7 @@ integrations-linear-script-refused-not-found = No connected Linear organization 
 # A toast: the issue is in more than one connected organization.
 integrations-linear-script-refused-ambiguous = More than one connected Linear organization has { $identifier }. Choose the issue’s organization in the Issues view, then choose { integrations-linear-new-workspace }.
 # A toast: no Project fits the issue.
-integrations-linear-script-refused-no-project = No Project fits { $identifier }. In Linear, choose a folder in a Project that takes the issue, or add its team to [linear] teams in the Project’s settings file.
+integrations-linear-script-refused-no-project = No Project fits { $identifier }. In Linear, choose a folder in a Project that takes the issue, or add its team or project in Settings › { settings-rows-repository } › { settings-pane-issues }.
 # A toast: several Projects fit the issue, named.
 integrations-linear-script-refused-several-projects = { $identifier } fits several Projects: { $projects }. Choose a folder in one of them in Linear.
 # A toast: several Projects fit the issue.
@@ -227,7 +227,7 @@ integrations-linear-open-in-view = Open in Issues view
 integrations-linear-open-in-browser = Open in browser
 integrations-linear-another-organization = Another organization
 integrations-linear-waiting-for-organization = Choose { $organization } in your browser to reconnect.
-integrations-issues-view-refused-project = Select a Workspace in a Project that takes { $identifier }, then try again here. You can route issues with [linear] teams in the Project’s settings file.
+integrations-issues-view-refused-project = Select a Workspace in a Project that takes { $identifier }, then try again here. You choose which issues a Project takes in Settings › { settings-rows-repository } › { settings-pane-issues }.
 integrations-issues-view-refused-several-projects = { $identifier } fits several Projects: { $projects }. Select a Workspace in one of them, then try again here.
 
 # A Linear account's state while another Machine may hold a newer sign-in.

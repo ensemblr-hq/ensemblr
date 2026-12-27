@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 
 use ensemblr_core::config::patch::ConfigChange;
+use ensemblr_core::env::DISPLAY_VARIABLES;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootVerdict};
@@ -21,6 +22,38 @@ use crate::client::Client;
 use crate::error::ClientError;
 use crate::review::Feed;
 pub use crate::review::FeedEvent as Followed;
+
+/// What a program the daemon launches needs from this process's session: its
+/// display, from [`DISPLAY_VARIABLES`], and an activation token when the
+/// session gave one. Returns them.
+// shortcut: GPUI doesn't hand out an xdg-activation token, so on Wayland
+// KWin may not raise the app; ask GPUI for one when it can.
+#[must_use]
+pub fn launch_env() -> LaunchEnv {
+    LaunchEnv {
+        activation_token: std::env::var("XDG_ACTIVATION_TOKEN").ok(),
+        display: DISPLAY_VARIABLES
+            .iter()
+            .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
+            .collect(),
+    }
+}
+
+/// The display server this process draws on, as [`AppFacts::display`] names
+/// it: `macos`, `wayland`, `x11`, or `None` without one.
+#[must_use]
+pub fn display_server() -> Option<String> {
+    let display = if cfg!(target_os = "macos") {
+        "macos"
+    } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        "wayland"
+    } else if std::env::var_os("DISPLAY").is_some() {
+        "x11"
+    } else {
+        return None;
+    };
+    Some(display.to_owned())
+}
 
 /// The root after a change, with what went differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,15 +73,6 @@ pub struct OpenTargets {
     pub targets: Vec<OpenTarget>,
     /// The primary's id.
     pub primary: Option<String>,
-}
-
-/// The owners a repository can be created under, and the last one used.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GhOwners {
-    /// The user, then their organizations.
-    pub owners: Vec<GhOwner>,
-    /// The owner used last.
-    pub last: Option<String>,
 }
 
 /// The owners a project can be created under on a forge, and the last one
@@ -283,16 +307,6 @@ impl Client {
         self.done(Request::Settings(request)).await
     }
 
-    /// The owners a new repository can go under.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_gh_owners(&self) -> Result<GhOwners, ClientError> {
-        let response = self.settings(SettingsRequest::ListGhOwners).await?;
-        expect_settings!(response, SettingsResponse::GhOwners { owners, last } => GhOwners { owners, last })
-    }
-
     /// The namespaces a project can be created under on `host`.
     ///
     /// # Errors
@@ -344,21 +358,6 @@ impl Client {
         expect_settings!(response, SettingsResponse::GhAvatar { path } => path)
     }
 
-    /// Repositories to open, the user's or `owner`'s.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn list_gh_repositories(
-        &self,
-        owner: Option<String>,
-    ) -> Result<Vec<GhRepo>, ClientError> {
-        let response = self
-            .settings(SettingsRequest::ListGhRepositories { owner })
-            .await?;
-        expect_settings!(response, SettingsResponse::GhRepositories { repositories } => repositories)
-    }
-
     /// Quick start: a new Project, published privately under `owner` on
     /// `forge` (GitHub when `None`) when its CLI can.
     ///
@@ -395,25 +394,13 @@ impl Client {
         &self,
         repository: String,
         destination: Option<PathBuf>,
-        mut log: impl FnMut(CloneLine),
+        log: impl FnMut(CloneLine),
     ) -> Result<ProjectInfo, ClientError> {
         let request = Request::CloneProject {
             repository,
             destination,
         };
-        let response = self
-            .connection()
-            .await?
-            .request_with_updates(request, |update| {
-                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
-                    log(line);
-                }
-            })
-            .await?;
-        match response {
-            Response::Project { project } => Ok(project),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.cloned(request, log).await
     }
 
     /// Clones `repository` on `host` through its forge CLI into `destination`,
@@ -428,23 +415,36 @@ impl Client {
         host: String,
         repository: String,
         destination: Option<PathBuf>,
+        log: impl FnMut(CloneLine),
+    ) -> Result<ProjectInfo, ClientError> {
+        let request = Request::CloneHostedProject {
+            host,
+            repository,
+            destination,
+        };
+        self.cloned(request, log).await
+    }
+
+    /// Sends `request`, a clone, passes each line of its progress to `log`
+    /// and returns the Project it made.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached, refuses or answers
+    /// something else.
+    async fn cloned(
+        &self,
+        request: Request,
         mut log: impl FnMut(CloneLine),
     ) -> Result<ProjectInfo, ClientError> {
         let response = self
             .connection()
             .await?
-            .request_with_updates(
-                Request::CloneHostedProject {
-                    host,
-                    repository,
-                    destination,
-                },
-                |update| {
-                    if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
-                        log(line);
-                    }
-                },
-            )
+            .request_with_updates(request, |update| {
+                if let Update::Settings(SettingsUpdate::CloneProgress { line }) = update {
+                    log(line);
+                }
+            })
             .await?;
         match response {
             Response::Project { project } => Ok(project),

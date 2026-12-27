@@ -24,12 +24,11 @@ use serde_json::json;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
-use super::{PATIENCE, World, code, config, fake, id, world, world_with_fake};
+use super::{PATIENCE, World, code, fake, id, restarted, world, world_with_fake};
 use crate::control::bridge::{self, StartedBy};
 use crate::control::dispatch::spend;
 use crate::control::ledger::{self, Ask};
 use crate::sessions::Command;
-use crate::shared::Shared;
 use crate::{ops, sessions};
 
 /// The origin of a Concierge Task token for `task`.
@@ -56,18 +55,6 @@ fn bridge() -> Origin {
         lineage: Lineage::ROOT,
         has_chat_tab: false,
         spelling: Spelling::Mcp,
-    }
-}
-
-/// The same daemon state reopened, so every Session is stopped.
-fn restarted(world: World) -> World {
-    let workspace = world.workspace;
-    let temp = world.close();
-    let shared = Shared::open(config(temp.path())).unwrap();
-    World {
-        temp,
-        shared,
-        workspace,
     }
 }
 
@@ -449,7 +436,7 @@ async fn a_queued_steer_the_user_removes_commits_nothing() {
         session: root,
         queue: Vec::new(),
         prompt_ids: Vec::new(),
-        base: None,
+        base: vec![prompt],
     };
     ops::handle(&world.shared, removed).await.unwrap();
 

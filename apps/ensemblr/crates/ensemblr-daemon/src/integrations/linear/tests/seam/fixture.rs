@@ -19,10 +19,10 @@ pub(super) struct Recorded {
 }
 impl Case {
     /// Returns this case's frozen account implementation.
-    pub(super) fn implementation(self) -> &'static dyn TrackerAccounts {
+    pub(super) fn implementation(self) -> Arc<dyn TrackerAccounts> {
         match self {
-            Self::Linear => &crate::integrations::linear::Implementation,
-            Self::Kaneo => &crate::integrations::kaneo::Implementation,
+            Self::Linear => Arc::new(crate::integrations::linear::Implementation),
+            Self::Kaneo => Arc::new(crate::integrations::kaneo::Implementation),
         }
     }
     /// Starts this case's two organizations and daemon fixture.

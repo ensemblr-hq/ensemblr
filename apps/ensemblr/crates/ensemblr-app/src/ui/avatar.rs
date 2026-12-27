@@ -228,21 +228,8 @@ fn tinted_avatar(
     if let Some(path) = avatar_file(app, subject, cx) {
         return picture(path, size);
     }
-    let (fill, ink) = tint_of(&name.to_ascii_lowercase(), cx.theme().is_dark());
-    div()
-        .flex_none()
-        .size(size)
-        .rounded(size * 0.22)
-        .bg(fill)
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(size * 0.64)
-        .line_height(size)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(ink)
-        .child(initial(name))
-        .into_any_element()
+    let tint = tint_of(&name.to_ascii_lowercase(), cx.theme().is_dark());
+    initial_mark(tint, name, size)
 }
 
 /// A Project's avatar: its GitLab picture (its own, else its namespace's) or
@@ -271,10 +258,9 @@ pub(crate) fn project_avatar(
         |project| {
             let forged = project.forge.as_ref();
             let subject = match forged {
-                Some(info) if info.forge == Forge::Gitlab => Some(Subject::GitlabProject {
-                    host: info.host.clone(),
-                    path: info.path.clone(),
-                }),
+                Some(info) if info.forge == Forge::Gitlab => {
+                    Some(Subject::repository(info.forge, &info.host, &info.path))
+                }
                 _ => project
                     .remote
                     .as_deref()
@@ -290,7 +276,7 @@ pub(crate) fn project_avatar(
     );
     let shown = match subject.and_then(|subject| avatar_file(app, &subject, cx)) {
         Some(path) => picture(path, size),
-        None => project_mark(id, &name, size, cx),
+        None => initial_mark(tint(id, cx.theme().is_dark()), &name, size),
     };
     badged(shown, forge, size, cx)
 }
@@ -379,19 +365,18 @@ fn picture(path: PathBuf, size: Pixels) -> AnyElement {
         .into_any_element()
 }
 
-/// A Project's own mark: its initial on its own muted tint, for a Project
-/// with no GitHub owner or until the owner's picture comes.
+/// A mark with no picture: `name`'s initial on a muted tint. A Project with
+/// no GitHub owner, or whose owner's picture hasn't come, takes this with its
+/// own [`tint`].
 ///
 /// # Parameters
-/// - `id`: the Project, whose tint it takes.
-/// - `name`: the Project's name, for its initial.
+/// - `(fill, ink)`: the square's and the initial's colors.
+/// - `name`: whose initial it shows.
 /// - `size`: the side of the square.
-/// - `cx`: the app context, for the theme.
 ///
 /// # Returns
 /// The mark element.
-fn project_mark(id: ProjectId, name: &str, size: Pixels, cx: &App) -> AnyElement {
-    let (fill, ink) = tint(id, cx.theme().is_dark());
+fn initial_mark((fill, ink): (Hsla, Hsla), name: &str, size: Pixels) -> AnyElement {
     div()
         .flex_none()
         .size(size)
@@ -491,11 +476,7 @@ impl Avatars {
             && matches!((owner.modified, modified), (Some(was), Some(now)) if was != now);
         let moved = owner.path.as_ref().is_some_and(|was| *was != path);
         let appeared = owner.path.is_none();
-        let stale = if touched || moved {
-            owner.path.clone()
-        } else {
-            None
-        };
+        let stale = owner.path.as_ref().filter(|_| touched || moved).cloned();
         owner.modified = if owner.path.as_ref() == Some(&path) {
             modified.or(owner.modified)
         } else {

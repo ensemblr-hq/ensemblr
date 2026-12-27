@@ -26,7 +26,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::pickup::{self, Draft, Field, taken_names};
 use crate::model::pickup_choices::{
-    Marker, MarkerGroup, Sources, marker_groups, marker_kind, missing,
+    Links, Marker, MarkerGroup, Sources, marker_groups, marker_kind, missing,
 };
 use crate::state::automations::Automations;
 use crate::state::pickup_choices::PickupChoices;
@@ -255,16 +255,19 @@ impl PickupForm {
             .into_any_element()
     }
 
+    /// The Issue links this pickup would go by: those picked in the app, else
+    /// the picked file's scope.
+    pub(super) fn links(&self, cx: &App) -> Links {
+        let settings = self.target.settings.read(cx);
+        let scope = settings.view().map(|view| view.pickup.scope.clone());
+        let list = self.target.automations.read(cx).list();
+        let links = list.map_or(&[][..], |list| &list.links);
+        Links::of(&scope.unwrap_or_default(), links)
+    }
+
     /// The marker's Choose menu, a group per tracker.
     fn choose(&self, sources: &Sources, cx: &Context<'_, Self>) -> AnyElement {
-        let scope = self
-            .target
-            .settings
-            .read(cx)
-            .view()
-            .map(|view| view.pickup.scope.clone())
-            .unwrap_or_default();
-        let groups = marker_groups(sources, &scope);
+        let groups = marker_groups(sources, &self.links(cx));
         let names: Vec<String> = groups
             .iter()
             .flat_map(|group| group.markers.iter().map(|marker| marker.name.clone()))
@@ -301,13 +304,7 @@ impl PickupForm {
     /// The marker field: the box, the menu and what the name is missing from.
     fn marker_field(&self, cx: &Context<'_, Self>) -> AnyElement {
         let sources = self.target.choices.read(cx).sources();
-        let scope = self
-            .target
-            .settings
-            .read(cx)
-            .view()
-            .map(|view| view.pickup.scope.clone())
-            .unwrap_or_default();
+        let links = self.links(cx);
         let control = h_flex()
             .gap_2()
             .child(
@@ -319,17 +316,12 @@ impl PickupForm {
             .child(self.choose(sources, cx))
             .into_any_element();
         let typed = self.marker.read(cx).value();
-        let notes = missing(sources, &scope, &typed)
+        let notes = missing(sources, &links, &typed)
             .iter()
             .map(|lack| note(words::missing(lack), cx).into_any_element())
             .collect();
-        self.field(
-            Field::Marker,
-            words::marker_label(marker_kind(sources, &scope)),
-            control,
-            notes,
-            cx,
-        )
+        let kind = marker_kind(sources, &links);
+        self.field(Field::Marker, words::marker_label(kind), control, notes, cx)
     }
 
     /// Whether saving turns the merged pickup off once the change is merged.

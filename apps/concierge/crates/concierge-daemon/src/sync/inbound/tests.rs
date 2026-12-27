@@ -8,42 +8,16 @@ use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, EmailAddress, MachineId,
     SessionId, Task, TaskId,
 };
-use concierge_event::{Author, Event, Hlc, TaskActivity, TaskEvent, encode_event};
-use concierge_store::{SealedKey, Store};
-use ensemblr_crypto::{AccountKey, PublicKey, account_events_key, seal_task_key, task_key};
+use concierge_event::{Event, Hlc, TaskEvent, encode_event};
+use concierge_store::Store;
+use ensemblr_crypto::{PublicKey, account_events_key, task_key};
 use ensemblr_sync::wire::{SharedEvent as WireShared, WireEvent};
 use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::open_page;
-use crate::account::AccountKeys;
 use crate::sync::envelope::Keyring;
-
-const ADA: u128 = 0xa1;
-const BO: u128 = 0xb0;
-
-fn account(n: u128) -> AccountId {
-    AccountId::from_uuid(Uuid::from_u128(n))
-}
-
-fn keys(byte: u8) -> AccountKeys {
-    AccountKeys::new(AccountKey::from_bytes([byte; 32]))
-}
-
-fn task_id() -> TaskId {
-    TaskId::from_uuid(Uuid::from_u128(9))
-}
-
-fn message(text: &str) -> Event {
-    Event::Activity(TaskActivity::Message {
-        task: task_id(),
-        author: Author::User,
-        text: text.to_owned(),
-        attachments: Vec::new(),
-        mentions: Vec::new(),
-        subagent: None,
-    })
-}
+use crate::sync::envelope::tests::{ADA, BO, account, invite_bo, keys, message, task_id};
 
 fn store_of(who: u128) -> (TempDir, Store) {
     let directory = tempfile::tempdir().unwrap();
@@ -72,31 +46,7 @@ fn adas_task() -> (TempDir, Vec<WireEvent>) {
             &[],
         )
         .unwrap();
-    let bo_public = keys(2).public();
-    let task = task_id().uuid();
-    let sealed = seal_task_key(
-        ada.pair(),
-        &bo_public,
-        task,
-        0,
-        &task_key(ada.key(), task, 0),
-    )
-    .unwrap();
-    store
-        .append_sealed(
-            Event::Task(TaskEvent::CollaboratorInvited {
-                task: task_id(),
-                account: account(BO),
-                email: EmailAddress::parse("bo@example.com").unwrap(),
-                public_key: Some(bo_public.to_base64()),
-            }),
-            &[SealedKey {
-                account: account(BO),
-                epoch: 0,
-                key: sealed.to_base64(),
-            }],
-        )
-        .unwrap();
+    invite_bo(&mut store);
     let stream = store
         .stream_for(AccountChoice::Account(account(ADA)))
         .unwrap();

@@ -371,6 +371,7 @@ chat-timeline-task-tip = 任务 { $id }
 chat-timeline-worktree-why-conflicts = 它与根工作树有冲突
 chat-timeline-worktree-why-child-dirty = 它有未提交的变更
 chat-timeline-worktree-why-root-dirty = 根工作树有未提交的变更
+chat-timeline-worktree-why-root-detached = 根工作树未检出任何分支
 chat-timeline-worktree-why-child-busy = 其中仍有会话正在工作
 chat-timeline-worktree-why-nothing-to-merge = 没有可以合并的内容
 chat-timeline-worktree-why-git-too-old = 此 Git 版本过旧

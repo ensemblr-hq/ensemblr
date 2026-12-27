@@ -64,6 +64,32 @@ fn a_refused_merge_names_why_and_its_files() {
     );
 }
 
+/// The reply is the one `ensemblr-control`'s envelope makes: its own `code`
+/// is the agent's, and the refusal's is beside it.
+#[test]
+fn a_refused_merge_is_worded_from_its_refusal_not_the_agents_error() {
+    let state = CallState::Failed {
+        reason: Some("Merging would conflict in: a.rs, b.rs. Nothing cha…".into()),
+    };
+    let said = |refusal: serde_json::Value| {
+        let output = json!({
+            "ok": false, "code": "conflict", "error": "Ask the child's agent to merge.",
+            "refusal": refusal,
+        });
+        let input = json!({"worktreeId": "Auth"});
+        line(Op::MergeWorktree, &input, &state, Some(&output.to_string()))
+    };
+
+    assert_eq!(
+        said(json!({"code": "conflicts", "files": ["a.rs", "b.rs"]})),
+        "Merge of Auth refused: it conflicts with the root (a.rs, b.rs)"
+    );
+    assert_eq!(
+        said(json!({"code": "root_detached"})),
+        "Merge of Auth refused: the root isn't on a branch"
+    );
+}
+
 #[test]
 fn a_discard_says_where_its_work_was_kept() {
     let output = json!({"worktree": "Auth", "snapshotRef": "refs/ensemblr/auth"}).to_string();

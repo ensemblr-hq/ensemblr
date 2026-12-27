@@ -5,8 +5,9 @@
 use std::fs;
 use std::time::Duration;
 
+use crate::support::start_turn;
 use crate::support::{
-    HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until, wait_for_file,
+    HANDSHAKE, Harness, PATIENCE, REPLY, alive, turn_finished, updates_until, wait_for_file,
 };
 use concierge_client::{
     Author, Client, Entry, EntryKind, PermissionAnswer, TaskStatus, TaskSubscription, TurnOutcome,
@@ -29,10 +30,6 @@ const ACKNOWLEDGES: &str = r#"> {"type":"control_response","response":{"subtype"
 const COMPLETES: &str = r#"> {"type":"result","subtype":"success","is_error":false,"result":"Hello","session_id":"{{session_id}}"}
 "#;
 
-fn is_text(update: &Update) -> bool {
-    matches!(update, Update::Text { .. })
-}
-
 fn is_idle(update: &Update) -> bool {
     *update
         == Update::Status {
@@ -40,19 +37,14 @@ fn is_idle(update: &Update) -> bool {
         }
 }
 
+/// Claude takes both messages sent mid-turn and answers all three with
+/// one result.
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_claude_merges_into_the_turn_it_is_on_leave_the_task_idle_after_its_result() {
-    // Claude takes both messages sent mid-turn and answers all three with
-    // one result.
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n<\n{COMPLETES}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "first", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "first").await;
 
     client
         .send_message(task.id, "second", Vec::new())
@@ -74,21 +66,16 @@ async fn messages_claude_merges_into_the_turn_it_is_on_leave_the_task_idle_after
     assert_eq!(listed[0].status, TaskStatus::Idle);
 }
 
+/// The first turn ends while the second message waits unread; Claude
+/// takes it in a turn of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_claude_has_not_taken_keeps_the_task_working_until_its_own_result() {
-    // The first turn ends while the second message waits unread; Claude
-    // takes it in a turn of its own.
     let harness = Harness::start(&format!(
         "{HANDSHAKE}{STARTS_ANSWERING}sleep 2\n{COMPLETES}{STARTS_ANSWERING}{COMPLETES}"
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "first", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "first").await;
 
     client
         .send_message(task.id, "second", Vec::new())
@@ -107,15 +94,6 @@ async fn a_message_claude_has_not_taken_keeps_the_task_working_until_its_own_res
     );
 }
 
-/// Whether the process is gone. A killed process that nobody has reaped yet
-/// is a zombie, which counts as gone.
-fn ended(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .is_some_and(|(_, rest)| rest.starts_with('Z'))
-    })
-}
-
 fn interrupted(update: &Update) -> bool {
     *update
         == Update::TurnFinished {
@@ -128,12 +106,7 @@ async fn an_interrupt_claude_never_acknowledges_stops_claude_and_ends_the_turn()
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "hello").await;
 
     let answer = timeout(PATIENCE, client.interrupt(task.id))
         .await
@@ -148,23 +121,18 @@ async fn an_interrupt_claude_never_acknowledges_stops_claude_and_ends_the_turn()
             .iter()
             .any(|line| line["request"]["subtype"] == "interrupt")
     );
-    assert!(harness.started().iter().all(|&pid| ended(pid)));
+    assert!(harness.started().iter().all(|&pid| !alive(pid)));
 }
 
+/// Claude Code takes the interrupt, as it does when it runs no turn, and no
+/// result follows.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_next_message_resumes()
 {
-    // Claude Code takes the interrupt, as it does when it runs no turn,
-    // and no result follows.
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "hello").await;
 
     let asked = Instant::now();
     let answer = timeout(PATIENCE, client.interrupt(task.id))
@@ -184,7 +152,7 @@ async fn an_acknowledged_interrupt_whose_turn_never_ends_stops_claude_and_the_ne
     assert!(stopped_after < Duration::from_secs(15), "{stopped_after:?}");
     let started = harness.started();
     assert_eq!(started.len(), 2, "{:?}", harness.invocations());
-    assert!(ended(started[0]));
+    assert!(!alive(started[0]));
     assert!(harness.invocations()[1].contains("--resume="));
     assert!(
         next_turn.contains(&Update::TurnFinished {
@@ -222,12 +190,7 @@ async fn a_message_sent_while_an_interrupted_turn_never_ends_goes_to_the_claude_
     let harness = Harness::start(&format!("{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "hello").await;
     timeout(PATIENCE, client.interrupt(task.id))
         .await
         .expect("an answer to the interrupt in time")
@@ -264,22 +227,17 @@ async fn a_message_sent_while_an_interrupted_turn_never_ends_goes_to_the_claude_
     assert!(answered(&history));
 }
 
+/// The interrupted turn ends a moment after the interrupt, and Claude
+/// then answers the message sent meanwhile.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_while_an_interrupted_turn_winds_down_goes_to_the_same_claude_once_it_ends()
 {
-    // The interrupted turn ends a moment after the interrupt, and Claude
-    // then answers the message sent meanwhile.
     let harness = Harness::start(&format!(
         "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}sleep 1\n{INTERRUPTED}{REPLY}"
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "hello").await;
     timeout(PATIENCE, client.interrupt(task.id))
         .await
         .expect("an answer to the interrupt in time")
@@ -595,21 +553,16 @@ async fn an_interrupted_turn_whose_claude_exits_before_it_read_the_message_does_
     assert_eq!(written(&harness, "hello"), 1);
 }
 
+/// `claude` takes the interrupt and exits without ending its turn, a
+/// moment after the message sent meanwhile.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_after_a_stop_reaches_the_next_claude_when_the_stopped_one_exits() {
-    // `claude` takes the interrupt and exits without ending its turn, a
-    // moment after the message sent meanwhile.
     let harness = Harness::start(&format!(
         "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}sleep 1\nexit 0\n"
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "hello", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "hello").await;
     timeout(PATIENCE, client.interrupt(task.id))
         .await
         .expect("an answer to the interrupt in time")
@@ -639,12 +592,7 @@ async fn a_stop_drops_an_unread_message_even_when_the_turn_completes_and_stops_w
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "first", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "first").await;
     client
         .send_message(task.id, "second", Vec::new())
         .await
@@ -679,16 +627,12 @@ async fn interrupted_again(harness: &Harness) {
     }
 }
 
-/// Claude Code ends a turn it was interrupted in.
-const STOPPED_TURN: &str = r#"> {"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{session_id}}"}
-"#;
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_while_an_unasked_run_ends_is_written_once_it_has() {
     let directory = tempfile::tempdir().unwrap();
     let gate = directory.path().join("open");
     let harness = Harness::start(&format!(
-        "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}{STOPPED_TURN}\
+        "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}{INTERRUPTED}\
          > {{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{{{session_id}}}}\"}}\n\
          <\n{ACKNOWLEDGES}\
          run ({wait}; \
@@ -698,12 +642,7 @@ async fn a_message_sent_while_an_unasked_run_ends_is_written_once_it_has() {
     ));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, "first", Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, is_text).await;
+    let mut subscription = start_turn(&client, task.id, "first").await;
     client.interrupt(task.id).await.unwrap();
     updates_until(&mut subscription, interrupted).await;
     interrupted_again(&harness).await;
@@ -733,7 +672,7 @@ async fn a_permission_request_waiting_at_a_stop_cant_be_allowed_afterwards() {
     let harness = Harness::start(&format!(
         "{HANDSHAKE}{STARTS_ANSWERING}\
          > {{\"type\":\"control_request\",\"request_id\":\"perm-1\",\"request\":{{\"subtype\":\"can_use_tool\",\"tool_name\":\"Write\",\"input\":{{\"file_path\":\"/tmp/made.txt\",\"content\":\"made\"}},\"tool_use_id\":\"toolu_w\"}}}}\n\
-         <\n{ACKNOWLEDGES}<\nrun {wait}\n{STOPPED_TURN}",
+         <\n{ACKNOWLEDGES}<\nrun {wait}\n{INTERRUPTED}",
         wait = wait_for_file(&gate)
     ));
     let client = harness.client().await;
@@ -838,4 +777,20 @@ async fn a_message_sent_while_the_next_claude_starts_goes_to_it_after_the_ones_s
     assert!(again.is_some() && again < later, "{messages:?}");
     assert_eq!(written(&harness, "again"), 1);
     assert_eq!(written(&harness, "later"), 1);
+}
+
+/// The wait for an interrupted `claude` to end, which the tests above rely
+/// on, sees a running process as running on macOS too, which has no `/proc`.
+#[test]
+fn a_running_process_is_alive_and_an_ended_one_is_not() {
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    assert!(alive(child.id()));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    assert!(!alive(child.id()));
 }

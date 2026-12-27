@@ -5,24 +5,13 @@
 
 use ensemblr_ui::focus::RING;
 use ensemblr_ui::parts::DENSE_CONTROL;
-use gpui::{
-    Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, TestAppContext, VisualTestContext, px,
-};
+use ensemblr_ui::test_support::press;
+use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px};
 
 use super::tab_order::{draw, every_region};
 use crate::model::sidebar::Row;
 use crate::model::workspaces::testing::workspace_id;
 use crate::ui::main_window::MainWindow;
-
-/// Presses and lets go of `key`: GPUI clicks a focused row on the release,
-/// which `simulate_keystrokes` doesn't send.
-fn press(key: &'static str, cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes(key);
-    cx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse(key).unwrap(),
-    });
-    draw(cx);
-}
 
 /// The sidebar row the keyboard is on.
 fn keyboard_row(main: &Entity<MainWindow>, cx: &mut VisualTestContext) -> Option<Row> {

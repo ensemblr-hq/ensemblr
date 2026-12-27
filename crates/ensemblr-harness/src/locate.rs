@@ -11,13 +11,15 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
+use tokio::io::AsyncReadExt;
+use tokio::process::{Child, Command};
 use tokio::time;
 use uuid::Uuid;
 
@@ -243,6 +245,8 @@ fn with_directory_of(program: &Path, path: OsString) -> OsString {
 /// * `shell` - the login shell.
 /// * `cwd` - the folder to run it in, if any.
 /// * `script` - what it runs.
+/// * `markers` - what the script prints before and after the part that is
+///   wanted; output is read until both are there.
 /// * `limit` - how long it may take.
 /// * `extra` - variables set in its environment after the inherited ones are
 ///   cleared.
@@ -255,6 +259,7 @@ async fn run_login_shell(
     shell: &Path,
     cwd: Option<&Path>,
     script: &str,
+    markers: (&str, &str),
     limit: Duration,
     extra: &[(OsString, OsString)],
 ) -> Option<Vec<u8>> {
@@ -272,7 +277,7 @@ async fn run_login_shell(
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    let child = match command.spawn() {
+    let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             tracing::warn!(%error, shell = %shell.display(), "couldn't run the login shell");
@@ -280,8 +285,8 @@ async fn run_login_shell(
         }
     };
     let group = child.id().and_then(|pid| i32::try_from(pid).ok());
-    match time::timeout(limit, child.wait_with_output()).await {
-        Ok(Ok(output)) => Some(output.stdout),
+    match time::timeout(limit, printed_between(&mut child, markers)).await {
+        Ok(Ok(printed)) => Some(printed),
         Ok(Err(error)) => {
             tracing::warn!(%error, shell = %shell.display(), "couldn't run the login shell");
             None
@@ -295,6 +300,45 @@ async fn run_login_shell(
             None
         }
     }
+}
+
+/// What `child` printed, read until it holds both markers or the output
+/// ends, once `child` has exited.
+///
+/// The end of the output can't be waited for: a process a startup file left
+/// running holds the pipe open long after the shell is gone. What comes after
+/// the markers is still drained until the shell exits, so a logout script
+/// that writes more than the pipe holds can't block it.
+///
+/// # Arguments
+///
+/// * `child` - the shell, its stdout piped.
+/// * `markers` - what comes before and after the wanted part.
+///
+/// # Returns
+///
+/// Everything read.
+///
+/// # Errors
+///
+/// When the output can't be read or the shell can't be waited for.
+async fn printed_between(child: &mut Child, (start, end): (&str, &str)) -> io::Result<Vec<u8>> {
+    let mut printed = Vec::new();
+    let Some(mut stdout) = child.stdout.take() else {
+        child.wait().await?;
+        return Ok(printed);
+    };
+    while between_markers(&printed, start, end).is_none() {
+        if stdout.read_buf(&mut printed).await? == 0 {
+            break;
+        }
+    }
+    let mut rest = tokio::io::sink();
+    tokio::select! {
+        status = child.wait() => status?,
+        _drained = tokio::io::copy(&mut stdout, &mut rest) => child.wait().await?,
+    };
+    Ok(printed)
 }
 
 /// The whole environment the user's login shell sets up, without the
@@ -323,7 +367,7 @@ async fn login_shell_environment(
     let start = format!("{ENVIRONMENT_MARKER}{id}_START__");
     let end = format!("{ENVIRONMENT_MARKER}{id}_END__");
     let script = format!("echo {start}; env -0; echo {end}");
-    let stdout = run_login_shell(shell, None, &script, limit, &[]).await?;
+    let stdout = run_login_shell(shell, None, &script, (&start, &end), limit, &[]).await?;
     let environment = between_markers(&stdout, &start, &end)
         .map(parse_environment)
         .unwrap_or_default();
@@ -391,7 +435,7 @@ async fn shell_path(
     extra: &[(OsString, OsString)],
 ) -> Option<OsString> {
     let script = format!("echo {MARKER}; printenv PATH; echo {MARKER}");
-    let stdout = run_login_shell(shell, cwd, &script, limit, extra).await?;
+    let stdout = run_login_shell(shell, cwd, &script, (MARKER, MARKER), limit, extra).await?;
     let path = between_markers(&stdout, MARKER, MARKER)
         .map(<[u8]>::trim_ascii)
         .filter(|path| !path.is_empty())
@@ -772,6 +816,44 @@ mod tests {
         assert_eq!(login_shell_path(shell, SHELL_TIMEOUT).await, None);
         assert_eq!(login_shell_environment(shell, SHELL_TIMEOUT).await, None);
         assert_eq!(login_environment(shell, SHELL_TIMEOUT).await, []);
+    }
+
+    #[tokio::test]
+    async fn a_process_left_holding_the_output_does_not_lose_the_environment() {
+        let root = tempfile::tempdir().unwrap();
+        let shell = root.path().join("shell");
+        let left = root.path().join("left");
+        write_script(
+            &shell,
+            &format!(
+                "sleep 30 &\necho $! > '{}'\nexec /bin/sh \"$@\"\n",
+                left.display()
+            ),
+        );
+
+        let environment = login_environment(&shell, SHELL_TIMEOUT).await;
+
+        let pid = fs::read_to_string(&left)
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+            .and_then(rustix::process::Pid::from_raw)
+            .unwrap();
+        let _gone = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn a_logout_script_that_writes_a_lot_does_not_lose_the_environment() {
+        let root = tempfile::tempdir().unwrap();
+        let shell = root.path().join("shell");
+        write_script(
+            &shell,
+            "trap 'head -c 1000000 /dev/zero' EXIT\neval \"$4\"\n",
+        );
+
+        let environment = login_environment(&shell, SHELL_TIMEOUT).await;
+
+        assert!(value_of(&environment, "PATH").is_some_and(|path| !path.is_empty()));
     }
 
     /// A fake login shell in `root` that runs `body`, and counts how often

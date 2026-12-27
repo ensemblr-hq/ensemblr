@@ -53,13 +53,13 @@ use concierge_daemon::{
     StartError, WarmSpareSetup,
 };
 use concierge_protocol::{LogSink, SocketPathError, default_socket_path};
+use ensemblr_base::describe;
 use ensemblr_claude::Cli;
 use ensemblr_codex::Codex;
+use ensemblr_host::logging;
 use ensemblr_pi::Pi;
 use ensemblr_sandbox::{Sandbox, Unavailable, candidates};
 use tokio::signal::unix::{SignalKind, signal};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
@@ -651,16 +651,17 @@ fn data_home(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".local").join("share"))
 }
 
-/// Sets up logging and says where it goes.
+/// Sets up logging, filtered by `CONCIERGE_LOG`, and returns where it goes.
+///
+/// The Mac app's launchd agent names a file in `LOG_FILE`, since launchd
+/// expands neither `~` nor variables in a plist's own log paths. systemd sets
+/// `JOURNAL_STREAM` for a unit whose output goes to the journal, which then
+/// gets structured entries instead of plain lines. A file that can't be opened
+/// or a journal that can't be reached is said on stderr, which takes the log.
 fn init_logging() -> LogSink {
-    let filter = env::var("CONCIERGE_LOG")
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    // The Mac app's launchd agent names the file, since launchd expands
-    // neither `~` nor variables in a plist's own log paths.
+    let filter = logging::filter("CONCIERGE_LOG");
     let file = env::var_os(LOG_FILE).and_then(|value| {
-        let path = log_file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
+        let path = logging::file_path(&value, env::var_os("HOME").as_deref().map(Path::new));
         if path.is_none() {
             eprintln!("{LOG_FILE} isn't an absolute path or one under ~/, logging to stderr");
         }
@@ -680,8 +681,6 @@ fn init_logging() -> LogSink {
             ),
         }
     }
-    // systemd sets JOURNAL_STREAM for a unit whose output goes to the
-    // journal; write structured entries there instead of plain lines.
     if env::var_os("JOURNAL_STREAM").is_some() {
         match tracing_journald::layer() {
             Ok(journald) => {
@@ -705,18 +704,6 @@ fn init_logging() -> LogSink {
     LogSink::Stderr
 }
 
-/// The file `CONCIERGE_LOG_FILE` names: an absolute path, or one that starts
-/// with `~/`, under `home`.
-fn log_file_path(value: &OsStr, home: Option<&Path>) -> Option<PathBuf> {
-    let path = Path::new(value);
-    let path = match path.strip_prefix("~") {
-        Ok(rest) if !rest.as_os_str().is_empty() => home?.join(rest),
-        Ok(_) => return None,
-        Err(_) => path.to_path_buf(),
-    };
-    path.is_absolute().then_some(path)
-}
-
 /// Appends standard output and standard error, panics included, to `path`,
 /// creating it and its folder when they're missing.
 fn append_output_to(path: &Path) -> io::Result<()> {
@@ -727,17 +714,6 @@ fn append_output_to(path: &Path) -> io::Result<()> {
     rustix::stdio::dup2_stdout(&file)?;
     rustix::stdio::dup2_stderr(&file)?;
     Ok(())
-}
-
-fn describe(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[cfg(test)]

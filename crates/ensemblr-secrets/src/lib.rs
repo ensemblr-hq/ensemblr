@@ -139,11 +139,6 @@ impl Store {
                 backend: Backend::Keychain(macos::Service::new(service)),
             })
         }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = service;
-            Err(StoreError::NoKeyring)
-        }
     }
 
     /// The weaker file store in `dir`, created on first use: the values
@@ -212,14 +207,6 @@ impl Store {
     /// Whether a call would have to unlock the store first, or can't be
     /// served at all. Asking unlocks nothing: a caller that must put up no
     /// prompt asks this before it reads.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(
-            clippy::unused_async,
-            clippy::unused_async_trait_impl,
-            reason = "only an OS keyring is asked"
-        )
-    )]
     pub async fn is_locked(&self) -> bool {
         match &self.backend {
             #[cfg(target_os = "linux")]

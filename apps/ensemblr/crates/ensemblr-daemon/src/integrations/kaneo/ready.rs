@@ -1,17 +1,18 @@
 //! Kaneo's part of issue pickup (ADR 0275): the tasks in the ready status of
-//! the projects a repository claims. It reads those boards itself, so it
+//! the projects a repository's Issue links name. It reads those boards itself, so it
 //! neither waits for a full sync nor misses a status the cache leaves out.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::integrations::{
-    IssueSource, KaneoAccountId, KaneoIssueId, KaneoIssueRef, KaneoProjectId, TrackerKey,
+    IssueLink, IssueSource, KaneoAccountId, KaneoIssueId, KaneoIssueRef, KaneoNamed,
+    KaneoProjectId, TrackerKey,
 };
 use ensemblr_core::{Source, Tracker};
-use ensemblr_kaneo::model::{BoardPage, BoardTask, KaneoProject};
+use ensemblr_kaneo::model::{BoardPage, BoardTask, Column, KaneoProject, Task};
 use ensemblr_protocol::{Failure, KaneoAccountInfo, PickupNotice, SourceProblem, TrackerProblem};
 use serde::de::DeserializeOwned;
 
@@ -26,10 +27,13 @@ const PAUSE: Duration = Duration::from_secs(5);
 /// counted by the minute.
 const PAUSES: u32 = 12;
 
-/// A claimed project and an account that reaches it.
+/// The status of a task that is on no column yet, which a marker can name.
+const PLANNED: &str = "planned";
+
+/// A linked project and an account that reaches it.
 type Claimed<'a> = (&'a KaneoAccountInfo, &'a KaneoProject);
 
-/// The ready issues of the projects `ask` claims. An account that can't be
+/// The ready issues of the projects `ask` links. An account that can't be
 /// read starts none of them, since a key could name a project it didn't answer
 /// for.
 pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
@@ -40,14 +44,61 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
             return unread(&Failure::Internal);
         }
     };
-    let claims = &ask.scope.kaneo_projects;
-    if rows.is_empty() || claims.is_empty() {
-        let connected = !rows.is_empty();
-        return Ready::unasked(notice(IssueSource::Kaneo, connected, !claims.is_empty()));
-    }
-    match found(shared, &rows, claims, ask.marker).await {
+    let links = ask.links.kaneo.as_deref();
+    let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
+        return Ready::unasked(notice(IssueSource::Kaneo, !rows.is_empty(), links));
+    };
+    match found(shared, &rows, named, ask.marker).await {
         Ok(found) => found,
         Err(failure) => unread(&failure),
+    }
+}
+
+/// Whether `issue` is open in a status whose name or slug `carries` accepts, in
+/// whatever project it is by now; `None` when an account of its organization
+/// can't tell, or there is none here.
+pub(in crate::integrations) async fn carries_marker(
+    shared: &Arc<Shared>,
+    issue: &KaneoIssueRef,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let mut told = None;
+    for row in accounts::all(shared) {
+        let mut organizations = row.organizations.iter();
+        if !organizations.any(|found| found.id == issue.organization.as_str()) {
+            continue;
+        }
+        let ready = in_status(shared, row.id, issue.issue.as_str(), &carries).await;
+        told = Some(told == Some(true) || ready?);
+    }
+    told
+}
+
+/// Whether the task `id`, as `account` sees it, is in a status `carries` accepts:
+/// a column of its project that isn't final, or the planned ones. One that is
+/// gone or archived isn't; `None` when that can't be told.
+async fn in_status(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    carries: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let task: Task = match get(shared, account, &format!("/task/{}", call::segment(id))).await {
+        Err(failure) if problem::code(&failure) == TrackerProblem::NotFound => return Some(false),
+        answered => answered.ok()?,
+    };
+    let path = format!("/column/{}", call::segment(&task.project_id));
+    let columns: Vec<Column> = get(shared, account, &path).await.ok()?;
+    let column = columns
+        .iter()
+        .find(|column| column.id == task.status || column.slug == task.status);
+    match (column, task.status.as_str()) {
+        (Some(column), _) => {
+            Some(!column.is_final && (carries(&column.name) || carries(&column.slug)))
+        }
+        (None, PLANNED) => Some(carries(PLANNED)),
+        (None, "archived") => Some(false),
+        (None, _) => None,
     }
 }
 
@@ -61,7 +112,7 @@ fn unread(failure: &Failure) -> Ready {
     }))
 }
 
-/// The ready issues of `claims`' projects on the accounts `rows`, at most
+/// The ready issues of the projects `links` name on the accounts `rows`, at most
 /// [`MOST`] of them.
 ///
 /// # Errors
@@ -70,11 +121,11 @@ fn unread(failure: &Failure) -> Ready {
 async fn found(
     shared: &Arc<Shared>,
     rows: &[KaneoAccountInfo],
-    claims: &[String],
+    links: &[IssueLink],
     marker: &str,
 ) -> Result<Ready, Failure> {
     let listed = projects(shared, rows).await?;
-    let (claimed, doubled) = claimed(&listed, claims);
+    let (claimed, doubled) = claimed(&listed, links);
     let tracker = IssueSource::Kaneo;
     let mut ready = Ready {
         issues: Vec::new(),
@@ -122,36 +173,27 @@ async fn projects<'a>(
     Ok(listed)
 }
 
-/// The projects `claims` take of those `listed`, each once, by id or else by a
-/// key that names one project; and the keys that name several.
+/// The projects `links` name of those `listed`, each once
+/// ([`IssueLink::kaneo_project`]); and the keys that name several.
 fn claimed<'a>(
     listed: &'a [(&'a KaneoAccountInfo, KaneoProject)],
-    claims: &[String],
+    links: &[IssueLink],
 ) -> (Vec<Claimed<'a>>, Vec<String>) {
     let mut taken: BTreeMap<&str, Claimed<'a>> = BTreeMap::new();
     let mut doubled = Vec::new();
-    for claim in claims {
-        let by_id = listed.iter().any(|(_, project)| project.id == *claim);
-        let named: Vec<&(&KaneoAccountInfo, KaneoProject)> = listed
+    for link in links {
+        let all = listed
             .iter()
-            .filter(|(_, project)| {
-                if by_id {
-                    project.id == *claim
-                } else {
-                    project.slug.eq_ignore_ascii_case(claim)
+            .map(|(_, project)| (project.id.as_str(), project.slug.as_str()));
+        match link.kaneo_project(all) {
+            KaneoNamed::One(id) => {
+                let named = listed.iter().find(|(_, project)| project.id == id);
+                if let Some((account, project)) = named {
+                    taken.entry(id).or_insert((account, project));
                 }
-            })
-            .collect();
-        let ids: BTreeSet<&str> = named
-            .iter()
-            .map(|(_, project)| project.id.as_str())
-            .collect();
-        if ids.len() > 1 {
-            doubled.push(claim.clone());
-            continue;
-        }
-        for (account, project) in named {
-            taken.entry(&project.id).or_insert((account, project));
+            }
+            KaneoNamed::Several => doubled.push(link.id.clone()),
+            KaneoNamed::Nothing => {}
         }
     }
     (taken.into_values().collect(), doubled)
@@ -183,7 +225,7 @@ async fn tasks(
         let empty = columns.iter().all(|column| column.tasks.is_empty())
             && board.data.planned_tasks.is_empty()
             && board.data.archived_tasks.is_empty();
-        let planned = if marks(marker, "planned") {
+        let planned = if marks(marker, PLANNED) {
             board.data.planned_tasks
         } else {
             Vec::new()

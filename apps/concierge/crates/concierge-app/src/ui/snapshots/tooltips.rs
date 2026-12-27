@@ -3,10 +3,11 @@
 //! window), a row reading a file by a long path, and the sidebar button's
 //! short tooltip with its shortcut, near the left edge.
 
+use super::message;
 use std::path::Path;
 use std::time::Duration;
 
-use concierge_client::{Author, Entry, EntryKind, TaskInfo};
+use concierge_client::{Author, Entry, EntryKind};
 use gpui_component::ThemeMode;
 
 use super::surfaces::{Opened, open_main};
@@ -35,19 +36,8 @@ enum Scene {
     Button,
 }
 
+/// The tooltip scenes' history: a question, the calls it took and the answer.
 fn history() -> Vec<Entry> {
-    let says = |sequence, author, text: &str| {
-        entry(
-            sequence,
-            EntryKind::Message {
-                author,
-                text: text.to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        )
-    };
     let calls = |sequence, call: &str, tool: &str, input: serde_json::Value| {
         entry(
             sequence,
@@ -70,8 +60,8 @@ fn history() -> Vec<Entry> {
         )
     };
     vec![
-        says(1, Author::User, "Sketch the wordmark in a few ASCII fonts."),
-        says(
+        message(1, Author::User, "Sketch the wordmark in a few ASCII fonts."),
+        message(
             2,
             Author::Claude,
             "Checking whether figlet and toilet are around first.",
@@ -88,7 +78,7 @@ fn history() -> Vec<Entry> {
         returns(4, "c1"),
         calls(5, "c2", "Read", serde_json::json!({ "file_path": PATH })),
         returns(6, "c2"),
-        says(
+        message(
             7,
             Author::Claude,
             "Both fonts rendered; the sketches are below.",
@@ -97,17 +87,14 @@ fn history() -> Vec<Entry> {
 }
 
 /// The Task with the sample history, the in-app shortcuts bound.
+///
+/// `mode` sets the scene's theme.
 fn open(mode: ThemeMode) -> Opened {
     let mut opened = open_main(mode, |app, cx| app.select(Some(task_id(1)), cx));
     opened.cx.update(|cx| {
         shortcuts::start(None, key_binding, cx);
     });
-    opened.attach_with(
-        TaskInfo {
-            ..tasks().remove(0)
-        },
-        history(),
-    );
+    opened.attach_with(tasks().remove(0), history());
     opened
 }
 

@@ -25,10 +25,9 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> 
     }
 }
 
-/// The answer of an op whose service isn't built in this version: the
+/// The answer of `op`, whose service isn't built in this version: the
 /// plan's `not-found` with "not available in this build".
-pub(crate) fn unavailable(origin: &Origin, op: ensemblr_control::Op) -> Reply {
-    let _ = origin;
+pub(crate) fn unavailable(op: ensemblr_control::Op) -> Reply {
     Err(ensemblr_control::Envelope::new(
         ensemblr_control::Code::NotFound,
         format!("`{}` isn't available in this build.", op.name()),

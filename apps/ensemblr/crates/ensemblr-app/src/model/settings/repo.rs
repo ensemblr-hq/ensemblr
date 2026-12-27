@@ -4,6 +4,7 @@
 //! Builder A). Plain data: no GPUI, no I/O.
 
 use std::collections::BTreeMap;
+use std::fmt::Display;
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_client::settings::{LayerValue, RepoKey, RepoKeyView, RepoSettingsView};
@@ -11,7 +12,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::layers::{BUILT_IN_FILES_TO_COPY, DEFAULT_REMOTE, Provenance};
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId, is_variable_name};
 use serde_json::Value;
 
 /// One key as its row shows it.
@@ -220,6 +221,14 @@ pub(crate) fn variables_text(view: &RepoSettingsView) -> String {
                 .collect()
         })
         .unwrap_or_default();
+    variable_lines(names)
+}
+
+/// `names`, each with its value, as the field shows them: `NAME=value`, one a
+/// line. Returns that text.
+pub(crate) fn variable_lines<N: Display, V: Display>(
+    names: impl IntoIterator<Item = (N, V)>,
+) -> String {
     names
         .into_iter()
         .map(|(name, value)| format!("{name}={value}"))
@@ -248,15 +257,6 @@ pub(crate) fn parse_variables(text: &str) -> Result<Option<BTreeMap<String, Stri
     Ok((!variables.is_empty()).then_some(variables))
 }
 
-/// Whether `name` is one a shell takes: `[A-Za-z_][A-Za-z0-9_]*`.
-fn is_variable_name(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
-}
-
 /// A live Workspace the Repository panes may write to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Target {
@@ -283,14 +283,6 @@ pub(crate) fn targets<'a>(
         .collect();
     targets.sort_by_key(|target| target.id);
     targets
-}
-
-/// An icon's name, as settings.toml writes it: `shield-check`.
-pub(crate) fn icon_name(icon: RunIcon) -> String {
-    serde_json::to_value(icon)
-        .ok()
-        .and_then(|name| name.as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 /// `scripts` with the script at `index` running `command`; a blank one is

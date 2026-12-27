@@ -40,28 +40,41 @@ impl User {
     }
 }
 
-/// Runs both steps; what went wrong, in a line, if something did.
+/// Whether git in `config` has no global identity to keep, so one may be
+/// written. An include may hold the identity (`includeIf` only inside its own
+/// repositories, which we can't see from here), so a config that has one and no
+/// name or email is left alone rather than overridden.
+///
+/// # Errors
+///
+/// [`INCLUDES_NOTE`] when only includes could set one, so nothing we can read
+/// does, or what reading git's config failed with.
+async fn lacks_identity(config: &Config) -> Result<bool, String> {
+    if global(config, &["--includes", "--get", "user.name"])
+        .await?
+        .is_some()
+        || global(config, &["--includes", "--get", "user.email"])
+            .await?
+            .is_some()
+    {
+        return Ok(false);
+    }
+    if global(config, &["--get-regexp", "^include"])
+        .await?
+        .is_some()
+    {
+        return Err(INCLUDES_NOTE.to_owned());
+    }
+    Ok(true)
+}
+
+/// Sets git in `config` up to use the GitHub sign-in, and writes the account's
+/// identity when there is none; what went wrong, in a line, if something did.
 pub(super) async fn after_sign_in(config: &Config) -> Result<(), String> {
     let setup = text(config, &config.gh, ["auth", "setup-git"]).await?;
     tracing::debug!(output = %setup, "gh auth setup-git");
-    // An include may hold the identity (`includeIf` only inside its own
-    // repositories, which we can't see from here), so a config that has one is
-    // left alone rather than overridden by the GitHub one.
-    let includes = global(config, &["--get-regexp", "^include"])
-        .await?
-        .is_some();
-    let named = global(config, &["--includes", "--get", "user.name"])
-        .await?
-        .is_some();
-    let mailed = global(config, &["--includes", "--get", "user.email"])
-        .await?
-        .is_some();
-    if named || mailed {
+    if !lacks_identity(config).await? {
         return Ok(());
-    }
-    if includes {
-        // Nothing we can read sets either, so say so rather than go green.
-        return Err(INCLUDES_NOTE.to_owned());
     }
     let json = text(config, &config.gh, ["api", "user"]).await?;
     let user: User = serde_json::from_str(&json)
@@ -138,20 +151,8 @@ mod tests;
 /// Uses commit email, then public email, and leaves git unchanged with a note when neither exists.
 /// Returns an error when the account or git config cannot be read or written.
 pub(crate) async fn after_glab_sign_in(config: &Config, host: &str) -> Result<(), String> {
-    if global(config, &["--includes", "--get", "user.name"])
-        .await?
-        .is_some()
-        || global(config, &["--includes", "--get", "user.email"])
-            .await?
-            .is_some()
-    {
+    if !lacks_identity(config).await? {
         return Ok(());
-    }
-    if global(config, &["--get-regexp", "^include"])
-        .await?
-        .is_some()
-    {
-        return Err(INCLUDES_NOTE.into());
     }
     let answer = crate::glab::api(config, host, "GET", "user", &[], None)
         .await

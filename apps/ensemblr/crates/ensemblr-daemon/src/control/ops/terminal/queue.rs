@@ -244,22 +244,18 @@ fn reports(shared: &Shared, origin: &Origin, jobs: &[JobId], ended: Ended) -> Va
     answer
 }
 
-/// What the caller is told to do next.
+/// What the caller is told to do next: after `jobs` `ended` so, in the tool
+/// names `spelling` writes.
 fn note(jobs: &[Report], ended: Ended, spelling: Spelling) -> String {
     let waiting = spelling.tool("wait_for_job");
     let unfinished: Vec<String> = jobs
         .iter()
-        .filter(|report| {
-            matches!(
-                report.view.state,
-                JobState::Queued { .. } | JobState::Running { .. }
-            )
-        })
-        .map(|report| match report.view.state {
+        .filter_map(|report| match report.view.state {
             JobState::Queued { position } => {
-                format!("{} (queued, position {position})", report.view.id)
+                Some(format!("{} (queued, position {position})", report.view.id))
             }
-            _ => format!("{} (running)", report.view.id),
+            JobState::Running { .. } => Some(format!("{} (running)", report.view.id)),
+            _ => None,
         })
         .collect();
     let ids: Vec<String> = jobs

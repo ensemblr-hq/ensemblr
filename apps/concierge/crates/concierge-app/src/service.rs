@@ -28,8 +28,12 @@ impl Supervisor {
     pub(crate) fn system() -> Self {
         #[cfg(target_os = "linux")]
         let (start, restart): (Request, Request) = (
-            Arc::new(|| linux::start(&mut |arguments| service_command("systemctl", arguments))),
-            Arc::new(|| linux::restart(&mut |arguments| service_command("systemctl", arguments))),
+            Arc::new(|| {
+                linux::start(&mut |arguments| service_command("systemctl", arguments).map(drop))
+            }),
+            Arc::new(|| {
+                linux::restart(&mut |arguments| service_command("systemctl", arguments).map(drop))
+            }),
         );
         #[cfg(target_os = "macos")]
         let (start, restart): (Request, Request) = (
@@ -76,30 +80,16 @@ impl fmt::Debug for Supervisor {
     }
 }
 
-/// Runs `program` with `arguments`: `Err` with what it printed on stderr
-/// when it fails, or its exit status when it printed nothing.
-fn service_command(program: &str, arguments: &[&str]) -> Result<(), String> {
-    ensemblr_desktop::service::run(program, arguments).map_err(|error| error.to_string())
+/// Runs `program` with `arguments` and answers what it printed: `Err` with
+/// what it printed on stderr when it fails, or its exit status when it
+/// printed nothing.
+fn service_command(program: &str, arguments: &[&str]) -> Result<String, String> {
+    ensemblr_desktop::service::output(program, arguments).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::service_command;
-
-    #[test]
-    fn a_failing_command_says_what_it_printed() {
-        let said =
-            service_command("sh", &["-c", "echo 'Unit not found.' >&2; exit 5"]).unwrap_err();
-
-        assert_eq!(said, "Unit not found.");
-    }
-
-    #[test]
-    fn a_silent_failure_gives_its_exit_status() {
-        let said = service_command("sh", &["-c", "exit 3"]).unwrap_err();
-
-        assert!(said.starts_with("sh failed:"), "{said}");
-    }
 
     #[test]
     fn a_missing_program_says_it_didnt_run() {

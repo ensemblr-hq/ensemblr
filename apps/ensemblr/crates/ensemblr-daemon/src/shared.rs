@@ -212,9 +212,11 @@ impl Shared {
         })
     }
 
-    /// Stops the in-process fixture's work and watcher while the caller keeps its state.
+    /// Stops the in-process fixture's work and watcher while the caller keeps
+    /// its state, and writes the timeline entries still waiting.
     pub(crate) fn close(self: &Arc<Self>) {
         Arc::clone(self).close_owned();
+        crate::sessions::flush_timeline(self);
     }
 
     /// Stops the daemon's store users, then gives up this task's store reference

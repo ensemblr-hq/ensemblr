@@ -198,6 +198,7 @@ pub(crate) const fn groups(pane: Pane) -> &'static [Group] {
         | Pane::Shortcuts
         | Pane::RepoEnvironment
         | Pane::RepoSecrets
+        | Pane::RepoIssues
         | Pane::RepoGit
         | Pane::RepoScripts
         | Pane::RepoSettingsFile

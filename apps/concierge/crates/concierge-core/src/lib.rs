@@ -10,14 +10,14 @@
 //! | Term | Type or rule |
 //! | --- | --- |
 //! | Task | [`Task`], identified by [`TaskId`] |
-//! | Chat, Cowork task | [`TaskKind`], derived by [`Task::kind`] |
+//! | Chat, Cowork task | a [`Task`] without or with [`Task::folders`] |
 //! | Folder | [`Folder`], [`AccessLevel::reaches_folders`] |
 //! | Project | [`Project`], identified by [`ProjectId`] |
 //! | Instructions | [`Instructions`] |
 //! | Memory | [`MemoryFileName`], its index [`MEMORY_INDEX`], kept tidy by [`index_without`] |
 //! | Skill | [`Skill`], named by [`SkillName`] |
 //! | Front matter of a Memory file or a Skill | [`front_matter_value`] |
-//! | Scratch | [`Scratch`], and [`WorkingDirectory::Scratch`] |
+//! | Scratch | [`WorkingDirectory::Scratch`] |
 //! | Output | [`Output`] |
 //! | What Open does with a file a Task shows | [`Opening`] |
 //! | Work file, work folder | [`is_work_file`], [`is_work_folder`], [`WORK_FOLDER`] |
@@ -32,7 +32,7 @@
 //! | Trigger | [`Trigger`]; a schedule is [`Schedule`], read by [`Schedule::parse`] |
 //! | Run | [`Run`], identified by [`RunId`] |
 //! | Run machines | [`RunMachines`], [`Automation::machines`], [`Automation::runs_on`] |
-//! | Machine | [`Machine`], identified by [`MachineId`] |
+//! | Machine | identified by [`MachineId`] |
 //! | Account, Alias | known by an [`EmailAddress`], identified by [`AccountId`], proven with a [`SignInCode`]; its Alias is a [`Name`] |
 //! | A Task's model | [`Model`], [`Task::model`] |
 //! | Thinking level | [`ThinkingLevel`], [`Task::thinking_level`] |
@@ -46,7 +46,6 @@ mod ensemblr;
 mod folder;
 mod front_matter;
 mod id;
-mod machine;
 mod memory;
 mod name;
 mod opening;
@@ -77,14 +76,13 @@ pub use ensemblr::{
 };
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,
-    GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, InvalidEmailAddress,
+    GrantNeedsHigherAccess, Grants, Harness, HostAdvice, HostPattern, Install, InvalidEmailAddress,
     InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
-    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel,
+    ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
 };
-pub use folder::{Folder, FolderMode, RelativePath, Scratch};
+pub use folder::{Folder, FolderMode, RelativePath, marked_paths};
 pub use front_matter::front_matter_value;
 pub use id::{AutomationId, ProjectId, RunId, TaskId};
-pub use machine::Machine;
 pub use memory::{
     InvalidMemoryFileName, MAX_MEMORY_FILE_NAME, MEMORY_INDEX, MemoryFileName, index_without,
 };
@@ -103,4 +101,4 @@ pub use skill::{
 };
 pub use slug::{InvalidSlug, Slug};
 pub use starred::StarredModels;
-pub use task::{AccessLevelChange, Restart, Task, TaskKind, WorkingDirectory, WrongProject};
+pub use task::{AccessLevelChange, Restart, Task, WorkingDirectory, WrongProject};

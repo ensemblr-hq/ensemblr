@@ -2,28 +2,21 @@ use ensemblr_core::integrations::{IssueState, LinearIssueId, LinearOrganizationI
 
 use super::*;
 use crate::model::workspaces::testing::project_id as project;
+use crate::ui::create_from::testing::github_issue;
 
-/// Builds a GitHub row from `number`, `title` and `takers`; returns the fixture issue.
+/// Returns GitHub issue `number` of `acme/app` called `title`, open, which
+/// the Projects `takers` take.
 fn github(number: u64, title: &str, takers: Vec<ProjectId>) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
             repo: "acme/app".to_owned(),
             number,
         },
-        identifier: format!("#{number}"),
         title: title.to_owned(),
         url: format!("https://github.com/acme/app/issues/{number}"),
-        container: None,
-        project_name: None,
-        priority: 0,
-        state: IssueState::Open,
-        state_name: String::new(),
-        assignee: None,
-        viewer: None,
-        owner: None,
-        account: None,
         takers,
         updated_at: String::new(),
+        ..github_issue(number, project(1))
     }
 }
 
@@ -455,15 +448,4 @@ fn the_workspaces_own_merge_request_on_gitlab_reads_bang_iid() {
     let own = own_pull(5, Some(Forge::Gitlab), Some(PrPill::Merged), None, &pulls).unwrap();
     assert_eq!(own.kind, ReferenceKind::MergeRequest(PullState::Merged));
     assert_eq!(own.identifier, "!5");
-}
-
-/// Verifies the Kaneo reference kind's serde tag; takes no inputs and returns nothing.
-#[test]
-fn kaneo_reference_kind_round_trips() {
-    let encoded = serde_json::to_string(&ReferenceKind::KaneoIssue).unwrap();
-    assert_eq!(encoded, "\"kaneo_issue\"");
-    assert_eq!(
-        serde_json::from_str::<ReferenceKind>(&encoded).unwrap(),
-        ReferenceKind::KaneoIssue
-    );
 }

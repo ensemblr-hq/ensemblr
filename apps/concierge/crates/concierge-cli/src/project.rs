@@ -11,6 +11,7 @@ use std::str::FromStr;
 use clap::Subcommand;
 use concierge_client::{Client, FolderPlace, FolderTarget, OutputInfo, ProjectInfo, TaskInfo};
 use concierge_core::{AccountChoice, FolderMode, OutputChange, ProjectId};
+use ensemblr_base::same_name;
 
 use crate::task_ref::TaskRef;
 use crate::{CliError, out, render};
@@ -313,6 +314,13 @@ async fn folder_target(client: &Client, target: &str) -> Result<FolderTarget, Cl
 /// What `target` names: a Project called that, ignoring case, else the one
 /// Task whose id starts with it, else the one Project whose id does. An id
 /// prefix that starts both a Task's and a Project's id names neither.
+///
+/// `target` is what was typed, `projects` and `tasks` those to pick from.
+/// Returns whose folders are meant.
+///
+/// # Errors
+///
+/// None or several match.
 fn pick_target(
     target: &str,
     projects: &[ProjectInfo],
@@ -325,7 +333,7 @@ fn pick_target(
     }
     let named: Vec<&ProjectInfo> = projects
         .iter()
-        .filter(|project| project.name.eq_ignore_ascii_case(target))
+        .filter(|project| same_name(&project.name, target))
         .collect();
     let by_task: Vec<&TaskInfo> = tasks
         .iter()
@@ -464,6 +472,12 @@ impl ProjectRef {
 
     /// A Project whose name matches, ignoring case, wins over one whose id
     /// starts with what was typed.
+    ///
+    /// `projects` are those to pick from. Returns the one picked's id.
+    ///
+    /// # Errors
+    ///
+    /// Nothing was typed, or none or several match.
     fn pick(&self, projects: &[ProjectInfo]) -> Result<ProjectId, CliError> {
         if self.0.is_empty() {
             return Err(CliError::Usage(
@@ -476,7 +490,7 @@ impl ProjectRef {
         }
         let named: Vec<ProjectId> = projects
             .iter()
-            .filter(|project| project.name.eq_ignore_ascii_case(&self.0))
+            .filter(|project| same_name(&project.name, &self.0))
             .map(|project| project.id)
             .collect();
         let prefix = self.0.to_ascii_lowercase();

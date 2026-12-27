@@ -8,23 +8,36 @@ use crate::model::trackers::{Filters, SourceFacet};
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::{AppState, Ask, Feed};
 
-#[gpui::test]
-fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
-    cx.update(ensemblr_ui::theme::init);
+/// Returns an offline app whose one Project holds `workspaces`, the theme
+/// set up in `cx`.
+fn board_of(
+    workspaces: Vec<ensemblr_client::WorkspaceSummary>,
+    cx: &mut TestAppContext,
+) -> gpui::Entity<AppState> {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
+    });
     let app = cx.new(|_| AppState::offline());
-    let mut review = workspace(2, 1, "Review me");
-    review.column = BoardColumn::InReview;
     app.update(cx, |app, cx| {
         app.receive(
             Feed::Event(WorkspacesEvent::Resubscribed {
                 projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build"), review],
+                workspaces,
                 sessions: Vec::new(),
                 harnesses: Vec::new(),
             }),
             cx,
         );
     });
+    app
+}
+
+#[gpui::test]
+fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
+    let mut review = workspace(2, 1, "Review me");
+    review.column = BoardColumn::InReview;
+    let app = board_of(vec![workspace(1, 1, "Build"), review], cx);
     let _board = cx.new(|cx| BoardView::new(app.clone(), cx));
 
     app.update(cx, |_, cx| cx.emit(Ask::Select(Direction::Down)));
@@ -41,30 +54,14 @@ fn the_keys_move_the_selection_across_columns(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-    });
-    let app = cx.new(|_| AppState::offline());
     let mut done = workspace(3, 1, "Shipped");
     done.column = BoardColumn::Done;
-    app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build"), done],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }),
-            cx,
-        );
-    });
+    let app = board_of(vec![workspace(1, 1, "Build"), done], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
-    // 1280×800's panel: Done and Canceled collapse.
     cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));
     cx.run_until_parked();
 
-    // The compact list draws what `shown` holds for a collapsed well.
     board.read_with(cx, |board, _| {
         let widths = super::column::widths(board);
         let done = crate::model::board::COLUMNS
@@ -82,27 +79,11 @@ fn a_collapsed_column_lists_its_cards(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx);
-    });
-    let app = cx.new(|_| AppState::offline());
-    app.update(cx, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
-                workspaces: vec![workspace(1, 1, "Build")],
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            }),
-            cx,
-        );
-    });
+    let app = board_of(vec![workspace(1, 1, "Build")], cx);
     let shown = app.clone();
     let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
-    // 960×600's panel.
     cx.simulate_resize(gpui::size(gpui::px(660.), gpui::px(600.)));
     cx.run_until_parked();
-    // Every column the navigator picks comes into a page of whole wells.
     for column in crate::model::board::COLUMNS {
         board.update(cx, |board, cx| board.reveal_column(column, cx));
         cx.run_until_parked();
@@ -114,7 +95,6 @@ fn the_column_navigator_pages_to_every_well_on_the_narrowest_board(cx: &mut Test
             );
         });
     }
-    // Back at the start, showing Done leaves columns past both edges.
     board.update(cx, |board, cx| {
         board.show_page(0, cx);
         board.reveal_column(BoardColumn::Done, cx);
@@ -251,6 +231,23 @@ fn a_selected_tracker_issue_turns_the_primary_button_into_create_workspace_from_
     );
 }
 
+#[gpui::test]
+fn the_keyboard_card_menu_opens_on_a_collapsed_wells_card(cx: &mut TestAppContext) {
+    let mut done = workspace(3, 1, "Shipped");
+    done.column = BoardColumn::Done;
+    let app = board_of(vec![done], cx);
+    let shown = app.clone();
+    let (board, cx) = cx.add_window_view(|_, cx| BoardView::new(shown, cx));
+    cx.simulate_resize(gpui::size(gpui::px(1020.), gpui::px(800.)));
+    app.update(cx, |app, cx| app.set_cursor(Some(workspace_id(3)), cx));
+    cx.run_until_parked();
+
+    app.update(cx, |_, cx| cx.emit(Ask::CardMenu));
+    cx.run_until_parked();
+
+    assert!(board.read_with(cx, |board, _| board.menu.is_some()));
+}
+
 /// "Me" is each row's own viewer, so the Board never waits for this Machine's
 /// accounts.
 #[gpui::test]
@@ -313,4 +310,26 @@ fn the_board_shows_mine_before_any_account_has_arrived(cx: &mut TestAppContext) 
             .count()
     });
     assert_eq!(cards, 1);
+}
+
+#[gpui::test]
+fn a_backlog_emptied_by_the_assignee_filter_says_no_card_matches(cx: &mut TestAppContext) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| AppState::offline());
+    let board = cx.new(|cx| BoardView::new(app.clone(), cx));
+    board.update(cx, |board, cx| {
+        board.set_issue_filters(
+            Filters {
+                assignee: crate::model::trackers::AssigneeFilter::Me,
+                ..Filters::default()
+            },
+            cx,
+        );
+    });
+
+    let says = board.read_with(cx, |board, cx| {
+        super::column::says_empty(board, BoardColumn::Backlog, cx)
+    });
+
+    assert_eq!(says, crate::strings::board::NO_MATCHES.get());
 }

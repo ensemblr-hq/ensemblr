@@ -15,21 +15,10 @@ use serde_json::json;
 
 use super::{accounts, reads};
 use crate::integrations::feed;
-use crate::review::merge::{Closing, LinkedIssueCloser};
 use crate::shared::Shared;
 
-/// Linear's port for the close-out.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Closer;
-
-impl LinkedIssueCloser for Closer {
-    fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(complete(shared, issue))
-    }
-}
-
 /// Completes the linked issue through its organization's account and reports the outcome.
-async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
+pub(super) async fn complete(shared: &Arc<Shared>, issue: &LinkedIssue) -> IssueCloseOut {
     let Tracker::Linear(reference) = &issue.tracker else {
         return IssueCloseOut::Failed;
     };

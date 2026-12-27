@@ -15,29 +15,22 @@ pub struct NetworkSettings {
     pub file: Option<PathBuf>,
     /// Where `file` leads when it is a link, such as into the Nix store
     /// when home-manager writes it.
-    #[serde(default)]
     pub link: Option<PathBuf>,
     /// Why the daemon can't change the file, or `None` when it can.
-    #[serde(default)]
     pub read_only: Option<String>,
     /// Why the file couldn't be read, or `None` when it could. Every Task
     /// below Full access fails to start until it is fixed, and `allow` and
     /// `servers` are empty.
-    #[serde(default)]
     pub problem: Option<String>,
     /// The hosts every level below Full access reaches: Claude Code's own.
-    #[serde(default)]
     pub claude_hosts: Vec<String>,
     /// The hosts Folder access adds: package registries and GitHub.
-    #[serde(default)]
     pub folder_access_hosts: Vec<String>,
     /// The hosts the user added, under `network.allow`. Folder access
     /// reaches them; Sandboxed doesn't.
-    #[serde(default)]
     pub allow: Vec<String>,
     /// The exceptions MCP servers have, by name. Their hosts apply at
     /// every level below Full access.
-    #[serde(default)]
     pub servers: Vec<ServerException>,
 }
 
@@ -47,13 +40,10 @@ pub struct ServerException {
     /// The server's name, as Claude Code knows it.
     pub name: String,
     /// Paths it may read, with `~` expanded.
-    #[serde(default)]
     pub read: Vec<PathBuf>,
     /// Paths it may read and write, with `~` expanded.
-    #[serde(default)]
     pub write: Vec<PathBuf>,
     /// Hosts it may reach.
-    #[serde(default)]
     pub hosts: Vec<String>,
 }
 
@@ -74,14 +64,12 @@ pub enum NoticeRemedy {
     NetworkSettings {
         /// The hosts the Task's proxy refused by then, for the section to
         /// offer to add.
-        #[serde(default)]
         refused: Vec<String>,
     },
     /// Settings' Connectors section (ADR 0056).
     Connectors {
         /// The Connectors the notice is about, for the section to point
         /// out.
-        #[serde(default)]
         connectors: Vec<String>,
     },
     /// A message that picks the turn up again where a change to the Task
@@ -146,22 +134,6 @@ mod tests {
         assert_eq!(json["type"], "network_settings");
         assert_eq!(json["settings"]["allow"], json!(["mcp.linear.app"]));
         assert_eq!(serde_json::from_value::<Response>(json).unwrap(), answer);
-    }
-
-    #[test]
-    fn settings_with_only_a_problem_read_with_empty_lists() {
-        let read: NetworkSettings = serde_json::from_value(json!({
-            "file": "/cfg/sandbox.json",
-            "problem": "/cfg/sandbox.json isn't valid",
-        }))
-        .unwrap();
-
-        assert_eq!(
-            read.problem.as_deref(),
-            Some("/cfg/sandbox.json isn't valid")
-        );
-        assert!(read.allow.is_empty() && read.servers.is_empty());
-        assert_eq!((read.link, read.read_only), (None, None));
     }
 
     #[test]

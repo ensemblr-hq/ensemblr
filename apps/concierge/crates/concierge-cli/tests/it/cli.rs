@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, STALLS, task_with_message, text};
+use crate::support::{
+    HANDSHAKE, Harness, PATIENCE, REPLY, STALLS, new_task, task_with_message, text,
+};
 use concierge_client::Update;
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
@@ -173,14 +175,6 @@ async fn chat_starts_a_new_task_in_the_approval_mode_last_chosen_unless_told_oth
 
     assert!(remembered.status.success(), "{remembered:?}");
     assert!(told.status.success(), "{told:?}");
-    let new_task = |output: &Output| -> TaskId {
-        text(&output.stderr)
-            .lines()
-            .find_map(|line| line.strip_prefix("Task "))
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
     let tasks = client.list_tasks(true).await.unwrap();
     let mode_of = |task: TaskId| {
         tasks
@@ -268,11 +262,11 @@ async fn a_project_made_on_the_command_line_takes_tasks_and_opens_its_instructio
     harness.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_second_automation_with_a_name_gets_the_next_slug() {
-    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let create = || {
-        harness.concierge(&[
+/// Creates an Automation called Digest, run from the terminal, with
+/// `harness`'s CLI. Returns what the command did.
+async fn create_digest(harness: &Harness) -> Output {
+    harness
+        .concierge(&[
             "automation",
             "create",
             "--name",
@@ -284,10 +278,14 @@ async fn a_second_automation_with_a_name_gets_the_next_slug() {
             "full",
             "--terminal",
         ])
-    };
+        .await
+}
 
-    let first = create().await;
-    let second = create().await;
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_automation_with_a_name_gets_the_next_slug() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
+    let first = create_digest(&harness).await;
+    let second = create_digest(&harness).await;
     let listed = harness.concierge(&["automation", "list"]).await;
     let shown = harness.concierge(&["automation", "runs", "digest-2"]).await;
 
@@ -310,20 +308,7 @@ async fn a_second_automation_with_a_name_gets_the_next_slug() {
 #[tokio::test(flavor = "multi_thread")]
 async fn run_refuses_an_automation_turned_off_until_it_is_turned_on_again() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let made = harness
-        .concierge(&[
-            "automation",
-            "create",
-            "--name",
-            "Digest",
-            "--prompt",
-            "Say hello",
-            "--auto",
-            "--access",
-            "full",
-            "--terminal",
-        ])
-        .await;
+    let made = create_digest(&harness).await;
     assert!(made.status.success(), "{made:?}");
 
     let disabled = harness
@@ -495,26 +480,12 @@ async fn a_webhook_automation_shows_its_secret_and_a_new_one_after_rotating() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_automations_runs_show_the_state_the_daemon_resolved() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
-    let made = harness
-        .concierge(&[
-            "automation",
-            "create",
-            "--name",
-            "Digest",
-            "--prompt",
-            "Say hello",
-            "--auto",
-            "--access",
-            "full",
-            "--terminal",
-        ])
-        .await;
+    let made = create_digest(&harness).await;
     assert!(made.status.success(), "{made:?}");
     let empty = harness.concierge(&["automation", "runs", "Digest"]).await;
     let ran = harness.concierge(&["run", "Digest", "--follow"]).await;
     assert!(ran.status.success(), "{ran:?}");
 
-    // The Run's outcome is recorded just after its turn ends.
     let mut runs = harness.concierge(&["automation", "runs", "Digest"]).await;
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while !text(&runs.stdout).contains("Completed") && tokio::time::Instant::now() < deadline {

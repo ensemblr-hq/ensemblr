@@ -4,17 +4,13 @@
 //! host and the signed-in forges; the text goes to the daemon as typed, but for
 //! a bare path, which gets the host it belongs to.
 
-use ensemblr_core::forge::{Forge, ForgeSetting, classify};
-use ensemblr_core::project_key::host_and_path;
+use ensemblr_core::forge::{
+    Forge, ForgeSetting, GITHUB_HOST, GITLAB_HOST as DEFAULT_GITLAB_HOST, classify,
+};
+use ensemblr_core::project_key::{host_and_path, takes_ssh_user};
 use ensemblr_core::setup::{CheckId, SetupReport};
 
 use super::signed_in::signed_in_hosts;
-
-/// GitHub's host.
-pub(super) const GITHUB_HOST: &str = "github.com";
-
-/// The host a bare `group/sub/project` goes to when no GitLab host is signed in.
-pub(super) const DEFAULT_GITLAB_HOST: &str = "gitlab.com";
 
 /// A forge host the user is signed in to, whose repositories the dialog lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,17 +48,18 @@ impl Source {
     }
 }
 
-/// The forges the user is signed in to, from the Setup report: GitHub first
-/// when `gh` is, then each GitLab host in sign-in order. None before the
-/// daemon has said.
+/// The forges the user is signed in to, GitHub first, then one entry for
+/// each GitLab host `glab` has an account on.
 ///
 /// # Arguments
 ///
 /// * `report`: the latest Setup report, if the daemon sent one.
-pub(super) fn sources(report: Option<&SetupReport>) -> Vec<Source> {
+/// * `unsaid`: whether GitHub counts as signed in while there is no report,
+///   or none of its `gh` check.
+pub(super) fn sources(report: Option<&SetupReport>, unsaid: bool) -> Vec<Source> {
     let github = report
         .and_then(|report| report.checks.iter().find(|c| c.id == CheckId::GhSignedIn))
-        .is_some_and(|check| check.state.passes());
+        .map_or(unsaid, |check| check.state.passes());
     github
         .then(Source::github)
         .into_iter()
@@ -139,7 +136,11 @@ pub(super) fn parse(text: &str, gitlab_hosts: &[String], github: bool) -> Option
     if text.is_empty() || text.contains(char::is_whitespace) || text.starts_with('-') {
         return None;
     }
-    if text.contains("://") || text.starts_with("git@") {
+    let names_user = text
+        .split('/')
+        .next()
+        .is_some_and(|first| first.contains('@'));
+    if text.contains("://") || names_user {
         return from_url(text, gitlab_hosts);
     }
     let (first, rest) = text.split_once('/')?;
@@ -161,11 +162,16 @@ pub(super) fn parse(text: &str, gitlab_hosts: &[String], github: bool) -> Option
     bare(text, gitlab_hosts, github)
 }
 
-/// An https or ssh address, or an scp-like one.
+/// The repository `text` names, an https or ssh address or an scp-like one,
+/// its forge told with `gitlab_hosts`. `None` for another scheme, and for an
+/// SSH user the daemon refuses.
 fn from_url(text: &str, gitlab_hosts: &[String]) -> Option<Typed> {
     if let Some((scheme, _)) = text.split_once("://")
         && !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "ssh")
     {
+        return None;
+    }
+    if !takes_ssh_user(text) {
         return None;
     }
     let (host, path) = host_and_path(text)?;
@@ -242,9 +248,11 @@ fn page_free(path: &str) -> String {
         .to_owned()
 }
 
-/// Whether `host` is a host name, with an optional port.
+/// Whether `host` is a host name, with an optional port. The `.` or `..` that
+/// starts a local path is none.
 fn fine_host(host: &str) -> bool {
     !host.is_empty()
+        && !host.starts_with('.')
         && host
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
@@ -344,12 +352,22 @@ mod tests {
         for ssh in [
             "git@gitlab.com:acme/platform/api.git",
             "ssh://git@gitlab.com/acme/platform/api",
+            "org-123@gitlab.com:acme/platform/api.git",
+            ".bot@gitlab.com:acme/platform/api.git",
+            "ssh://a.b_c@gitlab.com/acme/platform/api",
         ] {
             let got = typed(ssh, &[], false).expect("a repository");
             assert_eq!((got.forge, got.target.as_str()), (Some(Forge::Gitlab), ssh));
         }
-        let hub = typed("https://github.com/octocat/hello", &[], false).expect("a repository");
-        assert_eq!(hub.forge, Some(Forge::Github));
+        for hub in [
+            "https://github.com/octocat/hello",
+            "org-123@github.com:octocat/hello.git",
+            ".bot@github.com:octocat/hello.git",
+        ] {
+            let got = typed(hub, &[], false).expect("a repository");
+            assert_eq!((got.forge, got.target.as_str()), (Some(Forge::Github), hub));
+            assert_eq!(got.operand(), Operand::Typed(hub.to_owned()));
+        }
     }
 
     #[test]
@@ -365,6 +383,8 @@ mod tests {
             typed("https://git.example.org/sam/tool.git", &[], false).expect("a repository");
         assert_eq!(plain.forge, None);
         assert_eq!(plain.target, "https://git.example.org/sam/tool.git");
+        let rootless = typed("me@git.example.org:tool.git", &[], false).expect("a repository");
+        assert_eq!(rootless.target, "me@git.example.org:tool.git");
     }
 
     #[test]
@@ -383,6 +403,15 @@ mod tests {
             "file:///tmp/x/y",
             "http://git.example.org/sam/tool",
             "-oProxyCommand/x",
+            "-oProxyCommand=x@github.com:acme/api",
+            "ssh://-oProxyCommand=x@github.com/acme/api",
+            "a$b@github.com:acme/api",
+            "org-123@github.com/acme/api",
+            ".bot@github.com/acme/api",
+            "./repo",
+            "../repo",
+            "./bot@github.com:acme/api",
+            "../bot@github.com:acme/api",
         ] {
             assert_eq!(typed(bad, &[], true), None, "{bad:?}");
         }
@@ -419,7 +448,7 @@ mod tests {
             ..SetupReport::default()
         };
         assert_eq!(
-            sources(Some(&report)),
+            sources(Some(&report), false),
             [
                 Source::github(),
                 Source::gitlab("gitlab.com"),
@@ -430,7 +459,7 @@ mod tests {
             checks: vec![check(CheckId::GhSignedIn, CheckState::Pending, Vec::new())],
             ..SetupReport::default()
         };
-        assert_eq!(sources(Some(&signed_out)), Vec::new());
-        assert_eq!(sources(None), Vec::new());
+        assert_eq!(sources(Some(&signed_out), false), Vec::new());
+        assert_eq!(sources(None, false), Vec::new());
     }
 }

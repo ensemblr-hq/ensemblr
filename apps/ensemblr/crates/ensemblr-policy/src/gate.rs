@@ -386,19 +386,15 @@ fn shell_refusal(
                 .flatten()
         })
         .or_else(|| moment.afk.then(|| afk(kind)).flatten())
-        .or_else(|| queue_refusal(moment, kind))
+        .or_else(|| queue_refusal(moment, call, kind))
 }
 
 /// The refusal for a heavy shell command that must go through the compute
-/// queue, if `kind` is one.
-fn queue_refusal(moment: &Moment<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
-    let ToolKind::Shell {
-        command: Some(command),
-    } = kind
-    else {
-        return None;
-    };
-    shell::heavy(command, moment.queue).map(|found| queued(moment, &found, command))
+/// queue, if `call`, of kind `kind` in `moment`, runs one.
+fn queue_refusal(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<Refusal> {
+    command_lines(call, kind).find_map(|command| {
+        shell::heavy(command, moment.queue).map(|found| queued(moment, &found, command))
+    })
 }
 
 /// The verdict on `call`, one of Ensemblr's own control tools, in
@@ -510,19 +506,27 @@ fn classify(
     }
 }
 
-/// The Harness CLI the call starts from a shell: its own command when it is a
-/// shell tool, or the shell code context-mode's tools run for it.
+/// The shell command lines `call`, of kind `kind`, runs: its own command
+/// when it is a shell tool, or the shell code context-mode's tools run for
+/// it.
+fn command_lines<'a>(call: &Call<'a>, kind: ToolKind<'a>) -> impl Iterator<Item = &'a str> {
+    let own = match kind {
+        ToolKind::Shell { command } => command,
+        _ => None,
+    };
+    let code = match own {
+        Some(_) => Vec::new(),
+        None => match tool::runs_code(call.tool, call.input) {
+            Some(Code::Shell(commands)) => commands,
+            Some(Code::Other) | None => Vec::new(),
+        },
+    };
+    own.into_iter().chain(code)
+}
+
+/// The Harness CLI `call`, of kind `kind`, starts from a shell.
 fn harness_launched(call: &Call<'_>, kind: ToolKind<'_>) -> Option<HarnessLaunch> {
-    if let ToolKind::Shell {
-        command: Some(command),
-    } = kind
-    {
-        return shell::harness_launch(command);
-    }
-    match tool::runs_code(call.tool, call.input)? {
-        Code::Shell(commands) => commands.into_iter().find_map(shell::harness_launch),
-        Code::Other => None,
-    }
+    command_lines(call, kind).find_map(shell::harness_launch)
 }
 
 /// The refusal of `name`, a tool Ensemblr knows nothing of and nobody

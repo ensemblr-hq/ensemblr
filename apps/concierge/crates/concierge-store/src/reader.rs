@@ -9,7 +9,7 @@ use concierge_core::{
     SkillName, TaskId,
 };
 use concierge_event::Replicated;
-use rusqlite::{Connection, OpenFlags, OptionalExtension as _, params};
+use rusqlite::{Connection, OpenFlags};
 
 use crate::catalog::{self, CatalogEntry};
 use crate::error::StoreError;
@@ -22,7 +22,7 @@ use crate::query::{
 };
 use crate::replication;
 use crate::sharing::{self, SharingAccount, TaskSharing};
-use crate::store::RESERVED_META;
+use crate::store::read_meta;
 
 mod files;
 mod streams;
@@ -57,17 +57,7 @@ impl Reader {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn meta(&self, key: &str) -> Result<Option<String>, StoreError> {
-        if RESERVED_META.contains(&key) {
-            return Ok(None);
-        }
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()?)
+        read_meta(&self.connection, key)
     }
 
     /// Runs `read` on one state of the log: no commit of the store lands
@@ -280,16 +270,6 @@ impl Reader {
         query::automation_ranks(&self.connection)
     }
 
-    /// The Runs of `automation`, newest first. They stay after the
-    /// Automation is deleted.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
-    pub fn runs(&self, automation: AutomationId) -> Result<Vec<Run>, StoreError> {
-        query::runs(&self.connection, automation)
-    }
-
     /// The latest `limit` Runs of `automation` (at most
     /// [`MAX_PAGE`](crate::MAX_PAGE)), newest first, each with how it ended.
     /// They stay after the Automation is deleted.
@@ -402,8 +382,11 @@ impl Reader {
         replication::last_sequence(&self.connection, self.local()?)
     }
 
-    /// This Machine's own events above `after`; see
-    /// [`Store::own_events_after`](crate::Store::own_events_after).
+    /// The events of This Machine only's stream with a sequence number above
+    /// `after`, in sequence order: at most `max_events` (none for 0), and as
+    /// many as fit in `max_bytes` of payload. An event bigger than
+    /// `max_bytes` is still given when it is the first, so a batch never
+    /// stalls on one. Empty when there are none.
     ///
     /// # Errors
     ///

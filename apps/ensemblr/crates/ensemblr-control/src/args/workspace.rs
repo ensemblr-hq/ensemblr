@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::terminal::ScriptKind;
+use super::terminal::{ScriptKind, one_terminal};
 use super::{invalid, workspace_relative};
 use crate::envelope::Envelope;
 
@@ -523,7 +523,7 @@ impl Args {
     pub fn check(&self) -> Result<(), Envelope> {
         match self {
             Self::OpenTab(args) => open_tab(args),
-            Self::FocusDockTab(args) => one_terminal(args),
+            Self::FocusDockTab(args) => one_terminal(args.terminal_id.as_deref(), args.kind),
             Self::CreateWorkspace(args) => workspace_name(&args.name).and(create_source(args)),
             Self::GetWorkspaceDiff(args) => diff(args),
             Self::GetDiffComments(args) => relative(args.file_path.as_deref()),
@@ -545,15 +545,6 @@ impl Args {
             }
             _ => Ok(()),
         }
-    }
-}
-
-fn one_terminal(args: &FocusDockTab) -> Result<(), Envelope> {
-    match (&args.terminal_id, &args.kind) {
-        (Some(_), None) | (None, Some(_)) => Ok(()),
-        _ => Err(invalid(
-            "Name the terminal by exactly one of `terminalId` or `kind`.",
-        )),
     }
 }
 

@@ -10,9 +10,6 @@ use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum DictationError {
-    /// Dictation runs on Linux and macOS only.
-    #[error("Dictation isn't available on this platform.")]
-    Unsupported,
     /// The speech model is built for processors with AVX2, FMA and F16C.
     #[error(
         "Dictation needs a processor with AVX2, which this one doesn't have. Every Intel Core \
@@ -94,10 +91,6 @@ pub enum DictationError {
 
 impl DictationError {
     /// A [`DictationError::Storage`] for `path`.
-    #[cfg_attr(
-        not(any(target_os = "linux", target_os = "macos")),
-        expect(dead_code, reason = "Linux and macOS only")
-    )]
     pub(crate) fn storage(path: impl Into<PathBuf>) -> impl FnOnce(io::Error) -> Self {
         let path = path.into();
         move |source| Self::Storage { path, source }

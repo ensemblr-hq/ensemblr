@@ -5,7 +5,7 @@
 //! so whichever opened it, the split button draws it.
 
 use ensemblr_client::ClientError;
-use ensemblr_client::settings::{LaunchEnv, OpenTarget, OpenTargets};
+use ensemblr_client::settings::{OpenTarget, OpenTargets, launch_env};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{Context, Entity, Subscription, Task};
 use gpui_component::menu::PopupMenu;
@@ -15,17 +15,6 @@ use crate::model::open_in;
 use crate::model::open_remote::{self, Mode};
 use crate::runtime::Io;
 use crate::state::app::AppState;
-
-/// The variables a launched app takes from this session, which the daemon
-/// may lack under systemd.
-const DISPLAY_VARIABLES: [&str; 6] = [
-    "WAYLAND_DISPLAY",
-    "DISPLAY",
-    "XDG_SESSION_TYPE",
-    "XDG_CURRENT_DESKTOP",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "DESKTOP_STARTUP_ID",
-];
 
 /// The menu while it is open.
 pub(crate) struct OpenMenu {
@@ -150,8 +139,9 @@ impl OpenIn {
     }
 
     /// Opens `workspace`, or `path` inside it, in the target at `index`, or
-    /// in the primary: the target becomes the primary. Resolves to the
-    /// daemon's refusal, if any.
+    /// in the primary: the target becomes the primary. For a Workspace on another
+    /// computer, its folder there comes from its detail. `cx` is this entity's
+    /// context. Returns a task that resolves to the daemon's refusal, if any.
     pub(crate) fn open(
         &mut self,
         workspace: WorkspaceId,
@@ -171,7 +161,6 @@ impl OpenIn {
         ) else {
             return Task::ready(Ok(()));
         };
-        // The folder on the other computer, from its detail.
         let remote = match &mode {
             Mode::Remote(ssh) => {
                 let path = self.app.read(cx).model(workspace).and_then(|model| {
@@ -229,20 +218,6 @@ impl OpenIn {
         if self.menu.take().is_some() {
             cx.notify();
         }
-    }
-}
-
-/// What a launched app needs from this session: its display, from a fixed
-/// list, and an activation token when the session gave the app one.
-// shortcut: GPUI doesn't hand out an xdg-activation token, so on Wayland
-// KWin may not raise the app; ask GPUI for one when it can.
-fn launch_env() -> LaunchEnv {
-    LaunchEnv {
-        activation_token: std::env::var("XDG_ACTIVATION_TOKEN").ok(),
-        display: DISPLAY_VARIABLES
-            .iter()
-            .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
-            .collect(),
     }
 }
 

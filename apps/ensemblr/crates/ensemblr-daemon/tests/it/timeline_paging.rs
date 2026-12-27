@@ -3,7 +3,7 @@
 //! the writer still held included, and the requests it refuses. Then
 //! `ReadPrompts`: every prompt, however far back, with its answer's start.
 
-use crate::support::timeline::{ended, until, world};
+use crate::support::timeline::{ran_e2e, world};
 use ensemblr_client::{ClientError, Failure, TimelinePage};
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -28,19 +28,12 @@ fn seqs(page: &TimelinePage) -> Vec<u64> {
     page.entries.iter().map(|entry| entry.seq.0).collect()
 }
 
+/// Reads at once: the writer may still hold the last entries.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
-    let world = world(50.0, &[]).await;
+    let (world, summaries, session) = ran_e2e().await;
     let client = &world.client;
-    let mut summaries = client.subscribe_workspaces().await.unwrap();
-    let session = client
-        .start_session(world.workspace, "fake/e2e", "go")
-        .await
-        .unwrap()
-        .id;
-    until(&mut summaries, session, |summary| ended(summary.state)).await;
 
-    // Read at once: the writer may still hold the last entries.
     let latest = client.read_timeline(session, None, 5).await.unwrap();
     let middle = client
         .read_timeline(session, Some(TimelineSeq(9)), 5)
@@ -71,25 +64,18 @@ async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
     world.daemon.shutdown().await;
 }
 
+/// Reads at once: the writer may still hold the last entries. E2E's first
+/// text is the answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_prompt_reads_back_with_the_start_of_its_answer() {
-    let world = world(50.0, &[]).await;
+    let (world, summaries, session) = ran_e2e().await;
     let client = &world.client;
-    let mut summaries = client.subscribe_workspaces().await.unwrap();
-    let session = client
-        .start_session(world.workspace, "fake/e2e", "go")
-        .await
-        .unwrap()
-        .id;
-    until(&mut summaries, session, |summary| ended(summary.state)).await;
 
-    // Read at once: the writer may still hold the last entries.
     let prompts = client.read_prompts(session).await.unwrap();
     let whole = client.read_timeline(session, None, 500).await.unwrap();
     let nobody: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5dff".parse().unwrap();
     let unknown = client.read_prompts(nobody).await;
 
-    // E2E's first text is the answer.
     let text = whole
         .entries
         .iter()

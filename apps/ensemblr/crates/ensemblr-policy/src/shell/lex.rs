@@ -625,7 +625,9 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// What follows a `$`, the cursor on it.
+    /// What follows a `$` into `word`, inside double quotes if `quoted`, the
+    /// cursor on it. Tolerant mode reads what is inside `$[…]` as commands,
+    /// and `$~x`, `$=x` and `$^x` are plain `$` there.
     fn dollar(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         match self.at(1) {
             Some(b'\'') if !quoted => self.ansi_c(word),
@@ -634,19 +636,8 @@ impl Lexer<'_> {
                 self.double(word)
             }
             Some(b'(') if self.at(2) == Some(b'(') => self.arithmetic(word, quoted),
-            Some(b'(') => {
-                self.refuse(COMMAND_SUBSTITUTION)?;
-                self.pos += 2;
-                self.substitutions += 1;
-                let listed = self.list(Close::Paren);
-                self.substitutions -= 1;
-                listed?;
-                word.expansion(b"$(...)", quoted);
-                Ok(())
-            }
+            Some(b'(') => self.substitution(word, quoted),
             Some(b'{') => self.parameter(word, quoted),
-            // Tolerant mode reads what is inside `$[…]` as commands, as it
-            // always did; `$~x`, `$=x` and `$^x` are plain `$` there.
             Some(b'[') if self.strict() => Err(ARITHMETIC),
             Some(b'~' | b'=' | b'^') if self.strict() => Err(zsh::PARAMETER_FLAGS),
             _ => {
@@ -654,6 +645,19 @@ impl Lexer<'_> {
                 Ok(())
             }
         }
+    }
+
+    /// A `$(…)` substitution into `word`, inside double quotes if `quoted`,
+    /// the cursor on its `$`.
+    fn substitution(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
+        self.refuse(COMMAND_SUBSTITUTION)?;
+        self.pos += 2;
+        self.substitutions += 1;
+        let listed = self.list(Close::Paren);
+        self.substitutions -= 1;
+        listed?;
+        word.expansion(b"$(...)", quoted);
+        Ok(())
     }
 
     /// `$'…'`, the cursor on its `$`.
@@ -677,23 +681,79 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// `$((…))`, the cursor on its `$`.
+    /// `$((…))` into `word`, inside double quotes if `quoted`, the cursor on
+    /// its `$`. One that doesn't close with `))` is what bash takes it for, a
+    /// substitution holding a subshell.
     fn arithmetic(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
         self.refuse(ARITHMETIC)?;
-        self.pos += 3;
-        let mut depth = 2_u32;
-        while let Some(byte) = self.peek() {
-            self.pos += 1;
+        let open = self.pos + 3;
+        let Some(end) = self.arithmetic_end(open) else {
+            return self.substitution(word, quoted);
+        };
+        self.substitutions_in(self.slice(open..end))?;
+        self.pos = end + 2;
+        word.expansion(b"$((...))", quoted);
+        Ok(())
+    }
+
+    /// Where the `))` closing a `$((` whose body starts at `open` is; `None`
+    /// when the parentheses close apart, or not at all.
+    fn arithmetic_end(&self, open: usize) -> Option<usize> {
+        let end = self.closing(open, b')', 0)?;
+        (self.src.get(end + 1) == Some(&b')')).then_some(end)
+    }
+
+    /// Where `close` (`)`, `"` or a backtick) ends what starts at `at`, past
+    /// the parentheses, quoted text and substitutions inside it, so a `)` one
+    /// of them holds closes nothing. It only looks for the end, in one pass:
+    /// lexing here would read each nested level twice.
+    ///
+    /// # Arguments
+    ///
+    /// * `at` - Where the body starts.
+    /// * `close` - The byte that ends it.
+    /// * `depth` - How many quotes and substitutions it is inside.
+    ///
+    /// # Returns
+    ///
+    /// Where `close` is, or `None` when the input ends first or nests past
+    /// `MAX_NESTING`.
+    fn closing(&self, mut at: usize, close: u8, depth: u32) -> Option<usize> {
+        if depth > MAX_NESTING {
+            return None;
+        }
+        let quoted = close == b'"';
+        let mut parens = 0_u32;
+        while let Some(&byte) = self.src.get(at) {
             match byte {
-                b'(' => depth += 1,
-                b')' => depth -= 1,
+                _ if byte == close && parens == 0 => return Some(at),
+                b'\\' => at += 1,
+                b'$' if self.src.get(at + 1) == Some(&b'(') => {
+                    at = self.closing(at + 2, b')', depth + 1)?;
+                }
+                b'`' => at = self.closing(at + 1, b'`', depth + 1)?,
+                b'"' if !quoted => at = self.closing(at + 1, b'"', depth + 1)?,
+                b'\'' if !quoted => {
+                    at += 1 + self
+                        .slice(at + 1..)
+                        .iter()
+                        .position(|&next| next == b'\'')?;
+                }
+                b'(' if !quoted => parens += 1,
+                b')' if !quoted => parens = parens.saturating_sub(1),
                 _ => {}
             }
-            if depth == 0 {
-                break;
-            }
+            at += 1;
         }
-        word.expansion(b"$((...))", quoted);
+        None
+    }
+
+    /// Lexes `inner`, an expansion's body, on its own when it holds a
+    /// substitution, so the commands it runs are read.
+    fn substitutions_in(&mut self, inner: &[u8]) -> Result<(), Violation> {
+        if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
+            self.nested(inner, None, false)?;
+        }
         Ok(())
     }
 
@@ -703,13 +763,7 @@ impl Lexer<'_> {
         let start = self.pos;
         match self.at(1) {
             Some(byte) if byte == b'_' || byte.is_ascii_alphabetic() => {
-                self.pos += 2;
-                while self
-                    .peek()
-                    .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
-                {
-                    self.pos += 1;
-                }
+                self.pos += 1 + parameter::name_len(self.slice(self.pos + 1..));
             }
             Some(byte) if byte.is_ascii_digit() || b"@*#?$!-".contains(&byte) => self.pos += 2,
             _ => {
@@ -762,9 +816,7 @@ impl Lexer<'_> {
         if !parameter::readable(inner) {
             self.refuse(parameter::UNREADABLE)?;
         }
-        if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
-            self.nested(inner, None, false)?;
-        }
+        self.substitutions_in(inner)?;
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
         Ok(())

@@ -17,6 +17,8 @@
 //! ```
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
+mod support;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,9 +28,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
+use support::{found, stop};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdout, Command};
-use tokio::time::timeout;
+use tokio::process::{ChildStdout, Command};
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
 
@@ -44,13 +46,6 @@ const EXTENSION: &str = r#"export default function (pi) {
   });
 }
 "#;
-
-/// The first directory of `PATH` that holds `program`.
-fn found(program: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
-        .map(|directory| directory.join(program))
-        .find(|path| path.is_file())
-}
 
 /// A session id shaped as Pi's own are.
 fn session_id() -> String {
@@ -134,22 +129,6 @@ fn places(root: &Path, id: &str) -> Places {
         session: None,
         earlier: Vec::new(),
     }
-}
-
-/// Stops `child` and returns what it wrote to its standard error.
-async fn stop(child: &mut Child) -> String {
-    child.start_kill().unwrap();
-    let mut text = String::new();
-    let mut stderr = BufReader::new(child.stderr.take().unwrap());
-    let _ = timeout(Duration::from_secs(2), async {
-        let mut line = String::new();
-        while stderr.read_line(&mut line).await.unwrap_or(0) > 0 {
-            text.push_str(&line);
-            line.clear();
-        }
-    })
-    .await;
-    text
 }
 
 #[tokio::test(flavor = "multi_thread")]

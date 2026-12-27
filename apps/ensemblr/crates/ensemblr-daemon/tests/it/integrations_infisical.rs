@@ -21,8 +21,8 @@ use ensemblr_core::settings::Infisical;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_infisical::fake::{FakeInfisical, Project};
 use ensemblr_protocol::{
-    AccountMatch, IntegrationsRequest, IntegrationsResponse, LinkOrigin, Request, SecretValue,
-    WorkspaceSummary,
+    AccountMatch, InfisicalLinkStatus, IntegrationsRequest, IntegrationsResponse, LinkOrigin,
+    Request, SecretValue, WorkspaceSummary,
 };
 
 const SECOND_ID: &str = "machine-two";
@@ -72,16 +72,7 @@ async fn a_committed_links_values_reach_a_run_script() {
         dumped(&daemon, summary.id, &out).await,
         format!("key={API_KEY}")
     );
-    let status = integrations(
-        &daemon,
-        IntegrationsRequest::InfisicalLinkStatus {
-            workspace: summary.id,
-        },
-    )
-    .await;
-    let Ok(IntegrationsResponse::InfisicalLink { status }) = status else {
-        panic!("InfisicalLinkStatus answered {status:?}");
-    };
+    let status = link_status(&daemon, summary.id).await;
     assert_eq!(status.origin, Some(LinkOrigin::Committed));
     assert!(matches!(status.account, AccountMatch::Matched { .. }));
     assert_eq!(status.names, ["API_KEY", "REGION"]);
@@ -187,7 +178,7 @@ async fn two_identities_on_one_instance_wait_for_the_users_choice() {
     let second = add_account(&daemon, &fake.url(), SECOND_ID, SECOND_SECRET, "Two").await;
     let summary = workspace(&daemon, &fixture).await;
 
-    let status = link_status(&daemon, summary.id).await;
+    let status = link_status(&daemon, summary.id).await.account;
     assert!(matches!(status, AccountMatch::Ambiguous { ref accounts } if accounts.len() == 2));
     assert_eq!(dumped(&daemon, summary.id, &out).await, "key=none");
 
@@ -202,7 +193,7 @@ async fn two_identities_on_one_instance_wait_for_the_users_choice() {
     .unwrap();
 
     assert_eq!(
-        link_status(&daemon, summary.id).await,
+        link_status(&daemon, summary.id).await.account,
         AccountMatch::Chosen { account: second }
     );
     assert_eq!(
@@ -224,7 +215,7 @@ async fn a_links_new_instance_takes_precedence_over_the_saved_choice() {
         daemon,
         summary,
     } = linked_fixture().await;
-    let AccountMatch::Matched { account } = link_status(&daemon, summary.id).await else {
+    let AccountMatch::Matched { account } = link_status(&daemon, summary.id).await.account else {
         panic!("the original instance has a Machine Identity");
     };
     integrations(
@@ -237,7 +228,7 @@ async fn a_links_new_instance_takes_precedence_over_the_saved_choice() {
     .await
     .unwrap();
     assert_eq!(
-        link_status(&daemon, summary.id).await,
+        link_status(&daemon, summary.id).await.account,
         AccountMatch::Chosen { account }
     );
 
@@ -254,7 +245,7 @@ async fn a_links_new_instance_takes_precedence_over_the_saved_choice() {
     link_through_ensemblr(&daemon, summary.id, &second.url()).await;
 
     assert_eq!(
-        link_status(&daemon, summary.id).await,
+        link_status(&daemon, summary.id).await.account,
         AccountMatch::Matched { account }
     );
     assert_eq!(
@@ -278,7 +269,10 @@ async fn a_links_site_url_is_matched_and_never_sent_a_request() {
     let account = add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
     let summary = workspace(&daemon, &fixture).await;
 
-    assert_eq!(link_status(&daemon, summary.id).await, AccountMatch::None);
+    assert_eq!(
+        link_status(&daemon, summary.id).await.account,
+        AccountMatch::None
+    );
     assert_eq!(dumped(&daemon, summary.id, &out).await, "key=none");
     integrations(
         &daemon,
@@ -364,16 +358,7 @@ async fn a_detected_cli_config_links_until_it_is_dismissed() {
     add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
     let summary = workspace(&daemon, &fixture).await;
 
-    let status = integrations(
-        &daemon,
-        IntegrationsRequest::InfisicalLinkStatus {
-            workspace: summary.id,
-        },
-    )
-    .await;
-    let Ok(IntegrationsResponse::InfisicalLink { status }) = status else {
-        panic!("InfisicalLinkStatus answered {status:?}");
-    };
+    let status = link_status(&daemon, summary.id).await;
     assert_eq!(status.origin, Some(LinkOrigin::Detected));
     assert_eq!(
         dumped(&daemon, summary.id, &out).await,
@@ -419,16 +404,7 @@ async fn a_link_an_agent_writes_in_its_worktree_is_never_resolved() {
     fs::write(worktree.join(".infisical.json"), cli).unwrap();
 
     assert_eq!(dumped(&daemon, summary.id, &out).await, "key=none");
-    let status = integrations(
-        &daemon,
-        IntegrationsRequest::InfisicalLinkStatus {
-            workspace: summary.id,
-        },
-    )
-    .await;
-    let Ok(IntegrationsResponse::InfisicalLink { status }) = status else {
-        panic!("InfisicalLinkStatus answered {status:?}");
-    };
+    let status = link_status(&daemon, summary.id).await;
     assert_eq!(status.origin, None);
     daemon.close();
     logs.assert_clean(&[API_KEY, CLIENT_SECRET]);
@@ -459,17 +435,10 @@ async fn link_through_ensemblr(daemon: &InProcess, workspace: WorkspaceId, site:
 
 /// The link `workspace` resolves, if any.
 async fn linked_project(daemon: &InProcess, workspace: WorkspaceId) -> Option<String> {
-    match integrations(
-        daemon,
-        IntegrationsRequest::InfisicalLinkStatus { workspace },
-    )
-    .await
-    {
-        Ok(IntegrationsResponse::InfisicalLink { status }) => {
-            status.link.map(|link| link.project_id)
-        }
-        other => panic!("InfisicalLinkStatus answered {other:?}"),
-    }
+    link_status(daemon, workspace)
+        .await
+        .link
+        .map(|link| link.project_id)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -534,15 +503,16 @@ async fn a_link_set_through_ensemblr_survives_a_daemon_restart() {
     logs.assert_clean(&[API_KEY, CLIENT_SECRET]);
 }
 
-/// Which Machine Identity resolves `workspace`'s link.
-async fn link_status(daemon: &InProcess, workspace: WorkspaceId) -> AccountMatch {
+/// `workspace`'s link, where it comes from, which Machine Identity resolves it
+/// and the names it last gave.
+async fn link_status(daemon: &InProcess, workspace: WorkspaceId) -> InfisicalLinkStatus {
     match integrations(
         daemon,
         IntegrationsRequest::InfisicalLinkStatus { workspace },
     )
     .await
     {
-        Ok(IntegrationsResponse::InfisicalLink { status }) => status.account,
+        Ok(IntegrationsResponse::InfisicalLink { status }) => *status,
         other => panic!("InfisicalLinkStatus answered {other:?}"),
     }
 }

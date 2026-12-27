@@ -2,10 +2,11 @@
 //! the app started from its bundle has one. A Nix configuration's launchd
 //! agent that starts the app decides instead (ADR 0143).
 
+use ensemblr_desktop::login::main_app::MainApp;
 use ensemblr_desktop::login::nix::NixAutostart;
 
 use super::LoginItems;
-use crate::app_service::{SystemService, from_bundle};
+use crate::app_service::from_bundle;
 use crate::login_item;
 use crate::model::open_at_login::{DecidedBy, OpenAtLogin};
 
@@ -29,6 +30,11 @@ fn nix() -> Option<OpenAtLogin> {
 }
 
 impl LoginItems for System {
+    /// Whether the app opens at login, as Nix or the system says.
+    ///
+    /// # Errors
+    ///
+    /// None on macOS.
     fn read(&self) -> Result<OpenAtLogin, String> {
         if let Some(nix) = nix() {
             return Ok(nix);
@@ -36,9 +42,15 @@ impl LoginItems for System {
         if !from_bundle() {
             return Ok(UNBUNDLED);
         }
-        Ok(login_item::open_at_login(&SystemService::main_app()))
+        Ok(login_item::open_at_login(&MainApp::new()))
     }
 
+    /// Turns the login item `on` or off, unless Nix decides it or the app
+    /// has none, and answers where that left it.
+    ///
+    /// # Errors
+    ///
+    /// What the system refused, in words for the user.
     fn set(&self, on: bool) -> Result<OpenAtLogin, String> {
         if let Some(nix) = nix() {
             return Ok(nix);
@@ -53,6 +65,6 @@ impl LoginItems for System {
                  as a login item again"
             );
         }
-        login_item::set_open_at_login(&SystemService::main_app(), registered.as_ref(), on)
+        login_item::set_open_at_login(&MainApp::new(), registered.as_ref(), on)
     }
 }

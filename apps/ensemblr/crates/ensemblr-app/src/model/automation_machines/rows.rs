@@ -204,10 +204,11 @@ fn state(
 
 /// What a runner's list says in one word; none while it declares nothing.
 fn of_list(list: &AutomationList) -> Option<State> {
-    let any = |state| list.automations.iter().any(|view| view.state == state);
+    let states = || list.automations.iter().map(|view| view.state);
+    let any = |wanted| states().any(|state| state == wanted);
     if list.automations.is_empty() {
         None
-    } else if any(AutomationState::Changed) {
+    } else if states().any(AutomationState::changed) {
         Some(State::Changed)
     } else if any(AutomationState::Failing) {
         Some(State::Failing)

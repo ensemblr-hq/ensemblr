@@ -244,7 +244,9 @@ impl SettingsView {
     }
 
     /// Builds the pane the route shows, the first time it shows: panes
-    /// live for the visit, as Concierge's do.
+    /// live for the visit, as Concierge's do. Issues lives only while it shows:
+    /// it follows a feed, and what it shows may change without one, so it asks
+    /// afresh each time.
     fn build_shown(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (route, project) = self.route(cx);
         let env = self.edited(route.pane, cx);
@@ -254,7 +256,11 @@ impl SettingsView {
         }
         let key = (route.pane, project, env);
         if self.shown != Some(key) {
-            self.shown = Some(key);
+            if let Some(left) = self.shown.replace(key)
+                && left.0 == Pane::RepoIssues
+            {
+                self.panes.remove(&left);
+            }
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
         if self.panes.contains_key(&key) {

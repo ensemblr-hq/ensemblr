@@ -9,6 +9,9 @@
 
 use std::time::Duration;
 
+pub(crate) use ensemblr_client::{
+    JobHistory as History, JobUsage as Usage, PastOutcome as Outcome, PastRun,
+};
 use ensemblr_core::queue::{JobId, JobOwner};
 
 use super::modes::{QueueRow, QueuedBy, Waiting};
@@ -173,52 +176,8 @@ impl Hover {
     }
 }
 
-/// How a job ended before: what the daemon's history says of its last run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Outcome {
-    /// It exited; `None` when a signal ended it.
-    Exited(Option<i32>),
-    /// It was cancelled.
-    Cancelled,
-}
-
-/// An earlier run of the same command.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PastRun {
-    /// How it ended.
-    pub(crate) outcome: Outcome,
-    /// How long it ran, in milliseconds.
-    pub(crate) duration_ms: i64,
-    /// When it ended, in milliseconds since the Unix epoch.
-    pub(crate) ended_at: i64,
-}
-
-/// What earlier runs of the command say.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct History {
-    /// How many earlier runs there are.
-    pub(crate) runs: u32,
-    /// The median duration of those that exited with 0, in milliseconds.
-    pub(crate) typical_ms: Option<i64>,
-    /// The latest of them.
-    pub(crate) last: Option<PastRun>,
-}
-
-/// What a running job's processes use right now.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Usage {
-    /// CPU time over the last interval, in percent of one core (so more
-    /// than 100 on several cores); `None` on the first read, which has no
-    /// interval yet.
-    pub(crate) cpu_percent: Option<f32>,
-    /// Resident memory of all of them, in bytes.
-    pub(crate) rss_bytes: u64,
-    /// How many processes the job has.
-    pub(crate) processes: u32,
-}
-
 /// What the daemon's `job_detail` says of a job, as the card keeps it: the
-/// app's own plain mirror of the wire type, folded in by whoever polls.
+/// wire type without the job's id, folded in by whoever polls.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Detail {
     /// The Child worktree it runs in, by name; `None` in the Workspace's own.
@@ -232,28 +191,14 @@ pub(crate) struct Detail {
 }
 
 impl From<ensemblr_client::JobDetail> for Detail {
-    /// Folds the daemon's answer into the fields the card displays.
+    /// Folds the daemon's answer `detail` into the fields the card displays,
+    /// and returns them.
     fn from(detail: ensemblr_client::JobDetail) -> Self {
         Self {
             worktree: detail.worktree,
             dir: detail.dir,
-            history: History {
-                runs: detail.history.runs,
-                typical_ms: detail.history.typical_ms,
-                last: detail.history.last.map(|run| PastRun {
-                    outcome: match run.outcome {
-                        ensemblr_client::PastOutcome::Exited { code } => Outcome::Exited(code),
-                        ensemblr_client::PastOutcome::Cancelled => Outcome::Cancelled,
-                    },
-                    duration_ms: run.duration_ms,
-                    ended_at: run.ended_at,
-                }),
-            },
-            usage: detail.usage.map(|usage| Usage {
-                cpu_percent: usage.cpu_percent,
-                rss_bytes: usage.rss_bytes,
-                processes: usage.processes,
-            }),
+            history: detail.history,
+            usage: detail.usage,
         }
     }
 }

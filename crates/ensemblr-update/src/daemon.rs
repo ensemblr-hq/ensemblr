@@ -25,9 +25,9 @@ use tokio::task::JoinHandle;
 use crate::{App, Blocked};
 
 pub use admission::Admitted;
-pub use launch::Relaunch;
 #[cfg(target_os = "linux")]
 pub use launch::appimage_path;
+pub use launch::{Relaunch, relaunch_update};
 pub use self_check::{StoreFormats, self_check_entry, self_check_json};
 
 const CHECK_INTERVAL: Duration = Duration::from_hours(4);

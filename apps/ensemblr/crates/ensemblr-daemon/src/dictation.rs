@@ -7,11 +7,10 @@
 //! subscription open; the last failure stays until the next attempt.
 
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_dictation::{Dictation, DictationError, ModelState};
+use ensemblr_dictation::{Dictation, DictationError, ModelState, partial_path as partial};
 use ensemblr_protocol::{
     DictationProblem, DictationRequest, DictationStatus, Failure, Response, SpeechModel,
     decode_audio,
@@ -159,14 +158,6 @@ impl Dictations {
     }
 }
 
-/// The part a download writes beside the model, as `ensemblr-dictation`
-/// names it.
-fn partial(model: &std::path::Path) -> PathBuf {
-    let mut name = model.as_os_str().to_owned();
-    name.push(".part");
-    PathBuf::from(name)
-}
-
 /// The bytes a download would resume from.
 const fn kept(state: ModelState) -> u64 {
     match state {
@@ -175,12 +166,11 @@ const fn kept(state: ModelState) -> u64 {
     }
 }
 
-/// `error` as the code the app words.
+/// `error` as the code the app words. The network, and anything new, can pass,
+/// so both are worded as a network problem to try again.
 fn problem(error: &DictationError) -> DictationProblem {
     match error {
-        DictationError::Unsupported | DictationError::NoDataDirectory => {
-            DictationProblem::Unsupported
-        }
+        DictationError::NoDataDirectory => DictationProblem::Unsupported,
         DictationError::UnsupportedProcessor => DictationProblem::UnsupportedProcessor,
         DictationError::ModelMissing => DictationProblem::ModelMissing,
         DictationError::ModelUnreadable { .. } => DictationProblem::ModelUnreadable,
@@ -188,7 +178,6 @@ fn problem(error: &DictationError) -> DictationProblem {
         DictationError::Storage { .. } => DictationProblem::Storage,
         DictationError::NothingHeard => DictationProblem::NothingHeard,
         DictationError::Transcription(_) => DictationProblem::Transcription,
-        // The network, and anything new, can pass: try again.
         _ => DictationProblem::Network,
     }
 }

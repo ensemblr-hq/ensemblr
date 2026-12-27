@@ -195,15 +195,33 @@ fn failed_update_daemon() -> crate::state::fake_daemon::FakeDaemon {
     )
 }
 
+/// Shows `app`'s Main window, in a Root, at 960 by 600 and lets it settle;
+/// returns the window.
+fn narrow_main_window<'a>(
+    app: &Entity<crate::state::app::AppState>,
+    cx: &'a mut TestAppContext,
+) -> &'a mut gpui::VisualTestContext {
+    use crate::state::layout::Layout;
+    use crate::ui::main_window::MainWindow;
+
+    let layout = cx.new(|_| Layout::in_memory());
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
+    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
+    window.run_until_parked();
+    window
+}
+
 /// The update toast floats below History's bar, and over Settings' page at
 /// its top right, as in every other view, so the page keeps its height.
 #[gpui::test]
 fn the_update_toast_floats_below_historys_bar_and_over_settings(cx: &mut TestAppContext) {
     use crate::model::View;
     use crate::model::settings::{Pane, Route};
-    use crate::state::layout::Layout;
     use crate::state::prefs::Prefs;
-    use crate::ui::main_window::MainWindow;
 
     cx.update(gpui_component::init);
     cx.update(ensemblr_ui::theme::init);
@@ -213,14 +231,7 @@ fn the_update_toast_floats_below_historys_bar_and_over_settings(cx: &mut TestApp
         app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
         app.show(View::History, cx);
     });
-    let layout = cx.new(|_| Layout::in_memory());
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
-        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
-        gpui::base::Root::new(main, window, cx)
-    });
-    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
-    window.run_until_parked();
+    let window = narrow_main_window(&app, cx);
     let bar = window.debug_bounds("history-bar").expect("the bar draws");
     let toast = window
         .debug_bounds("updates-notice")
@@ -250,9 +261,7 @@ fn the_update_toast_floats_below_historys_bar_and_over_settings(cx: &mut TestApp
 #[gpui::test]
 fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestAppContext) {
     use crate::model::View;
-    use crate::state::layout::Layout;
     use crate::state::prefs::Prefs;
-    use crate::ui::main_window::MainWindow;
 
     cx.update(gpui_component::init);
     cx.update(ensemblr_ui::theme::init);
@@ -263,14 +272,7 @@ fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestA
         app.set_issues_fixture(crate::ui::snapshots::issues_view::fixture(false), cx);
         app.show(View::Issues, cx);
     });
-    let layout = cx.new(|_| Layout::in_memory());
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
-        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
-        gpui::base::Root::new(main, window, cx)
-    });
-    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
-    window.run_until_parked();
+    let window = narrow_main_window(&app, cx);
     let toast = window
         .debug_bounds("updates-notice")
         .expect("the toast draws");
@@ -286,9 +288,7 @@ fn the_update_toast_covers_none_of_a_narrow_linear_issues_actions(cx: &mut TestA
 #[gpui::test]
 fn the_toasts_show_over_a_connection_screen_that_replaces_the_chosen_view(cx: &mut TestAppContext) {
     use crate::model::View;
-    use crate::state::layout::Layout;
     use crate::state::prefs::Prefs;
-    use crate::ui::main_window::MainWindow;
 
     cx.update(gpui_component::init);
     cx.update(ensemblr_ui::theme::init);
@@ -298,14 +298,7 @@ fn the_toasts_show_over_a_connection_screen_that_replaces_the_chosen_view(cx: &m
         app.preview_updates(ensemblr_ui::updates::fixtures::Case::Ready.snapshot(), cx);
         app.show(View::History, cx);
     });
-    let layout = cx.new(|_| Layout::in_memory());
-    let (_, window) = cx.add_window_view(|window, cx| {
-        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
-        let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
-        gpui::base::Root::new(main, window, cx)
-    });
-    window.simulate_resize(gpui::size(gpui::px(960.), gpui::px(600.)));
-    window.run_until_parked();
+    let window = narrow_main_window(&app, cx);
     assert!(window.debug_bounds("history-bar").is_none());
     assert!(window.debug_bounds("updates-notice").is_some());
 }

@@ -10,7 +10,7 @@ use ensemblr_client::integrations::{
 use ensemblr_core::integrations::{InfisicalAccountId, SecretScope};
 use ensemblr_core::settings::Infisical;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{Context, Entity, EventEmitter, SharedString, Task};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
@@ -86,8 +86,13 @@ impl SecretsAccounts {
         self.accounts = info.infisical;
     }
 
+    /// Asks for the keyring and the accounts, and holds what comes back,
+    /// through `cx`.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        self.run(|client| async move { client.integrations_info().await }, cx);
+        self.run(
+            |client| async move { client.integrations_overview().await },
+            cx,
+        );
     }
 
     /// Keeps secrets in the encrypted file, once the user said yes.
@@ -180,6 +185,12 @@ impl SecretsAccounts {
         cx.notify();
     }
 }
+
+/// The daemon wrote the row [`RepoSecrets::set_row`] sent.
+#[derive(Debug)]
+pub(crate) struct RowWritten;
+
+impl EventEmitter<RowWritten> for RepoSecrets {}
 
 /// Repository → Secrets' answers and write-only add fields.
 #[derive(Debug)]
@@ -320,7 +331,9 @@ impl RepoSecrets {
         scope != RowScope::Workspace || self.workspace == asked
     }
 
-    fn selected_scope(&self) -> Option<SecretScope> {
+    /// Returns the daemon scope the shown rows are written into; `None` when
+    /// the pane has no id for it, so nothing can be written.
+    pub(crate) fn selected_scope(&self) -> Option<SecretScope> {
         self.scope.resolve(self.project, self.workspace)
     }
 
@@ -400,7 +413,7 @@ impl RepoSecrets {
             &self.app,
             move |app| pane_client(app, Some(project)),
             move |client| async move {
-                let info = client.integrations_info().await?;
+                let info = client.integrations_overview().await?;
                 let (projects, narrowed) = client.infisical_projects().await?;
                 let link = match workspace {
                     Some(workspace) => Some(client.infisical_link(workspace).await?),
@@ -442,6 +455,9 @@ impl RepoSecrets {
         cx.notify();
     }
 
+    /// Writes `value` as the row `name` of the shown scope through `cx`, says
+    /// [`RowWritten`] once it is written, and shows the rows the daemon answers
+    /// with.
     pub(crate) fn set_row(&mut self, name: String, value: String, cx: &mut Context<'_, Self>) {
         let Some(scope) = self.selected_scope() else {
             return;
@@ -454,10 +470,13 @@ impl RepoSecrets {
                     .await
             },
             row_scope,
+            |cx| cx.emit(RowWritten),
             cx,
         );
     }
 
+    /// Deletes the row `name` of the shown scope through `cx`, then shows the
+    /// rows the daemon answers with.
     pub(crate) fn delete_row(&mut self, name: String, cx: &mut Context<'_, Self>) {
         let Some(scope) = self.selected_scope() else {
             return;
@@ -466,6 +485,7 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move { client.delete_secret_row(scope, name).await },
             row_scope,
+            |_| {},
             cx,
         );
     }
@@ -481,22 +501,23 @@ impl RepoSecrets {
         self.rows_request(
             move |client| async move { client.share_secret_row(scope, name, only_here).await },
             row_scope,
+            |_| {},
             cx,
         );
     }
 
+    /// Writes `link` as the picked Workspace's Infisical link, through `cx`.
     pub(crate) fn save_link(&mut self, link: Infisical, cx: &mut Context<'_, Self>) {
         let Some(workspace) = self.workspace else {
             return;
         };
         self.request(
             move |client| async move { client.write_infisical(workspace, Some(link)).await },
-            |_, _| {},
-            true,
             cx,
         );
     }
 
+    /// Makes `account` the picked Project's Infisical account, through `cx`.
     pub(crate) fn choose_account(
         &mut self,
         account: InfisicalAccountId,
@@ -507,20 +528,18 @@ impl RepoSecrets {
         };
         self.request(
             move |client| async move { client.choose_infisical_account(project, account).await },
-            |_, ()| {},
-            true,
             cx,
         );
     }
 
+    /// Dismisses the Infisical link found for the picked Project, through
+    /// `cx`.
     pub(crate) fn dismiss_detected(&mut self, cx: &mut Context<'_, Self>) {
         let Some(project) = self.project else {
             return;
         };
         self.request(
             move |client| async move { client.dismiss_detected_infisical(project).await },
-            |_, ()| {},
-            true,
             cx,
         );
     }
@@ -529,10 +548,12 @@ impl RepoSecrets {
     /// with, then reads them all again through `cx`: a read that ran beside the
     /// change may have come from before it. An answer about a Workspace no
     /// longer picked is dropped, and the pane stays busy with that one's load.
+    /// `written` runs once the change is made, whichever is picked by then.
     fn rows_request<F>(
         &mut self,
         work: impl FnOnce(ensemblr_client::Client) -> F,
         scope: RowScope,
+        written: impl FnOnce(&mut Context<'_, Self>) + 'static,
         cx: &mut Context<'_, Self>,
     ) where
         F: Future<Output = Result<Vec<SecretRow>, ensemblr_client::ClientError>> + Send + 'static,
@@ -549,6 +570,9 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
+                    if answer.is_ok() {
+                        written(cx);
+                    }
                     if !state.answers_for(scope, workspace) {
                         return;
                     }
@@ -570,11 +594,11 @@ impl RepoSecrets {
         cx.notify();
     }
 
+    /// Runs `work`, a change to the picked Project's secrets, then loads
+    /// the pane again through `cx`; a failure is kept to be said instead.
     fn request<T, F>(
         &mut self,
         work: impl FnOnce(ensemblr_client::Client) -> F,
-        done: impl FnOnce(&mut Self, T) + 'static,
-        reread: bool,
         cx: &mut Context<'_, Self>,
     ) where
         T: Send + 'static,
@@ -593,12 +617,7 @@ impl RepoSecrets {
                 let _gone = state.update(cx, |state, cx| {
                     state.busy = false;
                     match answer {
-                        Ok(answer) => {
-                            done(state, answer);
-                            if reread {
-                                state.load(cx);
-                            }
-                        }
+                        Ok(_) => state.load(cx),
                         Err(error) => state.failure = Some(said(&error)),
                     }
                     cx.notify();
@@ -611,7 +630,8 @@ impl RepoSecrets {
         cx.notify();
     }
 
-    /// No client to ask: say so, instead of an empty pane that saves nothing.
+    /// Says there is no client to ask, instead of an empty pane that saves
+    /// nothing.
     fn unasked(&mut self) {
         self.busy = false;
         self.failure = Some(words::NOT_CONNECTED.into());

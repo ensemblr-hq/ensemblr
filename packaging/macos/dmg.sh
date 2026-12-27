@@ -12,41 +12,26 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out="$root/target/macos"
 app="$out/Concierge.app"
 identity=${APPLE_SIGNING_IDENTITY:--}
-# The folder the DMG is made from, removed on exit.
-staging=""
+# shellcheck source=packaging/macos/signing.sh
+source "$root/packaging/macos/signing.sh"
 
 fail() {
     echo "dmg: $*" >&2
     exit 1
 }
 
+# Packs and signs the DMG, naming Intel builds x64 as Ensemblr 0.2 did. Exits 1
+# when the app is missing or unsigned.
 main() {
     [ -d "$app" ] || fail "there is no $app; run \`just bundle\` first"
     codesign --verify --deep --strict "$app" || fail "$app isn't signed; run \`just bundle\` again"
     local version arch dmg
     version=$("$root/packaging/version.sh")
     arch=$(lipo -archs "$app/Contents/MacOS/concierge-app" | tr ' ' '-')
-    # The release names Intel builds x64, as Ensemblr 0.2 did.
     arch=${arch//x86_64/x64}
     dmg="$out/EnsemblrConcierge-$version-$arch.dmg"
 
-    staging=$(mktemp -d)
-    trap 'rm -rf "$staging"' EXIT
-    # ditto keeps the signature and a stapled ticket.
-    ditto "$app" "$staging/Concierge.app"
-    ln -s /Applications "$staging/Applications"
-    rm -f "$dmg"
-    hdiutil create -volname Concierge -srcfolder "$staging" -fs HFS+ -format UDZO "$dmg"
-
-    if [ "$identity" != - ]; then
-        local options=(--sign "$identity" --timestamp)
-        if [ -n "${CONCIERGE_SIGN_KEYCHAIN:-}" ]; then
-            options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
-        fi
-        codesign "${options[@]}" "$dmg"
-        codesign --verify --strict --verbose=2 "$dmg"
-    fi
-    hdiutil verify "$dmg"
+    make_dmg "$app" Concierge "${CONCIERGE_SIGN_KEYCHAIN:-}" "$dmg"
     echo "dmg: built $dmg ($(du -h "$dmg" | cut -f1))"
 }
 

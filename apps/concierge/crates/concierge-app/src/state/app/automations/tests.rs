@@ -1,23 +1,17 @@
 //! The tests of the Automations' state on the app.
 
+use crate::state::app::tests::app;
 use concierge_client::TaskListEvent;
 use concierge_client::{
     AutomationInfo, AutomationSpec, RunCause, RunInfo, RunState, TaskStatus, TriggerSpec,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AutomationId, ProjectId, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use concierge_core::{AutomationId, ProjectId, TaskId};
+use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListChanged, ListFeed, RunsChanged};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
-
-fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
-    let runtime = runtime::start().unwrap();
-    let io = Io::new(runtime.handle().clone());
-    (cx.new(|_| AppState::new(io)), runtime)
-}
 
 fn automation_id() -> AutomationId {
     "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
@@ -29,31 +23,17 @@ fn task(n: u8) -> TaskId {
         .unwrap()
 }
 
+/// "Receipts" without Folders, running at login or wake, not yet due.
 fn receipts() -> AutomationInfo {
+    let base = crate::state::automation::tests::receipts();
     AutomationInfo {
-        id: automation_id(),
-        slug: "receipts".to_owned(),
         spec: AutomationSpec {
-            name: "Receipts".to_owned(),
-            prompt: "Sort the new receipts".to_owned(),
-            project: None,
             folders: Vec::new(),
-            read_only: Vec::new(),
-            access: AccessLevel::FolderAccess,
-            grants: Vec::new(),
-            approval_mode: ApprovalMode::Auto,
             trigger: TriggerSpec::LoginOrWake,
-            machines: None,
+            ..base.spec.clone()
         },
-        machine_names: Vec::new(),
-        runs_here: true,
-        enabled: true,
-        armed: true,
-        problem: None,
         next_run: None,
-        last_run: None,
-        webhook: None,
-        account: concierge_core::AccountChoice::ThisMachineOnly,
+        ..base
     }
 }
 
@@ -183,18 +163,7 @@ fn connected(
         }
         _ => respond(request),
     });
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-    });
+    let (app, runtime) = crate::state::app::tests::connected(&fake, cx);
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.automations().iter().count() == count)
     });

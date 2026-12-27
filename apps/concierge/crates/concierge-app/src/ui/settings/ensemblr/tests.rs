@@ -1,12 +1,11 @@
-use concierge_client::TaskListEvent;
-use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use ensemblr_ui::test_support::draw;
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use crate::model::selection::SettingsSection;
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::ui::settings::SettingsView;
+use crate::ui::settings::view::tests::open_connected;
 
 /// A daemon whose defaults list the Ensemblr Connector set to `default`,
 /// with Ensemblr in `state`: the daemon lists it whatever Ensemblr does.
@@ -16,6 +15,7 @@ fn daemon(state: &Value, default: &str) -> FakeDaemon {
             "name": "ensemblr",
             "kind": "app_on_this_computer",
             "status": "failed",
+            "tools": [],
             "error": "Ensemblr isn't running",
             "default": default,
             "inherited": "allowed",
@@ -31,16 +31,8 @@ fn daemon(state: &Value, default: &str) -> FakeDaemon {
     })
 }
 
-/// Lays the window out again, as a frame would.
-fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
-}
-
-/// Settings open on `section` in a window of its own, connected to `fake`,
-/// with the Connectors read.
+/// Settings open on `section` as [`open_connected`] leaves it, with the
+/// Connectors read, for `fake` and through `cx`.
 fn open_section<'a>(
     fake: &FakeDaemon,
     section: SettingsSection,
@@ -50,30 +42,7 @@ fn open_section<'a>(
     &'a mut VisualTestContext,
     tokio::runtime::Runtime,
 ) {
-    cx.update(gpui_component::init);
-    let runtime = runtime::start().unwrap();
-    let client = fake.client(&runtime, cx);
-    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
-    app.update(cx, |app, cx| {
-        app.receive(
-            ListFeed::Connected {
-                client,
-                tasks: Vec::new(),
-            },
-            cx,
-        );
-        app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
-        app.open_settings(cx);
-        app.show_settings_section(section, cx);
-    });
-    let mut view = None;
-    let (_, cx) = cx.add_window_view(|window, cx| {
-        let settings = cx.new(|cx| SettingsView::new(app.clone(), cx));
-        view = Some(settings.clone());
-        gpui::base::Root::new(settings, window, cx)
-    });
-    let view = view.unwrap();
-    draw(cx);
+    let (_app, view, cx, runtime) = open_connected(fake, section, cx);
     let model = view.read_with(cx, |view, _| view.connectors_model().clone());
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.shown().is_some())

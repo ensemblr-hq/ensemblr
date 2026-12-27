@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem, TimelineEntry};
+use ensemblr_core::timeline::{EntryKind, QuestionItem, TimelineEntry};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::super::chat::{fixtures, timeline};
 use super::super::{Chromes, Scene};
+use super::choice;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
 
@@ -33,15 +34,6 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// An option with no description.
-fn choice(label: &str) -> QuestionChoice {
-    QuestionChoice {
-        label: label.to_owned(),
-        description: String::new(),
-        preview: None,
-    }
-}
-
 /// The three Questions of a round: one with a long text, a multi-select
 /// and one the user left blank.
 fn round() -> Vec<QuestionItem> {
@@ -53,24 +45,27 @@ fn round() -> Vec<QuestionItem> {
                        deleted from this Machine?"
                 .to_owned(),
             multi_select: false,
-            options: vec![choice("In the store"), choice("Beside the worktree")],
+            options: vec![
+                choice("In the store", ""),
+                choice("Beside the worktree", ""),
+            ],
         },
         QuestionItem {
             header: "Checks".to_owned(),
             question: "Which checks should block the merge on this branch?".to_owned(),
             multi_select: true,
             options: vec![
-                choice("just check"),
-                choice("Clippy, strict"),
-                choice("rust-doctor"),
-                choice("The bench"),
+                choice("just check", ""),
+                choice("Clippy, strict", ""),
+                choice("rust-doctor", ""),
+                choice("The bench", ""),
             ],
         },
         QuestionItem {
             header: "Rollout".to_owned(),
             question: "Ship the new layout behind a setting, or for everyone in 0.3?".to_owned(),
             multi_select: false,
-            options: vec![choice("Behind a setting"), choice("For everyone")],
+            options: vec![choice("Behind a setting", ""), choice("For everyone", "")],
         },
     ]
 }

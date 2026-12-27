@@ -18,7 +18,7 @@ use ensemblr_sync::wire::{
 use uuid::Uuid;
 
 use super::envelope::sealed;
-use super::support::{TestServer, address, assert_none, machine};
+use ensemblr_server::testing::{TestServer, address, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
 const BOB: &str = "bob@example.com";
@@ -401,35 +401,14 @@ fn task_blob_requires_membership_and_a_matching_file_event() {
     let cy = server.machine_token(CY, machine(3));
     let id = task(108);
     let bytes = b"a shared scratch";
-    let hash = BlobHash::of(bytes);
-    let source = server.files().join("source");
-    fs::write(&source, bytes).unwrap();
-    server
-        .run(server.client().put_blob(&ada, &hash, &source))
-        .unwrap();
+    let (hash, stored) = scratch_file(&server, &ada, (1, 3), id, bytes);
     push(
         &server,
         &ada,
         vec![
             created(&server, 1, 1, id),
             invited(&server, 1, 2, id, account(&server, &bob), BOB),
-            event(
-                &server,
-                1,
-                3,
-                id,
-                &Event::Files(FilesEvent::ScratchStored {
-                    task: id,
-                    files: vec![ScratchFile {
-                        path: "notes".into(),
-                        content: FileContent::Stored(BlobRef {
-                            hash,
-                            size: bytes.len() as u64,
-                            seal: None,
-                        }),
-                    }],
-                }),
-            ),
+            stored,
         ],
     );
     let destination = server.files().join("download");
@@ -481,35 +460,9 @@ fn a_removed_collaborators_files_stay_readable_to_the_task_and_they_lose_the_tas
             invited(&server, 1, 2, id, bob_account, BOB),
         ],
     );
-    // Bob's turn uploads a part of the transcript and names it in the Task.
     let bytes = b"bob's part of the transcript";
-    let hash = BlobHash::of(bytes);
-    let source = server.files().join("bob-source");
-    fs::write(&source, bytes).unwrap();
-    server
-        .run(server.client().put_blob(&bob, &hash, &source))
-        .unwrap();
-    push(
-        &server,
-        &bob,
-        vec![event(
-            &server,
-            2,
-            1,
-            id,
-            &Event::Files(FilesEvent::ScratchStored {
-                task: id,
-                files: vec![ScratchFile {
-                    path: "bob.md".into(),
-                    content: FileContent::Stored(BlobRef {
-                        hash,
-                        size: bytes.len() as u64,
-                        seal: None,
-                    }),
-                }],
-            }),
-        )],
-    );
+    let (hash, stored) = scratch_file(&server, &bob, (2, 1), id, bytes);
+    push(&server, &bob, vec![stored]);
     push(
         &server,
         &ada,
@@ -525,7 +478,6 @@ fn a_removed_collaborators_files_stay_readable_to_the_task_and_they_lose_the_tas
         )
         .unwrap();
     assert_eq!(fs::read(destination).unwrap(), bytes);
-    // Bob no longer shares the Task, so Ada's files in it are out of reach.
     let adas = BlobHash::of(b"ada's file");
     let adas_source = server.files().join("ada-source");
     fs::write(&adas_source, b"ada's file").unwrap();

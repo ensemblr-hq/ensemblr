@@ -6,13 +6,15 @@
 //! ticks that fit around the current one and the cut ends faded; and a
 //! window too narrow for the rail, which draws none.
 
+use super::timeline::state_with;
+use super::{open_main_window, task_model};
 use std::path::Path;
 
-use concierge_client::{Author, ClaudeOptions, Entry, EntryKind, TaskState, TaskStatus};
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
-use gpui_component::{Theme, ThemeMode};
+use concierge_client::{Author, Entry, EntryKind, TaskStatus};
+use gpui::{Entity, HeadlessAppContext, px, size};
+use gpui_component::ThemeMode;
 
-use super::{entry, headless_app, projects, settle, task_id, tasks};
+use super::{entry, headless_app, projects, settle, task_id};
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::MainWindow;
 
@@ -110,6 +112,7 @@ fn history(long: bool) -> Vec<Entry> {
         .collect()
 }
 
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     cx.update(|cx| {
@@ -118,24 +121,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(scene.width), px(720.)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main: Entity<MainWindow> = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(scene.width), px(720.)), mode);
     attach(&main, history(scene.long), &mut cx);
     settle(&main, &mut cx);
     let rail = cx.update(|cx| main.read(cx).task_view().unwrap().read(cx).rail().clone());
     if let Some(at) = scene.at {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             rail.update(cx, |rail, cx| rail.jump_to(at, window, cx));
         })
         .unwrap();
@@ -148,25 +139,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.update(|cx| rail.update(cx, |rail, cx| rail.hover(hovered, true, cx)));
     }
     settle(&main, &mut cx);
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
 }
 
-/// Opens the Task on `history`, its turns over.
+/// Opens the Task in `main` on `history`, its turns over, through `cx`.
 fn attach(main: &Entity<MainWindow>, history: Vec<Entry>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
-        let model = main.read(cx).task_view().unwrap().read(cx).model().clone();
-        model.update(cx, |model, cx| {
+        task_model(main, cx).update(cx, |model, cx| {
             model.receive(
                 TaskFeed::Attached {
                     history,
-                    state: Box::new(TaskState {
-                        options: ClaudeOptions::default(),
-                        ..super::task_state(concierge_client::TaskInfo {
-                            status: TaskStatus::Idle,
-                            ..tasks().remove(0)
-                        })
-                    }),
+                    state: Box::new(state_with(TaskStatus::Idle)),
                 },
                 cx,
             );

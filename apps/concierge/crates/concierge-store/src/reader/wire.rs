@@ -52,13 +52,13 @@ impl Reader {
         }
     }
 
-    /// The events of `stream`, one of this Machine's own, above `after`, as
-    /// [`Reader::stream_events_after`] reads them, each with the key it is
-    /// encrypted with and the Task keys it carries sealed (ADR 0098).
+    /// The events of `stream`, one of this Machine's own, above `after`, in
+    /// order, at most `max_events` that fit in `max_bytes`, each with the key
+    /// it is encrypted with and the Task keys it carries sealed (ADR 0098).
     ///
     /// # Errors
     ///
-    /// As [`Reader::stream_events_after`].
+    /// [`StoreError::Database`] or [`StoreError::Corrupt`].
     pub fn outgoing_after(
         &self,
         stream: concierge_core::MachineId,

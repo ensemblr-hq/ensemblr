@@ -5,6 +5,10 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::support::refused_as;
+use crate::support::started_run;
+use crate::support::welcomed;
+use crate::support::{PROMPT, automation as spec};
 use std::time::Duration;
 
 use crate::support::{
@@ -15,10 +19,8 @@ use concierge_client::{
     RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant};
-use concierge_protocol::frame::{read_message, write_message};
-use concierge_protocol::handshake::{Hello, HelloReply};
-use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
-use tokio::net::UnixStream;
+use concierge_protocol::frame::write_message;
+use concierge_protocol::{ClientFrame, Request, RequestId};
 use tokio::time::{sleep, timeout};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
@@ -43,27 +45,6 @@ const INTERRUPTIBLE: &str = r#"<
 /// Reads the message and dies with "boom".
 const CRASHES: &str = "<\nstderr boom\nexit 3\n";
 
-const PROMPT: &str = "Sort the new receipts";
-
-fn spec(name: &str, trigger: TriggerSpec) -> AutomationSpec {
-    AutomationSpec {
-        name: name.to_owned(),
-        prompt: PROMPT.to_owned(),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Auto,
-        trigger,
-        machines: None,
-    }
-}
-
-fn refused_as(error: &ClientError, kind: FailureKind) -> bool {
-    matches!(error, ClientError::Daemon(failure) if failure.kind == kind)
-}
-
 fn message_of(error: &ClientError) -> String {
     match error {
         ClientError::Daemon(failure) => failure.message.clone(),
@@ -71,9 +52,9 @@ fn message_of(error: &ClientError) -> String {
     }
 }
 
-/// The Run `run` as the Automation's history lists it, once it has an
-/// outcome.
-async fn ended(client: &Client, automation: AutomationId, run: &RunInfo) -> RunOutcome {
+/// Polls `automation`'s history through `client` for the Run with `run`'s id,
+/// and returns the first outcome it has there.
+pub(crate) async fn ended(client: &Client, automation: AutomationId, run: &RunInfo) -> RunOutcome {
     timeout(PATIENCE, async {
         loop {
             let runs = client.automation_runs(automation, 20).await.unwrap();
@@ -333,12 +314,7 @@ async fn run_now_starts_a_run_whose_task_gets_the_prompt() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     finish_turn(&client, &run).await;
 
     assert_eq!(run.cause, RunCause::RunNow);
@@ -363,6 +339,9 @@ async fn run_now_starts_a_run_whose_task_gets_the_prompt() {
     assert!(listed[0].last_run.is_some());
 }
 
+/// Asks and hangs up without waiting: the daemon reads the request and
+/// then the end of the stream, which drops the requests still waiting,
+/// before the Run has started.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_now_whose_client_hangs_up_at_once_still_gets_its_prompt() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -372,20 +351,7 @@ async fn a_run_now_whose_client_hangs_up_at_once_still_gets_its_prompt() {
         .await
         .unwrap();
 
-    // Asks and hangs up without waiting: the daemon reads the request and
-    // then the end of the stream, which drops the requests still waiting,
-    // before the Run has started.
-    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
-    let hello = Hello {
-        protocol: PROTOCOL_VERSION,
-        client: "a client that hangs up".to_owned(),
-    };
-    write_message(&mut stream, &hello).await.unwrap();
-    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
-    assert!(
-        matches!(reply, Some(HelloReply::Welcome { .. })),
-        "{reply:?}"
-    );
+    let mut stream = welcomed(&harness, "a client that hangs up").await;
     let frame = ClientFrame {
         id: RequestId(1),
         request: Request::RunAutomationNow {
@@ -413,12 +379,7 @@ async fn a_run_shows_up_as_a_task_with_the_prompt_as_its_title() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     ended(&client, automation.id, &run).await;
 
     let runs = client.automation_runs(automation.id, 20).await.unwrap();
@@ -502,12 +463,7 @@ async fn run_now_starts_an_automation_that_is_turned_off() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     assert_eq!(run.cause, RunCause::RunNow);
     assert_eq!(
@@ -524,12 +480,7 @@ async fn a_run_in_ask_mode_waits_for_approval_and_raises_one_notification() {
     asking.approval_mode = ApprovalMode::Ask;
     let automation = client.create_automation(asking).await.unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     eventually(|| !harness.notices.notices().is_empty()).await;
 
     let notices = harness.notices.notices();
@@ -561,12 +512,7 @@ async fn a_run_whose_claude_crashes_ends_as_failed() {
         .await
         .unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     assert_eq!(
         ended(&client, automation.id, &run).await,
@@ -574,21 +520,16 @@ async fn a_run_whose_claude_crashes_ends_as_failed() {
     );
 }
 
+/// The harness has no sandbox, so Folder access can't start.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_that_cannot_start_shows_as_a_failed_task_instead_of_being_refused() {
-    // The harness has no sandbox, so Folder access can't start.
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let mut sandboxed = spec("Receipts", TriggerSpec::LoginOrWake);
     sandboxed.access = AccessLevel::FolderAccess;
     let automation = client.create_automation(sandboxed).await.unwrap();
 
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     assert_eq!(
         ended(&client, automation.id, &run).await,
@@ -609,12 +550,7 @@ async fn a_run_the_user_interrupts_ends_as_interrupted() {
         .create_automation(spec("Count", TriggerSpec::LoginOrWake))
         .await
         .unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     let (_, mut subscription) = client.attach(run.task).await.unwrap();
     updates_until(&mut subscription, |update| {
         matches!(update, Update::Text { .. })
@@ -636,12 +572,7 @@ async fn a_run_at_work_when_the_daemon_stops_is_interrupted_after_the_restart() 
     let mut asking = spec("Notes", TriggerSpec::LoginOrWake);
     asking.approval_mode = ApprovalMode::Ask;
     let automation = client.create_automation(asking).await.unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     eventually(|| !harness.notices.notices().is_empty()).await;
     drop(client);
 
@@ -663,12 +594,7 @@ async fn deleting_an_automation_keeps_its_runs_and_stops_new_ones() {
         .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
         .await
         .unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     ended(&client, automation.id, &run).await;
 
     client.delete_automation(automation.id).await.unwrap();
@@ -692,12 +618,7 @@ async fn deleting_a_runs_task_keeps_the_run_in_history_marked_as_deleted() {
         .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
         .await
         .unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
     ended(&client, automation.id, &run).await;
     let before = client.run_of_task(run.task).await.unwrap().unwrap();
 
@@ -725,12 +646,7 @@ async fn deleting_the_task_of_a_run_still_at_work_interrupts_the_run() {
     let mut asking = spec("Notes", TriggerSpec::TerminalCommand);
     asking.approval_mode = ApprovalMode::Ask;
     let automation = client.create_automation(asking).await.unwrap();
-    let run = client
-        .run_automation_now(automation.id)
-        .await
-        .unwrap()
-        .started()
-        .unwrap();
+    let run = started_run(&client, automation.id).await;
 
     client.delete_task(run.task).await.unwrap();
 
@@ -937,12 +853,7 @@ async fn runs_are_listed_newest_first_and_up_to_the_limit() {
         .unwrap();
     let mut started = Vec::new();
     for _ in 0..3 {
-        let run = client
-            .run_automation_now(automation.id)
-            .await
-            .unwrap()
-            .started()
-            .unwrap();
+        let run = started_run(&client, automation.id).await;
         ended(&client, automation.id, &run).await;
         started.push(run.id);
         sleep(Duration::from_millis(5)).await;

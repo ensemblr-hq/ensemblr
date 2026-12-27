@@ -39,6 +39,7 @@ enum Fire {
 
 /// The job card of the compute queue: at most one is open, and the app has
 /// one of these however many panels draw it.
+#[derive(Default)]
 pub(crate) struct JobCard {
     hover: Hover,
     fetch: Fetch,
@@ -317,22 +318,6 @@ impl JobCard {
         self.watch = None;
         cx.emit(CardEvent::Closed(was));
         cx.notify();
-    }
-}
-
-impl Default for JobCard {
-    /// A card with nothing open.
-    fn default() -> Self {
-        Self {
-            hover: Hover::default(),
-            fetch: Fetch::Pending,
-            timer: None,
-            waiting: None,
-            polling: None,
-            watch: None,
-            drawn: false,
-            subscription: None,
-        }
     }
 }
 

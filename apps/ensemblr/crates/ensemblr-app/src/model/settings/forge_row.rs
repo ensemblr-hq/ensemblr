@@ -50,18 +50,6 @@ impl ForgeRow {
             .or_else(|| self.personal.map(|value| (value, Provenance::Personal)))
             .unwrap_or((ForgeSetting::Auto, Provenance::BuiltIn))
     }
-
-    #[cfg(test)]
-    /// Whether the user's own value is stored under a committed one.
-    pub(crate) fn shadowed(self) -> bool {
-        self.committed.is_some() && self.personal.is_some()
-    }
-}
-
-#[cfg(test)]
-/// `setting` as the JSON value a settings row holds.
-pub(crate) fn to_value(setting: ForgeSetting) -> Value {
-    Value::from(setting.word())
 }
 
 /// The setting a row's JSON value names.
@@ -76,7 +64,7 @@ mod tests {
     #[test]
     fn every_choice_round_trips_through_a_row_value() {
         for choice in CHOICES {
-            assert_eq!(from_value(&to_value(choice)), Some(choice));
+            assert_eq!(from_value(&Value::from(choice.word())), Some(choice));
         }
         assert_eq!(from_value(&Value::from("bitbucket")), None);
         assert_eq!(from_value(&Value::Bool(true)), None);
@@ -92,7 +80,6 @@ mod tests {
             row.effective(),
             (ForgeSetting::Gitlab, Provenance::Committed)
         );
-        assert!(row.shadowed());
     }
 
     #[test]
@@ -105,7 +92,6 @@ mod tests {
             personal.effective(),
             (ForgeSetting::None, Provenance::Personal)
         );
-        assert!(!personal.shadowed());
         let neither = ForgeRow {
             committed: None,
             personal: None,

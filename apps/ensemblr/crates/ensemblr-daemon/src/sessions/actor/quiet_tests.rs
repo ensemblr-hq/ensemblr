@@ -18,8 +18,8 @@ use crate::hub::sessions::SessionFeed;
 use crate::sessions::{connectors_said, normalize::Normalizer, recorded, timeline};
 use crate::state::lock;
 
-/// A publisher for a new idle Session in `fixture` at `depth`.
-fn publisher(fixture: &Fixture, depth: u8) -> Publisher {
+/// A publisher for a new Session in `fixture` at `depth`, in `state`.
+pub(super) fn publisher(fixture: &Fixture, depth: u8, state: SessionState) -> Publisher {
     let id = fixture.session(
         Lineage {
             depth,
@@ -30,13 +30,7 @@ fn publisher(fixture: &Fixture, depth: u8) -> Publisher {
     let shared = Arc::clone(&fixture.shared);
     let workspace = fixture.workspace;
     let (_, record) = recorded(&shared, id).unwrap();
-    let feed = Arc::new(SessionFeed::new(
-        id,
-        workspace,
-        record,
-        SessionState::Idle,
-        false,
-    ));
+    let feed = Arc::new(SessionFeed::new(id, workspace, record, state, false));
     shared.live.hub.put_session(Arc::clone(&feed));
     Publisher {
         shared,
@@ -50,7 +44,7 @@ fn publisher(fixture: &Fixture, depth: u8) -> Publisher {
         turn: 1,
         turn_open: false,
         failed_turn: None,
-        state: SessionState::Idle,
+        state,
         resumable: false,
         unkept: Vec::new(),
     }
@@ -113,7 +107,7 @@ async fn a_sub_agents_session_records_no_notice_of_a_problem_that_did_not_stop_i
         (1, ["failure"].as_slice()),
         (2, ["failure"].as_slice()),
     ] {
-        let mut out = publisher(&fixture, depth);
+        let mut out = publisher(&fixture, depth, SessionState::Idle);
         record_problems(&mut out).await;
         assert_eq!(kinds(&out).await, expected, "depth {depth}");
     }
@@ -136,8 +130,8 @@ fn run_of(out: &Publisher, seq: u64) -> Spawn {
 async fn a_session_that_said_its_connectors_are_down_tells_its_next_harness_run() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
-    let mut said = publisher(&fixture, 0);
-    let mut other = publisher(&fixture, 0);
+    let mut said = publisher(&fixture, 0, SessionState::Idle);
+    let mut other = publisher(&fixture, 0, SessionState::Idle);
     record_problems(&mut said).await;
     let warning = EntryKind::Notice {
         notice: SessionNotice::HarnessWarning {

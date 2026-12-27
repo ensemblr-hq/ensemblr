@@ -9,8 +9,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::{HANDSHAKE, Harness, REPLY, turn_finished, updates_until};
-use concierge_client::{Client, EntryKind, TaskInfo};
+use crate::support::{HANDSHAKE, Harness, REPLY, say};
+use concierge_client::EntryKind;
 use concierge_core::{ApprovalMode, ThinkingLevel};
 use serde_json::{Value, json};
 
@@ -28,16 +28,6 @@ const REFUSE: &str = r#"<
 const HANDSHAKE_WITH_LEVELS: &str = r#"<
 > {"type":"control_response","response":{"subtype":"success","request_id":"{{request_id}}","response":{"models":[{"value":"default","displayName":"Default (recommended)","supportedEffortLevels":["low","medium","high"]}]}}}
 "#;
-
-/// Sends `task` a message and waits for the answer.
-async fn talk_to(client: &Client, task: &TaskInfo, text: &str) {
-    let mut subscription = client.subscribe_task(task.id).await.unwrap();
-    client
-        .send_message(task.id, text, Vec::new())
-        .await
-        .unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
 
 /// The Claude Code session the first `claude` started.
 fn first_session(harness: &Harness) -> String {
@@ -69,13 +59,13 @@ async fn a_running_claude_takes_a_picked_level_without_starting_again() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{ACCEPT}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client
         .set_thinking_level(task.id, Some(ThinkingLevel::Xhigh))
         .await
         .unwrap();
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
     assert_eq!(requests(&harness), [effort("xhigh")]);
@@ -97,7 +87,7 @@ async fn picking_the_level_the_task_has_changes_nothing() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{ACCEPT}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client.set_thinking_level(task.id, None).await.unwrap();
     client
@@ -108,7 +98,7 @@ async fn picking_the_level_the_task_has_changes_nothing() {
         .set_thinking_level(task.id, Some(ThinkingLevel::Low))
         .await
         .unwrap();
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
     assert_eq!(requests(&harness), [effort("low")]);
@@ -125,7 +115,7 @@ async fn a_claude_that_refuses_the_level_starts_again_on_it_and_resumes_the_sess
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{REFUSE}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client
         .set_thinking_level(task.id, Some(ThinkingLevel::Max))
@@ -133,7 +123,7 @@ async fn a_claude_that_refuses_the_level_starts_again_on_it_and_resumes_the_sess
         .unwrap();
     assert_eq!(harness.started().len(), 1);
     harness.play(&format!("{HANDSHAKE}{REPLY}"));
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     let invocations = harness.invocations();
     assert_eq!(invocations.len(), 2, "{invocations:?}");
@@ -145,6 +135,8 @@ async fn a_claude_that_refuses_the_level_starts_again_on_it_and_resumes_the_sess
     );
 }
 
+/// Claude Code clears its own level to `medium`, not to the default the user's
+/// settings pick, so the old `claude` is never asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn going_back_to_the_default_starts_claude_again_without_a_level() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
@@ -154,11 +146,11 @@ async fn going_back_to_the_default_starts_claude_again_without_a_level() {
         .set_thinking_level(task.id, Some(ThinkingLevel::High))
         .await
         .unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client.set_thinking_level(task.id, None).await.unwrap();
     assert_eq!(harness.started().len(), 1);
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     let invocations = harness.invocations();
     assert_eq!(invocations.len(), 2, "{invocations:?}");
@@ -168,31 +160,31 @@ async fn going_back_to_the_default_starts_claude_again_without_a_level() {
         invocations[1].contains(&format!("--resume={}", first_session(&harness))),
         "{invocations:?}"
     );
-    // Claude Code clears its own level to `medium`, not to the default the
-    // user's settings pick, so the old `claude` is never asked.
     assert_eq!(requests(&harness), Vec::<Value>::new());
 }
 
+/// The Task keeps the level the user picked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_claude_gets_the_closest_level_its_model_offers() {
     let harness = Harness::start(&format!("{HANDSHAKE_WITH_LEVELS}{REPLY}{ACCEPT}{REPLY}"));
     let client = harness.client().await;
     let task = client.create_task(ApprovalMode::Ask).await.unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client
         .set_thinking_level(task.id, Some(ThinkingLevel::Max))
         .await
         .unwrap();
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
     assert_eq!(requests(&harness), [effort("high")]);
-    // The Task keeps the level the user picked.
     let listed = client.list_tasks(false).await.unwrap();
     assert_eq!(listed[0].thinking_level, Some(ThinkingLevel::Max));
 }
 
+/// The default would need a fresh `claude`, but the Task is back at the level
+/// this one runs at before anything asks it to start again.
 #[tokio::test(flavor = "multi_thread")]
 async fn going_back_to_the_running_level_before_the_next_message_keeps_claude() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{REPLY}"));
@@ -202,21 +194,20 @@ async fn going_back_to_the_running_level_before_the_next_message_keeps_claude() 
         .set_thinking_level(task.id, Some(ThinkingLevel::High))
         .await
         .unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
-    // The default would need a fresh `claude`, but the Task is back at the
-    // level this one runs at before anything asks it to start again.
     client.set_thinking_level(task.id, None).await.unwrap();
     client
         .set_thinking_level(task.id, Some(ThinkingLevel::High))
         .await
         .unwrap();
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
     assert_eq!(requests(&harness), Vec::<Value>::new());
 }
 
+/// The switch may move Claude Code's level, so the Task's follows it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_switch_sends_the_level_again() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}{ACCEPT}{ACCEPT}{REPLY}"));
@@ -226,13 +217,13 @@ async fn a_model_switch_sends_the_level_again() {
         .set_thinking_level(task.id, Some(ThinkingLevel::High))
         .await
         .unwrap();
-    talk_to(&client, &task, "hello").await;
+    say(&client, task.id, "hello").await;
 
     client
         .set_model(task.id, Some("opus".to_owned()))
         .await
         .unwrap();
-    talk_to(&client, &task, "again").await;
+    say(&client, task.id, "again").await;
 
     assert_eq!(harness.started().len(), 1);
     let switches: Vec<Value> = harness
@@ -242,7 +233,6 @@ async fn a_model_switch_sends_the_level_again() {
         .map(|line| line["request"]["subtype"].clone())
         .filter(|subtype| subtype == "set_model" || subtype == "apply_flag_settings")
         .collect();
-    // The switch may move Claude Code's level, so the Task's follows it.
     assert_eq!(switches, [json!("set_model"), json!("apply_flag_settings")]);
     assert_eq!(requests(&harness), [effort("high")]);
 }

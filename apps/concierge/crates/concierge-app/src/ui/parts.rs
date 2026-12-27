@@ -8,7 +8,7 @@ use std::path::Path;
 /// A ghost in muted ink, for a quiet line such as the Task's context under
 /// its composer, as Ensemblr's composer draws its own.
 pub(crate) use ensemblr_ui::composer_frame::quiet;
-use ensemblr_ui::file_icon::FileIcon;
+use ensemblr_ui::file_icon::file_at;
 pub(crate) use ensemblr_ui::parts::{file_name, heading, muted, no_text_selection};
 use gpui::assets::IconName as Lucide;
 use gpui::{
@@ -75,8 +75,8 @@ fn mark_path(
     path.build()
 }
 
-/// The time now, as the daemon counts it (`crate::state::now_ms`), for the
-/// schedule lines' "Next Run in…". The view drawing it is drawn again on
+/// The time now read through `cx`, for the schedule lines' "Next Run
+/// in…". The view drawing it is drawn again on
 /// the clock's tick, as [`now_ms`] says.
 pub(crate) fn utc_now(cx: &App) -> chrono::DateTime<chrono::Utc> {
     let ms = i64::try_from(now_ms(cx)).unwrap_or(i64::MAX);
@@ -99,12 +99,7 @@ pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
 /// `ensemblr_ui::file_icon`, which Ensemblr's views draw too: in the file
 /// type's own colours.
 pub(crate) fn file_icon(path: &Path, side: f32) -> Img {
-    file_glyph_of(path).render(px(side))
-}
-
-/// The icon of the file at `path`.
-pub(crate) fn file_glyph_of(path: &Path) -> FileIcon {
-    ensemblr_ui::file_icon::file_at(path)
+    file_at(path).render(px(side))
 }
 
 /// The icon an Automation shows for what starts its Runs.
@@ -118,14 +113,9 @@ pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
     }
 }
 
-/// The time now, as the daemon counts it (`crate::state::now_ms`), for a
-/// view to show. Reading it makes the view depend on the clock's tick
-/// (`ensemblr_ui::clock::tick`), so "2m ago" moves on while nothing else in
-/// the window draws.
-pub(crate) fn now_ms(cx: &App) -> u64 {
-    ensemblr_ui::clock::watch(cx);
-    crate::state::now_ms()
-}
+/// The time now for a view to show. Reading it makes the view depend on the
+/// clock's tick, so "2m ago" moves on while nothing else in the window draws.
+pub(crate) use ensemblr_ui::clock::now_ms;
 
 #[cfg(test)]
 mod tests {

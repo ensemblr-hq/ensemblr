@@ -30,6 +30,7 @@ use super::run::{self, Mode, Refused};
 use super::store;
 use super::{fetch, pickup, view};
 use crate::fleet::runner;
+use crate::integrations::links;
 use crate::shared::Shared;
 
 /// How often the engine looks at the Projects with an automation turned on.
@@ -296,7 +297,8 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
         else {
             continue;
         };
-        if !approved.approves(automation.fingerprint()) {
+        let picked = links::picked(shared, project);
+        if !approved.approves(automation.action.fingerprint(&picked)) {
             continue;
         }
         let since = approved.since(facts.fired.get(&name).copied());
@@ -408,7 +410,7 @@ async fn fire(
             tracing::info!(%project, %automation, run = %started.id, "an automation run was queued");
         }
         Err(Refused::Changed) => {
-            tracing::info!(%project, %automation, "its command changed: it stays off until enabled again");
+            tracing::info!(%project, %automation, "what it does or takes issues from isn't what was approved: nothing starts");
             view::push(shared, project);
         }
         Err(refused) => {

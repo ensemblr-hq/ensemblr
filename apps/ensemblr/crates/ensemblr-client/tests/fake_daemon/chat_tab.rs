@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use super::{FakeDaemon, within, workspace_id};
-use ensemblr_client::{AttachmentSource, Client, ClientError, FileMatch, IndexState};
+use super::{exchange, workspace_id};
+use ensemblr_client::{AttachmentSource, ClientError, FileMatch, IndexState};
 use ensemblr_core::SessionId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::followup::{Disposition, SendHow};
@@ -25,26 +25,6 @@ fn file(path: &str) -> Attachment {
         bytes: 12,
         preview: None,
     }
-}
-
-/// Runs `call` against a daemon that answers its one request with
-/// `outcome`: what the client asked, and what `call` made of the answer.
-async fn exchange<T>(outcome: Outcome, call: impl AsyncFnOnce(&Client) -> T) -> (Request, T) {
-    let daemon = FakeDaemon::bind();
-    let server = async {
-        let mut peer = daemon.accept().await;
-        let frame = peer.request().await;
-        match outcome {
-            Outcome::Ok(response) => peer.respond(frame.id, response).await,
-            Outcome::Err(failure) => peer.refuse(frame.id, failure).await,
-        }
-        frame.request
-    };
-    let client = Box::pin(async {
-        let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        call(&client).await
-    });
-    within(async { tokio::join!(server, client) }).await
 }
 
 fn chat_tab(response: ChatTabResponse) -> Outcome {

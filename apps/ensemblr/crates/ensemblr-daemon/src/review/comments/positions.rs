@@ -43,6 +43,10 @@ impl Position {
     }
 }
 
+/// The content of a position whose file is gone: git's null id, which no
+/// text has, so the file's return is placed afresh, the same bytes included.
+const NO_TEXT: ContentHash = ContentHash::from_bytes([0; 20]);
+
 /// Every Workspace's positions, once read.
 pub(super) type Positions = HashMap<WorkspaceId, HashMap<CommentId, Position>>;
 
@@ -223,7 +227,9 @@ pub(super) async fn relocate(
 }
 
 /// Where each of `comments` sits in `text` (`None`: the file is gone), for
-/// those whose content changed.
+/// those whose content changed. In the very text a comment was written in it
+/// goes back where it was written, whatever its stored position says: a
+/// search could not tell two identical lines apart.
 async fn place(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -240,17 +246,23 @@ async fn place(
             .and_then(|positions| positions.get(&comment.id))
             .copied();
         let Some(text) = text else {
-            let content = last.map_or(comment.anchor.content, |last| last.content);
             moved.push((
                 comment.id,
                 Position {
-                    content,
+                    content: NO_TEXT,
                     line: None,
                     placement: Placement::Outdated,
                 },
             ));
             continue;
         };
+        if text.hash == comment.anchor.content {
+            let written = Position::written(text.hash, comment.anchor.line);
+            if last != Some(written) {
+                moved.push((comment.id, written));
+            }
+            continue;
+        }
         if last.is_some_and(|last| last.content == text.hash) {
             continue;
         }

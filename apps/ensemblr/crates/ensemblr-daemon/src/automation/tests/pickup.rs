@@ -18,8 +18,8 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{AutomationRunId, ProjectId, SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{
-    AutomationRequest, AutomationRunView, LeftOutReason, PickedUp, PickedUpState, PickupIssue,
-    PickupReport, RunOutcome, StartProblem,
+    AutomationRequest, AutomationResponse, AutomationRunView, LeftOutReason, PickedUp,
+    PickedUpState, PickupIssue, PickupReport, RunOutcome, StartProblem,
 };
 
 use super::fixture::{Fixture, git, name};
@@ -138,6 +138,29 @@ pub(super) fn ready(fixture: &Fixture, issues: &[(u64, &str)]) {
         serde_json::Value::Array(rows).to_string(),
     )
     .unwrap();
+    for (number, _) in issues {
+        labelled(fixture, *number, &["ready"]);
+    }
+}
+
+/// Has `gh` say of issue `number` of `o/r`, asked for alone, that it is open with
+/// `labels`.
+pub(super) fn labelled(fixture: &Fixture, number: u64, labels: &[&str]) {
+    let labels: Vec<_> = labels
+        .iter()
+        .map(|name| serde_json::json!({ "name": name }))
+        .collect();
+    let issue = serde_json::json!({
+        "number": number,
+        "title": "One",
+        "url": format!("https://github.com/o/r/issues/{number}"),
+        "body": "",
+        "state": "OPEN",
+        "assignees": [],
+        "labels": labels,
+    });
+    let file = format!("gh/issue-o-r-{number}.json");
+    std::fs::write(fixture.temp.path().join(file), issue.to_string()).unwrap();
 }
 
 /// Turns `build` on and runs it now, to its end.
@@ -472,11 +495,13 @@ async fn two_projects_that_claim_one_issue_at_once_make_one_workspace() {
 
 /// Turns `build` of `project` on with what its checkout declares.
 pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
-    fixture
-        .request(AutomationRequest::Refresh { project })
-        .await
-        .unwrap();
-    let shown = fixture.view("build").await.action.shown();
+    let refresh = AutomationRequest::Refresh { project };
+    let Ok(AutomationResponse::Listed(list)) = fixture.request(refresh).await else {
+        panic!("no list");
+    };
+    let mut declared = list.automations.iter();
+    let build = declared.find(|view| view.name == name("build")).unwrap();
+    let shown = build.action.shown(list.links_shown);
     let enable = AutomationRequest::Enable {
         project,
         automation: name("build"),

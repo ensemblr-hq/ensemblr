@@ -19,7 +19,9 @@ const MACHINE: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000aa";
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000bb";
 const AUTOMATION: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
 
-fn round_trip<T>(value: &T) -> Value
+/// Writes `value` as JSON, reads it back and asserts it is the same. Returns
+/// the JSON.
+pub(crate) fn round_trip<T>(value: &T) -> Value
 where
     T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
 {
@@ -57,38 +59,9 @@ fn spec() -> AutomationSpec {
 }
 
 #[test]
-fn a_task_created_without_a_project_or_folders_gets_neither() {
-    let request: Request =
-        serde_json::from_value(json!({"type": "create_task", "approval_mode": "ask"})).unwrap();
-
-    assert_eq!(
-        request,
-        Request::CreateTask(crate::NewTask {
-            access: None,
-            approval_mode: Some(ApprovalMode::Ask),
-            project: None,
-            folders: Vec::new(),
-            read_only: Vec::new(),
-            grants: None,
-            harness: None,
-            account: None,
-        })
-    );
-}
-
-#[test]
 fn a_task_created_without_an_access_level_or_approval_mode_leaves_both_to_the_daemon() {
     let request: Request = serde_json::from_value(json!({"type": "create_task"})).unwrap();
-    let unnamed = Request::CreateTask(crate::NewTask {
-        access: None,
-        approval_mode: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        grants: None,
-        harness: None,
-        account: None,
-    });
+    let unnamed = Request::CreateTask(crate::NewTask::default());
 
     assert_eq!(request, unnamed);
     let json = round_trip(&unnamed);
@@ -101,12 +74,7 @@ fn a_task_created_with_an_access_level_and_approval_mode_keeps_both() {
     let json = round_trip(&Request::CreateTask(crate::NewTask {
         access: Some(AccessLevel::HomeAccess),
         approval_mode: Some(ApprovalMode::Auto),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        grants: None,
-        harness: None,
-        account: None,
+        ..Default::default()
     }));
 
     assert_eq!(json["access"], json!("home_access"));
@@ -118,12 +86,7 @@ fn a_tasks_access_level_is_written_as_a_word() {
     let request = Request::CreateTask(crate::NewTask {
         access: Some(AccessLevel::FolderAccess),
         approval_mode: Some(ApprovalMode::Ask),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        grants: None,
-        harness: None,
-        account: None,
+        ..Default::default()
     });
 
     let json = round_trip(&request);
@@ -137,21 +100,12 @@ fn a_tasks_project_is_its_id_or_null() {
         access: Some(AccessLevel::FullAccess),
         approval_mode: Some(ApprovalMode::Auto),
         project: Some(project()),
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        grants: None,
-        harness: None,
-        account: None,
+        ..Default::default()
     }));
     let alone = round_trip(&Request::CreateTask(crate::NewTask {
         access: Some(AccessLevel::FullAccess),
         approval_mode: Some(ApprovalMode::Auto),
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        grants: None,
-        harness: None,
-        account: None,
+        ..Default::default()
     }));
 
     assert_eq!(in_project["project"], json!(PROJECT));

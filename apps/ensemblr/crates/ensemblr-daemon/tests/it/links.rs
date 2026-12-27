@@ -10,7 +10,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::support::sessions::{World, ended, fake};
+use crate::support::modes::writes;
+use crate::support::sessions::{World, ended, fake, worktree};
 use ensemblr_client::{AgentFailure, ClientError, Failure, NewSession, SessionView};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::links::{LinkProblem, MAX_LINKS};
@@ -18,18 +19,6 @@ use ensemblr_core::message::Message;
 use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
-
-/// The world's Workspace's worktree.
-async fn worktree(world: &World) -> PathBuf {
-    let summaries = world.client.subscribe_workspaces().await.unwrap();
-    let summary = summaries
-        .workspaces()
-        .iter()
-        .find(|summary| summary.id == world.workspace)
-        .unwrap()
-        .clone();
-    world.fixture.worktree(&summary)
-}
 
 /// A directory outside the Workspace, made.
 fn outside(world: &World, name: &str) -> PathBuf {
@@ -235,19 +224,6 @@ async fn a_change_mid_turn_waits_then_resumes_the_harness_before_the_next_send()
     );
     world.client.interrupt_session(session).await.unwrap();
     world.shutdown().await;
-}
-
-/// A script that writes `path` through the file tool, asking first.
-fn writes(path: &Path) -> ensemblr_fake_harness::Script {
-    let step = serde_json::json!({
-        "step": "tool",
-        "name": "Write",
-        "input": { "file_path": path, "content": "x" },
-        "result": "ok",
-        "permission": { "wait_ms": 30_000_000, "on_timeout": "deny" },
-    });
-    ensemblr_fake_harness::Script::parse(Path::new("write-linked.jsonl"), &step.to_string())
-        .unwrap()
 }
 
 /// Why the first refused call in `view` was refused.

@@ -23,7 +23,7 @@ pub use self::changes::{
 };
 pub use self::tool::{
     CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
-    TestRun, ToolCall, ToolKind,
+    TestRun, ToolCall, ToolKind, cut,
 };
 
 /// Who a line is, to the app and to GPUI.
@@ -199,7 +199,7 @@ pub const PROMPT_LINES: usize = 8;
 /// pasted whole is cut too.
 pub const PROMPT_CHARS: usize = 600;
 
-/// What a prompt shows while collapsed: at most [`PROMPT_LINES`] lines and
+/// What a prompt's `text` shows while collapsed: at most [`PROMPT_LINES`] lines and
 /// [`PROMPT_CHARS`] characters, cut at a line where it can and else at a
 /// word, with an ellipsis; `None` when the whole fits.
 #[must_use]
@@ -213,8 +213,10 @@ pub fn cut_prompt(text: &str) -> Option<String> {
         let room = PROMPT_CHARS.saturating_sub(shown.chars().count());
         if line.chars().count() > room {
             let head: String = line.chars().take(room).collect();
+            let ends_a_word = line.chars().nth(room) == Some(' ');
             let head = head
                 .rsplit_once(' ')
+                .filter(|_| !ends_a_word)
                 .map_or(head.as_str(), |(head, _)| head);
             shown.push_str(head.trim_end());
             shown.push('…');
@@ -229,7 +231,6 @@ pub fn cut_prompt(text: &str) -> Option<String> {
 /// Text the user stored, sent with a prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stored {
-    /// Its name.
     pub name: SharedString,
     /// Its first two lines.
     pub preview: SharedString,
@@ -240,7 +241,6 @@ pub struct Stored {
 /// A file a prompt carries.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attachment {
-    /// The file.
     pub path: PathBuf,
     /// Its picture once read, for a picture: it shows as a thumbnail.
     pub picture: Option<Picture>,
@@ -295,7 +295,6 @@ pub const SLOT_ID: &str = "slot";
 pub struct Recovery {
     /// Handed back to the app's `recover` callback.
     pub id: SharedString,
-    /// Its label.
     pub label: SharedString,
     /// A tooltip, when the label needs one.
     pub tooltip: Option<SharedString>,
@@ -313,7 +312,6 @@ pub struct Recovery {
 pub struct MenuChoice {
     /// Handed back to the app's `recover` callback.
     pub id: SharedString,
-    /// Its label.
     pub label: SharedString,
     /// What it means, on a line under the label, if anything.
     pub detail: Option<SharedString>,
@@ -355,7 +353,6 @@ pub struct Printed {
 /// What the agent thought.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Thinking {
-    /// Its text.
     pub text: SharedString,
     /// How long it thought, once it is done.
     pub took: Option<Duration>,
@@ -398,7 +395,6 @@ pub struct SubAgent {
 pub enum SubAgentResult {
     /// What it reported, as Markdown, and how it ended.
     Reported {
-        /// Its report.
         markdown: SharedString,
         /// How it ended: done, failed or refused.
         state: CallState,
@@ -454,9 +450,7 @@ pub struct Detail {
 /// A rate limit row's Continue at reset switch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContinueSwitch {
-    /// Its label.
     pub label: SharedString,
-    /// Its tooltip.
     pub tooltip: SharedString,
     /// Whether a continue is armed.
     pub on: bool,

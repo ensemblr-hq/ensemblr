@@ -9,24 +9,19 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use std::fmt::Write as _;
+use crate::support::server::Probe;
+use crate::support::transcript::turn;
+use crate::support::users_messages as sent;
+use crate::support::{has, quick, refusal_message as refusal};
 use std::fs;
-use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::support::server::{Server, open};
-use crate::support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
-use concierge_client::{
-    AccountThing, AutomationSpec, Client, ClientError, EntryKind, NewTask, TriggerSpec,
-};
-use concierge_core::{
-    AccessLevel, AccountChoice, ApprovalMode, EmailAddress, MachineId, ProjectId, SignInCode,
-    TaskId,
-};
-use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
+use crate::support::{Harness, PATIENCE, file_with, say, until};
+use concierge_client::{AccountThing, AutomationSpec, Client, NewTask, TriggerSpec};
+use concierge_core::{AccessLevel, AccountChoice, ApprovalMode, ProjectId, TaskId};
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
@@ -37,151 +32,16 @@ const BO: &str = "bo@example.com";
 /// something has got it.
 const ROUNDS: Duration = Duration::from_secs(3);
 
-/// What starts a turn: the init line.
-const INIT: &str =
-    "> {\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// What ends it.
-const RESULT: &str = "> {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"{{session_id}}\"}\n";
-
-/// The shell that finds this `claude`'s transcript, in `$t`.
-const FIND_TRANSCRIPT: &str = "t=\"$HOME/.claude/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$(sed -n 's/^--session-id=//p;s/^--resume=//p' \"$FAKE_CLAUDE_ARGS\").jsonl\"";
-
-fn quick() -> String {
-    format!("{HANDSHAKE}{REPLY}")
-}
-
-/// A turn that copies the transcript it finds when it starts to `seen`,
-/// writes `files` into `scratch` and appends a line saying `marker` to the
-/// transcript, as Claude Code would.
-fn turn(scratch: &Path, files: &[(&str, &str)], marker: &str, seen: &Path) -> String {
-    let mut steps = format!("{HANDSHAKE}<\n{INIT}");
-    writeln!(
-        steps,
-        "run {FIND_TRANSCRIPT}; cat \"$t\" > '{}' 2>/dev/null; mkdir -p \"$(dirname \"$t\")\"; echo '{{\"turn\":\"{marker}\"}}' >> \"$t\"",
-        seen.display()
-    )
-    .unwrap();
-    for (name, text) in files {
-        let path = scratch.join(name);
-        writeln!(
-            steps,
-            "run mkdir -p '{}' && printf '%s' '{text}' > '{}'",
-            path.parent().unwrap().display(),
-            path.display()
-        )
-        .unwrap();
-    }
-    steps.push_str(RESULT);
-    steps
-}
-
-/// Calls `check` until it answers, failing the test if it doesn't in time.
-async fn until<T, F, Fut>(what: &str, mut check: F) -> T
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Option<T>>,
-{
-    timeout(PATIENCE, async {
-        loop {
-            if let Some(found) = check().await {
-                return found;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
-}
-
-/// Waits until the file at `path` holds `text`.
-async fn file_with(what: &str, path: PathBuf, text: &str) {
-    until(what, || async {
-        (fs::read_to_string(&path).ok()? == text).then_some(())
-    })
-    .await;
-}
-
-/// A Machine of Ada's, signed in once, that reads what a server holds. One
-/// sign-in serves every read: the server mails an address 5 codes in 15
-/// minutes, which polling with a sign-in per read would use up.
-struct Probe {
-    client: SyncClient,
-    token: MachineToken,
-}
-
-impl Probe {
-    async fn sign_in(server: &Server) -> Self {
-        let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
-        let email = EmailAddress::parse(ADA).unwrap();
-        client.request_code(&email).await.unwrap();
-        let code = SignInCode::parse(&server.code(ADA)).unwrap();
-        let token = client
-            .sign_in(&SignInRequest {
-                email,
-                code,
-                machine: MachineId::from_uuid(Uuid::new_v4()),
-                machine_name: "probe".to_owned(),
-                new_account_keys: None,
-            })
-            .await
-            .unwrap()
-            .token;
-        Self { client, token }
-    }
-
-    /// Every event the server holds with the scope `scope`, as a Machine of
-    /// Ada's that joins now is given them.
-    async fn held_under(&self, scope: Uuid) -> Vec<WireEvent> {
-        let pulled = self
-            .client
-            .pull(
-                &self.token,
-                &PullRequest {
-                    holds: Vec::new(),
-                    shared_applied: None,
-                    removed_after: None,
-                },
-            )
-            .await
-            .unwrap();
-        pulled
-            .events
-            .into_iter()
-            .filter(|event| event.scope == Some(scope))
-            .collect()
-    }
-}
-
 /// Waits until `server` holds events under each of `scopes`, and all of
 /// them are tombstones.
-async fn only_tombstones(server: &Server, scopes: [Uuid; 2]) {
-    let probe = Probe::sign_in(server).await;
+async fn only_tombstones<const N: usize>(server: &Server, scopes: [Uuid; N]) {
+    let probe = Probe::sign_in(server, ADA).await;
     for scope in scopes {
         until("only tombstones of the thing on the server", || async {
             let held = probe.held_under(scope).await;
             (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
         })
         .await;
-    }
-}
-
-async fn has(client: &Client, task: TaskId) -> bool {
-    let tasks = client.list_tasks(true).await.unwrap();
-    tasks.iter().any(|info| info.id == task)
-}
-
-/// Sends `text` in `task` and waits for the turn to end.
-async fn say(client: &Client, task: TaskId, text: &str) {
-    let mut subscription = client.subscribe_task(task).await.unwrap();
-    client.send_message(task, text, Vec::new()).await.unwrap();
-    updates_until(&mut subscription, turn_finished).await;
-}
-
-fn refusal(error: ClientError) -> String {
-    match error {
-        ClientError::Daemon(failure) => failure.message,
-        other => panic!("not a refusal: {other:?}"),
     }
 }
 
@@ -464,24 +324,6 @@ async fn filed(client: &Client, task: TaskId) -> Option<(AccountChoice, Option<P
         .map(|info| (info.account, info.project))
 }
 
-/// The messages the user sent in `task`, as `client`'s daemon has them,
-/// the first first.
-async fn sent(client: &Client, task: TaskId) -> Vec<String> {
-    let entries = client.history(task, None, 100).await.unwrap().entries;
-    entries
-        .iter()
-        .rev()
-        .filter_map(|entry| match &entry.kind {
-            EntryKind::Message {
-                author: concierge_client::Author::User,
-                text,
-                ..
-            } => Some(text.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Waits until `client` files `task` in `project`, living in `account`.
 async fn filed_in(client: &Client, task: TaskId, account: AccountChoice, project: ProjectId) {
     until("the Task filed in its new Project", || async {
@@ -735,6 +577,8 @@ async fn a_task_moves_back_into_the_account_it_left_and_keeps_going_there() {
     }
 }
 
+/// The mover only has the Task's history: it never ran a turn, so it
+/// never fetched the transcript.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the_server_drops_it() {
     let server = Server::start(open()).await;
@@ -750,8 +594,6 @@ async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the
         &author.home().join("seen"),
     ));
     say(&ac, task, "first").await;
-    // The mover only has the Task's history: it never ran a turn, so it
-    // never fetched the transcript.
     until("the Task on the mover", || async {
         has(&mc, task).await.then_some(())
     })
@@ -764,14 +606,7 @@ async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the
     .await
     .unwrap();
 
-    // Once the server holds only tombstones of the Task, the move worker
-    // has removed it: its files must have come down first.
-    let probe = Probe::sign_in(&server).await;
-    until("only tombstones of the Task on the server", || async {
-        let held = probe.held_under(task.uuid()).await;
-        (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
-    })
-    .await;
+    only_tombstones(&server, [task.uuid()]).await;
     file_with(
         "the Scratch on the mover",
         mover.scratch(task).join("report.md"),
@@ -784,6 +619,13 @@ async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the
     assert_eq!(fs::read_to_string(&seen).unwrap(), "{\"turn\":\"a1\"}\n");
 }
 
+/// The mover can't write into its copy of the Scratch: a full disk would
+/// do the same.
+///
+/// The Scratch file's event follows the Task's history, sent when the
+/// turn has ended; the move must find it in the mover's log.
+///
+/// The move worker tries again every 30 seconds.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file_cant_land_here() {
     let server = Server::start(open()).await;
@@ -792,8 +634,6 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
     server.sign_in(&ac, ADA).await;
     server.sign_in(&mc, ADA).await;
     let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
-    // The mover can't write into its copy of the Scratch: a full disk would
-    // do the same.
     let blocked = mover.scratch(task);
     fs::create_dir_all(&blocked).unwrap();
     fs::set_permissions(&blocked, fs::Permissions::from_mode(0o555)).unwrap();
@@ -808,8 +648,6 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
         has(&mc, task).await.then_some(())
     })
     .await;
-    // The Scratch file's event follows the Task's history, sent when the
-    // turn has ended; the move must find it in the mover's log.
     sleep(ROUNDS * 2).await;
 
     mc.move_to_account(
@@ -820,14 +658,13 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
     .unwrap();
     sleep(ROUNDS * 2).await;
 
-    let probe = Probe::sign_in(&server).await;
+    let probe = Probe::sign_in(&server, ADA).await;
     let held = probe.held_under(task.uuid()).await;
     assert!(
         held.iter().any(|event| !event.tombstone),
         "the server keeps the Task while its Scratch file can't land here"
     );
     fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).unwrap();
-    // The move worker tries again every 30 seconds.
     timeout(PATIENCE, async {
         loop {
             let held = probe.held_under(task.uuid()).await;

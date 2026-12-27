@@ -24,13 +24,15 @@
 
 mod codes;
 mod info;
+mod links;
+mod script;
 
 use std::path::PathBuf;
 
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::integrations::{
-    InfisicalAccountId, KaneoAccountId, LinearAccountId, LinearIssueId, SecretScope, SignInId,
-    TrackerAccountRef, TrackerIssue, TrackerKey,
+    InfisicalAccountId, IssueContainer, KaneoAccountId, LinearAccountId, LinearIssueId, LinkChange,
+    LinkTracker, SecretScope, SignInId, TrackerAccountRef, TrackerIssue, TrackerKey,
 };
 use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -45,6 +47,11 @@ pub use info::{
     SourceFreshness, SourceProblem, StateChoice, TrackerAccountState, TrackerFilter,
     TrackerProblem, TrackerSource,
 };
+pub use links::{
+    IssueLinksInfo, LinkAccount, LinkChoice, LinkReach, LinkRow, LinkSource, LinkState, Listed,
+    TrackerLinksInfo,
+};
+pub use script::{LinearScriptKind, LinearScriptState};
 
 /// A phase 14 request. The comment on each names its answer and its
 /// Builder.
@@ -166,7 +173,6 @@ pub enum IntegrationsRequest {
     /// Write the Ensemblr command → `Integrations(LinearScript)`.
     SetUpLinearScript {
         /// Allow replacing another program's custom script.
-        #[serde(default)]
         replace: bool,
     },
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
@@ -417,6 +423,32 @@ pub enum IntegrationsRequest {
         /// The variable's name.
         name: String,
     },
+    /// Which teams and projects the Project takes issues from, and what else
+    /// its accounts offer (ADR 0278) → `Integrations(IssueLinks)`.
+    IssueLinks {
+        /// The Project.
+        project: ProjectId,
+    },
+    /// Change which teams and projects of a tracker the Project takes issues
+    /// from, over what its `settings.toml` names, for every clone and every
+    /// Machine of the Fleet (ADR 0278) → `Done`. The daemon applies it to the
+    /// links in effect by then.
+    ChangeIssueLinks {
+        /// The Project.
+        project: ProjectId,
+        /// The tracker.
+        tracker: LinkTracker,
+        /// What the user did.
+        change: LinkChange,
+    },
+    /// Which of this Environment's Projects take an issue, on its Backlog or
+    /// not → `Integrations(IssueTakers)`.
+    IssueTakers {
+        /// The issue.
+        issue: TrackerKey,
+        /// What numbers it.
+        container: IssueContainer,
+    },
     /// Every Tracker issue on the Backlog and where each source stands →
     /// `Integrations(Trackers)`, then [`IntegrationsUpdate::Trackers`]: a
     /// subscription (C).
@@ -528,10 +560,6 @@ pub enum SignInExport {
     Gh {
         /// The token.
         token: SecretValue,
-        /// The token came from the login shell's environment, not from
-        /// `gh`'s own store.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        from_environment: bool,
     },
     /// What `ImportGlabToken` takes.
     Glab {
@@ -539,46 +567,7 @@ pub enum SignInExport {
         host: String,
         /// The token.
         token: SecretValue,
-        /// The token came from the login shell's environment, not from
-        /// `glab`'s own store.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        from_environment: bool,
-        /// It is a browser (OAuth) sign-in's token, which expires and which
-        /// `glab` refreshes only where it was issued: the copy says so.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        oauth: bool,
     },
-}
-
-/// The location and contents of Linear's custom script configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LinearScriptState {
-    /// The path to Linear's configuration file.
-    pub path: PathBuf,
-    /// What the file says to run when opening an issue.
-    pub kind: LinearScriptKind,
-}
-
-/// The state of the custom script entry in Linear's configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum LinearScriptKind {
-    /// The file or its custom script entry is missing.
-    Missing,
-    /// The entry runs this install's Ensemblr command.
-    Ensemblr,
-    /// The entry runs Ensemblr from a different path.
-    OtherEnsemblr {
-        /// The configured command's path.
-        path: PathBuf,
-    },
-    /// The entry runs a different command.
-    Other {
-        /// The configured command's path.
-        path: PathBuf,
-    },
-    /// The file isn't valid JSON or its custom script entry isn't an object.
-    Unreadable,
 }
 
 /// An Integrations answer.
@@ -710,6 +699,16 @@ pub enum IntegrationsResponse {
     SecretRows {
         /// The rows, by name.
         rows: Vec<SecretRow>,
+    },
+    /// A Project's Issue links.
+    IssueLinks {
+        /// All of it.
+        info: Box<IssueLinksInfo>,
+    },
+    /// The Projects that take an issue.
+    IssueTakers {
+        /// Them.
+        projects: Vec<ProjectId>,
     },
     /// The Backlog's Tracker issues, as a subscription opens.
     Trackers {

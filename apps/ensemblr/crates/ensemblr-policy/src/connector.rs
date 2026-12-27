@@ -18,9 +18,6 @@ const RESOURCE_TOOLS: [&str; 2] = ["ListMcpResourcesTool", "ReadMcpResourceTool"
 
 /// The rule for `call`'s Connector, if the Session holds it back.
 pub(crate) fn of<'a>(moment: &Moment<'a>, call: &Call<'_>) -> Option<&'a ConnectorRule> {
-    if moment.connectors.is_empty() {
-        return None;
-    }
     if RESOURCE_TOOLS.contains(&call.tool) {
         return match call.input.get("server").and_then(Value::as_str) {
             Some(server) => moment.connectors.iter().find(|rule| rule.server == server),

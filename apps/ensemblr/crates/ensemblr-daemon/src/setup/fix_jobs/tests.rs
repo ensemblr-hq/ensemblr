@@ -1,10 +1,34 @@
 use std::time::Duration;
 
-use ensemblr_harness::{ChildRun, RunOptions};
+use ensemblr_base::ClaudeSignInFailure;
+use ensemblr_harness::{ChildRun, RunOptions, locate_program};
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
 use super::{Ended, wait, wait_for, wait_for_git};
+
+#[tokio::test]
+async fn a_claude_no_search_finds_says_what_was_searched_as_data() {
+    const PROGRAM: &str = "ensemblr-test-no-such-claude";
+    let error = locate_program(PROGRAM).await.unwrap_err();
+
+    let Ended::Failed {
+        message,
+        why:
+            Some(ClaudeSignInFailure::NotFound {
+                program,
+                directories,
+            }),
+        ..
+    } = Ended::claude_not_found(error)
+    else {
+        panic!("a program that isn't found is said as data");
+    };
+
+    assert_eq!(program, PROGRAM);
+    assert!(directories > 0);
+    assert!(message.starts_with("Couldn't find ensemblr-test-no-such-claude in "));
+}
 
 fn finished_run() -> ChildRun {
     let mut command = Command::new("/bin/sh");

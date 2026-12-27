@@ -26,15 +26,19 @@ use concierge_core::{
     AccessLevel, ApprovalMode, AutomationId, MachineId, OutputChange, ProjectId, TaskId,
 };
 use ensemblr_ui::snapshots::runner;
-use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, Context, Entity, HeadlessAppContext, IntoElement,
+    ParentElement as _, Pixels, Render, Size, Styled as _, Window, div, px, size,
+};
+use gpui_component::menu::PopupMenu;
+use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 use image::RgbaImage;
 
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::now_ms;
-use crate::state::task::TaskFeed;
+use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
 
 mod accounts;
@@ -47,6 +51,7 @@ mod composer;
 mod connectors;
 mod ensemblr_links;
 mod files;
+mod fixtures;
 mod grants;
 mod hotkeys;
 mod narrow;
@@ -73,8 +78,11 @@ mod timeline_kinds;
 mod tooltips;
 mod updates;
 
-/// Where the scenes write: `target/ui-snapshots`, unless [`render_all`]'s first
-/// pass points them at a directory of its own.
+use fixtures::{
+    calls, entry, history, message, project_id, projects, prompt, returns, says, task, task_id,
+    tasks,
+};
+
 use automation_fixtures::{HOUR, automation_id, automations, runs};
 
 static FIRST_PASS: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -97,7 +105,7 @@ fn directory() -> PathBuf {
 
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
-/// through `shoot`, which renders each twice itself.
+/// through `shoot_with`, which renders each twice itself.
 const SCENES: [(&str, fn()); 32] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
@@ -329,215 +337,7 @@ impl Scene {
 /// How tall the Main window is in every scene.
 const HEIGHT: f32 = 820.;
 
-fn task_id(n: u8) -> TaskId {
-    format!("0190f0e2-6c1e-7b1a-9f00-0000000000{n:02}")
-        .parse()
-        .unwrap()
-}
-
-fn project_id(n: u8) -> ProjectId {
-    format!("0190f0e2-6c1e-7b1a-9f00-0000000001{n:02}")
-        .parse()
-        .unwrap()
-}
-
-fn projects() -> Vec<ProjectInfo> {
-    vec![
-        ProjectInfo {
-            id: project_id(1),
-            name: "Taxes 2026".to_owned(),
-            folders: vec!["/home/me/Documents/Invoices".into()],
-            read_only: Vec::new(),
-            conflicts: Vec::new(),
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            ensemblr_projects: Vec::new(),
-        },
-        ProjectInfo {
-            id: project_id(2),
-            name: "Home".to_owned(),
-            folders: vec!["/home/me/Documents/Home".into()],
-            read_only: Vec::new(),
-            conflicts: Vec::new(),
-            places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
-            ensemblr_projects: Vec::new(),
-        },
-    ]
-}
-
-fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo {
-    TaskInfo {
-        id: task_id(n),
-        title: Some(title.to_owned()),
-        archived: false,
-        pinned: None,
-        project: None,
-        folders: Vec::new(),
-        read_only: Vec::new(),
-        access: AccessLevel::FullAccess,
-        grants: Vec::new(),
-        approval_mode: ApprovalMode::Ask,
-        model: None,
-        thinking_level: None,
-        harness: concierge_core::Harness::ClaudeCode,
-        harness_missing: false,
-        can_change_harness: false,
-        status,
-        created: 0,
-        last_activity,
-        place: i64::try_from(last_activity).unwrap_or(i64::MAX),
-        places: Vec::new(),
-        account: concierge_core::AccountChoice::ThisMachineOnly,
-        can_change_account: false,
-        ensemblr_projects: Vec::new(),
-    }
-}
-
-fn tasks() -> Vec<TaskInfo> {
-    vec![
-        TaskInfo {
-            project: Some(project_id(1)),
-            folders: vec!["/home/me/Downloads/Bank statements".into()],
-            read_only: Vec::new(),
-            ..task(
-                1,
-                "Sort the March invoices",
-                TaskStatus::AwaitingApproval,
-                50,
-            )
-        },
-        task(2, "Plan the Lisbon trip", TaskStatus::Working, 40),
-        TaskInfo {
-            pinned: Some(0),
-            ..task(3, "Summarise the board deck", TaskStatus::Idle, 30)
-        },
-        TaskInfo {
-            project: Some(project_id(1)),
-            pinned: Some(10),
-            ..task(6, "Compare the Q1 receipts", TaskStatus::Idle, 25)
-        },
-        task(4, "Draft the newsletter", TaskStatus::Idle, 20),
-        TaskInfo {
-            project: Some(project_id(2)),
-            ..task(
-                5,
-                "Rename the photo archive",
-                TaskStatus::Failed {
-                    message: "claude exited".to_owned(),
-                },
-                10,
-            )
-        },
-    ]
-}
-
-fn entry(sequence: u64, kind: EntryKind) -> Entry {
-    Entry {
-        id: EntryId {
-            machine: MACHINE.parse::<MachineId>().unwrap(),
-            sequence,
-        },
-        // A minute ago and on, so the working row's clock reads sensibly.
-        at: now_ms() - 60_000 + sequence * 1_000,
-        kind,
-        subagent: None,
-    }
-}
-
-/// The Task's history. Its Output is written under the temporary
-/// directory, so the Task view finds it there and lists it.
-fn history() -> Vec<Entry> {
-    let invoices = fixture_dir("Invoices/2026-03");
-    let totals = invoices.join("totals.csv");
-    write_fixture(&totals, "vendor,amount\nACME GmbH,1240.00\n");
-    let tool = |sequence, call: &str, tool: &str, input: &str| {
-        entry(
-            sequence,
-            EntryKind::ToolCall {
-                call: call.to_owned(),
-                tool: tool.to_owned(),
-                input: input.to_owned(),
-            },
-        )
-    };
-    let result = |sequence, call: &str, output: &str| {
-        entry(
-            sequence,
-            EntryKind::ToolResult {
-                call: call.to_owned(),
-                output: output.to_owned(),
-                failed: false,
-                refused: false,
-            },
-        )
-    };
-    vec![
-        entry(
-            1,
-            EntryKind::Message {
-                author: Author::User,
-                text: "Sort the March invoices into one summary I can send to my accountant."
-                    .to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        ),
-        tool(2, "c1", "Bash", r#"{"command": "ls ~/Documents/Invoices/2026-03"}"#),
-        result(3, "c1", "acme.pdf\nfigma.pdf\nhetzner.pdf\nlinear.pdf"),
-        tool(4, "c2", "Read", r#"{"file_path": "/home/me/Documents/Invoices/2026-03/acme.pdf"}"#),
-        result(5, "c2", "Invoice 2026-031 · ACME GmbH · EUR 1,240.00"),
-        tool(
-            6,
-            "c4",
-            "mcp__gmail__search_threads",
-            r#"{"query": "invoice March 2026"}"#,
-        ),
-        result(7, "c4", "3 threads: Hetzner, Figma, Linear"),
-        entry(
-            8,
-            EntryKind::Message {
-                author: Author::Claude,
-                text: "I found **four invoices** for March:\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n| Figma | €45.00 |\n| Hetzner | €38.12 |\n| Linear | €96.00 |\n\nI'll put them in `march-summary.md` next to the PDFs."
-                    .to_owned(),
-                attachments: Vec::new(),
-                mentions: Vec::new(),
-                sender: None,
-            },
-        ),
-        entry(
-            9,
-            EntryKind::Output {
-                path: totals,
-                change: OutputChange::Created,
-                work_file: false,
-            },
-        ),
-        tool(
-            10,
-            "c3",
-            "Write",
-            r#"{"file_path": "/home/me/Documents/Invoices/2026-03/march-summary.md"}"#,
-        ),
-    ]
-}
-
-fn prompt() -> PermissionPrompt {
-    PermissionPrompt {
-        request: "perm-1".to_owned(),
-        tool: "Write".to_owned(),
-        display_name: Some("Write".to_owned()),
-        description: Some("Create march-summary.md in Invoices/2026-03".to_owned()),
-        input: "{\n  \"file_path\": \"/home/me/Documents/Invoices/2026-03/march-summary.md\",\n  \"content\": \"# March invoices\\n\\nTotal: €1,419.12\"\n}".to_owned(),
-        reason: None,
-        blocked_path: None,
-        why: concierge_core::AskReason::ApprovalMode,
-        trigger: None,
-        allow_for_task: None,
-    }
-}
-
+/// Writes `scene`'s window in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let runtime = runtime::start().unwrap();
     let io = Io::new(runtime.handle().clone());
@@ -592,21 +392,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             }
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(1280.), px(HEIGHT)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let main = main.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(1280.), px(HEIGHT)), mode);
     if matches!(scene, Scene::Renaming) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             main.update(cx, |main, cx| main.start_renaming(task_id(3), window, cx));
         })
         .unwrap();
@@ -615,7 +403,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         show_the_open_task(&main, &mut cx);
     }
     if matches!(scene, Scene::Deleting) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             confirm_delete_task(
                 "Delete “Plan the Lisbon trip”?".into(),
                 Some(storage::lisbon_deletion()),
@@ -632,18 +420,21 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::AutomationPromptMiddle | Scene::AutomationPromptEditMiddle
     ) {
         let edit = matches!(scene, Scene::AutomationPromptEditMiddle);
-        scroll_the_prompt(&main, window.into(), edit, &mut cx);
+        scroll_the_prompt(&main, window, edit, &mut cx);
     }
     settle(&main, &mut cx);
-    let image = cx.capture_screenshot(window.into()).unwrap();
+    let image = cx.capture_screenshot(window).unwrap();
     save(&image, path);
 }
 
 /// Turns the open Automation's prompt to its editor when `edit`, then
 /// scrolls the prompt to about its middle.
+///
+/// `main` is the Main window's view and `window` its handle, which receives the
+/// scroll through the headless `cx`.
 fn scroll_the_prompt(
     main: &Entity<MainWindow>,
-    window: gpui::AnyWindowHandle,
+    window: AnyWindowHandle,
     edit: bool,
     cx: &mut HeadlessAppContext,
 ) {
@@ -672,13 +463,12 @@ fn scroll_the_prompt(
 
 /// Fills the open Task's view: its history, a waiting write and the answer
 /// Claude is writing.
+///
+/// `main` holds the open Task view, and the headless `cx` applies the
+/// attachment and text updates to it.
 fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
-        let model = main
-            .read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap();
+        let model = task_model(main, cx);
         model.update(cx, |model, cx| {
             model.receive(
                 TaskFeed::Attached {
@@ -750,6 +540,7 @@ pub(super) fn task_state(task: TaskInfo) -> TaskState {
     TaskState {
         task,
         last_entry: None,
+        answers: Vec::new(),
         partial: None,
         prompts: Vec::new(),
         questions: Vec::new(),
@@ -843,7 +634,7 @@ pub(super) fn write_fixture(path: &Path, bytes: impl AsRef<[u8]>) {
     fs::rename(&partial, path).unwrap();
 }
 
-/// The headless app every scene renders in, as `shoot` sets its own up:
+/// The headless app every scene renders in, as `shoot_with` sets its own up:
 /// both clocks stopped at `FROZEN_AT` and motion reduced, so the spinners
 /// stand still and two renders match.
 pub(super) fn snapshot_app() -> HeadlessAppContext {
@@ -852,7 +643,7 @@ pub(super) fn snapshot_app() -> HeadlessAppContext {
     cx.update(|cx| {
         ensemblr_ui::clock::freeze(ensemblr_ui::snapshots::FROZEN_AT, cx);
         cx.set_reduce_motion(true);
-        crate::state::motion::set_for_test(true, cx);
+        cx.set_reduce_motion(true);
     });
     cx
 }
@@ -884,6 +675,100 @@ fn headless_app() -> (
         });
     });
     (cx, app, runtime)
+}
+
+/// Opens a window of `size` in `cx` showing the view `build` makes, inside a
+/// `Root`. Returns that view and the window.
+fn open_root<V: Render>(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> (Entity<V>, AnyWindowHandle) {
+    let mut shown = None;
+    let window = cx
+        .open_window(size, |window, cx| {
+            let view = build(window, cx);
+            shown = Some(view.clone());
+            cx.new(|cx| gpui::base::Root::new(view, window, cx))
+        })
+        .unwrap();
+    (shown.unwrap(), window.into())
+}
+
+/// [`open_root`] with `mode`'s theme applied, for `cx`, `size` and `build`.
+fn open_in_root<V: Render>(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> (Entity<V>, AnyWindowHandle) {
+    let opened = open_root(cx, size, build);
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    opened
+}
+
+/// The Main window over `app`, `size` large, in `mode`'s theme, opened in
+/// `cx`. Returns it and its window.
+fn open_main_window(
+    cx: &mut HeadlessAppContext,
+    app: &Entity<AppState>,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+) -> (Entity<MainWindow>, AnyWindowHandle) {
+    open_in_root(cx, size, mode, |window, cx| {
+        cx.new(|cx| MainWindow::new(app.clone(), window, cx))
+    })
+}
+
+/// A menu on the window's background.
+struct Menu {
+    menu: Entity<PopupMenu>,
+}
+
+impl Render for Menu {
+    /// Draws the menu on the background, read through `cx`.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .p_6()
+            .bg(cx.theme().background)
+            .child(self.menu.clone())
+    }
+}
+
+/// Writes to `path` the popup menu `items` builds, in a window of `size` in
+/// `mode`'s theme, opened in `cx`.
+fn shoot_menu(
+    cx: &mut HeadlessAppContext,
+    size: Size<Pixels>,
+    mode: ThemeMode,
+    path: &Path,
+    items: impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static,
+) {
+    cx.update(|cx| {
+        Theme::change(mode, None, cx);
+        cx.refresh_windows();
+    });
+    let (_, window) = open_root(cx, size, |window, cx| {
+        let menu = PopupMenu::build(window, cx, items);
+        cx.new(|_| Menu { menu })
+    });
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    save(&image, path);
+}
+
+/// The open Task view's model in `main`.
+///
+/// Reads through `cx`.
+fn task_model(main: &Entity<MainWindow>, cx: &App) -> Entity<TaskModel> {
+    main.read(cx)
+        .task_view()
+        .map(|view| view.read(cx).model().clone())
+        .unwrap()
 }
 
 #[cfg(test)]

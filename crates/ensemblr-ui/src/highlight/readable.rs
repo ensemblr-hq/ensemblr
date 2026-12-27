@@ -66,7 +66,7 @@ fn luminance(color: Hsla) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Hsla, Rgba};
+    use gpui::Hsla;
 
     use super::{FLOOR, ratio, readable};
 
@@ -80,10 +80,10 @@ mod tests {
         assert_eq!(readable(ink, paper), ink);
     }
 
+    /// The colours are Catppuccin Latte's yellow on the light code block and a dim
+    /// blue on the dark one.
     #[test]
     fn a_faint_colour_is_darkened_on_light_and_lightened_on_dark_keeping_its_hue() {
-        // Catppuccin Latte's yellow on the light code block, and a dim blue
-        // on the dark one.
         for (color, surface) in [
             (hex(0xdf_8e1d), hex(0xf3_f2ef)),
             (hex(0x30_4060), hex(0x24_2321)),
@@ -97,6 +97,5 @@ mod tests {
             let dark_surface = surface.l < 0.5;
             assert_eq!(lifted.l > color.l, dark_surface);
         }
-        let _: Rgba = hex(0).to_rgb();
     }
 }

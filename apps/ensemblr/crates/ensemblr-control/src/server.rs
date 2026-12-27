@@ -269,17 +269,24 @@ async fn run(app: &App, origin: Arc<Origin>, args: OpArgs) -> Reply {
     if blocking {
         return pending.await;
     }
-    within(app.config.deadline, pending).await
+    within(app.config.deadline, app.stop.clone(), pending).await
 }
 
-/// `pending`'s answer, or `timeout` once `deadline` passes, with the call
-/// left running: its effect may still land.
-async fn within(deadline: Duration, mut pending: Pending) -> Reply {
+/// Returns `pending`'s answer, or `timeout` once `deadline` passes, with the
+/// call left running: its effect may still land. It runs until `stop` says
+/// the server stopped, which drops it and the daemon state it holds
+/// (ADR 0273).
+async fn within(deadline: Duration, stop: watch::Receiver<()>, mut pending: Pending) -> Reply {
     if let Ok(reply) = tokio::time::timeout(deadline, &mut pending).await {
         return reply;
     }
     tracing::debug!("a control call outlasted the deadline and runs on, detached");
-    tokio::spawn(async move { drop(pending.await) });
+    tokio::spawn(async move {
+        tokio::select! {
+            reply = pending => drop(reply),
+            () = stopped(stop) => {}
+        }
+    });
     Err(Envelope::new(Code::Timeout, TIMED_OUT))
 }
 

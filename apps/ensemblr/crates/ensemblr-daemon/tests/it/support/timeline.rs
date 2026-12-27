@@ -10,24 +10,16 @@
 use super::PATIENCE;
 use std::path::Path;
 
-use ensemblr_client::{
-    Client, NewWorkspace, SessionState, SessionSummary, SourceRequest, WorkspacesEvent,
-    WorkspacesSubscription,
-};
-use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_daemon::{Config, Daemon};
+use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent, WorkspacesSubscription};
+use ensemblr_core::SessionId;
+use ensemblr_daemon::Config;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use tokio::time::timeout;
 
-use super::Fixture;
+use super::{Fixture, sessions};
 
-/// A daemon on the fake, a client, and a live Workspace.
-pub(crate) struct World {
-    pub(crate) fixture: Fixture,
-    pub(crate) daemon: Daemon,
-    pub(crate) client: Client,
-    pub(crate) workspace: WorkspaceId,
-}
+/// The timeline tests' World: the daemon as [`sessions::start`] made it.
+pub(crate) use sessions::Started as World;
 
 /// A daemon whose fake plays at `rate` the bench's scripts and `scripts`,
 /// each a name and its JSON Lines.
@@ -48,30 +40,7 @@ pub(crate) async fn world(rate: f64, scripts: &[(&str, &str)]) -> World {
         }),
         ..fixture.config()
     };
-    let daemon = Daemon::start(config).await.unwrap();
-    let client = Client::connect(daemon.socket(), "timeline test")
-        .await
-        .unwrap();
-    let project = client.add_project(&fixture.root).await.unwrap();
-    let workspace = client
-        .create_workspace(NewWorkspace {
-            id: None,
-            project: project.id,
-            source: SourceRequest::DefaultBranch,
-            base: None,
-            name: None,
-            prompt: None,
-        })
-        .await
-        .unwrap()
-        .summary
-        .id;
-    World {
-        fixture,
-        daemon,
-        client,
-        workspace,
-    }
+    sessions::start(fixture, config).await
 }
 
 /// Whether a turn in `state` has ended.
@@ -101,4 +70,19 @@ pub(crate) async fn until(
             return (summary, read);
         }
     }
+}
+
+/// A daemon whose `e2e` Session has run to its end: the daemon's world, the
+/// subscription that watched the run, held through the reads, and the Session.
+pub(crate) async fn ran_e2e() -> (World, WorkspacesSubscription, SessionId) {
+    let world = world(50.0, &[]).await;
+    let mut summaries = world.client.subscribe_workspaces().await.unwrap();
+    let session = world
+        .client
+        .start_session(world.workspace, "fake/e2e", "go")
+        .await
+        .unwrap()
+        .id;
+    until(&mut summaries, session, |summary| ended(summary.state)).await;
+    (world, summaries, session)
 }

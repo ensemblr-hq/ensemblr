@@ -784,14 +784,14 @@ fn problem(error: &ClientError) -> CutoverProblem {
     }
 }
 
-/// Preserves partial-progress recovery unless `error` identifies a refusal before any write.
+/// Preserves partial-progress recovery unless `error` identifies a refusal before
+/// any write. Returns the problem to show.
 fn apply_problem(error: &ClientError) -> CutoverProblem {
     match error {
         ClientError::Daemon(Failure::Cutover(
             CutoverFailure::LegacyRunning
             | CutoverFailure::StalePlan { .. }
-            | CutoverFailure::WrongChannel { .. }
-            | CutoverFailure::UnsupportedPlatform,
+            | CutoverFailure::WrongChannel { .. },
         )) => problem(error),
         _ => CutoverProblem::Interrupted(failures::of(error)),
     }

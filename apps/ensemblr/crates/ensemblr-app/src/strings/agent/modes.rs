@@ -2,10 +2,13 @@
 //! tooltips, the review bar, the Plan card, and the compute queue's
 //! panel.
 
+use std::time::Duration;
+
 use crate::model::agent::job_card::{Outcome, PastRun, Usage};
 use crate::strings::{msg, tr, tr_with};
 use ensemblr_core::plan::PlanDecision;
 use ensemblr_lang::Msg;
+use ensemblr_ui::timeline::words::countdown;
 
 /// The Plan Mode toggle.
 pub(crate) const PLAN: Msg = msg("agent-modes-plan");
@@ -87,16 +90,10 @@ pub(crate) fn jobs(count: usize) -> String {
 pub(crate) fn queued(position: u32) -> String {
     tr_with("agent-modes-queued", &[("position", position.into())])
 }
-/// How long a job has run, `seconds`, as `m:ss` or `h:mm:ss`: all its row
-/// says of a running job, since the spinner mark says that it runs.
+/// How long a job has run, `seconds` (below zero as none), as `m:ss` or
+/// `h:mm:ss`: all its row says of a running job, since the spinner mark says that it runs.
 pub(crate) fn running(seconds: i64) -> String {
-    let seconds = seconds.max(0);
-    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
+    countdown(Duration::from_secs(seconds.max(0).unsigned_abs()))
 }
 /// Runs a queued job now, past the slots.
 pub(crate) const START_NOW: Msg = msg("agent-modes-start-now");
@@ -224,20 +221,20 @@ pub(crate) fn runs_in(worktree: Option<&str>, folder: Option<&str>) -> Option<St
     }
 }
 
-/// How the latest earlier run ended, after `duration`, and how long ago
-/// that was at `now` (milliseconds since the Unix epoch).
+/// How `run`, the latest earlier one, ended, after how long, and how long ago
+/// that was at `now` (milliseconds since the Unix epoch). Returns the line.
 pub(crate) fn last_run(run: &PastRun, now: i64) -> String {
     let args = [
         ("duration", span(run.duration_ms).into()),
         ("ago", crate::strings::review::ago(run.ended_at, now).into()),
     ];
     match run.outcome {
-        Outcome::Exited(Some(0)) => tr_with("agent-modes-card-last-passed", &args),
-        Outcome::Exited(Some(code)) => {
+        Outcome::Exited { code: Some(0) } => tr_with("agent-modes-card-last-passed", &args),
+        Outcome::Exited { code: Some(code) } => {
             let args = [args[0].clone(), args[1].clone(), ("code", code.into())];
             tr_with("agent-modes-card-last-failed", &args)
         }
-        Outcome::Exited(None) => tr_with("agent-modes-card-last-signal", &args),
+        Outcome::Exited { code: None } => tr_with("agent-modes-card-last-signal", &args),
         Outcome::Cancelled => tr_with("agent-modes-card-last-cancelled", &args),
     }
 }

@@ -158,23 +158,4 @@ mod tests {
             subscribed
         );
     }
-
-    #[test]
-    fn an_overlay_from_a_daemon_that_names_no_kill_switch_still_parses() {
-        let overlay: OverlayInfo = serde_json::from_value(json!({"task": TASK})).unwrap();
-        assert_eq!(overlay.kill_switch, None);
-
-        let update: Update = serde_json::from_value(
-            json!({"type": "computer_use_overlay", "task": TASK, "visible": true}),
-        )
-        .unwrap();
-        assert_eq!(
-            update,
-            Update::ComputerUseOverlay {
-                task: task(),
-                visible: true,
-                kill_switch: None,
-            }
-        );
-    }
 }

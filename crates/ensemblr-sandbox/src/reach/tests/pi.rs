@@ -10,7 +10,8 @@ use super::Fixture;
 use crate::config::Config;
 use crate::network::{HostPattern, NetworkPolicy};
 use crate::places::Places;
-use crate::reach::{PI_HOSTS, Reach, Show};
+use crate::reach::hosts::PI_HOSTS;
+use crate::reach::{Reach, Show};
 
 const PI_FILES: [&str; 17] = [
     ".pi/agent/auth.json",

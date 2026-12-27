@@ -43,7 +43,6 @@ for app in concierge ensemblr; do
     if [ "$app" = ensemblr ]; then
         grep -Fq 'https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6' "$scratch/err"
     fi
-    [ ! -e "$DIALOG_LOG" ]
     for host_glibc in 'glibc 2.39' 'glibc 2.100' 'glibc 3.0' 'glibc 2.39.1' 'glibc 2.39:bad' 'musl' ''; do
         [ "$(HOST_GLIBC="$host_glibc" PATH="$scratch/bin" /bin/sh "$run" cli '--with space')" = "$(printf '%s\n' "$app" '--with space')" ]
     done

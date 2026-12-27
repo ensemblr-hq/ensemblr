@@ -483,7 +483,7 @@ impl SessionTimeline {
             .as_ref()
             .map(|summary| summary.state)
             .or(self.known)
-            .is_some_and(|state| crate::model::workspaces::in_turn(&state))
+            .is_some_and(|state| state.in_turn())
     }
 }
 

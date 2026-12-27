@@ -6,6 +6,7 @@
 //! stands in for the daemon. Then a chart through the shared timeline with
 //! Ensemblr's preset.
 
+use super::open_root;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,9 +17,9 @@ use concierge_client::{
 use ensemblr_ui::markdown::{Media, Resolver, Resolving};
 use ensemblr_ui::timeline::{Actions, Answer, Column, Entry, Id, Line, Preset, Prompt};
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _,
-    PlatformInput, Render, ScrollDelta, ScrollEvent, SharedString, Styled as _, TouchPhase, Window,
-    point, px, size,
+    App, AppContext as _, Context, IntoElement, Modifiers, ParentElement as _, PlatformInput,
+    Render, ScrollDelta, ScrollEvent, SharedString, Styled as _, TouchPhase, Window, point, px,
+    size,
 };
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, v_flex};
 use image::{Rgba, RgbaImage};
@@ -214,6 +215,11 @@ fn attached(answer: &str) -> TaskFeed {
     }
 }
 
+/// Writes `piece`, scene number `at`, in `mode`'s theme to `path`, over the
+/// files in `fixtures`.
+///
+/// Pictures and tables measure their column as they draw, so a few frames are
+/// taken first. The history opens at its end; the chart's header is at its top.
 fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, path: &Path) {
     let (width, height, _) = SIZES[at];
     let (mut cx, app, runtime) = headless_app();
@@ -225,16 +231,9 @@ fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, pa
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window: AnyWindowHandle = cx
-        .open_window(size(px(width), px(height)), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap()
-        .into();
-    let main = main.unwrap();
+    let (main, window) = open_root(&mut cx, size(px(width), px(height)), |window, cx| {
+        cx.new(|cx| MainWindow::new(app.clone(), window, cx))
+    });
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
@@ -254,13 +253,10 @@ fn render(piece: Piece, at: usize, mode: ThemeMode, fixtures: &Arc<Fixtures>, pa
         });
     });
     let mut opened = Opened::new(cx, app, main, window, runtime);
-    // Pictures and tables measure their column as they draw; a few frames
-    // have it.
     for _ in 0..3 {
         opened.redraw();
     }
     if piece == Piece::ViewData {
-        // The history opens at its end; the chart's header is at its top.
         let window = opened.window;
         opened
             .cx

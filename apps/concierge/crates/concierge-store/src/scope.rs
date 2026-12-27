@@ -254,19 +254,14 @@ pub(crate) fn forget_search(
     Ok(())
 }
 
-fn scope_id(scope: Scope) -> Uuid {
-    match scope {
-        Scope::Task(id)
-        | Scope::Project(id)
-        | Scope::Automation(id)
-        | Scope::Skill(id)
-        | Scope::Run(id) => id,
-    }
-}
-
-/// Deletes every projection row that follows from `scope`'s events.
+/// Deletes every projection row that follows from `scope`'s events, in
+/// `transaction`.
+///
+/// # Errors
+///
+/// [`StoreError::Database`] when SQLite fails.
 fn clear(transaction: &Transaction<'_>, scope: Scope) -> Result<(), StoreError> {
-    let id = key(scope_id(scope));
+    let id = key(scope.indexed().1);
     let statements: &[&str] = match scope {
         Scope::Task(_) => &[
             "DELETE FROM tasks WHERE id = ?1",

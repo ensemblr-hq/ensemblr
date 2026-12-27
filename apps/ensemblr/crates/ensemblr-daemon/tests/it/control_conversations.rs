@@ -11,13 +11,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::support::sessions::{Follow, World, fake};
+use crate::support::control::tool_results;
+use crate::support::sessions::{World, fake};
 use ensemblr_client::{QuestionAnswer, QuestionReply};
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_fake_harness::{FakeConfig, Script};
 
 /// The fake, making its control calls, with each of `scripts` too.
-fn with(scripts: &[(&str, &str)]) -> FakeConfig {
+pub(crate) fn with(scripts: &[(&str, &str)]) -> FakeConfig {
     let mut config = fake(1000.0);
     config.control_calls = true;
     let all = Arc::make_mut(&mut config.scripts);
@@ -29,7 +30,7 @@ fn with(scripts: &[(&str, &str)]) -> FakeConfig {
 }
 
 /// A tool step calling the control tool `op` with `input`.
-fn control(op: &str, input: &serde_json::Value) -> String {
+pub(crate) fn control(op: &str, input: &serde_json::Value) -> String {
     serde_json::json!({
         "step": "tool",
         "name": format!("mcp__ensemblr__ensemblr_{op}"),
@@ -38,20 +39,6 @@ fn control(op: &str, input: &serde_json::Value) -> String {
         "permission": {"wait_ms": 30_000_000, "on_timeout": "deny"},
     })
     .to_string()
-}
-
-/// The outputs of `follow`'s tool results, in order.
-fn results(follow: &Follow) -> Vec<(String, bool)> {
-    follow
-        .kinds()
-        .into_iter()
-        .filter_map(|kind| match kind {
-            EntryKind::ToolResult {
-                output, is_error, ..
-            } => Some((output.clone(), *is_error)),
-            _ => None,
-        })
-        .collect()
 }
 
 #[tokio::test]
@@ -75,7 +62,7 @@ async fn a_child_spawns_a_leaf_and_the_leaf_may_not_spawn() {
 
     follow.until_idle().await;
 
-    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    let [(answer, failed)] = tool_results(&follow).try_into().unwrap();
     assert!(!failed, "{answer}");
     let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(answer["result"], "completed");
@@ -89,7 +76,7 @@ async fn a_child_spawns_a_leaf_and_the_leaf_may_not_spawn() {
     drop(summaries);
     let mut leaf = world.follow(leaf).await;
     leaf.until_idle().await;
-    let [(refused, failed)] = results(&leaf).try_into().unwrap();
+    let [(refused, failed)] = tool_results(&leaf).try_into().unwrap();
     assert!(failed && refused.contains("denied-scope"), "{refused}");
     world.shutdown().await;
 }
@@ -184,7 +171,7 @@ async fn a_questionnaire_is_answered_through_the_client() {
         .unwrap();
 
     follow.until_idle().await;
-    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    let [(answer, failed)] = tool_results(&follow).try_into().unwrap();
     assert!(!failed && answer.contains("pest"), "{answer}");
     world.shutdown().await;
 }
@@ -201,7 +188,7 @@ async fn a_summary_is_saved_in_the_workspace_and_listed_for_a_new_chat() {
 
     follow.until_idle().await;
 
-    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    let [(answer, failed)] = tool_results(&follow).try_into().unwrap();
     assert!(!failed, "{answer}");
     assert!(answer.contains(".context/summaries/"), "{answer}");
     let listed = world.client.list_summaries(world.workspace).await.unwrap();

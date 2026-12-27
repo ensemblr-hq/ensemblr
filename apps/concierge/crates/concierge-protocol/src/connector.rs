@@ -43,7 +43,6 @@ pub struct ConnectorsReport {
     /// What the scope says about Connectors by name, in name order. It can
     /// name one the Machine hasn't seen, such as a Connector an Automation
     /// was limited to on another Machine.
-    #[serde(default)]
     pub named: Vec<NamedConnectorSetting>,
     /// What the scope says about every Connector it doesn't name, or
     /// `None` when it leaves them to the layer below.
@@ -52,7 +51,6 @@ pub struct ConnectorsReport {
     /// The Ensemblr Connector's link to Ensemblr and its Bridge Task
     /// (ADR 0124), in a report for [`ConnectorScope::Defaults`]; `None` in
     /// every other.
-    #[serde(default)]
     pub ensemblr: Option<EnsemblrBridge>,
 }
 
@@ -68,14 +66,11 @@ pub struct ConnectorInfo {
     /// Whether it worked the last time a `claude` loaded it.
     pub status: ConnectorStatus,
     /// Why it didn't, in Claude Code's words, when it failed.
-    #[serde(default)]
     pub error: Option<String>,
     /// Where it is: the URL of a service or an app, the program and its
     /// arguments for a program. `None` for a connector claude.ai provides.
-    #[serde(default)]
     pub location: Option<String>,
     /// The tools it offered the last time it connected, in its order.
-    #[serde(default)]
     pub tools: Vec<ConnectorTool>,
     /// The default for every Task, before any Project, Automation or Task
     /// says otherwise.
@@ -120,13 +115,10 @@ pub struct ConnectorTool {
     /// Its name, without Claude Code's `mcp__<server>__` prefix.
     pub name: String,
     /// What it does, in the server's words.
-    #[serde(default)]
     pub description: Option<String>,
     /// Whether the server says it only reads.
-    #[serde(default)]
     pub read_only: bool,
     /// Whether the server says it may destroy something.
-    #[serde(default)]
     pub destructive: bool,
 }
 
@@ -145,7 +137,6 @@ pub struct NamedConnectorSetting {
 pub struct ConnectorChangeSpec {
     /// The Connector's name, or `None` for every Connector the scope
     /// doesn't name.
-    #[serde(default)]
     pub connector: Option<String>,
     /// Its setting from now on, or `None` to follow the layer below.
     #[serde(default, with = "wire::optional_connector_setting")]
@@ -168,7 +159,6 @@ pub struct ConnectorChanges {
     /// Whose say to change.
     pub scope: ConnectorScope,
     /// Whether to forget what it said before.
-    #[serde(default)]
     pub replace: bool,
     /// The changes, made in order.
     pub changes: Vec<ConnectorChangeSpec>,
@@ -179,9 +169,7 @@ mod tests {
     use concierge_core::{ConnectorKind, ConnectorSetting, ProjectId};
     use serde_json::json;
 
-    use super::{
-        ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorsReport,
-    };
+    use super::{ConnectorInfo, ConnectorScope, ConnectorStatus};
 
     #[test]
     fn a_scope_names_what_it_belongs_to() {
@@ -222,19 +210,5 @@ mod tests {
             serde_json::from_value::<ConnectorInfo>(value).unwrap(),
             info
         );
-    }
-
-    #[test]
-    fn a_change_without_a_connector_or_a_setting_reads_as_none() {
-        let change: ConnectorChangeSpec = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(
-            change,
-            ConnectorChangeSpec {
-                connector: None,
-                setting: None
-            }
-        );
-        let report: ConnectorsReport = serde_json::from_value(json!({"connectors": []})).unwrap();
-        assert_eq!(report, ConnectorsReport::default());
     }
 }

@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = Le variabili di questo progetto, condivise
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = I segreti che ricevono gli agenti di questo progetto.
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = Scegli quali issue di Linear e Kaneo appartengono a questo repository. Il backlog della bacheca e «Nuovo spazio di lavoro» mostrano solo quelle.
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = Come gli spazi di lavoro di questo progetto creano i branch, eseguono il push e fanno il merge.
 
@@ -185,9 +188,6 @@ settings-rows-off-disconnected = Ensemblr non è collegato al suo demone.
 settings-rows-off-locked = La tua organizzazione gestisce questa impostazione.
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr non usa ancora questa impostazione. Il suo valore in config.json viene mantenuto.
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = Attiva prima l’impostazione sopra.
 
 # Why a row's control is off, in its tooltip.
@@ -195,9 +195,6 @@ settings-rows-off-app-only = Questa impostazione la legge solo Ensemblr su quel 
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = Impostato in config.json
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = Non ancora disponibile
 
 # The tooltip on a number's − button.
 settings-rows-less = Diminuisci
@@ -523,22 +520,6 @@ settings-rows-models-no-models = Nessun harness offre ancora un modello.
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = Nessun modello corrisponde a «{ $filter }».
 
-# A thinking level's name.
-settings-rows-models-level-low = Basso
-
-# A thinking level's name.
-settings-rows-models-level-medium = Medio
-
-# A thinking level's name.
-settings-rows-models-level-high = Alto
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = Molto alto
-
-# A thinking level's name.
-# Same as English.
-settings-rows-models-level-max = Max
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = Sconosciuto
 
@@ -647,3 +628,11 @@ settings-rows-forges-account = Account
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = Facoltativo. Configuralo per lavorare con i progetti { $forge }.
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr non è riuscito a inviare la password.
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest } e { $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {", "}

@@ -333,11 +333,19 @@ impl<'repo> Reader<'repo> {
 }
 
 /// What is at `full` as git would track it, with its metadata; `None` when
-/// nothing, or a directory or other special file, is there.
+/// nothing, or a directory or other special file, is there. A file standing
+/// where one of its folders was leaves nothing there either.
 fn file_kind(full: &Path) -> gix::Result<Option<(fs::Metadata, EntryKind)>> {
     let meta = match fs::symlink_metadata(full) {
         Ok(meta) => meta,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(gix::Error::from_error(error)),
     };
     let mode = if meta.is_symlink() {

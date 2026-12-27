@@ -17,7 +17,7 @@ use ensemblr_sync::wire::{
 use serde::Deserialize;
 
 use super::extract::{Authenticated, read_json_body};
-use super::{ApiError, AppState};
+use super::{ApiError, AppState, task_id};
 use crate::config::PublishedAudience;
 use crate::store::{NewCopy, Publishing};
 
@@ -135,11 +135,10 @@ pub(super) async fn list(
     signed_in: Authenticated,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<PublishedCopies>, ApiError> {
-    let task = query
+    let asked = query
         .task
-        .ok_or_else(|| ApiError::invalid("say which Task: ?task=<id>"))?
-        .parse()
-        .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
+        .ok_or_else(|| ApiError::invalid("say which Task: ?task=<id>"))?;
+    let task = task_id(&asked)?;
     let account = signed_in.owner.account.id;
     let rows = state
         .store(move |store| store.copies_of(account, task))

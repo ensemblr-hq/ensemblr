@@ -41,22 +41,8 @@ pub(crate) async fn issue(
         .iter()
         .find(|o| o.id == organization)
         .ok_or_else(|| problem::shared_failure(TrackerProblem::NotFound))?;
-    let is_ticket = id.rsplit_once('-').is_some_and(|(prefix, number)| {
-        !prefix.is_empty() && !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())
-    });
-    let ticket = if is_ticket {
-        call::request::<ensemblr_kaneo::model::Task>(
-            shared,
-            account,
-            "GET",
-            &format!(
-                "/task/by-ticket-id/{}?workspaceSlug={}",
-                call::segment(id),
-                call::segment(&org.slug)
-            ),
-            None,
-        )
-        .await
+    let ticket = if super::reads::is_ticket(id) {
+        super::reads::by_ticket(shared, account, id, &org.slug).await
     } else {
         Err(problem::shared_failure(TrackerProblem::NotFound))
     };

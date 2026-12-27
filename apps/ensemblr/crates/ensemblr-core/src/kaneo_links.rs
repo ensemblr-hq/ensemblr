@@ -1,5 +1,5 @@
 //! Recognizes Kaneo pages only beneath a connected instance's web address.
-use crate::integrations::{KaneoAccountId, KaneoIssueId, KaneoOrganizationId, KaneoProjectId};
+use crate::integrations::{KaneoIssueId, KaneoOrganizationId, KaneoProjectId};
 
 /// The identity carried by either supported Kaneo link shape.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,17 +66,6 @@ pub fn parse(web: &str, url: &str) -> Option<KaneoLink> {
     }
 }
 
-/// Resolves `url` against connected `accounts`; unmatched addresses stay Other links.
-#[must_use]
-pub fn for_accounts(
-    accounts: &[(KaneoAccountId, String)],
-    url: &str,
-) -> Option<(KaneoAccountId, KaneoLink)> {
-    accounts
-        .iter()
-        .find_map(|(id, web)| parse(web, url).map(|link| (*id, link)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,7 +106,6 @@ mod tests {
             )
             .is_none()
         );
-        assert!(for_accounts(&[], "https://example.test/acme/task/KAN-1").is_none());
         assert!(
             parse(
                 "https://example.test",

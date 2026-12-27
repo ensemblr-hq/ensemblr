@@ -18,11 +18,13 @@ use ensemblr_linear::{Endpoints, LinearError, client, oauth, queries};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, IssueScope, Response,
 };
+use subtle::ConstantTimeEq as _;
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 use super::accounts::{self, Row};
 use super::{call, sync, tokens};
+use crate::integrations::trackers::relay::unless_canceled;
 use crate::integrations::{feed, local::keys};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -160,67 +162,86 @@ fn relayable(uri: &str, ports: &[u16]) -> bool {
         .is_some_and(|port| ports.contains(&port))
 }
 
-/// `FinishLinearSignIn` → `LinearSignedIn`: the code the app's callback
-/// caught, for a relayed attempt. The `state` is compared in constant time;
-/// the attempt is used up whatever the answer.
+/// `FinishLinearSignIn` → `LinearSignedIn`: the `code` the app's callback
+/// caught, for the relayed `attempt`, finished in `shared`. The `state` is
+/// compared in constant time; the attempt is used up whatever the answer.
+///
+/// # Errors
+///
+/// Returns typed sign-in, callback or service failures.
 pub(super) async fn finish_relayed(
     shared: &Arc<Shared>,
     attempt: SignInId,
     code: &ensemblr_protocol::SecretValue,
     state: &str,
 ) -> Result<Response, Failure> {
-    let held = lock(&shared.integrations.linear.sign_ins).remove(&attempt);
-    let Some((relayed, pkce, started)) = held.and_then(|held| {
-        let Attempt {
-            pkce,
-            started,
-            relayed,
-            ..
-        } = held;
-        relayed.map(|relayed| (relayed, pkce, started))
-    }) else {
+    let Some(Attempt {
+        relayed: Some(relayed),
+        pkce,
+        started,
+        ..
+    }) = lock(&shared.integrations.linear.sign_ins).remove(&attempt)
+    else {
         return Err(failure(IntegrationsFailure::UnknownSignIn { attempt }));
     };
     if started.elapsed() >= TIMEOUT {
         return Err(failure(IntegrationsFailure::LinearSignInTimedOut));
     }
-    if !same(relayed.state.as_bytes(), state.as_bytes()) {
+    if !bool::from(relayed.state.as_bytes().ct_eq(state.as_bytes())) {
         return Err(failure(IntegrationsFailure::LinearSignInDenied));
     }
     let verifier = Zeroizing::new(pkce.verifier.clone());
     finish(shared, code.expose(), &relayed.redirect_uri, &verifier).await
 }
 
-/// Whether two byte strings are equal, taking as long for any pair of the
-/// same length.
-fn same(one: &[u8], two: &[u8]) -> bool {
-    one.len() == two.len()
-        && one
-            .iter()
-            .zip(two)
-            .fold(0_u8, |different, (a, b)| different | (a ^ b))
-            == 0
-}
-
-/// `CancelLinearSignIn` → `Done`; its wait fails with
-/// `linear_sign_in_canceled`.
+/// `CancelLinearSignIn` → `Done`: forgets `attempt` in `shared`, so a code
+/// that reaches its wait or `FinishLinearSignIn` afterwards connects nothing.
+/// Its wait fails with `linear_sign_in_canceled`; one that already ended hears
+/// nothing.
+///
+/// # Errors
+///
+/// An unknown, or already canceled or finished, `attempt`.
 pub(super) fn cancel(shared: &Shared, attempt: SignInId) -> Result<Response, Failure> {
-    let mut sign_ins = lock(&shared.integrations.linear.sign_ins);
-    let Some(held) = sign_ins.get_mut(&attempt) else {
-        return Err(failure(IntegrationsFailure::UnknownSignIn { attempt }));
-    };
-    if let Some(cancel) = held.cancel.take() {
-        // The wait may have ended already; nothing waits for this then.
+    let held = lock(&shared.integrations.linear.sign_ins)
+        .remove(&attempt)
+        .ok_or(failure(IntegrationsFailure::UnknownSignIn { attempt }))?;
+    if let Some(cancel) = held.cancel {
         let _gone = cancel.send(());
-    }
-    if held.callback.is_some() {
-        // Nobody waits on it yet: it ends here.
-        sign_ins.remove(&attempt);
     }
     Ok(Response::Done)
 }
 
-/// `AwaitLinearSignIn` → `LinearSignedIn { account }`.
+/// What a claimed callback's wait `came` to: its code, or Linear's refusal. A
+/// code that arrived after the sign-in was canceled, with `active` false,
+/// counts as canceled.
+///
+/// # Errors
+///
+/// The sign-in timed out, was denied or was canceled.
+pub(super) fn caught(
+    came: Option<Result<String, CallbackError>>,
+    active: bool,
+) -> Result<String, Failure> {
+    match came {
+        Some(Ok(code)) if active => Ok(code),
+        Some(Err(CallbackError::TimedOut)) => {
+            Err(failure(IntegrationsFailure::LinearSignInTimedOut))
+        }
+        Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
+            Err(failure(IntegrationsFailure::LinearSignInDenied))
+        }
+        Some(Ok(_)) | None => Err(failure(IntegrationsFailure::LinearSignInCanceled)),
+    }
+}
+
+/// `AwaitLinearSignIn` → `LinearSignedIn { account }`: waits in `shared` for
+/// `attempt`'s browser code and signs in with it, unless the attempt was
+/// canceled by then.
+///
+/// # Errors
+///
+/// Returns typed sign-in, callback or service failures.
 pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Response, Failure> {
     let (callback, canceled, verifier) = {
         let mut sign_ins = lock(&shared.integrations.linear.sign_ins);
@@ -238,21 +259,11 @@ pub(super) async fn wait(shared: &Arc<Shared>, attempt: SignInId) -> Result<Resp
         }
     };
     let redirect_uri = callback.redirect_uri();
-    let came = tokio::select! {
-        code = callback.code() => Some(code),
-        _ = canceled => None,
-    };
-    lock(&shared.integrations.linear.sign_ins).remove(&attempt);
-    let code = match came {
-        Some(Ok(code)) => code,
-        Some(Err(CallbackError::TimedOut)) => {
-            return Err(failure(IntegrationsFailure::LinearSignInTimedOut));
-        }
-        Some(Err(CallbackError::Denied | CallbackError::PortsBusy)) => {
-            return Err(failure(IntegrationsFailure::LinearSignInDenied));
-        }
-        None => return Err(failure(IntegrationsFailure::LinearSignInCanceled)),
-    };
+    let came = unless_canceled(callback.code(), canceled).await;
+    let active = lock(&shared.integrations.linear.sign_ins)
+        .remove(&attempt)
+        .is_some();
+    let code = caught(came, active)?;
     finish(shared, &code, &redirect_uri, &verifier).await
 }
 
@@ -403,12 +414,11 @@ pub(super) async fn sign_out(
     account: LinearAccountId,
 ) -> Result<Response, Failure> {
     let _connecting = shared.integrations.linear.connecting.lock().await;
-    let existing = accounts::get(shared, account);
-    if existing.is_none() {
+    let Some(existing) = accounts::get(shared, account) else {
         return Err(failure(IntegrationsFailure::UnknownLinearAccount {
             account,
         }));
-    }
+    };
     let _credentials = accounts::credentials(shared, account).write_owned().await;
     let access = tokens::pair(&shared.integrations.keyring, account)
         .await
@@ -422,7 +432,6 @@ pub(super) async fn sign_out(
         feed::notice(shared, None, IntegrationsNotice::LinearRevokeFailed);
     }
     let turn = shared.fleet.items.lock().await;
-    let existing = existing.ok_or(Failure::Internal)?;
     shared
         .integrations
         .keyring

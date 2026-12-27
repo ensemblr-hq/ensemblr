@@ -404,7 +404,8 @@ impl CutoverView {
         cx.notify();
     }
 
-    /// Wraps the review content in the window's independently scrolling region.
+    /// Wraps the review content of `model`, drawn with `cx`, in the window's
+    /// independently scrolling region.
     fn scrolling_body(&self, model: &CutoverModel, cx: &App) -> gpui::Div {
         div()
             .relative()
@@ -421,7 +422,7 @@ impl CutoverView {
                             .w_full()
                             .justify_center()
                             .items_start()
-                            .child(column().py_5().child(Self::body(model, cx))),
+                            .child(column().py_6().child(Self::body(model, cx))),
                     ),
             )
             .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
@@ -429,7 +430,8 @@ impl CutoverView {
 }
 
 impl Render for CutoverView {
-    /// Draws the review with one scrolling body and an always-visible footer.
+    /// Draws the review in `window` with one scrolling body and an
+    /// always-visible footer.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.acknowledge(window, cx);
         let model = self.app.read(cx).cutover();
@@ -496,7 +498,7 @@ pub(super) fn dialog_open(window: &mut Window, cx: &mut App) -> bool {
 
 /// The review's shared content width and horizontal insets.
 fn column() -> gpui::Div {
-    div().w_full().min_w_0().max_w(px(COLUMN)).px_5()
+    div().w_full().min_w_0().max_w(px(COLUMN)).px_6()
 }
 
 /// The title and supporting copy for `model`'s current stage.

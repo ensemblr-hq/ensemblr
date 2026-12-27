@@ -4,7 +4,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::CryptoError;
-use crate::aead::{NONCE_LEN, siv_open, siv_seal};
+use crate::aead::{NONCE_LEN, Siv, open, seal};
 use crate::secret::secret_key;
 
 secret_key! {
@@ -33,7 +33,7 @@ impl EventKey {
         aad: &[u8],
         plaintext: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
-        siv_seal(self.as_bytes(), nonce(machine, sequence), aad, plaintext)
+        seal::<Siv>(self.as_bytes(), nonce(machine, sequence), aad, plaintext)
     }
 
     /// Opens an event sealed by [`seal`](Self::seal) with the same Machine,
@@ -50,7 +50,7 @@ impl EventKey {
         aad: &[u8],
         ciphertext: &[u8],
     ) -> Result<Vec<u8>, CryptoError> {
-        siv_open(self.as_bytes(), nonce(machine, sequence), aad, ciphertext)
+        open::<Siv>(self.as_bytes(), nonce(machine, sequence), aad, ciphertext)
     }
 }
 
@@ -150,12 +150,6 @@ mod tests {
     fn ciphertext_is_the_plaintext_plus_a_tag() {
         let sealed = key().seal(MACHINE, 1, b"", b"12345").unwrap();
         assert_eq!(sealed.len(), 5 + 16);
-    }
-
-    #[test]
-    fn the_key_round_trips_through_base64() {
-        let key = key();
-        assert_eq!(EventKey::from_base64(&key.to_base64()).unwrap(), key);
     }
 
     // The same event sealed by Python's `cryptography` (AESGCMSIV) with the

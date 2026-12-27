@@ -4,14 +4,17 @@ use super::super::tracker::{
     TrackerAccounts,
 };
 use super::{
-    Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, port, problem,
-    reads, sync,
+    Arc, Failure, Shared, accounts, assets, cache, close_out, comments, directive, ids_and_keys,
+    port, problem, projects, reads, sync,
 };
-use crate::control::ops::workspace::linear::{Change, Issue, NewIssue, Trouble};
+use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::integrations::trackers::ready::{Ask, Ready};
 use ensemblr_core::{
     SessionId, Tracker,
-    integrations::{IssueCapabilities, IssueOwner, IssueState, KaneoAccountId, TrackerAccountRef},
+    integrations::{
+        IssueCapabilities, IssueLink, IssueOwner, IssueState, KaneoAccountId, KaneoNamed,
+        TrackerAccountRef,
+    },
     review::merge::LinkedIssue,
     setup::CheckProblem,
 };
@@ -81,16 +84,14 @@ impl TrackerAccounts for Implementation {
                 account: a.id.into(),
                 local_id: TrackerAccountRef::Kaneo(a.id).to_string(),
                 owner: IssueOwner {
-                    name: a.label().to_owned(),
+                    name: a.label(),
                     id: a.address.clone(),
                 },
-                viewer: a.user,
                 state: if usable(&a.state) {
                     TrackerAccountState::Connected
                 } else {
                     TrackerAccountState::ReconnectRequired
                 },
-                capabilities: capabilities(),
             })
             .collect()
     }
@@ -154,7 +155,10 @@ impl TrackerAccounts for Implementation {
             })
             .collect()
     }
-    /// Reads `filter` in `shared`, optionally refreshing and preserving omitted account notices.
+    /// Reads the issues `filter` selects from the Kaneo accounts in `shared`, returning the merged
+    /// rows and a notice for each account that failed. When `refresh` is `Some`, each account is
+    /// refreshed first, its value saying whether to force it. `quiet` suppresses the
+    /// `KaneoNarrowed` notice, while newly omitted accounts are still recorded.
     /// # Errors
     /// Returns selector, cache or interpretation failures.
     fn issues<'a>(
@@ -190,7 +194,7 @@ impl TrackerAccounts for Implementation {
                 if let Some(problem) = failure {
                     merged.notices.push(AccountFailure {
                         account: account.id.into(),
-                        organization_name: account.label().to_owned(),
+                        organization_name: account.label(),
                         problem,
                     });
                     if !problem::paced(problem) {
@@ -389,42 +393,7 @@ impl TrackerAccounts for Implementation {
     }
     /// Returns advisory Setup problems from `shared`.
     fn check(&self, shared: &Shared) -> Vec<CheckProblem> {
-        let claims = repository_claims(shared);
-        let accounts = accounts::all(shared);
-        if accounts.is_empty() {
-            return vec![CheckProblem::KaneoNotConnected];
-        }
-        let missing: Vec<_> = claims
-            .into_iter()
-            .filter_map(|claim| {
-                let reached = accounts.iter().filter(|a| usable(&a.state)).any(|a| {
-                    cache::tables(shared, a.id).is_ok_and(|t| {
-                        t.projects
-                            .iter()
-                            .any(|p| p.id == claim || p.slug.eq_ignore_ascii_case(&claim))
-                    })
-                });
-                (!reached).then_some(CheckProblem::KaneoUnreachable { project: claim })
-            })
-            .collect();
-        if missing.is_empty() {
-            return missing;
-        }
-        {
-            if accounts
-                .iter()
-                .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
-            {
-                return vec![CheckProblem::KaneoSpecRefused];
-            }
-            if accounts
-                .iter()
-                .any(|a| a.state == KaneoAccountState::ReconnectRequired)
-            {
-                return vec![CheckProblem::KaneoReconnect];
-            }
-        }
-        missing
+        claim_problems(shared, repository_claims(shared))
     }
     /// Returns Kaneo's supported controls.
     fn capabilities(&self) -> IssueCapabilities {
@@ -473,19 +442,54 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
     }
 }
 
-/// Returns every explicit repository Kaneo project claim stored in `shared`'s checkouts.
-fn repository_claims(shared: &Shared) -> Vec<String> {
-    shared
-        .state
-        .records()
-        .projects
-        .values()
-        .flat_map(|entry| {
-            crate::settings::read(&entry.place.path)
-                .settings
-                .kaneo_projects
+/// Returns the advisory Setup problems of `shared`, whose Issue links name the
+/// Kaneo projects `claims`: what to repair first, else each claim nothing reaches.
+pub(crate) fn claim_problems(shared: &Shared, claims: Vec<IssueLink>) -> Vec<CheckProblem> {
+    let accounts = accounts::all(shared);
+    if accounts.is_empty() {
+        return vec![CheckProblem::KaneoNotConnected];
+    }
+    let known = projects(shared, |_| true);
+    let reached = projects(shared, |account| usable(&account.state));
+    let missing: Vec<_> = claims
+        .into_iter()
+        .filter_map(|claim| match claim.kaneo_project(ids_and_keys(&known)) {
+            KaneoNamed::One(id) if reached.iter().any(|project| project.id == id) => None,
+            KaneoNamed::Several => Some(CheckProblem::KaneoKeyAmbiguous { key: claim.id }),
+            KaneoNamed::One(_) | KaneoNamed::Nothing => Some(CheckProblem::KaneoUnreachable {
+                project: if claim.name.is_empty() {
+                    claim.id
+                } else {
+                    claim.name
+                },
+            }),
         })
-        .collect::<Vec<_>>()
+        .collect();
+    if missing.is_empty() {
+        return missing;
+    }
+    if accounts
+        .iter()
+        .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
+    {
+        return vec![CheckProblem::KaneoSpecRefused];
+    }
+    if accounts
+        .iter()
+        .any(|a| a.state == KaneoAccountState::ReconnectRequired)
+    {
+        return vec![CheckProblem::KaneoReconnect];
+    }
+    missing
+}
+
+/// Returns the Kaneo projects the Issue links in effect for `shared`'s Projects name.
+pub(crate) fn repository_claims(shared: &Shared) -> Vec<IssueLink> {
+    crate::integrations::links::all(shared)
+        .into_iter()
+        .filter_map(|(_, links)| links.kaneo)
+        .flatten()
+        .collect()
 }
 
 /// Returns the problem an account in `state` reports, none while it is connected.

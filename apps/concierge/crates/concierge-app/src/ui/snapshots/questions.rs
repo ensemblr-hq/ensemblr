@@ -2,17 +2,18 @@
 //! window and the Quick panel, and the history after the user answered or
 //! declined.
 
+use super::{message, open_in_root, open_main_window};
 use std::path::Path;
 
 use concierge_client::{
-    Author, ClaudeOptions, EntryKind, QuestionPrompt, TaskInfo, TaskListEvent, TaskState,
-    TaskStatus, Update,
+    Author, ClaudeOptions, QuestionPrompt, TaskInfo, TaskListEvent, TaskState, TaskStatus, Update,
 };
 use ensemblr_ui::question::Staged;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, Pixels, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui_component::ThemeMode;
 
-use super::{entry, headless_app, projects, task_id, tasks};
+use super::timeline::task;
+use super::{headless_app, projects, task_id, tasks};
 use crate::state::app::ListFeed;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
@@ -127,17 +128,10 @@ impl Scene {
     }
 }
 
-/// The open Task's model.
-fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskModel> {
-    cx.update(|cx| {
-        main.read(cx)
-            .task_view()
-            .map(|view| view.read(cx).model().clone())
-            .unwrap()
-    })
-}
-
 /// Opens the Main window on the Task the scene shows.
+///
+/// `mode` sets the theme. `cx` opens the window over `app`; returns the Main
+/// window's view and handle.
 fn open(
     scene: Scene,
     mode: ThemeMode,
@@ -154,19 +148,9 @@ fn open(
             app.select(Some(task_id(1)), cx);
         });
     });
-    let mut main = None;
-    let window = cx
-        .open_window(size(px(scene.width()), px(scene.height())), |window, cx| {
-            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
-            main = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
-    });
-    (main.unwrap(), window.into())
+    let (main, window) =
+        open_main_window(cx, app, size(px(scene.width()), px(scene.height())), mode);
+    (main, window)
 }
 
 fn info(scene: Scene) -> TaskInfo {
@@ -250,40 +234,20 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
 
 /// Opens the Quick panel `height` tall on a Chat whose Question waits, hands
 /// the window to `look`, and returns the height the panel fitted itself to.
+///
+/// `mode` sets the theme.
 fn show_quick_panel(
     mode: ThemeMode,
     height: Pixels,
     look: impl FnOnce(&mut HeadlessAppContext, AnyWindowHandle),
 ) -> Pixels {
     let (mut cx, app, _runtime) = headless_app();
-    let mut panel = None;
-    let window = cx
-        .open_window(size(px(WIDTH), height), |window, cx| {
-            let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
-            panel = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let panel = panel.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
+    let (panel, window) = open_in_root(&mut cx, size(px(WIDTH), height), mode, |window, cx| {
+        cx.new(|cx| QuickPanel::new(app.clone(), window, cx))
     });
     cx.update(|cx| {
         let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
         chat.update(cx, |chat, cx| {
-            let message = |sequence, author, text: &str| {
-                entry(
-                    sequence,
-                    EntryKind::Message {
-                        author,
-                        text: text.to_owned(),
-                        attachments: Vec::new(),
-                        mentions: Vec::new(),
-                        sender: None,
-                    },
-                )
-            };
             chat.receive(
                 TaskFeed::Attached {
                     history: vec![
@@ -315,7 +279,7 @@ fn show_quick_panel(
         cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
         cx.run_until_parked();
     }
-    look(&mut cx, window.into());
+    look(&mut cx, window);
     cx.update(|cx| panel.read(cx).fitted_height())
 }
 

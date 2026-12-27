@@ -11,7 +11,9 @@ mod bulk;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use concierge_client::{ClientError, StorageReport, TaskStorage, TrashOutcome, TrashRefusal};
+use concierge_client::{
+    Client, ClientError, StorageReport, TaskStorage, TrashOutcome, TrashRefusal,
+};
 use concierge_core::TaskId;
 use gpui::{Context, Entity, Subscription, Task};
 
@@ -148,27 +150,37 @@ impl StorageModel {
         true
     }
 
+    /// Takes the trash's one-at-a-time slot: refuses while a deletion runs
+    /// or with no daemon to ask, else clears the last refusal and notice.
+    /// Returns the client to ask, or `None` after saying why not.
+    fn take_trash_slot(&mut self, cx: &mut Context<'_, Self>) -> Option<Client> {
+        let refusal = if self.trashing.is_some() {
+            crate::model::publishing::STILL_RUNNING
+        } else if let Some(client) = self.app.read(cx).client().cloned() {
+            self.refusal = None;
+            self.notice = None;
+            return Some(client);
+        } else {
+            NOT_CONNECTED
+        };
+        self.refusal = Some(refusal.to_string());
+        cx.notify();
+        None
+    }
+
     /// Removes the deleted Task `task` from the Sync server for good, then
     /// measures again. Shares the trash's one-at-a-time slot, so the pane
     /// locks while it runs. Whether the request went out.
+    ///
+    /// The Task is gone either way; a failed measure only leaves the old report
+    /// until the pane asks again.
     pub(crate) fn remove_from_server(&mut self, task: TaskId, cx: &mut Context<'_, Self>) -> bool {
-        if self.trashing.is_some() {
-            self.refusal = Some(crate::model::publishing::STILL_RUNNING.to_string());
-            cx.notify();
-            return false;
-        }
-        let app = self.app.read(cx);
-        let Some(client) = app.client().cloned() else {
-            self.refusal = Some(NOT_CONNECTED.to_string());
-            cx.notify();
+        let Some(client) = self.take_trash_slot(cx) else {
             return false;
         };
-        self.refusal = None;
-        self.notice = None;
+        let app = self.app.read(cx);
         let removed = app.io().run(async move {
             client.remove_from_server(task).await?;
-            // The Task is gone either way; a failed measure only leaves the
-            // old report until the pane asks again.
             Ok::<_, ClientError>(client.storage().await.ok())
         });
         self.trashing = Some(cx.spawn(async move |this, cx| {

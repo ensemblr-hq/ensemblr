@@ -86,6 +86,31 @@ pub(crate) fn kept_level(
     level.filter(|level| entry.levels.contains(level))
 }
 
+/// Returns the Harnesses of `catalogue` that have a model, in
+/// [`HarnessId::ALL`]'s order, and every model in that order, each Harness's
+/// in its providers' order.
+pub(crate) fn by_harness(catalogue: &Catalogue) -> (Vec<HarnessId>, Vec<ModelEntry>) {
+    let entries: Vec<&ModelEntry> = catalogue
+        .groups
+        .iter()
+        .flat_map(|group| &group.models)
+        .collect();
+    let harnesses: Vec<HarnessId> = HarnessId::ALL
+        .into_iter()
+        .filter(|harness| entries.iter().any(|entry| entry.harness == *harness))
+        .collect();
+    let models = harnesses
+        .iter()
+        .flat_map(|harness| {
+            entries
+                .iter()
+                .filter(move |entry| entry.harness == *harness)
+        })
+        .map(|entry| (*entry).clone())
+        .collect();
+    (harnesses, models)
+}
+
 /// A catalogue entry as the picker lists it: Pi's models with their
 /// provider after the name.
 pub(crate) fn picker_model(entry: &ModelEntry, harnesses: &[HarnessId]) -> PickerModel {

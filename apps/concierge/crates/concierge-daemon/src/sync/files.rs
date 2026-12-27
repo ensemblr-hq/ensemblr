@@ -16,7 +16,6 @@
 //! isn't signed in to, syncs no files.
 
 mod blobs;
-mod case;
 mod disk;
 mod error;
 mod locate;
@@ -46,6 +45,7 @@ use self::error::FilesError;
 use crate::registry::{Shared, internal};
 use crate::sync::{self, ServerSession};
 
+pub(super) use blobs::missing;
 pub(crate) use disk::is_leftover;
 pub(crate) use locate::{Located, Locator};
 pub(crate) use outputs::Listing;

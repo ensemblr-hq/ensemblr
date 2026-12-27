@@ -1,7 +1,6 @@
 //! Update feedback while the daemon's current state is being refreshed.
 
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 
 use tokio::sync::Semaphore;
 
@@ -27,7 +26,10 @@ impl WatchGate {
     }
 }
 
-/// Connects `controls` to `endpoint`, letting only its initial watch answer.
+/// Connects `controls` to `endpoint` on `runtime`, driven by the test
+/// context `cx`, letting only its initial watch answer. Returns the semaphore
+/// a permit added to which lets one more watch answer, and the receiver that
+/// gets a message as each watch opens.
 fn delay_refresh(
     controls: &gpui::Entity<super::super::Updates<Fake>>,
     mut endpoint: Fake,
@@ -42,7 +44,7 @@ fn delay_refresh(
     });
     let io = ensemblr_runtime::Io::new(runtime.handle().clone());
     controls.update(cx, |c, cx| c.connect(endpoint, io, cx));
-    watches.recv_timeout(Duration::from_secs(1)).unwrap();
+    watches.recv_timeout(PATIENCE).unwrap();
     wait(cx, |cx| {
         controls.read_with(cx, |c, _| c.available_restart().is_some())
     });
@@ -163,10 +165,7 @@ fn a_save_error_lasts_until_the_preference_changes_or_the_link_drops(
             controls.read_with(cx, |c, _| c.available_restart().is_some())
         });
         controls.update(cx, |c, cx| c.set_automatic(false, cx));
-        assert_eq!(
-            calls.recv_timeout(Duration::from_secs(1)).unwrap(),
-            Call::Mode(false)
-        );
+        assert_eq!(calls.recv_timeout(PATIENCE).unwrap(), Call::Mode(false));
         wait(cx, |cx| controls.read_with(cx, |c, _| !c.model().busy()));
         if lost_reply {
             assert!(controls.read_with(cx, |c, _| c.model().preference_feedback().is_none()));

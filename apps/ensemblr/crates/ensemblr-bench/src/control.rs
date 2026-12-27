@@ -36,6 +36,11 @@ pub(crate) struct Agents(Vec<SessionId>);
 /// daemon's p99 over their calls. A window in which no call was answered
 /// reads as the whole window, so it misses.
 ///
+/// Through `client` it follows the agents and reads the daemon's counts.
+/// `prepared` agents, a soak's, are sent a measured turn; with none it opens
+/// new ones, whose first turn is measured. Either way they are interrupted
+/// before it returns the p99.
+///
 /// # Errors
 ///
 /// An agent that doesn't start, or a status the daemon doesn't give.
@@ -71,33 +76,50 @@ pub(crate) async fn alongside(
     let p99_ms = if after.dispatched > before {
         float(after.dispatch_p99_us) / 1e3
     } else {
-        duration_ms(scenario.load)
+        crate::bench::duration_ms(scenario.load)
     };
     Ok(Measure::new(Budget::ControlP99, p99_ms))
 }
 
-fn duration_ms(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1e3
-}
-
-/// Opens the scenario's agents, round-robin over `workspaces`.
+/// Opens `scenario`'s control agents through `client`, round-robin over
+/// `workspaces`, and returns their Sessions.
+///
+/// # Errors
+///
+/// An agent that doesn't start.
 pub(crate) async fn prepare(
     client: &Client,
     workspaces: &[WorkspaceId],
     scenario: &Scenario,
 ) -> Result<Agents, BenchError> {
+    Ok(Agents(open(client, workspaces, scenario, SCRIPT).await?))
+}
+
+/// Opens an agent for each of `scenario`'s Sessions, round-robin over
+/// `workspaces`, each playing `script`, through `client`. Returns the new
+/// Sessions' ids in the order they were started.
+///
+/// # Errors
+///
+/// An agent that doesn't start.
+pub(crate) async fn open(
+    client: &Client,
+    workspaces: &[WorkspaceId],
+    scenario: &Scenario,
+    script: &str,
+) -> Result<Vec<SessionId>, BenchError> {
     let count =
         scenario.projects * scenario.workspaces_per_project * scenario.sessions_per_workspace;
     let count = usize::try_from(count).unwrap_or(0);
     let mut agents = Vec::with_capacity(count);
     for workspace in workspaces.iter().cycle().take(count) {
         let summary = client
-            .start_session(*workspace, SCRIPT, "go")
+            .start_session(*workspace, script, "go")
             .await
-            .map_err(|error| BenchError::Setup(format!("starting a control agent: {error}")))?;
+            .map_err(|error| BenchError::Setup(format!("starting a {script} agent: {error}")))?;
         agents.push(summary.id);
     }
-    Ok(Agents(agents))
+    Ok(agents)
 }
 
 impl Agents {

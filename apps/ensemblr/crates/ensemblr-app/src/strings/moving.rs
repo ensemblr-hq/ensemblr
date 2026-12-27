@@ -187,7 +187,12 @@ pub(crate) fn cancelled(workspace: &str) -> String {
     tr_with("moving-cancelled", &[("workspace", workspace.into())])
 }
 
-/// What a refusal says, for the dialog's alert and the failure toast.
+/// What a refusal says, for the dialog's alert and the failure toast:
+/// `failure` of the Move of `workspace` to `machine`.
+///
+/// A missing base doesn't ask for a push: the remote had the commit when the
+/// source last fetched, so the target couldn't reach it, or the remote
+/// dropped it.
 pub(crate) fn refused(failure: &MoveFailure, workspace: &str, machine: &str) -> String {
     match failure {
         MoveFailure::Busy { .. } => BUSY_TITLE.to_string(),
@@ -235,11 +240,17 @@ pub(crate) fn refused(failure: &MoveFailure, workspace: &str, machine: &str) -> 
                 ("machine", machine.into()),
             ],
         ),
-        // The remote had the commit when the source last fetched, so pushing
-        // doesn't help: the target couldn't reach it, or the remote dropped it.
         MoveFailure::BaseMissing { .. } => tr_with(
             "moving-refused-base-missing",
             &[("machine", machine.into())],
+        ),
+        MoveFailure::NamesCollide { first, second } => tr_with(
+            "moving-refused-names-collide",
+            &[
+                ("first", first.into()),
+                ("machine", machine.into()),
+                ("second", second.into()),
+            ],
         ),
         MoveFailure::Expired => tr("moving-refused-expired").to_owned(),
         MoveFailure::HashMismatch => tr("moving-refused-hash-mismatch").to_owned(),

@@ -5,7 +5,7 @@ use ensemblr_core::integrations::{
 use super::{IssuesModel, StateKey};
 
 /// Builds a fixture row from `identifier` and `updated_at`; returns the issue.
-fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
+pub(super) fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Linear {
             organization: LinearOrganizationId::new("org"),
@@ -25,6 +25,37 @@ fn issue(identifier: &str, updated_at: &str) -> TrackerIssue {
         account: Some("00000000-0000-0000-0000-000000000001".parse().unwrap()),
         takers: Vec::new(),
         updated_at: updated_at.to_owned(),
+    }
+}
+
+/// The account list of a Machine holding one connected Linear account.
+///
+/// `account` is the account's id. Returns the integrations info the feed
+/// would carry, with every capability on.
+pub(crate) fn one_connected_account(
+    account: ensemblr_core::integrations::IssueAccountId,
+) -> ensemblr_client::integrations::IntegrationsInfo {
+    use ensemblr_client::integrations::{
+        IntegrationsInfo, KeyringState, LinearAccountInfo, TrackerAccountState,
+    };
+    use ensemblr_core::integrations::LinearOrganizationId;
+
+    IntegrationsInfo {
+        kaneo: Vec::new(),
+        keyring: KeyringState::Memory,
+        linear_client_id: true,
+        linear: vec![LinearAccountInfo {
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
+            id: account.linear().unwrap(),
+            organization: LinearOrganizationId::new("org-a"),
+            organization_name: "Acme".to_owned(),
+            url_key: "acme".to_owned(),
+            viewer_id: "user-ada".to_owned(),
+            viewer_name: "Ada".to_owned(),
+            state: TrackerAccountState::Connected,
+        }],
+        infisical: Vec::new(),
+        fleet: None,
     }
 }
 
@@ -66,23 +97,10 @@ fn the_surface_keeps_its_assignee_filter() {
 #[test]
 fn team_and_scope_filters_cycle_back_to_the_bounded_window() {
     let mut model = IssuesModel::default();
-    let mut first = issue("ENG-1", "2026-03-01T00:00:00Z");
-    first.container = Some(
-        TeamRef {
-            id: ensemblr_core::integrations::LinearTeamId::new("team-eng"),
-            key: "ENG".to_owned(),
-        }
-        .into(),
+    model.set_list(
+        vec![team_issue("OPS-1", "OPS"), team_issue("ENG-1", "ENG")],
+        Vec::new(),
     );
-    let mut second = issue("OPS-1", "2026-04-01T00:00:00Z");
-    second.container = Some(
-        TeamRef {
-            id: ensemblr_core::integrations::LinearTeamId::new("team-ops"),
-            key: "OPS".to_owned(),
-        }
-        .into(),
-    );
-    model.set_list(vec![first, second], Vec::new());
 
     let teams = model.team_options();
     assert!(!model.filtered());
@@ -154,6 +172,7 @@ fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
                     id: ContainerId::from(format!("team-{}", key.to_lowercase())),
                     key: key.to_owned(),
                     name: key.to_owned(),
+                    organization: None,
                     states: Vec::new(),
                 })
                 .to_vec(),
@@ -287,6 +306,7 @@ fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {
     row
 }
 
+/// A row cached before names were kept goes by its type.
 #[test]
 fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
     let mut model = IssuesModel::default();
@@ -296,7 +316,6 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
             named("ENG-2", IssueState::Backlog, "Backlog"),
             named("ENG-3", IssueState::Started, "In Progress"),
             named("ENG-4", IssueState::Started, "In Progress"),
-            // A row cached before names were kept goes by its type.
             named("ENG-5", IssueState::Completed, ""),
         ],
         Vec::new(),
@@ -318,11 +337,7 @@ fn the_state_filter_offers_each_state_by_name_in_workflow_order() {
     );
 
     model.state = Some(StateKey::Named("In Progress".to_owned()));
-    let shown: Vec<_> = model
-        .shown()
-        .iter()
-        .map(|issue| issue.identifier.clone())
-        .collect();
+    let shown = shown_ids(&model);
     assert_eq!(shown.len(), 2);
     assert!(shown.iter().all(|id| id == "ENG-3" || id == "ENG-4"));
     assert!(model.filtered());
@@ -349,11 +364,7 @@ fn one_state_two_trackers_spell_differently_is_one_filter() {
         assert_eq!(names, ["All states", "In Review", "To Do"]);
 
         model.state = Some(StateKey::Named("Todo".to_owned()));
-        let mut shown: Vec<_> = model
-            .shown()
-            .iter()
-            .map(|issue| issue.identifier.clone())
-            .collect();
+        let mut shown = shown_ids(&model);
         shown.sort_unstable();
         assert_eq!(shown, ["APP-1", "ENG-1"]);
     }
@@ -371,20 +382,12 @@ fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
     assert_eq!(model.state_options().len(), 3);
 
     model.state = Some(StateKey::Named("Backlog".to_owned()));
-    let shown: Vec<_> = model
-        .shown()
-        .iter()
-        .map(|row| row.identifier.clone())
-        .collect();
+    let shown = shown_ids(&model);
     assert_eq!(shown, ["ENG-2"]);
     model.state = Some(StateKey::Kind {
         kind: IssueState::Backlog,
     });
-    let shown: Vec<_> = model
-        .shown()
-        .iter()
-        .map(|row| row.identifier.clone())
-        .collect();
+    let shown = shown_ids(&model);
     assert_eq!(shown, ["ENG-1"]);
 }
 
@@ -578,7 +581,7 @@ fn shared_team_keys_name_their_organizations_in_the_filter() {
 
 /// The account `n` as the integrations feed names it.
 fn account_id(n: u128) -> ensemblr_core::integrations::IssueAccountId {
-    ensemblr_core::integrations::IssueAccountId::from_uuid(uuid::Uuid::from_u128(n))
+    ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(n)).into()
 }
 
 /// The feed's answer with each of `accounts` in the state given.
@@ -593,18 +596,7 @@ fn info_of(
         linear: accounts
             .iter()
             .map(|(n, state)| LinearAccountInfo {
-                capabilities: ensemblr_core::integrations::IssueCapabilities {
-                    label_filter: true,
-                    assignee_filter: true,
-                    search: true,
-                    create: true,
-                    update_state: true,
-                    container_filter: true,
-                    update_assignee: true,
-                    update_priority: true,
-                    comments: true,
-                    assets: true,
-                },
+                capabilities: all_on(),
                 id: ensemblr_core::integrations::LinearAccountId::from_uuid(uuid::Uuid::from_u128(
                     *n,
                 )),
@@ -632,27 +624,12 @@ fn row_of(n: u128, identifier: &str) -> TrackerIssue {
 /// A model that holds a row, the detail and the filter of each account,
 /// with the open issue and the organization filter on the account 1.
 fn holding_two_accounts() -> IssuesModel {
-    use ensemblr_client::integrations::{IssueDetail, TrackerAccountState::Connected};
+    use ensemblr_client::integrations::TrackerAccountState::Connected;
     let mut model = IssuesModel::default();
     model.set_info(info_of(&[(1, Connected), (2, Connected)]));
     model.set_list(vec![row_of(1, "ONE-1"), row_of(2, "TWO-1")], Vec::new());
     model.filter.account = Some(account_id(1));
-    model.open = Some(super::OpenIssue {
-        account: Some(account_id(1)),
-        identifier: "ONE-1".to_owned(),
-    });
-    model.detail = Some(IssueDetail {
-        due_date: None,
-        issue: row_of(1, "ONE-1"),
-        state_id: "started".to_owned(),
-        state_name: "Started".to_owned(),
-        description: None,
-        comments: Vec::new(),
-        labels: Vec::new(),
-        comments_incomplete: false,
-        cycle: None,
-        branch_name: None,
-    });
+    open_in(&mut model, row_of(1, "ONE-1"));
     model
 }
 
@@ -823,11 +800,7 @@ fn choosing_an_account_narrows_the_rows_to_it() {
     assert_eq!(model.shown().len(), 2, "every account's issues by default");
 
     model.set_account(Some(second));
-    let identifiers: Vec<_> = model
-        .shown()
-        .iter()
-        .map(|row| row.identifier.clone())
-        .collect();
+    let identifiers = shown_ids(&model);
     assert_eq!(identifiers, ["ENG-2"]);
     assert_eq!(model.account_position(), 2);
     model.set_account(None);
@@ -946,6 +919,23 @@ fn two_instances_of_one_name_add_the_host_and_port() {
             kaneo_account(8, "Grace", "https://tasks.example:9443", Some("Team")),
         ]),
         ["Team · tasks.example:8443", "Team · tasks.example:9443"]
+    );
+}
+
+/// A stored address that holds userinfo never puts it in the picker.
+#[test]
+fn two_instances_of_one_name_never_show_an_addresses_userinfo() {
+    assert_eq!(
+        account_labels(vec![
+            kaneo_account(
+                7,
+                "Ada",
+                "https://user:secret@example.org/team",
+                Some("Team")
+            ),
+            kaneo_account(8, "Grace", "https://two.example.test", Some("Team")),
+        ]),
+        ["Team · example.org", "Team · two.example.test"]
     );
 }
 

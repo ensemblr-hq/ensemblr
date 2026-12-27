@@ -1,6 +1,5 @@
 //! How things look in a terminal.
 
-use std::error::Error;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,7 +8,7 @@ use concierge_client::{
     GrantAvailability, GrantStatus, PermissionAnswer, PermissionPrompt, Resolution, TaskInfo,
     TaskStatus,
 };
-use concierge_core::{AccessLevel, ApprovalMode, AskReason, Grant};
+use concierge_core::{ApprovalMode, AskReason, Grant};
 use serde_json::Value;
 
 /// The most characters of a tool's input or output shown on one line.
@@ -28,34 +27,7 @@ const TELLING_FIELDS: [&str; 7] = [
     "description",
 ];
 
-/// An Access level by name, as the glossary spells it.
-pub(crate) const fn access_level(level: AccessLevel) -> &'static str {
-    match level {
-        AccessLevel::Sandboxed => "Sandboxed",
-        AccessLevel::FolderAccess => "Folder access",
-        AccessLevel::HomeAccess => "Home access",
-        AccessLevel::FullAccess => "Full access",
-    }
-}
-
-pub(crate) use ensemblr_base::visible;
-
-/// An error and its sources, one after the other. The daemon's messages
-/// are in it, so it's made [`visible`].
-pub(crate) fn error_chain(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        let cause_text = cause.to_string();
-        // thiserror's `transparent` repeats the inner message.
-        if !text.ends_with(&cause_text) {
-            text.push_str(": ");
-            text.push_str(&cause_text);
-        }
-        source = cause.source();
-    }
-    visible(&text)
-}
+pub(crate) use ensemblr_base::{error_chain, visible};
 
 /// Milliseconds since the Unix epoch, now.
 pub(crate) fn now_millis() -> u64 {
@@ -67,7 +39,10 @@ pub(crate) fn now_millis() -> u64 {
 }
 
 /// The Task list as a table: id, status, Access level, mode, when it was
-/// last active and its title.
+/// last active and its title. How long ago each of `tasks` was active is
+/// counted back from `now`.
+///
+/// Writing to a String can't fail.
 pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
     if tasks.is_empty() {
         return "No Tasks yet. Start one with `concierge chat \"…\"`.\n".to_owned();
@@ -78,7 +53,7 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
         if task.archived {
             status.push_str(", archived");
         }
-        let access = access_level(task.access);
+        let access = task.access.to_string();
         let mode = match task.approval_mode {
             ApprovalMode::Ask => "ask",
             ApprovalMode::Auto => "auto",
@@ -89,7 +64,6 @@ pub(crate) fn task_table(tasks: &[TaskInfo], now: u64) -> String {
             .as_deref()
             .map_or_else(|| "(untitled)".to_owned(), one_line);
         let when = ago(now.saturating_sub(task.last_activity));
-        // Writing to a String can't fail.
         let _infallible = writeln!(
             table,
             "{}  {status:<16}  {access:<13}  {mode:<9}  {when:>8}  {title}",

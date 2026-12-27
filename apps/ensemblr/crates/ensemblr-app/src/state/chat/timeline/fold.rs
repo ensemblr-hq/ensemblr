@@ -4,14 +4,14 @@
 //! sentinels around the window's rows follow ([`SessionTimeline::settle`]),
 //! and the rows the view reads are copied once at the end.
 
-use ensemblr_client::{LiveKind, SessionChange, SessionView, TimelinePage};
+use ensemblr_client::{LiveBlock, LiveKind, SessionChange, SessionView, TimelinePage};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use gpui::{AppContext as _, Context};
 use gpui_component::text::TextViewState;
 
 use super::{Asked, LiveView, SessionTimeline, Shown};
 use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::live::{Block, LiveTail};
+use crate::model::chat::timeline::live::{LiveTail, TAIL_CHARS, tail};
 use crate::model::chat::timeline::window::{CAP, Edge, RowOp, Window};
 use crate::state::chat::render_cache;
 
@@ -332,6 +332,8 @@ impl SessionTimeline {
     }
 
     /// More of block `block`: its text grows, parsed from where it was.
+    ///
+    /// Appends `text`, through `cx`.
     fn grow(&mut self, block: u32, text: &str, cx: &mut Context<'_, Self>) {
         let Some(index) = self.tail.append(block, text) else {
             return;
@@ -340,7 +342,7 @@ impl SessionTimeline {
         else {
             return;
         };
-        live.text = grown.tail().to_owned().into();
+        live.text = tail(&grown.text, TAIL_CHARS).to_owned().into();
         if let Some(view) = &live.view {
             view.update(cx, |view, cx| view.push_str(text, cx));
         }
@@ -370,12 +372,14 @@ impl SessionTimeline {
 }
 
 /// How the live row shows `block`: text and thinking parsed as they grow.
-fn live_view(block: &Block, cx: &mut Context<'_, SessionTimeline>) -> LiveView {
+///
+/// Entities are made in `cx`.
+fn live_view(block: &LiveBlock, cx: &mut Context<'_, SessionTimeline>) -> LiveView {
     let view = matches!(block.kind, LiveKind::Text | LiveKind::Thinking)
         .then(|| cx.new(|cx| TextViewState::markdown(&block.text, cx).selectable(true)));
     LiveView {
         kind: block.kind.clone(),
-        text: block.tail().to_owned().into(),
+        text: tail(&block.text, TAIL_CHARS).to_owned().into(),
         view,
     }
 }

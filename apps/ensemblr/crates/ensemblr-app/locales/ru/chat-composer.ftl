@@ -94,6 +94,8 @@ chat-composer-folder-remote = Папку с этого компьютера не
 
 # A pasted picture that couldn't be kept.
 chat-composer-picture-unkept = Не удалось сохранить вставленное изображение.
+# An attachment refused while its Workspace moves to another Environment.
+chat-composer-switching = Пока рабочее пространство меняет окружение, прикрепить ничего нельзя. Попробуйте снова, когда переключение закончится.
 
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = Ход выполняется, а дополнения ждут его завершения. Отправьте снова позже или нажмите «Отправить сейчас».

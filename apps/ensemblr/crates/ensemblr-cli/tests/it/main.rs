@@ -11,3 +11,4 @@ mod headless;
 mod pipe_over_ssh;
 mod review;
 mod session_modes_cli;
+mod support;

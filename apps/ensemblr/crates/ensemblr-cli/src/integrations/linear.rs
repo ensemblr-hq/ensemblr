@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::Subcommand;
+use ensemblr_base::same_name;
 use ensemblr_client::ClientError;
 use ensemblr_client::integrations::{LinearAccountInfo, LinearScriptKind, TrackerAccountState};
 use ensemblr_core::appimage::scrub_launch;
@@ -296,8 +297,7 @@ fn named<'a>(
     let matching: Vec<&LinearAccountInfo> = accounts
         .iter()
         .filter(|held| {
-            held.organization_name.eq_ignore_ascii_case(typed)
-                || held.url_key.eq_ignore_ascii_case(typed)
+            same_name(&held.organization_name, typed) || held.url_key.eq_ignore_ascii_case(typed)
         })
         .collect();
     match matching.as_slice() {
@@ -361,20 +361,12 @@ mod tests {
         assert_eq!(super::mac_bundle(Path::new("/bin/ensemblr")), None);
     }
 
+    /// A connected Linear account for the tests: `id` makes its account id,
+    /// `name` is its organization's name and `key` both its organization id
+    /// and URL key.
     fn account(id: u128, name: &str, key: &str) -> LinearAccountInfo {
         LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
+            capabilities: ensemblr_core::integrations::IssueCapabilities::LINEAR,
             id: LinearAccountId::from_uuid(uuid::Uuid::from_u128(id)),
             organization: LinearOrganizationId::new(key),
             organization_name: name.to_owned(),
@@ -392,10 +384,12 @@ mod tests {
             account(1, &later, "first"),
             account(2, "Acme", "acme"),
             account(3, "Acme", "acme-eu"),
+            account(4, "Ärzte", "arzte"),
         ];
 
         assert_eq!(named(&accounts, &later).unwrap().url_key, "acme");
         assert_eq!(named(&accounts, "ACME-EU").unwrap().url_key, "acme-eu");
+        assert_eq!(named(&accounts, "ärzte").unwrap().url_key, "arzte");
         assert!(named(&accounts, "acme").is_err());
         assert!(named(&accounts, "nobody").is_err());
     }
@@ -404,25 +398,9 @@ mod tests {
     fn the_table_names_each_organization_and_whether_it_works() {
         assert!(table(&[]).contains("ensemblr linear connect"));
         let account = LinearAccountInfo {
-            capabilities: ensemblr_core::integrations::IssueCapabilities {
-                label_filter: true,
-                assignee_filter: true,
-                search: true,
-                create: true,
-                update_state: true,
-                container_filter: true,
-                update_assignee: true,
-                update_priority: true,
-                comments: true,
-                assets: true,
-            },
-            id: LinearAccountId::from_uuid(uuid::Uuid::nil()),
             organization: LinearOrganizationId::new("org"),
-            organization_name: "Acme".to_owned(),
-            url_key: "acme".to_owned(),
-            viewer_id: "ada".to_owned(),
-            viewer_name: "Ada".to_owned(),
             state: TrackerAccountState::ReconnectRequired,
+            ..account(0, "Acme", "acme")
         };
         let text = table(&[account]);
         assert!(text.contains("Acme (acme)  Ada  connect again"), "{text}");

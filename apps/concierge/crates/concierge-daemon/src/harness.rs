@@ -9,9 +9,9 @@ use ensemblr_codex::{CodexBackend, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_pi::{PiBackend, session_not_found};
 
-use crate::describe::describe;
 use crate::options::Offered;
 use crate::registry::Shared;
+use ensemblr_base::describe;
 
 impl Shared {
     /// What the latest session on `harness` offered.
@@ -164,11 +164,12 @@ async fn start_either<B: Backend>(
                 .start(settings, fallback)
                 .await
                 .map(|session| Box::new(session) as Box<dyn Session>)
-                .map_err(|error| {
-                    Failed::Other(format!(
+                .map_err(|error| match error {
+                    StartError::NotLoggedIn => Failed::NotLoggedIn,
+                    error => Failed::Other(format!(
                         "{first}. Starting it the other way failed too: {}",
                         describe(&error)
-                    ))
+                    )),
                 })
         }
         Err(StartError::NotLoggedIn) => Err(Failed::NotLoggedIn),

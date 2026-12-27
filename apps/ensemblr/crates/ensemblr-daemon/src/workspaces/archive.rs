@@ -26,7 +26,7 @@ use crate::files;
 use crate::git::cli;
 use crate::settings::{self, LayerData};
 use crate::shared::Shared;
-use crate::state::WorkspaceEntry;
+use crate::state::{ProjectEntry, Records, WorkspaceEntry};
 use crate::store::{self, ArchiveRow};
 use crate::{spawn, terminals, workspaces};
 
@@ -50,23 +50,37 @@ pub(super) fn unapplied_prefix(workspace: WorkspaceId) -> String {
     format!("refs/ensemblr/unapplied/{workspace}-")
 }
 
+impl Records {
+    /// `workspace`'s entry and its Project's.
+    ///
+    /// # Errors
+    ///
+    /// [`Failure::UnknownWorkspace`] or [`Failure::UnknownProject`].
+    pub(crate) fn workspace_and_project(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<(&WorkspaceEntry, &ProjectEntry), Failure> {
+        let entry = self
+            .workspaces
+            .get(&workspace)
+            .ok_or(Failure::UnknownWorkspace { workspace })?;
+        let project =
+            self.projects
+                .get(&entry.workspace.project)
+                .ok_or(Failure::UnknownProject {
+                    project: entry.workspace.project,
+                })?;
+        Ok((entry, project))
+    }
+}
+
 /// The Workspace's entry, its Project's checkout and folder slug.
 pub(super) fn current(
     shared: &Shared,
     workspace: WorkspaceId,
 ) -> Result<(WorkspaceEntry, PathBuf, String), Failure> {
     let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    let project =
-        records
-            .projects
-            .get(&entry.workspace.project)
-            .ok_or(Failure::UnknownProject {
-                project: entry.workspace.project,
-            })?;
+    let (entry, project) = records.workspace_and_project(workspace)?;
     Ok((
         entry.clone(),
         project.place.path.clone(),

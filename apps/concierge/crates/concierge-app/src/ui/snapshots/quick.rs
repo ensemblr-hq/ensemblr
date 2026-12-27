@@ -2,16 +2,16 @@
 //! answering, and just opened on a Machine with two Accounts and two
 //! Harnesses, with both pickers beside the box.
 
-use crate::runtime::{self, Io};
-use crate::state::app::{AppState, ListFeed};
+use super::headless_app;
+use super::open_in_root;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::quick_panel::{
     ASKING_HEIGHT, ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
-use concierge_client::{Author, Entry, EntryKind, TaskListEvent, TaskState, Update};
+use concierge_client::{Author, Entry, EntryKind, TaskState, Update};
 use concierge_core::Harness;
-use gpui::{AppContext as _, Entity, Pixels, px, size};
-use gpui_component::{Theme, ThemeMode};
+use gpui::{AppContext as _, Pixels, px, size};
+use gpui_component::ThemeMode;
 use std::path::Path;
 
 use super::{entry, prompt, task_id, tasks};
@@ -87,33 +87,24 @@ fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
 
 /// Opens the Quick panel `height` tall in `scene`, saves it to `path` when
 /// there is one, and answers the height the panel fitted itself to.
+///
+/// A headless window draws again only when a view in it notifies, so the panel
+/// is notified: a scene that changes nothing after the theme would otherwise
+/// keep its first, light frame.
+///
+/// `mode` sets the panel's theme.
 fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<&Path>) -> Pixels {
-    let runtime = runtime::start().unwrap();
-    let io = Io::new(runtime.handle().clone());
-    let mut cx = super::snapshot_app();
-    let app: Entity<AppState> = cx.update(|cx| cx.new(|_| AppState::new(io)));
-    cx.update(|cx| {
-        app.update(cx, |app, cx| {
-            app.show_connected();
-            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks())), cx);
-            if matches!(scene, Panel::Accounts) {
+    let (mut cx, app, _runtime) = headless_app();
+    if matches!(scene, Panel::Accounts) {
+        cx.update(|cx| {
+            app.update(cx, |app, cx| {
                 app.take_in_accounts(&super::accounts::entries(), cx);
                 app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
-            }
+            });
         });
-    });
-    let mut panel = None;
-    let window = cx
-        .open_window(size(px(WIDTH), height), |window, cx| {
-            let view = cx.new(|cx| QuickPanel::new(app.clone(), window, cx));
-            panel = Some(view.clone());
-            cx.new(|cx| gpui::base::Root::new(view, window, cx))
-        })
-        .unwrap();
-    let panel = panel.unwrap();
-    cx.update(|cx| {
-        Theme::change(mode, None, cx);
-        cx.refresh_windows();
+    }
+    let (panel, window) = open_in_root(&mut cx, size(px(WIDTH), height), mode, |window, cx| {
+        cx.new(|cx| QuickPanel::new(app.clone(), window, cx))
     });
     if matches!(scene, Panel::Attaching) {
         cx.update(|cx| {
@@ -159,18 +150,15 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
         });
     }
     if matches!(scene, Panel::Long) {
-        cx.update_window(window.into(), |_, window, cx| {
+        cx.update_window(window, |_, window, cx| {
             panel.update(cx, |panel, cx| panel.type_text(LONG_QUESTION, window, cx));
         })
         .unwrap();
     }
-    // A headless window draws again only when a view in it notifies, so a
-    // scene that changes nothing after the theme keeps its first, light
-    // frame without this.
     cx.update(|cx| panel.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     if let Some(path) = path {
-        let image = cx.capture_screenshot(window.into()).unwrap();
+        let image = cx.capture_screenshot(window).unwrap();
         super::save(&image, path);
     }
     cx.update(|cx| panel.read(cx).fitted_height())

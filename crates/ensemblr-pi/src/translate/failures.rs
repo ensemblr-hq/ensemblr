@@ -146,9 +146,15 @@ pub(super) fn assistant_failure(message: &Value) -> Option<HarnessFailure> {
 /// when the text has no more specific match.
 fn provider_kind(error: &str, fallback: FailureKind) -> FailureKind {
     let error = error.to_ascii_lowercase();
-    if ["401", "unauthorized", "api key", "api_key"]
-        .iter()
-        .any(|sign| error.contains(sign))
+    let has_status = |status: &str| {
+        error
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| word == status)
+    };
+    if has_status("401")
+        || ["unauthorized", "api key", "api_key"]
+            .iter()
+            .any(|sign| error.contains(sign))
     {
         FailureKind::NotSignedIn
     } else if fallback == FailureKind::Other
@@ -170,9 +176,7 @@ fn provider_kind(error: &str, fallback: FailureKind) -> FailureKind {
     ]
     .iter()
     .any(|sign| error.contains(sign))
-        || error
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|word| word == "429")
+        || has_status("429")
     {
         FailureKind::RateLimit
     } else {

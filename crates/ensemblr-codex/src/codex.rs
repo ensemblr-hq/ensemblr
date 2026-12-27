@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, RunOptions,
-    Wrapper, ask,
+    Wrapper, ask, wrapped_command,
 };
 use tokio::process::Command;
 
@@ -99,25 +99,7 @@ impl Codex {
     /// variables, and the wrapper's variables on top. Arguments added to it
     /// go to `codex`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
-        let mut command = match wrapper {
-            Some(wrapper) => {
-                let mut command = Command::new(&wrapper.program);
-                command.args(&wrapper.arguments).arg(&self.program);
-                command
-            }
-            None => Command::new(&self.program),
-        };
-        command.envs(self.environment.iter().map(|(name, value)| (name, value)));
-        ensemblr_base::appimage::scrub(command.as_std_mut());
-        if let Some(wrapper) = wrapper {
-            command.envs(
-                wrapper
-                    .environment
-                    .iter()
-                    .map(|(name, value)| (name, value)),
-            );
-        }
-        command
+        wrapped_command(&self.program, &self.environment, wrapper, &[])
     }
 
     /// The version `codex --version` reports, such as `codex-cli 0.163.0`.

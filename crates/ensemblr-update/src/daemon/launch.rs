@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ensemblr_base::update::{UpdateBlocked, UpdateState};
+use ensemblr_socket::local::{DataLock, SocketLock};
 
 use super::exec::Launch;
 use super::self_check::inspect_report;
@@ -28,6 +29,20 @@ pub(super) struct Installation {
     pub(super) config: Config,
     pub(super) owner: Option<Owner>,
     extracted: bool,
+}
+
+/// Replaces the daemon using `relaunch`. Failed exec recovery takes the
+/// original socket lock first and then the data lock, without waiting.
+///
+/// # Errors
+///
+/// The daemon could not replace itself or safely recover the update.
+pub fn relaunch_update(relaunch: Relaunch) -> io::Result<()> {
+    relaunch.run(|socket, data| {
+        let socket = SocketLock::take(socket).map_err(io::Error::other)?;
+        let data = DataLock::take(data).map_err(io::Error::other)?;
+        Ok((socket, data))
+    })
 }
 
 #[derive(Debug)]

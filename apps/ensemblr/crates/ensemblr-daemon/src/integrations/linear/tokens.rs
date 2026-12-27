@@ -189,11 +189,7 @@ async fn after_asking(
     fleet: Option<ensemblr_core::fleet::MachineKey>,
     asked: ensemblr_core::fleet::refresh::Asked,
 ) -> Result<Token, Problem> {
-    let guard = if fleet.is_some() {
-        Some(shared.fleet.items.lock().await)
-    } else {
-        None
-    };
+    let guard = lock_items(shared, fleet).await;
     if crate::fleet::items::me(shared) != fleet {
         return Err(Problem::NotConnected);
     }
@@ -238,6 +234,20 @@ async fn after_asking(
     renewal.run(shared, asked).await
 }
 
+/// `shared`'s Fleet item lock when this Machine is in a Fleet, as `fleet`'s
+/// key says, for the caller to hold over its reads and writes of a shared
+/// account; nothing to hold outside one.
+async fn lock_items(
+    shared: &Shared,
+    fleet: Option<ensemblr_core::fleet::MachineKey>,
+) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+    if fleet.is_some() {
+        Some(shared.fleet.items.lock().await)
+    } else {
+        None
+    }
+}
+
 /// What one refresh started from; token Debug is redacted.
 struct Renewal {
     account: LinearAccountId,
@@ -266,11 +276,7 @@ impl Renewal {
         match oauth::refresh(&endpoints, &self.client_id, &self.refresh).await {
             Ok(tokens) => self.store(shared, tokens).await,
             Err(LinearError::InvalidGrant | LinearError::Denied) => {
-                let _guard = if self.fleet.is_some() {
-                    Some(shared.fleet.items.lock().await)
-                } else {
-                    None
-                };
+                let _guard = lock_items(shared, self.fleet).await;
                 if let Some(newer) = self.newer(shared).await? {
                     return Ok(newer);
                 }
@@ -304,11 +310,7 @@ impl Renewal {
     /// # Errors
     /// Returns removal, keyring or storage problems.
     async fn store(self, shared: &Arc<Shared>, tokens: Tokens) -> Result<Token, Problem> {
-        let guard = if self.fleet.is_some() {
-            Some(shared.fleet.items.lock().await)
-        } else {
-            None
-        };
+        let guard = lock_items(shared, self.fleet).await;
         if let Some(newer) = self.newer(shared).await? {
             return Ok(newer);
         }
@@ -340,6 +342,7 @@ impl Renewal {
 }
 
 /// Marks a refused `account` of `shared` after `asked`, returning its problem.
+/// The apps hear of it only when the account wasn't marked so already.
 fn refused(
     shared: &Shared,
     account: LinearAccountId,
@@ -347,10 +350,9 @@ fn refused(
 ) -> Problem {
     match refresh_step(asked, true) {
         RefreshStep::Wait => {
-            if let Err(error) = accounts::wait_for_fleet(shared, account) {
-                tracing::warn!(%error, "couldn't mark a waiting Linear account");
+            if accounts::wait_for_fleet(shared, account) {
+                crate::integrations::feed::changed(shared);
             }
-            crate::integrations::feed::changed(shared);
             Problem::WaitingForFleet
         }
         RefreshStep::Refresh | RefreshStep::ReconnectRequired => {

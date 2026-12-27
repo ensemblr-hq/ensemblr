@@ -8,6 +8,7 @@ use concierge_client::{
     Client, ConnectorChangeSpec, ConnectorInfo, ConnectorScope, ConnectorStatus, ConnectorsReport,
 };
 use concierge_core::{ConnectorName, ConnectorOrigin, ConnectorSetting, Harness};
+use ensemblr_base::same_name;
 
 use crate::automation::AutomationRef;
 use crate::project::ProjectRef;
@@ -86,31 +87,39 @@ pub(crate) struct ScopeArgs {
 }
 
 impl ScopeArgs {
-    /// These flags, or `other`'s where these name nothing, so
+    /// The one scope flag given before or after the subcommand, so
     /// `connectors --task T set …` and `connectors set … --task T` agree.
-    fn or(self, other: Self) -> Self {
-        Self {
-            project: self.project.or(other.project),
-            automation: self.automation.or(other.automation),
-            task: self.task.or(other.task),
+    ///
+    /// `other` holds the flags at the other place. Returns whichever of the
+    /// two names a scope, or neither.
+    ///
+    /// # Errors
+    ///
+    /// Both name one, which would drop the second.
+    fn merge(self, other: Self) -> Result<Self, CliError> {
+        match (self.is_named(), other.is_named()) {
+            (true, true) => Err(CliError::Usage(
+                "name only one of --project, --automation and --task".to_owned(),
+            )),
+            (false, _) => Ok(other),
+            (true, false) => Ok(self),
         }
     }
 
+    /// Whether a scope flag was given.
+    fn is_named(&self) -> bool {
+        self.project.is_some() || self.automation.is_some() || self.task.is_some()
+    }
+
     /// The scope these name, looking each one up.
+    ///
+    /// `client` asks the daemon. Returns the scope, the defaults when no
+    /// flag names one.
+    ///
+    /// # Errors
+    ///
+    /// Nothing matches what was typed, or the daemon refuses.
     async fn resolve(&self, client: &Client) -> Result<ConnectorScope, CliError> {
-        let named = [
-            self.project.is_some(),
-            self.automation.is_some(),
-            self.task.is_some(),
-        ]
-        .into_iter()
-        .filter(|named| *named)
-        .count();
-        if named > 1 {
-            return Err(CliError::Usage(
-                "name only one of --project, --automation and --task".to_owned(),
-            ));
-        }
         if let Some(project) = &self.project {
             Ok(ConnectorScope::Project {
                 project: project.resolve(client).await?,
@@ -146,7 +155,13 @@ struct Picked {
     known: bool,
 }
 
-/// Lists the Connectors, or changes one and shows what it now is.
+/// Lists the Connectors, or changes one and shows what it now is. `args` picks
+/// the scope and the operation, which `client` asks the daemon to carry out.
+///
+/// # Errors
+///
+/// The scope or a name can't be resolved, a setting isn't one, or the daemon
+/// can't be asked or refuses.
 pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<(), CliError> {
     match args.command {
         None => {
@@ -156,7 +171,7 @@ pub(crate) async fn connectors(client: &Client, args: ConnectorsArgs) -> Result<
             Ok(())
         }
         Some(ConnectorsCommand::Set(set)) => {
-            let scope = args.scope.or(set.scope).resolve(client).await?;
+            let scope = args.scope.merge(set.scope)?.resolve(client).await?;
             let (target, setting) = parse_words(&set.words, set.others)?;
             set_one(client, scope, target, setting, set.unseen).await
         }
@@ -268,12 +283,18 @@ const SUGGESTIONS: usize = 3;
 /// whole name in any case, then its title in any case. A name nothing
 /// matches is refused as a typo, with the closest titles, unless `unseen`
 /// takes it for a Connector of another Machine that could have it.
+///
+/// Returns the name and whether this computer has seen it.
+///
+/// # Errors
+///
+/// Nothing matches and `unseen` doesn't take it, or several match.
 fn pick_name(catalog: &ConnectorsReport, typed: &str, unseen: bool) -> Result<Picked, CliError> {
     let typed = typed.trim();
     let tests: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == typed,
-        &|name| name.eq_ignore_ascii_case(typed),
-        &|name| title_of(name).eq_ignore_ascii_case(typed),
+        &|name| same_name(name, typed),
+        &|name| same_name(ConnectorName::title_of(name), typed),
     ];
     for test in tests {
         let matching: Vec<&str> = catalog
@@ -344,7 +365,7 @@ fn closest(catalog: &ConnectorsReport, typed: &str) -> Vec<String> {
         .connectors
         .iter()
         .filter_map(|info| {
-            let title = title_of(&info.name).to_lowercase();
+            let title = ConnectorName::title_of(&info.name).to_lowercase();
             let name = info.name.to_lowercase();
             let distance = distance(&typed, &title).min(distance(&typed, &name));
             let contains = title.contains(&typed) || (!title.is_empty() && typed.contains(&title));
@@ -356,7 +377,7 @@ fn closest(catalog: &ConnectorsReport, typed: &str) -> Vec<String> {
         .into_iter()
         .take(SUGGESTIONS)
         .map(|(_, name)| {
-            let title = title_of(name);
+            let title = ConnectorName::title_of(name);
             if title == name {
                 render::visible(name)
             } else {
@@ -428,16 +449,6 @@ pub(crate) fn limit_to(names: &[String]) -> Vec<ConnectorChangeSpec> {
             setting: Some(ConnectorSetting::Off),
         }])
         .collect()
-}
-
-/// The title of a Connector by name, or the name when it isn't valid.
-fn title_of(name: &str) -> &str {
-    // `ConnectorName::title` borrows from the name it holds, so work on the
-    // text itself.
-    ConnectorName::new(name).map_or(name, |valid| {
-        let start = name.len().saturating_sub(valid.title().len());
-        name.get(start..).unwrap_or(name)
-    })
 }
 
 /// What a scope is called in a sentence: `None` for the defaults.
@@ -531,8 +542,13 @@ fn listing(report: &ConnectorsReport, scope: ConnectorScope, tools: bool) -> Str
     text
 }
 
-/// One Connector's lines: title, what it is and whether it works, and the
-/// settings.
+/// Appends one Connector's lines to `text`: title, what it is and whether it
+/// works, and the settings. `info` is the Connector, `report` what each layer
+/// says, `scope` the layer asked about, and `tools` adds a line per tool.
+///
+/// Below the defaults it also says what the layers below give: the defaults,
+/// or for a Task its Automation's or its Project's say over them. Writing to a
+/// `String` can't fail, so each write's result is dropped.
 fn block(
     text: &mut String,
     info: &ConnectorInfo,
@@ -540,8 +556,7 @@ fn block(
     scope: ConnectorScope,
     tools: bool,
 ) {
-    // Writing to a String can't fail.
-    let title = title_of(&info.name);
+    let title = ConnectorName::title_of(&info.name);
     if title == info.name {
         let _infallible = writeln!(text, "{}", render::visible(title));
     } else {
@@ -560,8 +575,6 @@ fn block(
         tool_count(info.tools.len())
     );
     if let Some(noun) = scope_noun(scope) {
-        // What the layers below give: the defaults, or for a Task its
-        // Automation's or its Project's say over them.
         let _infallible = writeln!(text, "  Without a choice here: {}", info.inherited);
         let said = match says(report, &info.name) {
             Says::Named(setting) => setting.to_string(),

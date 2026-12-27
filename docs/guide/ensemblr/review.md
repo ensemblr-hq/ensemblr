@@ -115,7 +115,7 @@ A thread's buttons depend on who wrote it:
 | Yours or an agent's | **Reply**, **Resolve**, **Add to chat**, and **Delete** on your own |
 | GitHub's | **Open on GitHub**, **Add to chat** |
 
-A resolved thread collapses to one line, **Resolved by** whoever resolved it, with **Reopen**. A comment whose line has moved out from under it is marked **Outdated**. Ensemblr relocates a comment when the file changes around it.
+A resolved thread collapses to one line. Yours or an agent's says **Resolved by** whoever resolved it and has **Reopen**; GitHub's says **Resolved**. A comment whose line has moved out from under it is marked **Outdated**. Ensemblr relocates a comment when the file changes around it.
 
 **Add to chat** attaches the thread to the composer as a Markdown document. **Add All Comments to Chat** (in the **File** menu and the **Checks** tab) attaches the unresolved threads, at most ten; when there are more, it says how many it took. Sessions and the composer are covered in [Sessions](sessions.md).
 

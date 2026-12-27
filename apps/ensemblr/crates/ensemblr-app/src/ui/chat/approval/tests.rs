@@ -2,6 +2,7 @@
 //! one at a time, and only by its buttons.
 
 use ensemblr_core::permission::ApprovalAnswer;
+use ensemblr_ui::test_support::draw as drawn;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::ApprovalCard;
@@ -57,7 +58,6 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     let shown = window.update(|_, cx| shown(card.read(cx), cx));
     assert_eq!(shown, Some(("perm-5".to_owned(), 0, 2)));
 
-    // An answer is on its way: nothing else goes out meanwhile.
     window.update(|_, cx| {
         card.update(cx, |card, cx| {
             card.answering = Some("perm-5".to_owned());
@@ -66,8 +66,8 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
     });
     window.update(|_, cx| {
         let card = card.read(cx);
-        assert_eq!(card.sent().len(), 0);
-        assert_eq!(card.answering(), Some("perm-5"));
+        assert_eq!(card.sent.len(), 0);
+        assert_eq!(card.answering.as_deref(), Some("perm-5"));
     });
 }
 
@@ -110,9 +110,32 @@ fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut Test
     });
     window.update(|_, cx| {
         let card = card.read(cx);
-        assert_eq!(card.answering(), None, "the buttons aren't locked");
-        assert!(card.failed, "the card says it wasn't sent");
-        assert_eq!(card.sent(), [("perm-5".to_owned(), ApprovalAnswer::Allow)]);
+        assert_eq!(card.answering.as_deref(), None, "the buttons aren't locked");
+        assert!(card.unsent("perm-5"), "the card says it wasn't sent");
+        assert_eq!(card.sent, [("perm-5".to_owned(), ApprovalAnswer::Allow)]);
+    });
+}
+
+#[gpui::test]
+fn a_request_resolved_elsewhere_takes_its_not_sent_note_with_it(cx: &mut TestAppContext) {
+    let (card, window) = card(fixtures::approvals(), cx);
+    window.update(|_, cx| {
+        card.update(cx, |card, cx| press(card, ApprovalAnswer::Allow, cx));
+    });
+    let timeline = card.read_with(window, |card, _| card.timeline.clone());
+    timeline.update(window, |timeline, cx| {
+        let mut detail = timeline.detail().expect("detail").clone();
+        detail.approvals.remove(0);
+        timeline.set_detail(detail, cx);
+    });
+    window.run_until_parked();
+
+    window.update(|_, cx| {
+        let next = shown(card.read(cx), cx).expect("the next request").0;
+        assert!(
+            !card.read(cx).unsent(&next),
+            "no answer of this one was sent"
+        );
     });
 }
 
@@ -141,13 +164,6 @@ fn rooted(
     (made.expect("the window built its card"), window)
 }
 
-fn drawn(window: &mut VisualTestContext) {
-    window.run_until_parked();
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
-}
-
 #[gpui::test]
 fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut TestAppContext) {
     let (card, window) = rooted(fixtures::approvals(), cx);
@@ -169,26 +185,14 @@ fn tab_goes_from_the_approval_card_to_an_answer_which_wears_the_ring(cx: &mut Te
     );
 }
 
-/// Clicks the shown request's Allow button with `count` in `window`.
+/// Clicks the Allow button of `request`, the shown one, in `window` as the
+/// `count`th click of a run.
 fn click_allow(request: &str, count: usize, window: &mut VisualTestContext) {
     window.update(|window, cx| window.draw(cx).clear(cx));
     let position = ensemblr_ui::probe::bounds(&format!("approval-allow-{request}"))
         .expect("Allow is drawn")
         .center();
-    window.simulate_event(gpui::MouseDownEvent {
-        position,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: count,
-        first_mouse: false,
-    });
-    window.simulate_event(gpui::MouseUpEvent {
-        position,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: count,
-    });
-    window.run_until_parked();
+    ensemblr_ui::test_support::click_as(position, count, window);
 }
 
 #[gpui::test]
@@ -204,7 +208,7 @@ fn a_double_click_never_answers_the_replacement_request(cx: &mut TestAppContext)
     window.run_until_parked();
     let next = window.update(|_, cx| shown(card.read(cx), cx).expect("next").0);
     click_allow(&next, 2, window);
-    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 1);
+    assert_eq!(card.read_with(window, |card, _| card.sent.len()), 1);
     click_allow(&next, 1, window);
-    assert_eq!(card.read_with(window, |card, _| card.sent().len()), 2);
+    assert_eq!(card.read_with(window, |card, _| card.sent.len()), 2);
 }

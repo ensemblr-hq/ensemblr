@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use super::{Output, Translator};
 use crate::wire;
 
-const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
+pub(super) const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
 
-fn translator() -> Translator {
+/// Returns a translator attached to [`THREAD`] with full access.
+pub(super) fn translator() -> Translator {
     let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
     translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
     translator
@@ -82,7 +83,7 @@ fn only_a_running_turn_takes_a_steer() {
     ));
     turn(&mut translator, "turn/started", "t1", "inProgress");
     let (_, request) = translator.steer("more").unwrap().unwrap();
-    let steered = translator.steered("more");
+    let steered = translator.replay("more");
 
     assert_eq!(request["method"], "turn/steer");
     assert_eq!(

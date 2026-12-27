@@ -6,7 +6,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::PATIENCE;
+use crate::support::{PATIENCE, Running};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -14,20 +14,8 @@ use std::time::Duration;
 
 use ensemblr_client::{Client, ClientError, connect_or_start};
 use ensemblr_core::paths::Places;
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::Pid;
 use tokio::time::{Instant, sleep, timeout};
-
-/// Ends a daemon the test started, should the test fail before it stops
-/// it: the daemon has a session of its own and would outlive the test.
-struct Running(Option<Pid>);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _gone = kill_process(pid, Signal::TERM);
-        }
-    }
-}
 
 /// Starts `daemon` at `places` as the client `name` does, then keeps
 /// connecting until the daemon answers. The client gives up on a daemon it

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_client::SessionState;
-use ensemblr_core::HarnessId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
+use ensemblr_core::{HarnessId, WorktreeId};
 use ensemblr_ui::timeline::{Column, Entry, Line, ToolKind};
 use gpui::{
     AnyElement, App, Div, Entity, Global, IntoElement as _, ParentElement as _, Styled as _,
@@ -123,8 +123,9 @@ fn with_copied(built: &Built, seq: TimelineSeq) -> Vec<Line> {
         .collect()
 }
 
-/// The live row's lines: the blocks still being written, then the working
-/// row while the turn runs.
+/// The live row's lines: the blocks `timeline` is still writing, read through
+/// `cx`, then the working row while the turn runs, naming the running call from
+/// `built`. Returns the lines.
 pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line> {
     let read = timeline.read(cx);
     let blocks: Vec<LiveBlock<'_>> = read
@@ -136,16 +137,14 @@ pub(super) fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) 
         })
         .collect();
     let state = state(read, cx);
-    let under_way = state
-        .filter(crate::model::workspaces::in_turn)
-        .map(|state| UnderWay {
-            state,
-            call: running_call(built),
-            elapsed: started(read).map(|at| {
-                let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-                Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
-            }),
-        });
+    let under_way = state.filter(SessionState::in_turn).map(|state| UnderWay {
+        state,
+        call: running_call(built),
+        elapsed: started(read).map(|at| {
+            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+            Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
+        }),
+    });
     let root = root(read, cx);
     live_lines(&blocks, under_way, root.as_deref())
 }
@@ -171,30 +170,24 @@ fn started(timeline: &SessionTimeline) -> Option<i64> {
 
 /// Where `timeline`'s Session is: from its summary, or the summaries the
 /// app keeps.
+/// `cx` reads the app.
 pub(super) fn state(timeline: &SessionTimeline, cx: &App) -> Option<SessionState> {
-    timeline
-        .summary()
-        .map(|summary| summary.state)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.state))
+    summary_of(timeline, cx, |summary| summary.state)
 }
 
 /// The Harness of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn agent(timeline: &SessionTimeline, cx: &App) -> Option<HarnessId> {
-    timeline
-        .summary()
-        .map(|summary| summary.harness)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.harness))
+    summary_of(timeline, cx, |summary| summary.harness)
 }
 
 /// The Workspace of `timeline`'s Session.
+/// `cx` reads the app.
 pub(super) fn workspace(
     timeline: &SessionTimeline,
     cx: &App,
 ) -> Option<ensemblr_core::WorkspaceId> {
-    timeline
-        .summary()
-        .map(|summary| summary.workspace)
-        .or_else(|| summary_of(timeline, cx, |summary| summary.workspace))
+    summary_of(timeline, cx, |summary| summary.workspace)
 }
 
 /// The worktree of `timeline`'s Workspace, once its detail came.
@@ -207,6 +200,12 @@ pub(super) fn root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
 
 /// The folder of `timeline`'s Child worktree, if its summary and path are in `cx`.
 pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf> {
+    child(timeline, cx).map(|(_, folder)| folder)
+}
+
+/// Returns `timeline`'s Child worktree and its folder, if its summary and path
+/// are in `cx`.
+pub(super) fn child(timeline: &SessionTimeline, cx: &App) -> Option<(WorktreeId, PathBuf)> {
     let app = app(cx)?;
     let store = app.read(cx).store();
     let session = store
@@ -214,18 +213,20 @@ pub(super) fn child_root(timeline: &SessionTimeline, cx: &App) -> Option<PathBuf
         .get(&timeline.session())
         .or_else(|| timeline.summary())?;
     let workspace = store.workspace(session.workspace)?;
-    crate::model::worktree_marks::of_session(workspace, session)?
-        .path
-        .clone()
+    let child = crate::model::worktree_marks::of_session(workspace, session)?;
+    Some((child.id, child.path.clone()?))
 }
 
-/// Reads `read` off the summary the app keeps of `timeline`'s Session, when
-/// the app has one: `None` without an app or a summary.
+/// Reads `read` off the summary `timeline` keeps of its Session, else off the
+/// app's in `cx`: `None` when neither has one.
 pub(super) fn summary_of<T>(
     timeline: &SessionTimeline,
     cx: &App,
     read: impl FnOnce(&ensemblr_client::SessionSummary) -> T,
 ) -> Option<T> {
+    if let Some(summary) = timeline.summary() {
+        return Some(read(summary));
+    }
     app(cx).and_then(|app| {
         app.read(cx)
             .store()
@@ -235,13 +236,11 @@ pub(super) fn summary_of<T>(
     })
 }
 
-/// The turn that runs now, if one does: the last one, while the Session
-/// in `state` works or waits for the user.
+/// The turn that runs now, if one does: the last one of `timeline`, while the
+/// Session in `state` works or waits for the user, or, with no `state`, while
+/// `timeline` has live blocks. Returns its number.
 pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
-    let running = state.map_or_else(
-        || !timeline.live().is_empty(),
-        |state| crate::model::workspaces::in_turn(&state),
-    );
+    let running = state.map_or_else(|| !timeline.live().is_empty(), |state| state.in_turn());
     running
         .then(|| {
             timeline.rows().iter().rev().find_map(|row| match row {

@@ -36,7 +36,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use ensemblr_core::timeline::TimelineSeq;
-use ensemblr_ui::clock::{self, Clock};
+use ensemblr_ui::clock;
 use ensemblr_ui::timeline::rail::{Place, Rail, Step};
 use ensemblr_ui::timeline::{Column, Entry};
 use ensemblr_ui::tooltip::Tipped as _;
@@ -63,10 +63,6 @@ use crate::ui::chat::view::ChatTabsView as ChatTabs;
 
 /// How far above the timeline's bottom Jump to latest sits.
 const JUMP_INSET: f32 = ensemblr_ui::space::STACK;
-
-/// How often what shows the time draws again: a Subagent at work, the
-/// working row, a rate limit's countdown.
-const TICK: Duration = Duration::from_secs(1);
 
 /// What draws a row in a test that needs rows of a known height.
 #[cfg(test)]
@@ -161,11 +157,6 @@ impl TimelineView {
         self
     }
 
-    /// The chat tabs showing this view, when it has any.
-    fn chat(&self) -> Option<&WeakEntity<ChatTabs>> {
-        self.chat.as_ref()
-    }
-
     /// The view drawing each row with `render_row`, for the tests that
     /// need rows of a known height.
     #[cfg(test)]
@@ -189,6 +180,7 @@ impl TimelineView {
 
     /// Lays the rows' lines out again when what they show changed, and
     /// measures again each row whose lines changed.
+    /// `cx` reads the timeline and the app.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
@@ -210,7 +202,7 @@ impl TimelineView {
             return;
         }
         let state = row::state(timeline, cx);
-        let root = row::root(timeline, cx);
+        let root = row::child_root(timeline, cx).or_else(|| row::root(timeline, cx));
         let facts = Facts {
             store,
             running: row::running_turn(timeline, state),
@@ -252,20 +244,25 @@ impl TimelineView {
     }
 
     /// Asks which files the calls edit git leaves out, once the timeline
-    /// changed and its worktree is known.
+    /// changed and its worktree is known. A Session in a Child worktree has its
+    /// files there, outside the Workspace's worktree. `cx` reads the timeline
+    /// and runs the question.
     fn ask_ignored(&mut self, cx: &mut Context<'_, Self>) {
         let timeline = self.timeline.read(cx);
         let revision = timeline.revision();
         if self.ignored.seen == Some(revision) {
             return;
         }
-        let (Some(workspace), Some(root)) = (row::workspace(timeline, cx), row::root(timeline, cx))
+        let (root, child) = (row::root(timeline, cx), row::child(timeline, cx));
+        let whole = root.is_some();
+        let Some(workspace) = row::workspace(timeline, cx).filter(|_| whole || child.is_some())
         else {
             return;
         };
         let edited = lines::edited(timeline.rows());
-        self.ignored.seen = Some(revision);
-        self.ignored.ask(edited, (workspace, &root), cx);
+        self.ignored.seen = whole.then_some(revision);
+        self.ignored
+            .ask(edited, workspace, (root.as_deref(), child.as_ref()), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.
@@ -282,29 +279,18 @@ impl TimelineView {
         });
     }
 
-    /// Draws again in a second while something on screen shows the time
-    /// and the clock runs.
+    /// Draws again in a second while something on screen shows the time:
+    /// a line that says it, a turn under way, or a rate limit that hasn't
+    /// reset. `cx` is the timeline's context.
     fn keep_time(&mut self, cx: &mut Context<'_, Self>) {
-        let frozen = matches!(cx.try_global::<Clock>(), Some(Clock::Frozen(_)));
         let now = clock::now_ms(cx);
         let timeline = self.timeline.read(cx);
-        let working =
-            row::state(timeline, cx).is_some_and(|state| crate::model::workspaces::in_turn(&state));
+        let working = row::state(timeline, cx).is_some_and(|state| state.in_turn());
         let counting = self.built.lines.iter().any(|line| {
             matches!(&line.entry, Entry::Failure(failure) if failure.resets_at.is_some_and(|at| at > now))
         });
-        let ticks = !frozen && (self.built.timed || working || counting);
-        if !ticks {
-            self.tick = None;
-        } else if self.tick.is_none() {
-            self.tick = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(TICK).await;
-                let _gone = this.update(cx, |this, cx| {
-                    this.tick = None;
-                    cx.notify();
-                });
-            }));
-        }
+        let timed = self.built.timed || working || counting;
+        clock::every_second(self, |view| &mut view.tick, timed, cx);
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {

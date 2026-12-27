@@ -2,6 +2,8 @@
 //! uses: the daemon's unit template, the app's desktop entry and its icon.
 //! Nothing here touches the disk.
 
+use ensemblr_desktop::login::xdg::quoted_exec_argument;
+
 /// In everything the AppImage writes. Uninstalling removes only files that
 /// carry it, and a start rewrites only those on its own.
 pub(super) const MARKER: &str = "Installed by the Concierge AppImage";
@@ -240,7 +242,12 @@ fn without_field_codes(line: &str) -> String {
     format!("Exec={}", kept.join(" "))
 }
 
-/// `line` with its `Exec` pointed at the AppImage; any other line as it is.
+/// `line` with its `Exec` pointed at `target`'s AppImage; any other line as it
+/// is.
+///
+/// # Errors
+///
+/// [`UnknownProgram`] when `Exec` names a program the AppImage doesn't hold.
 fn exec_line(line: &str, target: Target<'_>) -> Result<String, UnknownProgram> {
     let Some(command) = line.strip_prefix("Exec=") else {
         return Ok(line.to_owned());
@@ -265,7 +272,7 @@ fn exec_line(line: &str, target: Target<'_>) -> Result<String, UnknownProgram> {
     let arguments = arguments.map_or_else(String::new, |rest| format!(" {rest}"));
     Ok(format!(
         "Exec={prefix}{}{subcommand}{arguments}",
-        desktop_quoted(target.path)
+        quoted_exec_argument(target.path)
     ))
 }
 
@@ -279,26 +286,6 @@ fn systemd_quoted(path: &str) -> String {
             '"' => out.push_str("\\\""),
             '%' => out.push_str("%%"),
             '$' => out.push_str("$$"),
-            other => out.push(other),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// `path` as one argument of a desktop entry's `Exec`. The specification
-/// quotes first, then escapes the result as a string value, so a backslash
-/// in the path ends up as four.
-fn desktop_quoted(path: &str) -> String {
-    let mut out = String::from('"');
-    for character in path.chars() {
-        match character {
-            '"' | '`' | '$' => {
-                out.push_str("\\\\");
-                out.push(character);
-            }
-            '\\' => out.push_str("\\\\\\\\"),
-            '%' => out.push_str("%%"),
             other => out.push(other),
         }
     }

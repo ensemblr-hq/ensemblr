@@ -1,6 +1,6 @@
 //! `just ui-snapshots` for Ensemblr (phase 7 §4; ADR 0116): every scene at
 //! every size in `ensemblr_ui::snapshots::SIZES`, light and dark, in both
-//! chromes, through `ensemblr_ui::snapshots::shoot`, into
+//! chromes, through `ensemblr_ui::snapshots::shoot_with`, into
 //! `target/ui-snapshots/ensemblr/` (phase 7, Builder A runs it; each part
 //! lists its scenes in its own file beside this one).
 
@@ -11,7 +11,7 @@ mod automations;
 mod board;
 pub(crate) mod chat;
 mod control;
-mod cutover;
+pub(crate) mod cutover;
 mod dictation;
 mod environments;
 mod fix_scenes;
@@ -21,6 +21,7 @@ mod fleet_share;
 mod forge_scenes;
 mod integrations_secrets;
 mod integrations_trackers;
+pub(crate) mod issue_links;
 pub(crate) mod issues_view;
 mod kaneo;
 mod linear_script;
@@ -82,12 +83,32 @@ pub(super) struct Scene {
     pub(super) build: fn(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView,
 }
 
+/// The sizes where the ledger's opened tool line is on screen: at the
+/// smallest the answer below it fills the timeline, and the line sits above
+/// the view, out of the scroller's reach.
+const LEDGER_SHOWN: [(&str, f32, f32); 4] = {
+    use ensemblr_ui::snapshots::SIZES;
+    [SIZES[1], SIZES[2], SIZES[3], SIZES[4]]
+};
+
+/// Returns the scene `name` that `build` builds, at every size in both
+/// chromes.
+fn scene(name: &'static str, build: fn(Chrome, &mut Window, &mut App) -> AnyView) -> Scene {
+    Scene {
+        name,
+        sizes: &ensemblr_ui::snapshots::SIZES,
+        chromes: Chromes::Both,
+        build,
+    }
+}
+
 /// Every scene, the surfaces' with what a person does to open each.
 fn all() -> Vec<surface::Surface> {
     scenes()
         .into_iter()
         .map(surface::Surface::from)
         .chain(kaneo::surfaces())
+        .chain(issue_links::surfaces())
         .chain(sidebar::menu_surfaces())
         .chain(fleet_scenes::surfaces())
         .chain(fleet_share::surfaces())
@@ -187,7 +208,7 @@ impl Chromes {
     }
 }
 
-/// The view a scene built, as the window's root: `shoot` notifies it
+/// The view a scene built, as the window's root: `shoot_with` notifies it
 /// after the theme changes.
 struct Shown(AnyView);
 

@@ -1,5 +1,5 @@
 //! Shared tracker failures at protocol and control boundaries.
-use crate::control::ops::workspace::linear::Trouble;
+use crate::control::ops::workspace::trackers::Trouble;
 use ensemblr_kaneo::KaneoError;
 use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerProblem};
 /// Wraps the shared `tracker` code in the additive neutral refusal path.
@@ -19,7 +19,8 @@ pub(super) fn failure(error: &KaneoError) -> Failure {
         _ => TrackerProblem::Unreachable,
     })
 }
-/// Converts protocol `failure` into the frozen control refusal categories.
+/// Converts protocol `failure` into the frozen control refusal categories. How
+/// long a rate limit lasts is the account's pacer's to say, so it names none.
 pub(super) fn trouble(failure: &Failure) -> Trouble {
     match failure {
         Failure::Integrations(IntegrationsFailure::Tracker {
@@ -31,7 +32,7 @@ pub(super) fn trouble(failure: &Failure) -> Trouble {
         Failure::Integrations(IntegrationsFailure::Tracker {
             tracker: TrackerProblem::RateLimited { .. } | TrackerProblem::SyncPaused,
         }) => Trouble::RateLimited {
-            retry_after_s: Some(60),
+            retry_after_s: None,
         },
         Failure::Integrations(IntegrationsFailure::Tracker {
             tracker: TrackerProblem::PermissionDenied,

@@ -61,17 +61,9 @@ pub(super) struct Opens {
     pub(super) session: Option<SessionId>,
 }
 
-/// Each Session's state when the summaries last changed.
-#[derive(Default)]
-struct Sessions(Seen);
+impl Global for Seen {}
 
-impl Global for Sessions {}
-
-/// The Sessions whose Harness is silent now.
-#[derive(Default)]
-struct Silences(Silent);
-
-impl Global for Silences {}
+impl Global for Silent {}
 
 /// Starts the notifier, and opens what a click on one names.
 pub(super) fn start(io: &Io, cx: &mut App) {
@@ -192,10 +184,10 @@ fn announce_sessions(cx: &mut App) {
     if app.read(cx).store().revision() == 0 {
         return;
     }
-    let mut seen = std::mem::take(&mut cx.default_global::<Sessions>().0);
+    let mut seen = std::mem::take(cx.default_global::<Seen>());
     let changes = seen.changes(app.read(cx).store().sessions.values());
-    cx.default_global::<Sessions>().0 = seen;
-    let mut silences = std::mem::take(&mut cx.default_global::<Silences>().0);
+    cx.set_global(seen);
+    let mut silences = std::mem::take(cx.default_global::<Silent>());
     let newly_silent: Vec<SessionId> = app
         .read(cx)
         .store()
@@ -204,7 +196,7 @@ fn announce_sessions(cx: &mut App) {
         .filter(|summary| silences.see(summary.id, summary.unresponsive_since.is_some()))
         .map(|summary| summary.id)
         .collect();
-    cx.default_global::<Silences>().0 = silences;
+    cx.set_global(silences);
     let notifications = app.read(cx).chat().preferences.notifications;
     if (changes.is_empty() && newly_silent.is_empty()) || !notifications.desktop {
         return;

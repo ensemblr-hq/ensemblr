@@ -14,7 +14,6 @@
 //! once, so holding that back would bring the same page again and again.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use concierge_core::{AccountId, MachineId};
 use concierge_event::Replicated;
@@ -232,9 +231,6 @@ fn serialized(value: &impl serde::Serialize) -> String {
     // Wire types always serialize; an empty envelope would only be skipped.
     serde_json::to_string(value).unwrap_or_default()
 }
-
-/// The keys of the Account a round is for, shared with the store's thread.
-pub(super) type Keys = Arc<AccountKeys>;
 
 #[cfg(test)]
 mod tests;

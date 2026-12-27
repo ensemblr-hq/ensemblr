@@ -90,7 +90,8 @@ impl Builder {
     /// access a path that isn't one of the Task's Folders, such as
     /// Ensemblr's root, counts only where the sandbox writes it already, so
     /// it can take writes away but never add to what the sandbox shows.
-    /// Each that was writable is noted for [`Reach::read_only`].
+    /// Each that was writable is noted for [`Reach::read_only`], before any
+    /// is marked, so the order they come in doesn't matter.
     pub(super) fn read_only(&mut self, level: AccessLevel, places: &Places) {
         if !level.reaches_folders() {
             self.restrict_paths(places);
@@ -108,8 +109,7 @@ impl Builder {
             .filter(|(folder, real)| full || *folder || self.shown.get(real) == Show::Write)
             .map(|(_, real)| real)
             .collect();
-        // Before any is marked, so the order they come in doesn't matter.
-        let mut writable: Vec<PathBuf> = folders
+        self.read_only = folders
             .iter()
             .filter(|path| self.shown.get(path) == Show::Write)
             .cloned()
@@ -118,8 +118,6 @@ impl Builder {
             self.shown.set(path, Show::Read);
             self.editable.set(path, false);
         }
-        // One at or in a writable Folder, or the like, deeper than the
-        // read-only Folder it's in stays as it is: the deeper one decides.
         let kept: Vec<PathBuf> = workspace(places)
             .filter_map(|path| self.real(&path))
             .collect();
@@ -136,9 +134,6 @@ impl Builder {
         for path in exceptions {
             self.shown.set(path, Show::Read);
         }
-        writable.sort();
-        writable.dedup();
-        self.read_only = writable;
         self.restrict_paths(places);
     }
 

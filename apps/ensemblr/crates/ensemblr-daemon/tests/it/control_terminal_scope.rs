@@ -5,28 +5,17 @@
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
-use crate::support::control;
+use crate::control_conversations::control as step;
+use crate::control_terminals::shows;
 use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_fake_harness::Script;
 use ensemblr_protocol::StartTerminal;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::support::control::{control_fake, endpoint, ok};
-use crate::support::sessions::{World, eventually};
-
-/// A tool step calling the control tool `op` with `input`.
-fn step(op: &str, input: &Value) -> String {
-    json!({
-        "step": "tool",
-        "name": format!("mcp__ensemblr__ensemblr_{op}"),
-        "input": input,
-        "result": "scripted",
-        "permission": {"wait_ms": 30_000_000, "on_timeout": "deny"},
-    })
-    .to_string()
-}
+use crate::support::sessions::World;
 
 /// The control fake with a root that starts a manager that starts a leaf
 /// that starts a shell.
@@ -57,23 +46,6 @@ fn tree() -> ensemblr_fake_harness::FakeConfig {
         scripts.insert(name.to_owned(), script);
     }
     config
-}
-
-/// Waits until `terminal`'s output holds `text`.
-async fn shows(found: &control::Endpoint, terminal: &str, text: &str) {
-    eventually(async || {
-        let read = ok(
-            found,
-            "readTerminalOutput",
-            &json!({"terminalId": terminal}),
-        )
-        .await;
-        read["output"]
-            .as_str()
-            .is_some_and(|output| output.contains(text))
-            .then_some(())
-    })
-    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

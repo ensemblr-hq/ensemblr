@@ -20,7 +20,6 @@ pub(crate) mod tray;
 pub(crate) mod window;
 
 use std::collections::BTreeMap;
-use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,11 +37,6 @@ use gpui::base::Root;
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, WindowHandle};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::{mpsc, watch};
-use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::SubscriberExt as _;
-use tracing_subscriber::util::SubscriberInitExt as _;
-use tracing_subscriber::{Layer as _, fmt};
 
 use crate::command::{
     self, HideApp, HideOthers, OpenAtLogin as ToggleOpenAtLogin, Quit, ShowAll, ShowMainWindow,
@@ -156,6 +150,33 @@ struct Ensemblr {
     quitting: bool,
 }
 
+impl Ensemblr {
+    /// The state at start: no window, tray or notifier yet, with `io`, the
+    /// `app` and `layout` entities and the `login` items of this platform.
+    fn new(
+        io: Io,
+        app: Entity<AppState>,
+        layout: Entity<Layout>,
+        login: Option<Arc<dyn LoginItems>>,
+    ) -> Self {
+        Self {
+            io,
+            app,
+            layout,
+            main: None,
+            tray_shown: None,
+            tray_state: None,
+            tray: Shown::default(),
+            tray_key: None,
+            notifier: None,
+            needing: None,
+            login,
+            open_at_login: OpenAtLogin::NOTHING,
+            quitting: false,
+        }
+    }
+}
+
 impl Global for Ensemblr {}
 
 /// Runs the app until the user quits, or hands this launch to the app
@@ -168,7 +189,7 @@ pub(crate) fn run() -> ExitCode {
         eprintln!("ensemblr-app: {error}");
         return ExitCode::FAILURE;
     }
-    init_logging(product);
+    ensemblr_host::logging::to_stderr(log_variable(product));
     let launch = match Launch::parse(std::env::args().skip(1)) {
         Ok(launch) => launch,
         Err(refusal) => {
@@ -247,22 +268,14 @@ fn activation(line: &str, activate: &mpsc::UnboundedSender<()>) -> Result<(), St
     }
 }
 
-fn init_logging(product: Product) {
-    let filter = std::env::var(log_variable(product))
-        .ok()
-        .and_then(|targets| targets.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
-    tracing_subscriber::registry()
-        .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
-        .init();
-}
-
+/// The name of the environment variable that sets `product`'s log filter.
 const fn log_variable(product: Product) -> &'static str {
     product.channel.spec().environment.log
 }
 
 /// Connects the app in `cx` through `io` to its daemon in `places`, applies
 /// the `launch` settings, and opens the Main window on `activations`.
+/// The bench keeps nothing between runs.
 fn start(
     io: &Io,
     places: &Places,
@@ -287,7 +300,6 @@ fn start(
     #[cfg(not(feature = "bench"))]
     let bench: Option<()> = None;
     let layout = if bench.is_some() {
-        // The bench keeps nothing between runs.
         cx.new(|_| Layout::in_memory())
     } else {
         cx.new(|_| Layout::load(places.app_layout()))
@@ -297,21 +309,12 @@ fn start(
     crate::state::prefs::Prefs::start(&app, io, cx);
     crate::state::dictation::start(&app, io, cx);
     crate::ui::control::start(&app, &layout, cx);
-    cx.set_global(Ensemblr {
-        io: io.clone(),
-        app: app.clone(),
+    cx.set_global(Ensemblr::new(
+        io.clone(),
+        app.clone(),
         layout,
-        main: None,
-        tray_shown: None,
-        tray_state: None,
-        tray: Shown::default(),
-        tray_key: None,
-        notifier: None,
-        needing: None,
-        login: login::items(),
-        open_at_login: OpenAtLogin::NOTHING,
-        quitting: false,
-    });
+        login::items(),
+    ));
     cx.observe(&app, |_, cx| on_app_changed(cx)).detach();
     #[cfg(target_os = "macos")]
     cx.on_app_quit(quit::dock_quit).detach();

@@ -39,6 +39,9 @@ settings-rows-pane-repo-environment = 此项目的共享变量和个人变量。
 # What a Project's Secrets pane is for, under its title.
 settings-rows-pane-repo-secrets = 此项目的智能体可用的机密。
 
+# What the Repository pane Issues is for, under its title. New Workspace is the command's name.
+settings-rows-pane-repo-issues = 选择哪些 Linear 和 Kaneo 事项属于此仓库。看板的待办和“新建工作区”只显示这些事项。
+
 # What a Project's Git pane is for, under its title.
 settings-rows-pane-repo-git = 设置此项目的工作区如何创建分支、推送和合并。
 
@@ -184,9 +187,6 @@ settings-rows-off-disconnected = Ensemblr 未连接到守护进程。
 settings-rows-off-locked = 此设置由你的组织管理。
 
 # Why a row's control is off, in its tooltip.
-settings-rows-off-inert = Ensemblr 尚未使用此设置，config.json 中的值会保留。
-
-# Why a row's control is off, in its tooltip.
 settings-rows-off-needs-another = 请先开启上方的设置。
 
 # Why a row's control is off, in its tooltip.
@@ -194,9 +194,6 @@ settings-rows-off-app-only = 只有那台计算机上的 Ensemblr 会读取此�
 
 # The tooltip of the mark after a label whose value config.json sets.
 settings-rows-set-in-config = 在 config.json 中设置
-
-# What an inert setting shows in place of its control.
-settings-rows-inert = 暂不可用
 
 # The tooltip on a number's − button.
 settings-rows-less = 减小
@@ -507,21 +504,6 @@ settings-rows-models-no-models = 智能体程序尚未提供任何模型。
 # The model list's empty state with a filter typed. $filter is what was typed.
 settings-rows-models-no-match = 没有匹配「{ $filter }」的模型。
 
-# A thinking level's name.
-settings-rows-models-level-low = 低
-
-# A thinking level's name.
-settings-rows-models-level-medium = 中
-
-# A thinking level's name.
-settings-rows-models-level-high = 高
-
-# A thinking level's name.
-settings-rows-models-level-extra-high = 极高
-
-# A thinking level's name.
-settings-rows-models-level-max = 最高
-
 # A stored thinking level that is not known.
 settings-rows-models-level-unknown = 未知
 
@@ -629,3 +611,11 @@ settings-rows-forges-account = 账户
 
 # Under an unused forge's head instead of what its missing CLI breaks. $forge is its name, GitHub or GitLab.
 settings-rows-forges-optional = 可选。设置后即可使用 { $forge } 项目。
+
+# Under a script's password field: the answer never reached Ensemblr's daemon.
+settings-rows-prompt-unsent = Ensemblr 无法发送密码。
+
+# Names joined into one phrase: $rest is the leading ones, already comma-joined, $last the final one.
+integrations-list-and = { $rest }和{ $last }
+# Between the leading names of such a phrase.
+integrations-list-comma = {"、"}

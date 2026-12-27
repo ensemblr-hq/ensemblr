@@ -7,31 +7,13 @@
 )]
 
 use crate::common::{project, project_id, store, task, task_id};
-use concierge_core::{EnsemblrProject, Project, Task};
+use crate::common::{project_of, task_of};
+use concierge_core::EnsemblrProject;
 use concierge_event::{Event, ProjectEvent, TaskEvent};
 use concierge_store::Store;
 
 fn linked(id: &str, name: &str) -> EnsemblrProject {
     EnsemblrProject::new(id, name).unwrap()
-}
-
-fn project_of(store: &Store) -> Project {
-    store
-        .reader()
-        .unwrap()
-        .project(project_id(1))
-        .unwrap()
-        .unwrap()
-}
-
-fn task_of(store: &Store) -> Task {
-    store
-        .reader()
-        .unwrap()
-        .task(task_id(1))
-        .unwrap()
-        .unwrap()
-        .task
 }
 
 #[test]

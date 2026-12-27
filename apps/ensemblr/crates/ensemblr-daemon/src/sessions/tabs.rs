@@ -22,7 +22,7 @@ use rusqlite::Transaction;
 use super::recorded;
 use crate::shared::Shared;
 use crate::store::StoreError;
-use crate::workspaces;
+use crate::workspaces::{self, plan};
 
 /// Opens `session` in `workspace` with `record`, appending a rank after the
 /// highest open rank if one exists. The opening, rank and `local` commit
@@ -118,7 +118,7 @@ pub(super) fn move_in_order(
             .position(|(id, _)| *id == before)
             .ok_or_else(refused)?,
     };
-    let planned = plan(&others, (current.as_str(), session), at);
+    let planned = plan(&others, Some((current.as_str(), session)), at);
     for (tab, rank) in planned.renumber {
         moved(shared, workspace, tab, rank)?;
     }
@@ -169,57 +169,11 @@ fn moved(
     workspaces::record(shared, workspace, &event, |_| Ok(()))
 }
 
-/// What one move records.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Move {
-    /// The tab's new rank; `None` when it is where it was asked to go.
-    rank: Option<String>,
-    /// The tabs after it that take a rank first, with it.
-    renumber: Vec<(SessionId, String)>,
-}
-
-/// The move into `tabs`, the open tabs but the moving one sorted by
-/// `(rank, id)`, at `at` (before `tabs[at]`, or last); `current` is the
-/// moving tab's rank and id.
-fn plan(tabs: &[(SessionId, String)], current: (&str, SessionId), at: usize) -> Move {
-    let (rank, id) = current;
-    let now = tabs.partition_point(|(tab, tab_rank)| (tab_rank.as_str(), *tab) < (rank, id));
-    if now == at {
-        return Move::default();
-    }
-    let below = at
-        .checked_sub(1)
-        .and_then(|index| tabs.get(index))
-        .map(|(_, rank)| rank.as_str());
-    // The first tab from `at` on whose rank a key can go under.
-    let above = tabs
-        .iter()
-        .skip(at)
-        .position(|(_, rank)| rank.as_str() > below.unwrap_or_default())
-        .map_or(tabs.len(), |offset| at + offset);
-    let ceiling = tabs.get(above).map(|(_, rank)| rank.as_str());
-    let rank = rank_between(below, ceiling);
-    let mut last = rank.clone();
-    let renumber = tabs
-        .get(at..above)
-        .unwrap_or_default()
-        .iter()
-        .map(|(tab, _)| {
-            last = rank_between(Some(&last), ceiling);
-            (*tab, last.clone())
-        })
-        .collect();
-    Move {
-        rank: Some(rank),
-        renumber,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use ensemblr_core::SessionId;
 
-    use super::{Move, plan};
+    use crate::workspaces::{Move, plan};
 
     fn ids(count: u128) -> Vec<SessionId> {
         (1..=count)
@@ -228,7 +182,11 @@ mod tests {
     }
 
     /// `tabs` with `moved` put in, sorted by `(rank, id)`.
-    fn order(tabs: &[(SessionId, String)], moved: SessionId, plan: &Move) -> Vec<SessionId> {
+    fn order(
+        tabs: &[(SessionId, String)],
+        moved: SessionId,
+        plan: &Move<SessionId>,
+    ) -> Vec<SessionId> {
         let mut all: Vec<(SessionId, String)> = tabs
             .iter()
             .map(|(tab, rank)| {
@@ -250,7 +208,7 @@ mod tests {
         let tabs: Vec<(SessionId, String)> =
             ids[..3].iter().map(|id| (*id, String::new())).collect();
         let moving = ids[3];
-        let planned = plan(&tabs, ("", moving), 1);
+        let planned = plan(&tabs, Some(("", moving)), 1);
         assert_eq!(planned.renumber.len(), 2, "{planned:?}");
         assert_eq!(
             order(&tabs, moving, &planned),
@@ -262,7 +220,7 @@ mod tests {
     fn a_tab_moved_last_takes_a_rank_above_every_other() {
         let ids = ids(3);
         let tabs = vec![(ids[1], "m".to_owned()), (ids[2], "t".to_owned())];
-        let planned = plan(&tabs, ("", ids[0]), 2);
+        let planned = plan(&tabs, Some(("", ids[0])), 2);
         assert_eq!(planned.renumber.len(), 0);
         assert_eq!(order(&tabs, ids[0], &planned), [ids[1], ids[2], ids[0]]);
     }
@@ -271,6 +229,6 @@ mod tests {
     fn a_tab_already_there_doesnt_move() {
         let ids = ids(3);
         let tabs = vec![(ids[0], "a".to_owned()), (ids[2], "c".to_owned())];
-        assert_eq!(plan(&tabs, ("b", ids[1]), 1), Move::default());
+        assert_eq!(plan(&tabs, Some(("b", ids[1])), 1), Move::default());
     }
 }

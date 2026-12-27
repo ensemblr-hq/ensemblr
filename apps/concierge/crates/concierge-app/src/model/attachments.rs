@@ -37,19 +37,21 @@ impl Attachments {
     }
 
     /// Adds the files of `paths`, each with whether it is a directory: each
-    /// once, no directories, and no more than the daemon takes.
+    /// once, no directories, and no more than the daemon takes. A file
+    /// already attached is passed over, so it never counts against the limit.
     pub(crate) fn add(&mut self, paths: Vec<(bool, PathBuf)>) {
         self.problem = None;
         for (is_dir, path) in paths {
             if is_dir {
                 self.problem = Some(NO_FOLDERS.get().to_owned());
-            } else if self.files.len() >= MAX_ATTACHMENTS {
-                self.problem = Some(tr_with(
-                    "composer-attachments-too-many",
-                    &[("max", MAX_ATTACHMENTS.into())],
-                ));
-                break;
             } else if !self.files.contains(&path) {
+                if self.files.len() >= MAX_ATTACHMENTS {
+                    self.problem = Some(tr_with(
+                        "composer-attachments-too-many",
+                        &[("max", MAX_ATTACHMENTS.into())],
+                    ));
+                    break;
+                }
                 self.files.push(path);
             }
         }
@@ -121,6 +123,7 @@ pub(crate) fn may_hold_files(text: Option<&str>) -> bool {
 mod tests {
     use super::*;
 
+    /// Returns `names` as the files a composer is handed, none a directory.
     fn files(names: &[&str]) -> Vec<(bool, PathBuf)> {
         names
             .iter()
@@ -147,6 +150,21 @@ mod tests {
             attachments.problem(),
             Some("A message takes at most 20 Attachments.")
         );
+    }
+
+    #[test]
+    fn an_attached_file_added_again_at_the_limit_turns_nothing_away() {
+        let mut attachments = Attachments::default();
+        let names: Vec<String> = (0..MAX_ATTACHMENTS)
+            .map(|n| format!("/home/me/{n}.txt"))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        attachments.add(files(&names));
+
+        attachments.add(files(&["/home/me/0.txt"]));
+
+        assert_eq!(attachments.files().len(), MAX_ATTACHMENTS);
+        assert_eq!(attachments.problem(), None);
     }
 
     #[test]

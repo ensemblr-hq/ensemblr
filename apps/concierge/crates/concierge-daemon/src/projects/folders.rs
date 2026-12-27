@@ -5,7 +5,7 @@ use std::path::Path;
 
 use concierge_core::{Folder, FolderMode, Project, ProjectId};
 use concierge_event::ProjectEvent;
-use concierge_protocol::{Failure, FailureKind, FolderTarget, ProjectInfo};
+use concierge_protocol::{Failure, FolderTarget, ProjectInfo};
 
 use crate::folder;
 use crate::registry::Registry;
@@ -90,7 +90,13 @@ impl Registry {
         Ok(self.info(&current.with_folder_mode(folder, mode)).await)
     }
 
-    /// Detaches the Folder at `path` from `project`.
+    /// Detaches the Folder at `path` from `project`. Returns the Project as
+    /// it then is.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when `path` names none of its Folders, or the store
+    /// fails.
     pub(crate) async fn detach_project_folder(
         &self,
         project: ProjectId,
@@ -99,14 +105,7 @@ impl Registry {
         let candidates = folder::candidates(path).await;
         let _changing = self.projects.lock().await;
         let current = self.project(project).await?;
-        let folder = folder::find(current.folders(), &candidates)
-            .cloned()
-            .ok_or_else(|| {
-                Failure::new(
-                    FailureKind::InvalidRequest,
-                    format!("{} isn't one of the Project's Folders.", path.display()),
-                )
-            })?;
+        let folder = folder::one_of(current.folders(), &candidates, path, "the Project's")?;
         self.save(ProjectEvent::FolderDetached {
             project,
             folder: folder.clone(),
@@ -119,7 +118,13 @@ impl Registry {
     /// Says where this Machine has the Folder attached as `folder`, a
     /// Folder of a Project or one a Task attached itself, or with `None`
     /// for `path` that it has it nowhere (ADR 0076). The Project's or the
-    /// Task's clients are told.
+    /// Task's clients are told. `target` is the Project or Task, and `folder`
+    /// the Folder as a client wrote it.
+    ///
+    /// # Errors
+    ///
+    /// A [`Failure`] when `path` isn't a folder, `folder` isn't one of the
+    /// target's, or the store fails.
     pub(crate) async fn map_folder(
         &self,
         target: FolderTarget,
@@ -135,14 +140,8 @@ impl Registry {
             FolderTarget::Project { id } => {
                 let _changing = self.projects.lock().await;
                 let current = self.project(id).await?;
-                let attached = folder::find(current.folders(), &candidates)
-                    .cloned()
-                    .ok_or_else(|| {
-                        Failure::new(
-                            FailureKind::InvalidRequest,
-                            format!("{} isn't one of the Project's Folders.", folder.display()),
-                        )
-                    })?;
+                let attached =
+                    folder::one_of(current.folders(), &candidates, folder, "the Project's")?;
                 self.save(ProjectEvent::FolderMapped {
                     project: id,
                     folder: attached,

@@ -3,16 +3,19 @@
 //! refusal brings the tab back where it was, its draft kept, and says why. The Closed tabs
 //! button shows only while there are closed tabs, and reopening one brings
 //! its Session back in front.
+//! Also how a tab's unread clears and its rename saves.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ensemblr_client::SessionState;
+use ensemblr_client::{SessionState, WorkspacesEvent};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
 
-use super::{connected, fake, session, session_id, settle, tabs, window};
+use super::{connected, fake, feed, reads, session, session_id, settle, tabs, window};
 use crate::model::chat::TabKey;
+use crate::model::workspaces::testing::{workspace, workspace_id};
+use crate::state::app::Feed;
 use crate::state::chat::tabs::{TabsEvent, TabsModel};
 use crate::state::fake_daemon::{FakeDaemon, gate};
 
@@ -157,17 +160,15 @@ fn the_closed_tabs_button_shows_only_while_a_tab_was_closed(cx: &mut TestAppCont
     };
     assert!(!shows(cx));
 
-    let feed =
-        crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(vec![
-            closed(2, 5),
-        ]));
+    let feed = Feed::Event(WorkspacesEvent::SessionsChanged(vec![closed(2, 5)]));
     cx.update(|_, cx| app.update(cx, |app, cx| app.receive(feed, cx)));
     assert!(shows(cx));
 
-    let reopened =
-        crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(vec![
-            session(2, SessionState::Idle, 0),
-        ]));
+    let reopened = Feed::Event(WorkspacesEvent::SessionsChanged(vec![session(
+        2,
+        SessionState::Idle,
+        0,
+    )]));
     cx.update(|_, cx| app.update(cx, |app, cx| app.receive(reopened, cx)));
     assert!(!shows(cx), "none left");
 }
@@ -206,4 +207,56 @@ fn reopening_a_closed_tab_brings_its_session_back_in_front(cx: &mut TestAppConte
         (vec![first, second], Some(second), Some(session_id(2)))
     );
     assert!(cx.update(|_, cx| tabs.read(cx).closed_tabs(cx).is_empty()));
+}
+
+#[gpui::test]
+fn a_workspace_first_shown_in_the_active_window_clears_its_unread(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (_chat, cx) = window(&app, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let mut other = session(7, SessionState::Idle, 2);
+    other.workspace = workspace_id(2);
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::SessionsChanged(vec![other])),
+        cx,
+    );
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(2, 1, "Two"))),
+        cx,
+    );
+
+    cx.update(|_, cx| app.update(cx, |app, cx| app.select(workspace_id(2), cx)));
+
+    settle(cx, |_| reads(&fake, 7));
+}
+
+#[gpui::test]
+fn renaming_an_unnamed_tab_and_leaving_it_saves_no_name(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let mut unnamed = session(5, SessionState::Idle, 0);
+    unnamed.name = None;
+    let fake = fake(vec![unnamed], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let strip = cx.update(|_, cx| chat.read(cx).strip().cloned()).unwrap();
+    cx.update(|window, cx| {
+        strip.update(cx, |strip, cx| {
+            strip.start_rename(session_id(5), window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("enter");
+    let tabs = tabs(&chat, cx);
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.rename(session_id(5), "Parser", cx)));
+
+    settle(cx, |_| !fake.requests("rename_session").is_empty());
+    let renames = fake.requests("rename_session");
+    assert_eq!(renames.len(), 1, "{renames:?}");
+    assert_eq!(renames[0]["name"], json!("Parser"));
 }

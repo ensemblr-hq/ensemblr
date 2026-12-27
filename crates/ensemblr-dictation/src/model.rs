@@ -69,8 +69,10 @@ pub(crate) fn models_directory(
     Some(data.join(MODELS))
 }
 
-/// The file a download in progress writes to, beside the model's.
-pub(crate) fn partial_path(path: &Path) -> PathBuf {
+/// The file a download of the model at `path` writes to while in progress,
+/// beside it.
+#[must_use]
+pub fn partial_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().map(OsString::from).unwrap_or_default();
     name.push(".part");
     path.with_file_name(name)

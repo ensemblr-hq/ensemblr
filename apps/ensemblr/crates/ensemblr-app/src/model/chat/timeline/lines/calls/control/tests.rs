@@ -5,6 +5,7 @@ use ensemblr_ui::timeline::{CallState, ControlIcon, ToolKind};
 use serde_json::{Value, json};
 
 use super::super::super::calls::{Output, Status, call};
+use super::super::super::tests::assert_session_link;
 
 /// Every public operation has a glyph and a distinct verb in each applicable state.
 #[test]
@@ -417,26 +418,4 @@ fn a_launch_tracks_the_live_label_of_only_its_destination() {
     let closed = build(&store);
     assert_ne!(closed.control_tabs_revision(Some(&store)), digest);
     assert_session_link(&closed, "Requested title", false);
-}
-
-/// Checks the label and availability of the one tab linked from `built`.
-fn assert_session_link(
-    built: &crate::model::chat::timeline::lines::Built,
-    title: &str,
-    open: bool,
-) {
-    use ensemblr_ui::timeline::Entry;
-    let tab = built
-        .lines
-        .iter()
-        .find_map(|line| match &line.entry {
-            Entry::Tool(call) => match &call.kind {
-                ToolKind::Control { tab, .. } => tab.as_deref(),
-                _ => None,
-            },
-            _ => None,
-        })
-        .expect("the launch refers to its destination");
-    assert_eq!(tab.title.as_deref(), Some(title));
-    assert_eq!(tab.open, open);
 }

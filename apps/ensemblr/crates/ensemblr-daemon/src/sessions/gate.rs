@@ -149,8 +149,7 @@ impl Actor {
             .clone()
             .unwrap_or_else(|| request.id.as_str().to_owned());
         let shared = std::sync::Arc::clone(&self.out.shared);
-        let submitted =
-            crate::plans::submit(&shared, self.out.id, &call, title.as_deref(), &plan).await;
+        let submitted = crate::plans::submit(&shared, self.out.id, &call, title.as_deref(), &plan);
         let record = match submitted {
             Ok(record) => record,
             Err(failure) => {

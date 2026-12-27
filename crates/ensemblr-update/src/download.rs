@@ -89,38 +89,16 @@ pub fn prepare_staging(staging: &Path, target: &Path) -> Result<(), DownloadErro
     Ok(())
 }
 
-/// Downloads `url` to `destination`, through a `.part` file beside it that
-/// is renamed into place only once the whole body has arrived, so a file at
-/// `destination` is always complete. `progress` hears about every
-/// chunk and the end, and can stop the download by returning
-/// [`ControlFlow::Break`].
+/// Downloads `url` with `client` into the already verified `directory`,
+/// through a `.part` file, publishing `name` only once the whole body has
+/// arrived within `max_bytes`, so a file of that name is always complete.
+/// `progress` hears about every chunk and the end, and can stop the download
+/// by returning [`ControlFlow::Break`]. Returns the number of bytes written.
 ///
 /// # Errors
 ///
 /// A [`DownloadError`], [`DownloadError::Cancelled`] included; no file is
-/// left at `destination` when it fails.
-pub fn download(
-    client: &Client,
-    url: &str,
-    destination: &Path,
-    max_bytes: u64,
-    progress: &mut dyn FnMut(Progress) -> ControlFlow<()>,
-) -> Result<u64, DownloadError> {
-    let parent = destination
-        .parent()
-        .ok_or(std::io::ErrorKind::InvalidInput)
-        .map_err(std::io::Error::from)?;
-    let directory = PrivateDir::open(parent, false)?;
-    let name = destination
-        .file_name()
-        .ok_or(std::io::ErrorKind::InvalidInput)
-        .map_err(std::io::Error::from)?;
-    download_in(client, url, &directory, name, max_bytes, progress)
-}
-
-/// Downloads `url` into the already verified `directory`, publishing `name`
-/// only after the transfer completes within `max_bytes`. Reports progress
-/// and returns the number of bytes written.
+/// left at `name` when it fails.
 pub(crate) fn download_in(
     client: &Client,
     url: &str,
@@ -311,10 +289,11 @@ mod tests {
         ));
         let folder = crate::test_support::private_tempdir();
         let destination = folder.path().join("artifact");
-        let result = download(
+        let result = download_in(
             &client,
             &format!("{}/big", stub.base),
-            &destination,
+            &PrivateDir::open(folder.path(), false).expect("folder"),
+            "artifact".as_ref(),
             MAX_ARTIFACT_BYTES,
             &mut |_| ControlFlow::Break(()),
         );
@@ -353,10 +332,11 @@ mod tests {
         let client = Client::with_read_idle(&source, Duration::from_millis(100));
         let folder = crate::test_support::private_tempdir();
         let destination = folder.path().join("artifact");
-        let result = download(
+        let result = download_in(
             &client,
             &base,
-            &destination,
+            &PrivateDir::open(folder.path(), false).expect("folder"),
+            "artifact".as_ref(),
             MAX_ARTIFACT_BYTES,
             &mut |_| ControlFlow::Continue(()),
         );

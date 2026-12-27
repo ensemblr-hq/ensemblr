@@ -20,12 +20,12 @@ use concierge_core::{MachineId, Project, ProjectId};
 use concierge_event::{BlobHash, FileContent};
 use concierge_store::ProjectFileEntry;
 
-use super::case::Placed;
 use super::disk::{self, Stamp};
 use super::error::FilesError;
 use super::merge::{Here, Log, Versions};
 use crate::registry::Shared;
 use crate::sync::ServerSession;
+use ensemblr_sync::files::case::Placed;
 
 mod scan;
 mod settle;
@@ -69,6 +69,12 @@ struct State {
     scanned: Scanned,
 }
 
+/// What the store says of `project`'s files, and what `listing` found at
+/// `places`, hashed. Returns both.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the store can't be read or the pass is stopping.
 async fn read_state(
     shared: &Shared,
     project: ProjectId,
@@ -76,7 +82,7 @@ async fn read_state(
     listing: Listing,
 ) -> Result<State, FilesError> {
     let (directory, memory) = (places.directory.clone(), places.memory.clone());
-    let (entries, mut cache) = shared
+    let (entries, cache) = shared
         .store
         .read(move |reader| {
             let mut cache = reader.known_hashes_under(&directory)?;
@@ -94,11 +100,7 @@ async fn read_state(
             }
         })
         .unwrap_or_default();
-    let scanned = disk::blocking(move || {
-        cache.sort_by(|a, b| a.path.cmp(&b.path));
-        listing.hashed(cache)
-    })
-    .await?;
+    let scanned = disk::blocking(move || listing.hashed(cache)).await?;
     Ok(State {
         log: entries
             .into_iter()
@@ -196,7 +198,20 @@ pub(super) async fn pass_remembering(
     Ok(looked)
 }
 
-/// One pass.
+/// One pass over `project`'s files, with `memo` of the last quiet one and
+/// `dirty` as [`pass_remembering`] has them, on `shared` and `server`.
+/// Returns what it came to. A Conflict copy made is shown at once, whether or
+/// not the pass goes on to fail.
+///
+/// # Errors
+///
+/// As [`pass`].
+///
+/// Claude Code's earlier Memory comes in before anything is compared, so its
+/// files are this Machine's edits rather than files to fill from the log (ADR
+/// 0090); a Memory gone since stays gone. A file this computer failed to write,
+/// or that couldn't come down or go up yet, isn't as the log says, so the next
+/// pass mustn't skip it for unchanged stamps.
 async fn pass_once(
     shared: &Arc<Shared>,
     server: &ServerSession,
@@ -204,9 +219,6 @@ async fn pass_once(
     memo: &mut Memo,
     dirty: bool,
 ) -> Result<Outcome, FilesError> {
-    // Claude Code's earlier Memory comes in before anything is compared,
-    // so its files are this Machine's edits rather than files to fill
-    // from the log (ADR 0090). A Memory gone since stays gone.
     if let Err(error) = crate::memory::ensure(shared, project, false).await {
         tracing::warn!(project = %project.id(), %error, "couldn't import the Project's earlier Memory");
     }
@@ -225,17 +237,14 @@ async fn pass_once(
     let copies = pass.copies_changed();
     let again = pass.made_new_files();
     let unsent = pass.left_unsent();
-    let changed = pass.finish(state.bases).await?;
-    let left = outcome?;
     if copies {
         shared.publish_projects();
     }
+    let changed = pass.finish(state.bases).await?;
+    let left = outcome?;
     if changed {
         Ok(Outcome::Made { again })
     } else {
-        // A file this computer failed to write, or that couldn't come down
-        // or go up yet, isn't as the log says, so the next pass mustn't skip
-        // it for unchanged stamps.
         memo.0 = if left || unsent { None } else { stamps };
         Ok(Outcome::Quiet)
     }

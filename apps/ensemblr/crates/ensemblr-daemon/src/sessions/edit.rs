@@ -283,7 +283,13 @@ pub(super) async fn set_thinking(
     changed(shared, workspace, session, &event)
 }
 
-/// `RenameSession` → `Session`.
+/// `RenameSession`: the user's `name` for `session` in `shared`, which no
+/// agent's `set_name` replaces from here on → `Session`.
+///
+/// # Errors
+///
+/// An empty name, `unknown_session`, a closed Session, or what recording fails
+/// with; the tab keeps the name it had.
 pub(super) fn rename(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -300,7 +306,10 @@ pub(super) fn rename(
         session,
         name: name.to_owned(),
     };
-    changed(shared, workspace, session, &event)
+    workspaces::record(shared, workspace, &event, |sql| {
+        crate::control::ops::conversation::forget_given_name(sql, session)
+    })?;
+    summarized(shared, session)
 }
 
 /// `MarkRead`: the read marker moves to the latest entry → `Done`.
@@ -381,6 +390,15 @@ fn changed(
     event: &WorkspaceEvent,
 ) -> Result<Response, Failure> {
     workspaces::record(shared, workspace, event, |_| Ok(()))?;
+    summarized(shared, session)
+}
+
+/// Answers `session`'s summary from `shared`, as its feed has it now.
+///
+/// # Errors
+///
+/// `unknown_session` when it has no feed.
+fn summarized(shared: &Shared, session: SessionId) -> Result<Response, Failure> {
     let feed = shared
         .live
         .hub

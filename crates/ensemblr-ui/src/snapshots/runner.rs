@@ -96,6 +96,7 @@ type Outcome = (
 );
 
 /// What this process has done so far.
+#[derive(Default)]
 struct Record {
     /// How many shots the run has reached.
     next: usize,
@@ -204,15 +205,7 @@ fn message(payload: &(dyn Any + Send)) -> String {
 /// When a shot failed, after listing them, so the process exits non-zero;
 /// when a shard can't hand its results over.
 pub fn finish() {
-    let record = mem::replace(
-        &mut *record(),
-        Record {
-            next: 0,
-            before: BTreeMap::new(),
-            shots: BTreeMap::new(),
-            failed: Vec::new(),
-        },
-    );
+    let record = mem::take(&mut *record());
     match (shard(), env::var_os(RESULTS)) {
         (Some(shard), Some(results)) => {
             let outcome: Outcome = (record.shots, record.failed);
@@ -343,16 +336,12 @@ pub fn fan_out() -> bool {
         failed.extend(shard_failed);
     }
     let _ = fs::remove_dir_all(&results);
-    for (dir, files) in &shots {
-        let before = super::read_manifest(dir);
-        summarize(dir, Some(&before), files);
+    for (dir, files) in shots {
+        let before = super::read_manifest(&dir);
+        summarize(&dir, Some(&before), &files);
         let mut manifest = before;
-        manifest.extend(
-            files
-                .iter()
-                .map(|(file, hash)| (file.clone(), hash.clone())),
-        );
-        if let Err(error) = super::write_manifest(dir, &manifest) {
+        manifest.extend(files);
+        if let Err(error) = super::write_manifest(&dir, &manifest) {
             panic!("couldn't write {}'s manifest: {error}", dir.display());
         }
     }

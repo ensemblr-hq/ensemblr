@@ -4,8 +4,8 @@
 //! the codes by what they are about, and each group words its own.
 
 use ensemblr_client::{
-    BlobFailure, ClientError, CutoverFailure, Failure, FolderFailure, ProblemKind, SessionSetting,
-    UploadFailure,
+    BlobFailure, ClientError, CutoverFailure, Failure, FleetFailure, FolderFailure, MoveFailure,
+    ProblemKind, SessionSetting, UploadFailure,
 };
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
@@ -43,6 +43,17 @@ pub(crate) fn of(error: &ClientError) -> String {
         | ClientError::DaemonRefused { .. }
         | ClientError::NotReady { .. } => tr("failures-daemon-start").to_owned(),
         ClientError::Daemon(failure) => refused(failure),
+    }
+}
+
+/// [`of`], with a review failure in the words of `forge`, the forge of the
+/// Project the request was about, where the caller knows it.
+///
+/// `error` is the request's failure. Returns its sentence.
+pub(crate) fn of_on(error: &ClientError, forge: Option<Forge>) -> String {
+    match error {
+        ClientError::Daemon(Failure::Review(failure)) => super::review::failure_on(failure, forge),
+        _ => of(error),
     }
 }
 
@@ -171,11 +182,32 @@ fn environment(failure: &Failure) -> String {
         Failure::Blob(failure) => blob(*failure).to_owned(),
         Failure::Upload(failure) => upload(*failure),
         Failure::Folder(failure) => folder(*failure).to_owned(),
-        // The code's own English until part C4 words each one.
-        Failure::Move(failure) => failure.to_string(),
-        // The code's own English until part D6 words each one.
-        Failure::Fleet(failure) => failure.to_string(),
+        Failure::Move(failure) => moving(failure).to_owned(),
+        Failure::Fleet(failure) => fleet(failure).to_owned(),
         _ => any().to_owned(),
+    }
+}
+
+/// Why a Move refused a request, where no Workspace or computer can be named.
+///
+/// The Move dialog, which knows both, words every code itself. Returns the
+/// sentence for `failure`.
+fn moving(failure: &MoveFailure) -> &'static str {
+    match failure {
+        MoveFailure::Moving { .. } => tr("failures-move-moving"),
+        _ => tr("failures-move-refused"),
+    }
+}
+
+/// Why a Fleet request was refused, as `failure` says. Returns the sentence.
+fn fleet(failure: &FleetFailure) -> &'static str {
+    match failure {
+        FleetFailure::NotJoined => tr("failures-fleet-not-joined"),
+        FleetFailure::Keyring { .. } => tr("failures-fleet-keyring"),
+        FleetFailure::BadHostname { reason, .. } => {
+            crate::strings::appearance::hostname_problem(*reason)
+        }
+        FleetFailure::UnknownMember { .. } => tr("failures-fleet-unknown-member"),
     }
 }
 
@@ -213,11 +245,11 @@ fn folder(failure: FolderFailure) -> &'static str {
     }
 }
 
-/// Why the one-time Release cutover was refused.
+/// Why the one-time Release cutover was refused, as `failure` says. Returns the
+/// sentence.
 fn cutover(failure: &CutoverFailure) -> &'static str {
     match failure {
         CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
-        CutoverFailure::UnsupportedPlatform => tr("failures-cutover-unsupported-platform"),
         CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
         CutoverFailure::RootChanged | CutoverFailure::StalePlan { .. } => {
             tr("failures-cutover-stale-plan")
@@ -480,10 +512,10 @@ fn session(failure: &Failure) -> String {
     }
 }
 
-/// What the composer's strip says when the Harness refused a change to one
-/// of the Session's settings: "Codex didn't take the model gpt-x." `value`
-/// is what was asked for, when the caller knows it; the Harness's own words
-/// ride along as the strip's tooltip.
+/// What the composer's strip says when the Harness `which` refused a change to
+/// `setting`, one of the Session's settings: "Codex didn't take the model
+/// gpt-x." `value` is what was asked for, when the caller knows it; the Harness's
+/// own words ride along as the strip's tooltip. Returns the sentence.
 pub(crate) fn change_refused(
     which: ensemblr_core::HarnessId,
     setting: SessionSetting,
@@ -492,7 +524,6 @@ pub(crate) fn change_refused(
     let setting = match setting {
         SessionSetting::Model => "model",
         SessionSetting::ThinkingLevel => "thinking",
-        SessionSetting::PermissionMode => "permission",
     };
     match value {
         Some(value) => tr_with(
@@ -527,7 +558,7 @@ fn name_problem(problem: NameProblem) -> &'static str {
 mod tests {
     use std::path::PathBuf;
 
-    use ensemblr_client::{Failure, GitCommand};
+    use ensemblr_client::{Failure, FleetFailure, GitCommand, MoveFailure};
     use ensemblr_core::{BranchName, HarnessId, NameProblem, SessionId, WorkspaceId};
 
     use super::{any, refused};
@@ -566,6 +597,21 @@ mod tests {
         for failure in failures {
             assert_ne!(refused(&failure), any(), "{failure:?}");
         }
+    }
+
+    #[test]
+    fn move_and_fleet_refusals_are_in_the_apps_words() {
+        let moving = MoveFailure::Moving {
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+        };
+        assert_eq!(
+            refused(&Failure::Move(moving)),
+            "This Workspace is being moved."
+        );
+        assert_eq!(
+            refused(&Failure::Fleet(FleetFailure::NotJoined)),
+            "This computer isn't in a Fleet."
+        );
     }
 
     #[test]

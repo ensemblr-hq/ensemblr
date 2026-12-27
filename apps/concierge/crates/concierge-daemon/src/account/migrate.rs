@@ -9,7 +9,7 @@ use std::path::Path;
 use concierge_core::{AccountChoice, AccountId, MachineId};
 use concierge_store::{Store, StoreError};
 
-use super::saved::{self, Legacy};
+use super::saved;
 use crate::layout::Layout;
 use crate::sync::{CURSOR_KEY, DIVERGED_KEY, account_key};
 
@@ -47,7 +47,7 @@ pub(crate) fn migrate(layout: &Layout, store: &mut Store) {
             return;
         }
     };
-    if let Err(error) = write(&file, legacy, stream) {
+    if let Err(error) = saved::write(&file, &[legacy.with_stream(stream)]) {
         tracing::error!(%error, file = %file.display(), "couldn't save the Account in its new file");
         return;
     }
@@ -83,10 +83,6 @@ fn adopt(store: &mut Store, account: AccountId) -> Result<MachineId, StoreError>
         .collect();
     store.append_with_meta([], &pairs)?;
     Ok(stream)
-}
-
-fn write(file: &Path, legacy: Legacy, stream: MachineId) -> std::io::Result<()> {
-    saved::write(file, &[legacy.with_stream(stream)])
 }
 
 fn remove_legacy(file: &Path) {

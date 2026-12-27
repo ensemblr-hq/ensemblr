@@ -251,7 +251,7 @@ Xcode installed.
 ```
 Cargo.toml                 virtual workspace for both apps: shared package fields, deps, lints
 crates/                    shared ensemblr-* crates, Apache-2.0:
-  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, and the build's identity and update policy (`UpdatePolicy`, `PackageManager`; ADR 0102, 0127, 0218)
+  ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns, the build's identity and update policy (`UpdatePolicy`, `PackageManager`), and small pure rules both apps need: lowercase hex, by-text path cleanup, how an app was installed, the `@` popup's scorer, error chains, sizes, code fences, where a link in a sentence ends and the serde adapters for values written as text (ADR 0102, 0127, 0218)
   ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
   ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
@@ -265,9 +265,10 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-update-client/  both desktop apps' local update subscriptions, restart approval, and Quit deferral (ADR 0220)
   ensemblr-lang/           the languages both UIs speak: the one on screen, the system's, each crate's Fluent catalogue and its test (ADR 0212)
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
-  ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
+  ensemblr-host/           what any of our processes does with the machine it runs on: private files and folders, staged files and their sweep, replacing a file in one durable step, the log set-up and log file, and on Linux the notification transport and a private bus for its tests
+  ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance, and replacing a file whole (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
-  ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame and a client's connection, and the tasks a stopping daemon drops (ADR 0012, 0204, 0267, 0273)
+  ensemblr-socket/         what both daemon sockets share: instance locks, private listeners, the server pump, the frame, a client's connection and both clients' update operations, and the tasks a stopping daemon drops (ADR 0012, 0204, 0267, 0273)
   ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)

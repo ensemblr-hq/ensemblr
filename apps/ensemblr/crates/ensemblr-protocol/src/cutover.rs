@@ -137,8 +137,6 @@ pub enum CutoverResource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum CutoverApplyProblem {
-    /// A destination could not be prepared.
-    Destination,
     /// Config could not be installed atomically.
     Config,
     /// A Project could not be adopted.
@@ -161,9 +159,6 @@ pub enum CutoverFailure {
         /// The running channel.
         channel: Channel,
     },
-    /// Cutover has no implementation for this operating system.
-    #[error("cutover is unavailable on this platform")]
-    UnsupportedPlatform,
     /// The legacy application or daemon is still running.
     #[error("the legacy Ensemblr process is running")]
     LegacyRunning,

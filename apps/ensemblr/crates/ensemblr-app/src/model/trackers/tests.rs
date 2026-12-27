@@ -282,23 +282,18 @@ fn the_picker_lists_the_picked_repositorys_issues_by_priority_then_update() {
         picker(&issues, project_id(3), "", &AssigneeFilter::Anyone),
         Vec::<usize>::new()
     );
-    let mut both = linear(9, 2, "2026-10-01");
-    both.takers.push(project_id(2));
-    assert_eq!(
-        destinations(&both, &[project_id(2), project_id(3), project_id(1)]),
-        [project_id(2), project_id(1)]
-    );
 }
 
-fn destinations(
-    issue: &TrackerIssue,
-    projects: &[ensemblr_core::ProjectId],
-) -> Vec<ensemblr_core::ProjectId> {
-    projects
-        .iter()
-        .copied()
-        .filter(|project| issue.takers.contains(project))
-        .collect()
+/// The name a banner lists `source` by: a repository's, a Linear account's
+/// id, nothing for Kaneo.
+fn source_name(source: &TrackerSource) -> String {
+    match source {
+        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
+            repo.clone().unwrap_or_default()
+        }
+        TrackerSource::Kaneo { .. } => String::new(),
+        TrackerSource::Linear { account } => account.to_string(),
+    }
 }
 
 fn source(
@@ -326,14 +321,7 @@ fn sources_failing_alike_fold_into_one_banner_and_the_stamp_is_the_oldest_answer
         source(3, Some(20), Some(SourceProblem::GhNotAuthenticated)),
         source(4, Some(40), Some(SourceProblem::GhRateLimited)),
     ];
-    let name = |source: &TrackerSource| match source {
-        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
-            repo.clone().unwrap_or_default()
-        }
-        TrackerSource::Kaneo { .. } => String::new(),
-        TrackerSource::Linear { account } => account.to_string(),
-    };
-    let folded = banners(&freshness, name);
+    let folded = banners(&freshness, source_name);
     assert_eq!(folded.len(), 2);
     assert_eq!(folded[0].problem, SourceProblem::GhNotAuthenticated);
     assert_eq!(folded[0].sources, ["o/r1", "o/r3"]);
@@ -485,20 +473,13 @@ fn a_gitlab_source_that_answered_shows_no_banner_and_its_failures_fold_by_glab_p
         failure_since: failure.as_ref().map(|_| 5),
         failure,
     };
-    let name = |source: &TrackerSource| match source {
-        TrackerSource::Github { repo, .. } | TrackerSource::Gitlab { repo, .. } => {
-            repo.clone().unwrap_or_default()
-        }
-        TrackerSource::Kaneo { .. } => String::new(),
-        TrackerSource::Linear { account } => account.to_string(),
-    };
-    assert_eq!(banners(&[gitlab(1, None)], name), Vec::new());
+    assert_eq!(banners(&[gitlab(1, None)], source_name), Vec::new());
     let folded = banners(
         &[
             gitlab(1, Some(SourceProblem::GlabMissing)),
             gitlab(2, Some(SourceProblem::GlabMissing)),
         ],
-        name,
+        source_name,
     );
     assert_eq!(folded.len(), 1);
     assert_eq!(folded[0].sources.len(), 2);

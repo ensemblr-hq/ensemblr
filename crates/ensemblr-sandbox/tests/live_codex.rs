@@ -13,6 +13,8 @@
 //! ```
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
 
+mod support;
+
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -21,21 +23,15 @@ use std::time::Duration;
 use ensemblr_base::{AccessLevel, Harness};
 use ensemblr_sandbox::{Config, Places, Reach, Sandbox, candidates};
 use serde_json::{Value, json};
+use support::{found, stop};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::time::timeout;
 
 const INIT: &str = env!("CARGO_BIN_EXE_concierge-sandbox-init");
 
 /// How long Codex gets to answer both requests.
 const ANSWER: Duration = Duration::from_secs(60);
-
-/// The first directory of `PATH` that holds `program`.
-fn found(program: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
-        .map(|directory| directory.join(program))
-        .find(|path| path.is_file())
-}
 
 /// The overrides that have Codex keep its databases and logs in `state`,
 /// as the daemon starts it below Full access.
@@ -46,22 +42,6 @@ fn state_in(state: &Path) -> [String; 4] {
         "-c".to_owned(),
         format!("log_dir={}", state.join("log").display()),
     ]
-}
-
-/// Stops `child` and returns what it wrote to its standard error.
-async fn stop(child: &mut Child) -> String {
-    child.start_kill().unwrap();
-    let mut text = String::new();
-    let mut stderr = BufReader::new(child.stderr.take().unwrap());
-    let _ = timeout(Duration::from_secs(2), async {
-        let mut line = String::new();
-        while stderr.read_line(&mut line).await.unwrap_or(0) > 0 {
-            text.push_str(&line);
-            line.clear();
-        }
-    })
-    .await;
-    text
 }
 
 #[tokio::test(flavor = "multi_thread")]
