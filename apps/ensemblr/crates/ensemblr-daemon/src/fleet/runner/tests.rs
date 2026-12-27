@@ -111,7 +111,7 @@ struct Peer {
 struct Call {
     id: RequestId,
     writer: FleetWriter<WriteHalf<TcpStream>>,
-    _reader: FleetReader<ReadHalf<TcpStream>>,
+    reader: FleetReader<ReadHalf<TcpStream>>,
 }
 
 impl Peer {
@@ -153,7 +153,7 @@ impl Peer {
         Call {
             id: merge.unwrap().id,
             writer,
-            _reader: reader,
+            reader,
         }
     }
 
@@ -199,19 +199,44 @@ impl Peer {
 impl Call {
     /// Answers with `list`.
     async fn answer(mut self, list: FleetList) {
-        let view = FleetView {
-            me: None,
-            list,
-            listening: Vec::new(),
-            setting: ListenSetting::default(),
-            listen_problem: None,
+        self.send(view(list)).await;
+    }
+
+    /// Answers the `Merge` with `list`, then the exchange and what it gives,
+    /// as a member with nothing newer does.
+    async fn exchanges(mut self, list: FleetList) {
+        self.send(view(list)).await;
+        let exchanged = FleetResponse::Exchanged {
+            items: Vec::new(),
+            want: Vec::new(),
+            left_out: Vec::new(),
         };
+        for response in [exchanged, FleetResponse::Given] {
+            let frame: Option<ClientFrame> = read_message(&mut self.reader).await.unwrap();
+            self.id = frame.unwrap().id;
+            self.send(response).await;
+        }
+    }
+
+    /// Writes `response` to the request read last.
+    async fn send(&mut self, response: FleetResponse) {
         let frame = ServerFrame::Response {
             id: self.id,
-            outcome: Outcome::Ok(Response::Fleet(FleetResponse::View(view))),
+            outcome: Outcome::Ok(Response::Fleet(response)),
         };
         write_message(&mut self.writer, &frame).await.unwrap();
     }
+}
+
+/// The answer to a `Merge` from a member whose list is `list`.
+fn view(list: FleetList) -> FleetResponse {
+    FleetResponse::View(FleetView {
+        me: None,
+        list,
+        listening: Vec::new(),
+        setting: ListenSetting::default(),
+        listen_problem: None,
+    })
 }
 
 /// Makes `shared` learn that it was removed, which makes it leave, and join a
@@ -1027,6 +1052,81 @@ async fn a_refusal_repeated_while_an_older_pass_is_under_way_keeps_it_held() {
     assert_eq!(shared.fleet.gossip.pending_len(), 0, "it is no news");
     passed.answer(shared.fleet.list()).await;
     passing.await.unwrap();
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_member_that_still_holds_it_after_a_pass_that_went_through_is_tried_again() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    up_for(&shared, TRYING);
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+    let passing = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { gossip::pass_on(&shared, true).await }
+    });
+    let passed = peer.called(&shared).await;
+    refuses_the_tunnel(&shared, &peer).await;
+    passed.exchanges(shared.fleet.list()).await;
+    passing.await.unwrap();
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    assert_eq!(shared.fleet.gossip.pending_len(), 1, "it is tried again");
+    let retried = async {
+        peer.called(&shared)
+            .await
+            .exchanges(shared.fleet.list())
+            .await;
+    };
+    tokio::join!(gossip::pass_on(&shared, true), retried);
+    assert_eq!(
+        allowed(&shared),
+        Err(Held::Unasked),
+        "it has to ask its Fleet again"
+    );
+    shared.close();
+}
+
+/// Has `peer` let the app's tunnel of `shared` in.
+async fn lets_the_tunnel_in(shared: &Arc<Shared>, peer: &Peer) {
+    let channel = shared.config.product.channel;
+    let member = async {
+        let (stream, _) = peer.listener.accept().await.unwrap();
+        ensemblr_fleet::accept(stream, &peer.secret, channel, |_| true)
+            .await
+            .unwrap();
+    };
+    let (answer, ()) = tokio::join!(app_tunnel(shared, for_entry(peer)), member);
+    assert!(matches!(answer, TunnelAnswer::Open { .. }), "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_survey_begun_before_a_release_doesnt_count_as_asking_after_it() {
+    let top = tempfile::tempdir().unwrap();
+    let (peer, slow) = (Peer::new().await, Peer::new().await);
+    let shared = selected_beside(top.path(), &peer).await;
+    let me = shared.fleet.secret().unwrap().public();
+    add_and_select(&shared, slow.entry(), me).await;
+    let mut asking = tokio::spawn({
+        let shared = Arc::clone(&shared);
+        async move { ask(&shared).await }
+    });
+    drop(peer.listener.accept().await.unwrap());
+    let waiting = slow.called(&shared).await;
+
+    refuses_the_tunnel(&shared, &slow).await;
+    lets_the_tunnel_in(&shared, &slow).await;
+    waiting.answer(shared.fleet.list()).await;
+    let again = async { tokio::join!(peer.refuse(&shared), takes(&slow, &shared)) };
+    tokio::select! {
+        biased;
+        _ = again => {}
+        _ = &mut asking => panic!("the older survey counted"),
+    }
+    asking.await.unwrap();
 
     assert_eq!(allowed(&shared), turned_away_by(&peer));
     shared.close();

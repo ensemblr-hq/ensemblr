@@ -75,8 +75,9 @@ pub(super) struct Runner {
     /// admitted", whom the store holds, each with the number of its newest
     /// refusal (ADR 0279).
     turned_away: Mutex<BTreeMap<MachineKey, u64>>,
-    /// The number of the last refusal. Those the store held at the start are 0.
-    refusals: AtomicU64,
+    /// Counts the refusals and the holds cleared. A refusal is numbered by it;
+    /// those the store held at the start are 0.
+    admissions: AtomicU64,
     /// Told that an owed stop may be settled.
     settle: Notify,
     /// Counts the Fleets it joined and left.
@@ -110,7 +111,7 @@ impl Default for Runner {
             }),
             asking: tokio::sync::Mutex::default(),
             turned_away: Mutex::default(),
-            refusals: AtomicU64::new(0),
+            admissions: AtomicU64::new(0),
             settle: Notify::new(),
             membership: AtomicU64::new(0),
             started,
@@ -215,6 +216,11 @@ pub(super) fn admission<T>(dialed: &Result<T, TunnelFailure>) -> Option<bool> {
     }
 }
 
+/// Whether the member `key` still holds this Machine.
+pub(super) fn held_by(shared: &Shared, key: MachineKey) -> bool {
+    lock(&shared.fleet.runner.turned_away).contains_key(&key)
+}
+
 /// Notes how a handshake with `member` ended and keeps it over a restart.
 /// Every refusal is one of its own, and a passed handshake clears only the one
 /// it saw when it began, so a dial already under way never clears a newer one.
@@ -241,13 +247,14 @@ fn note(shared: &Shared, _turn: &Turn, known: &Known, member: &FleetMember, admi
             if newest.is_none() || newest != known.held.get(&member.key) {
                 return;
             }
+            runner.admissions.fetch_add(1, Ordering::SeqCst);
             *lock(&runner.asked) = None;
             turned_away.remove(&member.key);
         } else {
             if !shared.fleet.list().members.contains_key(&member.key) {
                 return;
             }
-            let refusal = runner.refusals.fetch_add(1, Ordering::SeqCst) + 1;
+            let refusal = runner.admissions.fetch_add(1, Ordering::SeqCst) + 1;
             if turned_away.insert(member.key, refusal).is_some() {
                 return;
             }
@@ -346,8 +353,10 @@ async fn hear(shared: &Arc<Shared>) -> Result<Membership, Failure> {
 /// Notes who of `heard`, which was asked knowing `known`, admitted this Machine
 /// or turned it away, installs their lists, and notes that
 /// this Machine asked, as of when it had slept for `slept`. That counts once a
-/// member answered, or none did for [`REACHING`]. A membership has one key, so
-/// it stands for the key it was asked with.
+/// member answered, or none did for [`REACHING`], and never if a refusal was
+/// noted or a hold cleared since it was asked, by these answers too: it is then
+/// asked again (ADR 0279). A membership has one key, so it stands for the key
+/// it was asked with.
 ///
 /// # Errors
 ///
@@ -380,7 +389,9 @@ async fn take_in(
     }
     let _turn = current().await?;
     let runner = &shared.fleet.runner;
-    if heard.answered || runner.awake() >= REACHING {
+    if runner.admissions.load(Ordering::SeqCst) == known.admissions
+        && (heard.answered || runner.awake() >= REACHING)
+    {
         *lock(&runner.asked) = Some(slept);
         changed(shared);
     }
@@ -425,6 +436,8 @@ pub(super) struct Known {
     membership: Membership,
     /// Whom it was held for, each with the refusal that held it.
     held: BTreeMap<MachineKey, u64>,
+    /// What [`Runner`]'s count of refusals and cleared holds read.
+    admissions: u64,
 }
 
 impl Known {
@@ -433,6 +446,7 @@ impl Known {
     pub(super) fn now(shared: &Shared) -> Self {
         Self {
             membership: membership(shared),
+            admissions: shared.fleet.runner.admissions.load(Ordering::SeqCst),
             held: lock(&shared.fleet.runner.turned_away).clone(),
         }
     }

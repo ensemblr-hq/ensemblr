@@ -171,7 +171,8 @@ pub(super) async fn run(shared: Arc<Shared>) {
 
 /// Tells each waiting member the list as it is now, reached by the entry the
 /// list holds, and, with `exchange`, exchanges what is shared with it. A
-/// member that couldn't be told is tried again; a newer entry added meanwhile
+/// member that couldn't be told, or that still holds this Machine afterwards,
+/// is tried again, the latter without a wake; a newer entry added meanwhile
 /// wins, and a Machine that left meanwhile retries nothing. Without `exchange`
 /// it takes no lock and notes nothing of who admits this Machine, so a caller
 /// that holds the Fleet's change lock may call it.
@@ -203,7 +204,7 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         let known = known.clone();
         tellings.spawn(async move {
             match tell(&shared, &known, &secret, &member, list, exchange).await {
-                Ok(_) => None,
+                Ok(_) => runner::held_by(&shared, member.key).then_some(member),
                 Err(reason) => {
                     tracing::debug!(
                         member = %member.name,
@@ -215,16 +216,16 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
             }
         });
     }
-    let mut failed = Vec::new();
+    let mut again = Vec::new();
     while let Some(done) = tellings.join_next().await {
         if let Ok(Some(member)) = done {
-            failed.push(member);
+            again.push(member);
         }
     }
     if fleet.secret().is_some() {
-        let failed = still_to_tell(shared, failed);
+        let again = still_to_tell(shared, again);
         let mut pending = lock(&fleet.gossip.pending);
-        for member in failed {
+        for member in again {
             pending.entry(member.key).or_insert(member);
         }
     }
@@ -238,20 +239,20 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     }
 }
 
-/// Of the `failed` ones, those to try again: every member, and any other, a
+/// Of the `again` ones, those to try again: every member, and any other, a
 /// removed Machine, while the store still says to tell it. A store that can't
 /// say keeps them all.
-fn still_to_tell(shared: &Shared, failed: Vec<FleetMember>) -> Vec<FleetMember> {
+fn still_to_tell(shared: &Shared, again: Vec<FleetMember>) -> Vec<FleetMember> {
     let now = chrono::Utc::now().timestamp();
     let untold = match store::untold(&shared.state, now) {
         Ok(untold) => untold,
         Err(error) => {
             tracing::warn!(%error, "couldn't read which removed Machines still have to be told");
-            return failed;
+            return again;
         }
     };
     let list = shared.fleet.list();
-    failed
+    again
         .into_iter()
         .filter(|member| {
             list.members.contains_key(&member.key)
