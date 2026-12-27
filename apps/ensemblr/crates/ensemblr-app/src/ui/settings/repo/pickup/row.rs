@@ -1,7 +1,7 @@
 //! One pickup's row: its name and switch, the ready marker and the prompt in
 //! full, how it stands, what the picked file changes, and its buttons.
 
-use ensemblr_client::AutomationView;
+use ensemblr_client::{ARCHIVE_CHECK_REASON, AutomationView};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_ui::commands::command_chip;
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
@@ -331,6 +331,11 @@ fn latest(view: &AutomationView, now: i64) -> String {
     };
     let ago = compact_span(now - run.ended_at.or(run.started_at).unwrap_or(run.queued_at));
     match (&run.pickup, run.outcome) {
+        (Some(_), ensemblr_client::RunOutcome::Succeeded)
+            if run.reason.as_deref() == Some(ARCHIVE_CHECK_REASON) =>
+        {
+            words::checked(&ago)
+        }
         (Some(report), ensemblr_client::RunOutcome::Succeeded) => words::latest(
             &ago,
             report.started.len(),

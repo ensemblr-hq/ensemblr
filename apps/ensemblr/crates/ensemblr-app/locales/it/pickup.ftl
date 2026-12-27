@@ -59,6 +59,7 @@ pickup-row-unbatched = Una sessione per ogni issue
 pickup-row-latest = Ultima volta { $ago } fa: { $started } avviate, { $left } escluse
 # $ago is a span such as 4m.
 pickup-row-latest-none = Ultima volta { $ago } fa: nessuna issue era pronta
+pickup-row-latest-checked = Ultima volta { $ago } fa: controllata l’archiviazione
 pickup-row-changed = Lo stato o il prompt è cambiato dall'attivazione. Controlla e riattiva la presa in carico.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = La scelta fatta in { settings-pane-issues } è cambiata dall'attivazione. Controllala e riattiva la presa in carico.
@@ -162,6 +163,7 @@ pickup-run-more-left-out = { $count ->
        *[other] Sono state escluse altre { $count } issue.
     }
 pickup-run-none-ready = Nessuna issue era pronta.
+pickup-run-archive-check = Controllato se gli spazi di lavoro finiti si possono archiviare. Le nuove issue aspettano l’intervallo.
 pickup-run-looking = Ricerca delle issue pronte…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = Il suo agente non si è avviato: { $reason }

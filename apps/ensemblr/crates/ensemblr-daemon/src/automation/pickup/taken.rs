@@ -10,6 +10,7 @@ use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
 use ensemblr_protocol::{AutomationRunView, PickedUpState, SessionState};
 
+use super::archive::{could_be_free, sessions_of};
 use super::report::{self, Kept};
 use super::{PickedSession, at_work, hold, issues_of, picked_sessions, sessions_picked};
 use crate::control::ops::conversation;
@@ -146,9 +147,16 @@ pub(in crate::automation) fn stopped_elsewhere(
     })
 }
 
-/// Whether an own live pickup Session stopped successfully after the newest
-/// `run` of `automation` in `project` and by `now`. A run in the same
-/// millisecond cannot prove it began after the end, so still earns a check.
+/// Whether an own live pickup Session stopped successfully and every turn of
+/// its Workspace's Sessions is over, the last of them after the newest run, in
+/// a Workspace a check could still archive.
+///
+/// * `shared` - The daemon.
+/// * `project`, `automation` - The pickup block.
+/// * `run` - The block's newest run.
+/// * `now` - The time of the tick that asks. A turn that ends at or after it,
+///   and one that ends in the run's own millisecond, can't prove the run began
+///   later, so still earns a check.
 pub(in crate::automation) fn stopped_here(
     shared: &Shared,
     project: ProjectId,
@@ -157,15 +165,20 @@ pub(in crate::automation) fn stopped_here(
     now: i64,
 ) -> bool {
     picked_sessions(shared).iter().any(|picked| {
-        picked.by.project == project
-            && picked.by.automation == automation
-            && conversation::ended_at(shared, picked.session)
-                .is_some_and(|ended| run.queued_at <= ended && ended < now)
-            && !at_work(shared, picked.session)
+        if picked.by.project != project || picked.by.automation != automation {
+            return false;
+        }
+        let tree = sessions_of(shared, picked.workspace);
+        tree.iter()
+            .filter_map(|session| conversation::ended_at(shared, *session))
+            .max()
+            .is_some_and(|ended| run.queued_at <= ended && ended < now)
+            && !tree.iter().any(|session| at_work(shared, *session))
             && shared
                 .live
                 .hub
                 .session(picked.session)
                 .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }))
+            && could_be_free(shared, picked.workspace)
     })
 }

@@ -59,6 +59,7 @@ pickup-row-unbatched = Eine Sitzung je Issue
 pickup-row-latest = Zuletzt vor { $ago }: { $started } gestartet, { $left } ausgelassen
 # $ago is a span such as 4m.
 pickup-row-latest-none = Zuletzt vor { $ago }: kein Issue war bereit
+pickup-row-latest-checked = Zuletzt vor { $ago }: Archivierung geprüft
 pickup-row-changed = Status oder Prompt hat sich seit dem Einschalten geändert. Prüfen Sie beides und schalten Sie die Übernahme erneut ein.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Die Auswahl unter { settings-pane-issues } hat sich seit dem Einschalten geändert. Prüfen Sie sie und schalten Sie die Übernahme erneut ein.
@@ -162,6 +163,7 @@ pickup-run-more-left-out = { $count ->
        *[other] { $count } weitere Issues wurden ausgelassen.
     }
 pickup-run-none-ready = Kein Issue war bereit.
+pickup-run-archive-check = Es wurde geprüft, ob fertige Workspaces archiviert werden können. Neue Issues warten auf das Intervall.
 pickup-run-looking = Bereite Issues werden gesucht …
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = Agent wurde nicht gestartet: { $reason }

@@ -58,6 +58,7 @@ pickup-row-unbatched = 每個議題一個工作階段
 pickup-row-latest = 最近一次在 { $ago } 前：啟動 { $started } 個，略過 { $left } 個
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最近一次在 { $ago } 前：沒有已就緒的議題
+pickup-row-latest-checked = 最近一次在 { $ago } 前：檢查了能否封存
 pickup-row-changed = 狀態或提示詞在開啟後已變更。請檢查並重新開啟。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 在「{ settings-pane-issues }」中所做的選擇在開啟後已變更。請檢查並重新開啟。
@@ -158,6 +159,7 @@ pickup-run-more-left-out = { $count ->
        *[other] 另有 { $count } 個議題被略過。
     }
 pickup-run-none-ready = 沒有已就緒的議題。
+pickup-run-archive-check = 已檢查完成的工作區能否封存。新議題等到下一個間隔。
 pickup-run-looking = 正在尋找已就緒的議題…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = 其代理程式未啟動：{ $reason }

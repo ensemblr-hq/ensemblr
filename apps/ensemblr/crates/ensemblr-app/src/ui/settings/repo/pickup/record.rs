@@ -198,7 +198,11 @@ fn why_ended(run: &AutomationRunView, cx: &App) -> Option<AnyElement> {
         v_flex()
             .gap_1()
             .child(note(outcome, cx))
-            .children(run.reason.clone().map(|reason| note(reason, cx)))
+            .children(
+                run.reason
+                    .as_deref()
+                    .map(|reason| note(words::run_reason(reason), cx)),
+            )
             .into_any_element(),
     )
 }

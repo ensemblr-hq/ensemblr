@@ -76,6 +76,7 @@ pub use agent::{
     JobDetail, JobHistory, JobState, JobUsage, JobView, PastOutcome, PastRun, PlanAnswer,
 };
 pub use automation::{
+    ARCHIVE_CHECK_REASON,
     AutomationFailure, AutomationHost, AutomationList, AutomationRequest, AutomationResponse,
     AutomationRunView, AutomationUpdate, AutomationView, LOG_MAX, LeftOut, LeftOutReason,
     MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport,

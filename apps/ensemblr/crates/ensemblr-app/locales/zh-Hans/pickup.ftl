@@ -58,6 +58,7 @@ pickup-row-unbatched = 每个事项一个会话
 pickup-row-latest = 最近一次在 { $ago } 前：启动 { $started } 个，跳过 { $left } 个
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最近一次在 { $ago } 前：没有已就绪的事项
+pickup-row-latest-checked = 最近一次在 { $ago } 前：检查了能否归档
 pickup-row-changed = 状态或提示词在开启后发生了变化。请检查并重新开启。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 在“{ settings-pane-issues }”中所做的选择在开启后发生了变化。请检查并重新开启。
@@ -158,6 +159,7 @@ pickup-run-more-left-out = { $count ->
        *[other] 另有 { $count } 个事项被跳过。
     }
 pickup-run-none-ready = 没有已就绪的事项。
+pickup-run-archive-check = 已检查完成的工作区能否归档。新事项等到下一个间隔。
 pickup-run-looking = 正在查找已就绪的事项…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = 其智能体未启动：{ $reason }

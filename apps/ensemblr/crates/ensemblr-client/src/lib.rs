@@ -103,7 +103,7 @@ pub use ensemblr_protocol::{
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
-    AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
+    ARCHIVE_CHECK_REASON, AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
     LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice,
     PickupReport, PickupRepository, PickupStatus, RunOutcome, StartProblem, Stopping,
 };

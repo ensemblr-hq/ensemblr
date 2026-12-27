@@ -32,6 +32,11 @@ pub use pickup::{
     PickupRepository, PickupStatus, StartProblem,
 };
 
+/// The [`AutomationRunView::reason`] of a pickup run that succeeded and only
+/// checked whether a finished Workspace can be archived. A code: the app words
+/// it from its catalogue (ADR 0285).
+pub const ARCHIVE_CHECK_REASON: &str = "archive check";
+
 /// The most bytes of a run's log one `Log` answer carries; a longer log is
 /// cut to its last bytes and says so.
 pub const LOG_MAX: usize = 256 * 1024;

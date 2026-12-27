@@ -19,7 +19,7 @@ use ensemblr_core::{
     AutomationName, AutomationRunId, ProjectId, SessionId, Source, Tracker, WorkspaceId,
 };
 use ensemblr_protocol::{
-    Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
+    ARCHIVE_CHECK_REASON,    Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
     PickupRepository, RunOutcome, StartProblem,
 };
 use rusqlite::Transaction;
@@ -120,8 +120,8 @@ pub(super) async fn run(shared: &Arc<Shared>, mut pass: Pass) {
         finished_at: shared.automations.now(),
         exit_code: None,
         reason: reason.or_else(|| {
-            pass.check_only
-                .then(|| "Archive check; new issues wait for the interval".to_owned())
+            (pass.check_only && outcome == RunOutcome::Succeeded)
+                .then(|| ARCHIVE_CHECK_REASON.to_owned())
         }),
     };
     {
@@ -147,16 +147,18 @@ fn outcome(stopped: Result<(), Stop>, failed: Option<String>) -> (RunOutcome, Op
 }
 
 /// Finds the ready issues, filling in `done`, and starts them unless `pass`
-/// only checks for archive. A check has no places for new starts.
+/// only checks for archive. A check asks for no model, and reports only the
+/// issues a Workspace holds: the others say nothing about one that is done.
 ///
 /// # Errors
 ///
 /// [`Stop`] when the pass can't go on.
 async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<(), Stop> {
-    let picked = unattended_model(shared).await.map_err(Stop::Failed)?;
-    crate::sessions::check_agent_message(&Message::text(pass.declared.prompt.as_str())).map_err(
-        |_| Stop::Failed("the prompt is a goal command, which only you may send".to_owned()),
-    )?;
+    let picked = if pass.check_only {
+        None
+    } else {
+        Some(startable(shared, pass).await?)
+    };
     let root = root_of(shared, pass)?;
     let reading = source::reading(shared, pass.project, &root, &pass.declared.settings).await;
     if let Ok(read) = &reading {
@@ -181,11 +183,24 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
     }
     done.report.notices.extend(found.notices);
     let issues = free(shared, pass, found.issues, &mut done.report)?;
-    if pass.check_only {
-        over_limit(&mut done.report, issues.iter().map(named));
+    let Some(picked) = picked else {
         return Ok(());
-    }
+    };
     start(shared, pass, &picked, issues, done).await
+}
+
+/// The model `pass` starts its Sessions on, once its prompt may be sent for an
+/// agent.
+///
+/// # Errors
+///
+/// [`Stop::Failed`] when no model can start, or the prompt is a goal command.
+async fn startable(shared: &Shared, pass: &Pass) -> Result<Picked, Stop> {
+    let picked = unattended_model(shared).await.map_err(Stop::Failed)?;
+    crate::sessions::check_agent_message(&Message::text(pass.declared.prompt.as_str())).map_err(
+        |_| Stop::Failed("the prompt is a goal command, which only you may send".to_owned()),
+    )?;
+    Ok(picked)
 }
 
 /// Holds `pass` to the repository `read`, the one it is about to search. Under

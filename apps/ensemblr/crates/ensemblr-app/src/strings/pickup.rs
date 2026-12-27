@@ -2,7 +2,7 @@
 //! dialog, the ready marker's menu and a run's record. Tracker, forge and
 //! branch names are arguments, never translated.
 
-use ensemblr_client::PickupNotice;
+use ensemblr_client::{ARCHIVE_CHECK_REASON, PickupNotice};
 use ensemblr_client::integrations::SourceProblem;
 use ensemblr_core::automation::pickup::BATCH_MAX;
 use ensemblr_core::forge::Forge;
@@ -115,6 +115,21 @@ pub(crate) fn at_most(limit: u8) -> String {
 pub(crate) fn batch_help() -> String {
     let count = u64::try_from(BATCH_MAX).unwrap_or(u64::MAX);
     tr_with("pickup-form-batch-help", &[("count", count.into())])
+}
+
+/// Why a pickup run ended: the daemon's code for an archive check in the
+/// catalogue's words, any other `reason` as the daemon wrote it.
+pub(crate) fn run_reason(reason: &str) -> String {
+    if reason == ARCHIVE_CHECK_REASON {
+        tr("pickup-run-archive-check").to_owned()
+    } else {
+        reason.to_owned()
+    }
+}
+
+/// A latest run that only checked for archive, `ago` a span.
+pub(crate) fn checked(ago: &str) -> String {
+    tr_with("pickup-row-latest-checked", &[("ago", ago.into())])
 }
 
 /// The latest run's counts, `ago` a span.

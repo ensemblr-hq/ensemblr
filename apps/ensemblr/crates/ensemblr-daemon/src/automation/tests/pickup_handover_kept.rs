@@ -5,9 +5,12 @@ use std::sync::Arc;
 
 use ensemblr_core::message::Message;
 use ensemblr_core::terminal::Input;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::review::ReviewEvent;
+use ensemblr_core::review::pr::PrRef;
+use ensemblr_core::{BranchName, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    NewSession, Request, Response, StartTerminal, TerminalOp, TerminalRequest, TerminalResponse,
+    ARCHIVE_CHECK_REASON, NewSession, PickedUp, Request, Response, StartTerminal, TerminalOp,
+    TerminalRequest, TerminalResponse,
 };
 use tokio::time::Instant;
 
@@ -19,6 +22,7 @@ use super::pickup_handover::{
 };
 use crate::PATIENCE;
 use crate::config::Config;
+use crate::control::ops::conversation;
 use crate::ops;
 use crate::terminals;
 use crate::workspaces;
@@ -174,15 +178,20 @@ async fn a_chat_recorded_during_the_last_checks_keeps_the_workspace() {
 /// Gives the triage Session of `handed` a sub-agent that got its brief and is
 /// done.
 async fn sub_agent(handed: &Handed) -> SessionId {
-    let shared = &handed.fixture.shared;
+    sub_agent_of(&handed.fixture, handed.triage, handed.session).await
+}
+
+/// A sub-agent of `root` in `workspace` whose brief's turn is over.
+async fn sub_agent_of(fixture: &Fixture, workspace: WorkspaceId, root: SessionId) -> SessionId {
+    let shared = &fixture.shared;
     let id = own_session();
     let brief = Some(Message::text("Read the parser"));
-    ops::handle(shared, chat(handed.triage, id, brief))
+    ops::handle(shared, chat(workspace, id, brief))
         .await
         .unwrap();
-    turn_over(&handed.fixture, id).await;
-    workspaces::change(shared, handed.triage, |entry| {
-        entry.workspace.sessions.get_mut(&id).unwrap().lineage.root = Some(handed.session);
+    turn_over(fixture, id).await;
+    workspaces::change(shared, workspace, |entry| {
+        entry.workspace.sessions.get_mut(&id).unwrap().lineage.root = Some(root);
     });
     id
 }
@@ -388,24 +397,40 @@ async fn a_finished_batch_is_checked_once_without_starting_newly_marked_issues()
     assert_eq!(fixture.runs("triage"), 3);
 }
 
-/// A finished batch leaves the Board promptly when all its issues moved.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_finished_batch_is_archived_two_ticks_after_its_session_ends() {
-    use super::pickup_handover::live;
-
+/// A batch of issues #1 and #2 whose triage Session has finished, and what it
+/// started.
+async fn finished_batch() -> (Fixture, PickedUp) {
     let settings = "[automations.triage]\nevery = \"15m\"\nissues = \"Todo\"\nprompt = \"/triage\"\nbatch = true\n";
     let fixture = picking_the_script(settings).await;
     fixture.enable_declared("triage").await;
     offered(&fixture, &[(1, "Todo"), (2, "Todo")]);
     let report = run_to_end(&fixture, "triage").await;
-    let picked = &report.started[0];
+    let picked = report.started[0].clone();
     turn_over(&fixture, picked.session).await;
-    offered(&fixture, &[(1, "Waiting"), (2, "Waiting"), (3, "Todo")]);
+    offered(&fixture, &[(1, "Waiting"), (2, "Waiting")]);
+    (fixture, picked)
+}
+
+/// A finished batch leaves the Board promptly when all its issues moved, however
+/// many new issues wait: they fill no row of the check's report.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_batch_is_archived_two_ticks_after_its_session_ends() {
+    use super::pickup_handover::live;
+
+    let (fixture, picked) = finished_batch().await;
+    let mut listed = vec![(1, "Waiting"), (2, "Waiting")];
+    listed.extend((3..=60).map(|number| (number, "Todo")));
+    offered(&fixture, &listed);
 
     fixture.tick(T0 + MINUTE).await;
     let check = report_of(&fixture, "triage").await;
-    assert!(check.started.is_empty());
-    assert_eq!(check.left_out.len(), 1);
+    assert!(check.started.is_empty() && check.left_out.is_empty());
+    assert_eq!(check.more_left_out, 0);
+    let view = fixture.view("triage").await;
+    assert_eq!(
+        view.latest.unwrap().reason.as_deref(),
+        Some(ARCHIVE_CHECK_REASON)
+    );
     fixture.tick(T0 + 2 * MINUTE).await;
     assert!(!live(&fixture, picked.workspace));
     assert_eq!(fixture.runs("triage"), 2);
@@ -413,4 +438,73 @@ async fn a_finished_batch_is_archived_two_ticks_after_its_session_ends() {
         fixture.view("triage").await.next_due_at,
         Some(T0 + 15 * MINUTE)
     );
+}
+
+/// A check starts nothing, so a Harness that went away mustn't spend it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_archive_check_needs_no_model() {
+    use super::pickup_handover::live;
+
+    let (fixture, picked) = finished_batch().await;
+    fixture.shared.sessions.harnesses.lose_all();
+
+    fixture.tick(T0 + MINUTE).await;
+    fixture.wait_ended("triage").await;
+    fixture.tick(T0 + 2 * MINUTE).await;
+
+    assert!(!live(&fixture, picked.workspace));
+}
+
+/// A pull request on record and a second prompt never clear, so no run is spent
+/// on looking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_that_can_never_be_archived_is_not_checked() {
+    for linked in [true, false] {
+        let (fixture, picked) = finished_batch().await;
+        if linked {
+            let pr = PrRef {
+                number: 7,
+                url: "https://github.com/o/r/pull/7".to_owned(),
+                head: BranchName::new("topic".to_owned()).unwrap(),
+                base: BranchName::new("main".to_owned()).unwrap(),
+            };
+            let event = ReviewEvent::PullRequestLinked { pr };
+            crate::review::records::record(&fixture.shared, picked.workspace, event, |_| Ok(()))
+                .unwrap();
+        } else {
+            let follow_up = Request::SendMessage {
+                session: picked.session,
+                message: Message::text("And the lexer"),
+                how: ensemblr_core::followup::SendHow::Auto,
+                prompt_id: None,
+            };
+            ops::handle(&fixture.shared, follow_up).await.unwrap();
+            turn_over(&fixture, picked.session).await;
+        }
+
+        fixture.tick(T0 + MINUTE).await;
+
+        assert_eq!(fixture.runs("triage"), 1, "linked: {linked}");
+    }
+}
+
+/// A check made while a sub-agent still works would be stale when it ends, with
+/// nothing left to bring another.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_check_waits_for_every_turn_of_the_pickups_tree() {
+    use super::pickup_handover::live;
+
+    let (fixture, picked) = finished_batch().await;
+    let leaf = sub_agent_of(&fixture, picked.workspace, picked.session).await;
+    conversation::turn(&fixture.shared, leaf, true);
+    fixture.tick(T0 + MINUTE).await;
+    assert_eq!(fixture.runs("triage"), 1);
+
+    fixture.at(T0 + 2 * MINUTE);
+    conversation::turn(&fixture.shared, leaf, false);
+    fixture.tick(T0 + 3 * MINUTE).await;
+    fixture.wait_ended("triage").await;
+    fixture.tick(T0 + 4 * MINUTE).await;
+
+    assert!(!live(&fixture, picked.workspace));
 }
