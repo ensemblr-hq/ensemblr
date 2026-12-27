@@ -3,8 +3,6 @@ name = "Generic"
 description = "An existing repository on any stack. Gates and scripts come from the repository itself."
 item_kinds = ["change", "ui-change"]
 ui_kinds = ["ui-change"]
-required_skills = []
-recommended_skills = ["modern-web-guidance"]
 gates = []
 audit = []
 

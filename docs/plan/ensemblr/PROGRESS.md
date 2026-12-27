@@ -207,3 +207,4 @@ Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matche
 the reference both while scrolling and at the end of the conversation.
 - 2026-12-21 · Phase 32 (PS-427) · built part 4, the app: the shared line, the waiting Linear account, the Fleet-wide disconnect and delete questions, the "Only on this Machine" switch, the removal dialog's list, no Fleet-shared sign-ins in "Copy Sign-in to…", and the first-sync notice. The changed crates' tests and `just doctor` pass; `just check`, the signoffs and Linux were not run.
 - 2026-12-21 · Phase 32 (PS-427) · five rounds of review by two models, with their fixes; nothing above a nit is open, and ADR 0259 states one known limit of the repair rule. The Linear probe and the check by hand with three Machines are still open.
+- 2026-12-27 · Phase 34 · the factory's text is adapted to stand alone inside Ensemblr (ADR 0284). The Linear issue is to be filed and the manual test list is open.

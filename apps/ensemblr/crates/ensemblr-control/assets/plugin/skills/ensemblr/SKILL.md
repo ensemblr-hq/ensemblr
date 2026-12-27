@@ -11,6 +11,8 @@ Ensemblr's daemon owns all of it, and its control tools let an agent drive the a
 
 `.context/` at the Workspace's root is Ensemblr's working directory there: plans (`.context/plans/`), compute-queue logs (`.context/compute-queue/`) and attachments live under it. Keep scratch files you need to hand on there too.
 
+Ensemblr also ships the factory, a second plugin that a person or an Issue pickup starts: `/factory:maintain` triages or builds tracker issues, `/factory:build` turns one source into a whole app, and `/factory:adopt` installs the factory's files in a repository. Don't start one yourself.
+
 Read the reference you need:
 
 - `references/control-tools.md`: the tools by what they are for, what their answers mean, the waits that come back as laps, and the failure codes.

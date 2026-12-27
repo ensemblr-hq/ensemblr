@@ -225,6 +225,34 @@ _Avoid_: Runner, Leader, Primary, Host, Dispatcher
 The daemon's checkout of a Project's Base branch at its remote tip, where Automations are read and run. It is a detached worktree of the Project's own clone, never the user's checkout or a Workspace's worktree.
 _Avoid_: Automation clone, Automation worktree
 
+**Factory**:
+The plugin Ensemblr ships beside its own, with three skills that a person or an Issue pickup starts: `maintain` takes Tracker issues to pull requests, `build` turns one source into a whole app, and `adopt` installs the Repo contract.
+_Avoid_: Software factory, Autopilot, Bot
+
+**Pack**:
+The Factory's definition of one stack: what to scaffold, its Gates and its Visual matrix.
+_Avoid_: Template, Stack pack
+
+**Repo contract**:
+What a repository carries so the Factory can work in it: `AGENTS.md`, `GLOSSARY.md`, ADRs, `.out-of-scope/`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`.
+_Avoid_: Scaffold, Boilerplate
+
+**Gate**:
+A named command in a Repo contract's `AGENTS.md` whose exit code passes or fails a change. It changes no file. The Control layer's gate on tool calls is a different thing and is written in full.
+_Avoid_: Check (which is a Pull request's)
+
+**Visual matrix**:
+Every width, state and theme a UI change is captured in before it counts as done.
+_Avoid_: Screenshot set
+
+**Master issue**:
+The Tracker issue the Factory files to hold the ready issues of a Batch, so that one pull request builds them. Its sub-issues are listed in its body.
+_Avoid_: Epic, Parent issue, Umbrella issue
+
+**Triage verdict**:
+The Factory's answer for one triaged issue: `ready`, `needs a person`, `duplicate` or `out of scope`.
+_Avoid_: Label, Outcome
+
 **Review comment**:
 A comment on a line of a Workspace's diff, written by the user, an agent or a reviewer on the Project's Forge.
 _Avoid_: Note, Annotation

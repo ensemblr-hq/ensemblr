@@ -24,7 +24,7 @@ Follow the repository's conventions where they differ from the factory's default
 
 ## Web repositories
 
-Load `modern-web-guidance` before any HTML, CSS or client JavaScript. UI work matches the existing components and design tokens.
+UI work matches the existing components and design tokens.
 
 ## Sanity repositories
 

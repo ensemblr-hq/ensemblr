@@ -115,9 +115,9 @@ Only merged settings run. The daemon reads the file from its own checkout of the
 | `automations.<name>.timeout` | How long a run may take before it is cancelled. Same grammar as `every`; the default is `10m`. |
 
 ```toml
-[automations.factory-dispatch]
-every = "15m"
-command = "node .ensemblr-factory/engine/cli.mjs dispatch --json"
+[automations.nightly-report]
+every = "24h"
+command = "node scripts/report.mjs"
 timeout = "10m"
 ```
 
@@ -139,7 +139,7 @@ Each ready issue gets a Workspace made from it and a root Orchestrator with AFK 
 [automations.implement]
 every = "15m"
 issues = "Ready for agent"
-prompt = "/ensemblr-factory:maintain implement"
+prompt = "/factory:maintain implement"
 max_active = 2
 
 [linear]

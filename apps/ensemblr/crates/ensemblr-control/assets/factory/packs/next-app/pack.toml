@@ -3,7 +3,6 @@ name = "Next.js app"
 description = "Next.js App Router on Bun with TypeScript, Tailwind v4 and no CMS."
 item_kinds = ["route", "layout", "component", "server-action", "route-handler", "lib", "config"]
 ui_kinds = ["route", "layout", "component"]
-required_skills = ["modern-web-guidance", "design-taste-frontend"]
 audit = ["accessibility", "seo", "metadata", "performance"]
 
 [scaffold]

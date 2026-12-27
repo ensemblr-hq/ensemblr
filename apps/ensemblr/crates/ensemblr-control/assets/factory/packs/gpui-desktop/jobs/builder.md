@@ -1,6 +1,6 @@
-## Pack addendum: GPUI builder
+## GPUI builder
 
-Load the skills in `PACK.md` for your item before the first edit. Read the Coding Guides before you decide where state lives, and the Design Guides before you lay out a screen.
+Do what `PACK.md` says to do before the first edit.
 
 - Check every API against the source of the pinned crates (`~/.cargo/git/checkouts/`, `~/.cargo/registry/src/`). A signature from memory or another version is a guess.
 - Keep `src/main.rs` as it is. New code goes into its own module under `src/`.

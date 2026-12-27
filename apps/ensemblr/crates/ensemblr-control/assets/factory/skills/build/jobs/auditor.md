@@ -1,8 +1,8 @@
 # Auditor
 
-Advisory role: **Council** (`fast`: **Sage**). You run the pack's audit dimensions against a production build and change no code.
+Advisory role: **Sage**. You run the pack's audit dimensions against a production build and change no code.
 
-Your dimensions are the pack's `audit` list, or the audits `AGENTS.md` names for `generic`. The pack's auditor addendum or `PACK.md` says how to run each.
+Your dimensions are the pack's `audit` list, or the audits `AGENTS.md` names for `generic`. The pack's auditor job file or `PACK.md` says how to run each.
 
 ## Do
 

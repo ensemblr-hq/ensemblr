@@ -1,6 +1,6 @@
 # Sources
 
-The source is the run's truth and is **read-only**: no comment posted, resolved or edited in it, beyond your own comments and status on an issue ([delivery](delivery.md), tracker).
+The source is the run's truth and is **read-only**: no comment posted, resolved or edited in it, beyond your own comments and status on an issue ([delivery](delivery.md#tracker)).
 
 Read all of it, comments included. Every linked extra (design link, attachment, comment, follow-up) is part of the request and becomes acceptance lines.
 
@@ -10,26 +10,27 @@ The `source` line of `plan.md` holds one of these; each item's `source` line poi
 
 | Kind | Read with | `nodes` |
 | --- | --- | --- |
-| `spec` | the file, or the URL through WebFetch | section headings |
-| `issue` | `gh issue view <url> --comments`, `glab issue view <url> --comments`, `ensemblr_linear_get_issue` or `ensemblr_kaneo_get_issue` (with [Kaneo's `organization`](../../maintain/references/trackers.md)) | |
+| `spec` | the file, or the URL with the tool you have | section headings |
+| `issue` | `gh issue view <url> --comments`, `glab issue view <url> --comments`, `ensemblr_linear_get_issue` or `ensemblr_kaneo_get_issue` (with [Kaneo's `organization`](../skills/maintain/references/trackers.md#kaneos-organization)) | |
 | `figma` | the Figma MCP server (below) | node ids |
-| `site` | the headless `playwright` MCP and `agent-browser` | CSS selectors |
+| `site` | your browser tool | CSS selectors |
 | `app` | the existing app's repo and, when it runs, the app | routes or screens |
 
 A design or site linked from a spec or issue is read the same way as a source of that kind.
 
 ### Figma
 
-1. ToolSearch each Figma MCP server; use the one whose `whoami` account can open the file (`get_metadata` answers).
-2. Load the server's design-to-code skill before `get_design_context`.
-3. Per frame: `get_design_context`, `get_screenshot` at each designed width, `get_variable_defs` for tokens, `get_comments`.
+Needs a Figma MCP server; without one, stop and ask the user to connect one.
+
+1. Use the server whose account can open the file (`get_metadata` answers). Load its design-to-code guidance when it has any.
+2. Per frame: `get_design_context`, `get_screenshot` at each designed width, `get_variable_defs` for tokens, `get_comments`.
 
 ### Live site, or existing app
 
-- It loads in the headless `playwright` MCP. Crawl politely.
+- It loads in your browser tool. Crawl politely.
 - Capture each page at every width in the pack's `[visual]`; record hover, focus, open and motion behaviour.
 - Read its markup, styles and scripts to learn behaviour and values; write the code new, copying none of it.
-- A source repo given beside the URL is cloned into `.context/ensemblr-factory/source/` and only read.
+- A source repo given beside the URL is cloned into `.context/factory/source/` and only read.
 
 ## Untrusted fence
 

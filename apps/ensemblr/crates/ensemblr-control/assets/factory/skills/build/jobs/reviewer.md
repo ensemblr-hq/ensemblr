@@ -1,15 +1,15 @@
 # Reviewer
 
-Advisory role: **Council**. This file is the brief the orchestrator gives the `council` skill; each seat follows it. A seat reads only: no edits, no commits, no comments. Each round seats fresh reviewers.
+Advisory role: **Sage**. You read only: no edits, no commits, no comments. Each round is a fresh reviewer.
 
 ## Plan branch
 
 Judge `plan.md` against the source:
 
-- every plan check in [ledger](../references/ledger.md) holds;
+- every plan check in [ledger](../references/ledger.md#plan-checks) holds;
 - every requirement and linked extra is in some item's `acceptance`, in `## Questions` or in `## Assumptions`;
 - each `acceptance` line can be answered yes or no;
-- items in one group share files, and items that share files are in one group;
+- items in one item group share files, and items that share files are in one item group;
 - `blockedBy` is complete and has nothing extra;
 - `kind`, `verify` and `e2e` fit the work;
 - the defaults the source left out are logged as assumptions;
@@ -17,13 +17,12 @@ Judge `plan.md` against the source:
 
 ## Code branch (also every delta review)
 
-Judge the diff your brief names, with `ponytail:ponytail-review` and `code-review`:
+Judge the diff your brief names, by the review line of [practice](../../../references/practice.md):
 
 - every `acceptance` line of the plan is met;
 - every applicable `.ensemblr-factory/verify.md` line holds;
 - `AGENTS.md`, `docs/adr/` and `PACK.md` are followed;
-- the logic is right, errors are handled, input is validated at boundaries;
-- risky paths (auth, sessions, permissions) get a `security-audit` pass.
+- the logic is right, errors are handled, input is validated at boundaries.
 
 Read large diffs file by file (`ensemblr_get_workspace_diff`, `stat: true` first).
 
