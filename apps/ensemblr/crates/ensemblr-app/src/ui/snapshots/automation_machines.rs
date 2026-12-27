@@ -5,7 +5,7 @@
 
 mod fixtures;
 
-use ensemblr_client::{AutomationList, AutomationView, PickupLinks};
+use ensemblr_client::{AutomationList, AutomationView, PickupLinks, PickupRepository};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
 use ensemblr_ui::snapshots::SIZES;
@@ -279,6 +279,9 @@ fn planned(
         target.lists.push(AutomationList {
             project: project.project,
             links: links.iter().filter(|_| n == 1).cloned().collect(),
+            repository: (n == 1).then(|| PickupRepository::Read {
+                name: Some("github.com/acme/website".to_owned()),
+            }),
             ..fixtures::list_of(automations)
         });
         target.repos.push(project);

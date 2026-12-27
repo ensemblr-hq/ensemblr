@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
-    PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport, RunOutcome, SessionState,
-    SessionSummary, StartProblem, WorkspacesEvent,
+    PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupRepository,
+    RunOutcome, SessionState, SessionSummary, StartProblem, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Cause;
@@ -75,6 +75,8 @@ pub(super) fn surfaces() -> Vec<Surface> {
         scene("pickup-no-workspace", no_workspace, scrolled),
         scene("pickup-no-scope", no_scope, scrolled),
         scene("pickup-ambiguous", ambiguous, scrolled),
+        scene("pickup-missing-name", missing_name, scrolled),
+        scene("pickup-repository-changed", repository_changed, scrolled),
         scene("pickup-broken-block", broken_block, scrolled),
         scene("pickup-run-record", run_record, Some(to_run)),
         scene("pickup-run-empty", run_empty, Some(to_run)),
@@ -313,7 +315,9 @@ fn listed(views: Vec<AutomationView>) -> AutomationList {
         active_pickups: 1,
         links: Vec::new(),
         links_shown: [0; 32],
-        repository: None,
+        repository: Some(PickupRepository::Read {
+            name: Some("github.com/acme/website".to_owned()),
+        }),
     }
 }
 
@@ -635,6 +639,49 @@ fn ambiguous(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         sources,
         ..usual(Some(listed(vec![view])), file(&held[..1], scope()))
     };
+    scene(shown, chrome, window, cx)
+}
+
+/// A marker no tracker has and a link no account knows, which the daemon
+/// says.
+fn missing_name(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let held = blocks();
+    let mut view = merged_view(held[0].0, &held[0].1, AutomationState::Off, scope());
+    if let Some(status) = &mut view.pickup {
+        status.notices = vec![
+            PickupNotice::UnknownLink {
+                tracker: IssueSource::Linear,
+                name: "Website relaunch".to_owned(),
+            },
+            PickupNotice::UnknownMarker {
+                marker: "Ready for agnet".to_owned(),
+                trackers: vec![IssueSource::Github, IssueSource::Linear],
+            },
+        ];
+    }
+    let shown = usual(Some(listed(vec![view])), file(&held[..1], scope()));
+    scene(shown, chrome, window, cx)
+}
+
+/// A pickup off because its issues come from another repository by now.
+fn repository_changed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let held = blocks();
+    let now = "github.com/upstream-organization/website";
+    let moved = AutomationState::RepositoryChanged;
+    let mut view = merged_view(held[0].0, &held[0].1, moved, scope());
+    if let Some(status) = &mut view.pickup {
+        status.notices = vec![PickupNotice::RepositoryChanged {
+            approved: Some("github.com/acme/website".to_owned()),
+            now: Some(now.to_owned()),
+        }];
+    }
+    let list = AutomationList {
+        repository: Some(PickupRepository::Read {
+            name: Some(now.to_owned()),
+        }),
+        ..listed(vec![view])
+    };
+    let shown = usual(Some(list), file(&held[..1], scope()));
     scene(shown, chrome, window, cx)
 }
 

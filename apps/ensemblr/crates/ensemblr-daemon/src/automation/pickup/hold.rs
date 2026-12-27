@@ -41,7 +41,7 @@ pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
 /// has now. Another block's doesn't count: an idle Session of this one hands the
 /// issue on to it, here as on the next Machine (ADR 0275). `None` when neither
 /// is known.
-fn markers(shared: &Shared, picked: &PickedSession) -> Option<Vec<String>> {
+pub(super) fn markers(shared: &Shared, picked: &PickedSession) -> Option<Vec<String>> {
     let (project, automation) = (picked.by.project, picked.by.automation);
     let kept = report::kept(&shared.state.store(), Some(project))
         .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the pickup reports"))

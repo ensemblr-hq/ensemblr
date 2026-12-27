@@ -345,6 +345,7 @@ async fn a_full_list_is_cut_though_a_row_of_it_is_left_out() {
         serde_json::Value::from((1..=1000).map(row).collect::<Vec<_>>()).to_string(),
     )
     .unwrap();
+    std::fs::write(fixture.temp.path().join("gh/stale-labels"), "").unwrap();
 
     let (_, report) = run(&fixture).await;
 

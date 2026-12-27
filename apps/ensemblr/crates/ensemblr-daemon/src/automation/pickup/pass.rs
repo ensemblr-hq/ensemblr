@@ -220,7 +220,9 @@ fn free(
     issues: Vec<ReadyIssue>,
     report: &mut PickupReport,
 ) -> Result<Vec<ReadyIssue>, Stop> {
-    let taken = taken::blocking(shared, pass.project, pass.automation).map_err(store_failed)?;
+    let marker = &pass.declared.issues;
+    let taken =
+        taken::blocking(shared, pass.project, pass.automation, marker).map_err(store_failed)?;
     let mut free = Vec::new();
     for issue in issues {
         let Source::Issue { url, tracker, .. } = &issue.source else {
@@ -311,7 +313,7 @@ async fn start_one(
         return Ok(false);
     };
     let holder = |shared: &Shared| {
-        taken::blocking(shared, pass.project, pass.automation)
+        taken::blocking(shared, pass.project, pass.automation, &pass.declared.issues)
             .map(|taken| taken.holder(tracker, url))
             .map_err(|error| {
                 tracing::warn!(%error, "couldn't tell whether a Workspace holds a ready issue");
