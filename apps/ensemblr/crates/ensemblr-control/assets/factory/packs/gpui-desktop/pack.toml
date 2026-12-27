@@ -1,0 +1,59 @@
+id = "gpui-desktop"
+name = "GPUI desktop app"
+description = "A Rust desktop app on GPUI Kit, with a Nix dev shell."
+item_kinds = ["window", "view", "component", "action", "model", "service"]
+ui_kinds = ["window", "view", "component"]
+audit = ["design-guides", "keyboard", "performance"]
+
+[scaffold]
+empty_repo_only = true
+steps = [
+  'cargo init --bin --name <app-slug>',
+  'cargo add gpui-kit --git https://github.com/longbridge/gpui-kit --rev 20a729f8cb7d1c76d1e662236dfbe725e12ca35b',
+  'cargo add --dev gpui-kit --git https://github.com/longbridge/gpui-kit --rev 20a729f8cb7d1c76d1e662236dfbe725e12ca35b --features test-support',
+  '''printf '\n[lib]\nname = "app"\n\n[features]\ndriver = ["gpui-kit/driver"]\n' >> Cargo.toml''',
+]
+replace = ["src/main.rs"]
+
+[[gates]]
+name = "format"
+kind = "format"
+command = "sh scripts/dev.sh cargo fmt --check"
+where = ["local", "ci"]
+
+[[gates]]
+name = "lint"
+kind = "lint"
+command = "sh scripts/dev.sh cargo clippy --all-targets -- -D warnings"
+where = ["local", "ci"]
+
+[[gates]]
+name = "test"
+kind = "test"
+command = "sh scripts/dev.sh cargo test"
+where = ["local", "ci"]
+
+[[gates]]
+name = "build"
+kind = "build"
+command = "sh scripts/dev.sh cargo build --release"
+where = ["local", "ci"]
+
+[verify]
+method = "desktop-app"
+run_script = "app"
+
+[visual]
+paths = ["src/**/*.rs"]
+widths = [800, 1280, 1920]
+states = ["default", "hover", "focus", "open", "loading", "empty", "error"]
+themes = ["light", "dark"]
+
+[ensemblr]
+setup = "sh scripts/dev.sh cargo fetch"
+file_include_globs = [".env*", "!.env.example"]
+
+[ensemblr.run.app]
+command = "sh scripts/dev.sh cargo run"
+icon = "play"
+default = true

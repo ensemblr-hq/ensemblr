@@ -959,3 +959,60 @@ fn numbers_at_their_limit_from_pi_neither_panic_nor_count_as_nothing() {
     let usage = super::build::usage(&json!({"input": u64::MAX, "cacheRead": 1, "cacheWrite": 1}));
     assert_eq!(usage.unwrap()["input_tokens"], json!(u64::MAX));
 }
+
+/// Translates prompts, queued prompts and Steers only on the wire, keeping replay text intact.
+#[test]
+fn factory_turns_and_steers_keep_the_public_replay() {
+    let mut translator = translator();
+    translator.set_factory(vec![
+        ("factory:adopt".into(), "skill:factory-adopt".into()),
+        ("factory:maintain".into(), "skill:factory-maintain".into()),
+    ]);
+    let typed = "/factory:adopt\n\n<ensemblr-context>AFK</ensemblr-context>";
+    let [Output::Send(first)] = &translator.user_message(typed)[..] else {
+        panic!("prompt")
+    };
+    assert_eq!(
+        first["message"],
+        "/skill:factory-adopt <ensemblr-context>AFK</ensemblr-context>"
+    );
+    let (_, steer) = translator
+        .steer("/factory:maintain implement https://example.com/1")
+        .unwrap();
+    assert_eq!(
+        steer["message"],
+        "/skill:factory-maintain implement https://example.com/1"
+    );
+    assert!(matches!(&translator.turn, super::Turn::Starting {text, ..} if text == typed));
+    translator.steered("/factory:maintain implement https://example.com/1");
+    assert_eq!(
+        translator.steered.front().map(String::as_str),
+        Some("/factory:maintain implement https://example.com/1")
+    );
+    assert!(matches!(
+        translator.user_message("/factory:adopt").as_slice(),
+        []
+    ));
+    assert_eq!(translator.waiting, ["/factory:adopt"]);
+    let run = events(
+        &mut translator,
+        &[
+            started(),
+            json!({"type":"agent_start"}),
+            json!({"type":"message_end","message":{"role":"user","content":"expanded skill body","timestamp":1}}),
+            json!({"type":"message_end","message":{"role":"user","content":"expanded steer body","timestamp":2}}),
+            json!({"type":"agent_end","messages":[]}),
+            json!({"type":"agent_settled","aborted":false}),
+        ],
+    );
+    assert!(run.shape().contains(&format!("replay {typed}")));
+    assert!(
+        run.shape()
+            .contains(&"replay /factory:maintain implement https://example.com/1".to_owned())
+    );
+    assert!(
+        run.sent
+            .iter()
+            .any(|sent| sent["message"] == "/skill:factory-adopt")
+    );
+}

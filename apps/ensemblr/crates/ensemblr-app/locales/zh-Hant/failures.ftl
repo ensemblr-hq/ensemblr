@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr 無法啟動背景服務程式。請在記錄�
 
 # Toast: the Harness refused a request.
 failures-refused = 代理程式執行工具拒絕了要求。
+failures-command-unavailable = 代理程式執行工具未在此工作階段載入 Ensemblr 的 { $command }，因此訊息未傳送。
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = 此次執行的輸出已無法取得。
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

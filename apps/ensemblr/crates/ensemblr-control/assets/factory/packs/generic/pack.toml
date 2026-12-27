@@ -1,0 +1,23 @@
+id = "generic"
+name = "Generic"
+description = "An existing repository on any stack. Gates and scripts come from the repository itself."
+item_kinds = ["change", "ui-change"]
+ui_kinds = ["ui-change"]
+gates = []
+audit = []
+
+[verify]
+method = "auto"
+
+[visual]
+paths = ["src/**/*.{jsx,tsx,vue,svelte,astro}", "app/**/*.{jsx,tsx}", "components/**", "**/*.{css,scss}"]
+widths = [375, 768, 1024, 1280, 1440]
+states = ["default", "hover", "focus", "open", "loading", "empty", "error"]
+themes = ["light"]
+
+# A no-op: `adopt` writes the repository's own install command in its place.
+[ensemblr]
+setup = "true"
+file_include_globs = [".env*", "!.env.example"]
+
+[ensemblr.run]

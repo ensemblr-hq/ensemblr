@@ -442,6 +442,7 @@ fn a_task_in_a_project_points_claude_codes_auto_memory_at_the_projects_memory() 
     );
 }
 
+/// Checks Concierge keeps its single plugin or no plugin until skills are written.
 #[test]
 fn every_task_gets_concierge_skills_once_they_are_written() {
     let task = task_at(AccessLevel::FolderAccess);
@@ -453,7 +454,7 @@ fn every_task_gets_concierge_skills_once_they_are_written() {
         &FolderMap::default(),
     )
     .unwrap();
-    assert_eq!(built.skills.as_deref(), Some(Path::new("/data/skills")));
+    assert_eq!(built.skills, vec![Path::new("/data/skills").to_owned()]);
 
     let unwritten = Places {
         skills: None,
@@ -467,7 +468,7 @@ fn every_task_gets_concierge_skills_once_they_are_written() {
         &FolderMap::default(),
     )
     .unwrap();
-    assert_eq!(built.skills, None);
+    assert_eq!(built.skills, Vec::<PathBuf>::new());
 }
 
 fn folder(path: &str) -> Folder {

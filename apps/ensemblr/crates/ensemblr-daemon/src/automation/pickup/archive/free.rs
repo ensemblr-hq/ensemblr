@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::plan::PlanState;
-use ensemblr_core::{BranchName, Lifecycle, MoveId, SessionId};
+use ensemblr_core::{BranchName, Lifecycle, MoveId, SessionId, WorkspaceId};
 use ensemblr_protocol::{GoalStatus, SessionState, SessionSummary, WorkState};
 use rusqlite::{Connection, params};
 
@@ -34,6 +34,49 @@ const ANSWERED: &str = "SELECT EXISTS (SELECT 1 FROM (SELECT kind FROM timeline
 
 /// Whether any message waits in a Session's queue, a parked one included.
 const QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM queued_messages WHERE session = ?1)";
+
+/// Whether a later check could still archive `workspace`: no pull or merge
+/// request is on record for it and none of its Sessions holds a second prompt.
+/// Neither clears, unlike a pin, an open window or changed files.
+pub(in crate::automation::pickup) fn could_be_free(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> bool {
+    let sessions = left::sessions_of(shared, workspace);
+    unrequested(shared, workspace)
+        && shared
+            .state
+            .store()
+            .read(|sql| {
+                for session in &sessions {
+                    if prompted_again(sql, *session)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })
+            .unwrap_or_else(|error: StoreError| {
+                tracing::warn!(%error, "couldn't read what was written to a pickup's Workspace");
+                false
+            })
+}
+
+/// Whether no pull or merge request was ever recorded for `workspace`.
+fn unrequested(shared: &Shared, workspace: WorkspaceId) -> bool {
+    shared.review.records.read(workspace, |review| {
+        review.pr.is_none() && review.closed_out.is_empty()
+    })
+}
+
+/// Whether `session` holds a prompt beyond the one it was started with.
+///
+/// # Errors
+///
+/// [`StoreError`] when the timeline can't be read.
+fn prompted_again(sql: &Connection, session: SessionId) -> Result<bool, StoreError> {
+    let prompts: i64 = sql.query_row(PROMPTS, params![session.to_string()], |row| row.get(0))?;
+    Ok(prompts > 1)
+}
 
 /// What the checks that read only memory say of `left`, and whether its last
 /// known change totals show nothing to lose: whether it is worth an archive
@@ -66,9 +109,7 @@ pub(super) fn untaken_and_at_rest(shared: &Shared, left: &Left, own: Option<Move
         && hold::holding(shared, left.workspace).is_none_or(|held| Some(held) == own)
         && !review::open_in_an_app(shared, left.workspace)
         && !terminals::has_work(shared, left.workspace)
-        && shared.review.records.read(left.workspace, |review| {
-            review.pr.is_none() && review.closed_out.is_empty()
-        })
+        && unrequested(shared, left.workspace)
         && left::sessions_of(shared, left.workspace)
             .into_iter()
             .all(|session| at_rest(shared, session))
@@ -161,10 +202,10 @@ fn unwritten(shared: &Shared, left: &Left) -> bool {
         if !sql.query_row(ANSWERED, root, |row| row.get::<_, bool>(0))? {
             return Ok(false);
         }
-        for session in sessions.iter().map(ToString::to_string) {
-            let queued: bool = sql.query_row(QUEUED, params![session], |row| row.get(0))?;
-            let prompts: i64 = sql.query_row(PROMPTS, params![session], |row| row.get(0))?;
-            if queued || prompts > 1 {
+        for session in &sessions {
+            let queued: bool =
+                sql.query_row(QUEUED, params![session.to_string()], |row| row.get(0))?;
+            if queued || prompted_again(sql, *session)? {
                 return Ok(false);
             }
         }

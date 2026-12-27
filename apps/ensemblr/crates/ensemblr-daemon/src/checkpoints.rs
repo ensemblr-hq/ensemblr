@@ -193,10 +193,21 @@ pub(crate) async fn forget(shared: &Arc<Shared>, repo: &Path, workspace: Workspa
     }
 }
 
-/// The turn number `session`'s files were last restored to before, once:
-/// its next turn's preamble says so.
-pub(crate) fn take_restored(shared: &Shared, session: SessionId) -> Option<u32> {
-    lock(&shared.agent.checkpoints.restored).remove(&session)
+/// The turn number `session`'s files were last restored to before, which
+/// each turn's preamble says until [`restore_told`].
+pub(crate) fn restored(shared: &Shared, session: SessionId) -> Option<u32> {
+    lock(&shared.agent.checkpoints.restored)
+        .get(&session)
+        .copied()
+}
+
+/// Forgets that `session`'s files were restored to before `turn`, once it
+/// was told; a restore made since stays to be said.
+pub(crate) fn restore_told(shared: &Shared, session: SessionId, turn: u32) {
+    let mut restored = lock(&shared.agent.checkpoints.restored);
+    if restored.get(&session) == Some(&turn) {
+        restored.remove(&session);
+    }
 }
 
 /// A checkpoint ref of a Workspace the daemon knows.

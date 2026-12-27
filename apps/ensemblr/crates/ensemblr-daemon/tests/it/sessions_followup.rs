@@ -344,3 +344,72 @@ async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
         .await;
     world.shutdown().await;
 }
+
+/// Queueing is the case where a refusal at send time would come too late.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_command_the_session_cant_run_is_neither_sent_nor_queued() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("no-build", "go").await.id;
+    let follow = world.follow(session).await;
+    for how in [SendHow::Steer, SendHow::Queue] {
+        let sent = world
+            .client
+            .send(session, Message::text("/factory:build it"), how)
+            .await;
+        assert!(
+            matches!(
+                &sent,
+                Err(ClientError::Daemon(Failure::CommandUnavailable { command }))
+                    if command == "factory:build"
+            ),
+            "{how:?}: {sent:?}"
+        );
+    }
+
+    assert_eq!(follow.view.summary.queued, 0);
+    world
+        .client
+        .send_message(session, "/factory:maintain implement")
+        .await
+        .unwrap();
+    world.shutdown().await;
+}
+
+/// A queued message's refusal comes with no caller to answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_factory_command_the_session_cant_run_stays_parked_and_says_why() {
+    let mut world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let (session, follow) = running(&world, "long").await;
+    world
+        .client
+        .send_message(session, "/factory:build it")
+        .await
+        .unwrap();
+    drop(follow);
+    let mut restricted = fake(RATE);
+    let no_build = restricted.scripts["no-build"].clone();
+    std::sync::Arc::make_mut(&mut restricted.scripts).insert("long".to_owned(), no_build);
+    world.restart(Some(restricted)).await;
+    let mut follow = world.follow(session).await;
+
+    world.client.resume_queue(session).await.unwrap();
+
+    let refused = EntryKind::Notice {
+        notice: SessionNotice::CommandUnavailable {
+            command: "factory:build".to_owned(),
+        },
+        detail: None,
+    };
+    follow
+        .until(|view| {
+            view.entries.iter().any(|entry| entry.kind == refused)
+                && view.detail.queue.iter().all(|queued| queued.parked)
+        })
+        .await;
+    assert_eq!(prompts(&follow.view.entries), []);
+    assert_eq!(
+        plain(&follow.view.detail.queue),
+        queued(&["/factory:build it"], true)
+    );
+    world.shutdown().await;
+}

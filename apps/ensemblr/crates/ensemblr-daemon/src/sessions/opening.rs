@@ -1,4 +1,4 @@
-//! A Session's first turn: the repository's `prompts.general` goes before its
+//! A Session's turn text: the repository's `prompts.general` goes before its
 //! message, and a message that is a slash command goes ahead of everything
 //! else.
 
@@ -47,13 +47,32 @@ pub(super) fn of(
     })
 }
 
-/// What the Harness is sent for a turn: `prompt` after `preamble` as every
-/// turn is, unless the turn is an `opening`.
-pub(super) fn turn_text(opening: Option<&Opening>, preamble: Option<&str>, prompt: &str) -> String {
+/// Composes `message` for the Harness with `preamble` and any first-turn `opening`.
+/// A slash command precedes both context and attachments on every turn.
+pub(super) fn turn_text(
+    opening: Option<&Opening>,
+    preamble: Option<&str>,
+    message: &Message,
+) -> String {
     match opening {
         Some(opening) => first_turn(&opening.message, preamble, opening.general.as_deref()),
-        None => compose_turn(preamble, prompt),
+        None => first_turn(message, preamble, None),
     }
+}
+
+/// The text `message` was typed as, without the tray's attachments.
+pub(super) fn typed(message: &Message) -> String {
+    Message {
+        tray: Vec::new(),
+        ..message.clone()
+    }
+    .compose()
+}
+
+/// Whether `message` opens with a slash command, which a Harness may handle
+/// without its model reading the rest of the turn.
+pub(super) fn is_command(message: &Message) -> bool {
+    typed(message).trim_start().starts_with('/')
 }
 
 /// The text of a first turn: `preamble`, then `general`, then `message`. A
@@ -67,15 +86,11 @@ pub(super) fn turn_text(opening: Option<&Opening>, preamble: Option<&str>, promp
 /// the whole message to itself.
 fn first_turn(message: &Message, preamble: Option<&str>, general: Option<&str>) -> String {
     let general = general.map(str::trim).unwrap_or_default();
-    let typed = Message {
-        tray: Vec::new(),
-        ..message.clone()
-    }
-    .compose();
-    let command = typed.trim_start();
-    if !command.starts_with('/') {
+    if !is_command(message) {
         return compose_turn(preamble, &paragraphs([general, &message.compose()]));
     }
+    let typed = typed(message);
+    let command = typed.trim_start();
     let attached: Vec<String> = message.tray.iter().map(block).collect();
     let rest = paragraphs([general, &attached.join("\n")]);
     paragraphs([command, &compose_turn(preamble, &rest)])

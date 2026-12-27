@@ -58,6 +58,7 @@ pickup-row-unbatched = Отдельная сессия на каждую зад�
 pickup-row-latest = Последний запуск { $ago } назад: начато { $started }, пропущено { $left }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Последний запуск { $ago } назад: готовых задач не было
+pickup-row-latest-checked = Последний запуск { $ago } назад: проверка перед архивацией
 pickup-row-changed = Статус или промпт изменился после включения. Проверьте и включите снова.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Выбор в разделе «{ settings-pane-issues }» изменился после включения. Проверьте его и включите снова.
@@ -161,6 +162,7 @@ pickup-run-more-left-out = { $count ->
        *[other] Пропущено ещё { $count } задачи.
     }
 pickup-run-none-ready = Готовых задач не было.
+pickup-run-archive-check = Проверено, можно ли архивировать завершённые рабочие пространства. Новые задачи ждут следующего интервала.
 pickup-run-looking = Поиск готовых задач…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = Агент не запустился: { $reason }

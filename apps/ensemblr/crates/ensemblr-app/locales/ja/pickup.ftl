@@ -58,6 +58,7 @@ pickup-row-unbatched = 課題ごとに 1 つのセッション
 pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対象外 { $left } 件
 # $ago is a span such as 4m.
 pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題はありませんでした
+pickup-row-latest-checked = 最終実行は { $ago } 前：アーカイブできるか確認しました
 pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = オンにしたあとで「{ settings-pane-issues }」で選んだ内容が変更されました。確認して、もう一度オンにしてください。
@@ -158,6 +159,7 @@ pickup-run-more-left-out = { $count ->
        *[other] さらに { $count } 件の課題が対象外になりました。
     }
 pickup-run-none-ready = 準備ができた課題はありませんでした。
+pickup-run-archive-check = 完了したワークスペースをアーカイブできるか確認しました。新しい課題は次の間隔を待ちます。
 pickup-run-looking = 準備ができた課題を検索中…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = エージェントが起動しませんでした：{ $reason }

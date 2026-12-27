@@ -16,7 +16,9 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+pub(super) use self::free::could_be_free;
 use self::left::Left;
+pub(super) use self::left::sessions_of;
 use crate::automation::permit::permit;
 use crate::fleet::runner;
 use crate::moves::hold;
@@ -139,7 +141,7 @@ async fn archive(shared: Arc<Shared>, left: Left) {
 async fn reserve(shared: &Arc<Shared>, left: &Left) -> Option<Kept> {
     let gate = shared.automations.gate(left.by.project).lock_owned().await;
     let reserved = Reserved::take(shared, left.workspace)?;
-    for session in left::sessions_of(shared, left.workspace) {
+    for session in sessions_of(shared, left.workspace) {
         sessions::settled(shared, session).await;
     }
     if !left::still_unmarked(shared, left)

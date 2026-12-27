@@ -63,6 +63,7 @@ fn the_state_directory_holds_codexs_databases_and_logs_as_toml_strings() {
     );
 }
 
+/// Lists skills after registering every root once, without starting a thread.
 #[tokio::test]
 async fn the_probe_lists_codexs_models_defaults_and_skills_without_starting_a_thread() {
     let directory = tempfile::tempdir().unwrap();
@@ -87,7 +88,11 @@ done
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let backend = CodexBackend::new(Codex::at(program));
 
-    let offered = backend.offered(directory.path()).await.unwrap();
+    let settings = ensemblr_harness::SpawnSettings {
+        skills: vec!["/one".into(), "/two".into()],
+        ..ensemblr_harness::SpawnSettings::new(directory.path())
+    };
+    let offered = backend.offered_with(&settings).await.unwrap();
 
     assert_eq!(default_model(&offered.models), Some("gpt-sol"));
     let commands: Vec<&str> = offered.commands.iter().map(|c| c.name.as_str()).collect();
@@ -97,6 +102,29 @@ done
     assert_eq!(args.trim(), "app-server");
     let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
     assert!(stdin.contains("model/list"), "{stdin}");
+    let calls: Vec<serde_json::Value> = stdin
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let roots: Vec<_> = calls
+        .iter()
+        .filter(|call| call["method"] == "skills/extraRoots/set")
+        .collect();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(
+        roots[0]["params"]["extraRoots"],
+        serde_json::json!(["/one/skills", "/two/skills"])
+    );
+    assert!(
+        calls
+            .iter()
+            .position(|call| call["method"] == "skills/extraRoots/set")
+            .unwrap()
+            < calls
+                .iter()
+                .position(|call| call["method"] == "skills/list")
+                .unwrap()
+    );
     assert!(!stdin.contains("thread/"), "{stdin}");
 }
 

@@ -36,6 +36,15 @@ pub(crate) struct Gathered {
     child: Option<OwnedChild>,
     live_children: Option<Vec<String>>,
     merged: Vec<(String, Vec<String>)>,
+    /// What a root's brief says once, for [`told`]; `None` in a child.
+    pub(crate) heard: Option<Heard>,
+}
+
+/// The children a root's brief named, not yet counted as told.
+#[derive(Debug)]
+pub(crate) struct Heard {
+    live: BTreeSet<WorktreeId>,
+    merged: Vec<WorktreeId>,
 }
 
 #[derive(Debug)]
@@ -76,8 +85,16 @@ pub(crate) fn merged_files(shared: &Shared, worktree: WorktreeId, files: Vec<Str
     lock(&shared.sessions.child_notes.files).insert(worktree, files);
 }
 
+/// Counts what `heard` names as told to the root `session`.
+pub(crate) fn told(shared: &Shared, session: SessionId, heard: Heard) {
+    let mut told = lock(&shared.sessions.child_notes.told);
+    let entry = told.entry(session).or_default();
+    entry.live = heard.live;
+    entry.merged.extend(heard.merged);
+}
+
 /// What `session`'s next turn says about worktrees. A root's notes are
-/// spent here: each is told once.
+/// said until [`told`] counts them.
 pub(crate) fn gather(shared: &Shared, session: SessionId) -> Gathered {
     let Ok((workspace, record)) = super::recorded(shared, session) else {
         return Gathered::default();
@@ -149,7 +166,8 @@ fn child_of(
 }
 
 /// A root's line about its live children, when they changed since it was
-/// last told, and its notes about the merges it hasn't heard of.
+/// last told, and its notes about the merges it hasn't heard of. Only the
+/// first call records anything: the merges made before it, which are no news.
 fn roots_notes(
     shared: &Shared,
     session: SessionId,
@@ -158,28 +176,32 @@ fn roots_notes(
 ) -> Gathered {
     let notes = &shared.sessions.child_notes;
     let mut told = lock(&notes.told);
-    let first = !told.contains_key(&session);
-    let entry = told.entry(session).or_default();
+    let entry = told.entry(session).or_insert_with(|| Told {
+        live: BTreeSet::new(),
+        merged: merged.iter().map(|(id, _)| *id).collect(),
+    });
     let now: BTreeSet<WorktreeId> = live.iter().map(|(id, _)| *id).collect();
-    let changed = if first {
-        !now.is_empty()
-    } else {
-        entry.live != now
-    };
-    entry.live = now;
-    let live_children = changed.then(|| live.iter().map(|(_, name)| name.clone()).collect());
-    let mut notes_out = Vec::new();
-    for (id, name) in merged {
-        // A session's first turn sets the baseline: old merges aren't news.
-        if entry.merged.insert(*id) && !first {
+    let live_children =
+        (entry.live != now).then(|| live.iter().map(|(_, name)| name.clone()).collect());
+    let news: Vec<&(WorktreeId, String)> = merged
+        .iter()
+        .filter(|(id, _)| !entry.merged.contains(id))
+        .collect();
+    let notes_out = news
+        .iter()
+        .map(|(id, name)| {
             let files = lock(&notes.files).get(id).cloned().unwrap_or_default();
-            notes_out.push((name.clone(), files));
-        }
-    }
+            (name.clone(), files)
+        })
+        .collect();
     Gathered {
         child: None,
         live_children,
         merged: notes_out,
+        heard: Some(Heard {
+            live: now,
+            merged: news.iter().map(|(id, _)| *id).collect(),
+        }),
     }
 }
 

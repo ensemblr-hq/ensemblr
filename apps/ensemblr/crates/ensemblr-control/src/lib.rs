@@ -35,6 +35,7 @@ pub mod bridge;
 pub mod describe;
 pub mod dispatch;
 pub mod envelope;
+pub mod factory;
 pub mod fit;
 pub mod frontier;
 pub mod guardrails;

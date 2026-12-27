@@ -16,6 +16,7 @@ use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
+use crate::sessions::normalize;
 use crate::sessions::opening;
 use crate::store::TimelineRow;
 
@@ -65,6 +66,7 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         admission: Option<&Admitted>,
     ) -> Result<Disposition, Failure> {
+        self.check_command(&message).await?;
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
             Disposition::Start | Disposition::Steer
@@ -132,6 +134,10 @@ impl Actor {
             let _ = self.consume_queued(prompt_id)?;
             return Ok(Disposition::Start);
         }
+        if let Err(refusal) = self.check_command(&message).await {
+            self.out.park();
+            return Err(refusal);
+        }
         self.out.disarm_reset();
         if self.stop_hold.winding_down() {
             self.send_queued_after_run(prompt_id, continued_by);
@@ -169,6 +175,36 @@ impl Actor {
             return result;
         }
         self.finish_queued(prompt_id, result)
+    }
+
+    /// Refuses `message` before it is sent or queued when it opens with a
+    /// bundled Factory command this Session's Harness can't run.
+    ///
+    /// The command and why it wasn't sent are recorded as a notice, since a
+    /// queued message and a pickup's first one have no one waiting to read
+    /// the returned [`Failure::CommandUnavailable`]. The prompt stays
+    /// unrecorded, so a retry isn't taken for delivered. A Session still
+    /// starting goes idle: no turn will move it, and `Starting` counts
+    /// against a pickup's limit.
+    async fn check_command(&mut self, message: &Message) -> Result<(), Failure> {
+        let typed = opening::typed(message);
+        let Some(command) = self.session.unavailable_command(&typed) else {
+            return Ok(());
+        };
+        let command = command.to_owned();
+        let notice = SessionNotice::CommandUnavailable {
+            command: command.clone(),
+        };
+        let entry = EntryKind::Notice {
+            notice,
+            detail: None,
+        };
+        self.out.record(entry, None).await;
+        if self.out.state == SessionState::Starting && !self.turn_running() {
+            self.apply(normalize::Change::State(SessionState::Idle))
+                .await;
+        }
+        Err(Failure::CommandUnavailable { command })
     }
 
     /// `prompt_id` if it names the claimed message being delivered, so a
@@ -309,7 +345,7 @@ impl Actor {
         let slash = self.slash_message(&message);
         let opening = opening::of(&shared, workspace, id, turn_number, &message);
         let pending = self
-            .prepare_turn_prompt(message, started, turn_number, check_plan)
+            .prepare_turn_prompt(message.clone(), started, turn_number, check_plan)
             .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
@@ -324,20 +360,20 @@ impl Actor {
         let text = if slash.is_some() {
             prompt
         } else {
-            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &prompt)
+            opening::turn_text(opening.as_ref(), preamble.text.as_deref(), &message)
         };
         let sent = self.session.send_user_message(&text).await;
         if sent.is_ok() {
             self.stop_hold.release();
             crate::control::bridge::commit(&shared, id, self.claimed(prompt_id));
         }
-        if sent.is_ok() && preamble.approval {
-            crate::plans::delivered(&shared, id);
-        }
-        if sent.is_ok()
-            && let Some(workspace) = preamble.continued
-        {
-            shared.agent.continued.told(workspace, id);
+        if sent.is_ok() {
+            if preamble.approval {
+                crate::plans::delivered(&shared, id);
+            }
+            if !opening::is_command(&message) {
+                preamble.told(&shared, id);
+            }
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
@@ -434,7 +470,7 @@ impl Actor {
             self.claimed(prompt_id),
             message.clone(),
         );
-        let text = briefed.compose();
+        let text = opening::turn_text(None, None, &briefed);
         let started = Started {
             linked: crate::links::dirs(&self.out.shared, self.out.id),
             checkpoint: None,

@@ -346,6 +346,7 @@ tag_fn! {
         Failure::InvalidRequest { .. } => "invalid_request",
         Failure::Unsupported => "unsupported",
         Failure::Refused => "refused",
+        Failure::CommandUnavailable { .. } => "command_unavailable",
         Failure::BackgroundRunGone => "background_run_gone",
         Failure::GoalClearTimedOut => "goal_clear_timed_out",
         Failure::PromptNotSaved => "prompt_not_saved",
@@ -436,6 +437,9 @@ fn every_early_failure_reads_back_as_it_was_written() {
             },
             Failure::Unsupported,
             Failure::Refused,
+            Failure::CommandUnavailable {
+                command: "factory:build".to_owned(),
+            },
             Failure::BackgroundRunGone,
             Failure::GoalClearTimedOut,
             Failure::PromptNotSaved,

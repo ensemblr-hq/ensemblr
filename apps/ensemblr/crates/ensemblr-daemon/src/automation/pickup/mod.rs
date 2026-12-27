@@ -34,7 +34,7 @@ use ensemblr_protocol::{
 
 pub(super) use archive::archive_unmarked;
 pub(crate) use hold::holds_an_issue;
-pub(super) use taken::stopped_elsewhere;
+pub(super) use taken::{stopped_elsewhere, stopped_here};
 
 use super::{limit, store};
 use crate::control::ops::conversation::turn_open;
@@ -65,18 +65,21 @@ pub(super) struct Declared {
 }
 
 /// Starts the pass of `run`, a run of `project` already recorded as running,
-/// and keeps its task for the daemon's stop to end.
+/// and keeps its task for the daemon's stop to end. With `check_only`, the pass
+/// reads and reports but starts nothing.
 pub(super) fn begin(
     shared: &Arc<Shared>,
     project: ProjectId,
     run: &AutomationRunView,
     declared: Declared,
+    check_only: bool,
 ) {
     let pass = pass::Pass {
         project,
         automation: run.automation,
         run: run.id,
         declared,
+        check_only,
     };
     let shared_for_task = Arc::clone(shared);
     let task = tokio::spawn(async move { pass::run(&shared_for_task, pass).await });

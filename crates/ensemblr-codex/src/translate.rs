@@ -49,7 +49,7 @@ use std::time::Duration;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     AssistantMessage, BRANCH_POINT, Event, HarnessFailure, McpServer, PermissionDecision,
-    PermissionRequestId, RequestIds, SessionError, Turns, try_collect,
+    PermissionRequestId, RequestIds, SessionError, Turns, factory_command, try_collect,
 };
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -213,20 +213,38 @@ impl Translator {
         self.skills = skills;
     }
 
+    /// The Factory command `text` opens with whose staged skill Codex didn't
+    /// list, so it would go out as plain text.
+    pub(crate) fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        factory_command(text).filter(|command| {
+            !self
+                .skills
+                .iter()
+                .any(|skill| skill.staged && skill.name == *command)
+        })
+    }
+
     /// What a turn or a Steer sends for `text`: the text, then each listed
     /// skill a line of it names as `/<name>`, as Codex's own TUI sends a
     /// `$<name>` mention. Codex loads a `skill` input's `SKILL.md` into the
-    /// turn; the text goes as written. A line, not only the first: the
-    /// daemon may put its preamble before what the user typed.
+    /// turn; the text goes as written. Ordinary skills retain line matching,
+    /// while bundled Factory commands require the initiating token.
     fn input(&self, text: &str) -> Value {
-        let named = text.lines().filter_map(|line| {
-            let name = line
-                .trim_start()
-                .strip_prefix('/')?
-                .split_whitespace()
-                .next()?;
-            self.skills.iter().find(|skill| skill.name == name)
-        });
+        let named = text
+            .trim_start()
+            .lines()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let name = line
+                    .trim_start()
+                    .strip_prefix('/')?
+                    .split_whitespace()
+                    .next()?;
+                if index != 0 && name.starts_with("factory:") {
+                    return None;
+                }
+                self.skills.iter().find(|skill| skill.name == name)
+            });
         let mut skills: Vec<&Skill> = Vec::new();
         for skill in named {
             if !skills.contains(&skill) {

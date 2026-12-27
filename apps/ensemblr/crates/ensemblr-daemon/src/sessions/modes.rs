@@ -502,15 +502,40 @@ pub(crate) struct Preamble {
     /// It tells the agent to implement an approved plan: the turn spends
     /// that approval once it reaches the Harness (`crate::plans::delivered`).
     pub(crate) approval: bool,
-    /// The Workspace whose Continue note this turn carries: the turn marks
-    /// the Session told once it reaches the Harness
-    /// (`crate::continued::Continued::told`).
-    pub(crate) continued: Option<WorkspaceId>,
+    /// What it says only once, pending until [`Preamble::told`].
+    once: Once,
+}
+
+/// The notes of a preamble that are said once.
+#[derive(Debug, Default)]
+struct Once {
+    /// The turn a restore put the files back to.
+    restored: Option<u32>,
+    /// The child worktrees and merges.
+    children: Option<super::child_notes::Heard>,
+    /// The Workspace whose Continue note the turn carries.
+    continued: Option<WorkspaceId>,
+}
+
+impl Preamble {
+    /// Marks the once-only notes as told to `session`, when a turn the model
+    /// reads carried them.
+    pub(crate) fn told(self, shared: &Shared, session: SessionId) {
+        if let Some(turn) = self.once.restored {
+            crate::checkpoints::restore_told(shared, session, turn);
+        }
+        if let Some(children) = self.once.children {
+            super::child_notes::told(shared, session, children);
+        }
+        if let Some(workspace) = self.once.continued {
+            shared.agent.continued.told(workspace, session);
+        }
+    }
 }
 
 /// The preamble of `session`'s next turn, from its modes, role, plan,
 /// linked directories (`crate::links::dirs`) and a restore's note
-/// (`crate::checkpoints::take_restored`), through
+/// (`crate::checkpoints::restored`), through
 /// `ensemblr_policy::brief::preamble`.
 ///
 /// The turn starts here, so the gate's snapshot is read again (the
@@ -544,7 +569,7 @@ pub(crate) async fn preamble(
         plan: plan.as_ref(),
         approved: approved.as_deref(),
         linked: &facts.linked,
-        restored: crate::checkpoints::take_restored(shared, session),
+        restored: crate::checkpoints::restored(shared, session),
         worktree,
         forge: repositories.forge(),
         fork: repositories.fork(),
@@ -552,6 +577,7 @@ pub(crate) async fn preamble(
         mismatch: branch_notes.mismatch(),
     };
     let approval = ensemblr_policy::brief::approved_block(&brief).is_some();
+    let restored = brief.restored;
     let preamble = crate::integrations::tracker::TrackerRegistry.directive(
         shared,
         session,
@@ -561,7 +587,11 @@ pub(crate) async fn preamble(
     Preamble {
         text: on_request(shared, &brief, preamble),
         approval,
-        continued: branch_notes.workspace,
+        once: Once {
+            restored,
+            children: gathered.heard,
+            continued: branch_notes.workspace,
+        },
     }
 }
 

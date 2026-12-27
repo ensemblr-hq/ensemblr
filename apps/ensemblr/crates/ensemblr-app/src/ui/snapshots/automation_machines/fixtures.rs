@@ -151,7 +151,7 @@ fn pickup_of(
 pub(super) fn pickup(state: AutomationState, notices: Vec<PickupNotice>) -> AutomationView {
     pickup_of(
         "Ready for agent",
-        "/ensemblr-factory:maintain implement",
+        "/factory:maintain implement",
         state,
         notices,
     )

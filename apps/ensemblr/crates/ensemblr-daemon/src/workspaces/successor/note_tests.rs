@@ -31,10 +31,9 @@ fn owned(fixture: &Fixture) -> BranchName {
 /// once a send succeeds.
 async fn said(fixture: &Fixture, session: SessionId) -> String {
     let turn = preamble(&fixture.shared, session, None).await;
-    if let Some(workspace) = turn.continued {
-        fixture.shared.agent.continued.told(workspace, session);
-    }
-    turn.text.unwrap_or_default()
+    let text = turn.text.clone().unwrap_or_default();
+    turn.told(&fixture.shared, session);
+    text
 }
 
 /// What `session`'s next turn is told when the send fails: nothing is marked.

@@ -625,7 +625,7 @@ impl Actor {
         let options = self.session.options();
         harnesses.offered(self.out.harness, options);
         let models = harnesses.models(self.out.harness);
-        let commands = super::harnesses::commands(options);
+        let commands = super::factory::merge(super::harnesses::commands(options));
         harnesses.listed(self.out.workspace, self.out.harness, &commands);
         let (shared, id, harness) = (&self.out.shared, self.out.id, self.out.harness);
         let servers = mcp_servers.map(|servers| {

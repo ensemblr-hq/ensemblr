@@ -17,7 +17,7 @@ use ensemblr_harness::{
 };
 use serde_json::{Value, json};
 
-use super::CodexBackend;
+use super::{CodexBackend, CodexSession, REQUEST_TIMEOUT, list_skills};
 use crate::codex::Codex;
 
 /// The thread a new session gets.
@@ -31,6 +31,8 @@ const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 /// `confirm-turn-start` can release on the next MCP status query. The
 /// `final-error` marker reports an error without completing the turn.
 /// The `ignore-term` marker keeps the script running during termination grace.
+/// The `drop-lists` marker holds how many `skills/list` requests to leave
+/// unanswered before answering one with a skill, `review`.
 #[expect(
     clippy::too_many_lines,
     reason = "the fixture is one app-server script"
@@ -55,6 +57,12 @@ while IFS= read -r line; do
 	case "$method:$line" in
 	account/read:*) result='{{"account":{{"type":"chatgpt"}}}}' ;;
 	model/list:*) result='{{"data":[]}}' ;;
+	skills/list:*) result='{{}}'
+		if [ -f "$here/drop-lists" ]; then
+			drops=$(cat "$here/drop-lists")
+			if [ "$drops" -gt 0 ]; then echo $((drops - 1)) >"$here/drop-lists"; continue; fi
+			result='{{"data":[{{"cwd":"/w","errors":[],"skills":[{{"name":"review","path":"/w/review/SKILL.md","enabled":true,"scope":"repo","description":"Reviews"}}]}}]}}'
+		fi ;;
     config/read:*) result='{{"config":{{}}}}'; if [ -f "$here/config-read" ]; then result=$(cat "$here/config-read"); fi ;;
     hooks/list:*) result='{{"data":[{{"hooks":[{{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","enabled":true,"trustStatus":"trusted","matcher":"^(Bash|mcp__.*)$"}}]}}]}}' ;;
 	thread/start:*) result="{{${{reviewer}}\"thread\":{{\"id\":\"{THREAD}\",\"turns\":[]}},\"model\":\"gpt-sol\"}}" ;;
@@ -172,6 +180,64 @@ fn sent(directory: &Path, method: &str) -> Vec<Value> {
         .filter(|message| message["method"] == method)
         .map(|message| message["params"].clone())
         .collect()
+}
+
+/// The names of the skills `session` offers after it lists them again while
+/// the fake in `directory` leaves the first `drops` requests unanswered, each
+/// of which the clock is moved past.
+async fn listed_past(session: &mut CodexSession, directory: &Path, drops: usize) -> Vec<String> {
+    let settings = SpawnSettings::new(directory);
+    let before = sent(directory, "skills/list").len();
+    fs::write(directory.join("drop-lists"), drops.to_string()).unwrap();
+    session.options.commands.clear();
+    {
+        let mut listing = std::pin::pin!(list_skills(session, &settings));
+        for dropped in 1..=drops.min(2) {
+            let received = async {
+                while sent(directory, "skills/list").len() < before + dropped {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            tokio::select! {
+                () = &mut listing => panic!("the listing ended on an unanswered request"),
+                () = received => {}
+            }
+            tokio::time::pause();
+            tokio::time::advance(REQUEST_TIMEOUT + Duration::from_secs(1)).await;
+            tokio::time::resume();
+        }
+        listing.await;
+    }
+    let commands = &session.options.commands;
+    commands
+        .iter()
+        .map(|command| command.name.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn skills_are_listed_once_more_when_the_first_answer_times_out() {
+    let directory = tempfile::tempdir().unwrap();
+    let backend = CodexBackend::new(fake_codex(directory.path()));
+    let mut session = backend
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        listed_past(&mut session, directory.path(), 1).await,
+        ["review"]
+    );
+    let before = sent(directory.path(), "skills/list").len();
+    assert_eq!(
+        listed_past(&mut session, directory.path(), 2).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(sent(directory.path(), "skills/list").len(), before + 2);
+    session.stop().await.unwrap();
 }
 
 #[tokio::test]

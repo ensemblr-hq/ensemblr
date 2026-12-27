@@ -307,6 +307,12 @@ pub enum SessionNotice {
     GoalPaused,
     /// The goal resumed.
     GoalResumed,
+    /// A message wasn't sent: it opens with a bundled Factory command the
+    /// Harness didn't load in this Session.
+    CommandUnavailable {
+        /// The command, without its slash.
+        command: String,
+    },
     /// A Steer the Harness couldn't take went into the queue instead.
     SteerQueued,
     /// The turn ended because its plan was submitted (phase 11).

@@ -22,7 +22,7 @@ use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_daemon::Daemon;
-use ensemblr_fake_harness::FakeConfig;
+use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 
 /// How many answers the fake has given.
 fn answers(view: &SessionView) -> usize {
@@ -517,4 +517,39 @@ async fn a_turn_in_a_child_worktree_takes_no_checkpoint() {
         .await;
 
     assert_eq!(taken(&follow.view), vec![None]);
+}
+
+/// A command the Harness handles by itself may never reach the model, so it
+/// mustn't use up the note.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_is_said_until_a_plain_turn_carried_it() {
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    let world = World::new(config, None).await;
+    let (session, mut follow) = first_turn(&world, "turn one").await;
+    turn(&world, &mut follow, session, "turn two", 2).await;
+    let checkpoint = taken(&follow.view)[1].unwrap();
+    world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, false)
+        .await
+        .unwrap();
+
+    turn(&world, &mut follow, session, "/compact", 3).await;
+    turn(&world, &mut follow, session, "go on", 4).await;
+    turn(&world, &mut follow, session, "and again", 5).await;
+
+    let told: Vec<bool> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Send { text, .. } => Some(text.contains("restored")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, [false, false, true, true, false]);
+    world.shutdown().await;
 }

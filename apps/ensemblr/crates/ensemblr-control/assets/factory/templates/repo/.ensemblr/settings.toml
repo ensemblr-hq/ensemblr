@@ -1,0 +1,28 @@
+# Ensemblr settings for this repository. No secrets in this file.
+[scripts]
+auto_run_after_setup = false
+
+[git]
+branch_from = "{{base_branch}}"
+
+# Issue pickup. `issues` is the ready marker: a status on Linear and Kaneo, a label on GitHub and GitLab.
+# `batch` hands all ready issues, at most 20, to one Session in one Workspace.
+# Both blocks stay off until someone turns them on in Ensemblr's Settings.
+[automations.explore]
+every = "15m"
+issues = "{{explore_marker}}"
+batch = true
+prompt = "/factory:maintain explore"
+
+[automations.implement]
+every = "15m"
+issues = "{{implement_marker}}"
+prompt = "/factory:maintain implement"
+
+# Pickup skips a Linear or Kaneo issue outside these.
+[linear]
+teams = {{linear_teams}}
+projects = {{linear_projects}}
+
+[kaneo]
+projects = {{kaneo_projects}}

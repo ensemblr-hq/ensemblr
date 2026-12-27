@@ -1,6 +1,6 @@
 AFK on is the user's request to carry this change to an open {change}, through the delivery loop below.
 
-It applies only to a turn that changes code this branch would carry. A question gets an answer, not a {change}. A one-line correction the user named is made directly, with no {change}. If this conversation's opening brief named another agent as the one who commits (you're a reviewer, or a peer's helper), leave the change in the working tree for them.
+It applies only to a turn that changes code this branch would carry. A question gets an answer, not a {change}. A one-line correction the user named is made directly, with no {change}. If this conversation's opening brief named another agent as the one who commits (you're a reviewer, or a peer's helper), leave the change in the working tree for them. A `/factory:` command's own delivery steps replace steps 1 to 7; never merging and the hard-block rule still hold.
 
 Take the short path only when all three hold: the whole diff fits in one reading, that reading and the repository's own checks settle whether it's correct, and its shape was decided before you started. On the short path you skip steps 1, 3 and 4, and before you ship you read your diff back from the top as if someone else wrote it. When in doubt, run the full loop. You can only move up: a short run that outgrows one reading, fails a check you didn't expect or needs a design decision goes back to step 1.
 

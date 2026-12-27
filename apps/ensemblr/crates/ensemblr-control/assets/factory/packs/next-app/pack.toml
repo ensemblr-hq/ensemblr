@@ -1,0 +1,82 @@
+id = "next-app"
+name = "Next.js app"
+description = "Next.js App Router on Bun with TypeScript, Tailwind v4 and no CMS."
+item_kinds = ["route", "layout", "component", "server-action", "route-handler", "lib", "config"]
+ui_kinds = ["route", "layout", "component"]
+audit = ["accessibility", "seo", "metadata", "performance"]
+
+[scaffold]
+empty_repo_only = true
+steps = [
+  '''
+root=$PWD
+tmp="$root/.context/tmp/<app-slug>"
+mkdir -p "$tmp"
+(cd "$tmp" && bunx create-next-app@16.5.1 . --ts --app --src-dir --tailwind --import-alias "@/*" --use-bun --no-linter --no-agents-md --disable-git --skip-install --yes)
+[ ! -f README.md ] || rm "$tmp/README.md"
+[ ! -f .gitignore ] || cat .gitignore >> "$tmp/.gitignore"
+cp -R "$tmp/." "$root/"
+rm -r "$tmp"
+''',
+  'bun install',
+  'bun add --exact clsx@2.1.1 tailwind-merge@3.7.3',
+  'bun add --exact -d @biomejs/biome@2.6.11 vitest@5.1.2 @vitejs/plugin-react@6.3.1 jsdom@31.3.0 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 @playwright/test@1.66.0',
+  '''for line in '.context/' '!.env.example'; do grep -qxF "$line" .gitignore || printf '\n%s\n' "$line" >> .gitignore; done''',
+]
+replace = []
+
+[[gates]]
+name = "format"
+kind = "format"
+command = "bunx biome format ."
+where = ["local", "ci"]
+
+[[gates]]
+name = "lint"
+kind = "lint"
+command = "bunx biome lint ."
+where = ["local", "ci"]
+
+[[gates]]
+name = "typecheck"
+kind = "typecheck"
+command = "bunx next typegen && bunx tsc --noEmit"
+where = ["local", "ci"]
+
+[[gates]]
+name = "test"
+kind = "test"
+command = "bunx vitest run"
+where = ["local", "ci"]
+
+[[gates]]
+name = "build"
+kind = "build"
+command = "bun run build"
+where = ["local", "ci"]
+
+[[gates]]
+name = "e2e"
+kind = "e2e"
+command = "bunx playwright test"
+where = ["ci"]
+
+[verify]
+method = "browser"
+run_script = "dev"
+url = "http://localhost:${ENSEMBLR_PORT}"
+
+[visual]
+paths = ["src/app/**", "src/components/**", "**/*.css"]
+widths = [375, 768, 1024, 1280, 1440]
+states = ["default", "hover", "focus", "open", "loading", "empty", "error"]
+themes = ["light", "dark"]
+
+[ensemblr]
+setup = "bun install"
+file_include_globs = [".env*", "!.env.example"]
+
+[ensemblr.run.dev]
+command = "bun run dev --port ${ENSEMBLR_PORT:-3000}"
+icon = "play"
+default = true

@@ -53,7 +53,7 @@ const SECTION: &str = "pickup-section";
 const PANE: &str = "settings-pane";
 
 /// The prompt a short pickup says.
-const PROMPT: &str = "/ensemblr-factory:maintain implement";
+const PROMPT: &str = "/factory:maintain implement";
 
 /// The scenes.
 pub(super) fn surfaces() -> Vec<Surface> {
@@ -307,10 +307,7 @@ fn scope() -> PickupScope {
 fn blocks() -> Vec<(&'static str, Automation)> {
     vec![
         ("implement", pickup("Ready for agent", PROMPT, "15m")),
-        (
-            "triage",
-            pickup("Todo", "/ensemblr-factory:maintain triage", "1h"),
-        ),
+        ("triage", pickup("Todo", "/factory:maintain explore", "1h")),
     ]
 }
 
@@ -539,11 +536,7 @@ fn not_merged(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The Workspace changes a block and the scope.
 fn edited(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut held = blocks();
-    held[0].1 = pickup(
-        "Ready to build",
-        "/ensemblr-factory:maintain implement --careful",
-        "30m",
-    );
+    held[0].1 = pickup("Ready to build", "/factory:maintain explore", "30m");
     if let Action::Pickup { max_active, .. } = &mut held[0].1.action {
         *max_active = PickupLimit::new(3).unwrap_or(PickupLimit::DEFAULT);
     }

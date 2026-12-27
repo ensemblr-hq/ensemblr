@@ -20,7 +20,15 @@ use super::Fixture;
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 12] = [
+const SCRIPTS: [(&str, &str); 13] = [
+    (
+        "no-build",
+        concat!(
+            r#"{"step":"script","name":"no-build","version":1,"unavailable_commands":["factory:build"]}"#,
+            "\n",
+            r#"{"step":"text","literal":"ok"}"#,
+        ),
+    ),
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,

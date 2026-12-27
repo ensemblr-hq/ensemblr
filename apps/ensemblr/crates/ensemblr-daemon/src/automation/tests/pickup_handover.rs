@@ -201,6 +201,7 @@ pub(super) async fn handed_over() -> Handed {
 
 /// [`handed_over`], from what [`triaged_on`] made.
 async fn handed_over_on((fixture, triage, session): (Fixture, WorkspaceId, SessionId)) -> Handed {
+    show(&fixture, Some(triage));
     fixture.tick(T0 + 2 * MINUTE).await;
     let report = report_of(&fixture, "build").await;
     let picked = report.started[0].clone();
@@ -208,6 +209,7 @@ async fn handed_over_on((fixture, triage, session): (Fixture, WorkspaceId, Sessi
     turn_over(&fixture, picked.session).await;
     fixture.tick(T0 + 5 * MINUTE / 2).await;
     assert_eq!(report_of(&fixture, "triage").await.started, []);
+    show(&fixture, None);
     Handed {
         fixture,
         triage,
@@ -589,7 +591,8 @@ async fn a_message_or_a_move_that_comes_while_the_archive_is_decided_wins() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_block_is_brought_forward_by_no_session_of_its_own_and_a_command_never_is() {
+/// An own stop only checks its pickup and never starts a command block.
+async fn an_own_stop_checks_its_pickup_and_never_runs_a_command() {
     let settings = format!(
         "{TWO}\n[automations.nightly]\nevery = \"15m\"\ncommand = \"true\"\ntimeout = \"30s\"\n"
     );
@@ -605,11 +608,12 @@ async fn a_block_is_brought_forward_by_no_session_of_its_own_and_a_command_never
 
     fixture.tick(T0 + 2 * MINUTE).await;
 
-    assert_eq!((fixture.runs("triage"), fixture.runs("nightly")), (1, 1));
+    assert_eq!((fixture.runs("triage"), fixture.runs("nightly")), (2, 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_parked_ticket_lets_its_workspace_go_at_the_blocks_next_run() {
+/// A parked issue is checked promptly without moving the pickup interval.
+async fn a_parked_ticket_lets_its_workspace_go_before_the_blocks_next_interval() {
     let (fixture, triage, _) = triaged().await;
     listed(&fixture, "Waiting");
 
@@ -618,8 +622,9 @@ async fn a_parked_ticket_lets_its_workspace_go_at_the_blocks_next_run() {
     fixture.tick(T0 + 3 * MINUTE).await;
     fixture.tick(T0 + 4 * MINUTE).await;
 
-    assert_eq!((fixture.runs("build"), fixture.runs("triage")), (2, 1));
-    assert!(live(&fixture, triage));
+    assert_eq!((fixture.runs("build"), fixture.runs("triage")), (2, 2));
+    assert!(!live(&fixture, triage));
+
     fixture.tick(T0 + 17 * MINUTE).await;
     fixture.wait_ended("triage").await;
     fixture.tick(T0 + 18 * MINUTE).await;
@@ -651,6 +656,7 @@ async fn a_block_due_by_its_interval_goes_before_one_brought_forward() {
 }
 
 #[tokio::test]
+/// An archived pickup still hands over once; the next stop only checks its block.
 async fn a_workspace_archived_before_the_next_block_was_brought_forward_still_brings_it_once() {
     let settings = TWO.replacen("15m", "1h", 1);
     let (fixture, triage, _) = triaged_on(picking_the_script(&settings).await).await;
@@ -665,7 +671,8 @@ async fn a_workspace_archived_before_the_next_block_was_brought_forward_still_br
     assert_eq!(report_of(&fixture, "build").await.started.len(), 1);
 
     fixture.tick(T0 + 18 * MINUTE).await;
-    assert_eq!(fixture.runs("build"), 2);
+    assert_eq!(fixture.runs("build"), 3);
+    assert_eq!(report_of(&fixture, "build").await.started, []);
 }
 
 /// Archives the triage Workspace of [`triaged`] as the user does, at once, its

@@ -4,7 +4,7 @@
 //! told every turn it is.
 //!
 //! The Continue note lives in memory, beside what a restore leaves for the
-//! next turn ([`crate::checkpoints::take_restored`]): nothing is stored, a
+//! next turn ([`crate::checkpoints::restored`]): nothing is stored, a
 //! daemon that restarts forgets it, and the mismatch note, which reads the
 //! worktree afresh each turn, still catches an agent that left the branch.
 

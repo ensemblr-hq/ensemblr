@@ -34,6 +34,7 @@
 //! [`QuestionRequest`]: ensemblr_harness::QuestionRequest
 
 mod config;
+pub mod factory;
 mod options;
 mod pi;
 mod placement;

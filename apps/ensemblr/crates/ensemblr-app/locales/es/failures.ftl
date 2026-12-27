@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr no pudo iniciar su servicio en segundo plano. C
 
 # Toast: the Harness refused a request.
 failures-refused = El ejecutor rechazó la solicitud.
+failures-command-unavailable = El ejecutor no cargó el { $command } de Ensemblr en esta sesión, así que el mensaje no se envió.
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = La salida de esta ejecución ya no está disponible.
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

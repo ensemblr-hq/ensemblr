@@ -21,7 +21,7 @@ use ensemblr_harness::{
     McpServerStatus, Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle,
     PermissionDecision, PermissionRequestId, Session, SessionCapabilities, SessionError,
     SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment, await_reply,
-    check_working_directory, lock,
+    check_working_directory, factory_files, lock,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -107,11 +107,11 @@ impl CodexBackend {
         let mut session = spawn(&self.codex, self.ledger.clone(), settings, id).await?;
         match handshake(&mut session).await {
             Ok(()) => {}
-            // Dropping the session kills the process.
             Err(Step::Failed(error)) => return Err(error),
             Err(Step::Exited(why)) => return Err(exited(session, why).await),
         }
-        list_skills(&mut session, &settings.working_directory).await;
+        register_skills(&mut session, settings).await;
+        list_skills(&mut session, settings).await;
         let options = std::mem::take(&mut session.options);
         if let Err(error) = session.stop().await {
             tracing::debug!(%error, "the probe's codex didn't stop cleanly");
@@ -424,14 +424,38 @@ async fn handshake(session: &mut CodexSession) -> Result<(), Step> {
     Ok(())
 }
 
-/// Lists the skills Codex offers in `directory` as the session's slash
-/// commands, for the translator to load the one a message names. A Codex
-/// that can't list them still runs, with none.
-async fn list_skills(session: &mut CodexSession, directory: &Path) {
-    let params = json!({"cwds": [directory.to_string_lossy()]});
-    match session.call("skills/list", params, REQUEST_TIMEOUT).await {
+/// Registers every plugin in `settings` before listing skills on `session`.
+/// Logs a registration refusal while preserving the user's ordinary skills.
+async fn register_skills(session: &mut CodexSession, settings: &SpawnSettings) {
+    if !settings.skills.is_empty() {
+        let roots = json!({"extraRoots": settings.skill_roots()});
+        if let Err(error) = session
+            .call("skills/extraRoots/set", roots, REQUEST_TIMEOUT)
+            .await
+        {
+            tracing::warn!(%error, "Codex didn't take the additional skills roots; going ahead without them");
+        }
+    }
+}
+
+/// Lists the skills Codex offers in the working directory of `settings` as
+/// the session's slash commands, for the translator to load the one a
+/// message names. A Codex that can't list them still runs, with none.
+///
+/// A first answer that times out is asked for once more: a loaded machine
+/// can take longer than [`REQUEST_TIMEOUT`], and without the list every
+/// Factory command of the session is refused.
+async fn list_skills(session: &mut CodexSession, settings: &SpawnSettings) {
+    let params = json!({"cwds": [settings.working_directory.to_string_lossy()]});
+    let mut listed = session
+        .call("skills/list", params.clone(), REQUEST_TIMEOUT)
+        .await;
+    if matches!(listed, Err(SessionError::Timeout(_))) {
+        listed = session.call("skills/list", params, REQUEST_TIMEOUT).await;
+    }
+    match listed {
         Ok(answer) => {
-            let skills = options::skills(&answer);
+            let skills = options::skills(&answer, &factory_files(&settings.skills));
             session.options.commands = skills.iter().map(options::Skill::command).collect();
             session.translator.set_skills(skills);
         }
@@ -451,16 +475,8 @@ async fn open_thread(
     opening: &Opening,
     mcp_servers: serde_json::Map<String, Value>,
 ) -> Result<(), Step> {
-    if let Some(root) = settings.skill_root() {
-        let roots = json!({"extraRoots": [root.to_string_lossy()]});
-        if let Err(error) = session
-            .call("skills/extraRoots/set", roots, REQUEST_TIMEOUT)
-            .await
-        {
-            tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
-        }
-    }
-    list_skills(session, &settings.working_directory).await;
+    register_skills(session, settings).await;
+    list_skills(session, settings).await;
     let effective = user_config(session, settings).await?;
     let servers = config::layer_servers(config::ask_on_users_servers(&effective), mcp_servers);
     let hooks = session.gate.as_ref().map(Relay::thread_config);
@@ -796,6 +812,12 @@ impl Session for CodexSession {
             let outputs = self.translator.user_message(text);
             self.deliver(outputs)
         }
+    }
+
+    /// The Factory command `text` opens with, when the list this process
+    /// gave at startup doesn't hold it; `None` otherwise.
+    fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.translator.unavailable_command(text)
     }
 
     /// Adds the message to the turn that runs (`turn/steer`), or starts a

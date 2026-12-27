@@ -61,6 +61,7 @@ pickup-row-unbatched = One Session for each issue
 pickup-row-latest = Latest { $ago } ago: started { $started }, left out { $left }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Latest { $ago } ago: no issue was ready
+pickup-row-latest-checked = Latest { $ago } ago: checked for archive
 pickup-row-changed = Its status or prompt changed since you turned it on. Check it and turn it on again.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Its Issue links changed since you turned it on. Check them under { settings-pane-issues } and turn it on again.
@@ -165,6 +166,7 @@ pickup-run-more-left-out = { $count ->
        *[other] { $count } more issues were left out.
     }
 pickup-run-none-ready = No issue was ready.
+pickup-run-archive-check = Checked whether finished Workspaces can be archived. New issues wait for the interval.
 pickup-run-looking = Looking for ready issues…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = Its agent didn't start: { $reason }

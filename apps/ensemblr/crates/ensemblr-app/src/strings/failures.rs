@@ -75,6 +75,10 @@ pub(crate) fn command(error: &ClientError) -> Option<gpui::SharedString> {
 pub(crate) fn refused(failure: &Failure) -> String {
     match failure {
         Failure::Refused => tr("failures-refused").to_owned(),
+        Failure::CommandUnavailable { command } => tr_with(
+            "failures-command-unavailable",
+            &[("command", format!("/{command}").into())],
+        ),
         Failure::BackgroundRunGone => tr("failures-background-run-gone").to_owned(),
         Failure::GoalClearTimedOut => tr("failures-goal-clear-timed-out").to_owned(),
         Failure::UpdateInProgress => tr("failures-update-in-progress").to_owned(),

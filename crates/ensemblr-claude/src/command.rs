@@ -89,30 +89,49 @@ impl From<SessionStart> for Opening {
     }
 }
 
-/// The arguments after the program name. `flags` says which optional flags
+/// The arguments for `settings` and the session `opening`. `flags` says which optional flags
 /// this `claude` has; one would refuse to start with a flag it doesn't
 /// know.
 ///
 /// Values go in `--flag=value` form, so a value that starts with `-` stays
 /// a value instead of turning into a flag.
+///
+/// Why some flags are as they are:
+///
+/// - `--resume-session-at` is hidden in 2.1.309's `--help` ("only messages
+///   up to and including the chain entry with <message.id>"). A `claude`
+///   without it exits at once, so a branch fails rather than keeping the
+///   wrong messages.
+/// - Without `--thinking-display`, 2.1.329's print mode asks the API to omit
+///   the thinking's text, and `showThinkingSummaries` only counts
+///   interactively. It is hidden from `--help`, so no probe sees it, but it
+///   came in 2.1.112, long before `OLDEST_SUPPORTED`.
+/// - What a Subagent writes comes along with its tool calls, each with the
+///   call of the Subagent it belongs to.
+/// - `--setting-sources` goes only when the caller narrows on purpose (ADR
+///   0104). Concierge never does, so its sessions load what an interactive
+///   `claude` loads.
+/// - Each MCP config adds servers to the user's own. Nothing passes
+///   `--strict-mcp-config`, which would drop theirs (ADR 0001).
+/// - A plugin dir holds the caller's skills for this session only; the
+///   user's own skills and plugins load as always (ADR 0090).
+/// - One of the two Chrome flags goes whenever `claude` has them, so the
+///   user's own Chrome default never decides for a Task. It turns a
+///   capability on or off without narrowing where settings are read from
+///   (ADR 0001, ADR 0022). A `claude` without them has no Claude in Chrome,
+///   and `CheckGrants` reports Browser control unavailable.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
     opening: impl Into<Opening>,
     flags: OptionalFlags,
 ) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = FIXED_ARGUMENTS.iter().map(OsString::from).collect();
-    // What a Subagent writes comes along with its tool calls, each with
-    // the call of the Subagent it belongs to.
     if flags.forward_subagent_text {
         arguments.push("--forward-subagent-text".into());
     }
     let session: Vec<OsString> = match opening.into() {
         Opening::Start(SessionStart::New(id)) => vec![format!("--session-id={id}").into()],
         Opening::Start(SessionStart::Resume(id)) => vec![format!("--resume={id}").into()],
-        // `--resume-session-at` is hidden in 2.1.309's `--help`: "only
-        // messages up to and including the chain entry with <message.id>".
-        // A `claude` without it exits at once, so a branch fails rather
-        // than keeping the wrong messages.
         Opening::Fork { from, at, new } => vec![
             format!("--resume={from}").into(),
             "--fork-session".into(),
@@ -130,15 +149,9 @@ pub(crate) fn arguments(
     if let Some(effort) = settings.effort {
         arguments.push(flag("--effort", effort.word().as_ref()));
     }
-    // Without it Claude Code 2.1.329's print mode asks the API to omit the
-    // thinking's text; `showThinkingSummaries` only counts interactively.
-    // Hidden from `--help`, so no probe sees it, but it came in 2.1.112,
-    // long before `OLDEST_SUPPORTED`.
     if settings.thinking_text {
         arguments.push(flag("--thinking-display", "summarized".as_ref()));
     }
-    // Only when the caller narrows on purpose (ADR 0104); Concierge never
-    // does, so its sessions load what an interactive `claude` loads.
     if let Some(sources) = &settings.setting_sources {
         let words: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
         arguments.push(flag("--setting-sources", words.join(",").as_ref()));
@@ -152,25 +165,15 @@ pub(crate) fn arguments(
     for directory in &settings.additional_directories {
         arguments.push(flag("--add-dir", directory.as_os_str()));
     }
-    // Each adds servers to the user's own; nothing here passes
-    // `--strict-mcp-config`, which would drop theirs (ADR 0001).
     for config in &settings.mcp_configs {
         arguments.push(flag("--mcp-config", config.as_ref()));
     }
-    // The caller's plugin dir (Concierge's Skills, Ensemblr's staged
-    // plugin), this session's only: the user's own skills and plugins load
-    // as they always do (ADR 0090).
-    if let Some(skills) = &settings.skills {
+    for skills in &settings.skills {
         arguments.push(flag("--plugin-dir", skills.as_os_str()));
     }
     if let Some(tools) = disallowed_tools(settings) {
         arguments.push(flag("--disallowed-tools", tools.as_ref()));
     }
-    // One of the two whenever `claude` has them, so the user's own Chrome
-    // default never decides for a Task. This turns a capability on or off;
-    // it doesn't narrow where Claude Code reads its settings (ADR 0001,
-    // ADR 0022). A `claude` without them has no Claude in Chrome to turn
-    // on, and `CheckGrants` reports Browser control unavailable.
     if flags.chrome {
         arguments.push(
             if settings.chrome {
@@ -254,7 +257,7 @@ mod tests {
             chrome: true,
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
             state_directory: Some("/home/user/state".into()),
-            skills: Some("/data/skills".into()),
+            skills: vec!["/data/skills".into()],
             codex_apps: vec![("connector_76".to_owned(), ConnectorSetting::Off)],
             environment: vec![("ENSEMBLR_CONTROL_TOKEN".into(), None)],
             setting_sources: None,
@@ -346,6 +349,7 @@ mod tests {
         assert!(!built.iter().any(|a| a.starts_with("--session-id")));
     }
 
+    /// Checks that all configured optional values reach Claude without changing their meaning.
     #[test]
     fn optional_settings_become_flags_with_attached_values() {
         let built = arguments(&everything_set(), SessionStart::New(session()), EVERY_FLAG);
@@ -527,5 +531,29 @@ mod tests {
                 "--resume-session-at=5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b",
             ]
         );
+    }
+
+    /// Passes each plugin directory once and leaves an empty list without plugin flags.
+    #[test]
+    fn every_plugin_directory_gets_its_own_flag() {
+        for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
+            let settings = SpawnSettings {
+                skills: paths.iter().map(std::path::PathBuf::from).collect(),
+                ..SpawnSettings::new("/workspace")
+            };
+            let args = arguments(
+                &settings,
+                SessionStart::new_session(),
+                OptionalFlags {
+                    chrome: false,
+                    forward_subagent_text: false,
+                },
+            );
+            let plugins: Vec<_> = args
+                .iter()
+                .filter_map(|arg| arg.to_str()?.strip_prefix("--plugin-dir="))
+                .collect();
+            assert_eq!(plugins, paths);
+        }
     }
 }

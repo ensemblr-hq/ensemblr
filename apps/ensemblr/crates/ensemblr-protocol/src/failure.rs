@@ -156,6 +156,13 @@ pub enum Failure {
     /// The running Harness refused a supported request.
     #[error("the Harness refused the request")]
     Refused,
+    /// The message opens with a bundled Factory command that the Session's
+    /// Harness didn't load Ensemblr's copy of, so it wasn't sent (ADR 0284).
+    #[error("/{command} isn't available in this Session")]
+    CommandUnavailable {
+        /// The command, without its slash.
+        command: String,
+    },
     /// The requested background run is no longer readable.
     #[error("background run is gone")]
     BackgroundRunGone,

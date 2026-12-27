@@ -152,14 +152,17 @@ async fn a_draft_asks_for_the_commands_of_the_harness_a_new_session_opens_on() {
     let default = asked(None).await.unwrap();
     let codex = asked(Some(HarnessId::Codex)).await.unwrap();
 
-    // The fake lists none; the answer still comes back as a list.
     for answer in [default, codex] {
-        assert!(
-            matches!(
-                &answer,
-                Response::ChatTab(ChatTabResponse::Commands { commands }) if commands.is_empty()
-            ),
-            "{answer:?}"
+        let Response::ChatTab(ChatTabResponse::Commands { commands }) = &answer else {
+            panic!("{answer:?}");
+        };
+        let names: Vec<_> = commands
+            .iter()
+            .map(|command| command.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["factory:adopt", "factory:build", "factory:maintain"]
         );
     }
     daemon.close();

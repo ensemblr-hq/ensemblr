@@ -16,6 +16,7 @@ use ensemblr_harness::{
     Event, Exit, Goal, GoalCapability, GoalChange, GoalStatus, ModelOption, Output,
     PendingMcpStatus, PendingTitle, PermissionDecision, PermissionRequestId, RateLimit, Session,
     SessionCapabilities, SessionError, SessionOptions, SpawnSettings, Turns, build,
+    factory_command,
 };
 use serde_json::Map;
 use tokio::sync::Mutex;
@@ -46,6 +47,8 @@ const TITLE_WORDS: usize = 5;
 pub struct FakeSession {
     /// What settings requests fail with for this script.
     control_failure: Option<ControlFailure>,
+    /// The Factory commands this script says it can't run.
+    unavailable_commands: Vec<String>,
     id: SessionId,
     options: SessionOptions,
     config: Arc<FakeConfig>,
@@ -117,6 +120,7 @@ impl FakeSession {
         .with_environment(settings.environment.clone());
         Self {
             control_failure: script.control_failure.clone(),
+            unavailable_commands: script.unavailable_commands.clone(),
             id,
             options: SessionOptions {
                 models: vec![ModelOption {
@@ -305,6 +309,13 @@ impl Session for FakeSession {
             let _nothing_to_write = self.user_message(text);
             Ok(())
         }
+    }
+
+    /// The Factory command `text` opens with, when the script names it in
+    /// `unavailable_commands`; `None` otherwise.
+    fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        factory_command(text)
+            .filter(|command| self.unavailable_commands.iter().any(|name| name == command))
     }
 
     /// Takes `text` into the turn that runs, as Claude Code does: its

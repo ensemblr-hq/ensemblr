@@ -58,6 +58,7 @@ pickup-row-unbatched = 이슈마다 세션 하나
 pickup-row-latest = { $ago } 전 마지막 실행: { $started }개 시작, { $left }개 제외
 # $ago is a span such as 4m.
 pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
+pickup-row-latest-checked = { $ago } 전 마지막 실행: 보관 여부 확인
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
@@ -158,6 +159,7 @@ pickup-run-more-left-out = { $count ->
        *[other] 이슈 { $count }개가 더 제외되었습니다.
     }
 pickup-run-none-ready = 준비된 이슈가 없었습니다.
+pickup-run-archive-check = 끝난 워크스페이스를 보관할 수 있는지 확인했습니다. 새 이슈는 다음 주기를 기다립니다.
 pickup-run-looking = 준비된 이슈를 찾는 중…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = 에이전트가 시작되지 않았습니다: { $reason }

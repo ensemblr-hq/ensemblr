@@ -456,6 +456,12 @@ impl Harnesses {
             .unwrap_or_default()
     }
 
+    /// Leaves no Harness to start on, as when the one signed in goes away.
+    #[cfg(test)]
+    pub(crate) fn lose_all(&self) {
+        lock(&self.backends).clear();
+    }
+
     /// Records what was `found` of `harness`, and the `backend` that runs it,
     /// if it runs. `found` is written last, so that a waiter that sees the
     /// Harness probed finds its backend already in place.

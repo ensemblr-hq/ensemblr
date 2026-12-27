@@ -165,3 +165,44 @@ async fn a_typed_slash_command_still_reaches_the_harness_first() {
     assert!(texts[0].starts_with("/review\n\n"), "{}", texts[0]);
     assert!(texts[0].contains(GENERAL), "{}", texts[0]);
 }
+
+/// Keeps later commands ahead of the mode preamble without changing ordinary prompts.
+#[test]
+fn later_commands_lead_the_preamble() {
+    for command in [
+        "/factory:maintain implement https://example.com/1",
+        "/factory:adopt",
+        "/go",
+    ] {
+        assert_eq!(
+            super::turn_text(None, Some("AFK is on."), &Message::text(command)),
+            format!("{command}\n\n{}", compose_turn(Some("AFK is on."), ""))
+        );
+    }
+    assert_eq!(
+        super::turn_text(None, Some("AFK is on."), &Message::text("hello")),
+        compose_turn(Some("AFK is on."), "hello")
+    );
+}
+
+/// Sends Factory through the durable queue on both the opening and subsequent turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_factory_commands_lead_every_turn() {
+    let first = "/factory:maintain implement https://linear.app/acme/issue/WEB-1";
+    let second = "/factory:adopt";
+    let texts = sent(Lineage::ROOT, picked(first), second).await;
+    assert!(texts[0].starts_with(first));
+    assert!(texts[0].contains(&block(&issue())));
+    assert!(texts[1].starts_with(second));
+    assert!(!texts[1].contains(GENERAL));
+}
+
+/// Puts later attached commands ahead of both the attachment and the preamble.
+#[test]
+fn later_commands_keep_their_attachments() {
+    let message = picked("/factory:adopt");
+    let text = super::turn_text(None, Some("AFK is on."), &message);
+    assert!(text.starts_with("/factory:adopt\n\n"));
+    assert!(text.contains(&block(&issue())));
+    assert!(text.contains("AFK is on."));
+}

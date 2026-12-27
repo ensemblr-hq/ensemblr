@@ -47,6 +47,7 @@ mod deadline;
 mod discovery;
 mod error;
 mod event;
+mod factory;
 mod install;
 mod ledger;
 pub mod leftovers;
@@ -86,6 +87,7 @@ pub use event::{
     SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
     UserMessage, background_kind, image_note, result_image, starts_subagent,
 };
+pub use factory::{factory_command, factory_files};
 pub use install::{
     INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,
     start_install, without_inherited_ensemblr,

@@ -58,6 +58,7 @@ pickup-row-unbatched = Μία συνεδρία για κάθε ζήτημα
 pickup-row-latest = Τελευταία εκτέλεση πριν από { $ago }: ξεκίνησαν { $started }, παραλείφθηκαν { $left }
 # $ago is a span such as 4m.
 pickup-row-latest-none = Τελευταία εκτέλεση πριν από { $ago }: κανένα ζήτημα δεν ήταν έτοιμο
+pickup-row-latest-checked = Τελευταία εκτέλεση πριν από { $ago }: έλεγχος για αρχειοθέτηση
 pickup-row-changed = Η κατάσταση ή το prompt άλλαξε από την ενεργοποίηση. Ελέγξτε τα και ενεργοποιήστε ξανά την ανάληψη.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Η επιλογή στα { settings-pane-issues } άλλαξε από την ενεργοποίηση. Ελέγξτε την και ενεργοποιήστε ξανά την ανάληψη.
@@ -160,6 +161,7 @@ pickup-run-more-left-out = { $count ->
        *[other] Παραλείφθηκαν ακόμη { $count } ζητήματα.
     }
 pickup-run-none-ready = Κανένα ζήτημα δεν ήταν έτοιμο.
+pickup-run-archive-check = Έγινε έλεγχος αν οι ολοκληρωμένοι χώροι εργασίας μπορούν να αρχειοθετηθούν. Τα νέα ζητήματα περιμένουν το διάστημα.
 pickup-run-looking = Αναζήτηση έτοιμων ζητημάτων…
 # After an issue whose agent never started. $reason says why.
 pickup-run-not-started = Ο πράκτοράς του δεν ξεκίνησε: { $reason }

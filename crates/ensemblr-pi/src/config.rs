@@ -131,7 +131,13 @@ pub(crate) enum Opening<'a> {
     Resume(&'a Path),
 }
 
-/// The arguments after `pi`.
+/// Returns the arguments after `pi` from `settings`, `extension`, the session's directory
+/// and its `opening`; each configured plugin contributes one skills root.
+///
+/// The caller's extensions follow the driver's (Ensemblr's control
+/// extension). Its skills sit beside the user's own, which Pi still
+/// discovers (ADR 0090); Pi looks for a `SKILL.md` in each directory under a
+/// root.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
     extension: &Path,
@@ -140,8 +146,6 @@ pub(crate) fn arguments(
 ) -> Vec<OsString> {
     let mut arguments: Vec<OsString> =
         vec!["--mode".into(), "rpc".into(), "-e".into(), extension.into()];
-    // The caller's own extensions, after the driver's (Ensemblr's control
-    // extension). None by default.
     for extra in &settings.extensions {
         arguments.extend(["-e".into(), extra.into()]);
     }
@@ -159,9 +163,7 @@ pub(crate) fn arguments(
     if let Some(effort) = settings.effort {
         arguments.extend(["--thinking".into(), effort.word().into()]);
     }
-    // Concierge Skills beside the user's own, which Pi still discovers
-    // (ADR 0090). Pi looks for a `SKILL.md` in each directory under it.
-    if let Some(root) = settings.skill_root() {
+    for root in settings.skill_roots() {
         arguments.extend(["--skill".into(), root.into()]);
     }
     arguments
@@ -197,7 +199,7 @@ pub(crate) fn pi_server(server: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use ensemblr_base::{SessionId, ThinkingLevel};
     use ensemblr_harness::SpawnSettings;
@@ -240,13 +242,14 @@ mod tests {
         );
     }
 
+    /// Checks Pi receives its session identity, plugin root and configured model.
     #[test]
     fn a_new_session_takes_its_id_and_a_resumed_one_its_file() {
         let settings = SpawnSettings {
             append_system_prompt: Some("You run in Concierge.".to_owned()),
             model: Some("mistral/devstral-medium-latest".to_owned()),
             effort: Some(ThinkingLevel::High),
-            skills: Some("/data/skills".into()),
+            skills: vec!["/data/skills".into()],
             ..SpawnSettings::new("/home/user")
         };
         let words = |opening| -> Vec<OsString> {
@@ -397,5 +400,34 @@ mod tests {
         assert_eq!(made, directory);
         assert_eq!(again, directory);
         assert!(directory.is_dir());
+    }
+
+    /// Passes every skills root as its own CLI option, including the zero-root case.
+    #[test]
+    fn every_plugin_directory_gets_its_own_skill_flag() {
+        for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
+            let settings = SpawnSettings {
+                skills: paths.iter().map(PathBuf::from).collect(),
+                ..SpawnSettings::new("/workspace")
+            };
+            let args = arguments(
+                &settings,
+                Path::new("/extension.ts"),
+                Path::new("/sessions"),
+                Opening::New(ensemblr_harness::SessionStart::new_session().session_id()),
+            );
+            let roots: Vec<_> = args
+                .windows(2)
+                .filter(|pair| pair[0] == "--skill")
+                .map(|pair| pair[1].to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(
+                roots,
+                paths
+                    .iter()
+                    .map(|path| format!("{path}/skills"))
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 }

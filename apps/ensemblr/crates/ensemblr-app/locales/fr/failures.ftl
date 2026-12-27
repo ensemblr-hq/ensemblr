@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr n'a pas pu démarrer son daemon. Son journal en
 
 # Toast: the Harness refused a request.
 failures-refused = Le harnais a refusé la requête.
+failures-command-unavailable = Le harnais n’a pas chargé la commande { $command } d’Ensemblr dans cette session, le message n’a donc pas été envoyé.
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = La sortie de cette exécution n'est plus disponible.
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

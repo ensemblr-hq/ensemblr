@@ -586,7 +586,7 @@ mac-check: (mac-check-tree "." mac_dir)
 mac-check-tree src dir:
     #!/usr/bin/env bash
     set -euo pipefail
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/ || exit 125
+    rsync -a --delete --include=.env.example --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/ || exit 125
     ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
         {{ mac_host }} bash --noprofile --norc -s -- "{{ dir }}" "0${CONCIERGE_REQUIRE_SANDBOX:+1}" "0${ENSEMBLR_REQUIRE_SSHD:+1}" <<'REMOTE'
     set -euo pipefail
@@ -647,7 +647,7 @@ mac-signoff: require-pushed
 mac-ui-capture:
     #!/usr/bin/env bash
     set -euo pipefail
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
+    rsync -a --delete --include=.env.example --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
     ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && /nix/var/nix/profiles/default/bin/nix develop -c cargo build --release --locked -p ensemblr-daemon -p ensemblr-app'"
     ssh {{ mac_host }} bash -s <<'EOF'
     set -euo pipefail
