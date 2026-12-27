@@ -110,6 +110,19 @@ pub fn brief(text: &str) -> Option<Brief> {
     Some(Brief { name, slug })
 }
 
+/// The text whose [`brief`] name is `label` and then all of `slug`: the
+/// label is cut to the words and characters the slug leaves it, so what
+/// makes the name unique is never what the limits drop (ADR 0290).
+/// "nightly-issue-triage" beside `bach` is "nightly issue bach".
+#[must_use]
+pub fn beside(label: &str, slug: &str) -> String {
+    let slug = words(slug);
+    let room = BRIEF_MAX.saturating_sub(slug.join("-").len() + 1);
+    let mut name = fit(&words(label), BRIEF_WORDS.saturating_sub(slug.len()), room);
+    name.extend(slug);
+    name.join(" ")
+}
+
 /// The runs of ASCII letters and digits in `text` with its accents folded
 /// away, as written, with apostrophes dropped: "don't" is `dont` and
 /// "Dvořák" is `Dvorak` (ADR 0233). A letter with no ASCII base, such as
@@ -462,6 +475,19 @@ mod tests {
         assert_eq!(long.slug, "x".repeat(super::BRIEF_MAX));
         assert_eq!(many.slug, "one-two-three-four");
         assert_eq!(super::brief("日本語 -- "), None);
+    }
+
+    #[test]
+    fn a_label_beside_a_slug_is_cut_so_the_brief_name_keeps_the_slug() {
+        let slug = |label, slug| super::brief(&super::beside(label, slug)).unwrap().slug;
+
+        assert_eq!(slug("explore", "gliere"), "explore-gliere");
+        assert_eq!(slug("nightly-issue-triage", "bach"), "nightly-issue-bach");
+        assert_eq!(
+            slug("explore", "gregson-williams-2"),
+            "explo-gregson-williams-2"
+        );
+        assert_eq!(slug("one-two-three-four", "bach-2"), "one-two-bach-2");
     }
 
     #[test]

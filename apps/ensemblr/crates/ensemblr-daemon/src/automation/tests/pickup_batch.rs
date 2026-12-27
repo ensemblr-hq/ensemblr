@@ -18,7 +18,7 @@ use crate::PATIENCE;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::automation::{engine, store};
 use crate::config::Config;
-use crate::workspaces::pause::PauseAt;
+use crate::workspaces::{self, pause::PauseAt};
 
 /// A batch block, `build`, of the label `Ready`.
 const BATCH: &str =
@@ -129,15 +129,22 @@ async fn one_session_in_one_workspace_takes_every_free_issue() {
         );
     }
     assert_eq!(of_batches(&fixture), [first.workspace]);
-    let workspace = {
+    let (workspace, folder) = {
         let records = fixture.shared.state.records();
-        records.workspaces[&first.workspace].workspace.clone()
+        let entry = &records.workspaces[&first.workspace];
+        (entry.workspace.clone(), entry.place.slug.clone())
     };
     assert_eq!(workspace.source, Source::DefaultBranch);
     assert_eq!(workspace.sessions.len(), 1);
-    assert_eq!(workspace.name.as_str().to_lowercase(), "build");
+    assert_eq!(
+        workspace.name.as_str(),
+        format!("build {}", folder.replace('-', " "))
+    );
     assert!(
-        workspace.branch.as_str().ends_with("build"),
+        workspace
+            .branch
+            .as_str()
+            .ends_with(&format!("build-{folder}")),
         "{workspace:?}"
     );
     assert_eq!(workspace.base.expect("a Base branch").as_str(), "main");
@@ -169,6 +176,33 @@ async fn one_session_in_one_workspace_takes_every_free_issue() {
     assert!(holds_an_issue(&fixture.shared).await, "#3 is still ready");
     labelled(&fixture, 3, &["building"]);
     assert!(!holds_an_issue(&fixture.shared).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_never_takes_the_branch_an_archived_one_deleted() {
+    let settings = format!("[git]\ndelete_local_branch_on_archive = true\n\n{BATCH}");
+    let fixture = picking(&settings).await;
+    let branch_of = |workspace| {
+        let records = fixture.shared.state.records();
+        records.workspaces[&workspace].workspace.branch.clone()
+    };
+    ready(&fixture, &[(1, "One")]);
+    let (_, report) = run(&fixture).await;
+    let first = report.started[0].clone();
+    wait_idle(&fixture, first.session).await;
+    let archived = branch_of(first.workspace);
+    workspaces::archive(&fixture.shared, first.workspace)
+        .await
+        .unwrap();
+    let branches = git(&fixture.users_checkout(), &["branch", "--list"]);
+    assert!(!branches.contains(archived.as_str()), "{branches}");
+
+    ready(&fixture, &[(2, "Two")]);
+    fixture.run_now("build").await.unwrap();
+    let (_, report) = ended(&fixture).await;
+
+    assert_eq!(started(&report), ["#2"]);
+    assert_ne!(branch_of(report.started[0].workspace), archived);
 }
 
 #[tokio::test(flavor = "multi_thread")]
