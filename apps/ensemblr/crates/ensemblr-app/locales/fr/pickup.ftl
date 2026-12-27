@@ -44,6 +44,7 @@ pickup-scope-picked = Non utilisé : le choix fait pour { $tracker } dans { sett
 pickup-scope-from-app = Choisi dans { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Aucun compte connecté ne connaît cet élément.
+pickup-scope-repository = Dépôt
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Tickets marqués
@@ -58,6 +59,9 @@ pickup-row-latest-none = Dernière fois il y a { $ago } : aucun ticket n'était 
 pickup-row-changed = Son statut ou son prompt a changé depuis son activation. Vérifiez-les et réactivez la prise en charge.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Le choix fait dans { settings-pane-issues } a changé depuis son activation. Vérifiez-le et réactivez la prise en charge.
+pickup-repository-changed = Lors de son activation, les tickets venaient de { $approved }. Ils viennent maintenant de { $now }. Réactivez la prise en charge pour l'utiliser.
+pickup-repository-gone = Lors de son activation, les tickets venaient de { $approved }. Aucun dépôt n'est lu maintenant. Réactivez la prise en charge.
+pickup-repository-new = Aucun dépôt n'était lu lors de son activation. Les tickets viennent maintenant de { $now }. Réactivez la prise en charge pour l'utiliser.
 pickup-row-not-merged = Non fusionné
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Après la fusion de { $branch } :
@@ -75,6 +79,8 @@ pickup-skip-team-ambiguous = { $key } désigne une équipe dans plusieurs organi
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } désigne un projet dans plusieurs organisations Kaneo et est donc ignoré. Choisissez le projet dans la liste pour désigner le bon.
 pickup-forge-unknown = Impossible d’identifier la forge du dépôt. Si vous n’utilisez que Linear ou Kaneo, définissez git.forge = "none".
+pickup-skip-unknown-link = Aucun compte { $tracker } connecté ne connaît { $name }, aucun ticket n'y est donc pris en charge.
+pickup-skip-unknown-marker = Il n'existe ni statut ni étiquette nommés { $marker } ({ $trackers }), aucun ticket n'est donc prêt.
 
 pickup-form-add-title = Ajouter une prise en charge de tickets
 # $name is the pickup.

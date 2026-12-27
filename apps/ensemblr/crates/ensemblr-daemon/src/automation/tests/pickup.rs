@@ -501,7 +501,7 @@ pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
     };
     let mut declared = list.automations.iter();
     let build = declared.find(|view| view.name == name("build")).unwrap();
-    let shown = build.action.shown(list.links_shown);
+    let shown = list.shown_of(&build.action);
     let enable = AutomationRequest::Enable {
         project,
         automation: name("build"),

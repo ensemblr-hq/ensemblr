@@ -22,14 +22,14 @@ use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, PickedLinks};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::setup::{Check, CheckProblem, CheckState};
-use ensemblr_core::{Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
 
 pub(crate) use hold::holds_an_issue;
 
-use super::limit;
+use super::{limit, store};
 use crate::control::ops::conversation::turn_open;
 use crate::integrations::links::Links;
 use crate::integrations::trackers::ready;
@@ -140,12 +140,14 @@ pub(crate) fn active(shared: &Shared, project: ProjectId) -> Vec<SessionId> {
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
+/// * `automation` - the automation.
 /// * `action` - what the automation does.
 /// * `picked` - the Issue links picked in the app.
 /// * `latest` - its latest run's report.
 pub(super) fn status(
     shared: &Shared,
     project: ProjectId,
+    automation: AutomationName,
     action: &Action,
     picked: &[PickedLinks],
     latest: Option<&PickupReport>,
@@ -167,18 +169,24 @@ pub(super) fn status(
             .filter(|notice| match notice {
                 PickupNotice::NoScope { .. }
                 | PickupNotice::NotConnected { .. }
-                | PickupNotice::LinksUnreadable { .. } => false,
+                | PickupNotice::LinksUnreadable { .. }
+                | PickupNotice::RepositoryChanged { .. } => false,
                 PickupNotice::Unread { tracker, .. } => !matches!(
                     &sign_in,
                     Some(PickupNotice::Unread { tracker: current, .. }) if current == tracker
                 ),
                 PickupNotice::ForgeUnknown
                 | PickupNotice::Ambiguous { .. }
+                | PickupNotice::UnknownLink { .. }
+                | PickupNotice::UnknownMarker { .. }
                 | PickupNotice::Truncated { .. } => true,
             })
             .cloned(),
     );
     notices.extend(sign_in);
+    let moved = store::moved_notice(&shared.state.store(), project, automation)
+        .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the repository"));
+    notices.extend(moved.ok().flatten());
     Some(PickupStatus {
         scope: PickupScope::of(&settings),
         limit,

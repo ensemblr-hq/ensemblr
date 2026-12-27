@@ -55,7 +55,8 @@ pub enum Shown {
         /// The shell command.
         command: String,
     },
-    /// A pickup's ready marker and prompt, and the Issue links in effect.
+    /// A pickup's ready marker and prompt, the Issue links in effect and the
+    /// repository its forge issues come from.
     Pickup {
         /// The ready marker.
         issues: String,
@@ -64,14 +65,18 @@ pub enum Shown {
         /// The [`links_fingerprint`] of the links in effect, picked in the app
         /// or the settings file's, as the daemon gave it beside them.
         links: [u8; 32],
+        /// `host/owner/name` as the daemon gave it; `None` when no repository
+        /// is read.
+        repository: Option<String>,
     },
 }
 
 impl Action {
     /// What the user is shown of this action beside the Issue links in effect
-    /// with the fingerprint `links`, which only a pickup goes by.
+    /// with the fingerprint `links` and the `repository` its forge issues come
+    /// from, both of which only a pickup goes by.
     #[must_use]
-    pub fn shown(&self, links: [u8; 32]) -> Shown {
+    pub fn shown(&self, links: [u8; 32], repository: Option<&str>) -> Shown {
         match self {
             Self::Command { command, .. } => Shown::Command {
                 command: command.clone(),
@@ -80,6 +85,7 @@ impl Action {
                 issues: issues.clone(),
                 prompt: prompt.clone(),
                 links,
+                repository: repository.map(str::to_owned),
             },
         }
     }
@@ -88,7 +94,9 @@ impl Action {
     /// as it always was, or a hash of a pickup's marker and prompt, each
     /// hashed apart so text can't move between them unseen, beside one of the
     /// Issue links the user `picked` in the app. The settings file's links
-    /// aren't in it: a merge reviewed those.
+    /// aren't in it: a merge reviewed those. Nor is a pickup's repository,
+    /// which only git and `gh` can say: it is `None` here, for
+    /// [`repository_fingerprint`] to fill in once it has been read.
     #[must_use]
     pub fn fingerprint(&self, picked: &[PickedLinks]) -> Fingerprint {
         match self {
@@ -101,6 +109,7 @@ impl Action {
                     .finalize()
                     .into(),
                 links: Some(links_fingerprint(picked)),
+                repository: None,
             },
         }
     }
@@ -144,6 +153,16 @@ pub fn links_fingerprint(links: &[PickedLinks]) -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// The SHA-256 of the repository a pickup reads its forge issues from, `None`
+/// for none. That there is none is a value of its own, unlike any name.
+#[must_use]
+pub fn repository_fingerprint(repository: Option<&str>) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update([u8::from(repository.is_some())]);
+    hash.update(repository.unwrap_or_default());
+    hash.finalize().into()
+}
+
 /// The fingerprint of a command automation, the SHA-256 of `command`'s bytes. A
 /// turned-on automation whose command changes no longer matches the one the user
 /// approved, so it is turned off.
@@ -152,6 +171,7 @@ pub fn command_fingerprint(command: &str) -> Fingerprint {
     Fingerprint {
         action: Sha256::digest(command.as_bytes()).into(),
         links: None,
+        repository: None,
     }
 }
 

@@ -48,27 +48,28 @@ impl PickupSection {
         )
     }
 
-    /// The record's lines, in one card.
+    /// The record's lines, in one card: why the run failed, when it did, then
+    /// what its report lists.
     fn lines(&self, run: &AutomationRunView, cx: &Context<'_, Self>) -> AnyElement {
-        let body = v_flex().gap_3().px_4().py_3();
-        let Some(report) = &run.pickup else {
-            return body.child(without_report(run, cx)).into_any_element();
-        };
-        let nothing = report.started.is_empty()
-            && report.left_out.is_empty()
-            && report.more_left_out == 0
-            && report.notices.is_empty();
-        if nothing {
-            return body.child(without_report(run, cx)).into_any_element();
-        }
-        body.children(self.started(report, cx))
-            .children(left_out(report, cx))
-            .children(
-                report
-                    .notices
-                    .iter()
-                    .map(|notice| note(words::run_notice(notice), cx)),
-            )
+        let report = run.pickup.as_ref();
+        let nothing = report.is_none_or(|report| {
+            report.started.is_empty()
+                && report.left_out.is_empty()
+                && report.more_left_out == 0
+                && report.notices.is_empty()
+        });
+        let why = why_ended(run, cx);
+        let idle = (nothing && why.is_none()).then(|| idle(run.outcome, cx));
+        let notices = report.iter().flat_map(|report| &report.notices);
+        v_flex()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .children(why)
+            .children(idle)
+            .children(report.and_then(|report| self.started(report, cx)))
+            .children(report.and_then(|report| left_out(report, cx)))
+            .children(notices.map(|notice| note(words::run_notice(notice), cx)))
             .into_any_element()
     }
 
@@ -158,22 +159,33 @@ fn heading(name: AutomationName, cx: &Context<'_, PickupSection>) -> AnyElement 
         .into_any_element()
 }
 
-/// What a run with nothing to list says: still looking, the fetch that failed,
-/// or that no issue was ready.
-fn without_report(run: &AutomationRunView, cx: &App) -> AnyElement {
-    let line = match run.outcome {
-        RunOutcome::Queued | RunOutcome::Running => words::LOOKING.get().to_owned(),
-        RunOutcome::Succeeded => words::NONE_READY.get().to_owned(),
-        outcome => {
-            let outcome = automation_words::outcome(outcome);
-            return v_flex()
-                .gap_1()
-                .child(note(outcome, cx))
-                .children(run.reason.clone().map(|reason| note(reason, cx)))
-                .into_any_element();
-        }
+/// How a run that didn't succeed ended, and why; `None` while it goes and once
+/// it succeeded.
+fn why_ended(run: &AutomationRunView, cx: &App) -> Option<AnyElement> {
+    if matches!(
+        run.outcome,
+        RunOutcome::Queued | RunOutcome::Running | RunOutcome::Succeeded
+    ) {
+        return None;
+    }
+    let outcome = automation_words::outcome(run.outcome);
+    Some(
+        v_flex()
+            .gap_1()
+            .child(note(outcome, cx))
+            .children(run.reason.clone().map(|reason| note(reason, cx)))
+            .into_any_element(),
+    )
+}
+
+/// What a run with nothing to list says while it goes and once it succeeded.
+fn idle(outcome: RunOutcome, cx: &App) -> AnyElement {
+    let line = if outcome.ended() {
+        words::NONE_READY
+    } else {
+        words::LOOKING
     };
-    note(line, cx).into_any_element()
+    note(line.get(), cx).into_any_element()
 }
 
 /// A part's heading inside the card.

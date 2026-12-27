@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::automation::AutomationRef;
-use ensemblr_core::automation::declaration::links_fingerprint;
+use ensemblr_core::automation::declaration::{links_fingerprint, repository_fingerprint};
 use ensemblr_core::automation::pickup::{order, page};
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::message::Message;
@@ -18,7 +18,7 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::{
     Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    RunOutcome, StartProblem,
+    PickupRepository, RunOutcome, StartProblem,
 };
 use rusqlite::Transaction;
 
@@ -33,6 +33,7 @@ use crate::control::ops::conversation::{
 use crate::fleet::runner;
 use crate::integrations::links;
 use crate::integrations::trackers::ready::{self, ReadyIssue};
+use crate::integrations::trackers::source::{self, Reading};
 use crate::shared::Shared;
 use crate::store::StoreError;
 use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
@@ -97,12 +98,12 @@ impl Done {
 }
 
 /// Makes the run of `pass` and records how it ended.
-pub(super) async fn run(shared: &Arc<Shared>, pass: Pass) {
+pub(super) async fn run(shared: &Arc<Shared>, mut pass: Pass) {
     let mut done = Done {
         report: report::empty(&pass.declared.issues),
         failed: None,
     };
-    let stopped = work(shared, &pass, &mut done).await;
+    let stopped = work(shared, &mut pass, &mut done).await;
     let (outcome, reason) = outcome(stopped, done.failed);
     let ended = Ended {
         outcome,
@@ -138,17 +139,21 @@ fn outcome(stopped: Result<(), Stop>, failed: Option<String>) -> (RunOutcome, Op
 /// # Errors
 ///
 /// [`Stop`] when the pass can't go on.
-async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), Stop> {
+async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<(), Stop> {
     let picked = unattended_model(shared).await.map_err(Stop::Failed)?;
     crate::sessions::check_agent_message(&Message::text(pass.declared.prompt.as_str())).map_err(
         |_| Stop::Failed("the prompt is a goal command, which only you may send".to_owned()),
     )?;
     let root = root_of(shared, pass)?;
+    let reading = source::reading(shared, pass.project, &root, &pass.declared.settings).await;
+    if let Ok(read) = &reading {
+        let name = read.as_ref().map(Reading::name);
+        hold_to(shared, pass, name.as_deref(), &mut done.report)?;
+    }
     let found = ready::find(
         shared,
-        pass.project,
         &root,
-        &pass.declared.settings,
+        reading,
         &pass.declared.links,
         &pass.declared.issues,
     )
@@ -161,9 +166,43 @@ async fn work(shared: &Arc<Shared>, pass: &Pass, done: &mut Done) -> Result<(), 
     if let Some(reason) = unread {
         done.fail(|| reason);
     }
-    done.report.notices = found.notices;
+    done.report.notices.extend(found.notices);
     let issues = free(shared, pass, found.issues, &mut done.report)?;
     start(shared, pass, &picked, issues, done).await
+}
+
+/// Holds `pass` to the repository `read`, the one it is about to search. When
+/// its automation was turned on for another, that is turned off and the pass
+/// stops before any issue is looked for (ADR 0280). The pass's fingerprint takes
+/// the repository, so every later start asks for an approval of the same one.
+///
+/// # Errors
+///
+/// [`Stop::Cancelled`] for another repository, noted in `report`, and
+/// [`Stop::Failed`] when the store fails.
+fn hold_to(
+    shared: &Shared,
+    pass: &mut Pass,
+    read: Option<&str>,
+    report: &mut PickupReport,
+) -> Result<(), Stop> {
+    let moved = store::turn_off_if_moved(
+        &mut shared.state.store(),
+        pass.project,
+        pass.automation,
+        read,
+    )
+    .map_err(store_failed)?;
+    let name = read.map(str::to_owned);
+    shared
+        .automations
+        .put_repository(pass.project, PickupRepository::Read { name });
+    if let Some(notice) = moved {
+        report.notices.push(notice);
+        return Err(cancelled("the repository its issues are read from changed"));
+    }
+    pass.declared.fingerprint.repository = Some(repository_fingerprint(read));
+    Ok(())
 }
 
 /// The `issues` no Workspace holds, in the order they are started; the others
@@ -178,7 +217,9 @@ fn free(
     issues: Vec<ReadyIssue>,
     report: &mut PickupReport,
 ) -> Result<Vec<ReadyIssue>, Stop> {
-    let taken = taken::blocking(shared, pass.project, pass.automation).map_err(store_failed)?;
+    let marker = &pass.declared.issues;
+    let taken =
+        taken::blocking(shared, pass.project, pass.automation, marker).map_err(store_failed)?;
     let mut free = Vec::new();
     for issue in issues {
         let Source::Issue { url, tracker, .. } = &issue.source else {
@@ -269,7 +310,7 @@ async fn start_one(
         return Ok(false);
     };
     let holder = |shared: &Shared| {
-        taken::blocking(shared, pass.project, pass.automation)
+        taken::blocking(shared, pass.project, pass.automation, &pass.declared.issues)
             .map(|taken| taken.holder(tracker, url))
             .map_err(|error| {
                 tracing::warn!(%error, "couldn't tell whether a Workspace holds a ready issue");

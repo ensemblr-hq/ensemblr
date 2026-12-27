@@ -44,6 +44,8 @@ pickup-scope-picked = Non usato: vale invece la scelta fatta per { $tracker } in
 pickup-scope-from-app = Scelto in { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Nessun account connesso conosce questo elemento.
+# Same as English.
+pickup-scope-repository = Repository
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Issue contrassegnate
@@ -58,6 +60,9 @@ pickup-row-latest-none = Ultima volta { $ago } fa: nessuna issue era pronta
 pickup-row-changed = Lo stato o il prompt è cambiato dall'attivazione. Controlla e riattiva la presa in carico.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = La scelta fatta in { settings-pane-issues } è cambiata dall'attivazione. Controllala e riattiva la presa in carico.
+pickup-repository-changed = All'attivazione le issue arrivavano da { $approved }. Ora arrivano da { $now }. Riattiva la presa in carico per usarlo.
+pickup-repository-gone = All'attivazione le issue arrivavano da { $approved }. Ora non viene letto nessun repository. Riattiva la presa in carico.
+pickup-repository-new = All'attivazione non veniva letto nessun repository. Ora le issue arrivano da { $now }. Riattiva la presa in carico per usarlo.
 pickup-row-not-merged = Merge non eseguito
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Dopo il merge di { $branch }:
@@ -75,6 +80,8 @@ pickup-skip-team-ambiguous = { $key } identifica un team in più organizzazioni 
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } identifica un progetto in più organizzazioni Kaneo, quindi viene ignorato. Scegli il progetto corretto dall'elenco.
 pickup-forge-unknown = Impossibile identificare la forge del repository. Se usi solo Linear o Kaneo, imposta git.forge = "none".
+pickup-skip-unknown-link = Nessun account { $tracker } collegato ha { $name }, quindi da lì non viene presa in carico nessuna issue.
+pickup-skip-unknown-marker = Non esiste uno stato o un'etichetta di nome { $marker } ({ $trackers }), quindi nessuna issue è pronta.
 
 pickup-form-add-title = Aggiungi una presa in carico delle issue
 # $name is the pickup.

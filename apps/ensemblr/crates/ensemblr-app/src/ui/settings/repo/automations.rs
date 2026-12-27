@@ -415,7 +415,9 @@ pub(super) fn next_run(automation: &AutomationView, now: i64) -> Option<String> 
 pub(super) fn state_chip(state: AutomationState, cx: &App) -> Option<AnyElement> {
     let tone = match state {
         AutomationState::Off | AutomationState::On => return None,
-        AutomationState::Changed | AutomationState::LinksChanged => Tone::Needs,
+        AutomationState::Changed
+        | AutomationState::LinksChanged
+        | AutomationState::RepositoryChanged => Tone::Needs,
         AutomationState::Failing => Tone::Failed,
     };
     Some(pill(tone, words::state(state), cx).into_any_element())

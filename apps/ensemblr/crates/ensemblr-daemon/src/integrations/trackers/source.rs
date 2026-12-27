@@ -26,6 +26,57 @@ pub(crate) struct ForgeSource {
     pub(crate) upstream: bool,
 }
 
+/// What a pickup reads of a Project's forge. It is worked out once a run, so
+/// that what is compared with the approval is what is searched (ADR 0280).
+pub(crate) struct Reading {
+    /// The repository. On GitHub upstream's already stands in for it.
+    pub(super) repo: ForgeRepo,
+    /// On GitLab with upstream on, the project whose issues are read: the one
+    /// it was forked from, if it was.
+    pub(super) parent: Option<gitlab::Project>,
+}
+
+impl Reading {
+    /// The repository as the user is shown it and approves it: `host/path`.
+    pub(crate) fn name(&self) -> String {
+        let parent = self.parent.as_ref();
+        let path = parent.map_or(&self.repo.path, |parent| &parent.path_with_namespace);
+        format!("{}/{path}", self.repo.host)
+    }
+}
+
+/// The repository a pickup of `project` reads, by [`source`] with the verified
+/// settings `committed`; `None` when it reads none. GitLab is asked for the
+/// upstream of a fork, to name it by its path.
+///
+/// # Errors
+///
+/// The notice of a run that can't tell which repository it is.
+pub(crate) async fn reading(
+    shared: &Shared,
+    project: ProjectId,
+    root: &Path,
+    committed: &RepoSettings,
+) -> Result<Option<Reading>, PickupNotice> {
+    let asked = source(shared, project, root, committed)
+        .await
+        .map_err(|unnamed| unnamed.notice())?;
+    let Some(ForgeSource { repo, upstream }) = asked else {
+        return Ok(None);
+    };
+    let parent = if upstream && repo.forge == Forge::Gitlab {
+        let read = gitlab::source_project(shared, &repo, true).await;
+        let unread = |problem| PickupNotice::Unread {
+            tracker: IssueSource::Gitlab,
+            problem,
+        };
+        Some(read.map_err(unread)?)
+    } else {
+        None
+    };
+    Ok(Some(Reading { repo, parent }))
+}
+
 /// Why no repository could be named for a remote that has a host, which says
 /// nothing about whether the Project has one.
 pub(crate) struct Unnamed {

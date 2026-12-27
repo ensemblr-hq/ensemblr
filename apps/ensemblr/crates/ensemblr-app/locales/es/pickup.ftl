@@ -44,6 +44,7 @@ pickup-scope-picked = No se usa: en su lugar cuenta lo elegido para { $tracker }
 pickup-scope-from-app = Elegido en { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = Ninguna cuenta conectada tiene este elemento.
+pickup-scope-repository = Repositorio
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Incidencias marcadas
@@ -58,6 +59,9 @@ pickup-row-latest-none = Última vez hace { $ago }: ninguna incidencia estaba li
 pickup-row-changed = Su estado o prompt cambió desde que la activaste. Revísala y actívala de nuevo.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Lo elegido en { settings-pane-issues } cambió desde que la activaste. Revísalo y actívala de nuevo.
+pickup-repository-changed = Cuando la activaste, las incidencias venían de { $approved }. Ahora vienen de { $now }. Actívala de nuevo para usarlo.
+pickup-repository-gone = Cuando la activaste, las incidencias venían de { $approved }. Ahora no se lee ningún repositorio. Actívala de nuevo.
+pickup-repository-new = Cuando la activaste no se leía ningún repositorio. Ahora las incidencias vienen de { $now }. Actívala de nuevo para usarlo.
 pickup-row-not-merged = Sin fusionar
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = Tras fusionar { $branch }:
@@ -75,6 +79,8 @@ pickup-skip-team-ambiguous = { $key } identifica equipos en varias organizacione
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } identifica proyectos en varias organizaciones de Kaneo, así que se omite. Elige el proyecto de la lista para indicar el correcto.
 pickup-forge-unknown = No se pudo identificar la forja del repositorio. Si solo usas Linear o Kaneo, define git.forge = "none".
+pickup-skip-unknown-link = Ninguna cuenta de { $tracker } conectada tiene { $name }, así que no se recoge ninguna incidencia de ahí.
+pickup-skip-unknown-marker = No hay ningún estado ni etiqueta llamados { $marker } ({ $trackers }), así que no hay incidencias listas.
 
 pickup-form-add-title = Añadir recogida de incidencias
 # $name is the pickup.

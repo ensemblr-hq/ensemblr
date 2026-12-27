@@ -155,14 +155,14 @@ impl Rig {
         let listed = self.client.refresh_automations(self.project).await.unwrap();
         let declared = listed
             .automations
-            .into_iter()
+            .iter()
             .find(|view| view.name == Self::name())
             .expect("the checkout declares the automation");
         self.client
             .enable_automation(
                 self.project,
                 Self::name(),
-                declared.action.shown(listed.links_shown),
+                listed.shown_of(&declared.action),
             )
             .await
             .unwrap();

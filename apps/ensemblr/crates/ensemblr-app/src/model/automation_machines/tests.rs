@@ -353,6 +353,7 @@ fn picking_up(survey: Survey, rows: &[&str], print: u8) -> Survey {
         )],
         links: vec![picked(LinkTracker::Linear, teams.collect())],
         links_shown: [print; 32],
+        repository: None,
         ..list.clone()
     };
     Survey {

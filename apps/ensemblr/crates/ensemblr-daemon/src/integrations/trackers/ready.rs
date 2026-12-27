@@ -9,14 +9,13 @@ use std::sync::Arc;
 
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueLink, IssueSource, TrackerAccountRef};
-use ensemblr_core::settings::RepoSettings;
-use ensemblr_core::{ProjectId, Source, Tracker};
+use ensemblr_core::integrations::{IssueLink, IssueSource, LinearAccountId, TrackerAccountRef};
+use ensemblr_core::{Source, Tracker};
 use ensemblr_protocol::{PickupNotice, SourceProblem};
 
 use super::github::{self, GhIssue};
 use super::gitlab;
-use super::source::source;
+use super::source::Reading;
 use crate::integrations::links::Links;
 use crate::integrations::tracker::{TrackerAccounts as _, TrackerRegistry};
 use crate::integrations::{kaneo, linear};
@@ -42,6 +41,22 @@ pub(crate) struct Ready {
     pub(crate) issues: Vec<ReadyIssue>,
     /// What was skipped, cut or unread.
     pub(crate) notices: Vec<PickupNotice>,
+    /// What each tracker that was searched says of the ready marker.
+    pub(crate) searched: Vec<Searched>,
+}
+
+/// What a searched tracker says of the ready marker, or how to ask it. It is
+/// asked only when the whole search found nothing (ADR 0280).
+pub(crate) enum Searched {
+    /// It told while it was searched whether it has the marker.
+    Told(IssueSource, bool),
+    /// The GitHub repository, whose labels say it.
+    Github(String),
+    /// What each Linear account's links take from: the statuses of those teams
+    /// say it.
+    Linear(Vec<(LinearAccountId, Vec<String>)>),
+    /// It couldn't be searched, so it may have the marker.
+    Unsearched,
 }
 
 /// One ready issue. It has no `Debug`, so its title reaches no log.
@@ -57,11 +72,17 @@ pub(crate) struct ReadyIssue {
 }
 
 impl Ready {
-    /// An answer of `notice` alone, or of nothing.
+    /// An answer of `notice` alone, or of nothing. A tracker left unsearched
+    /// for another reason than a missing scope may have the ready marker.
     pub(crate) fn unasked(notice: Option<PickupNotice>) -> Self {
+        let unsearched = !matches!(notice, None | Some(PickupNotice::NoScope { .. }));
         Self {
             issues: Vec::new(),
             notices: notice.into_iter().collect(),
+            searched: unsearched
+                .then_some(Searched::Unsearched)
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -69,6 +90,7 @@ impl Ready {
     pub(crate) fn merge(&mut self, other: Self) {
         self.issues.extend(other.issues);
         self.notices.extend(other.notices);
+        self.searched.extend(other.searched);
     }
 }
 
@@ -109,34 +131,74 @@ pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
 
 /// Asks `project`'s forge, then Linear and Kaneo, for the open issues that
 /// carry `marker`. A tracker that can't be read leaves a notice and stops no
-/// other.
+/// other. With no issue at all, it is asked whether the marker exists.
 ///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
-/// * `project` - the Project.
-/// * `root` - its checkout.
-/// * `committed` - the verified settings: the forge, the remote and whether
-///   upstream issues count are read from these, never from the checkout.
+/// * `root` - the Project's checkout.
+/// * `reading` - the repository on its forge, as
+///   [`reading`](super::source::reading) answered from the verified settings.
 /// * `links` - the Issue links the user approved.
 /// * `marker` - the ready marker.
 pub(crate) async fn find(
     shared: &Arc<Shared>,
-    project: ProjectId,
     root: &Path,
-    committed: &RepoSettings,
+    reading: Result<Option<Reading>, PickupNotice>,
     links: &Links,
     marker: &str,
 ) -> Ready {
     let ask = Ask { marker, links };
-    let mut found = forge(shared, project, root, committed, marker).await;
+    let mut found = forge(shared, root, reading, marker).await;
     found.merge(TrackerRegistry.ready(shared, &ask).await);
     let mut pages = HashSet::new();
     found.issues.retain(|issue| match &issue.source {
         Source::Issue { url, .. } => pages.insert(url.clone()),
         _ => false,
     });
+    if found.issues.is_empty() {
+        let searched = std::mem::take(&mut found.searched);
+        let missing = missing_marker(shared, root, searched, marker).await;
+        found.notices.extend(missing);
+    }
     found
+}
+
+/// The notice for a `marker` that no `searched` tracker has; `None` once one
+/// has it or can't tell, or none was searched.
+async fn missing_marker(
+    shared: &Arc<Shared>,
+    root: &Path,
+    searched: Vec<Searched>,
+    marker: &str,
+) -> Option<PickupNotice> {
+    let known = |one: &Searched| matches!(one, Searched::Unsearched | Searched::Told(_, true));
+    if searched.iter().any(known) {
+        return None;
+    }
+    let mut trackers = Vec::new();
+    for one in searched {
+        let (tracker, has) = match one {
+            Searched::Told(tracker, has) => (tracker, Some(has)),
+            Searched::Github(repo) => (
+                IssueSource::Github,
+                github::has_label(shared, root, &repo, marker).await,
+            ),
+            Searched::Linear(teams) => (
+                IssueSource::Linear,
+                linear::has_status(shared, &teams, marker).await,
+            ),
+            Searched::Unsearched => return None,
+        };
+        if has != Some(false) {
+            return None;
+        }
+        trackers.push(tracker);
+    }
+    (!trackers.is_empty()).then(|| PickupNotice::UnknownMarker {
+        marker: marker.to_owned(),
+        trackers,
+    })
 }
 
 /// Whether the issue of `tracker` at `url` is still open and carries one of
@@ -162,39 +224,53 @@ pub(crate) async fn still_ready(
 }
 
 /// The forge's part of [`find`]: nothing for a Project whose forge is off or
-/// that is on none, and a notice when that can't be told.
+/// that is on none, and the notice when that can't be told.
 async fn forge(
     shared: &Shared,
-    project: ProjectId,
     root: &Path,
-    committed: &RepoSettings,
+    reading: Result<Option<Reading>, PickupNotice>,
     marker: &str,
 ) -> Ready {
-    let asked = match source(shared, project, root, committed).await {
-        Ok(Some(asked)) => asked,
+    let Reading { repo, parent } = match reading {
+        Ok(Some(reading)) => reading,
         Ok(None) => return Ready::default(),
-        Err(unnamed) => return Ready::unasked(Some(unnamed.notice())),
+        Err(notice) => return Ready::unasked(Some(notice)),
     };
-    match asked.repo.forge {
-        Forge::Gitlab => answered(
-            IssueSource::Gitlab,
-            gitlab::ready(shared, &asked.repo, asked.upstream, marker).await,
-        ),
-        Forge::Github => answered(
-            IssueSource::Github,
-            github::ready(shared, root, asked.repo.prompt_argument(), marker).await,
-        ),
+    match repo.forge {
+        Forge::Gitlab => match gitlab::ready(shared, &repo, parent, marker).await {
+            Ok((rows, cut, labelled)) => {
+                let tracker = IssueSource::Gitlab;
+                answered(tracker, Ok((rows, cut)), Searched::Told(tracker, labelled))
+            }
+            Err(problem) => unread(IssueSource::Gitlab, problem),
+        },
+        Forge::Github => {
+            let repo = repo.prompt_argument();
+            answered(
+                IssueSource::Github,
+                github::ready(shared, root, repo, marker).await,
+                Searched::Github(repo.to_owned()),
+            )
+        }
     }
 }
 
-/// What a forge's list of `tracker` answered, as ready issues: its rows and
-/// whether it was cut.
-fn answered(tracker: IssueSource, read: Result<(Vec<GhIssue>, bool), SourceProblem>) -> Ready {
+/// The answer of a forge `tracker` that couldn't be read.
+fn unread(tracker: IssueSource, problem: SourceProblem) -> Ready {
+    Ready::unasked(Some(PickupNotice::Unread { tracker, problem }))
+}
+
+/// What a forge's list of `tracker` answered, as ready issues: its rows,
+/// whether it was cut and, unless it failed, how `searched` says it has the
+/// marker.
+fn answered(
+    tracker: IssueSource,
+    read: Result<(Vec<GhIssue>, bool), SourceProblem>,
+    searched: Searched,
+) -> Ready {
     let (rows, cut) = match read {
         Ok(read) => read,
-        Err(problem) => {
-            return Ready::unasked(Some(PickupNotice::Unread { tracker, problem }));
-        }
+        Err(problem) => return unread(tracker, problem),
     };
     let cut = cut.then_some(PickupNotice::Truncated { tracker });
     Ready {
@@ -203,6 +279,7 @@ fn answered(tracker: IssueSource, read: Result<(Vec<GhIssue>, bool), SourceProbl
             .map(|row| forge_issue(tracker, row))
             .collect(),
         notices: cut.into_iter().collect(),
+        searched: vec![searched],
     }
 }
 

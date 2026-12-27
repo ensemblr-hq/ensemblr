@@ -171,6 +171,7 @@ fn project_list(
         active_pickups: 0,
         links: Vec::new(),
         links_shown: [0; 32],
+        repository: None,
     }
 }
 

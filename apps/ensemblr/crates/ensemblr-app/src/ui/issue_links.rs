@@ -1,12 +1,13 @@
-//! The Issue links issue pickup goes by, as the user approves them: each by name
-//! with what it is, whose, and the teams it is narrowed to (ADR 0278). The pickup
-//! page and the dialog that chooses the automations Machine draw them.
+//! What issue pickup takes issues from, as the user approves it: each Issue link
+//! by name with what it is, whose, and the teams it is narrowed to (ADR 0278),
+//! and the repository of the forge (ADR 0280). The pickup page and the dialog
+//! that chooses the automations Machine draw them.
 
-use ensemblr_client::PickupLinks;
 use ensemblr_client::integrations::LinkRow;
+use ensemblr_client::{PickupLinks, PickupRepository};
 use ensemblr_core::integrations::{IssueSource, LinkKind, LinkTracker};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{disclosure, note};
+use ensemblr_ui::settings_parts::{code, disclosure, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _, SharedString,
@@ -65,6 +66,19 @@ pub(crate) fn list(
         .children(fold)
         .children(shown)
         .into_any_element()
+}
+
+/// The line of the `repository` a pickup's forge issues come from, or why that
+/// can't be told; `None` when no repository is read.
+pub(crate) fn repository(repository: &PickupRepository, cx: &App) -> Option<AnyElement> {
+    match repository {
+        PickupRepository::Read { name } => name
+            .as_ref()
+            .map(|name| code(name.clone(), cx).into_any_element()),
+        PickupRepository::Unknown { why } => {
+            Some(note(pickup::run_notice(why), cx).into_any_element())
+        }
+    }
 }
 
 /// The rows of `links`; none for a pick that can't be read.

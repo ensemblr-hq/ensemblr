@@ -28,7 +28,7 @@ use ensemblr_core::automation::declaration::Automation;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
-use ensemblr_protocol::{AutomationFailure, Failure};
+use ensemblr_protocol::{AutomationFailure, Failure, PickupRepository};
 #[cfg(test)]
 use tokio::sync::oneshot;
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard};
@@ -92,6 +92,7 @@ pub(crate) struct Automations {
     clock: Clock,
     gates: Mutex<BTreeMap<ProjectId, Arc<AsyncMutex<()>>>>,
     cache: Mutex<BTreeMap<ProjectId, Cached>>,
+    repositories: Mutex<BTreeMap<ProjectId, PickupRepository>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     jobs: Mutex<BTreeMap<AutomationRunId, JobId>>,
     in_flight: Mutex<BTreeSet<ProjectId>>,
@@ -131,6 +132,7 @@ impl Default for Automations {
             clock: Clock(Mutex::new(Arc::new(system_now))),
             gates: Mutex::default(),
             cache: Mutex::default(),
+            repositories: Mutex::default(),
             tasks: Mutex::default(),
             jobs: Mutex::default(),
             in_flight: Mutex::default(),
@@ -220,6 +222,16 @@ impl Automations {
         lock(&self.cache).entry(project).or_insert(loaded).clone()
     }
 
+    /// The repository the pickups of `project` read, as it was last worked out.
+    pub(crate) fn repository(&self, project: ProjectId) -> Option<PickupRepository> {
+        lock(&self.repositories).get(&project).cloned()
+    }
+
+    /// Keeps `repository` as the one the pickups of `project` read.
+    pub(crate) fn put_repository(&self, project: ProjectId, repository: PickupRepository) {
+        lock(&self.repositories).insert(project, repository);
+    }
+
     /// Caches what the checkout declares after a fetch, and that fetch's
     /// error.
     pub(crate) fn put_cached(&self, project: ProjectId, cached: Cached) {
@@ -275,6 +287,7 @@ impl Automations {
     /// Forgets everything the engine holds in memory about `project`.
     pub(crate) fn forget_project(&self, project: ProjectId) {
         lock(&self.cache).remove(&project);
+        lock(&self.repositories).remove(&project);
         lock(&self.gates).remove(&project);
         lock(&self.recoveries).remove(&project);
     }

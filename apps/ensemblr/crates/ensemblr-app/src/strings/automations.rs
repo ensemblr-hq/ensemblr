@@ -57,7 +57,9 @@ pub(crate) fn state(state: AutomationState) -> &'static str {
     match state {
         AutomationState::Off => tr("automations-state-off"),
         AutomationState::On => tr("automations-state-on"),
-        AutomationState::Changed | AutomationState::LinksChanged => tr("automations-state-changed"),
+        AutomationState::Changed
+        | AutomationState::LinksChanged
+        | AutomationState::RepositoryChanged => tr("automations-state-changed"),
         AutomationState::Failing => tr("automations-state-failing"),
     }
 }
@@ -226,6 +228,13 @@ pub(crate) fn failure(failure: &AutomationFailure) -> String {
         ),
         AutomationFailure::UnknownRun => tr("automations-failure-unknown-run").to_owned(),
         AutomationFailure::StoreFailed => tr("automations-failure-store-failed").to_owned(),
+        AutomationFailure::RepositoryUnknown { automation, why } => tr_with(
+            "automations-failure-repository-unknown",
+            &[
+                ("name", automation.as_str().into()),
+                ("reason", crate::strings::pickup::run_notice(why).into()),
+            ],
+        ),
         AutomationFailure::Updating => {
             crate::strings::failures::refused(&Failure::UpdateInProgress)
         }
