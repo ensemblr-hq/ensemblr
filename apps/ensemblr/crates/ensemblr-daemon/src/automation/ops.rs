@@ -217,7 +217,9 @@ async fn overview(shared: &Shared) -> Result<AutomationResponse, AutomationFailu
 }
 
 /// The list of `project` as an Overview answers it: the repository of one that
-/// declares a pickup is the one named by `deadline`, else unknown.
+/// declares a pickup is the one named by `deadline`, else the one the daemon
+/// read before, else unknown. `Enable` looks it up afresh, so a kept name can't
+/// approve another repository.
 ///
 /// # Errors
 ///
@@ -234,7 +236,7 @@ async fn surveyed(
             .await
             .is_err();
     let list = view::list(shared, project)?;
-    if !late {
+    if !late || matches!(list.repository, Some(PickupRepository::Read { .. })) {
         return Ok(list);
     }
     let why = PickupNotice::ForgeUnknown;

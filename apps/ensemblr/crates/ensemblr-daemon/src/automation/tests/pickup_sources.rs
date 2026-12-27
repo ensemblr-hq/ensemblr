@@ -21,6 +21,7 @@ use super::pickup::{
     run,
 };
 use crate::PATIENCE;
+use crate::automation::fetch;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
 use crate::glab::GlabHost;
@@ -516,21 +517,38 @@ async fn an_overview_names_every_projects_repository_at_once() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_overview_calls_a_repository_it_cannot_name_in_time_unknown() {
+/// The Overview of a Project whose repository `gh` doesn't name in time, which
+/// was named before that when `read_before`.
+async fn overviewed_late(read_before: bool) -> Vec<Option<PickupRepository>> {
     let fixture = picking_with(&following_the_default(), |config| Config {
         survey_patience: Duration::from_millis(500),
         ..config
     })
     .await;
     std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
-    fixture.refresh().await;
+    if read_before {
+        fixture.refresh().await;
+    } else {
+        fetch::refresh(&fixture.shared, fixture.project)
+            .await
+            .unwrap();
+    }
     set_default_answers(&fixture, "exec sleep 60");
+    overviewed(&fixture).await
+}
 
-    let named = overviewed(&fixture).await;
-
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_calls_a_repository_it_never_read_and_cannot_name_in_time_unknown() {
     let why = PickupNotice::ForgeUnknown;
-    assert_eq!(named, [Some(PickupRepository::Unknown { why })]);
+    assert_eq!(
+        overviewed_late(false).await,
+        [Some(PickupRepository::Unknown { why })]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_keeps_the_repository_it_read_when_the_next_lookup_is_late() {
+    assert_eq!(overviewed_late(true).await, [Some(read("github.com/o/r"))]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
