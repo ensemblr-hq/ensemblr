@@ -1,6 +1,7 @@
 //! Attachments the daemon answers for: what each is stored as, and where it
 //! goes once the composer that asked is gone.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
@@ -376,11 +377,24 @@ fn a_thread_of_a_file_named_diff_is_stored_as_review_threads(cx: &mut TestAppCon
             .collect()
     };
     wait_until(cx, |_| stores().len() == 2);
-    let kinds: Vec<Value> = stores()
+    let kinds: BTreeMap<String, Value> = stores()
         .iter()
-        .map(|request| request["source"]["kind"].clone())
+        .map(|request| {
+            let source = &request["source"];
+            let name = source["name"].as_str().expect("a stored text is named");
+            (name.to_owned(), source["kind"].clone())
+        })
         .collect();
-    assert_eq!(kinds, [json!("review_threads"), json!("diff")]);
+    assert_eq!(
+        kinds,
+        BTreeMap::from([
+            ("diff-lib.rs.md".to_owned(), json!("diff")),
+            (
+                "review-diff.rs-L3-abcdef12.md".to_owned(),
+                json!("review_threads")
+            ),
+        ])
+    );
 }
 
 /// The source of each store asked of `fake`, oldest first.
