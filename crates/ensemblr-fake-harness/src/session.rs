@@ -311,14 +311,16 @@ impl Session for FakeSession {
         }
     }
 
-    /// Takes `text` into the turn that runs, as Claude Code does: its
-    /// replay comes next, and the turn goes on. With `steers` off, a turn
-    /// that runs refuses it; with none running it starts one.
+    /// The Factory command `text` opens with, when the script names it in
+    /// `unavailable_commands`; `None` otherwise.
     fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
         factory_command(text)
             .filter(|command| self.unavailable_commands.iter().any(|name| name == command))
     }
 
+    /// Takes `text` into the turn that runs, as Claude Code does: its
+    /// replay comes next, and the turn goes on. With `steers` off, a turn
+    /// that runs refuses it; with none running it starts one.
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         self.note(FakeCall::Steer {
             session: self.id,

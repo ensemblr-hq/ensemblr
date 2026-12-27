@@ -804,14 +804,16 @@ impl Session for CodexSession {
         }
     }
 
-    /// Adds the message to the turn that runs (`turn/steer`), or starts a
-    /// turn on it when none runs. Codex refuses a Steer into a turn it
-    /// can't steer, such as a review or a compaction, or one that has
-    /// ended; the message then isn't sent.
+    /// The Factory command `text` opens with, when the list this process
+    /// gave at startup doesn't hold it; `None` otherwise.
     fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
         self.translator.unavailable_command(text)
     }
 
+    /// Adds the message to the turn that runs (`turn/steer`), or starts a
+    /// turn on it when none runs. Codex refuses a Steer into a turn it
+    /// can't steer, such as a review or a compaction, or one that has
+    /// ended; the message then isn't sent.
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         let Some((id, message)) = self.translator.steer(text)? else {
             return self.send_user_message(text).await;

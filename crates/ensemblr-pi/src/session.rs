@@ -555,13 +555,15 @@ impl Session for PiSession {
         }
     }
 
-    /// Adds the message to the run going on (`steer`), which Pi takes in
-    /// once the tool calls in progress finish; with no turn running it
-    /// starts one.
+    /// The Factory command `text` opens with, when the list this process
+    /// gave at startup doesn't hold it; `None` otherwise.
     fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
         self.translator.unavailable_command(text)
     }
 
+    /// Adds the message to the run going on (`steer`), which Pi takes in
+    /// once the tool calls in progress finish; with no turn running it
+    /// starts one.
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         match self.translator.steer(text) {
             Some((id, command)) => {
