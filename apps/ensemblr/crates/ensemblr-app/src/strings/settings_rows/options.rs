@@ -1,13 +1,25 @@
 //! Each choice's name, by setting and its value in `config.json`, and
 //! the line under it where it needs one.
 
+use ensemblr_base::SpeechModelId;
 use ensemblr_core::config::spec::SettingId as S;
 use ensemblr_lang::{Language, Msg};
+use ensemblr_ui::dictation::model_name;
 
 use crate::strings::msg;
 
 /// Each choice's name, by setting and value.
 const OPTIONS: &[(S, &str, Msg)] = &[
+    (
+        S::DictationSpeechModel,
+        SpeechModelId::CohereTranscribe2Nano.word(),
+        model_name(SpeechModelId::CohereTranscribe2Nano),
+    ),
+    (
+        S::DictationSpeechModel,
+        SpeechModelId::WhisperBaseEn.word(),
+        model_name(SpeechModelId::WhisperBaseEn),
+    ),
     (
         S::Language,
         "system",

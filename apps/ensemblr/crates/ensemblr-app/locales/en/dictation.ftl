@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = Didn't hear anything. Check that the right mic
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = The recording couldn't be read. Try again.
 
-# The speech model's row's label.
-dictation-model = Speech model
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base, English, { $size }. It downloads once and turns speech into text on this computer; audio never leaves it.
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = Not downloaded, { $size }.
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = Partly downloaded, { $progress }. The download resumes where it stopped.
@@ -54,11 +51,11 @@ dictation-model-partial = Partly downloaded, { $progress }. The download resumes
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = Downloading… { $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = Downloaded, { $size }. Dictation works offline on this computer.
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = Downloaded, { $size }.
 
-# The row's line while the daemon hasn't said.
-dictation-checking = Checking the speech model…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = Checking…
 
 # Button: downloads the model.
 dictation-download = Download
@@ -75,8 +72,8 @@ dictation-remove = Remove
 # Button: tries the download again.
 dictation-try-again = Try again
 
-# The tooltip on Remove.
-dictation-remove-tip = Delete the speech model from this computer
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = Delete this model from this computer
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = Download again

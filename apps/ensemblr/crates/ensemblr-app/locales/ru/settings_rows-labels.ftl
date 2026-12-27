@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = Буфер прокрутки
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Диктовка
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Модель распознавания речи
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = Диагностика так�
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Микрофон в поле ввода. Речь превращается в текст в этой системе.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = Модель, которая превращает речь в текст на этом компьютере. Звук не покидает его, и каждая модель скачивается один раз.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Запустите снова в любое время. Ваши настройки не изменятся.

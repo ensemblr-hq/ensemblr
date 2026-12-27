@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = Ничего не слышно. Проверь
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = Не удалось прочитать запись. Повторите попытку.
 
-# The speech model's row's label.
-dictation-model = Модель распознавания речи
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base, английский, { $size }. Скачивается один раз и превращает речь в текст на этом компьютере; звук не покидает его.
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = Не скачана, { $size }.
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = Скачано частично, { $progress }. Загрузка продолжится с места остановки.
@@ -54,11 +51,11 @@ dictation-model-partial = Скачано частично, { $progress }. Заг
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = Загрузка… { $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = Скачано, { $size }. Диктовка работает на этом компьютере без интернета.
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = Скачана, { $size }.
 
-# The row's line while the daemon hasn't said.
-dictation-checking = Проверка модели распознавания речи…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = Проверка…
 
 # Button: downloads the model.
 dictation-download = Скачать
@@ -75,8 +72,8 @@ dictation-remove = Удалить
 # Button: tries the download again.
 dictation-try-again = Повторить
 
-# The tooltip on Remove.
-dictation-remove-tip = Удалить модель распознавания речи с этого компьютера
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = Удалить эту модель с этого компьютера
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = Скачать снова

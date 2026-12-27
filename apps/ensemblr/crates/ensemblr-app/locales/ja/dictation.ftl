@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = 何も聞き取れませんでした。正し�
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = 録音を読み取れませんでした。もう一度お試しください。
 
-# The speech model's row's label.
-dictation-model = 音声認識モデル
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base（英語）、{ $size }。一度ダウンロードすると、このコンピューター上で音声をテキストに変換します。音声がコンピューターの外に出ることはありません。
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = 未ダウンロード（{ $size }）
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = 一部ダウンロード済み（{ $progress }）。ダウンロードは止まったところから再開します。
@@ -54,11 +51,11 @@ dictation-model-partial = 一部ダウンロード済み（{ $progress }）。�
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = ダウンロード中… { $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = ダウンロード済み（{ $size }）。音声入力はこのコンピューター上でオフラインで動作します。
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = ダウンロード済み（{ $size }）
 
-# The row's line while the daemon hasn't said.
-dictation-checking = 音声認識モデルを確認中…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = 確認中…
 
 # Button: downloads the model.
 dictation-download = ダウンロード
@@ -75,8 +72,8 @@ dictation-remove = 削除
 # Button: tries the download again.
 dictation-try-again = 再試行
 
-# The tooltip on Remove.
-dictation-remove-tip = 音声認識モデルをこのコンピューターから削除
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = このモデルをこのコンピューターから削除
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = 再ダウンロード

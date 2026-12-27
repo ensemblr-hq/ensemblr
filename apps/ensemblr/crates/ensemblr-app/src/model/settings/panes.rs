@@ -171,7 +171,10 @@ const APPEARANCE: &[Group] = &[
     ),
 ];
 
-const INTEGRATIONS: &[Group] = &[group(GroupId::Dictation, &[S::DictationEnabled])];
+const INTEGRATIONS: &[Group] = &[group(
+    GroupId::Dictation,
+    &[S::DictationEnabled, S::DictationSpeechModel],
+)];
 
 const DIAGNOSTICS: &[Group] = &[group(GroupId::SetupWizard, &[S::OnboardingCompletedAt])];
 

@@ -1,5 +1,5 @@
 //! Dictation's words (ADR 0142): what each trouble says, and the speech
-//! model's row in Settings › Integrations. The composer's own words are
+//! models' rows in Settings › Integrations. The composer's own words are
 //! the shared part's, `ensemblr_ui::dictation`, the same as Concierge's.
 
 use ensemblr_client::DictationProblem;
@@ -35,9 +35,6 @@ fn problem_words(problem: DictationProblem) -> &'static str {
         DictationProblem::BadAudio => tr("dictation-problem-bad-audio"),
     }
 }
-
-/// The speech model's row's label.
-pub(crate) const MODEL: Msg = msg("dictation-model");
 
 /// The row's line when the model isn't downloaded.
 pub(crate) fn missing(size: u64) -> String {
@@ -121,8 +118,8 @@ mod tests {
     }
 
     #[test]
-    fn the_model_row_says_its_size_in_megabytes() {
-        assert!(missing(81_781_811).contains("78 MB"));
+    fn each_model_row_says_its_own_size_in_megabytes() {
+        assert!(missing(527_797_280).contains("503 MB"));
         assert!(partial(12 * 1024 * 1024, 81_781_811).contains("12 of 78 MB"));
         assert!(ready(81_781_811).contains("78 MB"));
     }

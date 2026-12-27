@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = 回滚缓冲区
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = 听写
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = 语音模型
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = 诊断还会显示协议、原
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 使用消息输入框中的麦克风，在本机将语音转成文字。
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = 在此计算机上将语音转为文字的模型。音频不会离开本机，每个模型只需下载一次。
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = 可随时重新运行，已设置的内容会保留。

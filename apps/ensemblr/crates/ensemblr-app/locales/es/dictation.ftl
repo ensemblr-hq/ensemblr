@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = No se detectó audio. Comprueba que esté sele
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = No se pudo leer la grabación. Vuelve a intentarlo.
 
-# The speech model's row's label.
-dictation-model = Modelo de voz
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base, inglés, { $size }. Se descarga una vez y convierte la voz en texto en este equipo. El audio permanece aquí.
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = Sin descargar, { $size }.
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = Descarga parcial, { $progress }. La descarga se reanuda donde se detuvo.
@@ -54,11 +51,11 @@ dictation-model-partial = Descarga parcial, { $progress }. La descarga se reanud
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = Descargando… { $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = Descargado, { $size }. El dictado funciona sin conexión en este equipo.
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = Descargado, { $size }.
 
-# The row's line while the daemon hasn't said.
-dictation-checking = Comprobando el modelo de voz…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = Comprobando…
 
 # Button: downloads the model.
 dictation-download = Descargar
@@ -75,8 +72,8 @@ dictation-remove = Quitar
 # Button: tries the download again.
 dictation-try-again = Reintentar
 
-# The tooltip on Remove.
-dictation-remove-tip = Eliminar el modelo de voz de este equipo
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = Eliminar este modelo de este equipo
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = Volver a descargar

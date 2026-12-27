@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = スクロールバック
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = 音声入力
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = 音声認識モデル
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = 診断に、プロトコル、
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = コンポーザーのマイクです。音声はこのコンピューター上でテキストに変換されます。
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = このコンピューター上で音声をテキストに変換するモデルです。音声がコンピューターの外に出ることはありません。各モデルのダウンロードは一度だけです。
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = いつでももう一度実行できます。設定済みの内容は変わりません。

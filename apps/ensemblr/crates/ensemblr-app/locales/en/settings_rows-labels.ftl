@@ -144,6 +144,9 @@ settings-rows-labels-terminal-scrollback-mb = Scrollback
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Dictation
 
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Speech model
+
 # The label of the concierge provider setting, in the You panes.
 settings-rows-labels-concierge-provider = Concierge
 
@@ -257,6 +260,9 @@ settings-rows-labels-developer-mode-description = Diagnostics also shows the pro
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = The microphone in the composer. Speech is turned into text on this computer.
+
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = The model that turns speech into text on this computer. Audio never leaves it, and each model downloads once.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Run it again any time. It changes nothing you set.

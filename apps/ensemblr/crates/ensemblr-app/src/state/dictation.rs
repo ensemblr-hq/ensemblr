@@ -1,10 +1,11 @@
 //! [`DictationModel`]: the composer's dictation, one for the whole app
-//! (ADR 0142).
+//! (ADR 0142, 0288).
 //!
-//! The app records the microphone; the daemon keeps the speech model,
-//! downloads it and transcribes. This model walks one dictation at a time
+//! The app records the microphone; the daemon keeps the speech models,
+//! downloads them and transcribes with the selected one, which the composer
+//! follows. This model walks one dictation at a time
 //! through asking to download the model, downloading it, recording and
-//! transcribing, and keeps the daemon's last word on the model for
+//! transcribing, and keeps the daemon's last word on the models for
 //! Settings. Recording runs on GPUI's background executor, the daemon's
 //! answers on the client's runtime. The composer that started a dictation
 //! gets its words through [`Dictated`], and only it can finish or cancel
@@ -12,7 +13,7 @@
 
 use std::time::Duration;
 
-use ensemblr_client::{Client, ClientError, DictationStatus, SpeechModel};
+use ensemblr_client::{Client, ClientError, DictationStatus, SpeechModel, SpeechModelId};
 use ensemblr_dictation::{Capture, Dictation, DictationError};
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task};
@@ -146,8 +147,10 @@ pub(crate) struct Dictated {
 pub(crate) struct DictationModel {
     app: Entity<AppState>,
     io: Option<Io>,
-    /// The daemon's last word on the speech model.
+    /// The daemon's last word on the speech models.
     status: Option<DictationStatus>,
+    /// The model the settings name, as last seen.
+    speech_model: SpeechModelId,
     /// Where it is, the composer the words go to, and its timer.
     hold: Hold<Phase>,
     /// This machine can't record; the microphone hides.
@@ -171,8 +174,12 @@ impl std::fmt::Debug for DictationModel {
 
 impl DictationModel {
     fn new(app: Entity<AppState>, io: Option<Io>, cx: &mut Context<'_, Self>) -> Self {
+        cx.observe(&app, |this, app, cx| this.follow_setting(&app, cx))
+            .detach();
+        let speech_model = app.read(cx).chat().preferences.speech_model;
         let mut model = Self {
             app,
+            speech_model,
             io,
             status: None,
             hold: Hold::default(),
@@ -182,6 +189,21 @@ impl DictationModel {
         };
         model.refresh(cx);
         model
+    }
+
+    /// Asks the daemon again once the settings name another model.
+    fn follow_setting(&mut self, app: &Entity<AppState>, cx: &mut Context<'_, Self>) {
+        let speech_model = app.read(cx).chat().preferences.speech_model;
+        if speech_model != self.speech_model {
+            self.speech_model = speech_model;
+            self.refresh(cx);
+        }
+    }
+
+    /// The model the settings name, as last seen.
+    #[cfg(test)]
+    pub(crate) const fn speech_model(&self) -> SpeechModelId {
+        self.speech_model
     }
 
     /// Puts dictation at `phase` for `owner`, with the daemon's `status`,
@@ -205,7 +227,7 @@ impl DictationModel {
         &self.hold.phase
     }
 
-    /// The daemon's last word on the speech model.
+    /// The daemon's last word on the speech models.
     pub(crate) const fn status(&self) -> Option<&DictationStatus> {
         self.status.as_ref()
     }
@@ -213,11 +235,7 @@ impl DictationModel {
     /// Whether the microphone hides: this machine can't record, or the
     /// daemon says dictation can't run here.
     pub(crate) fn is_hidden(&self) -> bool {
-        self.unsupported
-            || matches!(
-                self.status.map(|status| status.model),
-                Some(SpeechModel::Unavailable { .. })
-            )
+        self.unsupported || matches!(self.selected_state(), Some(SpeechModel::Unavailable { .. }))
     }
 
     /// Whether `owner` started what is going on.
@@ -244,15 +262,33 @@ impl DictationModel {
         self.is_owned_by(owner) && matches!(self.hold.phase, Phase::Starting | Phase::Recording(_))
     }
 
-    /// The download's bytes on disk and the model's size, from the
-    /// daemon's status.
+    /// Where the selected model is, once the daemon has said.
+    fn selected_state(&self) -> Option<SpeechModel> {
+        self.status.map(|status| status.selected().state)
+    }
+
+    /// Whether any model is downloading.
+    fn is_downloading(&self) -> bool {
+        self.status.is_some_and(|status| {
+            status
+                .models
+                .iter()
+                .any(|model| matches!(model.state, SpeechModel::Downloading { .. }))
+        })
+    }
+
+    /// The selected model's bytes on disk and its size, from the daemon's
+    /// status.
     pub(crate) fn progress(&self) -> (u64, u64) {
-        self.status.map_or((0, 0), |status| match status.model {
-            SpeechModel::Downloading { downloaded }
-            | SpeechModel::Partial { downloaded }
-            | SpeechModel::Failed { downloaded, .. } => (downloaded, status.size),
-            SpeechModel::Ready => (status.size, status.size),
-            SpeechModel::Missing | SpeechModel::Unavailable { .. } => (0, status.size),
+        self.status.map_or((0, 0), |status| {
+            let model = status.selected();
+            match model.state {
+                SpeechModel::Downloading { downloaded }
+                | SpeechModel::Partial { downloaded }
+                | SpeechModel::Failed { downloaded, .. } => (downloaded, model.size),
+                SpeechModel::Ready => (model.size, model.size),
+                SpeechModel::Missing | SpeechModel::Unavailable { .. } => (0, model.size),
+            }
         })
     }
 
@@ -294,7 +330,7 @@ impl DictationModel {
 
     /// Records, once the model is on disk; asks to download it first.
     fn begin(&mut self, cx: &mut Context<'_, Self>) {
-        match self.status.map(|status| status.model) {
+        match self.selected_state() {
             Some(SpeechModel::Ready) => self.start_recording(cx),
             Some(SpeechModel::Downloading { .. }) => {
                 self.hold.phase = Phase::Downloading;
@@ -325,27 +361,37 @@ impl DictationModel {
         }
     }
 
-    /// The user agreed to download the model, in the composer or in
-    /// Settings.
+    /// The user agreed, in the composer, to download the selected model.
     pub(crate) fn download(&mut self, cx: &mut Context<'_, Self>) {
-        if self.hold.owner.is_some() {
+        if let Some(status) = self.status {
+            self.download_model(status.selected, cx);
+        }
+    }
+
+    /// Downloads `model`, from the composer or Settings. A dictation asking
+    /// about the selected one, or whose download of it failed, waits on it.
+    pub(crate) fn download_model(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
+        let waits = matches!(self.hold.phase, Phase::Confirming | Phase::Failed { .. });
+        if waits && self.is_selected(model) && self.hold.owner.is_some() {
             self.hold.phase = Phase::Downloading;
             cx.notify();
         }
         self.ask(
-            |client| async move { client.download_speech_model().await },
+            move |client| async move { client.download_speech_model(model).await },
             Self::follow_download,
             cx,
         );
     }
 
+    /// Whether the daemon last said `model` is the selected one.
+    fn is_selected(&self, model: SpeechModelId) -> bool {
+        self.status.is_some_and(|status| status.selected == model)
+    }
+
     /// After a download request: follows the download, or, when it failed and
     /// nothing downloads, says so where the dictation waits on it.
     fn follow_download(&mut self, cx: &mut Context<'_, Self>) {
-        let downloading = matches!(
-            self.status.map(|status| status.model),
-            Some(SpeechModel::Downloading { .. })
-        );
+        let downloading = matches!(self.selected_state(), Some(SpeechModel::Downloading { .. }));
         if matches!(self.hold.phase, Phase::Downloading) && !downloading {
             self.fail(Trouble::Unreachable, Step::Download, cx);
             return;
@@ -353,28 +399,35 @@ impl DictationModel {
         self.watch(cx);
     }
 
-    /// Stops the download; what arrived is kept for the next one.
+    /// Stops the selected model's download, from the composer.
     pub(crate) fn cancel_download(&mut self, cx: &mut Context<'_, Self>) {
-        if matches!(self.hold.phase, Phase::Downloading) {
+        if let Some(status) = self.status {
+            self.cancel_model(status.selected, cx);
+        }
+    }
+
+    /// Stops `model`'s download; what arrived is kept for the next one.
+    pub(crate) fn cancel_model(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
+        if matches!(self.hold.phase, Phase::Downloading) && self.is_selected(model) {
             self.go_idle(cx);
         }
         self.ask(
-            |client| async move { client.cancel_speech_model_download().await },
+            move |client| async move { client.cancel_speech_model_download(model).await },
             |_, _| {},
             cx,
         );
     }
 
-    /// Deletes the speech model, from Settings.
-    pub(crate) fn remove(&mut self, cx: &mut Context<'_, Self>) {
+    /// Deletes `model`, from Settings.
+    pub(crate) fn remove(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
         self.ask(
-            |client| async move { client.remove_speech_model().await },
+            move |client| async move { client.remove_speech_model(model).await },
             |_, _| {},
             cx,
         );
     }
 
-    /// Asks the daemon where the model is, as Settings opens.
+    /// Asks the daemon where the models are, as Settings opens.
     pub(crate) fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         self.ask(
             |client| async move { client.dictation_status().await },
@@ -413,33 +466,35 @@ impl DictationModel {
     }
 
     /// Takes the daemon's `status`, and moves a dictation waiting on the
-    /// download on.
+    /// selected model's download on. A question or failure about a model no
+    /// longer selected closes.
     fn received(&mut self, status: DictationStatus, cx: &mut Context<'_, Self>) {
         let changed = self.status != Some(status);
+        let switched = self
+            .status
+            .is_some_and(|last| last.selected != status.selected);
         self.status = Some(status);
-        if matches!(self.hold.phase, Phase::Downloading) {
-            match status.model {
+        match self.hold.phase {
+            Phase::Downloading => match status.selected().state {
                 SpeechModel::Ready if self.hold.owner.is_some() => self.start_recording(cx),
                 SpeechModel::Downloading { .. } => {}
                 SpeechModel::Failed { problem, .. } => {
                     self.fail(Trouble::Daemon(problem), Step::Download, cx);
                 }
                 _ => self.go_idle(cx),
-            }
+            },
+            Phase::Confirming | Phase::Failed { .. } if switched => self.go_idle(cx),
+            _ => {}
         }
         if changed {
             cx.notify();
         }
     }
 
-    /// Asks the daemon again every [`POLL`] while the model downloads, so
+    /// Asks the daemon again every [`POLL`] while a model downloads, so
     /// the composer and Settings follow it.
     fn watch(&mut self, cx: &mut Context<'_, Self>) {
-        let downloading = matches!(
-            self.status.map(|status| status.model),
-            Some(SpeechModel::Downloading { .. })
-        );
-        if !downloading {
+        if !self.is_downloading() {
             self.polling = None;
             return;
         }
@@ -573,12 +628,15 @@ impl DictationModel {
         };
         match (recovery, step) {
             (Recovery::Redownload, _) => {
+                let Some(model) = self.status.map(|status| status.selected) else {
+                    return;
+                };
                 self.hold.phase = Phase::Downloading;
                 cx.notify();
                 self.ask(
-                    |client| async move {
-                        client.remove_speech_model().await?;
-                        client.download_speech_model().await
+                    move |client| async move {
+                        client.remove_speech_model(model).await?;
+                        client.download_speech_model(model).await
                     },
                     Self::follow_download,
                     cx,

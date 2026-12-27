@@ -497,6 +497,42 @@ fn a_rule_path_matches_on_segment_boundaries_ignoring_case() {
 }
 
 #[test]
+fn the_speech_model_defaults_to_cohere_and_refuses_another_word_as_choices_do() {
+    use super::resolve::{Source, resolve};
+    use super::spec::SettingId;
+
+    let chosen = |text: &str| {
+        let loaded = parse(text).unwrap();
+        let setting = resolve(&loaded)
+            .into_iter()
+            .find(|setting| setting.id == SettingId::DictationSpeechModel)
+            .unwrap();
+        (setting.value, setting.source, loaded.diagnostics)
+    };
+
+    let (value, source, diagnostics) = chosen("{}");
+    assert_eq!(value, json!("cohere-transcribe-2-nano"));
+    assert_eq!(source, Source::BuiltIn);
+    assert_eq!(diagnostics, []);
+
+    let (value, _, _) =
+        chosen(r#"{ "app": { "dictation": { "speechModel": "whisper-base-en" } } }"#);
+    assert_eq!(value, json!("whisper-base-en"));
+
+    let (value, source, diagnostics) =
+        chosen(r#"{ "app": { "dictation": { "speechModel": "base.en" } } }"#);
+    assert_eq!(value, json!("cohere-transcribe-2-nano"));
+    assert_eq!(source, Source::BuiltIn);
+    assert_eq!(
+        diagnostics,
+        [warning(
+            "$.app.dictation.speechModel",
+            DiagnosticCode::InvalidValue
+        )]
+    );
+}
+
+#[test]
 fn a_file_with_the_retired_dictation_endpoint_still_loads_cleanly() {
     let loaded = parse(
         r#"{ "app": { "dictation": {

@@ -391,7 +391,7 @@
 				},
 				"dictation": {
 					"type": "object",
-					"description": "Voice dictation for the composer. The speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142).",
+					"description": "Voice dictation for the composer. A speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142, 0288).",
 					"additionalProperties": false,
 					"properties": {
 						"baseUrl": {
@@ -410,6 +410,12 @@
 							"type": "boolean",
 							"default": true,
 							"description": "Show the composer's mic control and accept dictation."
+						},
+						"speechModel": {
+							"type": "string",
+							"enum": ["cohere-transcribe-2-nano", "whisper-base-en"],
+							"default": "cohere-transcribe-2-nano",
+							"description": "The speech model dictation transcribes with."
 						}
 					}
 				},

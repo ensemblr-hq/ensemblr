@@ -38,7 +38,7 @@ const LINKS: [(&str, &str); 2] = [
 const BUILT_ON: [(&str, &str); 3] = [
     ("GPUI", "Apache-2.0"),
     ("gpui-component", "Apache-2.0"),
-    ("whisper.cpp (dictation)", "MIT"),
+    ("transcribe.cpp (dictation)", "MIT"),
 ];
 const CRATE_LICENSES: &str = "Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MPL-2.0, Unicode-3.0, Zlib, 0BSD, CC0-1.0, CDLA-Permissive-2.0, Unlicense";
 

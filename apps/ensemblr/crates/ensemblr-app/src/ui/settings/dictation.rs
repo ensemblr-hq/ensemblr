@@ -1,19 +1,20 @@
-//! Settings › Integrations › Dictation (ADR 0142): the microphone's switch,
-//! then the speech model: whether it's downloaded, its download's progress
-//! and what went wrong, with Download, Resume, Cancel, Remove or Try
-//! again. The daemon keeps the model; this row only shows what it says.
+//! Settings › Integrations › Dictation (ADR 0142, 0288): the microphone's
+//! switch, the choice of speech model, then a row per model: whether it's
+//! downloaded, its download's progress and what went wrong, with Download,
+//! Resume, Cancel, Remove or Try again. The daemon keeps the models; these
+//! rows only show what it says.
 
-use ensemblr_client::SpeechModel;
+use ensemblr_client::{ModelStatus, SpeechModel, SpeechModelId};
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_ui::dictation::progress_fraction;
+use ensemblr_ui::dictation::{model_description, model_name, progress_fraction};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{alert, row, section};
+use ensemblr_ui::settings_parts::{alert, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
-use gpui_component::{ActiveTheme as _, IconName};
+use gpui_component::{ActiveTheme as _, IconName, v_flex};
 
 use super::row::form::Form;
 use crate::model::dictation::Trouble;
@@ -22,7 +23,10 @@ use crate::state::dictation::DictationModel;
 use crate::strings::dictation as words;
 use crate::strings::settings_rows as rows;
 
-/// The Dictation group: its switch over the speech model's row.
+/// The Dictation group: its settings over a row per speech model.
+///
+/// `form` draws the settings, `dictation` is the app's where it runs, and
+/// the group is drawn in `window` and `cx`. Returns the section.
 pub(super) fn group(
     form: &Form,
     dictation: Option<&Entity<DictationModel>>,
@@ -30,9 +34,19 @@ pub(super) fn group(
     cx: &App,
 ) -> AnyElement {
     let extra = dictation
-        .map(|dictation| vec![model_row(dictation, cx)])
+        .map(|dictation| {
+            SpeechModelId::ALL
+                .into_iter()
+                .map(|model| model_row(model, dictation, cx))
+                .collect()
+        })
         .unwrap_or_default();
-    let body = form.body(&[SettingId::DictationEnabled], extra, window, cx);
+    let body = form.body(
+        &[SettingId::DictationEnabled, SettingId::DictationSpeechModel],
+        extra,
+        window,
+        cx,
+    );
     section(
         rows::group(GroupId::Dictation),
         rows::group_line(GroupId::Dictation),
@@ -42,66 +56,76 @@ pub(super) fn group(
     .into_any_element()
 }
 
-/// What the row shows: its line, its button and what goes under it.
+/// What a model's row shows: its state's line, its button and what goes
+/// under the line.
 struct Shown {
-    line: String,
+    state: String,
     button: Option<Button>,
     below: Option<AnyElement>,
 }
 
-/// The speech model's row.
-fn model_row(dictation: &Entity<DictationModel>, cx: &App) -> AnyElement {
-    let model = dictation.read(cx);
-    let shown = match model.status() {
+/// `model`'s row: its name over its languages, then where it stands.
+fn model_row(model: SpeechModelId, dictation: &Entity<DictationModel>, cx: &App) -> AnyElement {
+    let shown = match dictation.read(cx).status() {
         None => Shown {
-            line: words::CHECKING.get().to_owned(),
+            state: words::CHECKING.get().to_owned(),
             button: None,
             below: None,
         },
-        Some(status) => shown(status.model, status.size, dictation, cx),
+        Some(status) => shown(status.of(model), dictation, cx),
     };
     let control = div().flex_none().children(shown.button).into_any_element();
+    let below = v_flex()
+        .gap_2()
+        .child(note(shown.state, cx))
+        .children(shown.below)
+        .into_any_element();
     row(
-        words::MODEL,
-        Some(shown.line.into()),
+        model_name(model).get(),
+        Some(model_description(model).get().into()),
         control,
-        shown.below,
+        Some(below),
         cx,
     )
 }
 
-fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: &App) -> Shown {
-    match model {
+/// What `status` puts in its model's row, its buttons acting on
+/// `dictation`.
+fn shown(status: ModelStatus, dictation: &Entity<DictationModel>, cx: &App) -> Shown {
+    let (model, size) = (status.id, status.size);
+    match status.state {
         SpeechModel::Unavailable { why } => Shown {
-            line: words::trouble(Trouble::Daemon(why)).to_owned(),
+            state: words::trouble(Trouble::Daemon(why)).to_owned(),
             button: None,
             below: None,
         },
         SpeechModel::Missing => Shown {
-            line: words::missing(size),
+            state: words::missing(size),
             button: Some(button(
                 "dictation-model-download",
                 words::DOWNLOAD.get(),
                 true,
+                model,
                 dictation,
             )),
             below: None,
         },
         SpeechModel::Partial { downloaded } => Shown {
-            line: words::partial(downloaded, size),
+            state: words::partial(downloaded, size),
             button: Some(button(
                 "dictation-model-resume",
                 words::RESUME.get(),
                 true,
+                model,
                 dictation,
             )),
             below: None,
         },
         SpeechModel::Downloading { downloaded } => Shown {
-            line: words::downloading(downloaded, size),
-            button: Some(cancel(dictation)),
+            state: words::downloading(downloaded, size),
+            button: Some(cancel(model, dictation)),
             below: Some(
-                Progress::new("dictation-model-progress")
+                Progress::new(("dictation-model-progress", model as usize))
                     .value(progress_fraction(downloaded, size) * 100.)
                     .into_any_element(),
             ),
@@ -110,7 +134,7 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             problem,
             downloaded,
         } => Shown {
-            line: if downloaded > 0 {
+            state: if downloaded > 0 {
                 words::partial(downloaded, size)
             } else {
                 words::missing(size)
@@ -119,6 +143,7 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
                 "dictation-model-retry",
                 words::TRY_AGAIN.get(),
                 false,
+                model,
                 dictation,
             )),
             below: Some(alert(
@@ -129,22 +154,24 @@ fn shown(model: SpeechModel, size: u64, dictation: &Entity<DictationModel>, cx: 
             )),
         },
         SpeechModel::Ready => Shown {
-            line: words::ready(size),
-            button: Some(remove(dictation)),
+            state: words::ready(size),
+            button: Some(remove(model, dictation)),
             below: None,
         },
     }
 }
 
-/// Download, Resume or Try again: starts the download.
+/// Download, Resume or Try again: starts `model`'s download. `id` and
+/// `label` name the button, which is filled when `primary`.
 fn button(
     id: &'static str,
     label: &'static str,
     primary: bool,
+    model: SpeechModelId,
     dictation: &Entity<DictationModel>,
 ) -> Button {
     let dictation = dictation.clone();
-    Button::new(id)
+    Button::new((id, model as usize))
         .dense()
         .label(label)
         .map(|button| {
@@ -154,24 +181,32 @@ fn button(
                 button.outline()
             }
         })
-        .on_click(move |_, _, cx| dictation.update(cx, DictationModel::download))
+        .on_click(move |_, _, cx| {
+            dictation.update(cx, |dictation, cx| dictation.download_model(model, cx));
+        })
 }
 
-fn cancel(dictation: &Entity<DictationModel>) -> Button {
+/// The button that stops `model`'s download.
+fn cancel(model: SpeechModelId, dictation: &Entity<DictationModel>) -> Button {
     let dictation = dictation.clone();
-    Button::new("dictation-model-cancel")
+    Button::new(("dictation-model-cancel", model as usize))
         .dense()
         .outline()
         .label(words::CANCEL)
-        .on_click(move |_, _, cx| dictation.update(cx, DictationModel::cancel_download))
+        .on_click(move |_, _, cx| {
+            dictation.update(cx, |dictation, cx| dictation.cancel_model(model, cx));
+        })
 }
 
-fn remove(dictation: &Entity<DictationModel>) -> Button {
+/// The button that deletes `model`.
+fn remove(model: SpeechModelId, dictation: &Entity<DictationModel>) -> Button {
     let dictation = dictation.clone();
-    Button::new("dictation-model-remove")
+    Button::new(("dictation-model-remove", model as usize))
         .dense()
         .outline()
         .label(words::REMOVE)
         .tip(words::REMOVE_TIP)
-        .on_click(move |_, _, cx| dictation.update(cx, DictationModel::remove))
+        .on_click(move |_, _, cx| {
+            dictation.update(cx, |dictation, cx| dictation.remove(model, cx));
+        })
 }

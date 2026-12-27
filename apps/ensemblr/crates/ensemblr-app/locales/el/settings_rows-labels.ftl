@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = Ιστορικό κύλισης
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Υπαγόρευση
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Μοντέλο ομιλίας
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = Τα διαγνωστικά δ
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Το μικρόφωνο στο πεδίο σύνθεσης. Η ομιλία μετατρέπεται σε κείμενο σε αυτόν τον υπολογιστή.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = Το μοντέλο που μετατρέπει την ομιλία σε κείμενο σε αυτόν τον υπολογιστή. Ο ήχος δεν φεύγει ποτέ από αυτόν και κάθε μοντέλο λαμβάνεται μία φορά.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Εκτελέστε το ξανά όποτε θέλετε. Δεν αλλάζει τίποτα από όσα έχετε ορίσει.

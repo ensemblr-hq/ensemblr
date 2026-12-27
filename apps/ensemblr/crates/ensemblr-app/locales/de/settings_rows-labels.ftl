@@ -149,6 +149,8 @@ settings-rows-labels-terminal-scrollback-mb = Scrollback
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Diktat
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Sprachmodell
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -266,6 +268,8 @@ settings-rows-labels-developer-mode-description = Die Diagnose zeigt auch Protok
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Das Mikrofon im Eingabefeld. Sprache wird auf diesem Computer in Text umgewandelt.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = Das Modell, das Sprache auf diesem Computer in Text umwandelt. Audio verlässt ihn nie, und jedes Modell wird nur einmal heruntergeladen.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Jederzeit erneut ausführbar. Es ändert nichts, was Sie eingestellt haben.

@@ -1,8 +1,9 @@
-//! Dictation (ADR 0142): the daemon keeps the speech model under its data
-//! directory, downloads it when the app asks, and transcribes what the app
-//! recorded with whisper.cpp on this Machine. The app only records.
+//! Dictation (ADR 0142, 0288): the daemon keeps the speech models under its
+//! data directory, downloads one when the app asks, and transcribes what the
+//! app recorded with the one `app.dictation.speechModel` names, on this
+//! Machine. The app only records. Only the selected model stays loaded.
 //!
-//! One download runs at a time. Its progress lives in atomics the status
+//! One download of each model runs at a time. Its progress lives in atomics the status
 //! reads, so the app polls `Status` while it runs rather than holding a
 //! subscription open; the last failure stays until the next attempt.
 
@@ -10,10 +11,12 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use ensemblr_base::SpeechModelId;
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_dictation::{Dictation, DictationError, ModelState, partial_path as partial};
 use ensemblr_protocol::{
-    DictationProblem, DictationRequest, DictationStatus, Failure, Response, SpeechModel,
-    decode_audio,
+    DictationProblem, DictationRequest, DictationStatus, Failure, ModelStatus, Response,
+    SpeechModel, decode_audio,
 };
 
 use crate::shared::Shared;
@@ -21,9 +24,17 @@ use crate::shared::Shared;
 /// The folder under the data directory that holds the speech model.
 const MODELS: &str = "models";
 
-/// The daemon's dictation.
+/// The daemon's dictation: every speech model, in [`SpeechModelId::ALL`]'s
+/// order.
 #[derive(Debug)]
 pub(crate) struct Dictations {
+    keepers: [Arc<Keeper>; SpeechModelId::ALL.len()],
+}
+
+/// One speech model: its file and memory, and its download.
+#[derive(Debug)]
+struct Keeper {
+    id: SpeechModelId,
     dictation: Arc<Dictation>,
     download: Mutex<Download>,
 }
@@ -43,22 +54,53 @@ struct Progress {
 }
 
 impl Dictations {
-    /// Dictation with its model in `data_dir/models`.
+    /// Dictation with its models in `data_dir/models`.
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        let directory = data_dir.join(MODELS);
         Self {
-            dictation: Arc::new(Dictation::new(data_dir.join(MODELS))),
-            download: Mutex::new(Download::default()),
+            keepers: SpeechModelId::ALL.map(|id| {
+                Arc::new(Keeper {
+                    id,
+                    dictation: Arc::new(Dictation::new(&directory, id)),
+                    download: Mutex::new(Download::default()),
+                })
+            }),
         }
     }
 
+    /// The keeper of `id`'s model.
+    fn keeper(&self, id: SpeechModelId) -> &Arc<Keeper> {
+        let [first, second] = &self.keepers;
+        if first.id == id { first } else { second }
+    }
+
+    /// Where dictation stands with `selected` chosen.
+    pub(crate) fn status(&self, selected: SpeechModelId) -> DictationStatus {
+        DictationStatus {
+            selected,
+            models: SpeechModelId::ALL.map(|id| self.keeper(id).status()),
+        }
+    }
+
+    /// Takes every model but `selected` out of memory, off the async
+    /// threads: a model still loading is waited for.
+    fn unload_all_but(&self, selected: SpeechModelId) {
+        for keeper in self.keepers.iter().filter(|keeper| keeper.id != selected) {
+            let dictation = Arc::clone(&keeper.dictation);
+            tokio::task::spawn_blocking(move || dictation.unload_model());
+        }
+    }
+}
+
+impl Keeper {
+    /// The download's state.
     fn download(&self) -> MutexGuard<'_, Download> {
         self.download.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Where dictation stands.
-    pub(crate) fn status(&self) -> DictationStatus {
-        let size = self.dictation.model().size;
-        let model = if let Err(error) = Dictation::check_support() {
+    /// Where this model stands.
+    fn status(&self) -> ModelStatus {
+        let state = if let Err(error) = Dictation::check_support() {
             SpeechModel::Unavailable {
                 why: problem(&error),
             }
@@ -83,7 +125,11 @@ impl Dictations {
                 (None, None, ModelState::Missing) => SpeechModel::Missing,
             }
         };
-        DictationStatus { model, size }
+        ModelStatus {
+            id: self.id,
+            state,
+            size: self.dictation.model().size,
+        }
     }
 
     /// Starts the download unless one runs or the model is there.
@@ -118,7 +164,7 @@ impl Dictations {
             let mut download = this.download();
             download.running = None;
             match result {
-                Ok(()) => tracing::info!("the speech model is downloaded"),
+                Ok(()) => tracing::info!(model = this.id.word(), "the speech model is downloaded"),
                 Err(DictationError::DownloadCancelled) => {}
                 Err(error) => {
                     tracing::warn!(%error, "the speech model's download failed");
@@ -138,6 +184,10 @@ impl Dictations {
     }
 
     /// Deletes the model, and a part, from disk and memory.
+    ///
+    /// # Errors
+    ///
+    /// [`Failure::Dictation`] when a file can't be removed.
     fn remove(&self) -> Result<(), Failure> {
         self.cancel_download();
         self.dictation.unload_model();
@@ -182,24 +232,42 @@ fn problem(error: &DictationError) -> DictationProblem {
     }
 }
 
-/// `Request::Dictation` → `Dictation`, `Transcribed` or `Done`.
+/// The model the settings' `value` names; the default for none or a word
+/// that names no model.
+fn model_of(value: Option<&str>) -> SpeechModelId {
+    value.and_then(SpeechModelId::from_word).unwrap_or_default()
+}
+
+/// The model `app.dictation.speechModel` selects now.
+fn selected(shared: &Shared) -> SpeechModelId {
+    let value = crate::user_config::resolved(shared)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::DictationSpeechModel)
+        .map(|setting| setting.value);
+    model_of(value.as_ref().and_then(serde_json::Value::as_str))
+}
+
+/// `Request::Dictation` → `Dictation`, `Transcribed` or `Done`. Every
+/// request reads the selected model and unloads the others.
 ///
 /// # Errors
 ///
-/// [`Failure::Dictation`] when the model can't be removed or the
-/// recording can't be transcribed.
+/// [`Failure::Dictation`] when a model can't be removed or the recording
+/// can't be transcribed.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: DictationRequest,
 ) -> Result<Response, Failure> {
     let dictations = &shared.dictation;
+    let selected = selected(shared);
+    dictations.unload_all_but(selected);
     match request {
         DictationRequest::Status => {}
-        DictationRequest::Download => dictations.start_download(),
-        DictationRequest::CancelDownload => dictations.cancel_download(),
-        DictationRequest::Remove => dictations.remove()?,
+        DictationRequest::Download { model } => dictations.keeper(model).start_download(),
+        DictationRequest::CancelDownload { model } => dictations.keeper(model).cancel_download(),
+        DictationRequest::Remove { model } => dictations.keeper(model).remove()?,
         DictationRequest::Prepare => {
-            let dictation = Arc::clone(&dictations.dictation);
+            let dictation = Arc::clone(&dictations.keeper(selected).dictation);
             tokio::task::spawn_blocking(move || {
                 if let Err(error) = dictation.load_model() {
                     tracing::debug!(%error, "couldn't load the speech model ahead");
@@ -208,11 +276,12 @@ pub(crate) async fn handle(
             return Ok(Response::Done);
         }
         DictationRequest::Transcribe { audio } => {
-            return transcribe(Arc::clone(&dictations.dictation), &audio).await;
+            let dictation = Arc::clone(&dictations.keeper(selected).dictation);
+            return transcribe(dictation, &audio).await;
         }
     }
     Ok(Response::Dictation {
-        status: dictations.status(),
+        status: dictations.status(selected),
     })
 }
 
@@ -234,56 +303,97 @@ async fn transcribe(dictation: Arc<Dictation>, audio: &str) -> Result<Response, 
 mod tests {
     use std::sync::Arc;
 
+    use ensemblr_base::SpeechModelId;
     use ensemblr_dictation::Dictation;
     use ensemblr_protocol::{DictationProblem, SpeechModel};
 
-    use super::{Dictations, partial};
+    use super::{Dictations, model_of, partial};
+
+    const COHERE: SpeechModelId = SpeechModelId::CohereTranscribe2Nano;
+    const WHISPER: SpeechModelId = SpeechModelId::WhisperBaseEn;
+
+    /// Writes `bytes` where `path` is, making its folder.
+    fn put(path: &std::path::Path, bytes: &[u8]) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
 
     #[test]
-    fn the_status_follows_the_files_on_disk() {
+    fn a_user_who_never_chose_gets_cohere() {
+        assert_eq!(model_of(None), COHERE);
+        assert_eq!(model_of(Some("base.en")), COHERE);
+        assert_eq!(model_of(Some("whisper-base-en")), WHISPER);
+    }
+
+    #[test]
+    fn a_whisper_file_on_disk_leaves_the_selected_cohere_missing() {
+        if Dictation::check_support().is_err() {
+            return;
+        }
+        let data = tempfile::tempdir().unwrap();
+        let dictations = Dictations::new(data.path());
+        let dictation = &dictations.keeper(WHISPER).dictation;
+        std::fs::create_dir_all(dictation.model_path().parent().unwrap()).unwrap();
+        std::fs::File::create(dictation.model_path())
+            .unwrap()
+            .set_len(dictation.model().size)
+            .unwrap();
+
+        let status = dictations.status(COHERE);
+
+        assert_eq!(status.selected().state, SpeechModel::Missing);
+        assert_eq!(status.of(WHISPER).state, SpeechModel::Ready);
+    }
+
+    #[test]
+    fn each_model_follows_its_own_files_download_and_failure() {
         let data = tempfile::tempdir().unwrap();
         let dictations = Dictations::new(data.path());
         if Dictation::check_support().is_err() {
             assert!(matches!(
-                dictations.status().model,
+                dictations.status(COHERE).selected().state,
                 SpeechModel::Unavailable { .. }
             ));
             return;
         }
-        assert_eq!(dictations.status().model, SpeechModel::Missing);
-        let model = dictations.dictation.model_path().to_path_buf();
-        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
-        std::fs::write(partial(&model), b"abc").unwrap();
+        let cohere = dictations.keeper(COHERE);
+        let state = |id| dictations.status(COHERE).of(id).state;
+        put(&partial(cohere.dictation.model_path()), b"abc");
+        assert_eq!(state(COHERE), SpeechModel::Partial { downloaded: 3 });
+        assert_eq!(state(WHISPER), SpeechModel::Missing);
+        cohere.download().failed = Some(DictationProblem::Network);
         assert_eq!(
-            dictations.status().model,
-            SpeechModel::Partial { downloaded: 3 }
-        );
-        dictations.download().failed = Some(DictationProblem::Network);
-        assert_eq!(
-            dictations.status().model,
+            state(COHERE),
             SpeechModel::Failed {
                 problem: DictationProblem::Network,
                 downloaded: 3
             }
         );
-        dictations.cancel_download();
-        assert_eq!(
-            dictations.status().model,
-            SpeechModel::Partial { downloaded: 3 }
-        );
+        assert_eq!(state(WHISPER), SpeechModel::Missing);
+        dictations.keeper(WHISPER).cancel_download();
+        assert!(matches!(state(COHERE), SpeechModel::Failed { .. }));
+        cohere.cancel_download();
+        assert_eq!(state(COHERE), SpeechModel::Partial { downloaded: 3 });
     }
 
     #[test]
-    fn removing_the_model_deletes_it_and_its_part() {
+    fn removing_a_model_deletes_it_and_its_part_and_leaves_the_other() {
         let data = tempfile::tempdir().unwrap();
         let dictations = Arc::new(Dictations::new(data.path()));
-        let model = dictations.dictation.model_path().to_path_buf();
-        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
-        std::fs::write(&model, b"model").unwrap();
-        std::fs::write(partial(&model), b"part").unwrap();
-        dictations.remove().unwrap();
+        let keeper = dictations.keeper(WHISPER);
+        let model = keeper.dictation.model_path().to_path_buf();
+        let other = dictations
+            .keeper(COHERE)
+            .dictation
+            .model_path()
+            .to_path_buf();
+        put(&model, b"model");
+        put(&partial(&model), b"part");
+        put(&other, b"model");
+        keeper.remove().unwrap();
         assert!(!model.exists());
         assert!(!partial(&model).exists());
-        dictations.remove().unwrap();
+        assert!(other.exists());
+        keeper.remove().unwrap();
     }
 }
