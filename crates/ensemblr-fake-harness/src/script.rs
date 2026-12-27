@@ -59,6 +59,8 @@ pub struct Script {
     pub(crate) resume_failure: Option<ResumeFailure>,
     /// The refusal a settings change returns, if scripted.
     pub(crate) control_failure: Option<ControlFailure>,
+    /// The Factory commands its Sessions report as ones they can't run.
+    pub(crate) unavailable_commands: Vec<String>,
     /// Its turns, each at least one step long.
     pub turns: Vec<Vec<Step>>,
 }
@@ -240,6 +242,8 @@ enum Line {
         start_failure: Option<StartupFailure>,
         resume_failure: Option<ResumeFailure>,
         control_failure: Option<ControlFailure>,
+        #[serde(default)]
+        unavailable_commands: Vec<String>,
     },
     Thinking {
         tokens: Option<u32>,
@@ -381,6 +385,7 @@ impl Script {
             start_failure: None,
             resume_failure: None,
             control_failure: None,
+            unavailable_commands: Vec::new(),
             turns: Vec::new(),
         };
         let mut turn = Vec::new();
@@ -415,11 +420,13 @@ impl Script {
                 start_failure,
                 resume_failure,
                 control_failure,
+                unavailable_commands,
             } if first => {
                 self.header(&name, version, tokens_per_delta)?;
                 self.start_failure = start_failure;
                 self.resume_failure = resume_failure;
                 self.control_failure = control_failure;
+                self.unavailable_commands = unavailable_commands;
                 Ok(())
             }
             Line::Script { .. } => Err("`script` must be the first step".to_owned()),

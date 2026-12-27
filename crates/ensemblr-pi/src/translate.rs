@@ -168,6 +168,12 @@ impl Translator {
         self.factory = aliases;
     }
 
+    /// The Factory command `text` opens with that this session has no
+    /// verified alias for.
+    pub(crate) fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        crate::factory::unavailable(text, &self.factory)
+    }
+
     /// The model the session runs on now.
     pub(crate) fn set_model(&mut self, model: String) {
         self.model = model;
@@ -188,7 +194,7 @@ impl Translator {
         }
         Some(self.command(
             "steer",
-            json!({"message": crate::factory::message(text, &self.factory)}),
+            json!({"message": crate::factory::message(text, &self.factory, &self.commands)}),
         ))
     }
 
@@ -453,7 +459,7 @@ impl Turns for Translator {
     fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
         let (request, command) = self.command(
             "prompt",
-            json!({"message": crate::factory::message(&text, &self.factory), "streamingBehavior": "followUp"}),
+            json!({"message": crate::factory::message(&text, &self.factory, &self.commands), "streamingBehavior": "followUp"}),
         );
         self.turn = Turn::Starting { request, text };
         out.push(Output::Send(command));

@@ -2,6 +2,8 @@
 //! `model/list`, its skills from `skills/list`, which the composer offers
 //! as slash commands, and its MCP servers from `mcpServerStatus/list`.
 
+use std::path::{Path, PathBuf};
+
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption, SessionOptions,
@@ -76,6 +78,8 @@ pub(crate) struct Skill {
     /// Its `SKILL.md`, which a turn's `skill` input names.
     pub(crate) path: String,
     description: String,
+    /// Whether it is Ensemblr's own copy of a bundled Factory command.
+    pub(crate) staged: bool,
 }
 
 impl Skill {
@@ -93,7 +97,10 @@ impl Skill {
 /// The enabled skills in `skills/list`'s answer, each name once: the first
 /// Codex lists, which is the nearest scope's (a repository's before the
 /// user's). Each says what it does in its shortest words.
-pub(crate) fn skills(answer: &Value) -> Vec<Skill> {
+///
+/// A name in `factory` is a bundled command: only the skill at its staged
+/// `SKILL.md` takes it, wherever Codex lists that one.
+pub(crate) fn skills(answer: &Value, factory: &[(String, PathBuf)]) -> Vec<Skill> {
     let listed = answer
         .get("data")
         .and_then(Value::as_array)
@@ -107,7 +114,10 @@ pub(crate) fn skills(answer: &Value) -> Vec<Skill> {
             continue;
         };
         let enabled = skill.get("enabled").and_then(Value::as_bool) != Some(false);
-        if !enabled || skills.iter().any(|known| known.name == name) {
+        let expected = factory.iter().find(|(command, _)| *command == name);
+        let staged = expected.is_some_and(|(_, file)| same_file(&path, file));
+        if !enabled || expected.is_some() != staged || skills.iter().any(|known| known.name == name)
+        {
             continue;
         }
         let said = |value: Option<&Value>, key| {
@@ -123,9 +133,17 @@ pub(crate) fn skills(answer: &Value) -> Vec<Skill> {
             name,
             path,
             description,
+            staged,
         });
     }
     skills
+}
+
+/// Whether `listed` is the file at `expected`, symlinks resolved, since Codex
+/// may list the real path of a file Ensemblr staged under a linked one.
+fn same_file(listed: &str, expected: &Path) -> bool {
+    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    resolved(Path::new(listed)) == resolved(expected)
 }
 
 /// The servers in `mcpServerStatus/list`'s answer, in its order, with
@@ -206,6 +224,8 @@ fn text(value: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use ensemblr_base::ThinkingLevel;
     use ensemblr_harness::{McpServerConfig, McpServerState};
     use serde_json::json;
@@ -226,14 +246,54 @@ mod tests {
              "scope": "user", "shortDescription": "", "description": "Plans the work"},
         ]}]});
 
-        let skills = skills(&answer);
+        let skills = skills(&answer, &[]);
 
         let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
         assert_eq!(names, ["review", "plan"]);
         assert_eq!(skills[0].path, "/repo/.agents/skills/review/SKILL.md");
         assert_eq!(skills[0].command().description, "Reviews the diff");
         assert_eq!(skills[1].command().description, "Plans the work");
-        assert_eq!(super::skills(&json!({})), []);
+        assert_eq!(super::skills(&json!({}), &[]), []);
+    }
+
+    #[test]
+    fn a_bundled_command_is_only_its_staged_skill() {
+        let skill = |name: &str, path: &str| {
+            json!({"name": name, "path": path, "enabled": true, "description": "d"})
+        };
+        let answer = json!({"data": [{"skills": [
+            skill("factory:maintain", "/theirs/maintain/SKILL.md"),
+            skill("factory:maintain", "/staged/maintain/SKILL.md"),
+            skill("factory:build", "/theirs/build/SKILL.md"),
+            skill("build", "/home/.codex/skills/build/SKILL.md"),
+        ]}]});
+        let factory = ["maintain", "build"].map(|name| {
+            (
+                format!("factory:{name}"),
+                PathBuf::from(format!("/staged/{name}/SKILL.md")),
+            )
+        });
+
+        let listed: Vec<(String, String, bool)> = skills(&answer, &factory)
+            .into_iter()
+            .map(|skill| (skill.name, skill.path, skill.staged))
+            .collect();
+
+        assert_eq!(
+            listed,
+            [
+                (
+                    "factory:maintain".to_owned(),
+                    "/staged/maintain/SKILL.md".to_owned(),
+                    true
+                ),
+                (
+                    "build".to_owned(),
+                    "/home/.codex/skills/build/SKILL.md".to_owned(),
+                    false
+                ),
+            ]
+        );
     }
 
     #[test]

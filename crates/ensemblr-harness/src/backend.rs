@@ -108,6 +108,14 @@ pub trait Session: std::fmt::Debug + Send {
         self.send_user_message(text).await
     }
 
+    /// The bundled Factory command `text` opens with, when this process is
+    /// known not to run Ensemblr's copy of it, so the message mustn't be sent.
+    /// `None` for any other text, and from a Harness that can't tell, which
+    /// answers an unknown command by itself.
+    fn unavailable_command<'a>(&self, _text: &'a str) -> Option<&'a str> {
+        None
+    }
+
     /// Stops the turn in progress, including one the Harness has not started yet. Its [`Event::Result`] still arrives.
     /// Claude Code stops the Subagents and background shell commands along
     /// with it, except where the Session asked to stop them one by one

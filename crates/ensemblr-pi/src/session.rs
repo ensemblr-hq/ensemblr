@@ -308,7 +308,7 @@ async fn read_offer(session: &mut PiSession, settings: &SpawnSettings) -> Result
         tracing::warn!(%error, "couldn't list Pi's slash commands");
         json!({})
     });
-    let (commands, aliases) = crate::factory::commands(&answer, settings)?;
+    let (commands, aliases) = crate::factory::commands(&answer, settings);
     session.translator.set_factory(aliases);
     let mut windows: HashMap<String, u64> = models.windows;
     let current = state
@@ -558,6 +558,10 @@ impl Session for PiSession {
     /// Adds the message to the run going on (`steer`), which Pi takes in
     /// once the tool calls in progress finish; with no turn running it
     /// starts one.
+    fn unavailable_command<'a>(&self, text: &'a str) -> Option<&'a str> {
+        self.translator.unavailable_command(text)
+    }
+
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         match self.translator.steer(text) {
             Some((id, command)) => {

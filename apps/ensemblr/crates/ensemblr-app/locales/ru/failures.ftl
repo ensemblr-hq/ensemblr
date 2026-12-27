@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr не смог запустить свой де�
 
 # Toast: the Harness refused a request.
 failures-refused = Харнесс отклонил запрос.
+failures-command-unavailable = Харнесс не загрузил команду { $command } из Ensemblr в этом сеансе, поэтому сообщение не отправлено.
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = Вывод этого запуска больше недоступен.
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

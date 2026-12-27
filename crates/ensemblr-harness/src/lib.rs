@@ -47,6 +47,7 @@ mod deadline;
 mod discovery;
 mod error;
 mod event;
+mod factory;
 mod install;
 mod ledger;
 pub mod leftovers;
@@ -77,6 +78,7 @@ pub use discovery::{
     sort_newest_first,
 };
 pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
+pub use factory::{factory_command, factory_files};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
     BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,

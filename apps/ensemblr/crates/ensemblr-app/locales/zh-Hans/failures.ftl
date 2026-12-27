@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr 无法启动守护进程。请查看守护进�
 
 # Toast: the Harness refused a request.
 failures-refused = 智能体程序拒绝了该请求。
+failures-command-unavailable = 智能体程序未在此会话中加载 Ensemblr 的 { $command }，因此消息未发送。
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = 此次运行的输出已不可用。
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

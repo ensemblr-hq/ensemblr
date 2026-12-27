@@ -14,6 +14,7 @@ failures-agent-process = Ein Agent hat Ensemblr gestartet. Agenten erreichen Ens
 failures-daemon-start = Ensemblr konnte seinen Daemon nicht starten. Sein Protokoll nennt den Grund.
 # Toast: the Harness refused a request.
 failures-refused = Der Harness hat die Anfrage abgelehnt.
+failures-command-unavailable = Der Harness hat { $command } von Ensemblr in dieser Session nicht geladen, daher wurde die Nachricht nicht gesendet.
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = Die Ausgabe dieses Laufs ist nicht mehr verfügbar.
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

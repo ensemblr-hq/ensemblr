@@ -65,6 +65,7 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         admission: Option<&Admitted>,
     ) -> Result<Disposition, Failure> {
+        self.check_command(&message)?;
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
             Disposition::Start | Disposition::Steer
@@ -132,6 +133,10 @@ impl Actor {
             let _ = self.consume_queued(prompt_id)?;
             return Ok(Disposition::Start);
         }
+        if let Err(refusal) = self.check_command(&message) {
+            self.out.park();
+            return Err(refusal);
+        }
         self.out.disarm_reset();
         if self.stop_hold.winding_down() {
             self.send_queued_after_run(prompt_id, continued_by);
@@ -169,6 +174,22 @@ impl Actor {
             return result;
         }
         self.finish_queued(prompt_id, result)
+    }
+
+    /// Refuses `message` before it is sent or queued when it opens with a
+    /// bundled Factory command this Session's Harness can't run.
+    fn check_command(&self, message: &Message) -> Result<(), Failure> {
+        let typed = Message {
+            tray: Vec::new(),
+            ..message.clone()
+        }
+        .compose();
+        match self.session.unavailable_command(&typed) {
+            Some(command) => Err(Failure::CommandUnavailable {
+                command: command.to_owned(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// `prompt_id` if it names the claimed message being delivered, so a

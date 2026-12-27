@@ -17,6 +17,7 @@ failures-daemon-start = Ensemblr가 데몬을 시작하지 못했어요. 데몬 
 
 # Toast: the Harness refused a request.
 failures-refused = 하네스가 요청을 거부했어요.
+failures-command-unavailable = 이 세션에서 하네스가 Ensemblr의 { $command } 명령을 불러오지 않아서 메시지를 보내지 않았어요.
 # Toast: a background run's output was cleaned up.
 failures-background-run-gone = 이 실행의 출력을 더 이상 볼 수 없어요.
 # Toast: clearing a Goal needs the turn to stop first, and it did not in time.

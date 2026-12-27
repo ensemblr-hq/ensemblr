@@ -344,3 +344,33 @@ async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
         .await;
     world.shutdown().await;
 }
+
+/// Queueing is the case where a refusal at send time would come too late.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_factory_command_the_session_cant_run_is_neither_sent_nor_queued() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("no-build", "go").await.id;
+    let follow = world.follow(session).await;
+    for how in [SendHow::Steer, SendHow::Queue] {
+        let sent = world
+            .client
+            .send(session, Message::text("/factory:build it"), how)
+            .await;
+        assert!(
+            matches!(
+                &sent,
+                Err(ClientError::Daemon(Failure::CommandUnavailable { command }))
+                    if command == "factory:build"
+            ),
+            "{how:?}: {sent:?}"
+        );
+    }
+
+    assert_eq!(follow.view.summary.queued, 0);
+    world
+        .client
+        .send_message(session, "/factory:maintain implement")
+        .await
+        .unwrap();
+    world.shutdown().await;
+}

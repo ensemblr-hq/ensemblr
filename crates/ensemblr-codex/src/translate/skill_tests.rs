@@ -15,7 +15,7 @@ fn translator() -> Translator {
     translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
     translator.set_skills(options::skills(&json!({"data": [{"skills": [
         {"name": "review", "path": REVIEW, "enabled": true, "description": "Reviews"},
-    ]}]})));
+    ]}]}), &[]));
     translator
 }
 
@@ -68,14 +68,28 @@ fn a_steer_naming_a_skill_loads_it_too() {
 #[test]
 fn factory_commands_send_the_qualified_skill() {
     let mut translator = translator();
+    let factory = [(
+        "factory:maintain".to_owned(),
+        "/factory/skills/maintain/SKILL.md".into(),
+    )];
+    assert_eq!(
+        translator.unavailable_command("/factory:maintain"),
+        Some("factory:maintain")
+    );
     translator.set_skills(options::skills(&json!({"data":[{"skills":[
         {"name":"factory:maintain","path":"/factory/skills/maintain/SKILL.md","enabled":true,
          "description":"Maintain","allowImplicitInvocation":false}
-    ]}]})));
+    ]}]}), &factory));
     let text = "/factory:maintain implement https://example.com/1\n\n<context>AFK</context>";
     let sent = input(&translator.user_message(text));
     assert_eq!(sent[0]["text"], text);
     assert_eq!(sent[1]["name"], "factory:maintain");
+    assert_eq!(translator.unavailable_command(text), None);
+    assert_eq!(
+        translator.unavailable_command("/factory:build"),
+        Some("factory:build")
+    );
+    assert_eq!(translator.unavailable_command("/review"), None);
     translator.incoming(
         wire::parse(
             &json!({"method":"turn/started","params":{
@@ -95,7 +109,7 @@ fn factory_commands_in_pasted_content_are_only_text() {
     let mut translator = translator();
     translator.set_skills(options::skills(&json!({"data":[{"skills":[
         {"name":"factory:build","path":"/factory/skills/build/SKILL.md","enabled":true}
-    ]}]})));
+    ]}]}), &[]));
     let sent = input(&translator.user_message("Explain this:\n/factory:build spec"));
     assert_eq!(sent.as_array().unwrap().len(), 1);
 }
