@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::{
     asked, command, connected, enabled, listed, name, nightly_running, push, refusal, view,
 };
+use crate::model::workspaces::testing::{project, workspace};
 use crate::state::app::{AppState, Feed};
 use crate::state::automations::Automations;
 use crate::state::fake_daemon::{FakeDaemon, gate, subscribed, wait_until};
@@ -261,6 +262,16 @@ fn another_environment_resubscribing_keeps_the_answer_of_a_read_under_way(cx: &m
         automations.read_with(cx, |this, _| this.list().is_some())
     });
     push(&app, nightly_running("just pushed"), cx);
+    app.update(cx, |app, cx| {
+        let event = WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "concierge")],
+            workspaces: vec![workspace(1, 1, "scripts")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        };
+        app.receive(Feed::Event(event), cx);
+    });
+    wait_until(cx, |_| !asked(&fake, "list").is_empty());
     let other = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
         _ => json!({"status": "ok", "ok": {"type": "done"}}),
@@ -273,28 +284,26 @@ fn another_environment_resubscribing_keeps_the_answer_of_a_read_under_way(cx: &m
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| app.store_for(env).is_some())
     });
-    let resubscribe = |cx: &mut TestAppContext| {
-        app.update(cx, |app, cx| {
-            let slot = app.environments.slot_of(env).expect("it was added");
-            let event = WorkspacesEvent::Resubscribed {
-                projects: Vec::new(),
-                workspaces: Vec::new(),
-                sessions: Vec::new(),
-                harnesses: Vec::new(),
-            };
-            app.receive_from(slot, Feed::Event(event), cx);
-            cx.notify();
-        });
-    };
-
-    resubscribe(cx);
-    wait_until(cx, |_| !asked(&fake, "list").is_empty());
-    app.update(cx, |_, cx| cx.notify());
+    app.update(cx, |app, cx| {
+        let slot = app.environments.slot_of(env).expect("it was added");
+        let event = WorkspacesEvent::Resubscribed {
+            projects: Vec::new(),
+            workspaces: Vec::new(),
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        };
+        app.receive_from(slot, Feed::Event(event), cx);
+    });
     cx.run_until_parked();
-    release.send(()).expect("the daemon is holding");
+    drop(release);
     wait_until(cx, |cx| automations.read_with(cx, |this, _| this.settled()));
 
     automations.read_with(cx, |this, _| {
         assert_eq!(this.list(), Some(&nightly_running("just newer")));
     });
+    assert_eq!(
+        asked(&fake, "list").len(),
+        1,
+        "only the Project's own Environment starting over reads again"
+    );
 }
