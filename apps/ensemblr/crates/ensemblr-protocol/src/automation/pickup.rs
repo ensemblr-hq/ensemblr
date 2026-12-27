@@ -145,6 +145,22 @@ pub enum PickupNotice {
         /// The key.
         key: String,
     },
+    /// A link names a team or a project that no connected account knows, so
+    /// nothing is taken by it.
+    UnknownLink {
+        /// The tracker.
+        tracker: IssueSource,
+        /// The name the link carries.
+        name: String,
+    },
+    /// No tracker that was searched has a status or a label of the ready
+    /// marker.
+    UnknownMarker {
+        /// The marker.
+        marker: String,
+        /// The trackers that were searched.
+        trackers: Vec<IssueSource>,
+    },
     /// `git.forge` is `auto` and nothing told which forge the repository's
     /// remote is on, so its issues weren't read.
     ForgeUnknown,

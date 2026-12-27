@@ -174,6 +174,8 @@ pub(super) fn status(
                 ),
                 PickupNotice::ForgeUnknown
                 | PickupNotice::Ambiguous { .. }
+                | PickupNotice::UnknownLink { .. }
+                | PickupNotice::UnknownMarker { .. }
                 | PickupNotice::Truncated { .. } => true,
             })
             .cloned(),

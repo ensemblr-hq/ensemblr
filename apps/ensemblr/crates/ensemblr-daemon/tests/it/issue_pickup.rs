@@ -1,6 +1,7 @@
 //! Issue pickup from end to end (ADR 0275): a due run asks each tracker for
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
+mod names;
 mod picks;
 mod rig;
 mod scopes;
@@ -493,6 +494,7 @@ async fn an_account_shared_by_projects_starts_nothing_without_a_scope() {
     rig.connect_linear(vec![linear_issue(1, "Ready", None)])
         .await;
     let second = rig.second_project().await;
+    rig.labels(&["Ready"]);
     rig.enable(rig.project, "work").await;
     rig.enable(second, "work").await;
 

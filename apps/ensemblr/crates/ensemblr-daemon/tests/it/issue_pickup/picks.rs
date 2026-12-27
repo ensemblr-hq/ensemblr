@@ -103,6 +103,7 @@ async fn a_picked_project_is_picked_up_from_beside_what_the_file_named() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_emptied_pick_starts_nothing_until_the_file_is_followed_again() {
     let rig = website_and_apps().await;
+    rig.labels(&["Ready"]);
     let no_scope = vec![PickupNotice::NoScope {
         tracker: IssueSource::Linear,
     }];

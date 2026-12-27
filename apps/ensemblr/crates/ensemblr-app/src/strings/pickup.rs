@@ -153,6 +153,23 @@ pub(crate) fn skip(notice: &PickupNotice) -> Option<String> {
             "pickup-skip-team-ambiguous",
             &[("key", key.as_str().into())],
         ),
+        PickupNotice::UnknownLink { tracker, name } => tr_with(
+            "pickup-skip-unknown-link",
+            &[
+                ("tracker", tracker.name().into()),
+                ("name", name.as_str().into()),
+            ],
+        ),
+        PickupNotice::UnknownMarker { marker, trackers } => {
+            let trackers: Vec<&str> = trackers.iter().map(|tracker| tracker.name()).collect();
+            tr_with(
+                "pickup-skip-unknown-marker",
+                &[
+                    ("marker", marker.as_str().into()),
+                    ("trackers", trackers.join(", ").into()),
+                ],
+            )
+        }
         PickupNotice::ForgeUnknown => tr("pickup-forge-unknown").to_owned(),
         PickupNotice::NotConnected { .. }
         | PickupNotice::Unread { .. }
@@ -166,6 +183,8 @@ pub(crate) fn run_notice(notice: &PickupNotice) -> String {
         PickupNotice::NoScope { .. }
         | PickupNotice::LinksUnreadable { .. }
         | PickupNotice::Ambiguous { .. }
+        | PickupNotice::UnknownLink { .. }
+        | PickupNotice::UnknownMarker { .. }
         | PickupNotice::ForgeUnknown => skip(notice).unwrap_or_default(),
         PickupNotice::NotConnected { tracker: source } => tr_with(
             "pickup-run-not-connected",

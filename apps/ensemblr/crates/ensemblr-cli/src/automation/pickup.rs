@@ -126,6 +126,18 @@ fn skipped(notice: &PickupNotice) -> String {
                     set git.forge = \"none\"."
                 .to_owned();
         }
+        PickupNotice::UnknownMarker { marker, trackers } => {
+            let trackers: Vec<&str> = trackers.iter().map(|tracker| tracker.name()).collect();
+            return format!(
+                "No status or label called {} ({}).",
+                visible(marker),
+                trackers.join(", ")
+            );
+        }
+        PickupNotice::UnknownLink { tracker, name } => (
+            tracker,
+            format!("no connected account has {}", visible(name)),
+        ),
         PickupNotice::NoScope { tracker } => (tracker, "no scope".to_owned()),
         PickupNotice::LinksUnreadable { tracker } => (
             tracker,

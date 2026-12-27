@@ -75,6 +75,8 @@ pickup-skip-team-ambiguous = Το { $key } ορίζει ομάδα σε περι
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = Το { $key } ορίζει έργο σε περισσότερους από έναν οργανισμούς Kaneo, οπότε παραλείπεται. Επιλέξτε το σωστό έργο από τη λίστα.
 pickup-forge-unknown = Δεν ήταν δυνατό να αναγνωριστεί το forge του αποθετηρίου. Αν χρησιμοποιείτε μόνο Linear ή Kaneo, ορίστε git.forge = "none".
+pickup-skip-unknown-link = Κανένας συνδεδεμένος λογαριασμός { $tracker } δεν έχει το { $name }, οπότε δεν αναλαμβάνεται ζήτημα από αυτό.
+pickup-skip-unknown-marker = Δεν υπάρχει κατάσταση ή ετικέτα με το όνομα { $marker } ({ $trackers }), οπότε κανένα ζήτημα δεν είναι έτοιμο.
 
 pickup-form-add-title = Προσθήκη ανάληψης ζητημάτων
 # $name is the pickup.

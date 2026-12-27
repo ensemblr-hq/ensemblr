@@ -260,11 +260,37 @@ pub struct ReadyTeams {
     pub teams: Nodes<TeamKey>,
 }
 
+/// Something only identified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ref {
+    /// Linear's id.
+    pub id: String,
+}
+
+/// A Linear project with the teams it is in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadyProject {
+    /// Linear's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The first 50 of its teams.
+    pub teams: Nodes<Ref>,
+}
+
+/// `ReadyStates`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadyStates {
+    /// The first status the filter keeps, if it keeps any.
+    pub workflow_states: Nodes<Ref>,
+}
+
 /// `ReadyProjects`' answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReadyProjects {
     /// A page of the claimed projects this account sees.
-    pub projects: Nodes<Named>,
+    pub projects: Nodes<ReadyProject>,
 }
 
 /// `SearchIssues`' answer.

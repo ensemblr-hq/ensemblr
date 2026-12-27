@@ -304,7 +304,13 @@ async fn an_unknown_forge_starts_linear_work_and_fails_the_run() {
         fixture.run_now("build").await.unwrap();
         let (run, report) = ended(&fixture).await;
         assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
-        assert_eq!(report.notices, []);
+        assert_eq!(
+            report.notices,
+            [PickupNotice::UnknownMarker {
+                marker: "Ready".to_owned(),
+                trackers: vec![IssueSource::Linear],
+            }]
+        );
     }
 }
 

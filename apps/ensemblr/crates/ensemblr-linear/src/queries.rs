@@ -174,8 +174,17 @@ pub const READY_TEAMS: Operation = Operation {
 pub const READY_PROJECTS: Operation = Operation {
     name: "ReadyProjects",
     document: "query ReadyProjects($filter: ProjectFilter, $after: String) { \
-               projects(filter: $filter, after: $after, first: 50) { nodes { id name } \
+               projects(filter: $filter, after: $after, first: 50) { \
+               nodes { id name teams(first: 50) { nodes { id } } } \
                pageInfo { hasNextPage endCursor } } }",
+};
+
+/// One status the filter keeps, which tells whether a ready marker is one:
+/// `$filter: WorkflowStateFilter`.
+pub const READY_STATES: Operation = Operation {
+    name: "ReadyStates",
+    document: "query ReadyStates($filter: WorkflowStateFilter) { \
+               workflowStates(filter: $filter, first: 1) { nodes { id } } }",
 };
 
 /// The open issues issue pickup starts, oldest update first:
@@ -192,7 +201,7 @@ pub const READY_ISSUES: Operation = Operation {
 };
 
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 14] = [
+pub const ALL: [Operation; 15] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
@@ -206,6 +215,7 @@ pub const ALL: [Operation; 14] = [
     ISSUE_CREATE,
     READY_TEAMS,
     READY_PROJECTS,
+    READY_STATES,
     READY_ISSUES,
 ];
 

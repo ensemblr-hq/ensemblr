@@ -139,6 +139,13 @@ impl Rig {
         self.client.add_project(&root).await.unwrap().id
     }
 
+    /// Makes `octocat/demo` hold the labels `names`.
+    pub(super) fn labels(&self, names: &[&str]) {
+        let listed: Vec<_> = names.iter().map(|name| json!({ "name": name })).collect();
+        let file = self.fixture.gh.join("labels-octocat-demo.json");
+        std::fs::write(file, serde_json::Value::from(listed).to_string()).unwrap();
+    }
+
     /// Signs in to the fake Linear organization holding `issues`.
     pub(super) async fn connect_linear(&self, issues: Vec<Issue>) {
         self.connect_organization(organization(issues)).await;

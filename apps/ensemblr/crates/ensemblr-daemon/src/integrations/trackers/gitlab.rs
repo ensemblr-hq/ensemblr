@@ -145,9 +145,9 @@ async fn open_issues(
 
 /// The open issues that carry the label `marker`, assigned or not, of
 /// `target` or, with `upstream`, the project it was forked from, the oldest
-/// update first, of the first [`MOST`] GitLab lists; and whether it may have
-/// more. GitLab's label filter minds case, so the labels `marker` names are
-/// looked up first.
+/// update first, of the first [`MOST`] GitLab lists; whether it may have more;
+/// and whether the project has such a label. GitLab's label filter minds case,
+/// so the labels `marker` names are looked up first.
 ///
 /// # Errors
 ///
@@ -157,15 +157,17 @@ pub(super) async fn ready(
     target: &ForgeRepo,
     upstream: bool,
     marker: &str,
-) -> Result<(Vec<GhIssue>, bool), SourceProblem> {
+) -> Result<(Vec<GhIssue>, bool, bool), SourceProblem> {
     let host = &target.host;
     let project = source_project(shared, target, upstream).await?;
+    let labels = labels(shared, host, project.id, marker).await?;
+    let labelled = !labels.is_empty();
     if project.issues_enabled == Some(false) {
-        return Ok((Vec::new(), false));
+        return Ok((Vec::new(), false, labelled));
     }
     let mut found: Vec<GhIssue> = Vec::new();
     let mut read = 0;
-    for label in labels(shared, host, project.id, marker).await? {
+    for label in labels {
         let base = format!(
             "projects/{}/issues?state=opened&labels={}&order_by=updated_at&sort=asc&per_page={PAGE}",
             project.id,
@@ -173,7 +175,7 @@ pub(super) async fn ready(
         );
         for page in 1.. {
             if read >= MOST {
-                return Ok((found, true));
+                return Ok((found, true, labelled));
             }
             let rows: Vec<Issue> = get(shared, host, &format!("{base}&page={page}")).await?;
             let last = rows.len() < PAGE;
@@ -189,7 +191,7 @@ pub(super) async fn ready(
             }
         }
     }
-    Ok((found, false))
+    Ok((found, false, labelled))
 }
 
 /// Whether the issue whose page is `url` is open with a label `carries` accepts,
