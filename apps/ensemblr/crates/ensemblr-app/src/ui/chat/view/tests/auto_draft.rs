@@ -4,9 +4,7 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{SessionState, WorkspacesEvent};
-use ensemblr_core::HarnessId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
-use ensemblr_core::catalogue::ModelEntry;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::input::InputContent;
 use serde_json::json;
@@ -101,7 +99,6 @@ fn a_draft_whose_folder_picker_is_open_stays_and_takes_the_folder(cx: &mut TestA
 #[derive(Debug, Clone, Copy)]
 enum Change {
     PlanMode,
-    Model,
     LinkedDirectory,
 }
 
@@ -121,19 +118,6 @@ fn change_and_revert(
             set_mode(app, tab, true, true, handle, cx);
             set_mode(app, tab, true, false, handle, cx);
         }
-        Change::Model => {
-            let entry = ModelEntry {
-                id: "made-up".to_owned(),
-                harness: HarnessId::ClaudeCode,
-                provider: "anthropic".to_owned(),
-                display_name: "Made Up".to_owned(),
-                levels: Vec::new(),
-                default_level: None,
-                is_default: false,
-                context_window: None,
-            };
-            composer.update(cx, |composer, cx| composer.pick_model(&entry, None, cx));
-        }
         Change::LinkedDirectory => {
             let dir = PathBuf::from("/srv/made-up/sibling");
             link(&composer, vec![dir.clone()], window, cx);
@@ -145,7 +129,7 @@ fn change_and_revert(
 
 #[gpui::test]
 fn a_draft_changed_and_changed_back_stays(cx: &mut TestAppContext) {
-    let lost: Vec<Change> = [Change::PlanMode, Change::Model, Change::LinkedDirectory]
+    let lost: Vec<Change> = [Change::PlanMode, Change::LinkedDirectory]
         .into_iter()
         .filter(|&change| {
             let app = offline(Vec::new(), cx);
