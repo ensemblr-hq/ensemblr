@@ -64,6 +64,9 @@ impl From<PickupLimit> for u8 {
     }
 }
 
+/// The most issues one Session of a `batch` block takes (ADR 0281).
+pub const BATCH_MAX: usize = 20;
+
 /// Which tracker containers a repository's pickup is scoped to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickupScope {

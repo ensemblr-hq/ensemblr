@@ -16,7 +16,7 @@ use crate::diagnostics::{DiagnosticCode, ValueKind, child};
 const COMMAND_KEYS: [&str; 2] = ["command", "timeout"];
 
 /// The keys only a pickup block takes.
-const PICKUP_KEYS: [&str; 3] = ["issues", "prompt", "max_active"];
+const PICKUP_KEYS: [&str; 4] = ["issues", "prompt", "max_active", "batch"];
 
 impl Reader {
     /// `[automations]`: a table of `[automations.<name>]` blocks; a block
@@ -93,16 +93,19 @@ impl Reader {
 
     /// The pickup of the block's `entries`: dropped without both `issues` and
     /// `prompt`, or with a `max_active` outside its range, since someone who
-    /// writes 0 wants no agents rather than the default.
+    /// writes 0 wants no agents rather than the default, or with a `batch` that
+    /// is no boolean, since a Session for each issue may not be what was meant.
     fn pickup_action(&mut self, path: &str, entries: &Entries<'_>) -> Option<Action> {
         let (mut issues, mut prompt) = (None, None);
         let mut max_active = Some(PickupLimit::DEFAULT);
+        let mut batch = Some(false);
         for (key, item) in entries {
             let key_path = child(path, key);
             match *key {
                 "issues" => issues = self.text(&key_path, item, declaration::ready_marker),
                 "prompt" => prompt = self.text(&key_path, item, declaration::prompt),
                 "max_active" => max_active = self.max_active(&key_path, item),
+                "batch" => batch = self.batch(&key_path, item),
                 _ => {}
             }
         }
@@ -112,6 +115,7 @@ impl Reader {
             issues: issues?,
             prompt: prompt?,
             max_active: max_active?,
+            batch: batch?,
         })
     }
 
@@ -168,6 +172,20 @@ impl Reader {
             );
         }
         limit
+    }
+
+    /// `batch`: a boolean.
+    fn batch(&mut self, path: &str, item: &Item) -> Option<bool> {
+        let batch = item.as_bool();
+        if batch.is_none() {
+            self.notes.error(
+                path,
+                DiagnosticCode::WrongType {
+                    expected: ValueKind::Boolean,
+                },
+            );
+        }
+        batch
     }
 
     /// An automation's `command`: a string with something in it.

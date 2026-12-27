@@ -14,6 +14,7 @@ use crate::integrations::{KaneoIssueRef, LinearIssueRef};
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
 use crate::review::CommitId;
+use crate::review::merge::LinkedIssue;
 use crate::session::SessionRecord;
 use crate::worktree::{ChildWorktree, WorktreeState};
 
@@ -254,6 +255,10 @@ pub struct Workspace {
     pub base: Option<BaseBranch>,
     /// What it was created from.
     pub source: Source,
+    /// The issues of the batch a pickup made it for (ADR 0281). Only pickup
+    /// reads them: to everything else the Workspace is linked to no issue.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<LinkedIssue>,
     /// Its Board column.
     pub column: BoardColumn,
     /// Its place in that column ([`crate::board`]); empty until it is

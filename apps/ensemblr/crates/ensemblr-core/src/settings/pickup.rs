@@ -115,8 +115,8 @@ fn check(root: &Table, before: &PickupSettings, next: &PickupSettings) -> Result
 }
 
 /// The paths of what `next` takes out of the file `source`: the pickup blocks
-/// it lacks, the scope lists it empties and each limit put back to the
-/// default that no comment is about.
+/// it lacks, the scope lists it empties and each limit and `batch` put back to
+/// the default that no comment is about.
 fn dropped(source: &str, before: &PickupSettings, next: &PickupSettings) -> Vec<Vec<String>> {
     let path = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
     let mut paths = Vec::new();
@@ -126,12 +126,17 @@ fn dropped(source: &str, before: &PickupSettings, next: &PickupSettings) -> Vec<
             paths.push(path(&["automations", &name]));
             continue;
         };
-        let limit = path(&["automations", &name, "max_active"]);
-        if max_active(old) != Some(PickupLimit::DEFAULT)
-            && max_active(new) == Some(PickupLimit::DEFAULT)
-            && !splice::annotated(source, &limit)
-        {
-            paths.push(limit);
+        let is_default = |automation| {
+            let (max_active, batch) = options(automation)?;
+            Some([max_active == PickupLimit::DEFAULT, !batch])
+        };
+        let (was, now) = (is_default(old), is_default(new));
+        for (at, key) in ["max_active", "batch"].into_iter().enumerate() {
+            let reset = was.is_some_and(|was| !was[at]) && now.is_some_and(|now| now[at]);
+            let key = path(&["automations", &name, key]);
+            if reset && !splice::annotated(source, &key) {
+                paths.push(key);
+            }
         }
     }
     let Ok(document) = source.parse::<DocumentMut>() else {
@@ -149,10 +154,12 @@ fn dropped(source: &str, before: &PickupSettings, next: &PickupSettings) -> Vec<
     paths
 }
 
-/// The limit of a pickup.
-fn max_active(automation: &Automation) -> Option<PickupLimit> {
+/// The limit of a pickup and whether it batches, the keys with a default.
+fn options(automation: &Automation) -> Option<(PickupLimit, bool)> {
     match automation.action {
-        Action::Pickup { max_active, .. } => Some(max_active),
+        Action::Pickup {
+            max_active, batch, ..
+        } => Some((max_active, batch)),
         Action::Command { .. } => None,
     }
 }
@@ -239,6 +246,7 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
         issues,
         prompt,
         max_active,
+        batch,
     } = &next.action
     else {
         return;
@@ -248,7 +256,8 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
             issues,
             prompt,
             max_active,
-        } => Some((issues, prompt, max_active)),
+            batch,
+        } => Some((issues, prompt, max_active, batch)),
         Action::Command { .. } => None,
     });
     if was.map(|was| was.0) != Some(issues) {
@@ -269,6 +278,10 @@ fn write_block(table: &mut dyn TableLike, old: Option<&Automation>, next: &Autom
         let value = Value::from(i64::from(max_active.get()));
         let default = *max_active == PickupLimit::DEFAULT && !table.contains_key("max_active");
         put(table, "max_active", Some(value), default);
+    }
+    if was.map(|was| was.3) != Some(batch) {
+        let default = !*batch && !table.contains_key("batch");
+        put(table, "batch", Some(Value::from(*batch)), default);
     }
 }
 

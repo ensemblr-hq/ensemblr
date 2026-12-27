@@ -52,6 +52,29 @@ fn pickup(issues: &str, prompt: &str, every: &str, max: u8) -> Automation {
             issues: issues.to_owned(),
             prompt: prompt.to_owned(),
             max_active: PickupLimit::new(max).unwrap(),
+            batch: false,
+        },
+    }
+}
+
+/// `automation`, a pickup, taking its issues as a batch or one by one.
+fn batching(automation: Automation, batch: bool) -> Automation {
+    let Action::Pickup {
+        issues,
+        prompt,
+        max_active,
+        ..
+    } = automation.action
+    else {
+        panic!("a command")
+    };
+    Automation {
+        every: automation.every,
+        action: Action::Pickup {
+            issues,
+            prompt,
+            max_active,
+            batch,
         },
     }
 }
@@ -156,6 +179,36 @@ fn every_key_of_a_block_is_set_changed_and_cleared_alone() {
     let raised = with(&read(&set), "implement", pickup("Ready", "/go", "1h", 7));
     let raised = check(&set, &raised, &["max_active = 5"], &["max_active = 7"]);
     check(&raised, &was, &["max_active = 7"], &[]);
+}
+
+#[test]
+fn batch_is_written_kept_and_cleared() {
+    let was = read(FILE);
+    let batch = |prompt| batching(pickup("Ready", prompt, "1h", 2), true);
+
+    let set = check(
+        FILE,
+        &with(&was, "implement", batch("/go")),
+        &[],
+        &["batch = true"],
+    );
+    check(
+        &set,
+        &with(&was, "implement", batch("/fix")),
+        &[r#"prompt = "/go""#],
+        &[r#"prompt = "/fix""#],
+    );
+    check(&set, &was, &["batch = true"], &[]);
+    let noted = set.replace("batch = true", "batch = true # together");
+    check(
+        &noted,
+        &was,
+        &["batch = true # together"],
+        &["batch = false # together"],
+    );
+    let new = with(&was, "triage", batch("/sort"));
+    let written = edit_pickup(Some(FILE), &new).unwrap();
+    assert_eq!(read(&written), new);
 }
 
 #[test]

@@ -24,6 +24,7 @@ use crate::modes::{ModeEvent, SessionModes};
 use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
 use crate::review::ReviewEvent;
+use crate::review::merge::LinkedIssue;
 use crate::session::{BranchOrigin, HarnessId, SessionRecord};
 use crate::timeline::TimelineSeq;
 use crate::workspace::{
@@ -89,6 +90,9 @@ pub enum WorkspaceEvent {
         source: Source,
         /// Its Board column.
         column: BoardColumn,
+        /// The issues of the batch it was made for (ADR 0281).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        issues: Vec<LinkedIssue>,
     },
     /// Its name, its branch's name, or both changed.
     Named {
@@ -341,6 +345,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         base,
         source,
         column,
+        issues,
     } = event
     else {
         return None;
@@ -354,6 +359,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         ownership: *ownership,
         base: base.clone(),
         source: source.clone(),
+        issues: issues.clone(),
         column: *column,
         rank: String::new(),
         pinned: false,
@@ -523,10 +529,12 @@ mod tests {
     use crate::control::Lineage;
     use crate::modes::{ModeEvent, SessionModes};
     use crate::permission::PermissionMode;
+    use crate::review::merge::LinkedIssue;
     use crate::timeline::TimelineSeq;
     use crate::{
         BaseBranch, BoardColumn, BranchName, HarnessId, Lifecycle, NameState, Ownership, Project,
-        ProjectId, ProjectName, SessionRecord, Source, Workspace, WorkspaceId, WorkspaceName,
+        ProjectId, ProjectName, SessionRecord, Source, Tracker, Workspace, WorkspaceId,
+        WorkspaceName,
     };
 
     fn ids() -> (ProjectId, WorkspaceId) {
@@ -549,6 +557,7 @@ mod tests {
             base: Some(BaseBranch::new("main").unwrap()),
             source: Source::DefaultBranch,
             column: BoardColumn::InProgress,
+            issues: Vec::new(),
         }
     }
 
@@ -568,6 +577,58 @@ mod tests {
         assert!(workspace.naming.placeholder);
         assert!(!workspace.pinned);
         assert_eq!(workspace.lifecycle, Lifecycle::Live);
+    }
+
+    #[test]
+    fn a_created_event_without_issues_reads_and_writes_the_same_bytes() {
+        let written = concat!(
+            r#"{"type":"created","project":"0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e","#,
+            r#""name":"poulenc","naming":{"placeholder":true,"provisional":false,"named":false},"#,
+            r#""branch":"octocat/poulenc","ownership":"cut","base":"main","#,
+            r#""source":{"kind":"default_branch"},"column":"in_progress"}"#
+        );
+        let read: WorkspaceEvent = serde_json::from_str(written).unwrap();
+        assert_eq!(read, created());
+        assert_eq!(serde_json::to_string(&created()).unwrap(), written);
+    }
+
+    #[test]
+    fn a_batchs_issues_are_recorded_and_folded() {
+        let issue = LinkedIssue {
+            url: "https://github.com/acme/app/issues/3".to_owned(),
+            tracker: Tracker::Github {
+                number: 3,
+                id: Some("I_3".to_owned()),
+            },
+        };
+        let WorkspaceEvent::Created {
+            project,
+            name,
+            naming,
+            branch,
+            ownership,
+            base,
+            source,
+            column,
+            ..
+        } = created()
+        else {
+            panic!("not created")
+        };
+        let event = WorkspaceEvent::Created {
+            project,
+            name,
+            naming,
+            branch,
+            ownership,
+            base,
+            source,
+            column,
+            issues: vec![issue.clone()],
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        let read: WorkspaceEvent = serde_json::from_str(&text).unwrap();
+        assert_eq!(fold(&[read]).unwrap().issues, [issue]);
     }
 
     #[test]

@@ -398,6 +398,7 @@ mod tests {
             base: None,
             source: Source::DefaultBranch,
             column: BoardColumn::InProgress,
+            issues: Vec::new(),
         };
         fold_workspace(
             None,

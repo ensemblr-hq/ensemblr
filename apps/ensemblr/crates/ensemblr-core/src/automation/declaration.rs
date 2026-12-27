@@ -34,7 +34,8 @@ pub enum Action {
         /// How long a run may last before it is stopped.
         timeout: Span,
     },
-    /// Issue pickup: start a Session for each ready issue.
+    /// Issue pickup: start a Session for each ready issue, or one for all of
+    /// them.
     Pickup {
         /// The ready marker: a status on Linear and Kaneo, a label on a
         /// forge.
@@ -43,6 +44,9 @@ pub enum Action {
         prompt: String,
         /// The most Sessions of the Project at work at once.
         max_active: PickupLimit,
+        /// Whether one Session takes every free ready issue of a run
+        /// (ADR 0281).
+        batch: bool,
     },
 }
 
@@ -93,7 +97,8 @@ impl Action {
     /// The fingerprint an approval records: the plain SHA-256 of a command,
     /// as it always was, or a hash of a pickup's marker and prompt, each
     /// hashed apart so text can't move between them unseen, beside one of the
-    /// Issue links the user `picked` in the app. The settings file's links
+    /// Issue links the user `picked` in the app. How often it runs, its limit and
+    /// `batch` aren't in it: none changes what a Session is told or takes. The settings file's links
     /// aren't in it: a merge reviewed those. Nor is a pickup's repository,
     /// which only git and `gh` can say: it is `None` here, for
     /// [`repository_fingerprint`] to fill in once it has been read.
@@ -248,6 +253,7 @@ mod tests {
             issues: issues.to_owned(),
             prompt: prompt.to_owned(),
             max_active: PickupLimit::new(limit).unwrap(),
+            batch: false,
         };
         action.fingerprint(&[])
     }
@@ -275,6 +281,24 @@ mod tests {
         assert_eq!(pickup("Ready", "go", 1), pickup("Ready", "go", 9));
         assert_ne!(pickup("Ready", "go", 1), pickup("Ready2", "go", 1));
         assert_ne!(pickup("Ready", "go", 1), pickup("Ready", "stop", 1));
+    }
+
+    #[test]
+    fn an_approval_given_before_batches_stays_valid_and_covers_both_values() {
+        const BEFORE_BATCHES: [u8; 32] = [
+            0xee, 0xe0, 0xcf, 0x59, 0xb9, 0xb2, 0xb6, 0x90, 0x8e, 0x0f, 0x40, 0x25, 0x83, 0xfc,
+            0xa6, 0x0b, 0x92, 0xcc, 0x79, 0xa5, 0x2b, 0x91, 0x62, 0xeb, 0x41, 0x69, 0x0c, 0x4e,
+            0x85, 0xb3, 0x3e, 0xd0,
+        ];
+        for batch in [false, true] {
+            let action = Action::Pickup {
+                issues: "Ready".to_owned(),
+                prompt: "go".to_owned(),
+                max_active: PickupLimit::DEFAULT,
+                batch,
+            };
+            assert_eq!(action.fingerprint(&[]).action, BEFORE_BATCHES);
+        }
     }
 
     #[test]

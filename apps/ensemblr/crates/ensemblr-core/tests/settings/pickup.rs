@@ -33,6 +33,7 @@ fn a_pickup_block_is_read_with_its_marker_prompt_and_limit() {
             issues: "Ready for agent".to_owned(),
             prompt: "/maintain".to_owned(),
             max_active: PickupLimit::DEFAULT,
+            batch: false,
         }
     );
 }
@@ -75,10 +76,37 @@ fn a_pickup_limit_is_from_one_to_ten_or_the_block_is_dropped() {
 }
 
 #[test]
+fn a_pickup_batches_only_when_told_and_is_dropped_for_anything_but_a_boolean() {
+    let block = |batch: &str| {
+        pickup_block(&format!(
+            "issues = \"r\"\nprompt = \"p\"\nbatch = {batch}\n"
+        ))
+    };
+    for told in [true, false] {
+        let text = block(&told.to_string());
+        assert_eq!(found(&text), []);
+        assert!(matches!(
+            automation(&text, "a").unwrap().action,
+            Action::Pickup { batch, .. } if batch == told
+        ));
+    }
+    for wrongly in ["1", "\"true\"", "[true]"] {
+        let text = block(wrongly);
+        assert_eq!(
+            found(&text),
+            [wrong("$.automations.a.batch", ValueKind::Boolean)],
+            "{wrongly}"
+        );
+        assert!(automation(&text, "a").is_none(), "{wrongly}");
+    }
+}
+
+#[test]
 fn a_block_of_both_kinds_is_an_error_and_is_dropped() {
     for rest in [
         "command = \"x\"\nissues = \"r\"\nprompt = \"p\"\n",
         "command = \"x\"\nmax_active = 2\n",
+        "command = \"x\"\nbatch = true\n",
         "issues = \"r\"\nprompt = \"p\"\ntimeout = \"5m\"\n",
     ] {
         let text = pickup_block(rest);
