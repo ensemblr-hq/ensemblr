@@ -216,15 +216,21 @@ fn waited_for<'a>(stopping: &'a [Stopping], text: &str) -> Result<&'a Stopping, 
     }
 }
 
-/// Who runs automations and who is waited for, a line each.
+/// Who runs automations, who turns this Machine away and who is waited for, a
+/// line each.
 fn state(host: &AutomationHost) -> String {
     if !host.fleet {
         return "This Machine is not in a Fleet, so it runs its own automations.\n".to_owned();
     }
-    let selected = host.selected.as_ref().map_or_else(
+    let mut selected = host.selected.as_ref().map_or_else(
         || "No Machine is chosen, so no automation runs.\n".to_owned(),
         |machine| format!("Automations run on {}.\n", visible(&machine.name)),
     );
+    if let Some(held @ Held::TurnedAway { .. }) = &host.held {
+        let by: Vec<&MachineRef> = host.turned_away.iter().collect();
+        let clause = held_text(held, host.selected.as_ref(), &by);
+        selected = format!("{selected}{}\n", held_sentence(held, &clause));
+    }
     host.stopping.iter().fold(selected, |text, entry| {
         format!(
             "{text}Waiting for {} to stop.\n",
@@ -233,18 +239,18 @@ fn state(host: &AutomationHost) -> String {
     })
 }
 
-/// Why this Machine starts nothing, when it doesn't; `None` when it does, or
-/// when the daemon can't say, since this only adds a note to other output.
-pub(super) async fn held_now(client: &Client) -> Option<String> {
+/// Why this Machine starts nothing, when it doesn't, with [`held_text`]'s
+/// clause for it; `None` when it does, or when the daemon can't say, since this
+/// only adds a note to other output.
+pub(super) async fn held_now(client: &Client) -> Option<(Held, String)> {
     let host = client.automation_host().await.ok()?;
     let named: Vec<&MachineRef> = if host.turned_away.is_empty() {
         host.stopping.iter().map(|entry| &entry.machine).collect()
     } else {
         host.turned_away.iter().collect()
     };
-    host.held
-        .as_ref()
-        .map(|held| held_text(held, host.selected.as_ref(), &named))
+    let clause = held_text(host.held.as_ref()?, host.selected.as_ref(), &named);
+    host.held.clone().map(|held| (held, clause))
 }
 
 /// One English clause for why a Machine starts nothing.
@@ -279,8 +285,13 @@ pub(super) fn held_text(
     }
 }
 
-/// `clause` as a sentence: its first letter capital, a full stop after it.
-pub(super) fn sentence(clause: &str) -> String {
+/// `clause`, [`held_text`]'s for `held`, as a sentence: its first letter
+/// capital, a full stop after it. A clause that starts with a Machine's name
+/// keeps the name as it is written.
+pub(super) fn held_sentence(held: &Held, clause: &str) -> String {
+    if matches!(held, Held::TurnedAway { .. }) {
+        return format!("{clause}.");
+    }
     let mut letters = clause.chars();
     let first: String = letters
         .next()
@@ -339,6 +350,31 @@ mod tests {
             "{says}"
         );
         assert!(says.contains("`ensemblr fleet remove NAME`"), "{says}");
+    }
+
+    #[test]
+    fn the_state_of_a_machine_turned_away_names_who_did_it() {
+        let by = machine(1, "macbook");
+        let host = AutomationHost {
+            environment: by.environment,
+            fleet: true,
+            selected: Some(machine(2, "studio")),
+            stopping: Vec::new(),
+            held: Some(Held::TurnedAway {
+                machines: vec![by.key],
+            }),
+            turned_away: vec![by],
+            limit: None,
+            needs_selection: false,
+        };
+
+        let says = state(&host);
+
+        assert!(
+            says.starts_with("Automations run on studio.\nmacbook won't let this Machine in"),
+            "{says}"
+        );
+        assert!(says.ends_with("`ensemblr fleet remove NAME`.\n"), "{says}");
     }
 
     #[test]

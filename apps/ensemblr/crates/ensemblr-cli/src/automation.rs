@@ -23,7 +23,7 @@ use crate::{CliError, json, out};
 mod machine;
 mod pickup;
 
-use machine::{LimitArgument, MachineCommand, held_text, sentence};
+use machine::{LimitArgument, MachineCommand, held_sentence, held_text};
 
 /// What to do with a Project's automations.
 #[derive(Debug, Subcommand)]
@@ -207,8 +207,8 @@ async fn list(client: &Client, project: ProjectArgument, json: bool) -> Result<(
     if list.busy {
         eprintln!("A run of this Project is queued or running.");
     }
-    if let Some(held) = machine::held_now(client).await {
-        eprintln!("{}", sentence(&held));
+    if let Some((held, clause)) = machine::held_now(client).await {
+        eprintln!("{}", held_sentence(&held, &clause));
     }
     out(&table(&list.automations))
 }
@@ -303,7 +303,7 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
     let view = enabled.map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))?;
     match machine::held_now(client).await {
-        Some(held) => out(&format!("It won't run here: {held}.\n")),
+        Some((_, clause)) => out(&format!("It won't run here: {clause}.\n")),
         None => Ok(()),
     }
 }
