@@ -133,6 +133,11 @@ pub(crate) enum Opening<'a> {
 
 /// Returns the arguments after `pi` from `settings`, `extension`, the session's directory
 /// and its `opening`; each configured plugin contributes one skills root.
+///
+/// The caller's extensions follow the driver's (Ensemblr's control
+/// extension). Its skills sit beside the user's own, which Pi still
+/// discovers (ADR 0090); Pi looks for a `SKILL.md` in each directory under a
+/// root.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
     extension: &Path,

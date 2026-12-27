@@ -95,6 +95,31 @@ impl From<SessionStart> for Opening {
 ///
 /// Values go in `--flag=value` form, so a value that starts with `-` stays
 /// a value instead of turning into a flag.
+///
+/// Why some flags are as they are:
+///
+/// - `--resume-session-at` is hidden in 2.1.309's `--help` ("only messages
+///   up to and including the chain entry with <message.id>"). A `claude`
+///   without it exits at once, so a branch fails rather than keeping the
+///   wrong messages.
+/// - Without `--thinking-display`, 2.1.329's print mode asks the API to omit
+///   the thinking's text, and `showThinkingSummaries` only counts
+///   interactively. It is hidden from `--help`, so no probe sees it, but it
+///   came in 2.1.112, long before `OLDEST_SUPPORTED`.
+/// - What a Subagent writes comes along with its tool calls, each with the
+///   call of the Subagent it belongs to.
+/// - `--setting-sources` goes only when the caller narrows on purpose (ADR
+///   0104). Concierge never does, so its sessions load what an interactive
+///   `claude` loads.
+/// - Each MCP config adds servers to the user's own. Nothing passes
+///   `--strict-mcp-config`, which would drop theirs (ADR 0001).
+/// - A plugin dir holds the caller's skills for this session only; the
+///   user's own skills and plugins load as always (ADR 0090).
+/// - One of the two Chrome flags goes whenever `claude` has them, so the
+///   user's own Chrome default never decides for a Task. It turns a
+///   capability on or off without narrowing where settings are read from
+///   (ADR 0001, ADR 0022). A `claude` without them has no Claude in Chrome,
+///   and `CheckGrants` reports Browser control unavailable.
 pub(crate) fn arguments(
     settings: &SpawnSettings,
     opening: impl Into<Opening>,
