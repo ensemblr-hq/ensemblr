@@ -107,26 +107,26 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = Aún no se puede eliminar { $project }
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = { $live ->
-        [one] Archiva primero su espacio de trabajo. Ensemblr solo elimina repositorios sin espacios de trabajo activos.
-       *[other] Archiva primero sus { $live } espacios de trabajo. Ensemblr solo elimina repositorios sin espacios de trabajo activos.
+        [one] Archiva primero su espacio de trabajo.
+       *[other] Archiva primero sus { $live } espacios de trabajo.
     }
 create_from-delete-locked = { $locked ->
         [one] Tiene { $locked } espacio de trabajo archivado y bloqueado. Desbloquéalo o elimínalo primero en el Historial.
        *[other] Tiene { $locked } espacios de trabajo archivados y bloqueados. Desbloquéalos o elimínalos primero en el Historial.
     }
 create_from-delete-body-machines = { $archived ->
-        [0] Ensemblr deja de seguir el repositorio en todos los sitios donde está clonado ({ $machines }). Las carpetas se conservan en el disco.
-        [one] Ensemblr deja de seguir el repositorio en todos los sitios donde está clonado ({ $machines }) y elimina su espacio de trabajo archivado. Las carpetas se conservan en el disco.
-       *[other] Ensemblr deja de seguir el repositorio en todos los sitios donde está clonado ({ $machines }) y elimina sus { $archived } espacios de trabajo archivados. Las carpetas se conservan en el disco.
+        [0] Ensemblr deja de seguir el repositorio en todos los equipos conectados que lo tienen ({ $machines }). Las carpetas se conservan en el disco.
+        [one] Ensemblr deja de seguir el repositorio en todos los equipos conectados que lo tienen ({ $machines }) y elimina su espacio de trabajo archivado. Las carpetas se conservan en el disco.
+       *[other] Ensemblr deja de seguir el repositorio en todos los equipos conectados que lo tienen ({ $machines }) y elimina sus { $archived } espacios de trabajo archivados. Las carpetas se conservan en el disco.
     }
 create_from-delete-unreachable = { $count ->
         [one] No se puede acceder a { $machines }: cualquier copia allí se conserva y vuelve a aparecer en la lista cuando regrese.
        *[other] No se puede acceder a { $machines }: cualquier copia allí se conserva y vuelve a aparecer en la lista cuando regresen.
     }
-create_from-delete-kept = { $machine } ha conservado el repositorio. { $reason }
+create_from-delete-failed = No se ha podido quitar el repositorio en { $machine }. { $reason }
 create_from-delete-blocked-machines = { $live ->
-        [one] Archiva primero su espacio de trabajo en { $machines }. Ensemblr solo elimina repositorios sin espacios de trabajo activos.
-       *[other] Archiva primero sus { $live } espacios de trabajo en { $machines }. Ensemblr solo elimina repositorios sin espacios de trabajo activos.
+        [one] Archiva primero su espacio de trabajo en { $machines }.
+       *[other] Archiva primero sus { $live } espacios de trabajo en { $machines }.
     }
 create_from-delete-locked-machines = { $locked ->
         [one] Tiene { $locked } espacio de trabajo archivado y bloqueado en { $machines }. Desbloquéalo o elimínalo primero en el Historial.

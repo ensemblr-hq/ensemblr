@@ -204,10 +204,10 @@ pub(crate) fn delete_unreachable(machines: &[String]) -> String {
     tr_with("create_from-delete-unreachable", &args)
 }
 
-/// That `machine` kept the repository, and why.
-pub(crate) fn delete_kept(machine: &str, reason: &str) -> String {
+/// That removing the repository on `machine` failed, and why (`reason`).
+pub(crate) fn delete_failed(machine: &str, reason: &str) -> String {
     let args = [("machine", machine.into()), ("reason", reason.into())];
-    tr_with("create_from-delete-kept", &args)
+    tr_with("create_from-delete-failed", &args)
 }
 
 /// Why a Project with live Workspaces on `machines` can't be deleted yet.

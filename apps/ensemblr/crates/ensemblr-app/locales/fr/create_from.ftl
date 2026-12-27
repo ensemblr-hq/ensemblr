@@ -108,26 +108,26 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = Impossible de supprimer { $project } pour l'instant
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = { $live ->
-        [one] Archivez d'abord son espace de travail. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
-       *[other] Archivez d'abord ses { $live } espaces de travail. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
+        [one] Archivez d'abord son espace de travail.
+       *[other] Archivez d'abord ses { $live } espaces de travail.
     }
 create_from-delete-locked = { $locked ->
         [one] { $locked } espace de travail archivé y est verrouillé. Déverrouillez-le ou supprimez-le d'abord dans l'historique.
        *[other] { $locked } espaces de travail archivés y sont verrouillés. Déverrouillez-les ou supprimez-les d'abord dans l'historique.
     }
 create_from-delete-body-machines = { $archived ->
-        [0] Ensemblr oublie le dépôt partout où il est cloné ({ $machines }). Les dossiers restent sur le disque.
-        [one] Ensemblr oublie le dépôt partout où il est cloné ({ $machines }) et supprime son espace de travail archivé. Les dossiers restent sur le disque.
-       *[other] Ensemblr oublie le dépôt partout où il est cloné ({ $machines }) et supprime ses { $archived } espaces de travail archivés. Les dossiers restent sur le disque.
+        [0] Ensemblr oublie le dépôt sur chaque ordinateur connecté qui l’a ({ $machines }). Les dossiers restent sur le disque.
+        [one] Ensemblr oublie le dépôt sur chaque ordinateur connecté qui l’a ({ $machines }) et supprime son espace de travail archivé. Les dossiers restent sur le disque.
+       *[other] Ensemblr oublie le dépôt sur chaque ordinateur connecté qui l’a ({ $machines }) et supprime ses { $archived } espaces de travail archivés. Les dossiers restent sur le disque.
     }
 create_from-delete-unreachable = { $count ->
         [one] { $machines } est injoignable : une copie qui s'y trouve reste et réapparaît dans la liste à son retour.
        *[other] Injoignables : { $machines }. Les copies qui s'y trouvent restent et réapparaissent dans la liste à leur retour.
     }
-create_from-delete-kept = { $machine } a conservé le dépôt. { $reason }
+create_from-delete-failed = Impossible de retirer le dépôt sur { $machine }. { $reason }
 create_from-delete-blocked-machines = { $live ->
-        [one] Archivez d'abord son espace de travail sur { $machines }. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
-       *[other] Archivez d'abord ses { $live } espaces de travail sur { $machines }. Ensemblr ne supprime un dépôt que lorsqu'il n'y reste plus aucun espace de travail.
+        [one] Archivez d'abord son espace de travail sur { $machines }.
+       *[other] Archivez d'abord ses { $live } espaces de travail sur { $machines }.
     }
 create_from-delete-locked-machines = { $locked ->
         [one] { $locked } espace de travail archivé y est verrouillé sur { $machines }. Déverrouillez-le ou supprimez-le d'abord dans l'historique.

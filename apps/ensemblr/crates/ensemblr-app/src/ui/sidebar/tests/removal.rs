@@ -11,7 +11,8 @@ use tokio::runtime::Runtime;
 use crate::model::Connection;
 use crate::model::workspaces::testing::{project, project_id, workspace};
 use crate::state::app::{AppState, Feed};
-use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
+use crate::state::environments::Slot;
+use crate::state::fake_daemon::{FakeDaemon, done, gate, wait_until_window as wait_until};
 use crate::ui::sidebar::dialogs::delete_project;
 
 /// The app connected to two daemons, both cloning one repository.
@@ -22,8 +23,10 @@ struct Fleet {
     there: FakeDaemon,
     /// The app.
     app: Entity<AppState>,
+    /// The app's own connection to Studio.
+    studio: Client,
     /// What its clients run on.
-    _runtime: Runtime,
+    runtime: Runtime,
 }
 
 /// The Environment numbered `n`; 1 is this computer, 2 is Studio.
@@ -108,7 +111,7 @@ fn fleet(
     let state = AppState::two_environments()
         .with_io(&io)
         .with_environment_client(env(1), mine)
-        .with_environment_client(env(2), theirs);
+        .with_environment_client(env(2), theirs.clone());
     let state = change(state);
     let app = cx.new(|_| state);
     let (_, window) = cx.add_window_view(|window, cx| {
@@ -119,7 +122,8 @@ fn fleet(
         here,
         there,
         app,
-        _runtime: runtime,
+        studio: theirs,
+        runtime,
     };
     (fleet, window)
 }
@@ -176,10 +180,7 @@ fn ask(fleet: &Fleet, window: &mut VisualTestContext) {
 /// Archives the one live Workspace of each clone.
 fn all_archived(mut state: AppState) -> AppState {
     state.fold(Feed::Event(archived(1, 1)));
-    state.fold_into(
-        crate::state::environments::Slot::Other(0),
-        Feed::Event(archived(101, 101)),
-    );
+    state.fold_into(Slot::Other(0), Feed::Event(archived(101, 101)));
     state
 }
 
@@ -255,30 +256,77 @@ fn two_clones_on_one_computer_are_both_removed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_computer_that_refuses_keeps_only_its_clone_and_is_named(cx: &mut TestAppContext) {
-    let refusal = json!({"err": {"code": "project_has_workspaces", "count": 1}});
-    let (fleet, window) = fleet(daemon(done()), daemon(refusal), all_archived, cx);
-    let repository = fleet
+fn this_computers_own_daemon_being_away_is_said_too(cx: &mut TestAppContext) {
+    let own_away = |mut state: AppState| {
+        state.fold(Feed::Event(WorkspacesEvent::Disconnected));
+        state
+    };
+    let (fleet, window) = fleet(daemon(done()), daemon(done()), own_away, cx);
+
+    let removal = fleet
         .app
-        .read_with(window, |app, _| app.removal(project_id(1)))
-        .unwrap()
-        .repository;
+        .read_with(window, |app, _| app.removal(project_id(101)))
+        .unwrap();
 
-    let removing = window.update(|window, cx| {
-        let handle = Some(window.window_handle());
-        fleet
-            .app
-            .update(cx, |app, cx| app.remove_repository(&repository, handle, cx))
-    });
-    let kept = window.foreground_executor().block_test(removing);
-    window.run_until_parked();
-
-    assert!(name_only(&asked(&fleet.here), &[project_id(1)]));
-    assert!(name_only(&asked(&fleet.there), &[project_id(101)]));
-    assert_eq!(kept.len(), 1, "{kept:?}");
-    assert!(
-        kept[0].starts_with("Studio kept the repository."),
-        "{kept:?}"
+    assert_eq!(
+        removal.unreachable,
+        [crate::strings::environments::THIS_MACHINE.get()]
     );
-    window.update(|window, cx| assert_eq!(window.notifications(cx).len(), 1));
+}
+
+#[gpui::test]
+fn a_computer_that_connects_under_the_dialog_is_not_asked(cx: &mut TestAppContext) {
+    let studio_away = |mut state: AppState| {
+        state.fold(Feed::Event(archived(1, 1)));
+        state.fold_into(Slot::Other(0), Feed::Event(WorkspacesEvent::Disconnected));
+        state
+    };
+    let (fleet, window) = fleet(daemon(done()), daemon(done()), studio_away, cx);
+    ask(&fleet, window);
+    let mut theirs = project(101, "r");
+    theirs.origin = Some("github.com/o/r".to_owned());
+    fleet.app.update(window, |app, _| {
+        app.fold_into(
+            Slot::Other(0),
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![theirs],
+                workspaces: Vec::new(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+        );
+    });
+
+    crate::ui::chat::view::tests::press_danger(window);
+    wait_until(window, |_| !asked(&fleet.here).is_empty());
+    let marker = project_id(9);
+    let studio = fleet.studio.clone();
+    fleet
+        .runtime
+        .block_on(async move { studio.remove_project(marker).await })
+        .expect("Studio answers");
+
+    assert!(name_only(&asked(&fleet.there), &[marker]));
+}
+
+#[gpui::test]
+fn a_refusal_is_said_while_another_computer_has_not_answered(cx: &mut TestAppContext) {
+    let (release, hold) = gate();
+    let silent = FakeDaemon::start(move |request| {
+        if request.to_string().contains("remove_project") {
+            hold();
+        }
+        done()
+    });
+    let refusal = json!({"err": {"code": "project_has_workspaces", "count": 1}});
+    let (fleet, window) = fleet(silent, daemon(refusal), all_archived, cx);
+
+    ask(&fleet, window);
+    crate::ui::chat::view::tests::press_danger(window);
+    wait_until(window, |cx| {
+        cx.update(|window, cx| window.notifications(cx).len() == 1)
+    });
+
+    assert!(name_only(&asked(&fleet.there), &[project_id(101)]));
+    drop(release);
 }

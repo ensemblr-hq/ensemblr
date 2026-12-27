@@ -4,10 +4,10 @@
 
 use ensemblr_client::{Client, ClientError, Failure};
 use ensemblr_core::{Lifecycle, ProjectId};
-use gpui::{AnyWindowHandle, Context, Task};
+use gpui::{AnyWindowHandle, Context};
 
 use super::{Answer, AppState};
-use crate::model::environment::Reach;
+use crate::model::environment::{ProjectAt, Reach};
 use crate::model::environment_picker::environment_name;
 use crate::model::project::{self, AppProject, ProjectKey};
 use crate::state::environments::list::name_of;
@@ -16,10 +16,9 @@ use crate::strings::{create_from as from, failures};
 /// A repository about to be removed, as the dialog tells it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Removal {
-    /// What its row is, by which its clones are found again on confirm.
-    pub(crate) repository: ProjectKey,
-    /// How many clones of it the connected computers hold.
-    pub(crate) clones: usize,
+    /// The clones of it the connected computers hold: what confirming
+    /// removes.
+    pub(crate) clones: Vec<ProjectAt>,
     /// Its live Workspaces, over every clone.
     pub(crate) live: usize,
     /// Its archived ones.
@@ -54,8 +53,7 @@ impl AppState {
             .into_iter()
             .find(|held| held.holds(project))?;
         let mut removal = Removal {
-            repository: key,
-            clones: clones.len(),
+            clones: clones.clone(),
             live: 0,
             archived: 0,
             locked: 0,
@@ -85,11 +83,11 @@ impl AppState {
                 }
             }
         }
-        if matches!(removal.repository, ProjectKey::Origin(_)) {
+        if matches!(key, ProjectKey::Origin(_)) {
             removal.unreachable = self
                 .environments
-                .others
-                .iter()
+                .all()
+                .map(|(_, conn)| conn)
                 .filter(|conn| conn.duplicate_of.is_none() && !conn.is_ready())
                 .filter(|conn| conn.reach != Reach::Removed)
                 .map(name_of)
@@ -98,60 +96,34 @@ impl AppState {
         Some(removal)
     }
 
-    /// Asks each connected computer to forget its clones of `repository`, as
-    /// the Stores hold them now; their files stay. A computer that refuses or
-    /// fails keeps its clone, the others still go, and one toast says which
-    /// kept it and why.
+    /// Asks the computer of each of `clones` to forget it; its files stay. A
+    /// computer that refuses or fails is said in a toast as soon as it
+    /// answers, whatever the others do.
     ///
     /// # Arguments
     ///
-    /// * `repository` - the row being removed.
-    /// * `window` - where the toast is said.
+    /// * `clones` - what the dialog counted ([`Removal::clones`]).
+    /// * `window` - where a failure is said.
     /// * `cx` - the app's context.
-    ///
-    /// # Returns
-    ///
-    /// What the toast says, a line for each clone that was kept; empty when
-    /// all went.
     pub(crate) fn remove_repository(
         &self,
-        repository: &ProjectKey,
+        clones: &[ProjectAt],
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
-    ) -> Task<Vec<String>> {
-        let clones = project::merge(self.project_stores())
-            .into_iter()
-            .find(|held| held.key == *repository)
-            .map(|held| held.clones)
-            .unwrap_or_default();
-        let asked: Vec<_> = clones
-            .into_iter()
-            .map(|clone| {
-                let machine = environment_name(&self.environments, clone.env);
-                let answer = self.answer_in(
-                    clone.env,
-                    move |client| forget(client, clone.id),
-                    window,
-                    cx,
-                );
-                (machine, answer)
-            })
-            .collect();
-        cx.spawn(async move |_, cx| {
-            let mut kept = Vec::new();
-            for (machine, answer) in asked {
-                if let Err(error) = answer.await {
-                    kept.push(from::delete_kept(&machine, &failures::of(&error)));
+    ) {
+        for &ProjectAt { env, id } in clones {
+            let machine = environment_name(&self.environments, env);
+            let answer = self.answer_in(env, move |client| forget(client, id), window, cx);
+            cx.spawn(async move |_, cx| {
+                if let Err(error) = answer.await
+                    && let Some(window) = window
+                {
+                    let said = from::delete_failed(&machine, &failures::of(&error));
+                    cx.update(|cx| crate::state::toast::error(window, said, cx));
                 }
-            }
-            if let Some(window) = window
-                && !kept.is_empty()
-            {
-                let said = kept.join("\n");
-                cx.update(|cx| crate::state::toast::error(window, said, cx));
-            }
-            kept
-        })
+            })
+            .detach();
+        }
     }
 }
 

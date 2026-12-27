@@ -105,21 +105,21 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = { $project } はまだ削除できません
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = { $live ->
-       *[other] 先に { $live }個のワークスペースをアーカイブしてください。Ensemblr は、ワークスペースが残っていないリポジトリだけを削除します。
+       *[other] 先に { $live }個のワークスペースをアーカイブしてください。
     }
 create_from-delete-locked = { $locked ->
        *[other] このリポジトリにはロックされたアーカイブ済みワークスペースが { $locked }個あります。先に履歴でロックを解除するか削除してください。
     }
 create_from-delete-body-machines = { $archived ->
-        [0] Ensemblr はクローンがあるすべての場所（{ $machines }）でこのリポジトリを登録から外します。フォルダはディスクに残ります。
-       *[other] Ensemblr はクローンがあるすべての場所（{ $machines }）でこのリポジトリを登録から外し、アーカイブ済みの { $archived }個のワークスペースを削除します。フォルダはディスクに残ります。
+        [0] Ensemblr は接続中で保持しているすべてのコンピュータ（{ $machines }）でこのリポジトリを登録から外します。フォルダはディスクに残ります。
+       *[other] Ensemblr は接続中で保持しているすべてのコンピュータ（{ $machines }）でこのリポジトリを登録から外し、アーカイブ済みの { $archived }個のワークスペースを削除します。フォルダはディスクに残ります。
     }
 create_from-delete-unreachable = { $count ->
        *[other] { $machines } には接続できないため、そこにあるコピーは残り、接続できるようになると一覧に再び表示されます。
     }
-create_from-delete-kept = { $machine } にはリポジトリが残りました。{ $reason }
+create_from-delete-failed = { $machine } でリポジトリを削除できませんでした。{ $reason }
 create_from-delete-blocked-machines = { $live ->
-       *[other] 先に { $machines } にある { $live }個のワークスペースをアーカイブしてください。Ensemblr は、ワークスペースが残っていないリポジトリだけを削除します。
+       *[other] 先に { $machines } にある { $live }個のワークスペースをアーカイブしてください。
     }
 create_from-delete-locked-machines = { $locked ->
        *[other] このリポジトリには { $machines } にロックされたアーカイブ済みワークスペースが { $locked }個あります。先に履歴でロックを解除するか削除してください。

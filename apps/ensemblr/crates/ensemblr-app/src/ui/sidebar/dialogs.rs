@@ -251,7 +251,7 @@ pub(crate) fn delete_project(
         dialog::open(Size::Small, &view, window, cx);
         return;
     }
-    let mut body = if removal.clones > 1 {
+    let mut body = if removal.clones.len() > 1 {
         from::delete_body_machines(&removal.machines, removal.archived)
     } else {
         from::delete_body(&info.path.display().to_string(), removal.archived)
@@ -260,7 +260,7 @@ pub(crate) fn delete_project(
         body = [body, from::delete_unreachable(&removal.unreachable)].join("\n\n");
     }
     let handle = Some(window.window_handle());
-    let repository = removal.repository;
+    let clones = removal.clones;
     let question = Question {
         title: title.into(),
         description: body.into(),
@@ -271,7 +271,7 @@ pub(crate) fn delete_project(
         question,
         move |cx| {
             app.update(cx, |app, cx| {
-                app.remove_repository(&repository, handle, cx).detach();
+                app.remove_repository(&clones, handle, cx);
             });
         },
         window,
