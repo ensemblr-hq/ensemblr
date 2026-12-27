@@ -7,25 +7,22 @@ use std::os::unix::process::CommandExt as _;
 use std::pin::pin;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use ensemblr_client::Client;
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::automations::{Held, select, stopped};
 use ensemblr_core::fleet::{FleetMember, MachineKey};
-use ensemblr_core::{EnvironmentId, ProjectId};
 use ensemblr_protocol::{AutomationFailure, RunOutcome};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use super::engine::without_verified_settings;
-use super::fixture::{Fixture, MINUTE, T0, pair};
+use super::fixture::{MINUTE, T0, pair};
 use super::machine::{Machine, until, until_file};
 use crate::PATIENCE;
-use crate::daemon::Daemon;
-use crate::fleet::{held_key, restore_key, runner};
+use crate::fleet::runner;
 
 /// A member nobody can reach.
 const FAR_AWAY: MachineKey = MachineKey([9; 32]);
@@ -310,13 +307,8 @@ async fn a_move_waits_for_a_command_of_a_daemon_that_linked_no_groups_to_runs() 
 /// before wrote: an approval with that release's fingerprint of `true`, and no
 /// Machine's duty. A Machine in a Fleet keeps its key, as the OS keyring does.
 async fn upgraded(machine: Machine) -> Machine {
-    let Machine {
-        daemon,
-        client,
-        mut fixture,
-    } = machine;
-    let key = held_key(daemon.shared()).await;
-    daemon
+    machine
+        .daemon
         .shared()
         .state
         .store()
@@ -328,42 +320,7 @@ async fn upgraded(machine: Machine) -> Machine {
             )?)
         })
         .unwrap();
-    let project: ProjectId = fixture.project;
-    let temp = std::mem::replace(&mut fixture.temp, tempfile::tempdir().unwrap());
-    let left = Arc::downgrade(daemon.shared());
-    drop((client, fixture));
-    daemon.shutdown().await;
-    until("the first daemon never let go of its store", async || {
-        left.strong_count() == 0
-    })
-    .await;
-
-    let daemon = Daemon::start(Fixture::config(temp.path(), false))
-        .await
-        .unwrap();
-    if let Some(key) = key {
-        restore_key(daemon.shared(), &key).await;
-    }
-    let clock = Arc::new(AtomicI64::new(T0));
-    let driven = Arc::clone(&clock);
-    daemon
-        .shared()
-        .automations
-        .set_clock(move || driven.load(Ordering::SeqCst));
-    let client = Client::connect(daemon.socket(), "machine-test")
-        .await
-        .unwrap();
-    let fixture = Fixture {
-        temp,
-        shared: Arc::clone(daemon.shared()),
-        project,
-        clock,
-    };
-    Machine {
-        daemon,
-        client,
-        fixture,
-    }
+    machine.shut_down().await.start().await
 }
 
 #[tokio::test(flavor = "multi_thread")]

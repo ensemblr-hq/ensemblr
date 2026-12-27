@@ -201,7 +201,13 @@ impl World {
 
     /// Whether Machine `at` may start a run now.
     fn may(&self, at: usize, asked: bool) -> bool {
-        may_fire(&self.machines[at].held.list, Some(key(at)), asked).is_ok()
+        may_fire(
+            &self.machines[at].held.list,
+            Some(key(at)),
+            asked,
+            &BTreeSet::new(),
+        )
+        .is_ok()
     }
 
     /// Starts a run on Machine `at`, if the rule lets it.
@@ -676,7 +682,7 @@ fn every_history_settles() {
             assert_eq!(stopping(list), [], "seed {seed}: Machine {at} still waits");
             if selected(list) == Some(key(at)) {
                 assert_eq!(
-                    may_fire(list, Some(key(at)), true),
+                    may_fire(list, Some(key(at)), true, &BTreeSet::new()),
                     Ok(()),
                     "seed {seed}: the selected Machine is held"
                 );

@@ -356,8 +356,9 @@ pub enum AutomationFailure {
         held: Held,
         /// The selected Machine.
         selected: Option<Box<MachineRef>>,
-        /// The members that haven't stopped.
-        stopping: Vec<MachineRef>,
+        /// The members the reason names: those that haven't stopped, or
+        /// those that turned this Machine away.
+        machines: Vec<MachineRef>,
     },
     /// The Machine given up on no longer owes the pick the user saw.
     #[error("the selection changed meanwhile")]

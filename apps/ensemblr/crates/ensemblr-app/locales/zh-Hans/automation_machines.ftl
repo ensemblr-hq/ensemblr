@@ -46,7 +46,7 @@ automation-machines-state-checking = 检查中
 automation-machines-note-older = 在更新之前，它仍可能运行在那里开启的内容。
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = 在它恢复连接之前，什么都不会运行。
+automation-machines-note-unreached = 此计算机无法连接到它。它那边可能仍在运行自动化。
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = 它上面没有这个仓库。在那里创建一个 Workspace 即可克隆。

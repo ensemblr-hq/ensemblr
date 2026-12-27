@@ -3,7 +3,7 @@
 //! merge as the higher of each, so the answer is the same however the lists
 //! travelled, and every rule here is read from them. Pure: no I/O, no clock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,12 @@ pub enum Held {
         /// The selected Machine.
         machine: MachineKey,
     },
+    /// It is selected, and these members of its list don't admit it, as they
+    /// don't a removed Machine (ADR 0279).
+    TurnedAway {
+        /// The members that turned it away.
+        machines: Vec<MachineKey>,
+    },
     /// It is selected, and these haven't stopped yet.
     WaitingFor {
         /// The Machines it waits for.
@@ -153,11 +159,18 @@ pub fn stopping(list: &FleetList) -> Vec<(MachineKey, Pick)> {
 ///   Fleet, where it may.
 /// * `me` - its own key, `None` when it has none or is leaving.
 /// * `asked` - it has tried to reach its Fleet since it started or last woke.
+/// * `turned_away` - the Machines whose last handshake with it ended in "not
+///   admitted"; only those still members of `list` count.
 ///
 /// # Errors
 ///
 /// [`Held`] saying why not.
-pub fn may_fire(list: &FleetList, me: Option<MachineKey>, asked: bool) -> Result<(), Held> {
+pub fn may_fire(
+    list: &FleetList,
+    me: Option<MachineKey>,
+    asked: bool,
+    turned_away: &BTreeSet<MachineKey>,
+) -> Result<(), Held> {
     if list.members.is_empty() && list.removed.is_empty() {
         return Ok(());
     }
@@ -168,6 +181,14 @@ pub fn may_fire(list: &FleetList, me: Option<MachineKey>, asked: bool) -> Result
     }
     if list.automations.get(me).and_then(Duty::owed).is_none() {
         return Err(Held::NoSelection);
+    }
+    let machines: Vec<MachineKey> = turned_away
+        .iter()
+        .copied()
+        .filter(|machine| *machine != me && is_member(list, *machine))
+        .collect();
+    if !machines.is_empty() {
+        return Err(Held::TurnedAway { machines });
     }
     let machines: Vec<MachineKey> = stopping(list)
         .into_iter()
@@ -287,17 +308,26 @@ mod tests {
 
     #[test]
     fn outside_a_fleet_an_environment_may_always_run() {
-        assert_eq!(may_fire(&FleetList::default(), None, false), Ok(()));
+        assert_eq!(
+            may_fire(&FleetList::default(), None, false, &BTreeSet::new()),
+            Ok(())
+        );
     }
 
     #[test]
     fn a_fleet_with_no_selection_runs_nothing() {
         assert_eq!(
-            may_fire(&fleet(), Some(key(1)), true),
+            may_fire(&fleet(), Some(key(1)), true, &BTreeSet::new()),
             Err(Held::NoSelection)
         );
-        assert_eq!(may_fire(&fleet(), None, true), Err(Held::Leaving));
-        assert_eq!(may_fire(&fleet(), Some(key(9)), true), Err(Held::Leaving));
+        assert_eq!(
+            may_fire(&fleet(), None, true, &BTreeSet::new()),
+            Err(Held::Leaving)
+        );
+        assert_eq!(
+            may_fire(&fleet(), Some(key(9)), true, &BTreeSet::new()),
+            Err(Held::Leaving)
+        );
     }
 
     #[test]
@@ -305,10 +335,16 @@ mod tests {
         let list = select(&fleet(), key(2), key(1));
 
         assert_eq!(selected(&list), Some(key(2)));
-        assert_eq!(may_fire(&list, Some(key(2)), false), Err(Held::Unasked));
-        assert_eq!(may_fire(&list, Some(key(2)), true), Ok(()));
         assert_eq!(
-            may_fire(&list, Some(key(1)), true),
+            may_fire(&list, Some(key(2)), false, &BTreeSet::new()),
+            Err(Held::Unasked)
+        );
+        assert_eq!(
+            may_fire(&list, Some(key(2)), true, &BTreeSet::new()),
+            Ok(())
+        );
+        assert_eq!(
+            may_fire(&list, Some(key(1)), true, &BTreeSet::new()),
             Err(Held::Elsewhere { machine: key(2) })
         );
         assert_eq!(select(&list, key(2), key(3)), list, "selected already");
@@ -321,7 +357,7 @@ mod tests {
         let third = select(&second, key(3), key(2));
 
         assert_eq!(
-            may_fire(&third, Some(key(3)), true),
+            may_fire(&third, Some(key(3)), true, &BTreeSet::new()),
             Err(Held::WaitingFor {
                 machines: vec![key(1), key(2)]
             })
@@ -330,7 +366,38 @@ mod tests {
         let done = owed.iter().fold(third.clone(), |list, (machine, pick)| {
             stopped(&list, *machine, *pick)
         });
-        assert_eq!(may_fire(&done, Some(key(3)), true), Ok(()));
+        assert_eq!(
+            may_fire(&done, Some(key(3)), true, &BTreeSet::new()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_member_that_turns_the_selected_machine_away_holds_it_until_it_is_removed() {
+        let list = select(&select(&fleet(), key(1), key(1)), key(2), key(1));
+        let turned = BTreeSet::from([key(3)]);
+
+        assert_eq!(
+            may_fire(&list, Some(key(2)), false, &turned),
+            Err(Held::TurnedAway {
+                machines: vec![key(3)]
+            }),
+            "it says so before it waits for another or says it hasn't asked"
+        );
+        assert_eq!(
+            may_fire(&list, Some(key(1)), true, &turned),
+            Err(Held::Elsewhere { machine: key(2) })
+        );
+        let mut without = select(&fleet(), key(2), key(1));
+        without.members.remove(&key(3));
+        without.removed.insert(
+            key(3),
+            Removal {
+                key: key(3),
+                removed_by: key(2),
+            },
+        );
+        assert_eq!(may_fire(&without, Some(key(2)), true, &turned), Ok(()));
     }
 
     #[test]
@@ -359,8 +426,14 @@ mod tests {
         );
 
         assert_eq!(selected(&list), None);
-        assert_eq!(may_fire(&list, Some(key(2)), true), Err(Held::NoSelection));
-        assert_eq!(may_fire(&list, Some(key(1)), true), Err(Held::Leaving));
+        assert_eq!(
+            may_fire(&list, Some(key(2)), true, &BTreeSet::new()),
+            Err(Held::NoSelection)
+        );
+        assert_eq!(
+            may_fire(&list, Some(key(1)), true, &BTreeSet::new()),
+            Err(Held::Leaving)
+        );
     }
 
     #[test]
@@ -372,7 +445,7 @@ mod tests {
         assert_eq!(joined(&list, key(3)), list);
         let picked = select(&list, key(1), key(1));
         assert_eq!(
-            may_fire(&picked, Some(key(1)), true),
+            may_fire(&picked, Some(key(1)), true, &BTreeSet::new()),
             Err(Held::WaitingFor {
                 machines: vec![key(3)]
             })

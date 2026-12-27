@@ -46,7 +46,7 @@ automation-machines-state-checking = Checking
 automation-machines-note-older = Until it is updated it can still run what was turned on there.
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = Nothing runs until it is back.
+automation-machines-note-unreached = This Machine can't reach it. It may still be running automations there.
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = This repository isn't on it. Make a Workspace there to clone it.

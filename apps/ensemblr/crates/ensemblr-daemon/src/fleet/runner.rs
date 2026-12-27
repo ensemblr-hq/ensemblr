@@ -9,6 +9,7 @@
 //!   confirmation lands in between.
 //! - `settle`: stopping for a pick this Machine no longer holds.
 //! - `host`: the socket's requests and what the apps are told.
+//! - [`handshaken`]: who turns this Machine away (ADR 0279).
 //!
 //! Lock order: a Project's gate, the change lock, the Project's lock, the
 //! store. Nothing that holds the change lock waits for a gate.
@@ -19,10 +20,12 @@ mod settle;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ensemblr_core::fleet::MachineKey;
 use ensemblr_core::fleet::automations::{Held, may_fire};
 use ensemblr_protocol::{AutomationFailure, Failure};
 use rustix::time::{ClockId, clock_gettime};
@@ -31,7 +34,7 @@ use tokio::sync::{Notify, OwnedMutexGuard};
 pub(crate) use host::{answer, reason, refusal};
 pub(super) use settle::run;
 
-use super::{gossip, items, requests};
+use super::{gossip, items, requests, store};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -68,6 +71,12 @@ pub(super) struct Runner {
     awake: Mutex<Awake>,
     /// Held while it asks, so it does so once. Only others that ask wait for it.
     asking: tokio::sync::Mutex<()>,
+    /// The members whose last handshake with this Machine ended in "not
+    /// admitted", as the store holds them (ADR 0279).
+    turned_away: Mutex<BTreeSet<MachineKey>>,
+    /// Held while that set is changed and written down, so the two stay alike.
+    /// Reading the set never waits for the store.
+    noting: Mutex<()>,
     /// Told that an owed stop may be settled.
     settle: Notify,
     /// Counts the Fleets it joined and left.
@@ -100,6 +109,8 @@ impl Default for Runner {
                 since: tokio::time::Instant::now(),
             }),
             asking: tokio::sync::Mutex::default(),
+            turned_away: Mutex::default(),
+            noting: Mutex::default(),
             settle: Notify::new(),
             membership: AtomicU64::new(0),
             started,
@@ -119,6 +130,22 @@ fn counting_sleep() -> Duration {
 }
 
 impl Runner {
+    /// A Machine that has just started, which the members `turned_away` turned
+    /// away before.
+    pub(super) fn after(turned_away: BTreeSet<MachineKey>) -> Self {
+        Self {
+            turned_away: Mutex::new(turned_away),
+            ..Self::default()
+        }
+    }
+
+    /// Forgets who turned this Machine away: it left the Fleet they are of.
+    /// What the store holds goes with the list.
+    pub(super) fn forget_turned_away(&self) {
+        let _noting = lock(&self.noting);
+        lock(&self.turned_away).clear();
+    }
+
     /// The clock that counts sleep less the one that doesn't: it grows by the
     /// time the Machine sleeps, whatever the wall clock does, and otherwise
     /// moves only by the drift between the two ([`COUNTS_SLEEP`]).
@@ -168,11 +195,69 @@ pub(crate) type Turn = OwnedMutexGuard<()>;
 ///
 /// [`Held`] saying why not.
 pub(crate) fn allowed(shared: &Shared) -> Result<(), Held> {
+    let runner = &shared.fleet.runner;
+    let turned_away = lock(&runner.turned_away).clone();
     may_fire(
         &shared.fleet.list(),
         items::me(shared),
-        shared.fleet.runner.asked(),
+        runner.asked(),
+        &turned_away,
     )
+}
+
+/// Notes how a handshake with the member `key` ended and keeps it over a
+/// restart. A member that takes this Machine again makes it ask its Fleet anew
+/// before it starts anything (ADR 0279).
+///
+/// # Arguments
+///
+/// * `shared` - The daemon.
+/// * `key` - Whom it dialed. Only a member of the list counts as turning it
+///   away.
+/// * `dialed` - The membership it dialed under; a handshake of a Fleet this
+///   Machine left since says nothing.
+/// * `admitted` - Whether the handshake passed; `false` when it ended in "not
+///   admitted".
+///
+/// # Returns
+///
+/// Whether the member turns it away and didn't before.
+pub(super) fn handshaken(
+    shared: &Shared,
+    key: MachineKey,
+    dialed: Membership,
+    admitted: bool,
+) -> bool {
+    let runner = &shared.fleet.runner;
+    {
+        let _noting = lock(&runner.noting);
+        if membership(shared) != dialed {
+            return false;
+        }
+        let held = {
+            let mut turned_away = lock(&runner.turned_away);
+            let news = if admitted {
+                turned_away.contains(&key)
+            } else {
+                !turned_away.contains(&key) && shared.fleet.list().members.contains_key(&key)
+            };
+            if !news {
+                return false;
+            }
+            if admitted {
+                *lock(&runner.asked) = None;
+                turned_away.remove(&key);
+            } else {
+                turned_away.insert(key);
+            }
+            turned_away.clone()
+        };
+        if let Err(error) = store::write_turned_away(&shared.state, &held) {
+            tracing::warn!(%error, "couldn't keep who turns this Machine away over a restart");
+        }
+    }
+    changed(shared);
+    !admitted
 }
 
 /// The Fleet's change lock, once [`allowed`] holds under it. Take the Project's

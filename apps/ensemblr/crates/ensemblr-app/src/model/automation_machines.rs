@@ -98,6 +98,8 @@ pub(crate) struct Runner {
     pub(crate) held: Option<Held>,
     /// The names of the members that haven't stopped.
     pub(crate) stopping: Vec<String>,
+    /// The names of the members that don't let it in.
+    pub(crate) turned_away: Vec<String>,
 }
 
 /// The line over the Machine rows.
@@ -228,6 +230,7 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
             .and_then(|machine| machine.host.as_ref())
             .and_then(|host| host.held.clone()),
         stopping: Vec::new(),
+        turned_away: Vec::new(),
     };
     let Some(host) = authority(pane, machines) else {
         return runner;
@@ -253,7 +256,18 @@ pub(crate) fn runner(pane: EnvironmentId, machines: &[Machine]) -> Runner {
             .and_then(|machine| machine.host.as_ref())
             .and_then(|host| host.held.clone()),
         stopping: runner.stopping,
+        turned_away: there.map(turned_away).unwrap_or_default(),
     }
+}
+
+/// The names of the members that `machine` says don't let it in (ADR 0279).
+pub(crate) fn turned_away(machine: &Machine) -> Vec<String> {
+    machine.host.as_ref().map_or_else(Vec::new, |host| {
+        host.turned_away
+            .iter()
+            .map(|machine| machine.name.clone())
+            .collect()
+    })
 }
 
 /// The line over the rows of a pane of `pane`; none outside a Fleet.

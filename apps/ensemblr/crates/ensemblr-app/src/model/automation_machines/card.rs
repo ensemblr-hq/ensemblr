@@ -47,6 +47,8 @@ pub(crate) struct Card {
     pub(crate) stopped: bool,
     /// The members that haven't stopped.
     pub(crate) waiting: Vec<Waited>,
+    /// The names of the members that don't let the selected Machine in.
+    pub(crate) turned_away: Vec<String>,
     /// The names of the members on another Ensemblr version.
     pub(crate) older: Vec<String>,
 }
@@ -107,5 +109,9 @@ pub(crate) fn card(machines: &[Machine]) -> Card {
             .collect(),
         members,
         waiting,
+        turned_away: selected
+            .and_then(|machine| find(machine.environment, machines))
+            .map(super::turned_away)
+            .unwrap_or_default(),
     }
 }

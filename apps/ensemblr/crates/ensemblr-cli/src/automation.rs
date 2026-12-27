@@ -478,11 +478,11 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
         AutomationFailure::Held {
             held,
             selected,
-            stopping,
+            machines,
         } => held_text(
             held,
             selected.as_deref(),
-            &stopping.iter().collect::<Vec<_>>(),
+            &machines.iter().collect::<Vec<_>>(),
         ),
         AutomationFailure::SelectionChanged => {
             "the choice changed meanwhile; nothing was done".to_owned()

@@ -1,12 +1,18 @@
 //! The list in SQLite: members and removed keys, read at start and written in
-//! one transaction per change (ADR 0192). The setting rides `local_settings`.
+//! one transaction per change (ADR 0192). The setting rides `local_settings`,
+//! and so do who turns this Machine away and whom a removal still has to
+//! reach (ADR 0279).
 //!
 //! The tables are local: another Machine's list reaches this one only by a
 //! merge (ADR 0195), never by the log's sync.
 
+use std::collections::BTreeSet;
+
 use ensemblr_core::fleet::automations::Duty;
 use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, Removal};
 use rusqlite::{Connection, Transaction, params};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::state::State;
 use crate::store::{Store, StoreError, local_setting, put_local_setting};
@@ -33,6 +39,26 @@ const SETTING_KEY: &str = "fleet.listen";
 /// until the one that clears its list, so a daemon that stops in between
 /// finishes leaving, with or without the key (ADR 0276).
 const LEAVING_KEY: &str = "fleet.leaving";
+
+/// `local_settings`' key for the members that turn this Machine away.
+const TURNED_AWAY_KEY: &str = "fleet.turned_away";
+
+/// `local_settings`' key for the removed Machines still to be told.
+const UNTOLD_KEY: &str = "fleet.untold";
+
+/// How long after its removal was noted a Machine is still dialed, in seconds:
+/// 30 days. One that heard of it from another member can't be reached again,
+/// and one that didn't is turned away by whichever it dials.
+const TELL_FOR: i64 = 30 * 24 * 60 * 60;
+
+/// A removed Machine that hasn't been told.
+#[derive(Debug, Serialize, Deserialize)]
+struct Untold {
+    /// Its entry as the list last held it, which says where to dial it.
+    member: FleetMember,
+    /// When the removal was noted, in seconds since the epoch.
+    noted: i64,
+}
 
 fn encode(error: impl std::fmt::Display) -> StoreError {
     StoreError::Encode(error.to_string())
@@ -110,13 +136,134 @@ fn read_setting(store: &Store) -> Result<ListenSetting, StoreError> {
     }
 }
 
-/// Replaces the stored list with `list`, in one transaction.
-pub(super) fn write_list(state: &State, list: &FleetList) -> Result<(), StoreError> {
-    put_list(&mut state.store(), list)
+/// Replaces the stored list with `list` and notes that the Machines `gone`,
+/// which it removes, still have to be told as of `now`, in one transaction.
+///
+/// # Errors
+///
+/// When the store refuses; it then changes nothing.
+pub(super) fn write_list(
+    state: &State,
+    list: &FleetList,
+    gone: &[FleetMember],
+    now: i64,
+) -> Result<(), StoreError> {
+    put_removal(&mut state.store(), list, gone, now)
 }
 
-fn put_list(store: &mut Store, list: &FleetList) -> Result<(), StoreError> {
-    store.local(|sql| insert_list(sql, list))
+/// [`write_list`] on an open `store`.
+///
+/// # Errors
+///
+/// As [`write_list`].
+fn put_removal(
+    store: &mut Store,
+    list: &FleetList,
+    gone: &[FleetMember],
+    now: i64,
+) -> Result<(), StoreError> {
+    store.local(|sql| {
+        insert_list(sql, list)?;
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let mut untold: Vec<Untold> = read_json(sql, UNTOLD_KEY)?;
+        untold.extend(gone.iter().map(|member| Untold {
+            member: member.clone(),
+            noted: now,
+        }));
+        put_json(sql, UNTOLD_KEY, &untold)
+    })
+}
+
+/// The removed Machines that still have to be told as of `now`, in seconds
+/// since the epoch. One noted [`TELL_FOR`] ago or longer is forgotten.
+///
+/// # Errors
+///
+/// When the store can't be read or written.
+pub(crate) fn untold(state: &State, now: i64) -> Result<Vec<FleetMember>, StoreError> {
+    untold_in(&mut state.store(), now)
+}
+
+/// [`untold`] on an open `store`.
+///
+/// # Errors
+///
+/// As [`untold`].
+fn untold_in(store: &mut Store, now: i64) -> Result<Vec<FleetMember>, StoreError> {
+    store.local(|sql| {
+        let mut untold: Vec<Untold> = read_json(sql, UNTOLD_KEY)?;
+        let held = untold.len();
+        untold.retain(|entry| now.saturating_sub(entry.noted) < TELL_FOR);
+        if untold.len() != held {
+            put_json(sql, UNTOLD_KEY, &untold)?;
+        }
+        Ok(untold.into_iter().map(|entry| entry.member).collect())
+    })
+}
+
+/// Notes that the removed Machine `key` has been told.
+///
+/// # Errors
+///
+/// When the store can't be read or written.
+pub(super) fn told(state: &State, key: MachineKey) -> Result<(), StoreError> {
+    state.store().local(|sql| {
+        let mut untold: Vec<Untold> = read_json(sql, UNTOLD_KEY)?;
+        untold.retain(|entry| entry.member.key != key);
+        put_json(sql, UNTOLD_KEY, &untold)
+    })
+}
+
+/// The members that turned this Machine away when it last dialed them.
+///
+/// # Errors
+///
+/// When the store can't be read.
+pub(super) fn turned_away(state: &State) -> Result<BTreeSet<MachineKey>, StoreError> {
+    state
+        .store()
+        .read(|connection| read_json(connection, TURNED_AWAY_KEY))
+}
+
+/// Keeps `turned_away` as the members that turn this Machine away.
+///
+/// # Errors
+///
+/// When the store refuses.
+pub(super) fn write_turned_away(
+    state: &State,
+    turned_away: &BTreeSet<MachineKey>,
+) -> Result<(), StoreError> {
+    state
+        .store()
+        .local(|sql| put_json(sql, TURNED_AWAY_KEY, turned_away))
+}
+
+/// What `local_settings` holds as JSON under `key`, or nothing.
+///
+/// # Errors
+///
+/// When the row can't be read or isn't a `T`.
+fn read_json<T: DeserializeOwned + Default>(
+    connection: &Connection,
+    key: &str,
+) -> Result<T, StoreError> {
+    match local_setting(connection, key)? {
+        Some(text) => serde_json::from_str(&text).map_err(encode),
+        None => Ok(T::default()),
+    }
+}
+
+/// Keeps `value` as JSON under `key` of `local_settings`, in `sql`.
+///
+/// # Errors
+///
+/// When the store refuses.
+fn put_json(sql: &Transaction<'_>, key: &str, value: &impl Serialize) -> Result<(), StoreError> {
+    let text = serde_json::to_string(value).map_err(encode)?;
+    put_local_setting(sql, key, Some(&text))
 }
 
 /// Notes in `sql` that this Machine is leaving its Fleet, until [`clear`].
@@ -149,6 +296,8 @@ pub(super) fn is_leaving(state: &State) -> Result<bool, StoreError> {
 pub(super) fn clear(state: &State) -> Result<(), StoreError> {
     state.store().local(|sql| {
         insert_list(sql, &FleetList::default())?;
+        put_local_setting(sql, TURNED_AWAY_KEY, None)?;
+        put_local_setting(sql, UNTOLD_KEY, None)?;
         put_local_setting(sql, LEAVING_KEY, None)
     })
 }
@@ -202,7 +351,7 @@ mod tests {
     use ensemblr_core::fleet::automations::{joined, select};
     use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, Removal};
 
-    use super::{put_list, read_list, read_setting};
+    use super::{TELL_FOR, put_removal, read_list, read_setting, untold_in};
     use crate::store::Store;
 
     fn key(byte: u8) -> MachineKey {
@@ -223,6 +372,18 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_machine_is_told_for_thirty_days_and_no_longer() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&directory.path().join("db.sqlite")).unwrap();
+        put_removal(&mut store, &FleetList::default(), &[member(2)], 1_000).unwrap();
+
+        let last = 1_000 + TELL_FOR - 1;
+        assert_eq!(untold_in(&mut store, last).unwrap(), [member(2)]);
+        assert_eq!(untold_in(&mut store, last + 1).unwrap(), []);
+        assert_eq!(untold_in(&mut store, 1_000).unwrap(), [], "it was dropped");
+    }
+
+    #[test]
     fn the_migration_makes_tables_a_list_round_trips_through() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(&directory.path().join("db.sqlite")).unwrap();
@@ -237,15 +398,14 @@ mod tests {
             },
         );
         let list = select(&joined(&list, key(1)), key(2), key(1));
-        put_list(&mut store, &list).unwrap();
+        put_removal(&mut store, &list, &[], 0).unwrap();
 
-        // A second write replaces the first.
         let mut smaller = list.clone();
         smaller.members.remove(&key(2));
         smaller.automations = joined(&FleetList::default(), key(1)).automations;
-        put_list(&mut store, &smaller).unwrap();
+        put_removal(&mut store, &smaller, &[], 0).unwrap();
         assert_eq!(read_list(&store).unwrap(), smaller);
-        put_list(&mut store, &list).unwrap();
+        put_removal(&mut store, &list, &[], 0).unwrap();
 
         assert_eq!(read_list(&store).unwrap(), list);
         assert_eq!(read_setting(&store).unwrap(), ListenSetting::default());

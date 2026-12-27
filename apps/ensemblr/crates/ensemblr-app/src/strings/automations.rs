@@ -124,17 +124,31 @@ pub(crate) fn run_now_tip(availability: RunNow) -> &'static str {
     }
 }
 
+/// Why the Machine `machine` starts nothing while the members `by` don't let it
+/// in, and what to do.
+pub(crate) fn turned_away(machine: &str, by: &[String]) -> String {
+    tr_with(
+        "automations-held-turned-away",
+        &[
+            ("machine", machine.into()),
+            ("machines", by.join(", ").into()),
+        ],
+    )
+}
+
 /// Why nothing may start: Run now's tooltip and its refusal share it.
-/// `machine` is the selected one, `stopping` the ones that haven't stopped.
-pub(crate) fn held(held: &Held, machine: &str, stopping: &[String]) -> String {
+/// `machine` is the selected one, `named` the ones the reason names: those that
+/// haven't stopped, or those that don't let it in.
+pub(crate) fn held(held: &Held, machine: &str, named: &[String]) -> String {
     match held {
         Held::Elsewhere { .. } => {
             tr_with("automations-held-elsewhere", &[("machine", machine.into())])
         }
         Held::NoSelection => tr("automations-held-none").to_owned(),
+        Held::TurnedAway { .. } => turned_away(machine, named),
         Held::WaitingFor { .. } => tr_with(
             "automations-held-waiting",
-            &[("stopping", stopping.join(", ").into())],
+            &[("stopping", named.join(", ").into())],
         ),
         Held::Unasked => tr("automations-held-asking").to_owned(),
         Held::Leaving => tr("automations-held-leaving").to_owned(),
@@ -218,14 +232,14 @@ pub(crate) fn failure(failure: &AutomationFailure) -> String {
         AutomationFailure::Held {
             held: why,
             selected,
-            stopping,
+            machines,
         } => {
             let selected = selected.as_ref().map(|machine| machine.name.as_str());
-            let stopping: Vec<String> = stopping
+            let named: Vec<String> = machines
                 .iter()
                 .map(|machine| machine.name.clone())
                 .collect();
-            held(why, selected.unwrap_or_default(), &stopping)
+            held(why, selected.unwrap_or_default(), &named)
         }
         AutomationFailure::SelectionChanged => {
             tr("automations-failure-selection-changed").to_owned()
