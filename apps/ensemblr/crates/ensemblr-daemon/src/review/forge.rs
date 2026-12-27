@@ -194,6 +194,11 @@ pub(crate) fn connection_request(
     Ok(Response::Done)
 }
 
+/// Whether any app's window shows `workspace`, active or not.
+pub(crate) fn open_in_an_app(shared: &Shared, workspace: WorkspaceId) -> bool {
+    shared.review.forge.inner.is_open(workspace)
+}
+
 /// `connection` ended: its window and its Checks wants are forgotten.
 pub(crate) fn disconnected(shared: &Shared, connection: ConnectionId) {
     shared.review.forge.inner.disconnected(connection);

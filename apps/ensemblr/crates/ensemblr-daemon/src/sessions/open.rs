@@ -504,7 +504,14 @@ pub(super) async fn send_reset(
 /// Validates and delivers `message` with its follow-up `how`, starting or
 /// resuming the Harness as needed. Automatic prompts supply their ticket.
 /// Holds the start lock through enqueueing so Restart and automatic sends
-/// cannot overtake actor selection.
+/// cannot overtake actor selection. Takes the daemon's state, the Session,
+/// the message, how it is delivered and the reset ticket of an automatic one,
+/// and answers what became of it.
+///
+/// # Errors
+///
+/// A closed, unknown or held Session, a message or mode that refuses it, a
+/// Harness that won't start, or a failed delivery.
 async fn send_message(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -522,6 +529,8 @@ async fn send_message(
         actor::continue_at::ticket_owner(shared, session, armed, record.modes.afk)?;
     }
     send_checks(shared, workspace, session, record.harness, &message)?;
+    #[cfg(test)]
+    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::AfterSendChecks).await;
     crate::links::settle(shared, session).await;
     if let Some(armed) = armed {
         let (_, current) = super::recorded(shared, session)?;

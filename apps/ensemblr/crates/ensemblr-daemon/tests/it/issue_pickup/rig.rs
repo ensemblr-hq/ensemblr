@@ -107,6 +107,7 @@ impl Rig {
                 linear: Some(linear.endpoints()),
                 secret_store: StoreChoice::Memory,
             },
+            first_archive_after: Duration::ZERO,
             ..config
         };
         let daemon = Daemon::start(config).await.unwrap();
@@ -207,6 +208,36 @@ impl Rig {
             runs.push(self.ended(*project, block, new).await);
         }
         runs
+    }
+
+    /// Moves the clock `by` milliseconds, no tick with it.
+    pub(super) fn advance(&self, by: i64) {
+        self.clock.fetch_add(by, Ordering::SeqCst);
+    }
+
+    /// Moves the clock a second, short of every block's interval, and ticks
+    /// the engine once.
+    pub(super) async fn tick_soon(&self) {
+        let now = self.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
+        self.daemon.tick_automations(now).await;
+    }
+
+    /// [`Rig::tick_soon`] until it brings a new run of the first Project's
+    /// `block`, which it returns once that run is over.
+    pub(super) async fn ticked_run(&self, block: &str) -> AutomationRunView {
+        let before = self.latest(self.project, block).await.map(|run| run.id);
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            self.tick_soon().await;
+            let latest = self.latest(self.project, block).await;
+            if latest.is_some_and(|run| Some(run.id) != before) {
+                return self
+                    .ended(self.project, block, |run| Some(run.id) != before)
+                    .await;
+            }
+            assert!(Instant::now() < deadline, "{block} never ran");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// Waits until the newest run of `block` is one `wanted` accepts and is

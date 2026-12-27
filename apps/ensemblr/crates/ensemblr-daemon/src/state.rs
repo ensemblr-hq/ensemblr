@@ -59,7 +59,8 @@ pub(crate) struct State {
 }
 
 /// A Workspace held for a Move: from Prepare until Finish, Abandon or the
-/// hold's expiry. Its Move's package is at `package`.
+/// hold's expiry. Its Move's package is at `package`. An automatic archive
+/// holds one the same way for as long as it takes (ADR 0283).
 #[derive(Debug, Clone)]
 pub(crate) struct Held {
     /// The Move.

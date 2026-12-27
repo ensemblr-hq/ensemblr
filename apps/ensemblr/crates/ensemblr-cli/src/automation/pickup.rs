@@ -7,8 +7,8 @@ use ensemblr_client::{
     LeftOutReason, PickedUp, PickedUpState, PickupLinks, PickupNotice, PickupReport,
     PickupRepository, StartProblem, WorkspaceSummary,
 };
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
+use ensemblr_core::{Lifecycle, WorkspaceId};
 
 use crate::render::visible;
 
@@ -65,14 +65,26 @@ fn tracker_lines(links: &PickupLinks) -> Vec<String> {
     }
 }
 
+/// How a record names the Workspace `name`: an archived one says so.
+fn named(name: &str, lifecycle: Lifecycle) -> String {
+    match lifecycle {
+        Lifecycle::Live => name.to_owned(),
+        Lifecycle::Archived => format!("{name} (archived)"),
+    }
+}
+
 /// A run's record: a line per issue started or left out, and per tracker that
-/// couldn't be asked. `workspaces` names the Workspaces that are still there.
+/// couldn't be asked. `workspaces` names the Workspaces that are still there,
+/// archived ones included.
 pub(super) fn record(report: &PickupReport, workspaces: &[WorkspaceSummary]) -> String {
     let name = |id: WorkspaceId| {
         workspaces
             .iter()
             .find(|workspace| workspace.id == id)
-            .map_or_else(|| "(gone)".to_owned(), |found| found.name.to_string())
+            .map_or_else(
+                || "(gone)".to_owned(),
+                |found| named(found.name.as_str(), found.lifecycle),
+            )
     };
     let mut text = String::new();
     for picked in &report.started {
@@ -177,6 +189,12 @@ mod tests {
     use ensemblr_client::integrations::{LinkRow, LinkState};
 
     use super::*;
+
+    #[test]
+    fn an_archived_workspace_is_named_as_archived() {
+        assert_eq!(named("triage", Lifecycle::Live), "triage");
+        assert_eq!(named("triage", Lifecycle::Archived), "triage (archived)");
+    }
 
     #[test]
     fn each_link_is_named_with_the_teams_that_narrow_it() {

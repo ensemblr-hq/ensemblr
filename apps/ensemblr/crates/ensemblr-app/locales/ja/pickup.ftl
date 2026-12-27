@@ -164,6 +164,7 @@ pickup-run-not-started = エージェントが起動しませんでした：{ $r
 pickup-run-starting = エージェントを起動中…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = ワークスペースは削除されました
+pickup-run-archived = { $workspace }（アーカイブ済み）
 pickup-run-not-connected = その場所で { $tracker } にサインインしていません。
 pickup-run-truncated = { $tracker } には1回の実行で読み込む数を超える課題があります。
 # $tracker is Linear, Kaneo, GitHub or GitLab.

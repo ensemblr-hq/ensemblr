@@ -105,6 +105,22 @@ An issue pickup normally opens a Workspace and starts a Session for each ready i
 
 Issues that become ready while that Session works wait until it is done, and the next run takes them together. They stay in the Backlog the whole time. Merging the Workspace's pull request completes none of them, so tell the Session in the prompt how to move them. To have the pickup start an issue again, archive the batch's Workspace while the issue is still marked ready.
 
+#### When one pickup hands an issue to another
+
+One block can triage an issue and another can build it. When a Session started by one block stops working, the Project's blocks with another ready marker run at once instead of waiting for their interval. A Session that failed doesn't do this; its issue is handed on at the interval.
+
+#### When Ensemblr archives a pickup's Workspace
+
+After a Session is done, the next run of its pickup reads the trackers again. If none of the Workspace's issues is still marked ready for that pickup, Ensemblr archives the Workspace. A triage Workspace goes once every one of its issues has left the triage status, whether it was handed on, parked or closed. What the triage said is on the issue and in History. A batch with one issue still marked stays whole.
+
+The Workspace also stays if:
+
+- something in it is still running, or it holds uncommitted files, commits or a pull request
+- any of its Sessions was sent a second message
+- you have used it: pinned it, left it open, added a chat or restored it from the archive
+- another pickup had already made a Workspace for one of its issues, as when a build block takes over from triage
+- the run failed, or couldn't read everything it should have, for example because a tracker isn't connected or no tracker has the marker
+
 ### Work on issue from Linear
 
 Linear's desktop app can run a command of your choice from an issue's **Work on issue** menu. Ensemblr supplies that command, so **Work on issue → Custom script** opens the issue here: a new Workspace, selected, with the window in front and the issue in a draft. Nothing is sent to an agent. You pick the model and press Send. Linear's own prompt is ignored, because the draft already attaches the issue.

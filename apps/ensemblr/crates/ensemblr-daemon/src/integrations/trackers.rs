@@ -47,7 +47,7 @@ use tokio::task::JoinSet;
 
 pub(crate) use seed::{kaneo_source, linear_source, link};
 pub(crate) use source::{ForgeSource, source};
-pub(crate) use taken::Taken;
+pub(crate) use taken::{Taken, same_issue};
 
 use crate::forge::api::ApiAnswer;
 use crate::hub::FRAME;

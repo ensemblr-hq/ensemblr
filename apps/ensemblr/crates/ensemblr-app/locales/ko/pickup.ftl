@@ -164,6 +164,7 @@ pickup-run-not-started = 에이전트가 시작되지 않았습니다: { $reason
 pickup-run-starting = 에이전트를 시작하는 중…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = 워크스페이스가 제거됨
+pickup-run-archived = { $workspace } (보관됨)
 pickup-run-not-connected = 해당 위치에서 { $tracker }에 로그인하지 않았습니다.
 pickup-run-truncated = { $tracker }에 한 번 실행으로 읽을 수 있는 수보다 많은 이슈가 있습니다.
 # $tracker is Linear, Kaneo, GitHub or GitLab.

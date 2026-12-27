@@ -3,11 +3,14 @@
 //! one for all of them when the block says `batch` (ADR 0281).
 //!
 //! - [`pass`]: one run.
-//! - [`taken`]: which live Workspaces block an issue for one block.
+//! - [`taken`]: which live Workspaces block an issue for one block, and whether
+//!   another is done with one.
+//! - [`archive`]: which Workspaces their block is done with, and their archive.
 //! - [`report`]: what a run did, as the store keeps it, and what a stopped
 //!   daemon's runs are settled as.
 //! - [`hold`]: whether a pickup of this Environment still holds a ready issue.
 
+mod archive;
 mod hold;
 mod pass;
 pub(super) mod report;
@@ -29,7 +32,9 @@ use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
 
+pub(super) use archive::archive_unmarked;
 pub(crate) use hold::holds_an_issue;
+pub(super) use taken::stopped_elsewhere;
 
 use super::{limit, store};
 use crate::control::ops::conversation::turn_open;
@@ -91,12 +96,17 @@ struct PickedSession {
 /// Every pickup Session of a live Workspace. It reads the Sessions' lineage,
 /// since run records are pruned.
 fn picked_sessions(shared: &Shared) -> Vec<PickedSession> {
+    sessions_picked(shared, |lifecycle| lifecycle == Lifecycle::Live)
+}
+
+/// Every pickup Session of a Workspace whose lifecycle `keeps` takes.
+fn sessions_picked(shared: &Shared, keeps: impl Fn(Lifecycle) -> bool) -> Vec<PickedSession> {
     shared
         .state
         .records()
         .workspaces
         .values()
-        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .filter(|entry| keeps(entry.workspace.lifecycle))
         .flat_map(|entry| {
             let workspace = entry.workspace.id;
             entry

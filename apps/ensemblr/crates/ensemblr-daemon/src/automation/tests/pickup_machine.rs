@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_client::Client;
+use ensemblr_core::Lifecycle;
 use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::fleet::automations::Held;
@@ -22,6 +23,7 @@ use super::fixture::{Fixture, MINUTE, T0, pair};
 use super::pickup::{
     DONE, PICKUP, ended, from_issues, labelled, on_github, pause_at, ready, write_gh,
 };
+use super::pickup_handover::{TWO, default_to_the_script, listed, turn_over};
 use super::pickup_sources::{linear_with, on_an_alias, script, until_idle};
 use super::pickup_waiting::{armed, limited};
 use crate::PATIENCE;
@@ -66,6 +68,7 @@ impl Member {
             ..Fixture::config(temp.path(), false)
         };
         config.integrations.linear = linear.map(FakeLinear::endpoints);
+        default_to_the_script(&config);
         let daemon = Daemon::start(config).await.unwrap();
         if let Some(linear) = linear {
             sign_in(daemon.shared(), linear, "org-a").await;
@@ -444,4 +447,55 @@ async fn no_request_of_the_fleet_waits_while_git_hangs_under_a_start() {
     let run = a.fixture.wait_ended("build").await;
     assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
     assert_eq!(from_issues(&a.fixture), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_deselected_while_an_archive_is_decided_archives_nothing() {
+    let (a, b) = (
+        Member::with(DONE, TWO, None).await,
+        Member::with(DONE, TWO, None).await,
+    );
+    pair(&a.client, &b.client).await;
+    a.client
+        .select_automation_machine(a.key().await)
+        .await
+        .unwrap();
+    a.may_start().await;
+    a.fixture.enable_declared("triage").await;
+    listed(&a.fixture, "Todo");
+    a.fixture.run_now("triage").await.unwrap();
+    a.fixture.wait_ended("triage").await;
+    let triaged = a
+        .fixture
+        .view("triage")
+        .await
+        .latest
+        .unwrap()
+        .pickup
+        .unwrap();
+    turn_over(&a.fixture, triaged.started[0].session).await;
+    listed(&a.fixture, "Build");
+    a.fixture.run_now("build").await.unwrap();
+    let built = ended(&a.fixture).await.1;
+    turn_over(&a.fixture, built.started[0].session).await;
+    a.fixture.at(T0 + MINUTE / 2);
+    a.fixture.run_now("triage").await.unwrap();
+    a.fixture.wait_ended("triage").await;
+    let paused = pause_at(&a.fixture, PauseAt::BeforeArchive);
+    let shared = Arc::clone(&a.fixture.shared);
+    let tick = tokio::spawn(async move {
+        crate::automation::engine::tick_once(&shared, T0 + MINUTE).await;
+    });
+    paused.reached.notified().await;
+
+    a.client
+        .select_automation_machine(b.key().await)
+        .await
+        .unwrap();
+    paused.resume.notify_one();
+    tick.await.unwrap();
+
+    let records = a.daemon.shared().state.records();
+    let triage = &records.workspaces[&triaged.started[0].workspace].workspace;
+    assert_eq!(triage.lifecycle, Lifecycle::Live);
 }

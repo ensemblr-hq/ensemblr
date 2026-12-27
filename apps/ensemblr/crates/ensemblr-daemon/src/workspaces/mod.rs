@@ -36,7 +36,7 @@ use ensemblr_protocol::{
 use rusqlite::Transaction;
 
 pub(crate) use archive::{
-    archive, archive_for_move, delete, delete_unlocked, delete_untouched, set_locked,
+    archive, archive_for_move, archive_if, delete, delete_unlocked, delete_untouched, set_locked,
 };
 #[cfg(test)]
 pub(crate) use board::Move;

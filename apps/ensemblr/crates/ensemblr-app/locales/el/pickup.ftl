@@ -166,6 +166,7 @@ pickup-run-not-started = Ο πράκτοράς του δεν ξεκίνησε: {
 pickup-run-starting = Εκκίνηση του πράκτορά του…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = Ο χώρος εργασίας αφαιρέθηκε
+pickup-run-archived = { $workspace } (αρχειοθετημένος)
 pickup-run-not-connected = Δεν έχει γίνει σύνδεση στο { $tracker } εκεί.
 pickup-run-truncated = Το { $tracker } έχει περισσότερα ζητήματα από όσα διαβάζει μία εκτέλεση.
 # $tracker is Linear, Kaneo, GitHub or GitLab.

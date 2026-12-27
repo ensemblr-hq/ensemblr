@@ -38,6 +38,13 @@ pub(crate) enum Mode {
         /// Why it fired, as the tick saw it.
         cause: Cause,
     },
+    /// A Session of another block is done, so this pickup runs before its
+    /// interval (ADR 0283). `ran` is when it had last fired as the tick saw
+    /// it: a run recorded since makes this one not due.
+    HandOver {
+        /// The last-fired time the tick decided on.
+        ran: i64,
+    },
     /// The user pressed Run now.
     RunNow,
 }
@@ -47,6 +54,7 @@ impl Mode {
     const fn cause(self) -> Cause {
         match self {
             Self::Interval { cause, .. } => cause,
+            Self::HandOver { .. } => Cause::Interval,
             Self::RunNow => Cause::RunNow,
         }
     }
@@ -193,6 +201,9 @@ fn admitted(
     let fired = store::last_fired(&shared.state.store(), project).map_err(logged)?;
     let since = approved.since(fired.get(&automation).copied());
     let known = shared.automations.cached(shared, project).declared;
+    if matches!(mode, Mode::HandOver { ran } if ran != since) {
+        return Err(Refused::NotDue);
+    }
     if matches!(mode, Mode::Interval { .. })
         && let Some(known) = known.as_deref().and_then(|known| known.get(&automation))
         && due(known.every, since, now).is_none()
@@ -243,6 +254,7 @@ fn verified(
     let declared = declared.ok_or(Refused::Unknown)?;
     let cause = match mode {
         Mode::RunNow => Cause::RunNow,
+        Mode::HandOver { .. } => Cause::Interval,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
     let verified = match declared.action {
