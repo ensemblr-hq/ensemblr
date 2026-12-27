@@ -1,51 +1,55 @@
-//! A Workspace made from an issue its caller has read already: issue pickup's
-//! way in (ADR 0275). It asks no tracker again and reads no scope from the
-//! checkout, and it gives way to a Workspace that holds the issue.
+//! A Workspace made for issues its caller has read already: issue pickup's
+//! way in (ADR 0275, 0281). It asks no tracker again and reads no scope from
+//! the checkout, and it gives way to a Workspace that holds one of them.
 
 use std::sync::Arc;
 
+use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{ProjectId, Source, WorkspaceId, layers};
 use ensemblr_protocol::Failure;
 
-use super::{Holder, finish, make, planned, project_place, resolve};
+use super::{Unheld, finish, make, planned, project_place, resolve};
 use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces::base;
 
-/// A Workspace to make from an issue.
-pub(crate) struct IssueWorkspace<'a> {
+/// A Workspace to make for an issue or a batch of them.
+pub(crate) struct PickupWorkspace<'a> {
     /// The id the caller picked.
     pub(crate) id: WorkspaceId,
     /// Its Project.
     pub(crate) project: ProjectId,
-    /// The `Source::Issue` it records.
+    /// The source it records: the issue, or the default branch for a batch.
     pub(crate) source: Source,
+    /// The issues of its batch; none when `source` is the issue.
+    pub(crate) issues: Vec<LinkedIssue>,
     /// What names it and its branch provisionally. Git quotes a branch it
     /// can't rename to, which is logged, so this holds nothing of the title.
     pub(crate) name_from: String,
     /// The committed settings that name its remote and its Base branch: the
     /// verified ones, never the checkout's.
     pub(crate) committed: &'a RepoSettings,
-    /// The Workspace that holds the issue already, if one does.
-    pub(crate) holder: Holder<'a>,
+    /// Whether no Workspace holds one of its issues already.
+    pub(crate) unheld: Unheld<'a>,
 }
 
 /// Why no Workspace was made.
 #[derive(Debug)]
 pub(crate) enum Unmade {
-    /// This Workspace holds the issue.
-    Taken(WorkspaceId),
+    /// Workspaces hold some of its issues: which one holds each, in their
+    /// order.
+    Taken(Vec<Option<WorkspaceId>>),
     /// Making it failed.
     Failed(Failure),
     /// The caller's admission turned it away as it was to be recorded.
     Refused,
-    /// Whether a Workspace holds the issue couldn't be told.
+    /// Whether a Workspace holds one of the issues couldn't be told.
     Unsure,
 }
 
 impl Unmade {
-    /// The failure of a creation that asked no holder, so was never taken.
+    /// The failure of a creation that anyone may make, so was never taken.
     pub(super) fn failure(self) -> Failure {
         match self {
             Self::Failed(failure) => failure,
@@ -61,7 +65,7 @@ impl From<Failure> for Unmade {
     }
 }
 
-/// Makes `new` as any Workspace is made. Its holder is asked before git runs,
+/// Makes `new` as any Workspace is made. Its `unheld` is asked before git runs,
 /// under the Project's lock, and again where the Workspace is recorded.
 ///
 /// # Arguments
@@ -72,41 +76,39 @@ impl From<Failure> for Unmade {
 ///
 /// # Errors
 ///
-/// [`Unmade::Taken`] when a Workspace holds the issue, [`Unmade::Unsure`] when
-/// `holder` can't tell, [`Unmade::Failed`] when the creation fails, else
+/// What `unheld` fails with, [`Unmade::Failed`] when the creation fails, else
 /// `admit`'s; nothing is left of it then.
-pub(crate) async fn create_for_issue(
+pub(crate) async fn create_for_pickup(
     shared: &Arc<Shared>,
-    new: IssueWorkspace<'_>,
+    new: PickupWorkspace<'_>,
     admit: impl FnOnce() -> Result<(), Unmade>,
 ) -> Result<(), Unmade> {
-    let IssueWorkspace {
+    let PickupWorkspace {
         id,
         project,
         source,
+        issues,
         name_from,
         committed,
-        holder,
+        unheld,
     } = new;
     let (root, slug) = project_place(shared, project)?;
     let layers = settings::layer_data(shared, project, committed.clone())?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
-    let resolved = resolve::found(source, name_from);
+    let resolved = resolve::found(source, issues, name_from);
     let mut plan = planned(shared, &root, layers, remote, None, (None, None), resolved).await?;
     let made = {
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
         project_place(shared, project)?;
-        if let Some(held) = holder(shared)? {
-            return Err(Unmade::Taken(held));
-        }
+        unheld(shared)?;
         make(shared, (id, project), &root, &slug, &mut plan).await?
     };
     #[cfg(test)]
     crate::workspaces::pause::pause_for_test(shared, crate::workspaces::pause::PauseAt::AfterMake)
         .await;
-    finish(shared, (id, project), &root, plan, made, (holder, admit)).await?;
+    finish(shared, (id, project), &root, plan, made, (unheld, admit)).await?;
     #[cfg(test)]
     crate::workspaces::pause::pause_for_test(
         shared,

@@ -1,5 +1,6 @@
 //! One pickup run: the preflight, the find, and one start at a time under the
-//! Project's gate until the Project has no free place.
+//! Project's gate until the Project has no free place. A batch block's run has
+//! one start, of all its issues (ADR 0281).
 //!
 //! The ids of a start's Workspace and Session are chosen and stored before
 //! either is made, so whatever stops the daemon in between, the next one can
@@ -10,9 +11,10 @@ use std::sync::Arc;
 
 use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::declaration::{links_fingerprint, repository_fingerprint};
-use ensemblr_core::automation::pickup::{order, page};
+use ensemblr_core::automation::pickup::{BATCH_MAX, order, page};
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::message::Message;
+use ensemblr_core::review::merge::{LinkedIssue, linked_issue};
 use ensemblr_core::{
     AutomationName, AutomationRunId, ProjectId, SessionId, Source, Tracker, WorkspaceId,
 };
@@ -26,7 +28,9 @@ use super::super::permit::permit;
 use super::super::run::Refused;
 use super::super::store::{self, Ended};
 use super::super::view;
-use super::{Declared, active, limit_in_force, report, taken};
+use super::{
+    Declared, PickedSession, active, at_work, limit_in_force, picked_sessions, report, taken,
+};
 use crate::control::ops::conversation::{
     Picked, UnattendedRoot, start_unattended, unattended_model,
 };
@@ -36,7 +40,7 @@ use crate::integrations::trackers::ready::{self, ReadyIssue};
 use crate::integrations::trackers::source::{self, Reading};
 use crate::shared::Shared;
 use crate::store::StoreError;
-use crate::workspaces::create::{IssueWorkspace, Unmade, create_for_issue};
+use crate::workspaces::create::{PickupWorkspace, Unmade, create_for_pickup};
 
 /// Why a pass whose store failed it stops.
 const STORE_FAILED: &str = "the automation's store couldn't be read or written";
@@ -254,9 +258,10 @@ fn free(
     Ok(free)
 }
 
-/// Starts `issues` one at a time while the Project has a free place. Every
-/// attempt takes one, a failed one too, so a full disk or a broken Harness
-/// can't work through the whole list.
+/// Starts `issues` while the Project has a free place: one at a time, or for a
+/// batch the first [`BATCH_MAX`] together, which leaves the others for a later
+/// run. Every attempt takes a place, a failed one too, so a full disk or a broken
+/// Harness can't work through the whole list.
 ///
 /// # Errors
 ///
@@ -265,35 +270,48 @@ async fn start(
     shared: &Arc<Shared>,
     pass: &Pass,
     picked: &Picked,
-    issues: Vec<ReadyIssue>,
+    mut issues: Vec<ReadyIssue>,
     done: &mut Done,
 ) -> Result<(), Stop> {
+    if issues.is_empty() {
+        return Ok(());
+    }
+    let mut later = Vec::new();
+    let starts = if pass.declared.batch {
+        later = issues.split_off(issues.len().min(BATCH_MAX));
+        vec![issues]
+    } else {
+        issues.into_iter().map(|issue| vec![issue]).collect()
+    };
     let mut used = active(shared, pass.project).len();
     let gate = shared.automations.gate(pass.project);
-    for issue in issues {
+    for issues in starts {
         let _held = gate.lock().await;
-        match allowed(shared, pass, used) {
+        match may_create(shared, pass, used) {
             Ok(()) => {}
             Err(Barred::Stop(stop)) => return Err(stop),
             Err(Barred::Full) => {
-                report::leave_out(&mut done.report, named(&issue), LeftOutReason::OverLimit);
+                over_limit(&mut done.report, issues.iter().map(named));
                 continue;
             }
         }
         let Some(_admitted) = shared.updates.admit() else {
             return Err(cancelled("an update is installing"));
         };
-        if start_one(shared, pass, picked, issue, used, done).await? {
+        if start_one(shared, pass, picked, issues, used, done).await? {
             used += 1;
         }
     }
+    over_limit(&mut done.report, later.iter().map(named));
     Ok(())
 }
 
-/// Makes the Workspace of `issue` and starts its Session, under the gate and
-/// an update's admission the caller holds, with `used` places taken before it.
-/// Each of the two steps asks [`allowed`] right before it, so a change made while
-/// git or the trackers were at work counts, and the Session is recorded only in a
+/// Makes the Workspace of `issues`, one issue or a batch, and starts its
+/// Session, under the gate and an update's admission the caller holds, with
+/// `used` places taken before it. An issue a Workspace holds by now is left out
+/// first. The Workspace is recorded only where [`may_create`] and the Session
+/// where [`allowed`] still say yes, so a change made while git or the trackers
+/// were at work counts, and the Session is recorded only in a
 /// transaction that finds this Machine still allowed to start and the approved
 /// picks still in effect ([`still_picked`]).
 /// No lock of the Fleet's is held: a
@@ -302,7 +320,7 @@ async fn start(
 ///
 /// # Returns
 ///
-/// Whether it used up a place: `false` for an issue a Workspace holds by now.
+/// Whether it used up a place: `false` when Workspaces hold the issues by now.
 ///
 /// # Errors
 ///
@@ -311,68 +329,69 @@ async fn start_one(
     shared: &Arc<Shared>,
     pass: &Pass,
     picked: &Picked,
-    issue: ReadyIssue,
+    issues: Vec<ReadyIssue>,
     used: usize,
     done: &mut Done,
 ) -> Result<bool, Stop> {
-    let named = named(&issue);
-    let ReadyIssue {
-        source, identifier, ..
-    } = issue;
-    let Source::Issue { url, tracker, .. } = &source else {
+    let issues = free(shared, pass, issues, &mut done.report)?;
+    let Some(first) = issues.first() else {
         return Ok(false);
     };
-    let holder = |shared: &Shared| {
-        taken::blocking(shared, pass.project, pass.automation, &pass.declared.issues)
-            .map(|taken| taken.holder(tracker, url))
-            .map_err(|error| {
-                tracing::warn!(%error, "couldn't tell whether a Workspace holds a ready issue");
-                Unmade::Unsure
-            })
+    let batch = pass.declared.batch;
+    let linked: Vec<LinkedIssue> = issues
+        .iter()
+        .filter_map(|issue| linked_issue(&issue.source))
+        .collect();
+    let named: Vec<PickupIssue> = issues.iter().map(named).collect();
+    let title = if batch {
+        pass.automation.to_string()
+    } else {
+        first.identifier.clone()
     };
-    let held = holder(shared).map_err(|_| Stop::Failed(STORE_FAILED.to_owned()))?;
-    if let Some(workspace) = held {
-        report::leave_out(&mut done.report, named, LeftOutReason::Taken { workspace });
-        return Ok(false);
-    }
     let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
     let session = SessionId::from_uuid(uuid::Uuid::now_v7());
-    done.report.started.push(PickedUp {
-        issue: named.clone(),
+    let starting = named.iter().map(|issue| PickedUp {
+        issue: issue.clone(),
         workspace,
         session,
         state: PickedUpState::Starting,
     });
+    done.report.started.extend(starting);
     save(shared, pass, done)?;
-    let message = first_message(&pass.declared.prompt, tracker, url);
-    let new = IssueWorkspace {
+    let unheld = |shared: &Shared| unheld(shared, pass, &linked);
+    let new = PickupWorkspace {
         id: workspace,
         project: pass.project,
-        source: source.clone(),
-        name_from: identifier.clone(),
+        source: if batch {
+            Source::DefaultBranch
+        } else {
+            first.source.clone()
+        },
+        issues: if batch { linked.clone() } else { Vec::new() },
+        name_from: title.clone(),
         committed: &pass.declared.settings,
-        holder: &holder,
+        unheld: &unheld,
     };
     let mut barred = None;
     let admit = || {
-        allowed(shared, pass, used).map_err(|why| {
+        may_create(shared, pass, used).map_err(|why| {
             barred = Some(why);
             Unmade::Refused
         })
     };
-    let made = Box::pin(create_for_issue(shared, new, admit)).await;
+    let made = Box::pin(create_for_pickup(shared, new, admit)).await;
     if let Some(why) = barred {
-        done.report.started.pop();
+        forget(&mut done.report, session);
         return match why {
             Barred::Stop(stop) => Err(stop),
             Barred::Full => {
-                report::leave_out(&mut done.report, named, LeftOutReason::OverLimit);
+                over_limit(&mut done.report, named);
                 Ok(true)
             }
         };
     }
     if let Err(unmade) = made {
-        return not_made(shared, pass, done, named, workspace, unmade);
+        return not_made(shared, pass, done, named, (workspace, session), unmade);
     }
     let root = UnattendedRoot {
         id: session,
@@ -384,11 +403,27 @@ async fn start_one(
             pickup: true,
         },
         picked: picked.clone(),
-        title: identifier,
-        message,
+        title,
+        message: first_message(&pass.declared.prompt, &linked),
     };
     let started = open_session(shared, pass, root, used).await;
-    let (state, stopped) = match started {
+    let (state, stopped) = opened(pass, workspace, started, done);
+    set_state(&mut done.report, session, &state);
+    save(shared, pass, done)?;
+    view::push(shared, pass.project);
+    stopped
+}
+
+/// How the start of the Session in `workspace` stands after [`open_session`]
+/// answered `started`, and whether the pass goes on, its place used up. What
+/// failed is noted in `done`.
+fn opened(
+    pass: &Pass,
+    workspace: WorkspaceId,
+    started: Result<Result<(), Failure>, Barred>,
+    done: &mut Done,
+) -> (PickedUpState, Result<bool, Stop>) {
+    match started {
         Ok(Ok(())) => (PickedUpState::Started, Ok(true)),
         Ok(Err(failure)) => {
             tracing::warn!(project = %pass.project, %workspace, ?failure, "couldn't start a pickup's Session");
@@ -405,11 +440,29 @@ async fn start_one(
             let why = StartProblem::Interrupted;
             (PickedUpState::NotStarted { why }, stopped)
         }
-    };
-    set_state(&mut done.report, session, state);
-    save(shared, pass, done)?;
-    view::push(shared, pass.project);
-    stopped
+    }
+}
+
+/// Whether no Workspace holds one of `issues` for `pass`'s block.
+///
+/// # Errors
+///
+/// [`Unmade::Taken`] with the Workspace that holds each, in their order, and
+/// [`Unmade::Unsure`] when that can't be told.
+fn unheld(shared: &Shared, pass: &Pass, issues: &[LinkedIssue]) -> Result<(), Unmade> {
+    let taken = taken::blocking(shared, pass.project, pass.automation, &pass.declared.issues)
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't tell whether a Workspace holds a ready issue");
+            Unmade::Unsure
+        })?;
+    let holders: Vec<_> = issues
+        .iter()
+        .map(|issue| taken.holder(&issue.tracker, &issue.url))
+        .collect();
+    if holders.iter().any(Option::is_some) {
+        return Err(Unmade::Taken(holders));
+    }
+    Ok(())
 }
 
 /// Starts `root`, the Session of `pass` in the Workspace just made, with `used`
@@ -446,9 +499,10 @@ async fn open_session(
     }
 }
 
-/// Reports why the Workspace of `issue` wasn't made. One that was recorded
-/// before the failure stays, so its issue shows as not started, with no detail
-/// that could quote the issue's title.
+/// Reports why the Workspace of `issues`, one issue or a batch, wasn't made. One
+/// that was recorded before the failure stays, so its issues show as not
+/// started, with no detail that could quote an issue's title. When a Workspace
+/// holds one of a batch by now, the others wait for the next run.
 ///
 /// # Returns
 ///
@@ -456,51 +510,75 @@ async fn open_session(
 ///
 /// # Errors
 ///
-/// [`Stop::Failed`] when it couldn't be told whether a Workspace holds the
-/// issue.
+/// [`Stop::Failed`] when it couldn't be told whether a Workspace holds one of
+/// the issues.
 fn not_made(
     shared: &Shared,
     pass: &Pass,
     done: &mut Done,
-    issue: PickupIssue,
-    workspace: WorkspaceId,
+    issues: Vec<PickupIssue>,
+    (workspace, session): (WorkspaceId, SessionId),
     unmade: Unmade,
 ) -> Result<bool, Stop> {
     if shared.state.records().workspaces.contains_key(&workspace) {
         done.fail(|| "couldn't finish a Workspace".to_owned());
-        if let Some(picked) = done.report.started.last_mut() {
-            picked.state = PickedUpState::NotStarted {
-                why: StartProblem::Failed {
-                    failure: Failure::Internal,
-                },
-            };
-        }
+        let failure = Failure::Internal;
+        let why = StartProblem::Failed { failure };
+        set_state(
+            &mut done.report,
+            session,
+            &PickedUpState::NotStarted { why },
+        );
         return Ok(true);
     }
-    done.report.started.pop();
+    forget(&mut done.report, session);
     Ok(match unmade {
-        Unmade::Taken(holder) => {
-            let reason = LeftOutReason::Taken { workspace: holder };
-            report::leave_out(&mut done.report, issue, reason);
+        Unmade::Taken(holders) => {
+            for (issue, holder) in issues.into_iter().zip(holders) {
+                let reason = holder.map_or(LeftOutReason::OverLimit, |workspace| {
+                    LeftOutReason::Taken { workspace }
+                });
+                report::leave_out(&mut done.report, issue, reason);
+            }
             false
         }
         Unmade::Refused => false,
         Unmade::Unsure => return Err(Stop::Failed(STORE_FAILED.to_owned())),
         Unmade::Failed(failure) => {
+            let identifiers: Vec<_> = issues.iter().map(|issue| &issue.identifier).collect();
             tracing::warn!(
                 project = %pass.project,
-                issue = %issue.identifier,
+                issues = ?identifiers,
                 "couldn't create a pickup's Workspace"
             );
             done.fail(|| "couldn't create a Workspace".to_owned());
-            report::leave_out(
-                &mut done.report,
-                issue,
-                LeftOutReason::NotCreated { failure },
-            );
+            for issue in issues {
+                let failure = failure.clone();
+                let reason = LeftOutReason::NotCreated { failure };
+                report::leave_out(&mut done.report, issue, reason);
+            }
             true
         }
     })
+}
+
+/// [`allowed`], for a Workspace about to be made: a batch block also makes none
+/// while a Session it started is at work, so issues that come in meanwhile wait
+/// to be taken together (ADR 0281).
+///
+/// # Errors
+///
+/// What [`allowed`] fails with, and [`Barred::Full`] for such a Session.
+fn may_create(shared: &Shared, pass: &Pass, used: usize) -> Result<(), Barred> {
+    allowed(shared, pass, used)?;
+    let own = |picked: &PickedSession| {
+        (picked.by.project, picked.by.automation) == (pass.project, pass.automation)
+            && at_work(shared, picked.session)
+    };
+    if pass.declared.batch && picked_sessions(shared).iter().any(own) {
+        return Err(Barred::Full);
+    }
+    Ok(())
 }
 
 /// Asks [`permit`] for the block and the Issue links this pass began with, and
@@ -575,14 +653,24 @@ fn store_failed(error: StoreError) -> Stop {
     Stop::Failed(STORE_FAILED.to_owned())
 }
 
-/// Sets how the start of `session` stands in `report`.
-fn set_state(report: &mut PickupReport, session: SessionId, state: PickedUpState) {
-    if let Some(picked) = report
-        .started
-        .iter_mut()
-        .find(|picked| picked.session == session)
-    {
-        picked.state = state;
+/// Sets how the start of `session` stands in `report`, for each of its issues.
+fn set_state(report: &mut PickupReport, session: SessionId, state: &PickedUpState) {
+    for picked in &mut report.started {
+        if picked.session == session {
+            picked.state = state.clone();
+        }
+    }
+}
+
+/// Takes the start of `session` out of `report`, with each of its issues.
+fn forget(report: &mut PickupReport, session: SessionId) {
+    report.started.retain(|picked| picked.session != session);
+}
+
+/// Adds `issues` to `report`, left out because no place was free.
+fn over_limit(report: &mut PickupReport, issues: impl IntoIterator<Item = PickupIssue>) {
+    for issue in issues {
+        report::leave_out(report, issue, LeftOutReason::OverLimit);
     }
 }
 
@@ -611,15 +699,20 @@ fn issue_source(tracker: &Tracker) -> IssueSource {
     }
 }
 
-/// The Session's first message: the prompt and the issue's page, with the
-/// issue attached. Neither holds its title, so a Linear page is cut after the
+/// The Session's first message: the prompt and each issue's page, with the
+/// issues attached. None holds a title, so a Linear page is cut after the
 /// identifier.
-fn first_message(prompt: &str, tracker: &Tracker, url: &str) -> Message {
-    let page = page(tracker, url);
+fn first_message(prompt: &str, issues: &[LinkedIssue]) -> Message {
+    let pages = issues
+        .iter()
+        .map(|issue| (&issue.tracker, page(&issue.tracker, &issue.url)));
+    let text: Vec<&str> = std::iter::once(prompt.trim())
+        .chain(pages.clone().map(|(_, page)| page))
+        .collect();
     Message {
-        text: format!("{} {page}", prompt.trim()),
-        tray: crate::integrations::trackers::link(tracker, page)
-            .into_iter()
+        text: text.join(" "),
+        tray: pages
+            .filter_map(|(tracker, page)| crate::integrations::trackers::link(tracker, page))
             .collect(),
         ..Message::default()
     }

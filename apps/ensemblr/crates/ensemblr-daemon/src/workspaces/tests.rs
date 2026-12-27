@@ -658,6 +658,7 @@ async fn startup_repairs_only_names_the_user_never_set() {
             base: None,
             source,
             column: BoardColumn::InProgress,
+            issues: Vec::new(),
         };
         let mut events = vec![event];
         if let Some(by) = by {

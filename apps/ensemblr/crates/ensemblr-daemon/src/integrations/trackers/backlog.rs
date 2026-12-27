@@ -11,6 +11,7 @@ use ensemblr_core::integrations::{
     IssueContainer, IssueState, LinearProjectRef, LinearTeamId, TeamRef, TrackerIssue, TrackerKey,
     takers, teams_named,
 };
+use ensemblr_core::review::merge::linked_issue;
 use ensemblr_protocol::{IntegrationsNotice, SourceFreshness, TrackerSource};
 
 use super::Taken;
@@ -130,7 +131,9 @@ pub(crate) fn compute(shared: &Shared, scopes: &[Taker]) -> Snapshot {
         });
     let known: HashSet<ProjectId> = scopes.iter().map(|taker| taker.project).collect();
     sources.retain(|project, _| known.contains(project));
-    let taken = Taken::of(shared, |_| true);
+    let taken = Taken::of(shared, |workspace| {
+        linked_issue(&workspace.source).into_iter().collect()
+    });
     let mut issues = HashMap::new();
     let github = rows
         .into_iter()

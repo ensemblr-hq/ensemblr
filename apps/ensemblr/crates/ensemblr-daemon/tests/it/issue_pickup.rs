@@ -1,6 +1,7 @@
 //! Issue pickup from end to end (ADR 0275): a due run asks each tracker for
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
+mod batch;
 mod names;
 mod picks;
 mod repository;

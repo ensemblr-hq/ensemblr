@@ -35,6 +35,7 @@ fn with_pickup(was: &PickupSettings, issues: &str) -> PickupSettings {
                 issues: issues.to_owned(),
                 prompt: "/go".to_owned(),
                 max_active: PickupLimit::DEFAULT,
+                batch: false,
             },
         },
     );

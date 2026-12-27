@@ -251,12 +251,14 @@ fn verified(
             issues,
             prompt,
             max_active,
+            batch,
         } => {
             let settings = cached.settings.ok_or(Refused::Unknown)?;
             Verified::Pickup(Box::new(Declared {
                 issues,
                 prompt,
                 max_active,
+                batch,
                 approved,
                 fingerprint: fingerprint.ok_or(Refused::Unknown)?,
                 links: Links::over(&picked, &settings),

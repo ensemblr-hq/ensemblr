@@ -375,7 +375,7 @@ async fn open_silent(fixture: &Fixture, workspace: WorkspaceId, id: SessionId) {
 }
 
 /// A start of issue `number` that was under way.
-fn entry(number: u64, workspace: WorkspaceId, session: SessionId) -> PickedUp {
+pub(super) fn entry(number: u64, workspace: WorkspaceId, session: SessionId) -> PickedUp {
     PickedUp {
         issue: PickupIssue {
             source: IssueSource::Github,
@@ -389,7 +389,7 @@ fn entry(number: u64, workspace: WorkspaceId, session: SessionId) -> PickedUp {
 }
 
 /// Records a run of `build` that a daemon left running with `started`.
-fn leave_running(fixture: &Fixture, started: Vec<PickedUp>) -> AutomationRunId {
+pub(super) fn leave_running(fixture: &Fixture, started: Vec<PickedUp>) -> AutomationRunId {
     let run = AutomationRunView {
         id: AutomationRunId::from_uuid(uuid::Uuid::now_v7()),
         automation: name("build"),
@@ -410,7 +410,7 @@ fn leave_running(fixture: &Fixture, started: Vec<PickedUp>) -> AutomationRunId {
 }
 
 /// The run `id` of `build` as the store holds it, with its report.
-fn stored(fixture: &Fixture, id: AutomationRunId) -> AutomationRunView {
+pub(super) fn stored(fixture: &Fixture, id: AutomationRunId) -> AutomationRunView {
     let store = fixture.shared.state.store();
     let mut run = store::run(&store, fixture.project, name("build"), Some(id))
         .unwrap()
@@ -545,12 +545,12 @@ async fn this_environments_limit_wins_over_max_active_and_changes_no_file() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_changed_marker_or_prompt_turns_it_off_and_a_changed_interval_or_limit_does_not() {
+async fn a_changed_marker_or_prompt_turns_it_off_and_a_changed_interval_limit_or_batch_does_not() {
     let fixture = picking(PICKUP).await;
     fixture.enable_declared("build").await;
 
     fixture.merge(
-        "[automations.build]\nevery = \"2h\"\nissues = \"Ready\"\nprompt = \"/build\"\nmax_active = 5\n",
+        "[automations.build]\nevery = \"2h\"\nissues = \"Ready\"\nprompt = \"/build\"\nmax_active = 5\nbatch = true\n",
     );
     fixture.refresh().await;
     assert_eq!(fixture.view("build").await.state, AutomationState::On);

@@ -141,6 +141,7 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
                 duplicate: false,
             },
             column: BoardColumn::default(),
+            issues: Vec::new(),
         })
         .unwrap(),
     ];

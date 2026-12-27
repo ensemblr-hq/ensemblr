@@ -467,6 +467,7 @@ mod tests {
                 duplicate: false,
             },
             column: BoardColumn::default(),
+            issues: Vec::new(),
         }
     }
 

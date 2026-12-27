@@ -8,13 +8,13 @@ use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
 use ensemblr_protocol::PickedUpState;
 
-use super::{at_work, hold, picked_sessions, report};
+use super::{at_work, hold, issues_of, picked_sessions, report};
 use crate::integrations::trackers::Taken;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
 /// The issues live Workspaces block for `automation` of `project`, whose ready
-/// marker is `marker`.
+/// marker is `marker`: a batch's Workspace blocks each issue of the batch.
 ///
 /// A Workspace another block of the Project made stops blocking once its
 /// pickup Session is no longer at work, or when that block's report says its
@@ -55,10 +55,15 @@ pub(super) fn blocking(
     let with_session: HashSet<WorkspaceId> = picked.iter().map(|picked| picked.workspace).collect();
     Ok(Taken::of(shared, |workspace| {
         let id = workspace.id;
-        if with_session.contains(&id) {
+        let blocks = if with_session.contains(&id) {
             !handed_on.contains(&id)
         } else {
             !unstarted.contains(&id)
+        };
+        if blocks {
+            issues_of(workspace)
+        } else {
+            Vec::new()
         }
     }))
 }

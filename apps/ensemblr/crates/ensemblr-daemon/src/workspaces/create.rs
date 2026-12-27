@@ -19,7 +19,7 @@ use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, Wor
 mod issue;
 mod place;
 mod request_head;
-pub(crate) use issue::{IssueWorkspace, Unmade, create_for_issue};
+pub(crate) use issue::{PickupWorkspace, Unmade, create_for_pickup};
 use place::{Placing, place};
 mod resolve;
 
@@ -124,6 +124,7 @@ pub(crate) fn adopt(
             duplicate: false,
         },
         column: BoardColumn::InProgress,
+        issues: Vec::new(),
     };
     let made = Made {
         path: path.to_owned(),
@@ -131,10 +132,8 @@ pub(crate) fn adopt(
         branch,
         cut: false,
     };
-    insert(shared, id, &event, &made, settings::read(path), &|_| {
-        Ok(None)
-    })
-    .map_err(Unmade::failure)?;
+    insert(shared, id, &event, &made, settings::read(path), &|_| Ok(()))
+        .map_err(Unmade::failure)?;
     workspaces::publish(shared, id);
     Ok(id)
 }
@@ -228,7 +227,7 @@ pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Re
         &root,
         plan,
         made,
-        (&|_| Ok(None), || Ok(())),
+        (&|_| Ok(()), || Ok(())),
     )
     .await
     .map_err(Unmade::failure)
@@ -399,22 +398,21 @@ async fn make(
 /// * `root` - the Project's clone.
 /// * `plan` - what the creation resolved.
 /// * `made` - the worktree git made.
-/// * `holder` - the Workspace that holds the source already, if one does.
+/// * `unheld` - whether no Workspace holds what it is made for already.
 /// * `admit` - asked right before the record, under the Project's lock, so no
 ///   git another creation runs there comes in between.
 ///
 /// # Errors
 ///
 /// [`Unmade`] when the Workspace can't be named or recorded, its Project is
-/// gone, or `holder` names another or can't tell; the worktree is rolled back
-/// then.
+/// gone, or `unheld` says no; the worktree is rolled back then.
 async fn finish(
     shared: &Arc<Shared>,
     (id, project): (WorkspaceId, ProjectId),
     root: &Path,
     plan: Creation,
     made: Made,
-    (holder, admit): (Holder<'_>, impl FnOnce() -> Result<(), Unmade>),
+    (unheld, admit): (Unheld<'_>, impl FnOnce() -> Result<(), Unmade>),
 ) -> Result<Response, Unmade> {
     let Creation {
         explicit,
@@ -448,11 +446,12 @@ async fn finish(
         base,
         source: resolved.source,
         column: BoardColumn::default(),
+        issues: resolved.issues,
     };
     let recorded = {
         let git_lock = shared.state.project_lock(project);
         let _held = git_lock.lock().await;
-        admit().and_then(|()| insert(shared, id, &event, &made, worktree_settings, holder))
+        admit().and_then(|()| insert(shared, id, &event, &made, worktree_settings, unheld))
     };
     if let Err(failure) = recorded {
         roll_back(shared, root, &made.path, made.cut.then_some(&made.branch)).await;
@@ -561,9 +560,9 @@ fn name_for(
     ))
 }
 
-/// Which Workspace holds a source already, asked as a Workspace of it is about
-/// to be made; [`Unmade::Unsure`] when that can't be told.
-type Holder<'a> = &'a (dyn Fn(&Shared) -> Result<Option<WorkspaceId>, Unmade> + Send + Sync);
+/// Whether no Workspace holds what one is about to be made for: else it fails
+/// with [`Unmade::Taken`], or with [`Unmade::Unsure`] when that can't be told.
+type Unheld<'a> = &'a (dyn Fn(&Shared) -> Result<(), Unmade> + Send + Sync);
 
 /// Records the new Workspace with its place and port, and adds it to the
 /// records.
@@ -578,14 +577,13 @@ type Holder<'a> = &'a (dyn Fn(&Shared) -> Result<Option<WorkspaceId>, Unmade> + 
 /// * `event` - its `Created` event.
 /// * `made` - the worktree it lives in.
 /// * `worktree_settings` - the settings the worktree holds.
-/// * `holder` - asked under [`PORT_CHOICE`], which every creation passes, so
-///   two can't both be recorded for one source.
+/// * `unheld` - asked under [`PORT_CHOICE`], which every creation passes, so
+///   two can't both be recorded for one issue.
 ///
 /// # Errors
 ///
-/// [`Unmade::Taken`] when `holder` names a Workspace, and what it fails with;
-/// [`Failure::UnknownProject`] when the Project is no longer in the records,
-/// [`Failure::Internal`] when every port is taken or the event doesn't fold,
+/// What `unheld` fails with; [`Failure::UnknownProject`] when the Project is no
+/// longer in the records, [`Failure::Internal`] when every port is taken or the event doesn't fold,
 /// and a storage failure. Nothing is recorded then.
 fn insert(
     shared: &Shared,
@@ -593,12 +591,10 @@ fn insert(
     event: &WorkspaceEvent,
     made: &Made,
     worktree_settings: ensemblr_core::settings::Parsed,
-    holder: Holder<'_>,
+    unheld: Unheld<'_>,
 ) -> Result<(), Unmade> {
     let _choosing = crate::state::lock(&PORT_CHOICE);
-    if let Some(held) = holder(shared)? {
-        return Err(Unmade::Taken(held));
-    }
+    unheld(shared)?;
     let port = free_port(shared, id, None)?;
     let place = WorkspacePlace {
         path: made.path.clone(),

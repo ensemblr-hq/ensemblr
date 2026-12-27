@@ -1,8 +1,9 @@
-//! Which Tracker issues a live Workspace was created from: what the Backlog
-//! leaves out, and what issue pickup never starts twice (ADR 0271, 0275).
+//! Which Tracker issues a live Workspace was created for: what the Backlog
+//! leaves out, and what issue pickup never starts twice (ADR 0271, 0275, 0281).
 
 use ensemblr_core::forge::ForgeIssue;
 use ensemblr_core::integrations::{KaneoIssueRef, LinearIssueId, LinearOrganizationId, TrackerKey};
+use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::{Lifecycle, Source, Tracker, Workspace, WorkspaceId};
 
 use crate::shared::Shared;
@@ -69,29 +70,29 @@ impl IssueId {
 pub(crate) struct Taken(Vec<(WorkspaceId, IssueId)>);
 
 impl Taken {
-    /// The issues of the live Workspaces of `shared` that `counts` keeps.
-    /// `counts` runs with no lock held, so it may read the records itself.
-    pub(crate) fn of(shared: &Shared, counts: impl Fn(&Workspace) -> bool) -> Self {
+    /// The issues the live Workspaces of `shared` hold, as `held` names each
+    /// one's. `held` is asked about a Workspace linked to an issue or made for a
+    /// batch, with no lock held, so it may read the records itself.
+    pub(crate) fn of(shared: &Shared, held: impl Fn(&Workspace) -> Vec<LinkedIssue>) -> Self {
         let live: Vec<Workspace> = shared
             .state
             .records()
             .workspaces
             .values()
             .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-            .filter(|entry| matches!(entry.workspace.source, Source::Issue { .. }))
+            .filter(|entry| {
+                matches!(entry.workspace.source, Source::Issue { .. })
+                    || !entry.workspace.issues.is_empty()
+            })
             .map(|entry| entry.workspace.clone())
             .collect();
-        Self(
-            live.iter()
-                .filter(|workspace| counts(workspace))
-                .filter_map(|workspace| {
-                    let Source::Issue { url, tracker, .. } = &workspace.source else {
-                        return None;
-                    };
-                    IssueId::of(tracker, url).map(|issue| (workspace.id, issue))
-                })
-                .collect(),
-        )
+        let issues = live.iter().flat_map(|workspace| {
+            held(workspace)
+                .into_iter()
+                .filter_map(|issue| IssueId::of(&issue.tracker, &issue.url))
+                .map(|issue| (workspace.id, issue))
+        });
+        Self(issues.collect())
     }
 
     /// The Workspace that holds the issue `tracker` names at `url`.
