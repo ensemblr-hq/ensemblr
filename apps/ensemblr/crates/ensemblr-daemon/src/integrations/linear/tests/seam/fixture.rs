@@ -229,6 +229,13 @@ impl Fake {
             pair.0.rate_limit(10_000);
         }
     }
+    /// Lists the requests the first Kaneo instance was asked for.
+    pub(super) fn kaneo_requests(&self) -> Vec<String> {
+        match self {
+            Self::Linear(_) => Vec::new(),
+            Self::Kaneo(pair) => pair.0.requests(),
+        }
+    }
     /// Counts the relation reads the first Kaneo organization was asked for.
     pub(super) fn relation_reads(&self) -> usize {
         match self {
