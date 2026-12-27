@@ -391,7 +391,7 @@
 				},
 				"dictation": {
 					"type": "object",
-					"description": "Voice dictation for the composer. A speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142, 0288).",
+					"description": "Voice dictation for the composer. A speech model downloads to this machine and transcribes there; audio never leaves it (ADR 0142, 0289).",
 					"additionalProperties": false,
 					"properties": {
 						"baseUrl": {

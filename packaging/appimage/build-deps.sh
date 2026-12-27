@@ -38,7 +38,7 @@ packages=(
     libclang-dev
     libpipewire-0.3-dev
     libspa-0.2-dev
-    # Dictation (ADR 0027, 0288): transcribe-cpp-sys builds transcribe.cpp
+    # Dictation (ADR 0027, 0289): transcribe-cpp-sys builds transcribe.cpp
     # from source with CMake and build-essential's g++.
     cmake
 )

@@ -12,7 +12,7 @@ license = "Apache-2.0"
 ensemblr-base.workspace = true
 thiserror.workspace = true
 
-# The model download and transcribe.cpp (ADR 0027, 0142, 0288), on Linux and macOS.
+# The model download and transcribe.cpp (ADR 0027, 0142, 0289), on Linux and macOS.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 sha2.workspace = true
 ureq.workspace = true

@@ -1,6 +1,6 @@
-//! Dictation (ADR 0142, 0288): the app records the microphone and the
+//! Dictation (ADR 0142, 0289): the app records the microphone and the
 //! daemon keeps the speech models, downloads them and transcribes what the
-//! app recorded with the selected one, on this Machine. Rides [`crate::Request::Dictation`]
+//! app recorded with the one the dictation began on, on this Machine. Rides [`crate::Request::Dictation`]
 //! (`{"type":"dictation","dictation":"status"}`), answered with
 //! [`crate::Response::Dictation`] or [`crate::Response::Transcribed`].
 
@@ -37,11 +37,17 @@ pub enum DictationRequest {
         /// The model to delete.
         model: SpeechModelId,
     },
-    /// Loads the selected model into memory ahead of a transcription, as a
-    /// recording starts → `Done`. A failure shows when it transcribes.
-    Prepare,
-    /// What `audio` says, as the selected model hears it → `Transcribed`.
+    /// Loads `model` into memory ahead of a transcription, as a recording
+    /// starts → `Done`. A failure shows when it transcribes.
+    Prepare {
+        /// The model the dictation began on.
+        model: SpeechModelId,
+    },
+    /// What `audio` says, as `model` hears it → `Transcribed`.
     Transcribe {
+        /// The model the dictation began on, which the setting may no longer
+        /// name.
+        model: SpeechModelId,
         /// One recording, mono at [`AUDIO_RATE`], as [`encode_audio`]
         /// writes it.
         audio: String,
@@ -51,7 +57,8 @@ pub enum DictationRequest {
 /// Where dictation stands on this Machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictationStatus {
-    /// The model `app.dictation.speechModel` names, which transcribes.
+    /// The model `app.dictation.speechModel` names, which a new dictation
+    /// begins on.
     pub selected: SpeechModelId,
     /// Every model, in [`SpeechModelId::ALL`]'s order.
     pub models: [ModelStatus; SpeechModelId::ALL.len()],
@@ -267,6 +274,7 @@ mod tests {
     fn five_minutes_of_audio_fit_in_one_frame() {
         let five_minutes = vec![0.25; 16_000 * 300];
         let request = Request::Dictation(DictationRequest::Transcribe {
+            model: SpeechModelId::CohereTranscribe2Nano,
             audio: encode_audio(&five_minutes),
         });
         let length = serde_json::to_vec(&request).unwrap().len();

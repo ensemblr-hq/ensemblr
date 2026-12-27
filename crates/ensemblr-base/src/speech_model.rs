@@ -1,4 +1,4 @@
-//! The speech model dictation transcribes with (ADR 0288).
+//! The speech model dictation transcribes with (ADR 0289).
 
 /// Which speech model turns dictation into text. With the `serde` feature it
 /// is written as its [`SpeechModelId::word`].

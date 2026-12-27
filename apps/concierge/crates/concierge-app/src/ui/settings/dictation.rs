@@ -1,4 +1,4 @@
-//! The Dictation section of the General pane (ADR 0288): one row that picks
+//! The Dictation section of the General pane (ADR 0289): one row that picks
 //! the speech model. Only where Concierge dictates itself, so not on macOS.
 
 use ensemblr_base::SpeechModelId;

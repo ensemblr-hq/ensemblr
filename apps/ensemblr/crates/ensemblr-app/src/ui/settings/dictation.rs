@@ -1,4 +1,4 @@
-//! Settings › Integrations › Dictation (ADR 0142, 0288): the microphone's
+//! Settings › Integrations › Dictation (ADR 0142, 0289): the microphone's
 //! switch, the choice of speech model, then a row per model: whether it's
 //! downloaded, its download's progress and what went wrong, with Download,
 //! Resume, Cancel, Remove or Try again. The daemon keeps the models; these
@@ -92,7 +92,7 @@ fn model_row(model: SpeechModelId, dictation: &Entity<DictationModel>, cx: &App)
             button: None,
             below: None,
         },
-        Some(status) => shown(status.of(model), dictation, cx),
+        Some(status) => shown(status.of(model), model == status.selected, dictation, cx),
     };
     let control = div().flex_none().children(shown.button).into_any_element();
     let below = v_flex()
@@ -110,8 +110,14 @@ fn model_row(model: SpeechModelId, dictation: &Entity<DictationModel>, cx: &App)
 }
 
 /// What `status` puts in its model's row, its buttons acting on
-/// `dictation`.
-fn shown(status: ModelStatus, dictation: &Entity<DictationModel>, cx: &App) -> Shown {
+/// `dictation`. Only the `selected` model's Download or Resume is filled, so
+/// the card has one primary button.
+fn shown(
+    status: ModelStatus,
+    selected: bool,
+    dictation: &Entity<DictationModel>,
+    cx: &App,
+) -> Shown {
     let (model, size) = (status.id, status.size);
     match status.state {
         SpeechModel::Unavailable { why } => Shown {
@@ -124,7 +130,7 @@ fn shown(status: ModelStatus, dictation: &Entity<DictationModel>, cx: &App) -> S
             button: Some(button(
                 "dictation-model-download",
                 words::DOWNLOAD.get(),
-                true,
+                selected,
                 model,
                 dictation,
             )),
@@ -135,7 +141,7 @@ fn shown(status: ModelStatus, dictation: &Entity<DictationModel>, cx: &App) -> S
             button: Some(button(
                 "dictation-model-resume",
                 words::RESUME.get(),
-                true,
+                selected,
                 model,
                 dictation,
             )),

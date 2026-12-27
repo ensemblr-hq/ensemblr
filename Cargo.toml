@@ -363,7 +363,7 @@ unicode-normalization = "0.1.26"
 # Core only parses and formats ids, so no default features and no randomness.
 # A crate that generates ids turns on `v4` or `v7` itself.
 uuid = { version = "1.27.0", default-features = false, features = ["std"] }
-# Dictation (ADR 0027, 0142, 0288). transcribe.cpp, built from source by
+# Dictation (ADR 0027, 0142, 0289). transcribe.cpp, built from source by
 # transcribe-cpp-sys with CMake and a C++ compiler; CPU only, so no GPU
 # toolkit. `.cargo/config.toml` pins the instruction set it is built for.
 transcribe-cpp = { version = "=0.6.0", default-features = false }

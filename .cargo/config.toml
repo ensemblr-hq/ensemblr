@@ -2,7 +2,7 @@
 # Rust code that ships inside the Mac app targets the app's minimum macOS
 # (ADR 0002). Ignored on every other platform.
 MACOSX_DEPLOYMENT_TARGET = "14.0"
-# transcribe.cpp's GGML, for dictation (ADR 0027, 0288). transcribe-cpp-sys
+# transcribe.cpp's GGML, for dictation (ADR 0027, 0289). transcribe-cpp-sys
 # hands TRANSCRIBE_CMAKE_ARGS to CMake. Left alone, its build leaves Linux at
 # GGML's default, the build machine's own CPU (-march=native), and a release
 # built on a newer machine crashes on an older one. Instead it targets AVX2,

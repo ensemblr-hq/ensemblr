@@ -7,7 +7,7 @@
 //!
 //! - [`Dictation`] owns one speech model: whether it's on disk, the download
 //!   that puts it there, and the loaded model, loaded once and reused by
-//!   transcribe.cpp (ADR 0288). [`Dictation::transcribe`] turns audio into
+//!   transcribe.cpp (ADR 0289). [`Dictation::transcribe`] turns audio into
 //!   text.
 //! - [`Capture`] is one take from the default microphone, into memory:
 //!   `PipeWire` on Linux, Core Audio on macOS, with a live input level.

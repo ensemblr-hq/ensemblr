@@ -1,6 +1,6 @@
 # Dictation runs in the Linux UI, with whisper.cpp on the device
 
-Amended by ADR 0288: transcribe.cpp replaces whisper.cpp, Cohere Transcribe 2 Nano is the default model and Whisper base.en stays as a choice.
+Amended by ADR 0289: transcribe.cpp replaces whisper.cpp, Cohere Transcribe 2 Nano is the default model and Whisper base.en stays as a choice.
 
 Partly superseded by ADR 0142 for Ensemblr. Ensemblr dictates on Linux and macOS: its app records, through PipeWire or Core Audio, and its daemon keeps this model and transcribes. `ensemblr-dictation` now records on macOS too. Concierge still dictates in its Linux UI as below, and leaves macOS to the system. The text below is kept as the record of the earlier decision.
 

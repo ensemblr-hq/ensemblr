@@ -1,4 +1,4 @@
-//! [`Client`]'s dictation (ADR 0142, 0288): the app records, the daemon
+//! [`Client`]'s dictation (ADR 0142, 0289): the app records, the daemon
 //! keeps the speech models and transcribes.
 
 use ensemblr_protocol::{
@@ -55,29 +55,31 @@ impl Client {
         self.dictation(DictationRequest::Remove { model }).await
     }
 
-    /// Asks the daemon to load the speech model while the user speaks, and
-    /// returns once it has taken the request.
+    /// Asks the daemon to load `model` while the user speaks, and returns
+    /// once it has taken the request.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached.
-    pub async fn prepare_dictation(&self) -> Result<(), ClientError> {
-        self.done(Request::Dictation(DictationRequest::Prepare))
+    pub async fn prepare_dictation(&self, model: SpeechModelId) -> Result<(), ClientError> {
+        self.done(Request::Dictation(DictationRequest::Prepare { model }))
             .await
     }
 
-    /// What `samples`, mono at 16 kHz, say.
+    /// What `samples`, mono at 16 kHz, say, as `model` hears them.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] carrying `Failure::Dictation` when the recording
     /// held no words or couldn't be transcribed.
-    pub async fn transcribe(&self, samples: &[f32]) -> Result<String, ClientError> {
+    pub async fn transcribe(
+        &self,
+        model: SpeechModelId,
+        samples: &[f32],
+    ) -> Result<String, ClientError> {
         let audio = encode_audio(samples);
-        match self
-            .request(Request::Dictation(DictationRequest::Transcribe { audio }))
-            .await?
-        {
+        let request = DictationRequest::Transcribe { model, audio };
+        match self.request(Request::Dictation(request)).await? {
             Response::Transcribed { text } => Ok(text),
             _ => Err(ClientError::Unexpected),
         }

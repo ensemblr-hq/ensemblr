@@ -104,7 +104,7 @@ let
       # `just bundle` draws the app's icon with resvg (ADR 0067).
       resvg
       # transcribe-cpp-sys builds transcribe.cpp from source with CMake, for
-      # Ensemblr's dictation on macOS (ADR 0142, 0288). The C++ compiler is
+      # Ensemblr's dictation on macOS (ADR 0142, 0289). The C++ compiler is
       # Xcode's.
       cmake
     ];

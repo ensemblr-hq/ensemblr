@@ -1,7 +1,8 @@
-//! Dictation (ADR 0142, 0288): the daemon keeps the speech models under its
+//! Dictation (ADR 0142, 0289): the daemon keeps the speech models under its
 //! data directory, downloads one when the app asks, and transcribes what the
-//! app recorded with the one `app.dictation.speechModel` names, on this
-//! Machine. The app only records. Only the selected model stays loaded.
+//! app recorded with the one the dictation began on, on this Machine. The
+//! app only records. Only the model `app.dictation.speechModel` names stays
+//! loaded.
 //!
 //! One download of each model runs at a time. Its progress lives in atomics the status
 //! reads, so the app polls `Status` while it runs rather than holding a
@@ -18,6 +19,7 @@ use ensemblr_protocol::{
     DictationProblem, DictationRequest, DictationStatus, Failure, ModelStatus, Response,
     SpeechModel, decode_audio,
 };
+use tokio::task::JoinHandle;
 
 use crate::shared::Shared;
 
@@ -247,6 +249,45 @@ fn selected(shared: &Shared) -> SpeechModelId {
     model_of(value.as_ref().and_then(serde_json::Value::as_str))
 }
 
+/// Runs `job`, which uses `model`, then calls `unload` when the model
+/// `selected` reads afterwards is another one.
+///
+/// A load or a transcription can outlast a change of the setting, and a
+/// dictation that began before one names the old model, so either may leave a
+/// model in memory that nothing else takes out until the next request.
+fn then_release<T>(
+    model: SpeechModelId,
+    job: impl FnOnce() -> T,
+    selected: impl FnOnce() -> SpeechModelId,
+    unload: impl FnOnce(),
+) -> T {
+    let done = job();
+    if selected() != model {
+        unload();
+    }
+    done
+}
+
+/// Runs `job` on `model`'s dictation, off the async threads, and releases
+/// the model as [`then_release`] does, reading the setting from `shared`.
+/// Returns the handle that yields what `job` returned.
+fn on_model<T: Send + 'static>(
+    shared: &Arc<Shared>,
+    model: SpeechModelId,
+    job: impl FnOnce(&Dictation) -> T + Send + 'static,
+) -> JoinHandle<T> {
+    let shared = Arc::clone(shared);
+    let dictation = Arc::clone(&shared.dictation.keeper(model).dictation);
+    tokio::task::spawn_blocking(move || {
+        then_release(
+            model,
+            || job(&dictation),
+            || selected(&shared),
+            || dictation.unload_model(),
+        )
+    })
+}
+
 /// `Request::Dictation` → `Dictation`, `Transcribed` or `Done`. Every
 /// request reads the selected model and unloads the others.
 ///
@@ -266,18 +307,16 @@ pub(crate) async fn handle(
         DictationRequest::Download { model } => dictations.keeper(model).start_download(),
         DictationRequest::CancelDownload { model } => dictations.keeper(model).cancel_download(),
         DictationRequest::Remove { model } => dictations.keeper(model).remove()?,
-        DictationRequest::Prepare => {
-            let dictation = Arc::clone(&dictations.keeper(selected).dictation);
-            tokio::task::spawn_blocking(move || {
+        DictationRequest::Prepare { model } => {
+            drop(on_model(shared, model, |dictation| {
                 if let Err(error) = dictation.load_model() {
                     tracing::debug!(%error, "couldn't load the speech model ahead");
                 }
-            });
+            }));
             return Ok(Response::Done);
         }
-        DictationRequest::Transcribe { audio } => {
-            let dictation = Arc::clone(&dictations.keeper(selected).dictation);
-            return transcribe(dictation, &audio).await;
+        DictationRequest::Transcribe { model, audio } => {
+            return transcribe(shared, model, &audio).await;
         }
     }
     Ok(Response::Dictation {
@@ -285,29 +324,41 @@ pub(crate) async fn handle(
     })
 }
 
-/// What `audio` says.
-async fn transcribe(dictation: Arc<Dictation>, audio: &str) -> Result<Response, Failure> {
+/// What `audio` says, as `model` hears it, run on `shared`'s dictation.
+///
+/// # Errors
+///
+/// [`Failure::Dictation`] when the audio is malformed or can't be
+/// transcribed.
+async fn transcribe(
+    shared: &Arc<Shared>,
+    model: SpeechModelId,
+    audio: &str,
+) -> Result<Response, Failure> {
     let refused = |problem| Failure::Dictation { problem };
     let samples = decode_audio(audio).ok_or(refused(DictationProblem::BadAudio))?;
-    tokio::task::spawn_blocking(move || dictation.transcribe(&samples))
-        .await
-        .map_err(|_| Failure::Internal)?
-        .map(|text| Response::Transcribed { text })
-        .map_err(|error| {
-            tracing::debug!(%error, "couldn't transcribe the recording");
-            refused(problem(&error))
-        })
+    on_model(shared, model, move |dictation| {
+        dictation.transcribe(&samples)
+    })
+    .await
+    .map_err(|_| Failure::Internal)?
+    .map(|text| Response::Transcribed { text })
+    .map_err(|error| {
+        tracing::debug!(%error, "couldn't transcribe the recording");
+        refused(problem(&error))
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::sync::Arc;
 
     use ensemblr_base::SpeechModelId;
     use ensemblr_dictation::Dictation;
     use ensemblr_protocol::{DictationProblem, SpeechModel};
 
-    use super::{Dictations, model_of, partial};
+    use super::{Dictations, model_of, partial, then_release};
 
     const COHERE: SpeechModelId = SpeechModelId::CohereTranscribe2Nano;
     const WHISPER: SpeechModelId = SpeechModelId::WhisperBaseEn;
@@ -323,6 +374,19 @@ mod tests {
         assert_eq!(model_of(None), COHERE);
         assert_eq!(model_of(Some("base.en")), COHERE);
         assert_eq!(model_of(Some("whisper-base-en")), WHISPER);
+    }
+
+    #[test]
+    fn a_job_that_outlasts_a_change_of_model_releases_the_one_it_used() {
+        let setting = Cell::new(COHERE);
+        let unloaded = Cell::new(false);
+        let release = |job: &dyn Fn()| {
+            then_release(COHERE, job, || setting.get(), || unloaded.set(true));
+            unloaded.get()
+        };
+
+        assert!(!release(&|| {}), "still selected, so it stays loaded");
+        assert!(release(&|| setting.set(WHISPER)));
     }
 
     #[test]

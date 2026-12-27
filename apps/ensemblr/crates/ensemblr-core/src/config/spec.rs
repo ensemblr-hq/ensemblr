@@ -140,7 +140,7 @@ settings! {
     /// The composer shows the microphone, which dictates on this Machine
     /// (ADR 0142).
     DictationEnabled = "app.dictation.enabled",
-    /// The speech model dictation transcribes with (ADR 0288).
+    /// The speech model dictation transcribes with (ADR 0289).
     DictationSpeechModel = "app.dictation.speechModel",
     /// Ensemblr 0.2's built-in Concierge, which the Concierge Bridge
     /// replaces (ADR 0112).

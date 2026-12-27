@@ -1,4 +1,4 @@
-//! Which speech model the user picked for dictation (ADR 0288), kept in
+//! Which speech model the user picked for dictation (ADR 0289), kept in
 //! `$XDG_CONFIG_HOME/concierge/dictation.json`, or under `~/.config`. It is
 //! the UI's own setting: dictation runs in the app and the daemon never
 //! reads it. A missing or unreadable file is the default model.
