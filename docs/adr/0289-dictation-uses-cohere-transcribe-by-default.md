@@ -10,6 +10,8 @@ Dictation had one model, Whisper base for English, run by whisper.cpp. Cohere Tr
 
 **transcribe.cpp runs both**, through the `transcribe-cpp` crate (MIT), built from source on the CPU only. It reads the whisper.cpp file we already pinned, so nobody downloads Whisper again. Cohere's file is the 8-bit GGUF from `handy-computer/cohere-transcribe-2.0-nano-gguf` (Apache-2.0), pinned by revision, size and SHA-256 like Whisper's. Cohere detects the language itself and drops "um", "uh" and false starts. Whisper is still told English.
 
+**A dictation keeps the model it started with**, in both apps: changing the choice while it downloads, records or transcribes takes effect at the next one.
+
 `whisper-rs` has left the workspace. It and `transcribe-cpp` each link a static copy of GGML, at different versions, and the linker keeps one of them without saying so.
 
 The x86-64 instruction set stays the one of ADR 0027, pinned in `.cargo/config.toml`, now through `TRANSCRIBE_CMAKE_ARGS`. Without it the build would target the build machine's processor on Linux.

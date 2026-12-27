@@ -18,3 +18,7 @@ MACOSX_DEPLOYMENT_TARGET = "14.0"
 # `force` keeps a TRANSCRIBE_CMAKE_ARGS in the caller's environment from
 # overriding these.
 TRANSCRIBE_CMAKE_ARGS = { value = "-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=OFF", force = true }
+# transcribe-cpp-sys hands CMake CMAKE_ARGS after TRANSCRIBE_CMAKE_ARGS, so
+# one inherited from the caller's environment, with -DGGML_NATIVE=ON say,
+# would undo the pins above. Empty here, whatever the caller has.
+CMAKE_ARGS = { value = "", force = true }

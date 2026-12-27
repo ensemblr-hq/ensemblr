@@ -53,5 +53,6 @@ pub(crate) fn download(
         size: model.size,
         sha256: model.sha256,
     };
-    download::download(&http::Http::new(model.url), expected, path, progress)
+    let source = http::Http::new(model.url, model.size);
+    download::download(&source, expected, path, progress)
 }

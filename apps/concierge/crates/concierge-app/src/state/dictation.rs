@@ -372,7 +372,17 @@ impl DictationModel {
 
     /// The model is in place, or the download failed. The microphone
     /// starts only while the composer that asked for it is still there.
+    ///
+    /// The cancel flag is read here again: after the last chunk nothing asks
+    /// for it while the file is hashed and loaded, so a cancel in that time
+    /// still ends in `Ok`.
     fn downloaded(&mut self, downloaded: Result<(), DictationError>, cx: &mut Context<'_, Self>) {
+        if let Phase::Downloading { progress, .. } = &self.hold.phase
+            && progress.cancelled.load(Ordering::Relaxed)
+        {
+            self.go_idle(cx);
+            return;
+        }
         match downloaded {
             Ok(()) if self.hold.owner.is_some() => self.start_recording(cx),
             Ok(()) => self.go_idle(cx),

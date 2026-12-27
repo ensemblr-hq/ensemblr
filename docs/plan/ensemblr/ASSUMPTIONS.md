@@ -4843,3 +4843,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the key shows until the agent has named the Workspace.
 - **How to undo:** `naming::beside`, called in `create_for_pickup`, the recorded branches in `workspaces::taken`, and the paragraph "Then name the Workspace" in the factory's `maintain` skill.
 - **ADR:** 0290.
+
+### 2026-12-28 · Dictation with Cohere Transcribe beside Whisper
+
+- **Decision:** the user asked for both speech models, with Cohere Transcribe 2 Nano as the default. Chosen without the user:
+  - Cohere writes in the clean style, without "um", "uh" and false starts.
+  - There's no language setting, because Cohere detects the language itself.
+  - A dictation keeps the model it started with, also while it waits for that model to download. A change takes effect at the next one.
+  - Ensemblr's setting is `app.dictation.speechModel`. `app.dictation.model` stays retired, since files from Ensemblr 0.2 hold other values there.
+  - Concierge's choice is a row in **Settings › General**.
+- **Why:** one choice of model is the only thing a user has to decide, and a recording must not move to a model that may not be on disk.
+- **Known limits:** Cohere doesn't cover Russian, and neither does the English-only Whisper.
+- **How to undo:** `run_options` in `ensemblr-dictation` for the style and language, the `model` field of each app's `DictationModel`, and `DictationSpeechModel` in `ensemblr-core`'s config.
+- **ADR:** 0289.

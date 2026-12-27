@@ -169,20 +169,27 @@ fn cut_off(error: &Error) -> Option<Transcript> {
     }
 }
 
-/// How to run the model `id` names: no timestamps; Whisper in English,
-/// Cohere detecting the language and leaving out fillers and false starts.
+/// How to run the model `id` names: Whisper in English with segment
+/// timestamps, Cohere detecting the language, leaving out fillers and false
+/// starts, without timestamps.
+///
+/// Whisper needs them for anything past its 30-second window: transcribe.cpp
+/// moves to the next window at the last segment it timed, and without
+/// timestamps moves a whole window on from wherever the decode stopped,
+/// losing most of a long recording.
 fn run_options(id: SpeechModelId) -> RunOptions {
-    let (language, transcript_style) = match id {
-        SpeechModelId::CohereTranscribe2Nano => (None, TranscriptStyle::Clean),
+    let (language, transcript_style, timestamps) = match id {
+        SpeechModelId::CohereTranscribe2Nano => (None, TranscriptStyle::Clean, TimestampKind::None),
         SpeechModelId::WhisperBaseEn => (
             Some(WHISPER_LANGUAGE.to_owned()),
             TranscriptStyle::default(),
+            TimestampKind::Segment,
         ),
     };
     RunOptions {
         language,
         transcript_style,
-        timestamps: TimestampKind::None,
+        timestamps,
         ..RunOptions::default()
     }
 }
@@ -229,11 +236,17 @@ fn clean<'a>(segments: impl Iterator<Item = &'a str>) -> String {
 
 /// Whether `segment` is wholly one annotation in brackets, parentheses or
 /// asterisks.
+///
+/// With timestamps off a segment can be the whole text, so speech between two
+/// annotations must not count: the closing mark may appear only at the end.
 fn is_annotation(segment: &str) -> bool {
     [('[', ']'), ('(', ')'), ('*', '*')]
         .iter()
-        .any(|(open, close)| {
-            segment.len() >= 2 && segment.starts_with(*open) && segment.ends_with(*close)
+        .any(|&(open, close)| {
+            segment
+                .strip_prefix(open)
+                .and_then(|rest| rest.strip_suffix(close))
+                .is_some_and(|inside| !inside.contains(close))
         })
 }
 
@@ -268,7 +281,11 @@ mod tests {
         assert_eq!(cohere.timestamps, TimestampKind::None);
         let whisper = run_options(SpeechModelId::WhisperBaseEn);
         assert_eq!(whisper.language.as_deref(), Some("en"));
-        assert_eq!(whisper.timestamps, TimestampKind::None);
+        assert_eq!(
+            whisper.timestamps,
+            TimestampKind::Segment,
+            "long recordings are lost without them"
+        );
     }
 
     #[test]
@@ -290,6 +307,17 @@ mod tests {
         );
         assert_eq!(text, "Send it (today) please.");
         assert_eq!(clean(["[BLANK_AUDIO]"].into_iter()), "");
+    }
+
+    #[test]
+    fn speech_between_two_annotations_is_kept() {
+        for said in [
+            "[music] send the report [music]",
+            "(today) or (tomorrow)",
+            "*one* more *time*",
+        ] {
+            assert_eq!(clean([said].into_iter()), said);
+        }
     }
 
     #[test]

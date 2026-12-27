@@ -283,6 +283,34 @@ fn another_composer_takes_over_a_download_whose_composer_closed(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn a_cancel_while_the_model_is_checked_and_loaded_does_not_start_the_microphone(
+    cx: &mut TestAppContext,
+) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    let progress = Arc::new(Progress::default());
+    stage(
+        &dictation,
+        Phase::Downloading {
+            progress: Arc::clone(&progress),
+            ours: true,
+        },
+        owner,
+        cx,
+    );
+
+    // The last chunk has arrived, so the download no longer asks the flag
+    // and ends well all the same.
+    progress.set(10, 10);
+    dictation.update(cx, |dictation, cx| {
+        dictation.cancel(owner, cx);
+        dictation.downloaded(Ok(()), cx);
+    });
+
+    assert!(is_idle(&dictation, cx));
+}
+
+#[gpui::test]
 fn the_words_go_to_the_composer_that_asked_while_it_is_there(cx: &mut TestAppContext) {
     let (dictation, _models) = missing_model(cx);
     let owner = composer(cx);

@@ -181,7 +181,7 @@ The pane's first section is **Dictation**. Its other sections hold Linear and se
 - **Cohere Transcribe 2 Nano**, the default: a 503 MB download. It understands Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
 - **Whisper base**: a 78 MB download, English only.
 
-Each model has a row that shows where it stands and offers **Download**, **Resume**, **Cancel**, **Remove** and **Download again**. After the download, dictation works offline.
+Each model has a row that shows where it stands and offers **Download**, **Resume**, **Cancel**, **Remove** and **Try again**. After the download, dictation works offline.
 
 Dictation records through PipeWire on Linux and Core Audio on macOS. On x86-64 computers it needs a processor with AVX, AVX2, FMA and F16C. Without them the row says **Dictation isn't available on this computer.** When it fails, the row names the cause, for example a missing microphone, an unreachable audio server, a damaged download or a full disk.
 

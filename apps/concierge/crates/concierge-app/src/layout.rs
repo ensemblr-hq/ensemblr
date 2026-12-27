@@ -432,7 +432,8 @@ mod tests {
         LayoutFile::at(path.clone()).save(1, &layout).unwrap();
 
         assert_eq!(LayoutFile::at(path.clone()).load().unwrap(), layout);
-        assert!(!path.with_extension("json.partial").exists());
+        let beside = std::fs::read_dir(path.parent().unwrap()).unwrap();
+        assert_eq!(beside.count(), 1, "no staged file is left");
     }
 
     #[test]

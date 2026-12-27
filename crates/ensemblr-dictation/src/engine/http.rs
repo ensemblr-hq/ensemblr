@@ -18,20 +18,26 @@ use crate::DictationError;
 /// connecting, sending the request and receiving the response's head.
 const CONNECT: Duration = Duration::from_secs(30);
 
-/// How long the whole body may take: 78 MiB at about 70 KiB/s. The
-/// download resumes, so a slower line gets there in more than one try. It
-/// also bounds how long a read stuck on a stalled connection keeps its
-/// thread and socket after [`IDLE`] gave up on it.
-const BODY: Duration = Duration::from_mins(20);
+/// The slowest line a model arrives on in one try, in bytes a second. The
+/// download resumes, so a slower one gets there in more than one try.
+const SLOWEST: u64 = 64 * 1024;
 
 /// How long the body may go without a single byte before the download gives
 /// up on the connection. ureq's body timeout is one budget for the whole
 /// body, so a stalled line would hold the caller, and its cancel button, for
-/// all of [`BODY`]. The next try resumes from the `.part` file.
+/// all of [`body_limit`]. The next try resumes from the `.part` file.
 const IDLE: Duration = Duration::from_secs(30);
 
 /// The most one read hands over.
 const CHUNK: usize = 64 * 1024;
+
+/// How long the whole body of a file of `size` bytes may take, at
+/// [`SLOWEST`]. It also bounds how long a read stuck on a stalled connection
+/// keeps its thread and socket after [`IDLE`] gave up on it. Returns that
+/// long.
+const fn body_limit(size: u64) -> Duration {
+    Duration::from_secs(size / SLOWEST)
+}
 
 /// Downloads from one URL.
 #[derive(Debug)]
@@ -41,7 +47,8 @@ pub(super) struct Http {
 }
 
 impl Http {
-    pub(super) fn new(url: &'static str) -> Self {
+    /// A source for the file of `size` bytes at `url`. Returns it.
+    pub(super) fn new(url: &'static str, size: u64) -> Self {
         let agent = Agent::config_builder()
             .http_status_as_error(false)
             // The checksum keeps the bytes honest either way; this keeps a
@@ -52,7 +59,7 @@ impl Http {
             .timeout_connect(Some(CONNECT))
             .timeout_send_request(Some(CONNECT))
             .timeout_recv_response(Some(CONNECT))
-            .timeout_recv_body(Some(BODY))
+            .timeout_recv_body(Some(body_limit(size)))
             .build()
             .new_agent();
         Self { url, agent }
@@ -102,7 +109,7 @@ impl Source for Http {
 /// The reads happen on a thread of their own, so a read stuck on a dead
 /// connection doesn't hold the caller. Dropping the reader lets that thread
 /// go the moment its read returns, which on a dead connection is at the
-/// latest when [`BODY`] runs out.
+/// latest when [`body_limit`] runs out.
 struct IdleReader {
     chunks: Receiver<io::Result<Vec<u8>>>,
     idle: Duration,
@@ -204,12 +211,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{Http, IdleReader, Source, starts_at};
-    use crate::DictationError;
+    use crate::{BASE_EN, COHERE_TRANSCRIBE_2_NANO, DictationError};
 
     #[test]
     fn plain_http_is_refused_before_any_connection() {
         // Port 9 is discard; the refusal comes before a socket is opened.
-        let fetched = Http::new("http://127.0.0.1:9/model.bin").fetch(0);
+        let fetched = Http::new("http://127.0.0.1:9/model.bin", 1).fetch(0);
         assert!(
             matches!(&fetched, Err(DictationError::Download(reason)) if reason.contains("https")),
             "{:?}",
@@ -232,6 +239,16 @@ mod tests {
                 }
                 read => Ok(read),
             }
+        }
+    }
+
+    #[test]
+    fn a_bigger_model_gets_longer_to_arrive() {
+        for size in [BASE_EN.size, COHERE_TRANSCRIBE_2_NANO.size] {
+            let http = Http::new("https://example.invalid/model", size);
+            let limit = http.agent.config().timeouts().recv_body.unwrap();
+            let at_70_kib = Duration::from_secs(size / (70 * 1024));
+            assert!(limit > at_70_kib, "{limit:?} for {size}");
         }
     }
 
