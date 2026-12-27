@@ -441,9 +441,19 @@ async fn register_skills(session: &mut CodexSession, settings: &SpawnSettings) {
 /// Lists the skills Codex offers in the working directory of `settings` as
 /// the session's slash commands, for the translator to load the one a
 /// message names. A Codex that can't list them still runs, with none.
+///
+/// A first answer that times out is asked for once more: a loaded machine
+/// can take longer than [`REQUEST_TIMEOUT`], and without the list every
+/// Factory command of the session is refused.
 async fn list_skills(session: &mut CodexSession, settings: &SpawnSettings) {
     let params = json!({"cwds": [settings.working_directory.to_string_lossy()]});
-    match session.call("skills/list", params, REQUEST_TIMEOUT).await {
+    let mut listed = session
+        .call("skills/list", params.clone(), REQUEST_TIMEOUT)
+        .await;
+    if matches!(listed, Err(SessionError::Timeout(_))) {
+        listed = session.call("skills/list", params, REQUEST_TIMEOUT).await;
+    }
+    match listed {
         Ok(answer) => {
             let skills = options::skills(&answer, &factory_files(&settings.skills));
             session.options.commands = skills.iter().map(options::Skill::command).collect();
