@@ -2,6 +2,8 @@
 
 Amends ADR 0205 and ADR 0206, which gave Changes a picker for the Workspace's Child worktrees and left All files on the root.
 
+Amended by ADR 0291: the picker floats with the tab's other tools over the top of its content, and sits in the tab strip only on a panel wide enough for them.
+
 The picker was an icon-only fork button on Changes, drawn only while the Workspace had a live Child worktree. It was easy to miss, and All files had none: a child's files could be reviewed as a diff but never browsed or opened as a tree. The panel's choice of worktree was already one value per Workspace, so two tabs showing two different worktrees would have been an accident, not a design.
 
 ## Decision

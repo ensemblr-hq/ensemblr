@@ -34,7 +34,7 @@ const SELECTED: u128 = 1;
 /// The Main window on the selected Workspace with every region open: its
 /// chat tabs and a Session's transcript, the right panel on Changes and
 /// the dock on a Shell.
-pub(super) fn every_region(
+pub(in crate::ui) fn every_region(
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<MainWindow>, &mut VisualTestContext) {
     cx.update(|cx| {

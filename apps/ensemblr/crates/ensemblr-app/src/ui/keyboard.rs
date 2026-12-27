@@ -8,4 +8,4 @@ mod hit_targets;
 #[cfg(test)]
 mod rows;
 #[cfg(test)]
-mod tab_order;
+pub(in crate::ui) mod tab_order;

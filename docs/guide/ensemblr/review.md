@@ -4,6 +4,8 @@ This page follows a Workspace's work from the first look at its changes to the m
 
 The right panel has four tabs: **Agents**, **All files**, **Changes** and **Checks**. Each one is also in the **View** menu, and the Workspace's review actions are in the **File** menu (the **Pull Request** and **Changes** submenus) and in the command palette.
 
+Each tab's own buttons are at the top right of the panel. In a narrow panel they float over the list, which scrolls under them. In a wide one they sit beside the tabs.
+
 ## Look at the changes
 
 ### All files

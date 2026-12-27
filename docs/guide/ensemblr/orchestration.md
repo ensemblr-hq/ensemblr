@@ -52,7 +52,7 @@ A row has three lines:
 
 Click a row to open that Session's chat tab. The row of the open tab is highlighted.
 
-A closed row is dimmed and says **Closed** where the last line would be. Click it to reopen the Session in a tab. Closed rows are hidden by default. The button at the end of the tab strip, **Show closed agents** or **Hide closed agents**, toggles them for the Workspace while the app runs. With no Session, the panel says **No agents in this Workspace yet.** With only closed ones hidden, it says **No open agents. Closed ones are hidden.**
+A closed row is dimmed and says **Closed** where the last line would be. Click it to reopen the Session in a tab. Closed rows are hidden by default. The button at the top right of the panel, **Show closed agents** or **Hide closed agents**, toggles them for the Workspace while the app runs. With no Session, the panel says **No agents in this Workspace yet.** With only closed ones hidden, it says **No open agents. Closed ones are hidden.**
 
 A Session that works in a Child worktree shows a fork mark and the worktree's name at the end of its last line. Hover the mark to see what that worktree is doing. Right-click the row for the worktree's menu, described under [Child worktrees](#child-worktrees-and-merge-back).
 

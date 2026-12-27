@@ -4856,3 +4856,14 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** Cohere doesn't cover Russian, and neither does the English-only Whisper.
 - **How to undo:** `run_options` in `ensemblr-dictation` for the style and language, the `model` field of each app's `DictationModel`, and `DictationSpeechModel` in `ensemblr-core`'s config.
 - **ADR:** 0289.
+
+### 2026-12-28 · The right panel's tools float over its content (PS-438)
+
+- **Decision:** the issue asked for floating tools and stretched tabs up to 560 px. Chosen without the user:
+  - The tools share one raised surface, rather than one each.
+  - The content starts below them and scrolls under them.
+  - The dock is a tab group of its own, so Tab still reaches it after the panel's content.
+- **Decided by the user:** the floating surface's look, and the source chip and worktree picker without an outline on it.
+- **Known limits:** the user guide's pictures of the right panel still show the tools in the tab strip.
+- **How to undo:** `strip::layout` in `model/review/strip.rs` decides where the tools go, and `parts::floating_tools` draws them.
+- **ADR:** 0291.

@@ -339,3 +339,24 @@ fn no_toast_is_placed_before_the_views_fixed_top_has_drawn(cx: &mut TestAppConte
         assert!(after.is_some_and(|top| top > 0.), "{view:?} {after:?}");
     }
 }
+
+#[gpui::test]
+fn a_dragged_right_panel_floats_its_tools_or_takes_them_into_the_strip(cx: &mut TestAppContext) {
+    use ensemblr_ui::probe;
+
+    let (_, main, cx) = crate::ui::keyboard::tab_order::every_region(cx);
+    let layout = main.read_with(cx, |main, _| main.layout().clone());
+    for (width, floats) in [(560., true), (561., false), (700., false), (320., true)] {
+        probe::clear();
+        layout.update(cx, |layout, cx| {
+            layout.update(|saved| saved.right_panel_width = Some(width), cx);
+        });
+        cx.update(|window, _| window.refresh());
+        ensemblr_ui::test_support::draw(cx);
+        assert_eq!(
+            probe::bounds("panel-tools-floating").is_some(),
+            floats,
+            "{width}"
+        );
+    }
+}

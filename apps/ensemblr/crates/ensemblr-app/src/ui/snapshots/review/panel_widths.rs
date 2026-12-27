@@ -2,12 +2,13 @@
 //! whole bar with the tools floating, narrowest and at the widest that
 //! stretches; wider, with tools that float because they don't fit the bar;
 //! and at its widest, with every tool in the bar. The rows of a scrolled
-//! list run under the tools.
+//! list run under the tools, in increased contrast too.
 
 use ensemblr_core::WorktreeName;
 use ensemblr_core::review::ChangeStatus::Modified;
 use ensemblr_core::review::DiffSource;
 use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::theme::{self, CodeTheme, Contrast, Look, Palette};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Entity, Window};
 
@@ -70,6 +71,15 @@ pub(super) fn scenes() -> Vec<Scene> {
 pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
     vec![
         Surface::both("panel-320-scrolled", long_list, Some(scroll)),
+        Surface::both(
+            "panel-320-contrast",
+            |c, w, cx| {
+                let (palette, code) = (Palette::default(), CodeTheme::default());
+                theme::apply(Look::Ensemblr, palette, Contrast::Increased, code, cx);
+                long_list(c, w, cx)
+            },
+            Some(scroll),
+        ),
         Surface::both(
             "panel-320-hover",
             long_list,

@@ -917,6 +917,15 @@ tall, so its scrollbar is right from the start; the Outputs panel uses it
 when the model changes, not in `render`. When only the answer streaming in
 grew, the Task view skips even that (`Timeline::revision`).
 
+To let rows scroll under something that floats over a list's top, give the
+list room there. In a `uniform_list` and in a scrolled `div` that is top
+padding: rows are drawn in it as they scroll by, and `scroll_to_item` keeps
+its row below it. A `list` starts at the row its scroll position names and
+draws nothing above it, so with top padding a row vanishes as it leaves the
+padding's foot. Put the room in the first row instead and call
+`remeasure_items(0..1)` when it changes. Ensemblr's right panel does both
+(`apps/ensemblr/crates/ensemblr-app/src/ui/review/checks.rs`, ADR 0291).
+
 A `list` with `ListAlignment::Bottom` keeps the rows in view where they are
 when older rows are spliced in above them, so a page of history can arrive
 while the user reads. Its `ListScrollEvent` reports the rows that were in
@@ -1309,6 +1318,14 @@ field, which is gone when it closes. Open first, then focus the field in a
 `window.defer`, as `ensemblr_ui::dialog` does with `Dialog::first`: a menu
 the dialog came from gives the keyboard back to what it interrupted as it
 closes, after the item ran, and the deferred focus lands after that too.
+
+Tab visits stops in the order they were painted, so controls painted last to
+lie on top of something come after it. `tab_index` can't move them, as its
+numbers count for the whole window. A `tab_group()` can: its stops come after
+every stop outside a group, in the group's `tab_index` order. Ensemblr's
+right panel makes its content a group, so the tools floating over it come
+first, and the dock a second one, so it still comes after the content
+(ADR 0291).
 
 Focus listeners such as `on_blur` fire only in the active window: GPUI
 compares focus paths only while the window is active. A test window isn't
