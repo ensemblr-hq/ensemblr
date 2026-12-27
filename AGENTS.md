@@ -33,6 +33,7 @@ Read before designing anything:
     sub-issue of TSC-312 per phase. Its `README.md` holds the rules every
     phase follows; `PROGRESS.md` says where the work stands and
     `ASSUMPTIONS.md` logs what was decided without the user.
+- `.ensemblr-factory/verify.md`: the checks a change passes before it is done.
 
 ## Two apps, one workspace
 
@@ -248,6 +249,18 @@ heavy build at a time. Docker and Nix are there for your use.
 Working on Linux? Verify macOS changes with `just mac-check`. It targets the
 Mac at `10.24.24.6` (override with `CONCIERGE_MAC_HOST`), which has Nix and
 Xcode installed.
+
+## Gates
+
+Each command checks and changes no file. Rows with `local` run on this
+machine, through Ensemblr's compute queue; rows with `CI` run in the repo's
+own CI. The three together are `just check`.
+
+| Gate | Command | Where |
+| --- | --- | --- |
+| ci | `nix develop -c just ci` | local, CI |
+| lint | `nix develop -c just clippy doctor` | local |
+| test | `nix develop -c just test` | local |
 
 ## Layout
 
@@ -503,3 +516,43 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 - Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`,
   `chore:`, `perf:`, `ci:`.
 - Never commit generated files: `target/`.
+
+## Conventions
+
+- `.env.example` lists every environment variable a person sets for a run, a
+  test, a check or a release. Secrets come from Ensemblr or CI variables,
+  never from a file.
+- A dev server a run script starts binds `${ENSEMBLR_PORT:-<framework default>}`.
+
+## Factory
+
+This repo follows the repo contract of Ensemblr's factory: pack
+`gpui-desktop`, base branch `master`. Issues come from GitHub and from the
+Linear team PS, projects Ensemblr and Concierge.
+
+| File | Holds |
+| --- | --- |
+| `.ensemblr-factory/verify.md` | the verify checklist and the visual matrix |
+| `.ensemblr/settings.toml` | setup and run scripts, the automations with their ready markers, the tracker scope |
+| `.out-of-scope/<slug>.md` | one rejected idea per file; read before proposing one |
+
+Where the pack's guide (`PACK.md` and its job files) differs, this repo wins:
+
+- Every command runs as `nix develop -c just <recipe>`. There is no
+  `scripts/dev.sh`.
+- Captures come from `just ui-snapshots-fast`, on Linux and on macOS. There is
+  no `scripts/capture.sh` and no driver.
+- The run script `app` starts Concierge. Ensemblr's app is
+  `just ensemblr-app`.
+- GPUI comes from crates.io, not from a Git commit.
+
+A `.out-of-scope/` file:
+
+```markdown
+# <Title of the rejected idea>
+
+**Decision:** <one sentence>
+**Why:**
+- <reason>
+**Rejected in:** <item ref or pull request>
+```
