@@ -87,7 +87,7 @@ impl TabsModel {
         if self.active() == Some(key) {
             match next {
                 Some(next) => self.activate(next, cx),
-                None => self.new_tab(cx),
+                None => self.auto_tab(cx),
             }
         }
         if let TabKey::Session(session) = key {

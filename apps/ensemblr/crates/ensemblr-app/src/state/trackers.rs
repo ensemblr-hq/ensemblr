@@ -694,21 +694,19 @@ fn fold_created(
 /// Workspace opens on an empty tab by then.
 pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
     let chat = app.chat_mut();
-    let tabs = chat.workspaces.entry(workspace).or_default();
-    let (opening, branching) = (&tabs.opening, &tabs.branching);
-    let blank = |number: &u32| {
-        !opening.iter().any(|opening| opening.draft == *number)
-            && !branching.contains(number)
-            && chat
-                .drafts
-                .get(&TabKey::Draft(*number))
-                .is_none_or(|draft| draft.message.is_blank())
-    };
-    let replaced: Vec<u32> = tabs.drafts.iter().copied().filter(blank).collect();
-    tabs.drafts.retain(|number| !replaced.contains(number));
+    let replaced: Vec<u32> = chat
+        .workspaces
+        .get(&workspace)
+        .into_iter()
+        .flat_map(|tabs| &tabs.drafts)
+        .copied()
+        .filter(|&number| chat.is_blank_draft(workspace, number))
+        .collect();
     for number in replaced {
-        chat.drafts.remove(&TabKey::Draft(number));
-        chat.echoes.remove(&TabKey::Draft(number));
+        chat.discard(TabKey::Draft(number));
+        if let Some(tabs) = chat.workspaces.get_mut(&workspace) {
+            tabs.drafts.retain(|kept| *kept != number);
+        }
     }
     chat.open_new_session_draft(
         workspace,

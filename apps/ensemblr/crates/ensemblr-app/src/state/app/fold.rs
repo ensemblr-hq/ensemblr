@@ -276,8 +276,9 @@ impl AppState {
         self.sync_merged(incremental);
         self.forget_the_gone();
         // A draft tab's Session may land here before its answer does.
-        self.chat
-            .adopt(self.merged.as_ref().unwrap_or(&self.environments.own.store));
+        let store = self.merged.as_ref().unwrap_or(&self.environments.own.store);
+        self.chat.adopt(store);
+        self.chat.replace_auto_drafts(store);
         changed
     }
 

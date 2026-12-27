@@ -20,6 +20,7 @@ use unicode_width::UnicodeWidthStr;
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::SharedString;
@@ -68,6 +69,10 @@ pub(crate) struct WorkspaceTabs {
     pub(crate) active: Option<TabKey>,
     /// Its draft tabs, in the order they were opened (`TabKey::Draft`).
     pub(crate) drafts: Vec<u32>,
+    /// The draft tab Ensemblr opened itself, the Workspace having no tab: a
+    /// Session that arrives takes its place
+    /// ([`ChatTabs::replace_auto_drafts`]).
+    pub(crate) auto: Option<u32>,
     /// Draft tabs whose first message is opening a Session, until the
     /// daemon answers.
     pub(crate) opening: Vec<Opening>,
@@ -92,6 +97,13 @@ pub(crate) struct Opening {
     pub(crate) session: SessionId,
     /// The tab became the Session's.
     pub(crate) adopted: bool,
+}
+
+impl WorkspaceTabs {
+    /// Whether draft tab `draft` is opening or branching a Session.
+    fn busy(&self, draft: u32) -> bool {
+        self.opening.iter().any(|opening| opening.draft == draft) || self.branching.contains(&draft)
+    }
 }
 
 impl ChatTabs {
@@ -177,9 +189,64 @@ impl ChatTabs {
         let Some(TabKey::Draft(draft)) = tabs.active else {
             return None;
         };
-        let busy = tabs.opening.iter().any(|opening| opening.draft == draft)
-            || tabs.branching.contains(&draft);
-        (tabs.drafts.contains(&draft) && !busy).then_some(draft)
+        (tabs.drafts.contains(&draft) && !tabs.busy(draft)).then_some(draft)
+    }
+
+    /// Whether `workspace`'s draft tab `draft` holds nothing to lose: no
+    /// Session on its way, nothing typed, attached, refused or being stored,
+    /// and no model, mode, linked directory or worktree picked.
+    pub(crate) fn is_blank_draft(&self, workspace: WorkspaceId, draft: u32) -> bool {
+        let tab = TabKey::Draft(draft);
+        let busy = self
+            .workspaces
+            .get(&workspace)
+            .is_some_and(|tabs| tabs.busy(draft));
+        !busy
+            && !self.is_storing(tab)
+            && !self.given_back.contains_key(&tab)
+            && !self.unstored.contains_key(&tab)
+            && self.drafts.get(&tab).is_none_or(|held| {
+                held.message.is_blank()
+                    && held.model.is_none()
+                    && held.thinking.is_none()
+                    && held.modes == SessionModes::default()
+                    && held.linked.is_empty()
+                    && held.worktree.is_none()
+            })
+    }
+
+    /// Takes away each automatic draft tab still blank whose Workspace
+    /// `store` now holds an open root Session in, from whichever client,
+    /// automation or agent started it. The first of them is open instead
+    /// when the draft tab was. A sub-agent alone leaves the draft tab, the
+    /// one place to type.
+    pub(crate) fn replace_auto_drafts(&mut self, store: &Store) {
+        let replaced: Vec<(WorkspaceId, u32, SessionId)> = self
+            .workspaces
+            .iter()
+            .filter_map(|(&workspace, tabs)| {
+                let draft = tabs.auto.filter(|draft| tabs.drafts.contains(draft))?;
+                let (first, _) = tree(store, self, workspace).into_iter().find(|(id, _)| {
+                    store
+                        .sessions
+                        .get(id)
+                        .is_some_and(|session| session.depth == 0)
+                })?;
+                self.is_blank_draft(workspace, draft)
+                    .then_some((workspace, draft, first))
+            })
+            .collect();
+        for (workspace, draft, first) in replaced {
+            self.discard(TabKey::Draft(draft));
+            let Some(tabs) = self.workspaces.get_mut(&workspace) else {
+                continue;
+            };
+            tabs.drafts.retain(|kept| *kept != draft);
+            tabs.auto = None;
+            if tabs.active == Some(TabKey::Draft(draft)) {
+                tabs.active = Some(TabKey::Session(first));
+            }
+        }
     }
 
     /// Every draft tab whose Session `store` now holds becomes its tab,
