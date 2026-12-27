@@ -13,7 +13,7 @@ use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::declaration::{links_fingerprint, repository_fingerprint};
 use ensemblr_core::automation::pickup::{BATCH_MAX, order, page};
 use ensemblr_core::integrations::IssueSource;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, Token};
 use ensemblr_core::review::merge::{LinkedIssue, linked_issue};
 use ensemblr_core::{
     AutomationName, AutomationRunId, ProjectId, SessionId, Source, Tracker, WorkspaceId,
@@ -731,28 +731,92 @@ pub(super) fn issue_source(tracker: &Tracker) -> IssueSource {
     }
 }
 
-/// The Session's first message: the prompt and each issue's page, with the
-/// issues attached. None holds a title, so a Linear page is cut after the
-/// identifier.
+/// The Session's first message: `prompt` and each of `issues` as a chip in its
+/// text, as a `#` pick puts one there; an issue without a chip of its own is
+/// its page. None holds a title, so a Linear page is cut after the identifier.
 fn first_message(prompt: &str, issues: &[LinkedIssue]) -> Message {
-    let pages = issues
-        .iter()
-        .map(|issue| (&issue.tracker, page(&issue.tracker, &issue.url)));
-    let text: Vec<&str> = std::iter::once(prompt.trim())
-        .chain(pages.clone().map(|(_, page)| page))
-        .collect();
-    Message {
-        text: text.join(" "),
-        tray: pages
-            .filter_map(|(tracker, page)| crate::integrations::trackers::link(tracker, page))
-            .collect(),
-        ..Message::default()
+    let offset = |text: &str| u32::try_from(text.len()).unwrap_or(u32::MAX);
+    let mut message = Message::text(prompt.trim());
+    for issue in issues {
+        let page = page(&issue.tracker, &issue.url);
+        message.text.push(' ');
+        let Some(attachment) = crate::integrations::trackers::link(&issue.tracker, page) else {
+            message.text.push_str(page);
+            continue;
+        };
+        let start = offset(&message.text);
+        message.text.push_str(&attachment.name);
+        let range = start..offset(&message.text);
+        message.tokens.push(Token { range, attachment });
     }
+    message
 }
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::attachment::AttachmentKind;
+    use ensemblr_core::integrations::{
+        LinearIssueId, LinearIssueRef, LinearOrganizationId, LinearTeamId,
+    };
+
     use super::*;
+
+    #[test]
+    fn the_first_message_names_each_issue_as_a_chip() {
+        let linear = LinearIssueRef {
+            organization: LinearOrganizationId::new("org"),
+            issue: LinearIssueId::new("issue"),
+            identifier: "ENG-1".to_owned(),
+            team: LinearTeamId::new("team"),
+        };
+        let issues = [
+            LinkedIssue {
+                url: "https://linear.app/acme/issue/ENG-1/a-title".to_owned(),
+                tracker: Tracker::Linear(Box::new(linear)),
+            },
+            LinkedIssue {
+                url: "https://example.com/7".to_owned(),
+                tracker: Tracker::Other,
+            },
+            LinkedIssue {
+                url: "https://github.com/o/r/issues/2".to_owned(),
+                tracker: Tracker::Github {
+                    number: 2,
+                    id: None,
+                },
+            },
+        ];
+
+        let message = first_message("/build é ", &issues);
+
+        assert_eq!(message.text, "/build é ENG-1 https://example.com/7 #2");
+        assert_eq!(message.check(), Ok(()));
+        assert!(message.tray.is_empty(), "{message:?}");
+        let chips: Vec<_> = message
+            .tokens
+            .iter()
+            .map(|token| {
+                let range = token.range.start as usize..token.range.end as usize;
+                let page = token.attachment.path.to_str().unwrap();
+                (&message.text[range], token.attachment.kind, page)
+            })
+            .collect();
+        assert_eq!(
+            chips,
+            [
+                (
+                    "ENG-1",
+                    AttachmentKind::LinearIssue,
+                    "https://linear.app/acme/issue/ENG-1"
+                ),
+                (
+                    "#2",
+                    AttachmentKind::GithubIssue,
+                    "https://github.com/o/r/issues/2"
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn a_failure_before_a_stop_still_fails_the_run() {

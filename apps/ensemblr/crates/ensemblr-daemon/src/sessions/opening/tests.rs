@@ -6,7 +6,7 @@ use std::path::Path;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::control::Lineage;
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::{Message, block};
+use ensemblr_core::message::{Message, Token, block};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal, Script};
 use ensemblr_policy::brief::{CLOSE, OPEN, compose_turn};
@@ -29,21 +29,26 @@ fn issue() -> Attachment {
     }
 }
 
-/// A pickup's first message: `prompt` with the issue in the tray.
+/// A pickup's first message: `prompt` and the issue's chip after it.
 fn picked(prompt: &str) -> Message {
+    let text = format!("{prompt} {}", issue().name);
+    let at = |length: usize| u32::try_from(length).unwrap();
     Message {
-        tray: vec![issue()],
-        ..Message::text(prompt)
+        tokens: vec![Token {
+            range: at(prompt.len() + 1)..at(text.len()),
+            attachment: issue(),
+        }],
+        ..Message::text(text)
     }
 }
 
 #[test]
 fn a_slash_command_goes_first_and_the_rest_of_the_preamble_follows_it() {
-    let prompt = "/factory:maintain implement https://linear.app/acme/issue/WEB-1";
+    let command = "/factory:maintain implement";
     assert_eq!(
-        first_turn(&picked(prompt), Some("AFK is on."), Some("Rule.\n")),
+        first_turn(&picked(command), Some("AFK is on."), Some("Rule.\n")),
         format!(
-            "{prompt}\n\n{OPEN}\n\nAFK is on.\n{CLOSE}\n\nRule.\n\n{}",
+            "{command} https://linear.app/acme/issue/WEB-1\n\n{OPEN}\n\nAFK is on.\n{CLOSE}\n\nRule.\n\n{}",
             block(&issue())
         )
     );
@@ -190,17 +195,44 @@ fn later_commands_lead_the_preamble() {
 async fn queued_factory_commands_lead_every_turn() {
     let first = "/factory:maintain implement https://linear.app/acme/issue/WEB-1";
     let second = "/factory:adopt";
-    let texts = sent(Lineage::ROOT, picked(first), second).await;
+    let message = picked("/factory:maintain implement");
+    let texts = sent(Lineage::ROOT, message, second).await;
     assert!(texts[0].starts_with(first));
     assert!(texts[0].contains(&block(&issue())));
     assert!(texts[1].starts_with(second));
     assert!(!texts[1].contains(GENERAL));
 }
 
+/// Only an issue or a pull request has a URL to give a command: a file's chip
+/// stays its reference in place and isn't listed again.
+#[test]
+fn a_file_in_a_command_stays_in_place() {
+    let file = Attachment {
+        kind: AttachmentKind::File,
+        name: "lib.rs".to_owned(),
+        path: "src/lib.rs".into(),
+        ..issue()
+    };
+    let message = Message {
+        tokens: vec![Token {
+            range: 8..14,
+            attachment: file.clone(),
+        }],
+        ..Message::text("/review lib.rs now")
+    };
+    assert_eq!(
+        super::turn_text(None, None, &message),
+        format!("/review {} now", block(&file))
+    );
+}
+
 /// Puts later attached commands ahead of both the attachment and the preamble.
 #[test]
 fn later_commands_keep_their_attachments() {
-    let message = picked("/factory:adopt");
+    let message = Message {
+        tray: vec![issue()],
+        ..Message::text("/factory:adopt")
+    };
     let text = super::turn_text(None, Some("AFK is on."), &message);
     assert!(text.starts_with("/factory:adopt\n\n"));
     assert!(text.contains(&block(&issue())));

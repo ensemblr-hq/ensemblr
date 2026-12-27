@@ -108,13 +108,23 @@ impl Message {
         if !self.tray.is_empty() && !self.text.is_empty() {
             prompt.push('\n');
         }
+        prompt.push_str(&self.text_with(block));
+        prompt
+    }
+
+    /// The text with each token's bytes replaced by what `written` makes of
+    /// its attachment, without the tray. A token that doesn't
+    /// [`check`](Self::check) is left as its text.
+    #[must_use]
+    pub fn text_with(&self, written: impl Fn(&Attachment) -> String) -> String {
+        let mut text = String::with_capacity(self.text.len());
         self.walk(|before, token| {
-            prompt.push_str(before);
+            text.push_str(before);
             if let Some(token) = token {
-                prompt.push_str(&block(&token.attachment));
+                text.push_str(&written(&token.attachment));
             }
         });
-        prompt
+        text
     }
 
     /// What the user wrote, for naming: the text with every picture's chip

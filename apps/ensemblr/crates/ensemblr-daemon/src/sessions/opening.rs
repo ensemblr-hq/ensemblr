@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod tests;
 
+use ensemblr_core::attachment::Attachment;
 use ensemblr_core::layers::prompts::resolved;
 use ensemblr_core::message::{Message, block};
 use ensemblr_core::{SessionId, WorkspaceId};
@@ -62,11 +63,18 @@ pub(super) fn turn_text(
 
 /// The text `message` was typed as, without the tray's attachments.
 pub(super) fn typed(message: &Message) -> String {
-    Message {
-        tray: Vec::new(),
-        ..message.clone()
+    message.text_with(block)
+}
+
+/// `attachment` as a slash command's argument: an issue or a pull request as
+/// its URL, one word a command can read as `$1`, and anything else as its
+/// [`block`].
+fn argument(attachment: &Attachment) -> String {
+    if attachment.kind.is_link() {
+        attachment.path.to_string_lossy().into_owned()
+    } else {
+        block(attachment)
     }
-    .compose()
 }
 
 /// Whether `message` opens with a slash command, which a Harness may handle
@@ -76,8 +84,9 @@ pub(super) fn is_command(message: &Message) -> bool {
 }
 
 /// The text of a first turn: `preamble`, then `general`, then `message`. A
-/// message that is a slash command goes first instead, followed by the
-/// preamble, `general` and the tray's attachments.
+/// message that is a slash command goes first instead, each issue or pull
+/// request in it as its URL, followed by the preamble, `general`, the tray's
+/// attachments and those issues and pull requests.
 ///
 /// A Harness reads a command only at the start of its text, and takes what
 /// follows as the command's arguments, so the rest still reaches the agent
@@ -89,9 +98,11 @@ fn first_turn(message: &Message, preamble: Option<&str>, general: Option<&str>) 
     if !is_command(message) {
         return compose_turn(preamble, &paragraphs([general, &message.compose()]));
     }
-    let typed = typed(message);
+    let typed = message.text_with(argument);
     let command = typed.trim_start();
-    let attached: Vec<String> = message.tray.iter().map(block).collect();
+    let in_text = message.tokens.iter().map(|token| &token.attachment);
+    let links = in_text.filter(|attachment| attachment.kind.is_link());
+    let attached: Vec<String> = message.tray.iter().chain(links).map(block).collect();
     let rest = paragraphs([general, &attached.join("\n")]);
     paragraphs([command, &compose_turn(preamble, &rest)])
 }
