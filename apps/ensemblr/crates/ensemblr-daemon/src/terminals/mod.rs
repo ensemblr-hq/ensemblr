@@ -225,15 +225,26 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     shared.state.keep_task(task.abort_handle());
 }
 
+/// Whether `entry` is a script still under way, or a terminal with a foreground
+/// job or a line that waits for its shell.
+fn holds_work(entry: &registry::Entry) -> bool {
+    !entry.terminal.settled() && (entry.kind.is_script() || entry.terminal.has_restart_work())
+}
+
 /// Counts scripts and Dock jobs on this Machine, including lines waiting for the shell.
 pub(crate) fn interrupted_by_restart(shared: &Shared) -> usize {
     lock(&shared.terminals.registry)
         .values()
-        .filter(|entry| {
-            !entry.terminal.settled()
-                && (entry.kind.is_script() || entry.terminal.has_restart_work())
-        })
+        .filter(|entry| holds_work(entry))
         .count()
+}
+
+/// Whether a terminal of `workspace` in `shared` runs a script or a job, or has
+/// a line that waits for its shell.
+pub(crate) fn has_work(shared: &Shared, workspace: WorkspaceId) -> bool {
+    lock(&shared.terminals.registry)
+        .values()
+        .any(|entry| entry.workspace == workspace && holds_work(entry))
 }
 
 /// Runs as the daemon stops: saves the scrollback of every Shell first, then hangs up every terminal and waits up to

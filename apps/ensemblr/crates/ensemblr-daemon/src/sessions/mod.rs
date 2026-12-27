@@ -507,6 +507,28 @@ fn open_feed(shared: &Shared, session: SessionId) -> Result<Arc<SessionFeed>, Fa
         .ok_or(Failure::UnknownSession { session })
 }
 
+/// Returns once every message already on its way to `session` has reached its
+/// actor and been acted on: a send holds the start lock until it has enqueued,
+/// and the actor takes its commands in order. A caller that keeps new messages
+/// out first reads the Session as it then is. Takes the daemon's state and the
+/// Session.
+pub(crate) async fn settled(shared: &Shared, session: SessionId) {
+    #[cfg(test)]
+    workspaces::pause::pause_for_test(shared, workspaces::pause::PauseAt::Settling).await;
+    drop(shared.sessions.reopening(session).await);
+    let Some(commands) = shared.sessions.commands(session) else {
+        return;
+    };
+    let (done, taken) = oneshot::channel();
+    let nothing = Command::Record {
+        entries: Vec::new(),
+        done,
+    };
+    if commands.send(nothing).await.is_ok() {
+        let _ran = taken.await;
+    }
+}
+
 /// The Permission mode `entry`'s agents run in now: its own, else the
 /// user's personal one for its Project (phase 15), else config.json's
 /// layers for it (`effective_mode`). Called with the records' lock held,

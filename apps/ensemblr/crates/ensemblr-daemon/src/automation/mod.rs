@@ -25,9 +25,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
-use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId, WorkspaceId};
 use ensemblr_protocol::{AutomationFailure, Failure, PickupRepository};
 #[cfg(test)]
 use tokio::sync::oneshot;
@@ -82,6 +83,8 @@ pub(crate) struct Cached {
     /// The whole settings file at the verified revision: what a run's
     /// environment, its Infisical link and the next Base branch read.
     pub(crate) settings: Option<Arc<RepoSettings>>,
+    /// The trackers whose list of links in that file can't be read.
+    pub(crate) unread_links: Vec<LinkTracker>,
     /// The last fetch's error, when the last fetch failed.
     pub(crate) fetch_error: Option<String>,
 }
@@ -100,6 +103,7 @@ pub(crate) struct Automations {
     wake: Arc<Notify>,
     started: Instant,
     recoveries: Mutex<BTreeMap<ProjectId, Duration>>,
+    failed_archives: Mutex<BTreeSet<WorkspaceId>>,
     #[cfg(test)]
     skew: Mutex<Duration>,
     #[cfg(test)]
@@ -140,6 +144,7 @@ impl Default for Automations {
             wake: Arc::default(),
             started: Instant::now(),
             recoveries: Mutex::default(),
+            failed_archives: Mutex::default(),
             #[cfg(test)]
             skew: Mutex::default(),
             #[cfg(test)]
@@ -166,6 +171,12 @@ impl Automations {
     pub(crate) fn now(&self) -> i64 {
         let clock = Arc::clone(&lock(&self.clock.0));
         clock()
+    }
+
+    /// When the daemon started, by the clock [`Self::now`] reads.
+    pub(crate) fn started_at(&self) -> i64 {
+        let running = i64::try_from(self.monotonic().as_millis()).unwrap_or(i64::MAX);
+        self.now().saturating_sub(running)
     }
 
     /// Replaces the clock, so a test drives the engine's time.
@@ -251,6 +262,18 @@ impl Automations {
         let mut current = self.cached(shared, project);
         current.fetch_error = error;
         self.put_cached(project, current);
+    }
+
+    /// Records that the automatic archive of `workspace` failed once begun, so
+    /// this daemon doesn't try it, or the user's archive script, again.
+    pub(crate) fn archive_failed(&self, workspace: WorkspaceId) {
+        lock(&self.failed_archives).insert(workspace);
+    }
+
+    /// Whether an automatic archive of `workspace` failed since the daemon
+    /// started.
+    pub(crate) fn has_failed_to_archive(&self, workspace: WorkspaceId) -> bool {
+        lock(&self.failed_archives).contains(&workspace)
     }
 
     /// Keeps `task` so the daemon's stop ends it.

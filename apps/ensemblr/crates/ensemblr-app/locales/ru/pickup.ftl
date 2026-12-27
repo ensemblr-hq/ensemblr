@@ -167,6 +167,7 @@ pickup-run-not-started = Агент не запустился: { $reason }
 pickup-run-starting = Запуск агента…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = Рабочее пространство удалено
+pickup-run-archived = { $workspace } (в архиве)
 pickup-run-not-connected = Там не выполнен вход в { $tracker }.
 pickup-run-truncated = В { $tracker } больше задач, чем читается за один запуск.
 # $tracker is Linear, Kaneo, GitHub or GitLab.

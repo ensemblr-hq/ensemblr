@@ -93,33 +93,73 @@ pub(super) fn blocking_failed(error: &tokio::task::JoinError) -> Failure {
     Failure::Internal
 }
 
-/// `ArchiveWorkspace`.
+/// `ArchiveWorkspace`: archives `workspace` of `shared` and answers it.
+///
+/// # Errors
+///
+/// An unknown, busy or already archived Workspace, or a failed capture,
+/// removal or record.
 pub(crate) async fn archive(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
-    archive_with(shared, workspace, false).await
+    archive_with(shared, workspace, false, || true).await
+}
+
+/// An automatic archive of `workspace` (ADR 0283): as [`archive`], but only if
+/// `may_go` still says so once the Workspace's lock is held, asked before
+/// anything is stopped or discarded. What `may_go` holds is dropped as it
+/// returns. It answers for no live Child worktree, so nothing is awaited
+/// between a yes and the Workspace being marked `Archiving`.
+///
+/// # Errors
+///
+/// What [`archive`] fails with, and [`Failure::WorkspaceBusy`] when `may_go`
+/// says no.
+pub(crate) async fn archive_if(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    may_go: impl FnOnce() -> bool + Send,
+) -> Result<Response, Failure> {
+    archive_with(shared, workspace, false, may_go).await
 }
 
 /// The archive a Move's `Finish` makes (ADR 0194): as [`archive`], but the
 /// branch stays whatever the settings say about deleting a branch the
 /// Workspace cut, since the target builds on it and a restore here needs it.
+/// Takes the daemon's state and the Workspace, and answers it.
+///
+/// # Errors
+///
+/// What [`archive`] fails with.
 pub(crate) async fn archive_for_move(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
-    archive_with(shared, workspace, true).await
+    archive_with(shared, workspace, true, || true).await
 }
 
+/// Archives `workspace` under its lock: what [`archive`], [`archive_if`] and
+/// [`archive_for_move`] share. `keep_branch` leaves the branch, and `may_go`
+/// is the caller's last word once the lock is held.
+///
+/// # Errors
+///
+/// An unknown, busy or already archived Workspace, a no from `may_go`, or a
+/// failed capture, removal or record.
 async fn archive_with(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     keep_branch: bool,
+    may_go: impl FnOnce() -> bool + Send,
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let (entry, root, project_slug) = current(shared, workspace)?;
     if entry.workspace.lifecycle == Lifecycle::Archived {
         return Err(Failure::AlreadyArchived);
+    }
+    if !may_go() {
+        return Err(Failure::WorkspaceBusy { workspace });
     }
     // A child's work is kept under a ref before the Workspace goes (ADR 0205).
     workspaces::children::discard_all(shared, workspace).await?;

@@ -164,6 +164,7 @@ pickup-run-not-started = 其智能体未启动：{ $reason }
 pickup-run-starting = 正在启动其智能体…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = 工作区已移除
+pickup-run-archived = { $workspace }（已归档）
 pickup-run-not-connected = 尚未在那里登录 { $tracker }。
 pickup-run-truncated = { $tracker } 的事项数量超过单次运行的读取上限。
 # $tracker is Linear, Kaneo, GitHub or GitLab.

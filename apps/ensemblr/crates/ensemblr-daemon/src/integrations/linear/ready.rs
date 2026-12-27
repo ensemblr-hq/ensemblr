@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ensemblr_core::integrations::{
     IssueLink, IssueSource, LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId,
-    LinearTeamId, LinkKind, TeamRef, links_name, names_team, teams_named,
+    LinearTeamId, LinkKind, LinkTracker, TeamRef, links_name, names_team, teams_named,
 };
 use ensemblr_core::{Source, Tracker};
 use ensemblr_linear::model::{Issue, IssuesPage, Nodes, ReadyProjects, ReadyStates, ReadyTeams};
@@ -86,7 +86,7 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     };
     let links = ask.links.linear.as_deref();
     let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
-        return Ready::unasked(notice(IssueSource::Linear, !rows.is_empty(), links));
+        return Ready::unasked(notice(LinkTracker::Linear, !rows.is_empty(), ask.links));
     };
     found(shared, rows, named, ask.marker)
         .await

@@ -260,7 +260,12 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
     let settings = "[linear]\nteams = [\"eng\"]\n";
     let (project, root) = project_with(&node, Some(ORIGIN), settings).await;
     let committed = settings::read(&root).settings;
-    let notices = || ready::unasked(shared, &Links::over(&picked(shared, project), &committed));
+    let notices = || {
+        ready::unasked(
+            shared,
+            &Links::over(&picked(shared, project), &committed, &[]),
+        )
+    };
     assert_eq!(notices(), []);
 
     let tracker = LinkTracker::Linear;
@@ -273,7 +278,7 @@ async fn a_pick_that_cannot_be_read_stops_pickup_though_the_file_names_a_team() 
         tracker: IssueSource::Linear,
     }];
     assert_eq!(notices(), unreadable);
-    let links = Links::over(&picked(shared, project), &committed);
+    let links = Links::over(&picked(shared, project), &committed, &[]);
     let reading = source::reading(shared, project, &root, &committed).await;
     let found = ready::find(shared, &root, reading, &links, "Todo").await;
     assert_eq!(found.issues.len(), 0);

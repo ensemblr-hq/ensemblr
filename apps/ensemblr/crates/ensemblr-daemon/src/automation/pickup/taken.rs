@@ -1,15 +1,18 @@
-//! Which live Workspaces block an issue for one pickup block: every one that
-//! holds it, but for those a block of another ready marker made and is done
-//! with, so a triage block can hand an issue to a build block.
+//! What one pickup block makes of another's work: which live Workspaces block
+//! an issue for it, every one that holds the issue but for those a block of
+//! another ready marker made and is done with, so a triage block can hand an
+//! issue to a build block, and whether such a block is done since it last
+//! fired.
 
 use std::collections::HashSet;
 
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
-use ensemblr_protocol::PickedUpState;
+use ensemblr_protocol::{PickedUpState, SessionState};
 
-use super::report::Kept;
-use super::{PickedSession, at_work, hold, issues_of, picked_sessions, report};
+use super::report::{self, Kept};
+use super::{PickedSession, at_work, hold, issues_of, picked_sessions, sessions_picked};
+use crate::control::ops::conversation;
 use crate::integrations::trackers::Taken;
 use crate::shared::Shared;
 use crate::store::StoreError;
@@ -43,13 +46,10 @@ pub(super) fn blocking(
         .map(|picked| picked.workspace)
         .collect();
     let picked = picked_sessions(shared);
-    let handed_on: HashSet<WorkspaceId> = picked
-        .iter()
-        .filter(|picked| picked.by.project == project)
-        .filter(|picked| !at_work(shared, picked.session))
-        .filter(|picked| of_another_block(shared, picked, (automation, marker), &kept))
-        .map(|picked| picked.workspace)
-        .collect();
+    let handed_on: HashSet<WorkspaceId> =
+        done_elsewhere(shared, &picked, (project, automation), marker, &kept)
+            .map(|picked| picked.workspace)
+            .collect();
     let with_session: HashSet<WorkspaceId> = picked.iter().map(|picked| picked.workspace).collect();
     Ok(Taken::of(shared, |workspace| {
         let id = workspace.id;
@@ -79,4 +79,69 @@ pub(super) fn of_another_block(
     picked.by.automation != automation
         && hold::markers(shared, picked, kept)
             .is_some_and(|known| !known.iter().any(|known| marks(marker, known)))
+}
+
+/// The Sessions among `picked` that another block of `project` than
+/// `automation`, one with another ready marker than `marker`, started and that
+/// are no longer at work. `kept` is what the retained reports say of markers.
+fn done_elsewhere<'a>(
+    shared: &'a Shared,
+    picked: &'a [PickedSession],
+    (project, automation): (ProjectId, AutomationName),
+    marker: &'a str,
+    kept: &'a [Kept],
+) -> impl Iterator<Item = &'a PickedSession> {
+    picked
+        .iter()
+        .filter(move |picked| picked.by.project == project)
+        .filter(move |picked| !at_work(shared, picked.session))
+        .filter(move |picked| of_another_block(shared, picked, (automation, marker), kept))
+}
+
+/// Whether a Session another block of `project` started, as [`blocking`] tells
+/// them apart, stopped working after `since` and by `now` without failing: what
+/// brings the pickup `automation`, whose ready marker is `marker`, forward
+/// (ADR 0283). An archived Workspace's Session counts, since it can be archived
+/// before the pickup had its turn: it keeps its feed, its state and its turn's
+/// end, and only a deleted one loses its feed. A Session that failed brings
+/// nothing forward, or two failing blocks would use up each other's lists at the
+/// engine's pace. The end is looked at first, so that old archived Sessions cost
+/// a tick no more than that. A turn the
+/// daemon ran before its last start isn't known, so the interval decides then,
+/// as it does for an end the clock has since gone back behind.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `automation` - the block asked about.
+/// * `marker` - its ready marker.
+/// * `since` - when it last fired, by the automation engine's clock.
+/// * `now` - the time of the tick that asks, by the same clock.
+pub(in crate::automation) fn stopped_elsewhere(
+    shared: &Shared,
+    project: ProjectId,
+    automation: AutomationName,
+    marker: &str,
+    since: i64,
+    now: i64,
+) -> bool {
+    let picked: Vec<PickedSession> = sessions_picked(shared, |_lifecycle| true)
+        .into_iter()
+        .filter(|picked| {
+            conversation::ended_at(shared, picked.session)
+                .is_some_and(|ended| since < ended && ended <= now)
+        })
+        .collect();
+    let kept = report::kept(&shared.state.store(), Some(project)).unwrap_or_else(|error| {
+        tracing::warn!(%project, %error, "couldn't read the pickup reports");
+        Vec::new()
+    });
+    done_elsewhere(shared, &picked, (project, automation), marker, &kept).any(|picked| {
+        shared
+            .live
+            .hub
+            .session(picked.session)
+            .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }))
+    })
 }

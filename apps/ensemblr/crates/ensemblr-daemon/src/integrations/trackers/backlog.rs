@@ -431,6 +431,7 @@ mod tests {
             links: Links {
                 linear: Some(file_links(&teams)),
                 kaneo: Some(Vec::new()),
+                unread: Vec::new(),
             },
         }
     }

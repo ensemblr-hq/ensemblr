@@ -80,6 +80,8 @@ struct Turns {
     started: u64,
     /// How many of those have ended.
     ended: u64,
+    /// When the last of those ended, by the automation engine's clock.
+    ended_at: Option<i64>,
 }
 
 /// What a sub-agent told its orchestrator.
@@ -232,6 +234,7 @@ impl Drop for Waiting<'_> {
 /// `session`'s actor started a turn (`open`) or ended one. The end of a
 /// pickup's turn lets an owed stop of the automations Machine go on.
 pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
+    let now = shared.automations.now();
     let conversations = &shared.control.conversations;
     let changed = {
         let mut inner = lock(&conversations.inner);
@@ -245,6 +248,7 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
             (true, false) => {
                 turns.open = false;
                 turns.ended = turns.started;
+                turns.ended_at = Some(now);
                 true
             }
             _ => false,
@@ -256,6 +260,23 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
             crate::fleet::runner::ended(shared);
         }
     }
+}
+
+/// When the last turn of `session` that ended since the daemon started did, by
+/// the automation engine's clock; `None` when none has.
+pub(crate) fn ended_at(shared: &Shared, session: SessionId) -> Option<i64> {
+    lock(&shared.control.conversations.inner)
+        .turns
+        .get(&session)
+        .and_then(|turns| turns.ended_at)
+}
+
+/// Forgets the turns of `session`, as a daemon that has restarted has.
+#[cfg(test)]
+pub(crate) fn forget_turns(shared: &Shared, session: SessionId) {
+    lock(&shared.control.conversations.inner)
+        .turns
+        .remove(&session);
 }
 
 /// Whether `session`'s actor has a turn open: from before the Harness is sent

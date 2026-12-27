@@ -72,7 +72,7 @@ pub(super) fn markers(
 }
 
 /// The issues `workspace` was made for; none once it is gone.
-fn issues_in(shared: &Shared, workspace: WorkspaceId) -> Vec<LinkedIssue> {
+pub(super) fn issues_in(shared: &Shared, workspace: WorkspaceId) -> Vec<LinkedIssue> {
     let records = shared.state.records();
     let entry = records.workspaces.get(&workspace);
     entry.map_or_else(Vec::new, |entry| issues_of(&entry.workspace))

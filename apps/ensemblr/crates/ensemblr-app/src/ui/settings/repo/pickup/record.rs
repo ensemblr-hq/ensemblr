@@ -2,9 +2,10 @@
 //! and what it couldn't read. The record holds identifiers, never titles.
 
 use ensemblr_client::{
-    AutomationRunView, PickedUp, PickedUpState, PickupIssue, PickupReport, RunOutcome, StartProblem,
+    AutomationRunView, PickedUp, PickedUpState, PickupIssue, PickupReport, RunOutcome,
+    StartProblem, WorkspaceSummary,
 };
-use ensemblr_core::{AutomationName, WorkspaceId};
+use ensemblr_core::{AutomationName, Lifecycle, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{group, note};
@@ -117,25 +118,50 @@ impl PickupSection {
             .into_any_element()
     }
 
-    /// The Workspace's name, which opens it, or that it is gone.
+    /// The Workspace `id` of the started issue on line `at`: its name, which
+    /// opens it, or a line saying it is archived or gone, padded as the
+    /// button's label is, so the names share one left edge.
     fn workspace(&self, at: usize, id: WorkspaceId, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.settings.read(cx).app().clone();
-        let name = app
-            .read(cx)
-            .store()
-            .workspace(id)
-            .map(|summary| summary.name.as_str().to_owned());
-        match name {
-            Some(name) => Button::new(("pickup-workspace", at))
-                .dense()
-                .ghost()
-                .label(SharedString::from(name))
-                .on_click(move |_, _, cx| {
-                    app.update(cx, |app, cx| app.select(id, cx));
-                })
-                .into_any_element(),
-            None => note(words::GONE.get(), cx).into_any_element(),
-        }
+        let line: SharedString = match Named::of(app.read(cx).store().workspace(id)) {
+            Named::Opens(name) => {
+                return Button::new(("pickup-workspace", at))
+                    .dense()
+                    .ghost()
+                    .label(SharedString::from(name))
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| app.select(id, cx));
+                    })
+                    .into_any_element();
+            }
+            Named::Archived(name) => words::archived(&name).into(),
+            Named::Gone => words::GONE.get().into(),
+        };
+        div().px_2().child(note(line, cx)).into_any_element()
+    }
+}
+
+/// What the record can say of a Workspace it names.
+#[derive(Debug, PartialEq, Eq)]
+enum Named {
+    /// Its name, which opens it.
+    Opens(String),
+    /// Its name; it is archived, so there is nothing to open.
+    Archived(String),
+    /// It was deleted.
+    Gone,
+}
+
+impl Named {
+    /// What `summary`, the app's of that Workspace, has to say of it.
+    fn of(summary: Option<&WorkspaceSummary>) -> Self {
+        summary.map_or(Self::Gone, |summary| {
+            let name = summary.name.as_str().to_owned();
+            match summary.lifecycle {
+                Lifecycle::Live => Self::Opens(name),
+                Lifecycle::Archived => Self::Archived(name),
+            }
+        })
     }
 }
 
@@ -246,4 +272,26 @@ fn reason_line(group_at: usize, group: &LeftGroup<'_>, cx: &App) -> AnyElement {
         .child(note(reason, cx))
         .child(issues)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::Lifecycle;
+
+    use super::Named;
+    use crate::model::workspaces::testing::workspace;
+
+    #[test]
+    fn an_archived_workspace_is_named_as_archived_and_offers_nothing_to_open() {
+        let mut summary = workspace(1, 1, "triage");
+        assert_eq!(Named::of(Some(&summary)), Named::Opens("triage".to_owned()));
+
+        summary.lifecycle = Lifecycle::Archived;
+
+        assert_eq!(
+            Named::of(Some(&summary)),
+            Named::Archived("triage".to_owned())
+        );
+        assert_eq!(Named::of(None), Named::Gone);
+    }
 }

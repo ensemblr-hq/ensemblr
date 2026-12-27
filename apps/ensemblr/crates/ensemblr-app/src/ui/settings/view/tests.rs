@@ -351,6 +351,22 @@ fn links_asked(fake: &FakeDaemon, project: u128) -> usize {
         .count()
 }
 
+/// Whether the integrations subscription `nth` opened on `fake`, counted from
+/// the oldest, has been ended.
+fn stopped_listening(fake: &FakeDaemon, nth: usize) -> bool {
+    let frames = fake.frames();
+    let opened = frames
+        .iter()
+        .filter(|frame| frame["request"]["integrations"] == "subscribe")
+        .nth(nth);
+    opened.is_some_and(|opened| {
+        frames.iter().any(|frame| {
+            frame["request"]["type"] == "unsubscribe"
+                && frame["request"]["subscription"] == opened["id"]
+        })
+    })
+}
+
 /// The two repositories of Studio, whose links are what `linked` names for
 /// both, asked for by the Issues pane as Settings moves between them.
 #[gpui::test]
@@ -378,6 +394,7 @@ fn the_issues_pane_asks_only_while_it_shows_and_afresh_each_time(cx: &mut TestAp
     wait_until_window(cx, |_| asked(101) == 1);
     show(102, cx);
     wait_until_window(cx, |_| asked(102) == 1);
+    wait_until_window(cx, |_| stopped_listening(&fake, 0));
 
     fake.trackers_changed();
     wait_until_window(cx, |_| asked(102) == 2);

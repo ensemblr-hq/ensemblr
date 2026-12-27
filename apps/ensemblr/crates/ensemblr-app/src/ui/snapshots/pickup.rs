@@ -7,7 +7,7 @@ use ensemblr_client::settings::RepoSettingsView;
 use ensemblr_client::{
     AutomationList, AutomationRunView, AutomationView, Failure, LeftOut, LeftOutReason, PickedUp,
     PickedUpState, PickupIssue, PickupLinks, PickupNotice, PickupReport, PickupRepository,
-    RunOutcome, SessionState, SessionSummary, StartProblem, WorkspacesEvent,
+    RunOutcome, SessionState, SessionSummary, StartProblem, WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::interval::Cause;
@@ -16,8 +16,8 @@ use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::forge::{Forge, ForgeCapabilities};
 use ensemblr_core::integrations::{IssueSource, LinkKind, LinkTracker};
 use ensemblr_core::{
-    AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, SessionId, Severity,
-    WorkspaceId,
+    AutomationRef, AutomationRunId, Diagnostic, DiagnosticCode, HarnessId, Lifecycle, SessionId,
+    Severity, WorkspaceId,
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -44,6 +44,9 @@ const WRITES: u128 = 6;
 
 /// The other Workspace a run started.
 const STARTED: u128 = 7;
+
+/// A Workspace a run started that is archived since.
+const ARCHIVED: u128 = 8;
 
 const SECTION: &str = "pickup-section";
 
@@ -78,7 +81,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         scene("pickup-missing-name", missing_name, scrolled),
         scene("pickup-repository-changed", repository_changed, scrolled),
         scene("pickup-broken-block", broken_block, scrolled),
-        scene("pickup-run-record", run_record, Some(to_run)),
+        scene("pickup-run-record", run_record, Some(to_record)),
         scene("pickup-run-empty", run_empty, Some(to_run)),
         scene(
             "pickup-run-tracker-failed",
@@ -172,6 +175,12 @@ fn to_run(d: &mut super::surface::Driver<'_>) {
     d.scroll_into_view("pickup-run-close", PANE);
 }
 
+/// Scrolls the open run's panel to the top, so its lines show at every size.
+fn to_record(d: &mut super::surface::Driver<'_>) {
+    d.scroll_to_top(SECTION, PANE);
+    d.scroll_to_top("pickup-run-close", PANE);
+}
+
 /// What one scene shows.
 struct Shown {
     list: Option<AutomationList>,
@@ -196,6 +205,7 @@ fn scene(shown: Shown, chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
         vec![
             workspace(WRITES, PROJECT, "warm-otter"),
             workspace(STARTED, PROJECT, "calm-heron"),
+            archived(),
         ]
     } else {
         Vec::new()
@@ -229,6 +239,13 @@ fn scene(shown: Shown, chrome: Chrome, window: &mut Window, cx: &mut App) -> Any
         window,
         cx,
     )
+}
+
+/// The [`ARCHIVED`] Workspace.
+fn archived() -> WorkspaceSummary {
+    let mut summary = workspace(ARCHIVED, PROJECT, "quiet-lynx");
+    summary.lifecycle = Lifecycle::Archived;
+    summary
 }
 
 /// The one pickup at work: a Session in warm-otter whose turn runs.
@@ -719,7 +736,11 @@ fn ran(latest: AutomationRunView) -> Shown {
 
 /// A run with every kind of line.
 fn run_record(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let latest = run("implement", RunOutcome::Succeeded, full());
+    let mut report = full();
+    report
+        .started
+        .push(started(138, ARCHIVED, PickedUpState::Started));
+    let latest = run("implement", RunOutcome::Succeeded, report);
     scene(ran(latest), chrome, window, cx)
 }
 

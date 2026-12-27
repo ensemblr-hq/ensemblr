@@ -532,6 +532,13 @@ impl Inner {
         lock(&self.shown).insert(connection, Shown { workspace, active });
     }
 
+    /// Whether any window shows `workspace`, active or not.
+    pub(super) fn is_open(&self, workspace: WorkspaceId) -> bool {
+        lock(&self.shown)
+            .values()
+            .any(|shown| shown.workspace == Some(workspace))
+    }
+
     /// Whether an active window shows `workspace`.
     pub(super) fn is_shown(&self, workspace: WorkspaceId) -> bool {
         lock(&self.shown)

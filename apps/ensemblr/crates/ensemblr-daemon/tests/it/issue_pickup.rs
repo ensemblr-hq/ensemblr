@@ -2,6 +2,7 @@
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
 mod batch;
+mod handover;
 mod names;
 mod picks;
 mod repository;

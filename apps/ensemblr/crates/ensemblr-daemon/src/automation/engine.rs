@@ -20,9 +20,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::interval::{Decision, decide};
 use ensemblr_core::automation::state::Approval;
-use ensemblr_core::{AutomationName, ProjectId};
+use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 
@@ -178,7 +179,7 @@ fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>, wait: bo
             let shared = Arc::clone(shared);
             ticks.spawn(async move {
                 let claim = claim_waiting(&shared, project).await;
-                project_tick(&claim.shared, project, now).await;
+                project_tick(&claim.shared, project, now, true).await;
             });
             continue;
         }
@@ -191,7 +192,7 @@ fn spawn_ticks(shared: &Arc<Shared>, now: i64, ticks: &mut JoinSet<()>, wait: bo
             project,
         };
         ticks.spawn(async move {
-            project_tick(&claim.shared, project, now).await;
+            project_tick(&claim.shared, project, now, false).await;
         });
     }
 }
@@ -266,12 +267,18 @@ fn facts(shared: &Shared, project: ProjectId) -> Option<Facts> {
 /// Machine that may start nothing now it fetches, fires and consumes nothing,
 /// so what is overdue fires once when it may (ADR 0276).
 ///
+/// The Workspaces the pickups are done with are archived after that, apart from
+/// the tick so that a slow archive delays no run, and last a pickup another
+/// block's Session is done for runs before its interval (ADR 0283).
+///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
 /// * `project` - the Project.
 /// * `now` - the time, in milliseconds since the Unix epoch.
-async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
+/// * `wait` - whether the tick ends only once its archives have, as a test's
+///   does.
+async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: bool) {
     runner::ask(shared).await;
     if let Err(held) = runner::allowed(shared) {
         tracing::debug!(%project, ?held, "this Machine starts no automation now");
@@ -316,6 +323,80 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64) {
                 fire(shared, project, name, Mode::Interval { cause }, now).await;
             }
         }
+    }
+    follow_up(shared, project, now, wait).await;
+}
+
+/// What `project`'s pickups ask of its tick at `now`, past its intervals: the
+/// archives of the Workspaces they are done with, which a tick that `wait`s
+/// sees through, then the run a Session brings forward.
+async fn follow_up(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: bool) {
+    for archive in pickup::archive_unmarked(shared, project) {
+        if wait {
+            let _ran = archive.await;
+        } else {
+            shared.automations.track(archive);
+        }
+    }
+    bring_forward(shared, project, now).await;
+}
+
+/// Runs, before its interval, the first pickup block of `project` for which
+/// another block's Session is done since it last fired, when no run holds the
+/// Project. The tick stays claimed until that run ends, so a block that falls
+/// due meanwhile isn't skipped for it and fires at the next tick.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `project` - the Project.
+/// * `now` - the time, in milliseconds since the Unix epoch.
+async fn bring_forward(shared: &Arc<Shared>, project: ProjectId, now: i64) {
+    let names = facts(shared, project).map(|facts| facts.enabled.into_keys().collect());
+    for name in in_turn(shared, project, names.unwrap_or_default()) {
+        let Some(ran) = handed_to(shared, project, name, now) else {
+            continue;
+        };
+        if let Some(run) = fire(shared, project, name, Mode::HandOver { ran }, now).await {
+            run_over(shared, project, run).await;
+            return;
+        }
+    }
+}
+
+/// When the pickup `name` of `project` last fired, if a run of it is to be
+/// brought forward now: the Project is idle, what it declares is what was
+/// approved, its interval isn't over and another block's Session is done since.
+fn handed_to(shared: &Shared, project: ProjectId, name: AutomationName, now: i64) -> Option<i64> {
+    let facts = facts(shared, project).filter(|facts| !facts.busy)?;
+    let declared = shared.automations.cached(shared, project).declared?;
+    let automation = declared.get(&name)?;
+    let Action::Pickup { issues, .. } = &automation.action else {
+        return None;
+    };
+    let approved = facts.enabled.get(&name)?;
+    let since = approved.since(facts.fired.get(&name).copied());
+    let waits = matches!(
+        decide(automation.every, since, now, false),
+        Decision::NotDue { .. }
+    );
+    let picked = links::picked(shared, project);
+    (waits
+        && approved.approves(automation.action.fingerprint(&picked))
+        && pickup::stopped_elsewhere(shared, project, name, issues, since, now))
+    .then_some(since)
+}
+
+/// How long [`run_over`] sleeps between looks at a run that goes on, each of
+/// which reads the store.
+const RUN_POLL: Duration = Duration::from_millis(250);
+
+/// Returns once `run` of `project` no longer holds it.
+async fn run_over(shared: &Shared, project: ProjectId, run: AutomationRunId) {
+    while store::active(&shared.state.store(), project)
+        .is_ok_and(|active| active.is_some_and(|(_, running)| running == run))
+    {
+        tokio::time::sleep(RUN_POLL).await;
     }
 }
 
@@ -398,16 +479,21 @@ async fn consume(shared: &Shared, project: ProjectId, automation: AutomationName
 /// * `automation` - the automation to run.
 /// * `mode` - what starts it.
 /// * `now` - the time, in milliseconds since the Unix epoch.
+///
+/// # Returns
+///
+/// The run, when one was recorded.
 async fn fire(
     shared: &Arc<Shared>,
     project: ProjectId,
     automation: AutomationName,
     mode: Mode,
     now: i64,
-) {
+) -> Option<AutomationRunId> {
     match run::start(shared, project, automation, mode, now).await {
         Ok(started) => {
             tracing::info!(%project, %automation, run = %started.id, "an automation run was queued");
+            return Some(started.id);
         }
         Err(Refused::Changed) => {
             tracing::info!(%project, %automation, "what it does or takes issues from isn't what was approved: nothing starts");
@@ -417,6 +503,7 @@ async fn fire(
             tracing::info!(%project, %automation, ?refused, "no automation run was started");
         }
     }
+    None
 }
 
 /// Whether the Project needs a recovery fetch: an automation that is on, its

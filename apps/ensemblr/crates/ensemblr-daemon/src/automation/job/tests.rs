@@ -166,7 +166,7 @@ fn declare(fixture: &Fixture, project: ProjectId, name: &str, command: &str) {
         crate::automation::Cached {
             declared: Some(std::sync::Arc::new(parsed.settings.automations.clone())),
             settings: Some(std::sync::Arc::new(parsed.settings)),
-            fetch_error: None,
+            ..Default::default()
         },
     );
 }

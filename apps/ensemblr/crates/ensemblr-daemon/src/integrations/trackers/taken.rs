@@ -65,6 +65,14 @@ impl IssueId {
     }
 }
 
+/// Whether `first` and `second` name one issue.
+pub(crate) fn same_issue(first: &LinkedIssue, second: &LinkedIssue) -> bool {
+    let identity = |issue: &LinkedIssue| IssueId::of(&issue.tracker, &issue.url);
+    identity(first)
+        .zip(identity(second))
+        .is_some_and(|(first, second)| first.is(&second))
+}
+
 /// The issues live Workspaces hold, as one look at the records found them.
 #[derive(Debug, Default)]
 pub(crate) struct Taken(Vec<(WorkspaceId, IssueId)>);

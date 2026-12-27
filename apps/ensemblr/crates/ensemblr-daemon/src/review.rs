@@ -25,7 +25,7 @@ pub(crate) mod comments;
 mod feeds;
 mod forge;
 pub(crate) mod merge;
-mod records;
+pub(crate) mod records;
 pub(crate) mod run;
 
 use std::sync::Arc;
@@ -44,7 +44,9 @@ use crate::watch::Batch;
 use crate::workspaces;
 
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
-pub(crate) use forge::{current as current_pr, left_branch, request_commits, retarget};
+pub(crate) use forge::{
+    current as current_pr, left_branch, open_in_an_app, request_commits, retarget,
+};
 
 /// Invalidates the cached forge answer and review presentation, and schedules
 /// fresh forge reads, for every Workspace belonging to `project` in the daemon

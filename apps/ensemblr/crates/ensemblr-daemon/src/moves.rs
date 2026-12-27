@@ -15,7 +15,7 @@
 //! back, after it the Move rolls forward.
 
 mod arrive;
-mod busy;
+pub(crate) mod busy;
 mod depart;
 pub(crate) mod hold;
 pub(crate) mod ledger;

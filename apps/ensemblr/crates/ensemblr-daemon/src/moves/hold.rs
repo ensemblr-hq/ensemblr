@@ -5,6 +5,9 @@
 //! through (`State::refuse_if_held`), so what the daemon starts itself is
 //! refused as well.
 //!
+//! An automatic archive of a pickup's Workspace takes the same hold while it
+//! looks a last time and archives (ADR 0283), and lifts it itself.
+//!
 //! The registry is `State::holds`, in memory: a restart lifts every hold,
 //! and the Move it held is `Expired` when asked about. A hold lasts
 //! [`HOLD_EXPIRES`] after the last `Read`, `Status` or `Finish`; a task

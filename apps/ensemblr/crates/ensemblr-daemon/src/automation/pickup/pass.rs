@@ -697,7 +697,7 @@ fn named(issue: &ReadyIssue) -> PickupIssue {
 }
 
 /// The tracker `tracker`'s issue is on.
-fn issue_source(tracker: &Tracker) -> IssueSource {
+pub(super) fn issue_source(tracker: &Tracker) -> IssueSource {
     match tracker {
         Tracker::Linear(_) => IssueSource::Linear,
         Tracker::Kaneo(_) => IssueSource::Kaneo,

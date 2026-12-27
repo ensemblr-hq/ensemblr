@@ -134,7 +134,11 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
             "ignoring a problem in the automation checkout's settings"
         );
     }
-    let settings = if parsed.unread_links(LinkTracker::Linear).is_some() {
+    let unread_links: Vec<LinkTracker> = LinkTracker::ALL
+        .into_iter()
+        .filter(|tracker| parsed.unread_links(*tracker).is_some())
+        .collect();
+    let settings = if unread_links.contains(&LinkTracker::Linear) {
         RepoSettings {
             linear_teams: None,
             linear_projects: None,
@@ -146,6 +150,7 @@ fn parsed(project: ProjectId, revision: &str, text: &str) -> Result<Cached, Chec
     Ok(Cached {
         declared: Some(std::sync::Arc::new(settings.automations.clone())),
         settings: Some(std::sync::Arc::new(settings)),
+        unread_links,
         fetch_error: None,
     })
 }
@@ -647,5 +652,17 @@ mod tests {
             named("Website"),
             "projects alone are a scope"
         );
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_told_from_one_left_out() {
+        for (text, unread) in [
+            ("[linear]\nteams = [\"ENG\"]\n", vec![]),
+            ("[linear]\nteams = \"ENG\"\n", vec![LinkTracker::Linear]),
+            ("[kaneo]\nprojects = [3]\n", vec![LinkTracker::Kaneo]),
+        ] {
+            let cached = parsed(ProjectId::from_uuid(uuid::Uuid::nil()), "abc", text).unwrap();
+            assert_eq!(cached.unread_links, unread, "{text}");
+        }
     }
 }

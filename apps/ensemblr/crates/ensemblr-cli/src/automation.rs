@@ -235,7 +235,8 @@ async fn log(
     let (project, log) =
         on_project(client, project, |id| client.automation_log(id, name, run)).await?;
     if let Some(report) = &log.run.pickup {
-        let workspaces = client.list_workspaces(Some(project), false).await?;
+        let mut workspaces = client.list_workspaces(Some(project), false).await?;
+        workspaces.extend(client.list_workspaces(Some(project), true).await?);
         let text = format!(
             "{}\n{}",
             run_line(&log.run),

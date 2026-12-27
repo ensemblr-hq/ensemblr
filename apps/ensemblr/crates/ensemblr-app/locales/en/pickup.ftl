@@ -171,6 +171,7 @@ pickup-run-not-started = Its agent didn't start: { $reason }
 pickup-run-starting = Starting its agent…
 # Where an issue's Workspace name would be once it is gone.
 pickup-run-gone = Workspace removed
+pickup-run-archived = { $workspace } (archived)
 pickup-run-not-connected = Not signed in to { $tracker } there.
 pickup-run-truncated = { $tracker } has more issues than one run reads.
 # $tracker is Linear, Kaneo, GitHub or GitLab.

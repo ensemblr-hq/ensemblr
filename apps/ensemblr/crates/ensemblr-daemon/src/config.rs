@@ -292,6 +292,11 @@ pub struct Config {
     /// How long a Fleet connection gets to send its `Hello`
     /// ([`HELLO_WAIT`](crate::fleet::HELLO_WAIT)).
     pub fleet_hello_wait: Duration,
+    /// How long the daemon runs before it archives a Workspace a pickup left
+    /// behind, so an app can connect and say what is open ([`Config::new`]
+    /// takes the engine's time between ticks; tests that can't move the clock
+    /// give none).
+    pub first_archive_after: Duration,
 }
 
 /// The programs and addresses an Install or a Sign-in uses. The default is
@@ -415,6 +420,7 @@ impl Config {
             issue_choices_wait: ISSUE_CHOICES_WAIT,
             survey_patience: SURVEY_PATIENCE,
             fleet_hello_wait: crate::fleet::HELLO_WAIT,
+            first_archive_after: crate::automation::engine::TICK,
         }
     }
 

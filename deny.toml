@@ -21,6 +21,15 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant, through zbus 5" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names, through zbus 5" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through zbus 5" },
+  # A vulnerability, unlike the unmaintained entries around it: zbus 5 stops
+  # reading at a message with a header field or flag it doesn't know, so a
+  # program that can send to us on the same bus can cut our connection off.
+  # Tray, notification, portal or keyring calls then fail until a restart. No
+  # data is exposed and no code runs. The fix is only in zbus 6.9.0, and GPUI's
+  # Linux platform needs zbus 5 through accesskit_unix, so no GPUI bump drops
+  # it yet. Our own crates use zbus 5 too; moving them to 6.9 would protect their
+  # connections but not drop this entry. Drop this with zbus 5.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5, through GPUI: a message can cut off our bus connection" },
   # Unmaintained, not vulnerable, with no successor release (chronotope/chrono#1768).
   # Our crates use it for dates, and gix and other dependencies pull it in too,
   # so moving ours to another crate wouldn't drop it. Drop this once they move.

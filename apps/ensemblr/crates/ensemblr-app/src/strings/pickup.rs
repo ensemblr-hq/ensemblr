@@ -379,6 +379,11 @@ pub(crate) fn not_started(reason: &str) -> String {
     tr_with("pickup-run-not-started", &[("reason", reason.into())])
 }
 
+/// A Workspace that is archived, by its name.
+pub(crate) fn archived(workspace: &str) -> String {
+    tr_with("pickup-run-archived", &[("workspace", workspace.into())])
+}
+
 /// How many more identifiers a list holds than it shows.
 pub(crate) fn more(count: usize) -> String {
     tr_with("pickup-run-more", &[("count", count.into())])
