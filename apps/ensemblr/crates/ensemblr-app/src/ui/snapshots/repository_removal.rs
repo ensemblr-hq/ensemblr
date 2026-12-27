@@ -1,4 +1,4 @@
-//! The dialog that removes a repository from every computer (ADR 0286): with
+//! The dialog that removes a repository from every computer (ADR 0287): with
 //! clones here and on a member, with one computer that can't be reached, blocked by
 //! another computer's live Workspaces, and with long names.
 

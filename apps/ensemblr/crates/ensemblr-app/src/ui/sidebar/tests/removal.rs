@@ -1,5 +1,5 @@
 //! Removing a repository from every computer the app is connected to
-//! (ADR 0286), on two daemons of their own.
+//! (ADR 0287), on two daemons of their own.
 
 use ensemblr_client::{Client, ProjectInfo, WorkspacesEvent};
 use ensemblr_core::{EnvironmentId, Lifecycle, ProjectId};

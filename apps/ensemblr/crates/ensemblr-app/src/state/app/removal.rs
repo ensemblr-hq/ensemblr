@@ -1,5 +1,5 @@
 //! Removing a repository from every computer the app is connected to
-//! (ADR 0286). The app shows every clone of one `origin` as one row, so they
+//! (ADR 0287). The app shows every clone of one `origin` as one row, so they
 //! go together, each by a request to its own computer.
 
 use ensemblr_client::{Client, ClientError, Failure};

@@ -206,7 +206,7 @@ fn confirm(
 /// computer, the folders kept on disk. While a connected one has live
 /// Workspaces or locked archived ones, which its daemon refuses, it says what
 /// to do first and offers nothing else. Computers that can't be reached are
-/// named: a clone there stays (ADR 0286).
+/// named: a clone there stays (ADR 0287).
 ///
 /// # Arguments
 ///
