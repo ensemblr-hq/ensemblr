@@ -16,7 +16,8 @@ use serde_json::{Map, Value, json};
 use super::problem::Problem;
 use super::{accounts, cache, call, reads, sync};
 use crate::control::ops::workspace::trackers::{
-    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Team, Trouble, WorkflowState,
+    Answer, Change, Issue, IssueComment, Metadata, Named, NewIssue, Parent, Team, Trouble,
+    WorkflowState,
 };
 use crate::shared::Shared;
 
@@ -68,6 +69,11 @@ pub(super) fn issue(
             .as_deref()
             .map(|text| strip_signatures_in(text, &host)),
         cycle: found.cycle.as_ref().and_then(|cycle| cycle.name.clone()),
+        parent_unavailable: false,
+        parent: found.parent.as_ref().map(|parent| Parent {
+            id: parent.id.clone(),
+            identifier: parent.identifier.clone(),
+        }),
         comments: found
             .comments
             .as_ref()
@@ -322,6 +328,13 @@ impl Daemon {
                 (
                     "description",
                     change.description.as_ref().map(|text| json!(text)),
+                ),
+                (
+                    "parentId",
+                    change
+                        .parent_id
+                        .as_ref()
+                        .map(|id| json!((!id.is_empty()).then_some(id))),
                 ),
             ]);
             let found = reads::write(shared, account, wanted, fields)

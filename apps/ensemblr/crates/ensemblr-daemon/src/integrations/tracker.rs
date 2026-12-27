@@ -75,6 +75,9 @@ pub(crate) enum ReadDepth {
     Lookup,
     /// Fetch description and paged comments as well.
     Detail,
+    /// [`Self::Detail`] and the parent issue, which costs Kaneo one more
+    /// request of its instance's window.
+    WithParent,
 }
 
 /// The detail DTO, retaining the existing protocol's wire shape.

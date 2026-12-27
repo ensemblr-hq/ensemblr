@@ -513,6 +513,7 @@ pub(super) fn found(
                     updated_at: row.get(13)?,
                     description: None,
                     cycle: None,
+                    parent: None,
                     comments: None,
                     archived_at: None,
                     trashed: None,

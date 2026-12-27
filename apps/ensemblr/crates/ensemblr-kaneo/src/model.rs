@@ -196,6 +196,26 @@ pub struct CommentAuthor {
     pub name: String,
     pub image: Option<String>,
 }
+/// `TaskRelationWithTasks` response fields; a `subtask` relation's source is
+/// the parent and its target the child.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRelation {
+    pub id: String,
+    pub source_task_id: String,
+    pub target_task_id: String,
+    pub relation_type: String,
+    pub created_at: String,
+    pub source_task: Option<RelatedTask>,
+}
+/// `RelatedTask` response fields an identifier is made of.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedTask {
+    pub id: String,
+    pub number: Option<f64>,
+    pub project_id: String,
+}
 /// `Label` response fields from the pinned public REST contract.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
