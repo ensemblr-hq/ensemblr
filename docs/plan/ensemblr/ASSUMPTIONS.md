@@ -4799,3 +4799,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** a release rolled back past this one starts a Session for each issue that is still marked. A failed batch holds its issues until its Workspace is archived.
 - **How to undo:** without the key every pickup works as before. The list is an optional field of the `Created` event, so the store needs no migration back.
 - **ADR:** 0281.
+
+### 2026-12-27 · Both apps ask once for a star
+
+- **Decision:** the user asked for a dialog in the middle of the window, dismissed for good, that a release can reset, and never before the second launch. Chosen without the user:
+  - Concierge asks too, with its own answer, so a user of both apps is asked twice.
+  - A click outside the dialog and Esc count as **No thanks**.
+  - Raising the round asks those who starred as well.
+  - A launch that showed the wizard, or Concierge's Setup screen, never asks, even if it wasn't the first.
+- **Why:** both apps are in the repository, and an app can't tell who starred it without asking GitHub.
+- **Known limits:** Concierge wrote no layout file until something changed, so a user who never changed anything is asked one launch later.
+- **How to undo:** the calls to `invite_to_star` in each app's `ui/main_window/`. The kept round is one optional field of each layout file.
+- **ADR:** 0286.

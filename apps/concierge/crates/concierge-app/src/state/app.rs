@@ -279,6 +279,11 @@ pub(crate) struct AppState {
     layout_file: Option<Arc<LayoutFile>>,
     /// How many times the user changed the layout.
     layout_changes: u64,
+    /// The layout file was there as the app started, so an earlier launch
+    /// left it.
+    launched_before: bool,
+    /// The Setup screen showed in this run.
+    showed_setup: bool,
     /// Where an Automation's prompt is written to open in the user's own
     /// editor (ADR 0062), or `None` when there is no cache directory.
     prompt_directory: Option<PathBuf>,
@@ -364,6 +369,8 @@ impl AppState {
             layout: Layout::default(),
             layout_file: None,
             layout_changes: 0,
+            launched_before: false,
+            showed_setup: false,
             prompt_directory: None,
         }
     }

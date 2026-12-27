@@ -13,7 +13,7 @@
 //!   A multi-line field is no exception: it gets one newline for each fresh
 //!   plain Enter, however long the key is held.
 //! - A dialog with a button has Cancel beside it, which reads Close while it
-//!   works; one without has a close × by its title; one with no title is a
+//!   works, and an offer's own words with [`Dialog::decline`]; one without has a close × by its title; one with no title is a
 //!   search, which has neither and runs edge to edge under a fixed top.
 //! - Esc, Cancel and × leave at once, also while it works. The backdrop
 //!   leaves ordinary sheets; alerts and sheets opened with guarded buttons
@@ -194,6 +194,13 @@ pub trait Dialog: Render + Sized {
     /// other, Cancel has the first focus.
     fn variant(&self, _cx: &Context<'_, Self>) -> ButtonVariant {
         ButtonVariant::Primary
+    }
+
+    /// The words on the button beside it, which leaves the dialog. An offer
+    /// says how it is turned down; everything else is Cancel. While the
+    /// dialog works the button reads Close whatever this says.
+    fn decline(&self, _cx: &Context<'_, Self>) -> SharedString {
+        opening::CANCEL.get().into()
     }
 
     /// Does the button's work. `Ok(true)` closes this dialog, `Ok(false)`

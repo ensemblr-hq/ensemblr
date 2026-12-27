@@ -41,7 +41,7 @@ use ensemblr_lang::Msg;
 const CLOSE: Msg = msg("ui-dialog-close");
 
 /// The Cancel button's words.
-const CANCEL: Msg = msg("ui-dialog-cancel");
+pub(super) const CANCEL: Msg = msg("ui-dialog-cancel");
 
 /// What a view's `submit` answers.
 type Answer = Result<bool, SharedString>;
@@ -515,13 +515,18 @@ impl<V: Dialog> Opening<V> {
     fn footer(self: &Rc<Self>, cx: &mut App) -> AnyElement {
         let (canceled, submitted, captured) = (Rc::clone(self), Rc::clone(self), Rc::clone(self));
         let question = self.question;
-        let (label, ready, variant) = self.view.update(cx, |view, cx| {
-            (view.button(cx), view.ready(cx), view.variant(cx))
+        let (label, decline, ready, variant) = self.view.update(cx, |view, cx| {
+            (
+                view.button(cx),
+                view.decline(cx),
+                view.ready(cx),
+                view.variant(cx),
+            )
         });
         let working = self.life.state.get() == State::Working;
         let cancel = Button::new("dialog-cancel")
             .track_focus(&self.cancel)
-            .label(if working { CLOSE.get() } else { CANCEL.get() })
+            .label(if working { CLOSE.get().into() } else { decline })
             .when(!question, |button| button.outline().dense())
             .on_click(move |_, window, cx| {
                 let canceled = Rc::clone(&canceled);

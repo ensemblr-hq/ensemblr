@@ -10,17 +10,16 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::trade_mark;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Task, Window, div, img, px,
+    AnyElement, AnyView, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use std::sync::{Arc, LazyLock};
 
 use super::pane::PaneContext;
 use super::row::form::config_of;
 use crate::strings::{appearance as words_a, settings_rows as words, tray};
+use crate::ui::lockup::app_icon;
 
 /// How this program was installed.
 fn install() -> Install {
@@ -29,22 +28,12 @@ fn install() -> Install {
     Install::of(appimage.as_deref(), executable.as_deref())
 }
 
-static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../../../../../../../packaging/linux/ensemblr-icons/256.png").to_vec(),
-    ))
-});
-
 const CREATOR: &str = "Philipp Soldunov";
 /// The creator's profile and the source, as (shown, link). Ensemblr's source
 /// lives in the Concierge repository (ADR 0102).
 const LINKS: [(&str, &str); 2] = [
     ("github.com/psoldunov", "https://github.com/psoldunov"),
-    (
-        "ensemblr-hq/ensemblr",
-        "https://github.com/ensemblr-hq/ensemblr",
-    ),
+    ("ensemblr-hq/ensemblr", ensemblr_ui::star_invite::REPOSITORY),
 ];
 const BUILT_ON: [(&str, &str); 3] = [
     ("GPUI", "Apache-2.0"),
@@ -210,16 +199,12 @@ impl Render for AboutPane {
         sections()
             .text_color(cx.theme().foreground)
             .child(
-                h_flex()
-                    .px_4()
-                    .gap_4()
-                    .child(img(ICON.clone()).flex_none().size(px(56.)))
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .child(div().text_title().child(tray::APP_NAME))
-                            .child(note(words_a::version(env!("CARGO_PKG_VERSION")), cx)),
-                    ),
+                h_flex().px_4().gap_4().child(app_icon(px(56.))).child(
+                    v_flex()
+                        .gap_1()
+                        .child(div().text_title().child(tray::APP_NAME))
+                        .child(note(words_a::version(env!("CARGO_PKG_VERSION")), cx)),
+                ),
             )
             .child(self.facts(window, cx))
             .child(section(

@@ -7,6 +7,7 @@ ensemblr_lang::catalogue!(
     languages: ["en", "de", "es", "fr", "it", "ru", "el", "ja", "ko", "zh-Hans", "zh-Hant"],
     files: [
         "question",
+        "star",
         "ui",
         "updates",
     ],

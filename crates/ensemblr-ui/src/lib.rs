@@ -73,6 +73,7 @@ pub mod snapshots;
 pub mod source_scan;
 pub mod space;
 pub mod split_button;
+pub mod star_invite;
 pub mod state;
 pub mod status_mark;
 pub mod tab_strip;

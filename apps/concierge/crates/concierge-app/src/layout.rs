@@ -1,11 +1,13 @@
 //! How the Main window is laid out between runs: whether the sidebar is
 //! hidden, which Tasks have their Outputs panel hidden, which Projects are
-//! collapsed in the sidebar, and the tab each Automation last showed.
+//! collapsed in the sidebar, the tab each Automation last showed, and the
+//! last answer to the star invite.
 //!
 //! The layout is the UI's own state, not the daemon's: it changes nothing a
 //! Task does, and the Mac app keeps its own the way SwiftUI scenes do. It
 //! lives in `$XDG_STATE_HOME/concierge/main-window.json`, or under
-//! `~/.local/state`. A missing file is the default layout: everything shown.
+//! `~/.local/state`. A missing file is the default layout, everything shown,
+//! and the app's first launch.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -34,6 +36,9 @@ const PROJECTS_COLLAPSED: &str = "projects_collapsed";
 /// The key that holds the tab each Automation last showed, by its id.
 const AUTOMATION_TABS: &str = "automation_tabs";
 
+/// The key that holds the round of the star invite last answered.
+const STAR_INVITE: &str = "star_invite";
+
 /// How the Main window is laid out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Layout {
@@ -45,6 +50,8 @@ pub(crate) struct Layout {
     /// The tab each Automation last showed, other than the Prompt, which
     /// one not listed opens on.
     automation_tabs: BTreeMap<AutomationId, AutomationTab>,
+    /// The round of the star invite the user last answered, 0 for none.
+    star_invite: u32,
 }
 
 impl Layout {
@@ -128,6 +135,21 @@ impl Layout {
         }
     }
 
+    /// The round of the star invite the user last answered, 0 for none.
+    pub(crate) const fn star_invite(&self) -> u32 {
+        self.star_invite
+    }
+
+    /// This layout with the star invite answered in `round`.
+    #[must_use]
+    pub(crate) fn answer_star_invite(&self, round: u32) -> Self {
+        Self {
+            star_invite: round,
+            ..self.clone()
+        }
+    }
+
+    /// The JSON text [`Layout::from_json`] reads back.
     fn to_json(&self) -> String {
         let mut saved = Map::new();
         saved.insert(SIDEBAR_HIDDEN.to_owned(), Value::Bool(self.sidebar_hidden));
@@ -139,6 +161,7 @@ impl Layout {
             .map(|(automation, tab)| (automation.to_string(), Value::from(tab.id())))
             .collect();
         saved.insert(AUTOMATION_TABS.to_owned(), Value::Object(tabs));
+        saved.insert(STAR_INVITE.to_owned(), Value::from(self.star_invite));
         Value::Object(saved).to_string()
     }
 
@@ -156,6 +179,11 @@ impl Layout {
             outputs_hidden: parsed_ids(saved.get(OUTPUTS_HIDDEN)),
             projects_collapsed: parsed_ids(saved.get(PROJECTS_COLLAPSED)),
             automation_tabs: parsed_tabs(saved.get(AUTOMATION_TABS)),
+            star_invite: saved
+                .get(STAR_INVITE)
+                .and_then(Value::as_u64)
+                .and_then(|round| u32::try_from(round).ok())
+                .unwrap_or_default(),
         })
     }
 }

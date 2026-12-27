@@ -68,6 +68,7 @@ impl AppState {
                 self.claude = Some(check.claude);
                 self.harnesses = check.harnesses;
                 self.claude_failure = None;
+                self.showed_setup |= self.setup().is_some();
             }
             Err(message) => {
                 tracing::warn!(%message, "couldn't ask the daemon about the Harnesses");
