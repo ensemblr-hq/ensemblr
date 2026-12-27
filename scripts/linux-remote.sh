@@ -294,7 +294,7 @@ copy_tree() {
     # shellcheck disable=SC2016 # the receiving shell expands the user ID
     receiver='cd ensemblr-ci && test . -ef ~/ensemblr-ci && test ! -L ~/ensemblr-ci && test x. = x$(find . -maxdepth 0 -type d -uid $(id -u) ! -perm /022 -print)'
     receiver+=" && test -d $dir && test -O $dir && test ! -L $dir && test ! -L $dir/.copy.lock && test -f $dir/.copy-receive && test ! -L $dir/.copy-receive && exec flock -o $dir/.copy.lock bash --noprofile --norc $dir/.copy-receive"
-    rsync -rltgoD --timeout=30 --delete --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
+    rsync -rltgoD --timeout=30 --delete --include=.env.example --filter=':- .gitignore' --exclude=.git --exclude=/target --exclude=/.context \
         --exclude=/.copy-receive --exclude=/.copy.lock --exclude=/.scope-ready \
         --rsync-path="$receiver" -e "ssh ${ssh_options[*]}" ./ "$host:$dir/" &
     copy_pid=$!
