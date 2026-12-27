@@ -130,7 +130,9 @@ pub(in crate::integrations) async fn has_status(
 ) -> Option<bool> {
     for (account, ids) in teams {
         let mut filter = status(marker);
-        filter["team"] = json!({"id": {"in": ids}});
+        filter
+            .as_object_mut()?
+            .insert("team".to_owned(), json!({"id": {"in": ids}}));
         let _credentials = accounts::credentials(shared, *account).read_owned().await;
         let variables = json!({"filter": filter});
         let found: ReadyStates = call::run(shared, *account, queries::READY_STATES, variables)
