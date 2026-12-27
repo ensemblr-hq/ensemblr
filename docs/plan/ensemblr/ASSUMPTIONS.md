@@ -4821,3 +4821,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** nobody asked for the automatic tab, and a tab with anything in it is the user's.
 - **Known limits:** which draft tab is automatic is app state, so it isn't kept across a restart, as draft tabs aren't.
 - **How to undo:** `ChatTabs::replace_auto_drafts`, called where Sessions fold into the app's state, and `#[default]` on `PanelTab`.
+
+### 2026-12-28 · A pickup's issues are chips in its first message
+
+- **Decision:** the user asked for issue chips in place of the plain links, as a `#` pick makes. Chosen without the user:
+  - The issues are no longer attached above the message as well.
+  - A slash command gets an issue or a pull request as its URL, and the `<attached_link>` after it, also when the user picked it with `#`.
+- **Why:** a command that reads `$1` can't use a tag with spaces in it.
+- **Known limits:** messages recorded before this change keep their links.
+- **How to undo:** `first_message` in the daemon's `automation/pickup/pass.rs`, and `argument` in `sessions/opening.rs`.
+- **ADR:** 0288.

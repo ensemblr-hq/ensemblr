@@ -71,7 +71,7 @@ fn first_prompt(view: &SessionView) -> Option<&str> {
 
 /// Checks that `report` started one Workspace, recorded as made from
 /// `tracker`'s issue, and one AFK root Session named `tab`, whose first message
-/// is the prompt and `url`, with that page attached.
+/// is the prompt and a chip named `tab`, sent as a link to `url`.
 async fn assert_one_pickup(
     rig: &Rig,
     report: &PickupReport,
@@ -94,15 +94,12 @@ async fn assert_one_pickup(
         summary.started_by_automation.is_some_and(|by| by.pickup),
         "{summary:#?}"
     );
-    let message = format!("{PROMPT} {url}");
-    let shown = first_prompt(&view).unwrap_or_default();
-    assert!(shown.starts_with(&message), "{shown}");
+    let shown = format!("{PROMPT} {tab}");
+    assert_eq!(first_prompt(&view), Some(shown.as_str()));
     let sent = rig.sent(picked.session);
+    let message = format!("{PROMPT} <attached_link url=\"{url}\"");
     assert!(sent.contains(&message), "{sent}");
-    assert!(
-        sent.contains(&format!("<attached_link url=\"{url}\"")),
-        "{sent}"
-    );
+    assert_eq!(sent.matches("<attached_link").count(), 1, "{sent}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
