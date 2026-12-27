@@ -505,21 +505,27 @@ fn the_checks_feed_follows_the_tab_on_screen(cx: &mut TestAppContext) {
     };
     assert_eq!(
         subscribed_with(&remote.other),
-        Some(json!({"threads": true, "deployment": false})),
-        "the review surface shows threads, not the deployment"
+        Some(json!({"threads": false, "deployment": false})),
+        "the panel opens on Agents, which shows only the band"
     );
 
     review.update(cx, |review, cx| {
-        review.show_tab(PanelTab::Checks, gpui::px(320.), cx);
+        review.show_tab(PanelTab::Changes, gpui::px(320.), cx);
     });
     wait_until(cx, |_| {
         counted(&remote.other, "review", "set_checks_want") == 1
     });
     review.update(cx, |review, cx| {
-        review.show_tab(PanelTab::Agents, gpui::px(320.), cx);
+        review.show_tab(PanelTab::Checks, gpui::px(320.), cx);
     });
     wait_until(cx, |_| {
         counted(&remote.other, "review", "set_checks_want") == 2
+    });
+    review.update(cx, |review, cx| {
+        review.show_tab(PanelTab::Agents, gpui::px(320.), cx);
+    });
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "set_checks_want") == 3
     });
     let last = remote
         .other

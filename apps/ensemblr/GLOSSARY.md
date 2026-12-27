@@ -99,7 +99,7 @@ An Orchestrator's chat tab followed by its sub-agents' tabs, depth first. A sub-
 _Avoid_: Tab cluster, Stack
 
 **Agents panel**:
-The right panel's Agents tab: every open and recently closed Session of the Workspace in its delegation tree, with its state, model, context and last line (ADR 0160).
+The right panel's Agents tab: every open and recently closed Session of the Workspace in its delegation tree, with its state, model, context and last line (ADR 0160). The panel opens on it.
 _Avoid_: Agent tree, Hierarchy view
 
 **Session summary**:

@@ -24,12 +24,12 @@ pub(crate) mod zoom;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum PanelTab {
     /// The Workspace's agents, open and recently closed, in their
-    /// delegation trees (`model::agents`).
+    /// delegation trees (`model::agents`). The panel opens on it.
+    #[default]
     Agents,
     /// The worktree's files.
     AllFiles,
     /// What changed.
-    #[default]
     Changes,
     /// The pull request, its checks, the comments and todos.
     Checks,

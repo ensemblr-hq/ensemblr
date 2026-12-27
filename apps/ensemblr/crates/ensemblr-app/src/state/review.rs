@@ -448,8 +448,18 @@ impl ReviewState {
                 self.reveal = None;
             }
             self.front = preview;
+            self.reconcile(cx);
             cx.notify();
         }
+    }
+
+    /// Whether a diff of the shown Workspace is in front of the chat, where
+    /// review threads show whatever tab the panel is on.
+    fn diff_in_front(&self) -> bool {
+        matches!(
+            &self.front,
+            Some(Preview::Diff { workspace, .. }) if Some(*workspace) == self.shown.workspace
+        )
     }
 
     /// The preview tab in front of the chat, as the tab strip last said.
@@ -683,11 +693,9 @@ impl ReviewState {
                 .as_ref()
                 .is_some_and(|(followed, _)| *followed == (view.source, view.worktree))
                 || self.follows.review.is_none()
-                || self
-                    .follows
-                    .checks
-                    .as_ref()
-                    .is_none_or(|follow| follow.current() != checks_want(view.tab))
+                || self.follows.checks.as_ref().is_none_or(|follow| {
+                    follow.current() != checks_want(view.tab, self.diff_in_front())
+                })
                 || self.files_follow_differs(view)
         };
         self.views
@@ -743,7 +751,7 @@ impl ReviewState {
             });
         self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
-        self.follow_checks(workspace, checks_want(tab), cx);
+        self.follow_checks(workspace, checks_want(tab, self.diff_in_front()), cx);
         self.follow_files(workspace, tab == PanelTab::AllFiles, worktree, cx);
     }
 
