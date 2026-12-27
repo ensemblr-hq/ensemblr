@@ -223,6 +223,33 @@ impl Fake {
                 .collect(),
         }
     }
+    /// Raises the first organization's call budget past what a test spends.
+    pub(super) fn unpaced(&self) {
+        if let Self::Kaneo(pair) = self {
+            pair.0.rate_limit(10_000);
+        }
+    }
+    /// Counts the writes the first organization was asked for that change an
+    /// issue or its relations.
+    pub(super) fn writes(&self) -> usize {
+        match self {
+            Self::Linear(fake) => fake
+                .requests()
+                .iter()
+                .filter(|r| r.operation.as_deref() == Some("IssueUpdate"))
+                .count(),
+            Self::Kaneo(pair) => pair
+                .0
+                .requests()
+                .iter()
+                .filter(|r| {
+                    r.starts_with("PATCH ")
+                        || r.starts_with("POST /task-relation")
+                        || r.starts_with("DELETE /task-relation")
+                })
+                .count(),
+        }
+    }
     /// Adds `count` comments to `id`, ending with that count's decimal spelling.
     pub(super) fn comment_on(&self, id: &str, count: usize) {
         match self {

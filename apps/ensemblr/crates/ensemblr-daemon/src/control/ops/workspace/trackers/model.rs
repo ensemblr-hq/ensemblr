@@ -31,6 +31,16 @@ pub(crate) struct Issue {
     /// Labels that could not be attached after the issue was created.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) failed_labels: Vec<String>,
+    /// Its parent, as a detail read finds it; `get_issue` alone answers it.
+    #[serde(skip)]
+    pub(crate) parent: Option<Parent>,
+}
+
+/// The issue another one is a sub-issue of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Parent {
+    pub(crate) id: String,
+    pub(crate) identifier: String,
 }
 
 /// A comment on an issue.
@@ -104,13 +114,15 @@ pub(crate) struct NewIssue {
 }
 
 /// What an update changes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Change {
     pub(crate) state_id: Option<String>,
     pub(crate) assignee_id: Option<String>,
     pub(crate) priority: Option<u8>,
     pub(crate) title: Option<String>,
     pub(crate) description: Option<String>,
+    /// The parent's id; empty detaches. Sent alone, after the other fields.
+    pub(crate) parent_id: Option<String>,
 }
 
 /// Why the backend couldn't answer.

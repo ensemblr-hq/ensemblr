@@ -63,7 +63,8 @@ fn arguments(op: Op) -> BTreeMap<String, bool> {
 
 /// The arguments Ensemblr added to 0.2's tools: each optional, so 0.2's
 /// calls still parse.
-const ADDED: [(&str, &str); 10] = [
+const ADDED: [(&str, &str); 11] = [
+    ("ensemblr_linear_update_issue", "parentId"),
     ("ensemblr_create_workspace", "source"),
     ("ensemblr_start_conversation", "worktree"),
     ("ensemblr_start_conversation", "worktreeName"),

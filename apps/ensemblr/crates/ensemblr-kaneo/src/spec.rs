@@ -86,6 +86,18 @@ pub const REQUIRED: &[Operation] = &[
         method: "POST",
         path: "/comment/{taskId}",
     },
+    Operation {
+        method: "GET",
+        path: "/task-relation/{taskId}",
+    },
+    Operation {
+        method: "POST",
+        path: "/task-relation",
+    },
+    Operation {
+        method: "DELETE",
+        path: "/task-relation/{id}",
+    },
 ];
 /// Checks parsed `OpenAPI` paths for every required operation.
 /// # Errors

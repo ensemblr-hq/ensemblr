@@ -136,7 +136,7 @@ Opens your Workspace's review Session over your change, as the Review button doe
 Searches Linear's issues across every connected account, or `accountId`'s, by `query` and `teamId`: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Linear, which is not an empty list. `refresh: true` reads past the cache. `{tool:linear_get_issue}` reads one issue whole; `{tool:linear_get_metadata}` has the ids of teams, states, users, projects and labels.
 
 ## linearGetIssue
-Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. `issue.project` is `{id, name}`, or null without one; its `id` is the `projectId` a new issue takes. Check `status` first: `not-connected` isn't an empty answer.
 
 ## linearGetMetadata
 Reads the ids a Linear update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where each team carries its `key` (what `[linear] teams` names) and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.
@@ -148,7 +148,7 @@ Comments on a Linear issue (`issueId`) with `commentBody`, at most 8000 characte
 Files a Linear issue in `teamId` with a `title` (at most 255 characters) and optionally a `description` (at most 32000), `assigneeId`, `labelIds` (up to 10), `priority` (0 to 4), `projectId` and `stateId`. Search with `{tool:linear_list_issues}` first: Ensemblr refuses the issue (`status: "refused"`, nothing filed) unless you have listed issues, the team is known, the account matches, and the state is a backlog, triage or unstarted one. `{tool:linear_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.
 
 ## linearUpdateIssue
-Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `{tool:linear_get_metadata}` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `{tool:linear_get_metadata}` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. Answers `{status, message, issue?}`. Refused while planning.
 
 ## recallMemory
 Retired: Project Memory belongs to the Concierge app now, and Ensemblr refuses this for everyone with `denied-scope`.
@@ -205,7 +205,7 @@ The issue this Workspace was created from, on Linear, Kaneo, GitHub or GitLab: `
 Requires the owning `organization`. Searches that organization's issues by `query` and `teamId` (the numbering project id), using `accountId` when several accounts match: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Kaneo, which is not an empty list. `refresh: true` reads past the cache. `{tool:kaneo_get_issue}` reads one issue whole; `{tool:kaneo_get_metadata}` has the ids of teams, states, users, projects and labels.
 
 ## kaneoGetIssue
-Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. Check `status` first: `not-connected` isn't an empty answer.
 
 ## kaneoGetMetadata
 Requires the owning `organization`. Reads the ids a Kaneo update takes: `{status, message, states, teams, users, projects, labels, viewer}`, where `teams` are numbering projects and `viewer` is the user the account is connected as. Check `status` first: `not-connected` isn't an empty answer.

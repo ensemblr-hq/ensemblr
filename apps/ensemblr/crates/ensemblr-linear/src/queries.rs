@@ -15,7 +15,7 @@ macro_rules! detail_fields {
     () => {
         concat!(
             issue_fields!(),
-            " description cycle { name number } \
+            " description cycle { name number } parent { id identifier } \
              comments(first: 50) { nodes { id body createdAt user { name } } \
              pageInfo { hasNextPage endCursor } }"
         )

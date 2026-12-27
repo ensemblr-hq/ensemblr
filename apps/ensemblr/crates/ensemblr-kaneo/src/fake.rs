@@ -406,6 +406,7 @@ fn route(
         return ticket(d, path);
     }
     if matches!(method, "GET" | "PATCH")
+        && path != "/task-relation"
         && let Some(old) = d.resources.get(path).cloned()
     {
         return stored(d, method, path, old, body);

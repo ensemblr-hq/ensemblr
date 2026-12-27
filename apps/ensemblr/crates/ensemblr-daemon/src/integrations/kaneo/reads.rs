@@ -1,5 +1,5 @@
 //! REST identity resolution and neutral row conversion.
-use super::{Arc, Failure, Shared, accounts, cache, call, comments, sync};
+use super::{Arc, Failure, Shared, accounts, cache, call, comments, relations, sync};
 use crate::control::ops::workspace::trackers::Issue;
 use ensemblr_core::integrations::{
     IssueContainer, IssueOwner, KaneoAccountId, KaneoOrganizationId, KaneoStates, Person,
@@ -258,8 +258,14 @@ pub(super) async fn detail(
     } else {
         Vec::new()
     };
+    let parent = if depth == super::super::tracker::ReadDepth::Detail {
+        relations::parent(shared, account, &task.id, &tables).await?
+    } else {
+        None
+    };
     let row = row(&accounts::get(shared, account)?, &tables, &task)?;
     let control = Issue {
+        parent,
         comments: comments
             .iter()
             .map(

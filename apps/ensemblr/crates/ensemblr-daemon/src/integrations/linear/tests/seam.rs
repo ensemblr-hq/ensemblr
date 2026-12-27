@@ -11,6 +11,7 @@ use super::*;
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts, TrackerRegistry};
 
 mod fixture;
+mod parents;
 use fixture::{Case, Fake};
 /// Returns every fixture case that exercises the original shared account contract.
 fn implementations() -> [Case; 2] {

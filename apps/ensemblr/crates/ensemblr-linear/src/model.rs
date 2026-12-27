@@ -185,6 +185,15 @@ pub struct Comment {
     pub user: Option<NameOnly>,
 }
 
+/// An issue's parent, as its sub-issue names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParentRef {
+    /// Linear's id.
+    pub id: String,
+    /// `ENG-1`.
+    pub identifier: String,
+}
+
 /// An issue: a row's fields, and its detail's when asked for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,6 +226,9 @@ pub struct Issue {
     /// Its cycle, in a detail.
     #[serde(default)]
     pub cycle: Option<Cycle>,
+    /// The issue it is a sub-issue of, in a detail.
+    #[serde(default)]
+    pub parent: Option<ParentRef>,
     /// Its comments, in a detail.
     #[serde(default)]
     pub comments: Option<Nodes<Comment>>,

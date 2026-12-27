@@ -518,7 +518,7 @@ Searches Linear's issues across every connected account, or `accountId`'s, by `q
 
 Op `linearGetIssue`. Gate: read. Withheld from nobody.
 
-Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+Reads one Linear issue by `issueId` (a uuid, or a key such as `ENG-123`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. `issue.project` is `{id, name}`, or null without one; its `id` is the `projectId` a new issue takes. Check `status` first: `not-connected` isn't an empty answer.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -571,7 +571,7 @@ Files a Linear issue in `teamId` with a `title` (at most 255 characters) and opt
 
 Op `linearUpdateIssue`. Gate: write. Withheld from sub-agents.
 
-Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters) or `description` (at most 32000), at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_linear_get_metadata` has the ids. Answers `{status, message, issue?}`. Refused while planning.
+Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_linear_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. Answers `{status, message, issue?}`. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -579,6 +579,7 @@ Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 t
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
+| `parentId` | string | no | The parent issue's id or key; empty detaches the issue from its parent. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A state that isn't completed or canceled. |
 | `title` | string | no | The title, at most 255 characters. |
@@ -601,7 +602,7 @@ Requires the owning `organization`. Searches that organization's issues by `quer
 
 Op `kaneoGetIssue`. Gate: read. Withheld from nobody.
 
-Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. Check `status` first: `not-connected` isn't an empty answer.
+Requires the owning `organization`. Reads one Kaneo issue by `issueId` (a ticket id within `organization`), with its comments: `{status, message, issue, omittedComments}`. `issue.parent` is `{id, identifier}`, or null without one. Check `status` first: `not-connected` isn't an empty answer.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -666,6 +667,7 @@ Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stat
 | `description` | string | no | The issue's text, at most 32000 characters. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
 | `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
+| `parentId` | string | no | The parent issue's id or key; empty detaches the issue from its parent. |
 | `priority` | number | no | 0 (none) to 4 (low). |
 | `stateId` | string | no | A state that isn't completed or canceled. |
 | `title` | string | no | The title, at most 255 characters. |

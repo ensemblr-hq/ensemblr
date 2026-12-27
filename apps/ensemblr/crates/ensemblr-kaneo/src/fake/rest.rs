@@ -16,6 +16,9 @@ pub(super) fn serve(
     if method == "POST" && clean.starts_with("/task/") {
         return create_task(d, clean, body);
     }
+    if clean == "/task-relation" || clean.starts_with("/task-relation/") {
+        return relations(d, method, clean, body);
+    }
     if method == "POST" && clean.starts_with("/comment/") {
         return create_comment(d, clean, body);
     }
@@ -60,6 +63,75 @@ fn create_task(d: &mut Data, clean: &str, body: Option<Value>) -> (StatusCode, V
     task["projectId"] = json!(clean.trim_start_matches("/task/"));
     d.resources.insert(format!("/task/{id}"), task.clone());
     (StatusCode::OK, task)
+}
+
+/// Lists, creates or deletes `d`'s task relations for `method` at `clean`.
+/// A pair already related by the same type, in either direction, is a 409.
+fn relations(d: &mut Data, method: &str, clean: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let named = clean
+        .trim_start_matches("/task-relation")
+        .trim_start_matches('/');
+    let mut held = d
+        .resources
+        .get("/task-relation")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let answer = match method {
+        "GET" => {
+            let related = |id: &Value| {
+                let task = d
+                    .resources
+                    .get(&format!("/task/{}", id.as_str().unwrap_or("")));
+                task.map_or(Value::Null, |task| {
+                    json!({"id":task["id"],"number":task["number"],"projectId":task["projectId"]})
+                })
+            };
+            return (
+                StatusCode::OK,
+                held.iter()
+                    .filter(|r| r["sourceTaskId"] == named || r["targetTaskId"] == named)
+                    .map(|r| {
+                        let mut row = r.clone();
+                        row["sourceTask"] = related(&r["sourceTaskId"]);
+                        row["targetTask"] = related(&r["targetTaskId"]);
+                        row
+                    })
+                    .collect(),
+            );
+        }
+        "POST" => {
+            let mut relation = body.unwrap_or_else(|| json!({}));
+            let (source, target) = (&relation["sourceTaskId"], &relation["targetTaskId"]);
+            let exists = held.iter().any(|r| {
+                r["relationType"] == relation["relationType"]
+                    && ((r["sourceTaskId"] == *source && r["targetTaskId"] == *target)
+                        || (r["sourceTaskId"] == *target && r["targetTaskId"] == *source))
+            });
+            if exists {
+                return (
+                    StatusCode::CONFLICT,
+                    json!({"message":"This relation already exists","code":"CONFLICT"}),
+                );
+            }
+            relation["id"] = json!(format!("relation-{}", d.requests.len()));
+            relation["createdAt"] = json!("2026-01-01T00:00:00Z");
+            held.push(relation.clone());
+            relation
+        }
+        "DELETE" => {
+            let Some(at) = held.iter().position(|r| r["id"] == named) else {
+                return (
+                    StatusCode::NOT_FOUND,
+                    json!({"message":"Task relation not found","code":"NOT_FOUND"}),
+                );
+            };
+            held.remove(at)
+        }
+        _ => return (StatusCode::NOT_FOUND, Value::Null),
+    };
+    d.resources.insert("/task-relation".into(), json!(held));
+    (StatusCode::OK, answer)
 }
 
 /// Adds the comment `body` to `clean`'s task in `d`, listed with its author.
