@@ -517,14 +517,20 @@ async fn an_overview_names_every_projects_repository_at_once() {
     );
 }
 
-/// The Overview of a Project whose repository `gh` doesn't name in time, which
-/// was named before that when `read_before`.
-async fn overviewed_late(read_before: bool) -> Vec<Option<PickupRepository>> {
-    let fixture = picking_with(&following_the_default(), |config| Config {
+/// A Project that picks from its repository, whose Overview waits half a
+/// second for `gh` to name it.
+async fn picking_with_little_patience() -> Fixture {
+    picking_with(&following_the_default(), |config| Config {
         survey_patience: Duration::from_millis(500),
         ..config
     })
-    .await;
+    .await
+}
+
+/// The Overview of a Project whose repository `gh` doesn't name in time, which
+/// was named before that when `read_before`.
+async fn overviewed_late(read_before: bool) -> Vec<Option<PickupRepository>> {
+    let fixture = picking_with_little_patience().await;
     std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
     if read_before {
         fixture.refresh().await;
@@ -549,6 +555,23 @@ async fn an_overview_calls_a_repository_it_never_read_and_cannot_name_in_time_un
 #[tokio::test(flavor = "multi_thread")]
 async fn an_overview_keeps_the_repository_it_read_when_the_next_lookup_is_late() {
     assert_eq!(overviewed_late(true).await, [Some(read("github.com/o/r"))]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_keeps_why_it_could_not_read_the_repository_when_the_next_lookup_is_late() {
+    let fixture = picking_with_little_patience().await;
+    set_default_answers(&fixture, "[ -e \"$state/late\" ] && exec sleep 60\nexit 1");
+    fixture.refresh().await;
+    std::fs::write(fixture.temp.path().join("gh/late"), "").unwrap();
+
+    let why = PickupNotice::Unread {
+        tracker: IssueSource::Github,
+        problem: SourceProblem::GhFailed,
+    };
+    assert_eq!(
+        overviewed(&fixture).await,
+        [Some(PickupRepository::Unknown { why })]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
