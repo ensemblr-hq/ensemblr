@@ -113,7 +113,8 @@ async fn keep(shared: &Shared, project: ProjectId, revision: &str) -> Result<boo
 ///
 /// # Returns
 ///
-/// `true` when the declarations, the fetch error or the pickup scope differ.
+/// `true` when the declarations, the fetch error, the pickup scope or which of
+/// its lists can't be read differ.
 fn shows_differently(before: &Cached, after: &Cached) -> bool {
     let scope = |cached: &Cached| {
         cached
@@ -122,6 +123,7 @@ fn shows_differently(before: &Cached, after: &Cached) -> bool {
             .map(|settings| PickupScope::of(settings))
     };
     before.declared != after.declared
+        || before.unread_links != after.unread_links
         || before.fetch_error != after.fetch_error
         || scope(before) != scope(after)
 }

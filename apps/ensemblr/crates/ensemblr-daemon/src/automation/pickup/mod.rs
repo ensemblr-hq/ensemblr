@@ -175,7 +175,8 @@ pub(super) fn status(
         *max_active
     });
     let sign_in = sign_in_notice(shared, project);
-    let mut notices = ready::unasked(shared, &Links::over(picked, &settings));
+    let links = Links::over(picked, &settings, &cached.unread_links);
+    let mut notices = ready::unasked(shared, &links);
     let earlier = latest.into_iter().flat_map(|report| &report.notices);
     notices.extend(
         earlier

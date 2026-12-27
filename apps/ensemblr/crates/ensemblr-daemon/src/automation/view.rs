@@ -36,8 +36,9 @@ impl ProjectLinks {
     /// The links of `project` in `shared` now.
     pub(super) fn of(shared: &Shared, project: ProjectId) -> Self {
         let picked = links::picked(shared, project);
-        let settings = shared.automations.cached(shared, project).settings;
-        let in_effect = Links::over(&picked, &settings.unwrap_or_default()).by_tracker();
+        let cached = shared.automations.cached(shared, project);
+        let settings = cached.settings.unwrap_or_default();
+        let in_effect = Links::over(&picked, &settings, &cached.unread_links).by_tracker();
         Self { picked, in_effect }
     }
 

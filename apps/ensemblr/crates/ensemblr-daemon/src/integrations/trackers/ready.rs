@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::forge::Forge;
-use ensemblr_core::integrations::{IssueLink, IssueSource, LinearAccountId, TrackerAccountRef};
+use ensemblr_core::integrations::{IssueSource, LinearAccountId, LinkTracker, TrackerAccountRef};
 use ensemblr_core::{Source, Tracker};
 use ensemblr_protocol::{PickupNotice, SourceProblem};
 
@@ -94,18 +94,25 @@ impl Ready {
     }
 }
 
-/// The notice a tracker earns when it isn't asked: a `connected` account and
-/// `links` that name nothing or can't be read, or links and no account. A
+/// The notice `tracker` earns when it isn't asked: a `connected` account and
+/// `links` that name nothing there or can't be read, or links and no account. A
 /// person reads every issue an empty list shows on the Backlog; pickup would
 /// start an agent on each, in every repository that names none (ADR 0275).
-pub(crate) fn notice(
-    tracker: IssueSource,
-    connected: bool,
-    links: Option<&[IssueLink]>,
-) -> Option<PickupNotice> {
-    match (connected, links) {
+/// A repository that uses only the other tracker isn't told that it names
+/// nothing on this one (ADR 0282).
+pub(crate) fn notice(tracker: LinkTracker, connected: bool, links: &Links) -> Option<PickupNotice> {
+    let (named, other) = match tracker {
+        LinkTracker::Linear => (&links.linear, LinkTracker::Kaneo),
+        LinkTracker::Kaneo => (&links.kaneo, LinkTracker::Linear),
+    };
+    let missed = links.uses(tracker) || !links.uses(other);
+    let tracker = match tracker {
+        LinkTracker::Linear => IssueSource::Linear,
+        LinkTracker::Kaneo => IssueSource::Kaneo,
+    };
+    match (connected, named.as_deref()) {
         (true, None) => Some(PickupNotice::LinksUnreadable { tracker }),
-        (true, Some([])) => Some(PickupNotice::NoScope { tracker }),
+        (true, Some([])) if missed => Some(PickupNotice::NoScope { tracker }),
         (false, Some([_, ..])) => Some(PickupNotice::NotConnected { tracker }),
         _ => None,
     }
@@ -121,8 +128,8 @@ pub(crate) fn unasked(shared: &Shared, links: &Links) -> Vec<PickupNotice> {
         .iter()
         .any(|info| matches!(info.account, TrackerAccountRef::Kaneo(_)));
     [
-        notice(IssueSource::Linear, linear, links.linear.as_deref()),
-        notice(IssueSource::Kaneo, kaneo, links.kaneo.as_deref()),
+        notice(LinkTracker::Linear, linear, links),
+        notice(LinkTracker::Kaneo, kaneo, links),
     ]
     .into_iter()
     .flatten()
@@ -307,5 +314,79 @@ fn forge_issue(tracker: IssueSource, row: GhIssue) -> ReadyIssue {
         identifier,
         priority: 0,
         updated_at: row.updated_at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::integrations::file_links;
+
+    use super::*;
+
+    /// What a repository with `links` is told while both trackers are connected.
+    fn told(links: &Links) -> Vec<PickupNotice> {
+        LinkTracker::ALL
+            .into_iter()
+            .filter_map(|tracker| notice(tracker, true, links))
+            .collect()
+    }
+
+    /// Links to `linear` and `kaneo`, with the lists of `unread` unreadable.
+    fn links(linear: &[&str], kaneo: &[&str], unread: &[LinkTracker]) -> Links {
+        let named = |entries: &[&str]| {
+            let entries: Vec<String> = entries.iter().map(ToString::to_string).collect();
+            Some(file_links(&entries))
+        };
+        Links {
+            linear: named(linear),
+            kaneo: named(kaneo),
+            unread: unread.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_tracker_the_repository_does_not_use_is_not_mentioned() {
+        assert_eq!(told(&links(&["ENG"], &[], &[])), []);
+        assert_eq!(told(&links(&[], &["KAN"], &[])), []);
+    }
+
+    #[test]
+    fn a_repository_that_names_nothing_is_told_of_each_connected_tracker() {
+        let no_scope = |tracker| PickupNotice::NoScope { tracker };
+        assert_eq!(
+            told(&links(&[], &[], &[])),
+            [no_scope(IssueSource::Linear), no_scope(IssueSource::Kaneo)]
+        );
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_said_beside_a_tracker_that_is_used() {
+        for (links, tracker) in [
+            (
+                links(&[], &["KAN"], &[LinkTracker::Linear]),
+                IssueSource::Linear,
+            ),
+            (
+                links(&["ENG"], &[], &[LinkTracker::Kaneo]),
+                IssueSource::Kaneo,
+            ),
+            (links(&[], &[], &[LinkTracker::Linear]), IssueSource::Linear),
+        ] {
+            assert_eq!(
+                told(&links),
+                [PickupNotice::NoScope { tracker }],
+                "{links:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pick_that_cannot_be_read_is_said_and_the_other_tracker_is_not() {
+        let links = Links {
+            linear: None,
+            ..links(&[], &[], &[])
+        };
+        let tracker = IssueSource::Linear;
+        assert_eq!(told(&links), [PickupNotice::LinksUnreadable { tracker }]);
     }
 }

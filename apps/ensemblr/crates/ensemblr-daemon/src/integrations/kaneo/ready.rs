@@ -9,7 +9,7 @@ use std::time::Duration;
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::integrations::{
     IssueLink, IssueSource, KaneoAccountId, KaneoIssueId, KaneoIssueRef, KaneoNamed,
-    KaneoProjectId, TrackerKey,
+    KaneoProjectId, LinkTracker, TrackerKey,
 };
 use ensemblr_core::{Source, Tracker};
 use ensemblr_kaneo::model::{BoardPage, BoardTask, Column, KaneoProject, Task};
@@ -46,7 +46,7 @@ pub(super) async fn ready(shared: &Arc<Shared>, ask: &Ask<'_>) -> Ready {
     };
     let links = ask.links.kaneo.as_deref();
     let (false, Some(named @ [_, ..])) = (rows.is_empty(), links) else {
-        return Ready::unasked(notice(IssueSource::Kaneo, !rows.is_empty(), links));
+        return Ready::unasked(notice(LinkTracker::Kaneo, !rows.is_empty(), ask.links));
     };
     match found(shared, &rows, named, ask.marker).await {
         Ok(found) => found,

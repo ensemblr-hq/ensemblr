@@ -261,7 +261,7 @@ fn verified(
                 batch,
                 approved,
                 fingerprint: fingerprint.ok_or(Refused::Unknown)?,
-                links: Links::over(&picked, &settings),
+                links: Links::over(&picked, &settings, &cached.unread_links),
                 settings,
             }))
         }

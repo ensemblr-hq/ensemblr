@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ensemblr_core::automation::declaration::Automation;
+use ensemblr_core::integrations::LinkTracker;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
@@ -82,6 +83,8 @@ pub(crate) struct Cached {
     /// The whole settings file at the verified revision: what a run's
     /// environment, its Infisical link and the next Base branch read.
     pub(crate) settings: Option<Arc<RepoSettings>>,
+    /// The trackers whose list of links in that file can't be read.
+    pub(crate) unread_links: Vec<LinkTracker>,
     /// The last fetch's error, when the last fetch failed.
     pub(crate) fetch_error: Option<String>,
 }

@@ -142,7 +142,8 @@ pub enum StartProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "notice", rename_all = "snake_case")]
 pub enum PickupNotice {
-    /// It is connected, and the repository names no team or project of it.
+    /// It is connected, and the repository names no team or project of it: its
+    /// list there can't be read, or it names none of any other tracker either.
     NoScope {
         /// The tracker.
         tracker: IssueSource,

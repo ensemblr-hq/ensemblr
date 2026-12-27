@@ -3,10 +3,10 @@
 
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_linear::fake::{Issue, Organization, Team};
-use ensemblr_protocol::{PickupNotice, PickupReport};
+use ensemblr_protocol::{PickupNotice, PickupReport, SecretValue};
 
 use super::rig::{Rig, block, linear_issue, organization};
-use super::{PROMPT, github_issue, on_github, only};
+use super::{PROMPT, github_issue, kaneo, on_github, only};
 
 /// The Linear project both organizations call `Website`, in the first one.
 const WEBSITE: &str = "8b0c4a0e-3f61-4a7a-9d0c-0f4a2b7b5e11";
@@ -173,6 +173,45 @@ async fn linear_projects_that_cannot_be_read_stop_linear_and_no_other_tracker() 
         assert!(
             shown.is_some_and(|pickup| pickup.notices == no_scope),
             "{shown:?}"
+        );
+        rig.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connected_kaneo_is_mentioned_only_when_the_file_means_to_use_it() {
+    for (table, expected) in [
+        ("", vec![]),
+        (
+            "[kaneo]\nprojects = [3]\n",
+            vec![PickupNotice::NoScope {
+                tracker: IssueSource::Kaneo,
+            }],
+        ),
+    ] {
+        let settings =
+            block("work", "Ready", PROMPT) + &format!("[linear]\nteams = [\"ENG\"]\n{table}");
+        let rig = Rig::new("pickup-done", &settings).await;
+        rig.connect_linear(vec![linear_issue(1, "Ready", None)])
+            .await;
+        let fake = kaneo().await;
+        let key = SecretValue::new("fixture-value".into());
+        rig.client
+            .kaneo_connect(fake.endpoints.web.clone(), None, key)
+            .await
+            .unwrap_or_else(|error| panic!("couldn't connect Kaneo: {error}"));
+        rig.enable(rig.project, "work").await;
+
+        let report = rig.pick("work").await;
+
+        assert_eq!(only(&report).issue.identifier, "ENG-1", "{table:?}");
+        assert_eq!(report.notices, expected, "{table:?}");
+        let listed = rig.client.list_automations(rig.project).await;
+        let listed = listed.unwrap_or_else(|error| panic!("no list: {error}"));
+        let shown = listed.automations[0].pickup.as_ref();
+        assert!(
+            shown.is_some_and(|pickup| pickup.notices == expected),
+            "{table:?}: {shown:?}"
         );
         rig.shutdown().await;
     }

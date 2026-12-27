@@ -53,7 +53,7 @@ GitHub and GitLab issues belong to the Project whose repository holds them. That
 - The scope is the repository's Issue links in effect (ADR 0278): what the user picked in Settings, else what the verified settings name. Pickup applies the same rule to them as the Backlog and New Workspace.
 - By the file, a Linear issue is picked up when `linear.teams` names its team and `linear.projects` its project. If one of the two lists is unset or empty, the other decides alone. One of them has to name something.
 - A Kaneo issue is picked up only when `kaneo.projects`, or a pick, names its project.
-- A connected tracker without a scope is skipped, and the automation and its run say so. That fails nothing. An empty pick is no scope either, although the Backlog then shows every issue. With a pick that can't be read, no issue of that tracker is picked up.
+- A connected tracker without a scope is skipped. The automation and its run say so when the repository names nothing on the other tracker either ([ADR 0282](0282-a-tracker-a-repository-does-not-use-is-not-reported-by-its-pickups.md)). That fails nothing. An empty pick is no scope either, although the Backlog then shows every issue. With a pick that can't be read, no issue of that tracker is picked up.
 - A key or a name that matches a team or a project of two organizations is skipped with a notice. An id names the right one. While one account of a tracker can't be read, none is known to be unambiguous, so none of that tracker's issues start.
 - A `linear.teams` or `linear.projects` that can't be read doesn't count as unset. No Linear issue is picked up, and the automation and its run say so.
 

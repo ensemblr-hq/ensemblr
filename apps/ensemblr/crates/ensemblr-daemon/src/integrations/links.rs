@@ -215,6 +215,7 @@ impl Picks {
         Links {
             linear: links(LinkTracker::Linear),
             kaneo: links(LinkTracker::Kaneo),
+            unread: Vec::new(),
         }
     }
 }
@@ -303,16 +304,25 @@ pub(crate) struct Links {
     pub(crate) linear: Option<Vec<IssueLink>>,
     /// Kaneo's projects.
     pub(crate) kaneo: Option<Vec<IssueLink>>,
+    /// The trackers with no pick whose list in the settings file can't be read:
+    /// their links are empty, though the file means to name some. Only issue
+    /// pickup is told ([`Links::over`]).
+    pub(crate) unread: Vec<LinkTracker>,
 }
 
 impl Links {
     /// The links in effect where `picked` are what the user picked in the app,
     /// over what the settings `committed` name: issue pickup goes by the file as
-    /// last verified, not by the checkout's (ADR 0275).
-    pub(crate) fn over(picked: &[PickedLinks], committed: &RepoSettings) -> Self {
+    /// last verified, not by the checkout's (ADR 0275). `unread` are the trackers
+    /// whose list in that file can't be read.
+    pub(crate) fn over(
+        picked: &[PickedLinks],
+        committed: &RepoSettings,
+        unread: &[LinkTracker],
+    ) -> Self {
+        let pick = |tracker| picked.iter().find(|picked| picked.tracker == tracker);
         let links = |tracker| {
-            let pick = picked.iter().find(|picked| picked.tracker == tracker);
-            pick.map_or_else(
+            pick(tracker).map_or_else(
                 || Some(named_by(committed, tracker)),
                 |picked| picked.links.clone(),
             )
@@ -320,7 +330,22 @@ impl Links {
         Self {
             linear: links(LinkTracker::Linear),
             kaneo: links(LinkTracker::Kaneo),
+            unread: unread
+                .iter()
+                .copied()
+                .filter(|tracker| pick(*tracker).is_none())
+                .collect(),
         }
+    }
+
+    /// Whether the repository uses `tracker`: it names something there, or has a
+    /// list or a pick for it that can't be read.
+    pub(crate) fn uses(&self, tracker: LinkTracker) -> bool {
+        let links = match tracker {
+            LinkTracker::Linear => &self.linear,
+            LinkTracker::Kaneo => &self.kaneo,
+        };
+        self.unread.contains(&tracker) || links.as_ref().is_none_or(|links| !links.is_empty())
     }
 
     /// These, one entry a tracker.
