@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::{Source, Tracker, WorkspaceId};
-use ensemblr_protocol::PickupReport;
 
-use super::{PickedSession, at_work, picked_sessions, report};
+use super::report::{self, Kept};
+use super::{PickedSession, at_work, picked_sessions};
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 
@@ -25,8 +25,13 @@ pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
     {
         return true;
     }
+    let kept = report::kept(&shared.state.store(), None)
+        .inspect_err(|error| tracing::warn!(%error, "couldn't read the pickup reports"))
+        .ok();
     for picked in sessions {
-        let markers = markers(shared, &picked);
+        let markers = kept
+            .as_deref()
+            .and_then(|kept| markers(shared, &picked, kept));
         if let Some((tracker, url)) = issue_of(shared, picked.workspace)
             && ready::still_ready(shared, &tracker, &url, markers.as_deref()).await
         {
@@ -37,24 +42,24 @@ pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
 }
 
 /// What marked the issue of `picked` ready for the block that started it: the
-/// marker it was picked by, while its run's report is kept, and the one that block
-/// has now. Another block's doesn't count: an idle Session of this one hands the
+/// marker it was picked by, while `kept`, the retained reports, holds its run's,
+/// and the one that block has now. Another block's doesn't count: an idle Session of this one hands the
 /// issue on to it, here as on the next Machine (ADR 0275). `None` when neither
 /// is known.
-pub(super) fn markers(shared: &Shared, picked: &PickedSession) -> Option<Vec<String>> {
+pub(super) fn markers(
+    shared: &Shared,
+    picked: &PickedSession,
+    kept: &[Kept],
+) -> Option<Vec<String>> {
     let (project, automation) = (picked.by.project, picked.by.automation);
-    let kept = report::kept(&shared.state.store(), Some(project))
-        .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the pickup reports"))
-        .ok()?;
-    let started = |report: &PickupReport| {
-        let mut started = report.started.iter();
+    let started = |kept: &&Kept| {
+        let mut started = kept.report.started.iter();
         started.any(|entry| entry.session == picked.session)
     };
     let picked_by = kept
-        .into_iter()
-        .map(|kept| kept.report)
+        .iter()
         .find(started)
-        .map(|report| report.marker);
+        .map(|kept| kept.report.marker.clone());
     let declared = shared.automations.cached(shared, project).declared;
     let block = declared.and_then(|declared| declared.get(&automation).cloned());
     let now = block.and_then(|block| match block.action {

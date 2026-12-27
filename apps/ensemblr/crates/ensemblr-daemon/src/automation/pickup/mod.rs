@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
-use ensemblr_core::automation::state::Fingerprint;
+use ensemblr_core::automation::state::{Approval, Fingerprint};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, PickedLinks};
 use ensemblr_core::settings::RepoSettings;
@@ -44,6 +44,8 @@ pub(super) struct Declared {
     pub(super) prompt: String,
     /// The block's `max_active`.
     pub(super) max_active: PickupLimit,
+    /// The approval the run started under.
+    pub(super) approved: Approval,
     /// The fingerprint the run began with, its links' too.
     pub(super) fingerprint: Fingerprint,
     /// The Issue links in effect that fingerprint covers: the run's issues are

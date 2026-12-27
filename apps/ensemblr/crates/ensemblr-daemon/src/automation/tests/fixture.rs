@@ -166,6 +166,7 @@ impl Fixture {
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))
                 .collect(),
             harnesses: false,
+            survey_patience: crate::PATIENCE,
             ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
         }
     }
