@@ -5,10 +5,11 @@
 use std::cell::RefCell;
 use std::fs::File;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 
-use ensemblr_dictation::{DictationError, ModelState, partial_path};
+use ensemblr_base::SpeechModelId;
+use ensemblr_dictation::{Dictation, DictationError, Model, ModelState, partial_path};
 use gpui::{AppContext as _, Entity, EntityId, TestAppContext};
 use tempfile::TempDir;
 
@@ -378,4 +379,99 @@ fn another_download_is_followed_until_it_ends(cx: &mut TestAppContext) {
     dictation.read_with(cx, |dictation, _| {
         assert!(matches!(dictation.phase(), Phase::Starting));
     });
+}
+
+/// Writes a file of `id`'s size into `directory`, which is all the model's
+/// state is read from.
+fn put_model(directory: &std::path::Path, id: SpeechModelId) {
+    let model = Model::of(id);
+    File::create(directory.join(model.file_name))
+        .unwrap()
+        .set_len(model.size)
+        .unwrap();
+}
+
+/// The model in use, to watch it leave memory.
+fn in_use(dictation: &Entity<DictationModel>, cx: &mut TestAppContext) -> Weak<Dictation> {
+    dictation.read_with(cx, |dictation, _| Arc::downgrade(&dictation.dictation))
+}
+
+fn size(dictation: &Entity<DictationModel>, cx: &mut TestAppContext) -> u64 {
+    dictation.read_with(cx, |dictation, _| dictation.size())
+}
+
+#[gpui::test]
+fn nothing_picked_asks_for_cohere_even_with_whisper_on_disk(cx: &mut TestAppContext) {
+    let (dictation, models) = missing_model(cx);
+    put_model(models.path(), SpeechModelId::WhisperBaseEn);
+    let owner = composer(cx);
+
+    dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
+
+    assert!(is_confirming(&dictation, cx));
+    let cohere = Model::of(SpeechModelId::CohereTranscribe2Nano);
+    assert_eq!(size(&dictation, cx), cohere.size);
+}
+
+#[gpui::test]
+fn picking_a_model_closes_the_question_about_the_old_one(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    dictation.update(cx, |dictation, cx| dictation.toggle(owner, cx));
+    let old = in_use(&dictation, cx);
+
+    dictation.update(cx, |dictation, cx| {
+        dictation.pick(SpeechModelId::WhisperBaseEn, cx);
+    });
+
+    assert!(is_idle(&dictation, cx));
+    assert!(old.upgrade().is_none());
+    let whisper = Model::of(SpeechModelId::WhisperBaseEn);
+    assert_eq!(size(&dictation, cx), whisper.size);
+}
+
+#[gpui::test]
+fn a_dictation_under_way_keeps_its_model_until_it_ends(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    let cohere = Model::of(SpeechModelId::CohereTranscribe2Nano).size;
+    let downloading = || Phase::Downloading {
+        progress: Arc::default(),
+        ours: true,
+    };
+
+    for phase in [Phase::Starting, downloading(), Phase::Transcribing] {
+        dictation.update(cx, |dictation, cx| {
+            dictation.pick(SpeechModelId::default(), cx);
+            dictation.go_idle(cx);
+        });
+        stage(&dictation, phase, owner, cx);
+        let old = in_use(&dictation, cx);
+
+        dictation.update(cx, |dictation, cx| {
+            dictation.pick(SpeechModelId::WhisperBaseEn, cx);
+        });
+        assert_eq!(size(&dictation, cx), cohere);
+
+        dictation.update(cx, DictationModel::go_idle);
+        assert_ne!(size(&dictation, cx), cohere);
+        assert!(old.upgrade().is_none());
+    }
+}
+
+#[gpui::test]
+fn trying_again_after_a_new_pick_starts_over_on_it(cx: &mut TestAppContext) {
+    let (dictation, _models) = missing_model(cx);
+    let owner = composer(cx);
+    stage(&dictation, Phase::Transcribing, owner, cx);
+    dictation.update(cx, |dictation, cx| {
+        dictation.pick(SpeechModelId::WhisperBaseEn, cx);
+        dictation.fail(&DictationError::ChecksumMismatch, Step::Download, cx);
+    });
+
+    dictation.update(cx, DictationModel::retry);
+
+    assert!(is_confirming(&dictation, cx));
+    let whisper = Model::of(SpeechModelId::WhisperBaseEn);
+    assert_eq!(size(&dictation, cx), whisper.size);
 }

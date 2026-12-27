@@ -1,12 +1,15 @@
 //! [`DictationModel`]: the composer's dictation, one for the whole app
 //! (ADR 0027).
 //!
-//! It owns the speech model, which stays loaded once used, and walks one
-//! dictation at a time through asking to download the model, downloading
+//! It owns the speech model the user picked, which stays loaded once used,
+//! and walks one dictation at a time through asking to download the model, downloading
 //! it, recording and transcribing. Every blocking call runs on GPUI's
 //! background executor. The composer that started a dictation gets its
 //! words through [`Dictated`], and only it can finish or cancel it; when it
-//! goes, [`DictationModel::release`] stops what it started.
+//! goes, [`DictationModel::release`] stops what it started. A model picked
+//! while a dictation runs is used from the next one on.
+
+mod choice;
 
 use std::fs::File;
 use std::io;
@@ -16,11 +19,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+use ensemblr_base::SpeechModelId;
 use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording, partial_path};
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global};
 
 use crate::model::dictation::{Recovery, recovery};
+use choice::ChoiceFile;
 
 /// How often a recording's level and time, or a download's progress, are
 /// read again.
@@ -31,28 +36,36 @@ struct DictationGlobal(Entity<DictationModel>);
 
 impl Global for DictationGlobal {}
 
-/// Sets dictation up for the app, unless this machine can't dictate, in
-/// which case the composer shows no microphone.
+/// Sets dictation up for the app with the model the user picked, unless this
+/// machine can't dictate, in which case the composer shows no microphone.
+/// `cx` holds it.
 pub(crate) fn start(cx: &mut App) {
     // On macOS Concierge leaves dictation to the system's own, in every
     // text field (ADR 0063), though the crate records there for Ensemblr.
     if cfg!(target_os = "macos") {
         return;
     }
-    let dictation = Dictation::check_support().and_then(|()| Dictation::from_env());
+    let file = ChoiceFile::from_env();
+    if file.is_none() {
+        tracing::warn!("neither XDG_CONFIG_HOME nor HOME is set; the speech model won't be kept");
+    }
+    let chosen = file.as_ref().map(ChoiceFile::load).unwrap_or_default();
+    let dictation = Dictation::check_support().and_then(|()| Dictation::from_env(chosen));
     match dictation {
         Ok(dictation) => {
-            let model = cx.new(|_| DictationModel::new(dictation));
+            let model = cx.new(|_| DictationModel::new(dictation, file));
             cx.set_global(DictationGlobal(model));
         }
         Err(error) => tracing::info!(%error, "dictation is off"),
     }
 }
 
-/// Sets up dictation with its model in `directory`, for the snapshots.
+/// Sets up dictation with the default model in `directory` and a choice that
+/// isn't saved, for the tests and snapshots. `cx` holds it; returns it.
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) fn install(directory: &Path, cx: &mut App) -> Entity<DictationModel> {
-    let model = cx.new(|_| DictationModel::new(Dictation::new(directory)));
+    let dictation = Dictation::new(directory, SpeechModelId::default());
+    let model = cx.new(|_| DictationModel::new(dictation, None));
     cx.set_global(DictationGlobal(model.clone()));
     model
 }
@@ -140,7 +153,13 @@ pub(crate) struct Dictated {
 
 /// The app's dictation.
 pub(crate) struct DictationModel {
+    /// The model the dictation under way, or the last one, uses.
     dictation: Arc<Dictation>,
+    /// The model the user picked, which the next dictation uses.
+    chosen: SpeechModelId,
+    /// Where the pick is kept, and how many picks were made.
+    file: Option<ChoiceFile>,
+    changes: u64,
     /// Where it is, the composer the words go to, and its timer.
     hold: Hold<Phase>,
     /// Dictation turned out not to work here; the microphone hides.
@@ -153,13 +172,68 @@ pub(crate) struct DictationModel {
 impl EventEmitter<Dictated> for DictationModel {}
 
 impl DictationModel {
-    fn new(dictation: Dictation) -> Self {
+    /// Returns the whole size in bytes of the model in use.
+    pub(crate) fn size(&self) -> u64 {
+        self.dictation.model().size
+    }
+
+    /// Returns idle dictation with `dictation`'s model picked, keeping later
+    /// picks in `file`.
+    fn new(dictation: Dictation, file: Option<ChoiceFile>) -> Self {
         Self {
+            chosen: dictation.model().id,
             dictation: Arc::new(dictation),
+            file,
+            changes: 0,
             hold: Hold::default(),
             hidden: false,
             starts: 0,
         }
+    }
+
+    /// Returns the model the user picked.
+    pub(crate) const fn choice(&self) -> SpeechModelId {
+        self.chosen
+    }
+
+    /// Picks `model` and saves the pick. A recording, download or
+    /// transcription under way finishes on its own model; a question or
+    /// failure about the old model closes. `cx` redraws the views.
+    pub(crate) fn pick(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
+        if self.chosen == model {
+            return;
+        }
+        self.chosen = model;
+        self.changes += 1;
+        if let Some(file) = &self.file
+            && let Err(error) = file.save(self.changes, model)
+        {
+            tracing::warn!(%error, "can't keep the speech model choice");
+        }
+        if matches!(self.hold.phase, Phase::Confirming | Phase::Failed { .. }) {
+            self.hold.go_idle();
+        }
+        self.adopt();
+        cx.notify();
+    }
+
+    /// Changes to the picked model while idle, which drops the old one and
+    /// with it the memory it holds.
+    fn adopt(&mut self) {
+        if !matches!(self.hold.phase, Phase::Idle) || self.dictation.model().id == self.chosen {
+            return;
+        }
+        if let Some(directory) = self.dictation.model_path().parent() {
+            self.dictation = Arc::new(Dictation::new(directory, self.chosen));
+        }
+    }
+
+    /// Asks before the picked model downloads. `cx` redraws the views.
+    fn confirm(&mut self, cx: &mut Context<'_, Self>) {
+        self.hold.phase = Phase::Idle;
+        self.adopt();
+        self.hold.phase = Phase::Confirming;
+        cx.notify();
     }
 
     /// Puts dictation at `phase` for `owner`, for the snapshots.
@@ -233,18 +307,19 @@ impl DictationModel {
     /// takes the download over.
     pub(crate) fn release(&mut self, owner: EntityId, cx: &mut Context<'_, Self>) {
         if self.hold.release(owner) {
+            self.adopt();
             cx.notify();
         }
     }
 
-    /// Records, once the model is on disk; asks to download it first.
+    /// Starts a dictation on the picked model: records once it is on disk,
+    /// and asks to download it first. `cx` runs the work.
     fn begin(&mut self, cx: &mut Context<'_, Self>) {
+        self.hold.phase = Phase::Idle;
+        self.adopt();
         match self.dictation.model_state() {
             ModelState::Ready => self.start_recording(cx),
-            ModelState::Missing | ModelState::Partial { .. } => {
-                self.hold.phase = Phase::Confirming;
-                cx.notify();
-            }
+            ModelState::Missing | ModelState::Partial { .. } => self.confirm(cx),
         }
     }
 
@@ -420,11 +495,16 @@ impl DictationModel {
     }
 
     /// Does again what failed: downloads again, replacing an unreadable
-    /// model, or records again.
+    /// model, or records again. After another model was picked, starts over
+    /// on that one. `cx` runs the work.
     pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
         let Phase::Failed { recovery, step, .. } = self.hold.phase else {
             return;
         };
+        if self.chosen != self.dictation.model().id {
+            self.begin(cx);
+            return;
+        }
         match (recovery, step) {
             (Recovery::Redownload, _) => {
                 // The download shows at once, so a second press finds no
@@ -445,6 +525,8 @@ impl DictationModel {
         }
     }
 
+    /// Ends `step` with `error`, as [`recovery`] says. `cx` redraws the
+    /// views.
     fn fail(&mut self, error: &DictationError, step: Step, cx: &mut Context<'_, Self>) {
         self.hold.ticking = None;
         let recovery = recovery(error);
@@ -455,7 +537,7 @@ impl DictationModel {
                 self.hold.phase = Phase::Idle;
             }
             Recovery::Quiet => self.hold.phase = Phase::Idle,
-            Recovery::Download => self.hold.phase = Phase::Confirming,
+            Recovery::Download => self.confirm(cx),
             Recovery::Wait => {
                 self.hold.phase = Phase::Downloading {
                     progress: Arc::new(Progress::default()),
@@ -482,11 +564,15 @@ impl DictationModel {
             self.hold.phase = Phase::Idle;
             self.hold.ticking = None;
         }
+        self.adopt();
         cx.notify();
     }
 
+    /// Ends what was going on and takes the picked model. `cx` redraws the
+    /// views.
     fn go_idle(&mut self, cx: &mut Context<'_, Self>) {
         self.hold.go_idle();
+        self.adopt();
         cx.notify();
     }
 
@@ -528,8 +614,7 @@ impl DictationModel {
                     }
                     left if abandoned => {
                         tracing::info!(?left, "another download ended without the model");
-                        self.hold.phase = Phase::Confirming;
-                        cx.notify();
+                        self.confirm(cx);
                         false
                     }
                     ModelState::Partial { downloaded, total } => {

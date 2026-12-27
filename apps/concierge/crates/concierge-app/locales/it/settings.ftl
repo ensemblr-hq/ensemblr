@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = Tutte le attività attive e quelle eliminate che
 settings-m-storage-orphans-line = Cartelle delle bozze e file di Claude Code che non appartengono ad attività note a Concierge.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = La dettatura lo scaricherà di nuovo al prossimo utilizzo.
+settings-m-storage-speech-model-note = La dettatura scaricherà di nuovo il modello necessario al prossimo utilizzo.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = L’attività lo usa ancora. Elimina l’attività per rimuoverlo.
@@ -213,7 +213,7 @@ settings-m-storage-kind-changed = Modificato
 settings-m-storage-kind-work-folder = Cartella di lavoro
 
 # Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Modello vocale
+settings-m-storage-kind-speech-model = Modelli vocali
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = Mancante
@@ -1005,7 +1005,7 @@ settings-storage-remove-orphans-title = Rimuovere tutti i file orfani?
 settings-storage-orphans-title = File orfani
 
 # Storage pane, heading of the speech model section.
-settings-storage-speech-title = Modello vocale
+settings-storage-speech-title = Modelli vocali
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = Ripulire le attività eliminate?
@@ -1095,3 +1095,9 @@ settings-language-description = La lingua dell’interfaccia di Concierge.
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = Come il sistema
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Dettatura
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Modello vocale

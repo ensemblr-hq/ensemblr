@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = 삭제하지 않은 모든 작업과 디스크�
 settings-m-storage-orphans-line = Concierge가 알고 있는 작업에 속하지 않는 작업 전용 공간의 폴더와 Claude Code 파일이에요.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = 다음에 받아쓰기를 사용하면 모델을 다시 다운로드해요.
+settings-m-storage-speech-model-note = 다음에 받아쓰기를 사용하면 필요한 모델을 다시 다운로드해요.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = 작업에서 아직 사용 중이에요. 제거하려면 작업을 삭제하세요.
@@ -1064,3 +1064,9 @@ settings-language-description = Concierge에 표시할 언어예요.
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = 시스템 설정 따르기
+
+# General pane, heading of the dictation section.
+settings-dictation-title = 받아쓰기
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = 음성 모델

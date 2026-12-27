@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = Κάθε ενεργή εργασία και κά
 settings-m-storage-orphans-line = Φάκελοι πρόχειρου χώρου και αρχεία του Claude Code που δεν ανήκουν σε καμία εργασία γνωστή στο Concierge.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = Η υπαγόρευση το κατεβάζει ξανά την επόμενη φορά που θα χρησιμοποιηθεί.
+settings-m-storage-speech-model-note = Η υπαγόρευση κατεβάζει ξανά το μοντέλο που χρειάζεται την επόμενη φορά που θα χρησιμοποιηθεί.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = Η εργασία το χρησιμοποιεί ακόμα. Διαγράψτε την εργασία για να το αφαιρέσετε.
@@ -213,7 +213,7 @@ settings-m-storage-kind-changed = Άλλαξε
 settings-m-storage-kind-work-folder = Φάκελος εργασίας
 
 # Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Μοντέλο ομιλίας
+settings-m-storage-kind-speech-model = Μοντέλα ομιλίας
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = Λείπει
@@ -998,7 +998,7 @@ settings-storage-remove-orphans-title = Αφαίρεση όλων των ορφ�
 settings-storage-orphans-title = Ορφανά
 
 # Storage pane, heading of the speech model section.
-settings-storage-speech-title = Μοντέλο ομιλίας
+settings-storage-speech-title = Μοντέλα ομιλίας
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = Καθαρισμός διαγραμμένων εργασιών;
@@ -1091,3 +1091,9 @@ settings-language-system = Ίδια με το σύστημα
 
 # Same as English.
 settings-parts-failed-with-reason = { $what }: { $reason }
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Υπαγόρευση
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Μοντέλο ομιλίας

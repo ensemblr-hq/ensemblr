@@ -24,7 +24,7 @@ pub(crate) enum Recovery {
 
 /// What follows `error`.
 ///
-/// Microphone, `PipeWire`, network, checksum, disk and `whisper.cpp` failures
+/// Microphone, `PipeWire`, network, checksum, disk and `transcribe.cpp` failures
 /// can all pass, so they, and anything new, are worth another try.
 pub(crate) const fn recovery(error: &DictationError) -> Recovery {
     match error {

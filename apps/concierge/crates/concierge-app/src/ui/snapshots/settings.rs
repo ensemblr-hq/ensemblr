@@ -58,6 +58,9 @@ pub(super) enum Scene {
     General,
     /// General, where a Nix configuration decides (ADR 0143).
     GeneralNix,
+    /// General with the speech model row, set up on every platform so it
+    /// renders on macOS too.
+    GeneralDictation,
     Hotkeys,
     Defaults,
     /// Defaults, asking before every new Task starts at Full access.
@@ -146,7 +149,7 @@ pub(super) enum Scene {
 impl Scene {
     const fn section(self) -> SettingsSection {
         match self {
-            Self::General | Self::GeneralNix => SettingsSection::General,
+            Self::General | Self::GeneralNix | Self::GeneralDictation => SettingsSection::General,
             Self::Hotkeys => SettingsSection::Hotkeys,
             Self::Defaults | Self::Confirming | Self::ModelGone => SettingsSection::Defaults,
             Self::Account
@@ -212,6 +215,7 @@ impl Scene {
             Self::Diagnostics | Self::DiagnosticsFixes => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
+            Self::GeneralDictation => 700.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
@@ -621,7 +625,11 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     };
     crate::open_at_login::scene::SHOWN.set(Some(login));
     let (mut cx, app, runtime) = headless_app();
+    let speech_models = std::env::temp_dir().join("concierge-snapshot-models");
     cx.update(|cx| {
+        if matches!(scene, Scene::GeneralDictation) {
+            crate::state::dictation::install(&speech_models, cx);
+        }
         shortcuts::start(None, key_binding, cx);
         app.update(cx, |app, cx| {
             app.grants_checked(grants(), cx);
@@ -697,6 +705,15 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     });
     open_dialogs(scene, &mut cx, &app, &settings, window);
     super::surfaces::Opened::new(cx, app, main, window, runtime)
+}
+
+/// Renders General with the speech model row, a renderer of its own so
+/// `CONCIERGE_SCENES=settings-dictation` draws it alone.
+pub(super) fn render_settings_dictation() {
+    super::render_scenes(
+        &[(Scene::GeneralDictation, "settings-screen-general-dictation")],
+        render,
+    );
 }
 
 #[cfg_attr(test, test)]

@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = Tareas activas y tareas eliminadas que aún tien
 settings-m-storage-orphans-line = Carpetas de trabajo privadas y archivos de Claude Code que no pertenecen a ninguna tarea conocida por Concierge.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = El dictado volverá a descargarlo la próxima vez que lo uses.
+settings-m-storage-speech-model-note = El dictado volverá a descargar el modelo que necesite la próxima vez que lo uses.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = La tarea todavía lo usa. Elimina la tarea para quitarlo.
@@ -212,7 +212,7 @@ settings-m-storage-kind-changed = Modificado
 settings-m-storage-kind-work-folder = Carpeta de trabajo
 
 # Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Modelo de voz
+settings-m-storage-kind-speech-model = Modelos de voz
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = No encontrado
@@ -997,7 +997,7 @@ settings-storage-remove-orphans-title = ¿Quitar todos los archivos huérfanos?
 settings-storage-orphans-title = Archivos huérfanos
 
 # Storage pane, heading of the speech model section.
-settings-storage-speech-title = Modelo de voz
+settings-storage-speech-title = Modelos de voz
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = ¿Limpiar las tareas eliminadas?
@@ -1088,3 +1088,9 @@ settings-language-description = Idioma de la interfaz de Concierge.
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = Usar el idioma del sistema
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Dictado
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Modelo de voz

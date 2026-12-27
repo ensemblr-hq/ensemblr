@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = Chaque tâche active, et chaque tâche supprimé
 settings-m-storage-orphans-line = Dossiers de brouillon et fichiers Claude Code qui n’appartiennent à aucune tâche connue de Concierge.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = La dictée le télécharge de nouveau à la prochaine utilisation.
+settings-m-storage-speech-model-note = La dictée télécharge de nouveau le modèle dont elle a besoin à la prochaine utilisation.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = La tâche l’utilise encore. Supprimez la tâche pour le retirer.
@@ -214,7 +214,7 @@ settings-m-storage-kind-changed = Modifié
 settings-m-storage-kind-work-folder = Dossier de travail
 
 # Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Modèle vocal
+settings-m-storage-kind-speech-model = Modèles vocaux
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = Introuvable
@@ -1003,7 +1003,7 @@ settings-storage-remove-orphans-title = Retirer tous les orphelins ?
 settings-storage-orphans-title = Orphelins
 
 # Storage pane, heading of the speech model section.
-settings-storage-speech-title = Modèle vocal
+settings-storage-speech-title = Modèles vocaux
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = Nettoyer les tâches supprimées ?
@@ -1093,3 +1093,9 @@ settings-language-description = La langue dans laquelle Concierge affiche ses te
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = Suivre le système
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Dictée
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Modèle vocal

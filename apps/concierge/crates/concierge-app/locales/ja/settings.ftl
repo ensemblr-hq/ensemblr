@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = 現在のタスクと、ディスク上にファ
 settings-m-storage-orphans-line = Concierge が把握しているどのタスクにも属さない、作業用領域のフォルダと Claude Code のファイルです。
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = 次に音声入力を使うとき、もう一度ダウンロードされます。
+settings-m-storage-speech-model-note = 次に音声入力を使うとき、必要なモデルがもう一度ダウンロードされます。
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = タスクがまだ使用中です。削除するには、タスクを削除してください。
@@ -1076,3 +1076,9 @@ settings-language-description = Concierge が表示に使う言語です。
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = システムに合わせる
+
+# General pane, heading of the dictation section.
+settings-dictation-title = 音声入力
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = 音声モデル

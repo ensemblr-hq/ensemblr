@@ -25,7 +25,7 @@ impl voice::Source for DictationModel {
     }
 
     fn voice(&self) -> Voice {
-        voice_of(self.phase())
+        voice_of(self.phase(), self.size())
     }
 
     fn toggle_for(&mut self, owner: EntityId, cx: &mut gpui::Context<'_, Self>) {
@@ -37,11 +37,11 @@ impl voice::Source for DictationModel {
     }
 }
 
-/// `phase` as the shared part draws it.
-fn voice_of(phase: &Phase) -> Voice {
+/// `phase` as the shared part draws it, with the model's `size` in bytes.
+fn voice_of(phase: &Phase, size: u64) -> Voice {
     match phase {
         Phase::Idle => Voice::Idle,
-        Phase::Confirming => Voice::Confirming,
+        Phase::Confirming => Voice::Confirming { size },
         Phase::Downloading { progress, ours } => {
             let (downloaded, total) = progress.get();
             Voice::Downloading {
