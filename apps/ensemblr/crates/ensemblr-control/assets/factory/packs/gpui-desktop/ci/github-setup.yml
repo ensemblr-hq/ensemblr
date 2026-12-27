@@ -1,0 +1,9 @@
+- name: Install GPUI system libraries
+  shell: bash
+  run: |
+    sudo apt-get update
+    sudo apt-get install -y --no-install-recommends build-essential clang pkg-config libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev
+- name: Install the Rust toolchain
+  shell: bash
+  run: |
+    if [ -f rust-toolchain.toml ]; then rustup toolchain install; fi

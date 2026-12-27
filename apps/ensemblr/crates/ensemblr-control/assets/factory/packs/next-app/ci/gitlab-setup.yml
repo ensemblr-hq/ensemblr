@@ -1,0 +1,5 @@
+image: node:22-bookworm
+before_script:
+  - npm install --global bun@1.4.5
+  - if [ -f package.json ]; then bun install --frozen-lockfile; fi
+  - if [ -f package.json ]; then bunx playwright install --with-deps chromium; fi

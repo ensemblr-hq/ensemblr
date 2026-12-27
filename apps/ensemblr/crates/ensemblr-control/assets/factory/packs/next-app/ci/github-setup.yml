@@ -1,0 +1,9 @@
+- name: Install Bun and dependencies
+  shell: bash
+  run: |
+    npm install --global bun@1.4.5
+    if [ -f package.json ]; then bun install --frozen-lockfile; fi
+- name: Install browsers
+  shell: bash
+  run: |
+    if [ -f package.json ]; then bunx playwright install --with-deps chromium; fi

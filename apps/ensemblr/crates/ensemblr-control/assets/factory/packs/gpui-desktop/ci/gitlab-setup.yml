@@ -1,0 +1,7 @@
+image: node:22-trixie
+before_script:
+  - apt-get update
+  - apt-get install -y --no-install-recommends build-essential clang pkg-config libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev
+  - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+  - . "$HOME/.cargo/env"
+  - if [ -f rust-toolchain.toml ]; then rustup toolchain install; fi
