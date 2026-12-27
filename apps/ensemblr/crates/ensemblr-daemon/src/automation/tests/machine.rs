@@ -304,6 +304,7 @@ async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
     let (key_a, key_b) = (a.key().await, b.key().await);
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
+    crate::fleet::tests::quiet(&[&a.daemon, &b.daemon]).await;
     crate::fleet::stop(a.daemon.shared(), PATIENCE).await;
 
     let host = b.client.select_automation_machine(key_b).await.unwrap();

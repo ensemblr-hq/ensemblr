@@ -51,6 +51,7 @@ async fn a_removed_machine_that_a_restarted_member_turns_away_starts_nothing() {
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
 
+    quiet(&[&a.daemon, &b.daemon]).await;
     asleep(&a).await;
     b.client.fleet_remove(key_a).await.unwrap();
     b.client.select_automation_machine(key_b).await.unwrap();
@@ -76,6 +77,7 @@ async fn a_turned_away_machine_starts_nothing_while_that_member_is_asleep() {
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
 
+    quiet(&[&a.daemon, &b.daemon, &c.daemon]).await;
     asleep(&a).await;
     b.client.fleet_remove(key_a).await.unwrap();
     b.client.select_automation_machine(key_b).await.unwrap();
