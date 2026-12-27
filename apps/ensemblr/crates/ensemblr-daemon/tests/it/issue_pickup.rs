@@ -1,7 +1,9 @@
 //! Issue pickup from end to end (ADR 0275): a due run asks each tracker for
 //! the ready issues and starts a Workspace and an AFK Session for each.
 
+mod names;
 mod picks;
+mod repository;
 mod rig;
 mod scopes;
 
@@ -390,6 +392,28 @@ async fn an_issue_whose_session_failed_is_not_started_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_renamed_block_starts_none_of_its_failed_issues_again() {
+    let rig = Rig::new("pickup-crash", &block("work", "ready", PROMPT)).await;
+    on_github(&rig, &[github_issue(42, "ready")]);
+    rig.enable(rig.project, "work").await;
+    let first = rig.pick("work").await;
+    let picked = only(&first).clone();
+    rig.follow(picked.session, |view| {
+        matches!(view.summary.state, SessionState::Failed { .. })
+    })
+    .await;
+    rig.fixture.write_settings(&block("job", "Ready", PROMPT));
+    rig.fixture.push_main("rename the block");
+    rig.enable(rig.project, "job").await;
+
+    let renamed = rig.run_now("job").await;
+
+    assert!(renamed.started.is_empty(), "{renamed:#?}");
+    assert_taken(&renamed, &picked);
+    rig.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_issue_with_a_workspace_made_by_hand_waits_for_its_archive() {
     let rig = Rig::new("pickup-done", &block("work", "ready", PROMPT)).await;
     on_github(&rig, &[github_issue(42, "ready")]);
@@ -493,6 +517,7 @@ async fn an_account_shared_by_projects_starts_nothing_without_a_scope() {
     rig.connect_linear(vec![linear_issue(1, "Ready", None)])
         .await;
     let second = rig.second_project().await;
+    rig.labels(&["Ready"]);
     rig.enable(rig.project, "work").await;
     rig.enable(second, "work").await;
 

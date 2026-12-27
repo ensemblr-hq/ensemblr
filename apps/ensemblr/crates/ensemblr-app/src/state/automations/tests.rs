@@ -2,7 +2,9 @@
 //! daemon pushes: the command goes as shown, a changed command is read
 //! again, a push replaces the open list, and a refusal says its reason.
 
-use ensemblr_client::{AutomationList, AutomationView, WorkspacesEvent};
+use ensemblr_client::{
+    AutomationList, AutomationView, PickupNotice, PickupRepository, WorkspacesEvent,
+};
 use ensemblr_core::AutomationName;
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::pickup::PickupScope;
@@ -233,7 +235,7 @@ fn a_changed_command_refresh_shows_the_new_command(cx: &mut TestAppContext) {
         assert_eq!(this.failure(), None, "a notice, not a refusal");
         assert_eq!(
             this.list()
-                .map(|list| list.automations[0].action.shown(list.links_shown)),
+                .map(|list| list.shown_of(&list.automations[0].action)),
             Some(command("just nightly --fast"))
         );
     });
@@ -756,6 +758,7 @@ fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppC
     let block = pickup("Ready", "/go", "15m");
     let with = |state, links: u8| AutomationList {
         links_shown: [links; 32],
+        repository: None,
         ..list(
             vec![pickup_view("build", &block, state, PickupScope::default())],
             false,
@@ -775,6 +778,47 @@ fn issue_links_that_change_under_a_pickup_that_is_off_are_said(cx: &mut TestAppC
     assert!(said(2, AutomationState::Off, cx), "other links");
     assert!(!said(2, AutomationState::On, cx), "turned on");
     assert!(!said(3, AutomationState::On, cx), "the file's, merged");
+}
+
+#[gpui::test]
+fn a_repository_is_said_only_when_one_read_follows_another(cx: &mut TestAppContext) {
+    use crate::model::pickup::testing::{pickup, view as pickup_view};
+    let block = pickup("Ready", "/go", "15m");
+    let with = move |repository| AutomationList {
+        repository,
+        ..list(
+            vec![pickup_view(
+                "build",
+                &block,
+                AutomationState::Off,
+                PickupScope::default(),
+            )],
+            false,
+        )
+    };
+    let read = |name: Option<&str>| {
+        Some(PickupRepository::Read {
+            name: name.map(str::to_owned),
+        })
+    };
+    let unknown = Some(PickupRepository::Unknown {
+        why: PickupNotice::ForgeUnknown,
+    });
+    let answer = listed(&with(None));
+    let (_runtime, _fake, app, automations) = connected(move |_| answer.clone(), cx);
+    wait_until(cx, |cx| {
+        automations.read_with(cx, |this, _| this.list().is_some())
+    });
+    let mut said = |repository| {
+        push(&app, with(repository), cx);
+        automations.read_with(cx, |this, _| this.changed().next().is_some())
+    };
+
+    assert!(!said(read(Some("github.com/o/r"))), "it became known");
+    assert!(!said(unknown.clone()), "it can't be told");
+    assert!(!said(None), "the daemon started over");
+    assert!(!said(read(None)), "there is none");
+    assert!(said(read(Some("github.com/o/r"))), "there is one by now");
 }
 
 mod overtaken;

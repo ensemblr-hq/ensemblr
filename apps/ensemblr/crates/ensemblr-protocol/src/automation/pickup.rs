@@ -22,6 +22,24 @@ pub struct PickupStatus {
     pub notices: Vec<PickupNotice>,
 }
 
+/// The repository the pickups of a Project read their forge issues from, as
+/// the daemon last worked it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PickupRepository {
+    /// It was read.
+    Read {
+        /// `host/owner/name`; `None` when the forge is off or the remote is
+        /// nowhere.
+        name: Option<String>,
+    },
+    /// It can't be told which one it is, for this reason.
+    Unknown {
+        /// The notice a run would record.
+        why: PickupNotice,
+    },
+}
+
 /// The record of one pickup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickupReport {
@@ -144,6 +162,30 @@ pub enum PickupNotice {
         tracker: IssueSource,
         /// The key.
         key: String,
+    },
+    /// A link names a team or a project that no connected account knows, so
+    /// nothing is taken by it.
+    UnknownLink {
+        /// The tracker.
+        tracker: IssueSource,
+        /// The name the link carries.
+        name: String,
+    },
+    /// No tracker that was searched has a status or a label of the ready
+    /// marker.
+    UnknownMarker {
+        /// The marker.
+        marker: String,
+        /// The trackers that were searched.
+        trackers: Vec<IssueSource>,
+    },
+    /// The pickup was turned on for another repository than its forge issues
+    /// come from now, so it is off and nothing was started.
+    RepositoryChanged {
+        /// `host/owner/name` it was turned on for; `None` when none was read.
+        approved: Option<String>,
+        /// The one a run found; `None` when none is read.
+        now: Option<String>,
     },
     /// `git.forge` is `auto` and nothing told which forge the repository's
     /// remote is on, so its issues weren't read.

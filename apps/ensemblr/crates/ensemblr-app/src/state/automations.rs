@@ -8,12 +8,13 @@
 
 use std::collections::BTreeSet;
 
-use ensemblr_client::{AutomationList, RunOutcome};
+use ensemblr_client::{AutomationList, PickupRepository, RunOutcome};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 use gpui::{App, Context, Entity, Subscription};
 
 use crate::model::automation_machines::Runner;
 use crate::model::automations::OpenLog;
+use crate::model::workspaces::Store;
 use crate::state::app::AppState;
 
 mod log;
@@ -119,8 +120,8 @@ impl Automations {
             resubscriptions: 0,
             _store: store,
         };
-        automations.resubscriptions = automations.app.read(cx).store().resubscriptions();
         automations.aim(cx);
+        automations.resubscriptions = automations.resubscriptions_now(cx);
         automations.adopt_pushed(cx);
         automations.count_pickups(cx);
         #[cfg(any(test, feature = "ui-snapshots"))]
@@ -194,6 +195,7 @@ impl Automations {
             self.generation += 1;
         }
         if self.project != project {
+            self.resubscriptions = self.resubscriptions_now(cx);
             self.list = None;
             self.adopted = None;
             self.failure = None;
@@ -266,6 +268,24 @@ impl Automations {
         self.log.as_ref()
     }
 
+    /// How often the subscription that brings the shown Project's list has
+    /// started over: its own Environment's, which another Environment coming,
+    /// going or starting over leaves alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `cx` - The app's context.
+    ///
+    /// # Returns
+    ///
+    /// That count, or the one last seen while the Environment has no Store.
+    fn resubscriptions_now(&self, cx: &App) -> u64 {
+        let app = self.app.read(cx);
+        self.project
+            .and_then(|project| app.store_for(app.project_key(project).env))
+            .map_or(self.resubscriptions, Store::resubscriptions)
+    }
+
     /// Takes the list the store holds for the Project, when it is newer
     /// than the one adopted last: a push of the daemon's. When the
     /// subscription started over, the list is read again, since a push may
@@ -283,7 +303,7 @@ impl Automations {
             .store_for(app.project_key(project).env)
             .and_then(|store| store.automations(project))
             .cloned();
-        let resubscriptions = app.store().resubscriptions();
+        let resubscriptions = self.resubscriptions_now(cx);
         if pushed != self.adopted {
             self.adopted.clone_from(&pushed);
             if let Some(list) = pushed {
@@ -300,25 +320,32 @@ impl Automations {
     }
 
     /// Shows `list`, a newer word on the same Project, notes each automation
-    /// whose shown text it changes, or whose Issue links while it is off, and drops
-    /// the note of one it turns on.
+    /// whose shown text it changes, or whose Issue links or repository while it
+    /// is off, and drops the note of one it turns on. A repository has changed
+    /// only when both lists read one, none included: one not worked out yet or
+    /// unknown says nothing about it.
     ///
     /// # Arguments
     ///
     /// * `list` - The Project's automations as last heard.
     fn adopt(&mut self, list: AutomationList) {
         for view in &list.automations {
-            let Some((before, links)) = self.list.as_ref().and_then(|was| {
+            let Some((was, before)) = self.list.as_ref().and_then(|was| {
                 let mut views = was.automations.iter();
                 let before = views.find(|before| before.name == view.name)?;
-                Some((before, was.links_shown))
+                Some((was, before))
             }) else {
                 continue;
             };
-            let shown = view.action.shown(list.links_shown);
-            let other_text = before.action.shown(list.links_shown) != shown;
-            let other_links = before.action.shown(links) != shown;
-            if other_text || (other_links && !view.state.runs()) {
+            let shown = list.shown_of(&view.action);
+            let other_text = list.shown_of(&before.action) != shown;
+            let read = |list: &AutomationList| {
+                matches!(list.repository, Some(PickupRepository::Read { .. }))
+            };
+            let then = if read(was) && read(&list) { was } else { &list };
+            let was_shown = before.action.shown(was.links_shown, then.repository_name());
+            let other_scope = was_shown != shown;
+            if other_text || (other_scope && !view.state.runs()) {
                 self.changed.insert(view.name);
             } else if !before.state.runs() && view.state.runs() {
                 self.changed.remove(&view.name);

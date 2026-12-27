@@ -347,11 +347,12 @@ pub(crate) fn turns_off(draft: &Draft, view: Option<&AutomationView>) -> bool {
         return false;
     };
     let links = [0; 32];
-    view.action.shown(links)
+    view.action.shown(links, None)
         != Shown::Pickup {
             issues,
             prompt,
             links,
+            repository: None,
         }
 }
 

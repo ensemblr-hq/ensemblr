@@ -1,23 +1,27 @@
 //! Which live Workspaces block an issue for one pickup block: every one that
-//! holds it, but for those another block of the Project made and is done
+//! holds it, but for those a block of another ready marker made and is done
 //! with, so a triage block can hand an issue to a build block.
 
 use std::collections::HashSet;
 
+use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
 use ensemblr_protocol::PickedUpState;
 
-use super::{at_work, picked_sessions, report};
+use super::{at_work, hold, picked_sessions, report};
 use crate::integrations::trackers::Taken;
 use crate::shared::Shared;
 use crate::store::StoreError;
 
-/// The issues live Workspaces block for `automation` of `project`.
+/// The issues live Workspaces block for `automation` of `project`, whose ready
+/// marker is `marker`.
 ///
 /// A Workspace another block of the Project made stops blocking once its
 /// pickup Session is no longer at work, or when that block's report says its
-/// Session never started. Once that report is pruned it blocks again, which
-/// errs on the side of not starting.
+/// Session never started. It counts as another block's only while that block's
+/// marker is another one, so renaming a block doesn't start its failed issues
+/// again (ADR 0280). Once neither a report nor a declaration tells that marker,
+/// it blocks, which errs on the side of not starting.
 ///
 /// # Errors
 ///
@@ -26,12 +30,14 @@ pub(super) fn blocking(
     shared: &Shared,
     project: ProjectId,
     automation: AutomationName,
+    marker: &str,
 ) -> Result<Taken, StoreError> {
     let elsewhere = |other: AutomationName| other != automation;
-    let unstarted: HashSet<WorkspaceId> = report::kept(&shared.state.store(), Some(project))?
-        .into_iter()
-        .filter(|kept| elsewhere(kept.automation))
-        .flat_map(|kept| kept.report.started)
+    let kept = report::kept(&shared.state.store(), Some(project))?;
+    let unstarted: HashSet<WorkspaceId> = kept
+        .iter()
+        .filter(|kept| elsewhere(kept.automation) && !marks(marker, &kept.report.marker))
+        .flat_map(|kept| &kept.report.started)
         .filter(|picked| matches!(picked.state, PickedUpState::NotStarted { .. }))
         .map(|picked| picked.workspace)
         .collect();
@@ -40,6 +46,10 @@ pub(super) fn blocking(
         .iter()
         .filter(|picked| picked.by.project == project && elsewhere(picked.by.automation))
         .filter(|picked| !at_work(shared, picked.session))
+        .filter(|picked| {
+            let known = hold::markers(shared, picked, &kept);
+            known.is_some_and(|known| !known.iter().any(|known| marks(marker, known)))
+        })
         .map(|picked| picked.workspace)
         .collect();
     let with_session: HashSet<WorkspaceId> = picked.iter().map(|picked| picked.workspace).collect();

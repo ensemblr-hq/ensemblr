@@ -46,7 +46,7 @@ automation-machines-state-checking = 確認中
 automation-machines-note-older = アップデートするまで、そこでオンにしたものは引き続き実行される場合があります。
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = このマシンが戻るまで何も実行されません。
+automation-machines-note-unreached = このマシンから接続できません。そちらではまだオートメーションが実行されている可能性があります。
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = このリポジトリはこのマシンにありません。そこで Workspace を作成するとクローンされます。

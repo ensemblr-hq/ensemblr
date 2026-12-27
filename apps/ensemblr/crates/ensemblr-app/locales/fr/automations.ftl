@@ -125,6 +125,7 @@ automations-failure-no-checkout = La copie d'automatisation du projet n'est pas 
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } a changé depuis son affichage.
+automations-failure-repository-unknown = { $name } n'a pas été activée, car le dépôt qu'elle lirait ne peut pas être identifié. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } est désactivée. Activez-la d'abord.
@@ -155,6 +156,9 @@ automations-held-asking = Elle interroge d'abord la flotte. Réessayez dans un i
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = Cette machine est en train de quitter sa flotte.
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machine } n'est pas admise par { $machines } et ne démarre donc aucune automatisation. Vérifiez sur { $machines } si { $machine } a été retirée de la flotte. Une machine qui ne reviendra pas peut être retirée de la flotte.
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = Le choix a changé entre-temps, rien n'a donc été fait.

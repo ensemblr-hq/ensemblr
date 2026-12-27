@@ -17,7 +17,7 @@ use ensemblr_protocol::{Failure, KaneoAccountInfo, PickupNotice, SourceProblem, 
 use serde::de::DeserializeOwned;
 
 use super::{accounts, cache, call, problem, reads, sync};
-use crate::integrations::trackers::ready::{Ask, MOST, Ready, ReadyIssue, notice};
+use crate::integrations::trackers::ready::{Ask, MOST, Ready, ReadyIssue, Searched, notice};
 use crate::shared::Shared;
 
 /// How long the finder waits out a paced instance before it asks again.
@@ -125,20 +125,26 @@ async fn found(
     marker: &str,
 ) -> Result<Ready, Failure> {
     let listed = projects(shared, rows).await?;
-    let (claimed, doubled) = claimed(&listed, links);
+    let (claimed, doubled, unknown) = claimed(&listed, links);
     let tracker = IssueSource::Kaneo;
+    let unknown = unknown
+        .into_iter()
+        .map(|name| PickupNotice::UnknownLink { tracker, name });
     let mut ready = Ready {
-        issues: Vec::new(),
         notices: doubled
             .into_iter()
             .map(|key| PickupNotice::Ambiguous { tracker, key })
+            .chain(unknown)
             .collect(),
+        ..Ready::default()
     };
-    let mut cut = false;
+    let any_project = !claimed.is_empty();
+    let (mut cut, mut any_status) = (false, false);
     for (account, project) in claimed {
         let left = MOST - ready.issues.len();
-        let (tasks, more) = tasks(shared, account.id, project, marker, left).await?;
+        let (tasks, more, has) = tasks(shared, account.id, project, marker, left).await?;
         cut |= more;
+        any_status |= has;
         let tables = cache::Tables {
             projects: vec![project.clone()],
             ..cache::Tables::default()
@@ -150,6 +156,11 @@ async fn found(
     if cut {
         ready.notices.push(PickupNotice::Truncated { tracker });
     }
+    ready.searched.push(if any_project {
+        Searched::Told(tracker, any_status)
+    } else {
+        Searched::Unsearched
+    });
     Ok(ready)
 }
 
@@ -174,13 +185,14 @@ async fn projects<'a>(
 }
 
 /// The projects `links` name of those `listed`, each once
-/// ([`IssueLink::kaneo_project`]); and the keys that name several.
+/// ([`IssueLink::kaneo_project`]); the keys that name several; and the names of
+/// the links that name none.
 fn claimed<'a>(
     listed: &'a [(&'a KaneoAccountInfo, KaneoProject)],
     links: &[IssueLink],
-) -> (Vec<Claimed<'a>>, Vec<String>) {
+) -> (Vec<Claimed<'a>>, Vec<String>, Vec<String>) {
     let mut taken: BTreeMap<&str, Claimed<'a>> = BTreeMap::new();
-    let mut doubled = Vec::new();
+    let (mut doubled, mut unknown) = (Vec::new(), Vec::new());
     for link in links {
         let all = listed
             .iter()
@@ -193,15 +205,19 @@ fn claimed<'a>(
                 }
             }
             KaneoNamed::Several => doubled.push(link.id.clone()),
-            KaneoNamed::Nothing => {}
+            KaneoNamed::Nothing => unknown.push(if link.name.is_empty() {
+                link.id.clone()
+            } else {
+                link.name.clone()
+            }),
         }
     }
-    (taken.into_values().collect(), doubled)
+    (taken.into_values().collect(), doubled, unknown)
 }
 
 /// The tasks of `project` in the status `marker` names, the planned ones when
-/// it names `planned` and never the archived ones, at most `most`; and whether
-/// there may be more.
+/// it names `planned` and never the archived ones, at most `most`; whether
+/// there may be more; and whether the project has such a status.
 ///
 /// # Errors
 ///
@@ -212,8 +228,9 @@ async fn tasks(
     project: &KaneoProject,
     marker: &str,
     most: usize,
-) -> Result<(Vec<BoardTask>, bool), Failure> {
+) -> Result<(Vec<BoardTask>, bool, bool), Failure> {
     let mut tasks: BTreeMap<String, BoardTask> = BTreeMap::new();
+    let mut has = marks(marker, PLANNED);
     let (mut page, mut related) = (1_u32, 1_u32);
     loop {
         let path = format!(
@@ -230,11 +247,15 @@ async fn tasks(
         } else {
             Vec::new()
         };
-        let ready = columns
+        let ready: Vec<_> = columns
             .into_iter()
             .filter(|column| {
                 !column.is_final && (marks(marker, &column.name) || marks(marker, &column.slug))
             })
+            .collect();
+        has |= !ready.is_empty();
+        let ready = ready
+            .into_iter()
             .flat_map(|column| column.tasks)
             .chain(planned);
         for task in ready {
@@ -250,10 +271,10 @@ async fn tasks(
             None
         };
         if tasks.len() > most || (tasks.len() == most && next.is_some()) {
-            return Ok((tasks.into_values().take(most).collect(), true));
+            return Ok((tasks.into_values().take(most).collect(), true, has));
         }
         let Some(next) = next else {
-            return Ok((tasks.into_values().collect(), false));
+            return Ok((tasks.into_values().collect(), false, has));
         };
         (page, related) = next;
     }

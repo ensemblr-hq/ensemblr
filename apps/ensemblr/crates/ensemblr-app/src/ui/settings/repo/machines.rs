@@ -316,7 +316,11 @@ impl MachinesSection {
             .px_4()
             .py_3()
             .child(head)
-            .children(row.line.map(|line| note(words::line(line), cx)))
+            .children(
+                row.line
+                    .as_ref()
+                    .map(|line| note(words::line(line, &row.name), cx)),
+            )
             .children(
                 row.lacks
                     .iter()

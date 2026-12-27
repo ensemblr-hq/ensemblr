@@ -1,7 +1,7 @@
 //! What the dialog that chooses a Machine offers to turn on there: every
 //! automation the Machine can run, each ticked or not (ADR 0276).
 
-use ensemblr_client::{AutomationList, AutomationView, PickupLinks};
+use ensemblr_client::{AutomationList, AutomationView, PickupLinks, PickupRepository};
 use ensemblr_core::automation::declaration::Shown;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
@@ -53,6 +53,9 @@ pub(crate) struct Offer {
     /// The Issue links in effect at the target, which its pickups go by; none
     /// without a pickup.
     pub(crate) links: Vec<PickupLinks>,
+    /// The repository its pickups' forge issues come from at the target; `None`
+    /// without a pickup.
+    pub(crate) repository: Option<PickupRepository>,
     /// Its automations.
     pub(crate) automations: Vec<Offered>,
 }
@@ -86,9 +89,7 @@ fn runs_the_same(survey: &Survey, key: &str, name: AutomationName, shown: &Shown
         .filter(|list| list.project == repo.project)
         .any(|list| {
             list.automations.iter().any(|other| {
-                other.name == name
-                    && runs(other.state)
-                    && other.action.shown(list.links_shown) == *shown
+                other.name == name && runs(other.state) && list.shown_of(&other.action) == *shown
             })
         })
 }
@@ -127,7 +128,7 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
                 .iter()
                 .map(|view| {
                     let on = runs(view.state);
-                    let shown = view.action.shown(list.links_shown);
+                    let shown = list.shown_of(&view.action);
                     let elsewhere = reference
                         .iter()
                         .any(|survey| runs_the_same(survey, &repo.key, view.name, &shown));
@@ -143,6 +144,7 @@ pub(crate) fn plan(target: &Survey, others: &[Survey], selected: Option<Environm
             let links = list.links.iter().filter(|_| picks_up);
             Some(Offer {
                 links: links.cloned().collect(),
+                repository: list.repository.clone().filter(|_| picks_up),
                 project: list.project,
                 label: repo.label.clone(),
                 automations,

@@ -15,11 +15,13 @@ use ensemblr_core::integrations::{IssueLink, LinkTracker};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_linear::fake::{Failure, FakeLinear};
 use ensemblr_protocol::{
-    AutomationFailure, NewWorkspace, PickedUpState, RunOutcome, SourceRequest,
+    AutomationFailure, NewWorkspace, PickedUpState, RunOutcome, SourceRequest, StartProblem,
 };
 
 use super::fixture::{Fixture, MINUTE, T0, pair};
-use super::pickup::{DONE, PICKUP, from_issues, labelled, on_github, pause_at, ready, write_gh};
+use super::pickup::{
+    DONE, PICKUP, ended, from_issues, labelled, on_github, pause_at, ready, write_gh,
+};
 use super::pickup_sources::{linear_with, on_an_alias, script, until_idle};
 use super::pickup_waiting::{armed, limited};
 use crate::PATIENCE;
@@ -144,6 +146,35 @@ impl Member {
         }
         self.fixture.runs("build")
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_is_deselected_while_a_session_opens_records_none() {
+    let (a, b) = (Member::new(DONE).await, Member::new(DONE).await);
+    ready(&a.fixture, &[(1, "One")]);
+    pair(&a.client, &b.client).await;
+    a.client
+        .select_automation_machine(a.key().await)
+        .await
+        .unwrap();
+    a.may_start().await;
+    let held = pause_at(&a.fixture, PauseAt::BeforeSession);
+    a.fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+
+    a.client
+        .select_automation_machine(b.key().await)
+        .await
+        .unwrap();
+    held.resume.notify_one();
+    let (run, report) = ended(&a.fixture).await;
+
+    assert_eq!(run.outcome, RunOutcome::Failed, "{:?}", run.reason);
+    let why = StartProblem::Interrupted;
+    assert_eq!(report.started[0].state, PickedUpState::NotStarted { why });
+    let session = report.started[0].session;
+    let records = a.daemon.shared().state.records();
+    assert!(records.session(session).is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

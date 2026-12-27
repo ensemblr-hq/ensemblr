@@ -125,6 +125,7 @@ automations-failure-no-checkout = Der Automatisierungs-Checkout des Projekts ist
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } hat sich geändert, seit es angezeigt wurde.
+automations-failure-repository-unknown = { $name } wurde nicht eingeschaltet, weil nicht feststellbar ist, welches Repository gelesen würde. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } ist aus. Schalten Sie sie zuerst ein.
@@ -155,6 +156,9 @@ automations-held-asking = Er fragt zuerst die Flotte. Versuchen Sie es gleich no
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = Dieser Rechner verlässt gerade seine Flotte.
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machine } wird von { $machines } nicht hereingelassen und startet deshalb keine Automatisierung. Prüfen Sie auf { $machines }, ob { $machine } aus der Flotte entfernt wurde. Einen Rechner, der nicht mehr zurückkommt, können Sie aus der Flotte entfernen.
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = Die Wahl hat sich inzwischen geändert, deshalb ist nichts passiert.

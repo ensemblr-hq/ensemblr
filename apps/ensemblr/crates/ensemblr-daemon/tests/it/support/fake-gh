@@ -6,11 +6,15 @@
 # `pr-<n>.json` and `issue-<n>.json` (or `issue-<o>-<n>-<n>.json` for one
 # repository, `.fail` printed as its error), and `api user` prints `login`.
 # Phase 14: `issue list --repo <o/n>` prints `issues-<o>-<n>.json` (`[]`
-# without one) and refuses a search without `no:assignee` unless it asks for a
-# `--label`, as issue pickup does; a repository
+# without one), only its unassigned issues for a search with `no:assignee` and
+# only those with the `--label` it asks for, through `jq`; with a `stale-labels`
+# file it lists those without the label too, as GitHub's search index can when
+# it lags. It refuses a search
+# with neither, as nothing asks for every issue; a repository
 # named in `disabled` has its Issues off, with gh's own words; and
 # `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
-# prints `default-repo`, if there is one. `repo view <repo> --json parent`
+# prints `default-repo`, if there is one, or fails with `default-repo.fail` as
+# its error. `repo view <repo> --json parent`
 # prints `parent.json` (no parent without one), or `parent.fail` as its error.
 # ADR 0191: `auth token` prints `token` (or fails like a signed-out gh), and
 # `auth login --with-token` keeps its standard input as `token`.
@@ -95,7 +99,7 @@ case "$1 $2" in
 "issue view")
     repo="" previous=""
     for argument in "$@"; do
-        case "$previous" in --repo) repo="$argument" ;; esac
+        case "$previous" in --repo) repo="${argument#github.com/}" ;; esac
         previous="$argument"
     done
     name=$(printf '%s' "$repo" | tr '/' '-')
@@ -124,7 +128,7 @@ case "$1 $2" in
     repo="" search="" label="" previous=""
     for argument in "$@"; do
         case "$previous" in
-        --repo) repo="$argument" ;;
+        --repo) repo="${argument#github.com/}" ;;
         --search) search="$argument" ;;
         --label) label="$argument" ;;
         esac
@@ -142,7 +146,17 @@ case "$1 $2" in
         exit 1
     fi
     if [ -f "$state/issues-$name.fail" ]; then cat "$state/issues-$name.fail" >&2; exit 1; fi
-    if [ -f "$state/issues-$name.json" ]; then exec cat "$state/issues-$name.json"; fi
+    if [ -f "$state/issues-$name.json" ]; then
+        unassigned=false
+        case "$search" in *no:assignee*) unassigned=true ;; esac
+        if [ -f "$state/stale-labels" ]; then label=""; fi
+        exec jq -c --arg label "$label" --argjson unassigned "$unassigned" '
+            map(select(
+                (($unassigned | not) or ((.assignees // []) | length == 0))
+                and ($label == ""
+                    or any(.labels[]?; .name | ascii_downcase == ($label | ascii_downcase)))
+            ))' "$state/issues-$name.json"
+    fi
     echo '[]'
     exit 0
     ;;
@@ -179,6 +193,7 @@ case "$1 $2" in
     esac
     ;;
 "repo set-default")
+    if [ -f "$state/default-repo.fail" ]; then cat "$state/default-repo.fail" >&2; exit 1; fi
     if [ -f "$state/default-repo" ]; then exec cat "$state/default-repo"; fi
     exit 0
     ;;

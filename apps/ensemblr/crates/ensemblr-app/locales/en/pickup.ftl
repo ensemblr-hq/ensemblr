@@ -45,6 +45,7 @@ pickup-scope-picked = Not used: the { $tracker } links picked under { settings-p
 pickup-scope-from-app = Picked under { settings-pane-issues }.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = No connected account has this.
+pickup-scope-repository = Repository
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = Issues marked
@@ -59,6 +60,9 @@ pickup-row-latest-none = Latest { $ago } ago: no issue was ready
 pickup-row-changed = Its status or prompt changed since you turned it on. Check it and turn it on again.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = Its Issue links changed since you turned it on. Check them under { settings-pane-issues } and turn it on again.
+pickup-repository-changed = Its issues came from { $approved } when you turned it on. They come from { $now } now. Turn it on again to use that.
+pickup-repository-gone = Its issues came from { $approved } when you turned it on. No repository is read now. Turn it on again.
+pickup-repository-new = No repository was read when you turned it on. Its issues come from { $now } now. Turn it on again to use that.
 pickup-row-not-merged = Not merged
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = After { $branch } merges:
@@ -76,6 +80,8 @@ pickup-skip-team-ambiguous = { $key } is a team in more than one Linear organiza
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = More than one Kaneo organization has a Kaneo project { $key }, so it is skipped. Pick the Kaneo project from the list to name the right one.
 pickup-forge-unknown = Couldn’t identify the repository’s forge. If you only use Linear or Kaneo, set git.forge = "none".
+pickup-skip-unknown-link = No connected { $tracker } account has { $name }, so no issue is picked up from it.
+pickup-skip-unknown-marker = There is no status or label called { $marker } ({ $trackers }), so no issue is ready.
 
 pickup-form-add-title = Add an issue pickup
 # $name is the pickup.

@@ -501,7 +501,7 @@ pub(super) async fn enable_in(fixture: &Fixture, project: ProjectId) {
     };
     let mut declared = list.automations.iter();
     let build = declared.find(|view| view.name == name("build")).unwrap();
-    let shown = build.action.shown(list.links_shown);
+    let shown = list.shown_of(&build.action);
     let enable = AutomationRequest::Enable {
         project,
         automation: name("build"),
@@ -597,7 +597,7 @@ async fn an_unmerged_edit_to_the_block_or_its_scope_changes_nothing() {
     assert_eq!(report.notices, []);
     assert_eq!(report.started.len(), 1);
     let asked = std::fs::read_to_string(fixture.temp.path().join("gh/log")).unwrap();
-    assert!(asked.contains("--repo o/r "), "{asked}");
+    assert!(asked.contains("--repo github.com/o/r "), "{asked}");
     assert!(!asked.contains("o/upstream"), "{asked}");
 }
 

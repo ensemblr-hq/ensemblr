@@ -272,6 +272,7 @@ fn dispatch(
         "IssuesPage" | "IssuesDelta" => data(&page(org, variables)),
         "ReadyTeams" => data(&ready_teams(org, variables)),
         "ReadyProjects" => data(&ready_projects(org, variables)),
+        "ReadyStates" => data(&ready_states(org, variables)),
         "ReadyIssues" => data(&ready(org, variables)),
         "SearchIssues" => data(&search(org, variables)),
         "IssueDetail" | "IssueLookup" => one_issue(org, operation, variables),
@@ -472,9 +473,56 @@ fn ready_projects(org: &Org, variables: &Value) -> Value {
         .projects
         .iter()
         .filter(|(id, name)| any_of(variables.get("filter"), id, "name", name))
-        .map(|(id, name)| json!({"id": id, "name": name}))
+        .map(|(id, name)| {
+            let teams: BTreeSet<&str> = org
+                .issues
+                .iter()
+                .filter(|held| held.data.project.as_ref().is_some_and(|(at, _)| at == id))
+                .map(|held| held.data.team_id.as_str())
+                .collect();
+            let teams: Vec<Value> = teams.into_iter().map(|id| json!({ "id": id })).collect();
+            json!({"id": id, "name": name, "teams": {"nodes": teams}})
+        })
         .collect();
     json!({"projects": listed(named, variables, 50)})
+}
+
+/// `org`'s answer to `ReadyStates`: the first status `filter` keeps, of its
+/// teams' usual ones and those its issues are in.
+fn ready_states(org: &Org, variables: &Value) -> Value {
+    let filter = variables.get("filter").unwrap_or(&Value::Null);
+    let teams = filter.pointer("/team/id/in").and_then(Value::as_array);
+    let marker = filter
+        .pointer("/name/eqIgnoreCase")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
+    let closed: Vec<&str> = filter
+        .pointer("/type/nin")
+        .and_then(Value::as_array)
+        .map(|kinds| kinds.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let asked = |team: &str| teams.is_some_and(|ids| ids.iter().any(|id| id == team));
+    let kept = |name: &str, kind: &str| name.to_lowercase() == marker && !closed.contains(&kind);
+    let usual = org
+        .data
+        .teams
+        .iter()
+        .filter(|team| asked(&team.id))
+        .any(|_| STATES.iter().any(|(name, kind, _)| kept(name, kind)));
+    let custom = org
+        .issues
+        .iter()
+        .filter(|held| asked(&held.data.team_id))
+        .any(|held| {
+            let name = held.data.state_name.as_deref();
+            name.is_some_and(|name| kept(name, &held.data.state_type))
+        });
+    let nodes: Vec<Value> = (usual || custom)
+        .then(|| json!({"id": "state"}))
+        .into_iter()
+        .collect();
+    json!({"workflowStates": {"nodes": nodes}})
 }
 
 /// The page of `nodes` after the cursor of `variables`, `first` long.

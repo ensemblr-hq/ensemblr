@@ -125,6 +125,7 @@ automations-failure-no-checkout = 프로젝트의 자동화 체크아웃이 준�
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name }이(가) 표시된 뒤에 바뀌었습니다.
+automations-failure-repository-unknown = 읽을 저장소를 확인할 수 없어 { $name }을(를) 켜지 않았습니다. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name }이(가) 꺼져 있습니다. 먼저 켜세요.
@@ -155,6 +156,9 @@ automations-held-asking = 먼저 플릿에 확인해요. 잠시 뒤에 다시 �
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = 이 기기는 플릿에서 나가는 중이에요.
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines }에서 { $machine }의 연결을 받아들이지 않아 { $machine }에서는 자동화가 시작되지 않아요. { $machine } 기기가 플릿에서 제거됐는지 { $machines }에서 확인하세요. 다시 돌아오지 않을 기기는 플릿에서 제거할 수 있어요.
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = 그사이 선택이 바뀌어서 아무것도 하지 않았어요.

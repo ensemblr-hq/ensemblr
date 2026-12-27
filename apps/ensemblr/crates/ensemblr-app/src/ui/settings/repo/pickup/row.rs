@@ -42,13 +42,8 @@ impl PickupSection {
             .child(declared(index, row, cx))
             .child(note(facts(row, page, cx), cx));
         let view = row.view.filter(|_| page.known);
-        let changed = view.and_then(|view| match view.state {
-            AutomationState::Changed => Some(words::CHANGED),
-            AutomationState::LinksChanged => Some(words::LINKS_CHANGED),
-            _ => None,
-        });
         extra = extra
-            .children(changed.map(|why| note(why.get(), cx)))
+            .children(view.and_then(off_because).map(|why| note(why, cx)))
             .children(differs(index, row, page, cx))
             .child(self.buttons(index, row, page, cx));
         let chip = match row.view {
@@ -84,9 +79,7 @@ impl PickupSection {
                 .and_then(held_off)
                 .map(SharedString::from)
         };
-        let shown = row
-            .view
-            .map(|view| view.action.shown(page.list.links_shown));
+        let shown = row.view.map(|view| page.list.shown_of(&view.action));
         let automations = self.automations.clone();
         let tip = why
             .clone()
@@ -213,6 +206,19 @@ impl PickupSection {
                 Menu::new().row(item).build(menu, window, cx)
             })
             .into_any_element()
+    }
+}
+
+/// Why `view` is off though the user turned it on; `None` while it isn't.
+fn off_because(view: &AutomationView) -> Option<String> {
+    match view.state {
+        AutomationState::Changed => Some(words::CHANGED.get().to_owned()),
+        AutomationState::LinksChanged => Some(words::LINKS_CHANGED.get().to_owned()),
+        AutomationState::RepositoryChanged => {
+            let notices = view.pickup.iter().flat_map(|status| &status.notices);
+            notices.into_iter().find_map(words::repository_changed)
+        }
+        _ => None,
     }
 }
 

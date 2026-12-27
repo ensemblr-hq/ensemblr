@@ -70,6 +70,7 @@ pub(crate) fn host(
             })
             .collect(),
         held,
+        turned_away: Vec::new(),
         limit: None,
         needs_selection: false,
     }

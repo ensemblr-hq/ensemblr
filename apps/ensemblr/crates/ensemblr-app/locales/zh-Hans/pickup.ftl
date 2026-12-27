@@ -44,6 +44,7 @@ pickup-scope-picked = 未使用：改用在“{ settings-pane-issues }”中为 
 pickup-scope-from-app = 在“{ settings-pane-issues }”中选择。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 没有已连接的账号包含此项。
+pickup-scope-repository = 仓库
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = 带有以下标记的事项
@@ -58,6 +59,9 @@ pickup-row-latest-none = 最近一次在 { $ago } 前：没有已就绪的事项
 pickup-row-changed = 状态或提示词在开启后发生了变化。请检查并重新开启。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 在“{ settings-pane-issues }”中所做的选择在开启后发生了变化。请检查并重新开启。
+pickup-repository-changed = 开启时事项来自 { $approved }，现在来自 { $now }。如需使用，请重新开启。
+pickup-repository-gone = 开启时事项来自 { $approved }，现在不读取任何仓库。请重新开启。
+pickup-repository-new = 开启时未读取任何仓库，现在事项来自 { $now }。如需使用，请重新开启。
 pickup-row-not-merged = 尚未合并
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 合并后：
@@ -75,6 +79,8 @@ pickup-skip-team-ambiguous = { $key } 在多个 Linear 组织中代表团队，�
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } 在多个 Kaneo 组织中代表项目，因此已跳过。请从列表中选择正确的项目。
 pickup-forge-unknown = 无法识别该仓库的代码托管平台。如果只使用 Linear 或 Kaneo，请设置 git.forge = "none"。
+pickup-skip-unknown-link = 已连接的 { $tracker } 账户中没有 { $name }，因此不会从中接手事项。
+pickup-skip-unknown-marker = 不存在名为 { $marker } 的状态或标签（{ $trackers }），因此没有就绪的事项。
 
 pickup-form-add-title = 添加事项自动接手
 # $name is the pickup.

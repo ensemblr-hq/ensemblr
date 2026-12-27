@@ -64,6 +64,7 @@ fn approved(fixture: &Fixture, name: &str, command: &str, seconds: u64) -> Autom
         submit.project,
         submit.automation,
         command_fingerprint(command),
+        None,
         0,
     )
     .unwrap();

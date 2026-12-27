@@ -44,6 +44,7 @@ pickup-scope-picked = 使われません。代わりに「{ settings-pane-issues
 pickup-scope-from-app = 「{ settings-pane-issues }」で選んだものです。
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 接続済みのどのアカウントにもこの項目はありません。
+pickup-scope-repository = リポジトリ
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = 次の印が付いた課題
@@ -58,6 +59,9 @@ pickup-row-latest-none = 最終実行は { $ago } 前：準備ができた課題
 pickup-row-changed = オンにしたあとでステータスまたはプロンプトが変更されました。確認して、もう一度オンにしてください。
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = オンにしたあとで「{ settings-pane-issues }」で選んだ内容が変更されました。確認して、もう一度オンにしてください。
+pickup-repository-changed = オンにしたときは { $approved } の課題でしたが、今は { $now } の課題です。これを使うには、もう一度オンにしてください。
+pickup-repository-gone = オンにしたときは { $approved } の課題でしたが、今はどのリポジトリも読み込みません。もう一度オンにしてください。
+pickup-repository-new = オンにしたときはどのリポジトリも読み込んでいませんでしたが、今は { $now } の課題です。これを使うには、もう一度オンにしてください。
 pickup-row-not-merged = 未マージ
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } のマージ後：
@@ -75,6 +79,8 @@ pickup-skip-team-ambiguous = { $key } は複数の Linear 組織でチームを�
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key } は複数の Kaneo 組織でプロジェクトを指すため、スキップされます。一覧から正しいプロジェクトを選んでください。
 pickup-forge-unknown = リポジトリのフォージを特定できませんでした。Linear または Kaneo だけを使う場合は、git.forge = "none" を設定してください。
+pickup-skip-unknown-link = 接続済みの { $tracker } アカウントに { $name } がないため、そこからは課題に着手しません。
+pickup-skip-unknown-marker = { $marker } というステータスやラベルがないため（{ $trackers }）、準備ができた課題はありません。
 
 pickup-form-add-title = 課題の自動着手を追加
 # $name is the pickup.

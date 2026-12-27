@@ -6,10 +6,14 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_core::setup::TokenSource;
 use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
-use ensemblr_protocol::{AutomationResponse, PickupNotice, Response, RunOutcome, SourceProblem};
+use ensemblr_protocol::{
+    AutomationRequest, AutomationResponse, AutomationRunView, AutomationUpdate, PickupNotice,
+    PickupReport, PickupRepository, Response, RunOutcome, SourceProblem, Update,
+};
 
 use super::fixture::{Fixture, git};
 use super::pickup::{
@@ -17,9 +21,11 @@ use super::pickup::{
     run,
 };
 use crate::PATIENCE;
+use crate::automation::fetch;
 use crate::automation::pickup::{active, holds_an_issue};
 use crate::config::Config;
 use crate::glab::GlabHost;
+use crate::hub::tests::{subscriber, updates};
 use crate::integrations::linear::tests::sign_in;
 use crate::workspaces;
 
@@ -68,6 +74,12 @@ async fn labels(fixture: &Fixture) -> Vec<String> {
     }
 }
 
+/// Runs `build`, already turned on, and returns its run and report.
+async fn run_enabled(fixture: &Fixture) -> (AutomationRunView, PickupReport) {
+    fixture.run_now("build").await.unwrap();
+    ended(fixture).await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repository_behind_an_ssh_alias_is_read() {
     let fixture = picking(PICKUP).await;
@@ -99,6 +111,7 @@ async fn a_forge_that_is_turned_off_is_not_asked_and_says_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_repository_that_cannot_be_named_fails_the_run() {
     let fixture = picking(PICKUP).await;
+    fixture.enable_declared("build").await;
     on_an_alias(&fixture);
     script(
         &fixture.temp.path().join("gh/more"),
@@ -106,7 +119,7 @@ async fn a_repository_that_cannot_be_named_fails_the_run() {
     );
     ready(&fixture, &[(1, "One")]);
 
-    let (run, report) = run(&fixture).await;
+    let (run, report) = run_enabled(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
     assert_eq!(report.started, []);
@@ -116,10 +129,11 @@ async fn a_repository_that_cannot_be_named_fails_the_run() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forge_the_settings_name_that_gh_does_not_know_fails_the_run() {
     let fixture = picking(&format!("{PICKUP}[git]\nforge = \"github\"\n")).await;
+    fixture.enable_declared("build").await;
     origin_at(&fixture, "", "https://git.example.org/o/r.git");
     gh_answers(&fixture, NO_GITHUB_HOST);
 
-    let (run, report) = run(&fixture).await;
+    let (run, report) = run_enabled(&fixture).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
     assert_eq!(
@@ -270,13 +284,14 @@ async fn an_unknown_forge_starts_linear_work_and_fails_the_run() {
         })
         .await;
         sign_in(&fixture.shared, &fake, "org-a").await;
+        fixture.enable_declared("build").await;
         origin_at(&fixture, "", "https://git.example.org/o/r.git");
         match gh {
             Some(body) => gh_answers(&fixture, body),
             None => std::fs::remove_file(fixture.temp.path().join("bin/gh")).unwrap(),
         }
 
-        let (run, report) = run(&fixture).await;
+        let (run, report) = run_enabled(&fixture).await;
 
         assert_eq!(run.outcome, RunOutcome::Failed, "{gh:?}");
         assert_eq!(
@@ -300,11 +315,17 @@ async fn an_unknown_forge_starts_linear_work_and_fails_the_run() {
         assert_eq!(report.notices, [PickupNotice::ForgeUnknown], "{gh:?}");
 
         fixture.merge(&format!("{linear}[git]\nforge = \"none\"\n"));
-        fixture.refresh().await;
+        fixture.enable_declared("build").await;
         fixture.run_now("build").await.unwrap();
         let (run, report) = ended(&fixture).await;
         assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
-        assert_eq!(report.notices, []);
+        assert_eq!(
+            report.notices,
+            [PickupNotice::UnknownMarker {
+                marker: "Ready".to_owned(),
+                trackers: vec![IssueSource::Linear],
+            }]
+        );
     }
 }
 
@@ -327,6 +348,7 @@ async fn a_full_list_is_cut_though_a_row_of_it_is_left_out() {
         serde_json::Value::from((1..=1000).map(row).collect::<Vec<_>>()).to_string(),
     )
     .unwrap();
+    std::fs::write(fixture.temp.path().join("gh/stale-labels"), "").unwrap();
 
     let (_, report) = run(&fixture).await;
 
@@ -361,6 +383,11 @@ async fn an_idle_sessions_issue_is_held_by_its_own_repository_and_its_own_blocks
         !holds_an_issue(&fixture.shared).await,
         "it was handed to the other block"
     );
+    let asked = asked(&fixture);
+    assert!(
+        asked.contains("issue view 1 --json") && !asked.contains("--repo o/r"),
+        "{asked}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -384,7 +411,7 @@ async fn settings_lists_the_labels_of_the_repository_a_run_reads() {
             );
         }
         fixture.merge(&format!("{PICKUP}[git]\nshow_upstream_issues = {flag}\n"));
-        fixture.refresh().await;
+        fixture.enable_declared("build").await;
         std::fs::remove_file(gh.join("log")).unwrap_or_default();
         fixture.run_now("build").await.unwrap();
         let (run, _) = ended(&fixture).await;
@@ -392,9 +419,188 @@ async fn settings_lists_the_labels_of_the_repository_a_run_reads() {
         assert_eq!(run.outcome, RunOutcome::Succeeded, "{:?}", run.reason);
         let asked = asked(&fixture);
         assert!(
-            asked.contains(&format!("issue list --repo {repo} ")),
+            asked.contains(&format!("issue list --repo github.com/{repo} ")),
+            "{asked}"
+        );
+        let of_the_host = format!("--repo github.com/{repo}");
+        let mut lines = asked.lines();
+        assert!(
+            lines.any(|line| line.starts_with("label list ") && line.ends_with(&of_the_host)),
             "{asked}"
         );
         assert_eq!(labels(&fixture).await, [label]);
     }
+}
+
+/// Settings for a pickup whose repository `gh repo set-default` names.
+fn following_the_default() -> String {
+    format!("{PICKUP}[git]\nshow_upstream_issues = true\n")
+}
+
+/// Has `gh repo set-default --view` of `fixture` run `body`, a shell script that
+/// finds the fake `gh`'s folder as `$state`; every other call is the fake's.
+fn set_default_answers(fixture: &Fixture, body: &str) {
+    let bin = fixture.temp.path().join("bin");
+    std::fs::rename(bin.join("gh"), bin.join("gh-fake")).unwrap();
+    script(
+        &bin.join("gh"),
+        &format!(
+            "state=\"$(dirname \"$0\")/../gh\"\n\
+             if [ \"$1 $2\" = \"repo set-default\" ]; then\n{body}\nexit 0\nfi\n\
+             exec \"$(dirname \"$0\")/gh-fake\" \"$@\""
+        ),
+    );
+}
+
+/// The repository `name` as one that was read.
+fn read(name: &str) -> PickupRepository {
+    PickupRepository::Read {
+        name: Some(name.to_owned()),
+    }
+}
+
+/// The repository each Project of an Overview of `fixture` names.
+async fn overviewed(fixture: &Fixture) -> Vec<Option<PickupRepository>> {
+    match fixture.request(AutomationRequest::Overview).await {
+        Ok(AutomationResponse::Overview { projects }) => {
+            projects.into_iter().map(|list| list.repository).collect()
+        }
+        other => panic!("no overview: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_whose_fetch_changes_the_declaration_pushes_the_repository_it_reads() {
+    let fixture = picking("").await;
+    fixture.merge(PICKUP);
+    let (subscription, mut received) = subscriber(1, 1, 64);
+    fixture.shared.live.hub.subscribe_summaries(subscription);
+
+    fixture.refresh().await;
+    fixture.shared.live.hub.flush();
+
+    let pushed = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::Automation(AutomationUpdate::Changed(list)) => Some(list),
+            _ => None,
+        })
+        .next_back()
+        .expect("the refresh pushes a list");
+    assert_eq!(pushed.repository, Some(read("github.com/o/r")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_names_every_projects_repository_at_once() {
+    let fixture = picking(&following_the_default()).await;
+    std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
+    let second = fixture.add_project("two", &following_the_default()).await;
+    for project in [fixture.project, second] {
+        let refresh = AutomationRequest::Refresh { project };
+        fixture.request(refresh).await.unwrap();
+    }
+    set_default_answers(
+        &fixture,
+        "touch \"$state/asked-$(basename \"$PWD\")\"\n\
+         n=0\n\
+         while [ \"$(ls \"$state\"/asked-* | wc -l)\" -lt 2 ]; do\n\
+             n=$((n+1)); [ $n -gt 600 ] && exit 1; sleep 0.05\n\
+         done\n\
+         echo o/r",
+    );
+
+    let named = overviewed(&fixture).await;
+
+    assert_eq!(
+        named,
+        [Some(read("github.com/o/r")), Some(read("github.com/o/r"))]
+    );
+}
+
+/// A Project that picks from its repository, whose Overview waits half a
+/// second for `gh` to name it.
+async fn picking_with_little_patience() -> Fixture {
+    picking_with(&following_the_default(), |config| Config {
+        survey_patience: Duration::from_millis(500),
+        ..config
+    })
+    .await
+}
+
+/// The Overview of a Project whose repository `gh` doesn't name in time, which
+/// was named before that when `read_before`.
+async fn overviewed_late(read_before: bool) -> Vec<Option<PickupRepository>> {
+    let fixture = picking_with_little_patience().await;
+    std::fs::write(fixture.temp.path().join("gh/default-repo"), "o/r").unwrap();
+    if read_before {
+        fixture.refresh().await;
+    } else {
+        fetch::refresh(&fixture.shared, fixture.project)
+            .await
+            .unwrap();
+    }
+    set_default_answers(&fixture, "exec sleep 60");
+    overviewed(&fixture).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_calls_a_repository_it_never_read_and_cannot_name_in_time_unknown() {
+    let why = PickupNotice::ForgeUnknown;
+    assert_eq!(
+        overviewed_late(false).await,
+        [Some(PickupRepository::Unknown { why })]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_keeps_the_repository_it_read_when_the_next_lookup_is_late() {
+    assert_eq!(overviewed_late(true).await, [Some(read("github.com/o/r"))]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_overview_keeps_why_it_could_not_read_the_repository_when_the_next_lookup_is_late() {
+    let fixture = picking_with_little_patience().await;
+    set_default_answers(&fixture, "[ -e \"$state/late\" ] && exec sleep 60\nexit 1");
+    fixture.refresh().await;
+    std::fs::write(fixture.temp.path().join("gh/late"), "").unwrap();
+
+    let why = PickupNotice::Unread {
+        tracker: IssueSource::Github,
+        problem: SourceProblem::GhFailed,
+    };
+    assert_eq!(
+        overviewed(&fixture).await,
+        [Some(PickupRepository::Unknown { why })]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_read_the_old_repository_leaves_a_newer_approval_alone() {
+    let fixture = picking(&following_the_default()).await;
+    let gh = fixture.temp.path().join("gh");
+    std::fs::write(gh.join("default-repo"), "o/old").unwrap();
+    fixture.enable_declared("build").await;
+    set_default_answers(
+        &fixture,
+        "if mkdir \"$state/waiting\" 2>/dev/null; then\n\
+             while [ ! -e \"$state/go\" ]; do sleep 0.05; done; echo o/old\n\
+         else\n\
+             echo o/new\n\
+         fi",
+    );
+    fixture.run_now("build").await.unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while !gh.join("waiting").exists() {
+        assert!(Instant::now() < deadline, "the run never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    fixture.enable_declared("build").await;
+    std::fs::write(gh.join("go"), "").unwrap();
+    let (run, _) = ended(&fixture).await;
+
+    let kept = fixture.shared.automations.repository(fixture.project);
+    assert_eq!(kept, Some(read("github.com/o/new")));
+    assert_eq!(run.outcome, RunOutcome::Cancelled, "{:?}", run.reason);
+    assert_eq!(fixture.view("build").await.state, AutomationState::On);
 }

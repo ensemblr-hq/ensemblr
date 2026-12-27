@@ -21,6 +21,10 @@ pub enum AutomationState {
     /// turned this pickup on with: it starts nothing until they are again, or
     /// until it is enabled again (ADR 0278).
     LinksChanged,
+    /// A run found that the pickup's forge issues come from another repository
+    /// than the one the user turned it on for: it is off until enabled again
+    /// (ADR 0280).
+    RepositoryChanged,
 }
 
 impl AutomationState {
@@ -34,7 +38,10 @@ impl AutomationState {
     /// run.
     #[must_use]
     pub const fn changed(self) -> bool {
-        matches!(self, Self::Changed | Self::LinksChanged)
+        matches!(
+            self,
+            Self::Changed | Self::LinksChanged | Self::RepositoryChanged
+        )
     }
 }
 
@@ -46,6 +53,22 @@ pub struct Fingerprint {
     /// Of the Issue links picked in the app, or of there being none; `None` for
     /// a command, and for a pickup approved before links were.
     pub links: Option<[u8; 32]>,
+    /// Of the repository a pickup's forge issues come from, or of there being
+    /// none. An approval has it for every pickup turned on since it was
+    /// recorded. What is declared has it only once the repository was read, so
+    /// `None` there compares nothing.
+    pub repository: Option<[u8; 32]>,
+}
+
+impl Fingerprint {
+    /// Whether this, as approved, is for the repository of `declared`. A pickup
+    /// approved without a repository covers none.
+    fn names_repository(&self, declared: Self) -> bool {
+        match declared.repository {
+            Some(read) => self.repository == Some(read),
+            None => declared.links.is_none() || self.repository.is_some(),
+        }
+    }
 }
 
 /// What was approved on this Environment and the time it was enabled.
@@ -58,6 +81,9 @@ pub struct Approval {
     /// A fetch saw the declared command differ from the approved one; only
     /// turning it on again clears it, whatever the declaration says since.
     pub invalidated: bool,
+    /// A run found another repository than the approved one; only turning it on
+    /// again clears it, also when the remote is changed back.
+    pub moved: bool,
 }
 
 impl Approval {
@@ -65,7 +91,11 @@ impl Approval {
     /// no fetch has seen it change and it is what was approved.
     #[must_use]
     pub fn approves(&self, declared: Fingerprint) -> bool {
-        !self.invalidated && self.fingerprint == declared
+        !self.invalidated
+            && !self.moved
+            && self.fingerprint.action == declared.action
+            && self.fingerprint.links == declared.links
+            && self.fingerprint.names_repository(declared)
     }
 
     /// When the interval counts from, in milliseconds since the Unix epoch:
@@ -87,13 +117,16 @@ pub fn state_of(
 ) -> AutomationState {
     match approval {
         None => AutomationState::Off,
-        Some(approval)
-            if approval.invalidated || approval.fingerprint.action != declared.action =>
-        {
+        Some(approval) if approval.fingerprint.action != declared.action => {
             AutomationState::Changed
         }
+        Some(approval) if approval.moved => AutomationState::RepositoryChanged,
+        Some(approval) if approval.invalidated => AutomationState::Changed,
         Some(approval) if approval.fingerprint.links != declared.links => {
             AutomationState::LinksChanged
+        }
+        Some(approval) if !approval.fingerprint.names_repository(declared) => {
+            AutomationState::Changed
         }
         Some(_) if failing => AutomationState::Failing,
         Some(_) => AutomationState::On,
@@ -103,7 +136,7 @@ pub fn state_of(
 #[cfg(test)]
 mod tests {
     use super::{Approval, AutomationState, Fingerprint, state_of};
-    use crate::automation::declaration::command_fingerprint;
+    use crate::automation::declaration::{command_fingerprint, repository_fingerprint};
 
     /// An approval of `echo hi`, turned on at 100.
     ///
@@ -119,6 +152,7 @@ mod tests {
             fingerprint: command_fingerprint("echo hi"),
             enabled_at: 100,
             invalidated,
+            moved: false,
         }
     }
 
@@ -177,9 +211,13 @@ mod tests {
         let pickup = |action, links| Fingerprint {
             action: [action; 32],
             links: Some([links; 32]),
+            repository: None,
         };
         let on = Approval {
-            fingerprint: pickup(1, 1),
+            fingerprint: Fingerprint {
+                repository: Some([9; 32]),
+                ..pickup(1, 1)
+            },
             ..approval(false)
         };
         let state = |declared| state_of(declared, Some(on), true);
@@ -188,6 +226,47 @@ mod tests {
         assert_eq!(state(pickup(2, 2)), AutomationState::Changed);
         assert!(!AutomationState::LinksChanged.runs());
         assert!(!on.approves(pickup(1, 2)));
+    }
+
+    #[test]
+    fn a_pickup_is_approved_for_one_repository_and_none_is_a_value_of_its_own() {
+        let declared = |repository: Option<Option<&str>>| Fingerprint {
+            action: [1; 32],
+            links: Some([1; 32]),
+            repository: repository.map(repository_fingerprint),
+        };
+        let approved = |repository| Approval {
+            fingerprint: declared(repository),
+            ..approval(false)
+        };
+        let (named, nowhere) = (approved(Some(Some("a/b"))), approved(Some(None)));
+        assert!(named.approves(declared(Some(Some("a/b")))));
+        assert!(!named.approves(declared(Some(Some("a/c")))));
+        assert!(!named.approves(declared(Some(None))));
+        assert!(nowhere.approves(declared(Some(None))));
+        assert!(!nowhere.approves(declared(Some(Some("")))));
+        assert!(named.approves(declared(None)));
+        assert!(!approved(None).approves(declared(None)));
+        assert_eq!(
+            state_of(declared(None), Some(approved(None)), false),
+            AutomationState::Changed
+        );
+    }
+
+    #[test]
+    fn a_moved_repository_is_named_until_it_is_turned_on_again() {
+        let print = command_fingerprint("echo hi");
+        let moved = Approval {
+            moved: true,
+            ..approval(true)
+        };
+        assert_eq!(
+            state_of(print, Some(moved), false),
+            AutomationState::RepositoryChanged
+        );
+        assert!(!moved.approves(print));
+        assert!(!AutomationState::RepositoryChanged.runs());
+        assert!(AutomationState::RepositoryChanged.changed());
     }
 
     /// A reverted command stays changed once a fetch has seen it differ.

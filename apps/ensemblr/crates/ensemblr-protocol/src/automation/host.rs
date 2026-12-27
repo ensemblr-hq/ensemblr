@@ -40,6 +40,8 @@ pub struct AutomationHost {
     pub stopping: Vec<Stopping>,
     /// Why this Environment starts nothing now; `None` when it may.
     pub held: Option<Held>,
+    /// The members that turned it away, when that is why it starts nothing.
+    pub turned_away: Vec<MachineRef>,
     /// This Environment's own limit on pickups; `None` when each block's
     /// `max_active` holds.
     pub limit: Option<PickupLimit>,

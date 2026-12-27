@@ -125,6 +125,7 @@ automations-failure-no-checkout = Το checkout αυτοματισμών του 
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = Το { $name } άλλαξε από τότε που εμφανίστηκε.
+automations-failure-repository-unknown = Το { $name } δεν ενεργοποιήθηκε, επειδή δεν μπορεί να εντοπιστεί το αποθετήριο που θα διάβαζε. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = Ο { $name } είναι ανενεργός. Ενεργοποιήστε τον πρώτα.
@@ -155,6 +156,9 @@ automations-held-asking = Πρώτα ρωτά το Fleet. Δοκιμάστε ξ�
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = Αυτό το μηχάνημα αποχωρεί από το Fleet του.
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = Το { $machine } δεν γίνεται δεκτό από { $machines }, γι' αυτό δεν ξεκινά κανέναν αυτοματισμό. Ελέγξτε στο { $machines } αν το { $machine } αφαιρέθηκε από το Fleet. Ένα μηχάνημα που δεν πρόκειται να επιστρέψει μπορεί να αφαιρεθεί από το Fleet.
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = Η επιλογή άλλαξε στο μεταξύ, οπότε δεν έγινε τίποτα.

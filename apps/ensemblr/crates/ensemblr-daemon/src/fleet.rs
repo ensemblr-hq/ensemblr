@@ -119,6 +119,12 @@ pub(crate) struct Fleet {
 }
 
 impl Fleet {
+    /// How many members wait to be told the list.
+    #[cfg(test)]
+    pub(crate) fn gossip_pending(&self) -> usize {
+        self.gossip.pending_len()
+    }
+
     /// The Fleet as the store holds it. The key isn't read here: a Machine
     /// that never joined never asks the keyring.
     pub(crate) fn load(state: &State) -> Result<Self, StoreError> {
@@ -132,7 +138,7 @@ impl Fleet {
             connections: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(HANDSHAKES_AT_ONCE)),
             sources: sources::Sources::default(),
-            runner: runner::Runner::default(),
+            runner: runner::Runner::after(store::turned_away(state)?),
             gossip: gossip::Gossip::default(),
             items: tokio::sync::Mutex::default(),
             pending_items: Mutex::default(),

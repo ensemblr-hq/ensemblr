@@ -204,7 +204,8 @@ pub(super) async fn carries_marker(
 ) -> Option<bool> {
     let page = parse_issue_url(url)?;
     let anywhere = &shared.config.places.root;
-    let asked = gh::issue_view(&shared.config, anywhere, &page.path, page.number).await;
+    let repo = format!("{}/{}", page.host, page.path);
+    let asked = gh::issue_view(&shared.config, anywhere, &repo, page.number).await;
     let issue = asked.ok()?;
     let open = issue.state? == "OPEN";
     Some(open && issue.labels?.iter().any(|label| carries(&label.name)))
@@ -218,7 +219,7 @@ pub(super) async fn carries_marker(
 ///
 /// * `shared` - the daemon's state.
 /// * `root` - the Project's checkout, where `gh` runs.
-/// * `repo` - the repository, as `gh --repo` takes it.
+/// * `repo` - the repository as `host/owner/name`, so `GH_HOST` picks no other.
 /// * `marker` - the ready marker.
 ///
 /// # Errors
@@ -255,6 +256,24 @@ pub(super) async fn ready(
         .map(|row| row.issue)
         .collect();
     Ok((issues, cut))
+}
+
+/// Whether `repo` has a label `marker` names, asked of `gh` at `root`; `None`
+/// when `gh` can't tell, or listed as many as it was asked for and none is it.
+pub(super) async fn has_label(
+    shared: &Shared,
+    root: &Path,
+    repo: &str,
+    marker: &str,
+) -> Option<bool> {
+    let permit = shared.review.forge.gh_permit().await;
+    let listed = gh::label_list(&shared.config, root, repo, MOST).await;
+    drop(permit);
+    let names = listed.ok()?;
+    if names.iter().any(|name| marks(marker, name)) {
+        return Some(true);
+    }
+    (names.len() < MOST).then_some(false)
 }
 
 /// Runs the `gh issue list` of `args` for `repo` at `root`, through the gh

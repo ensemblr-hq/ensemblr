@@ -44,6 +44,7 @@ pickup-scope-picked = 사용하지 않습니다. 대신 { settings-pane-issues }
 pickup-scope-from-app = { settings-pane-issues }에서 골랐습니다.
 # Tooltip of a chip no connected account knows.
 pickup-scope-unknown = 연결된 계정 중 이 항목을 가진 계정이 없습니다.
+pickup-scope-repository = 저장소
 
 # Before the ready status or label of a row, which follows it.
 pickup-row-marked = 다음 표시가 있는 이슈
@@ -58,6 +59,9 @@ pickup-row-latest-none = { $ago } 전 마지막 실행: 준비된 이슈 없음
 pickup-row-changed = 켠 뒤 상태나 프롬프트가 바뀌었습니다. 확인하고 다시 켜세요.
 # Under a pickup that is off because what is picked under Repository → Issues is no longer what it was when the user turned it on.
 pickup-row-links-changed = 켠 뒤 { settings-pane-issues }에서 고른 내용이 바뀌었습니다. 확인하고 다시 켜세요.
+pickup-repository-changed = 켤 때는 { $approved }에서 이슈를 가져왔지만 지금은 { $now }에서 가져옵니다. 이대로 쓰려면 다시 켜세요.
+pickup-repository-gone = 켤 때는 { $approved }에서 이슈를 가져왔지만 지금은 읽는 저장소가 없습니다. 다시 켜세요.
+pickup-repository-new = 켤 때는 읽는 저장소가 없었지만 지금은 { $now }에서 이슈를 가져옵니다. 이대로 쓰려면 다시 켜세요.
 pickup-row-not-merged = 병합되지 않음
 # Over the keys the Workspace changes. $branch is the Workspace's branch.
 pickup-row-after-merge = { $branch } 병합 후:
@@ -75,6 +79,8 @@ pickup-skip-team-ambiguous = { $key }는 여러 Linear 조직의 팀을 가리�
 # $key is a Kaneo project's key.
 pickup-skip-project-ambiguous = { $key }는 여러 Kaneo 조직의 프로젝트를 가리키므로 건너뜁니다. 목록에서 올바른 프로젝트를 선택하세요.
 pickup-forge-unknown = 저장소의 포지를 확인할 수 없습니다. Linear 또는 Kaneo만 사용한다면 git.forge = "none"으로 설정하세요.
+pickup-skip-unknown-link = 연결된 { $tracker } 계정에 { $name }이(가) 없어 여기서는 이슈에 착수하지 않습니다.
+pickup-skip-unknown-marker = { $marker }(이)라는 상태나 라벨이 없어({ $trackers }) 준비된 이슈가 없습니다.
 
 pickup-form-add-title = 이슈 자동 착수 추가
 # $name is the pickup.

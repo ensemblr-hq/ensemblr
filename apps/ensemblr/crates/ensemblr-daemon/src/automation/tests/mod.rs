@@ -12,6 +12,7 @@ mod pickup_machine;
 mod pickup_sources;
 mod pickup_starts;
 mod pickup_waiting;
+mod removed;
 mod requests;
 mod security;
 mod store;

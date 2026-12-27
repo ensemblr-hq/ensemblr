@@ -17,6 +17,14 @@ const TABLES: &str = "
         fingerprint BLOB NOT NULL,
         PRIMARY KEY (project, automation)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS automation_approved_repository (
+        project TEXT NOT NULL,
+        automation TEXT NOT NULL,
+        repository TEXT,
+        moved INTEGER NOT NULL DEFAULT 0,
+        found TEXT,
+        PRIMARY KEY (project, automation)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS fleet_automations (
         key TEXT PRIMARY KEY,
         duty TEXT NOT NULL

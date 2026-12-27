@@ -125,6 +125,7 @@ automations-failure-no-checkout = 專案的自動化簽出尚未就緒：{ $reas
 
 # The daemon refused: the command changed since it was shown. $name.
 automations-failure-command-changed = { $name } 在顯示之後發生了變化。
+automations-failure-repository-unknown = 無法確定 { $name } 要讀取的儲存庫，因此未開啟。{ $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } 已關閉。請先開啟。
@@ -155,6 +156,9 @@ automations-held-asking = 它會先詢問裝置群組。請稍後再試。
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = 此裝置正在退出它的裝置群組。
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines } 不接受 { $machine } 的連線，因此 { $machine } 不會啟動任何自動化。請在 { $machines } 上檢查 { $machine } 是否已從裝置群組移除。不會再回來的裝置可以從裝置群組移除。
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = 選擇在此期間已改變，因此未做任何操作。

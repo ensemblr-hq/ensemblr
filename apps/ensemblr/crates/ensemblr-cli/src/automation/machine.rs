@@ -216,15 +216,21 @@ fn waited_for<'a>(stopping: &'a [Stopping], text: &str) -> Result<&'a Stopping, 
     }
 }
 
-/// Who runs automations and who is waited for, a line each.
+/// Who runs automations, who turns this Machine away and who is waited for, a
+/// line each.
 fn state(host: &AutomationHost) -> String {
     if !host.fleet {
         return "This Machine is not in a Fleet, so it runs its own automations.\n".to_owned();
     }
-    let selected = host.selected.as_ref().map_or_else(
+    let mut selected = host.selected.as_ref().map_or_else(
         || "No Machine is chosen, so no automation runs.\n".to_owned(),
         |machine| format!("Automations run on {}.\n", visible(&machine.name)),
     );
+    if let Some(held @ Held::TurnedAway { .. }) = &host.held {
+        let by: Vec<&MachineRef> = host.turned_away.iter().collect();
+        let clause = held_text(held, host.selected.as_ref(), &by);
+        selected = format!("{selected}{}\n", held_sentence(held, &clause));
+    }
     host.stopping.iter().fold(selected, |text, entry| {
         format!(
             "{text}Waiting for {} to stop.\n",
@@ -233,21 +239,25 @@ fn state(host: &AutomationHost) -> String {
     })
 }
 
-/// Why this Machine starts nothing, when it doesn't; `None` when it does, or
-/// when the daemon can't say, since this only adds a note to other output.
-pub(super) async fn held_now(client: &Client) -> Option<String> {
+/// Why this Machine starts nothing, when it doesn't, with [`held_text`]'s
+/// clause for it; `None` when it does, or when the daemon can't say, since this
+/// only adds a note to other output.
+pub(super) async fn held_now(client: &Client) -> Option<(Held, String)> {
     let host = client.automation_host().await.ok()?;
-    let waiting: Vec<&MachineRef> = host.stopping.iter().map(|entry| &entry.machine).collect();
-    host.held
-        .as_ref()
-        .map(|held| held_text(held, host.selected.as_ref(), &waiting))
+    let named: Vec<&MachineRef> = if host.turned_away.is_empty() {
+        host.stopping.iter().map(|entry| &entry.machine).collect()
+    } else {
+        host.turned_away.iter().collect()
+    };
+    let clause = held_text(host.held.as_ref()?, host.selected.as_ref(), &named);
+    host.held.clone().map(|held| (held, clause))
 }
 
 /// One English clause for why a Machine starts nothing.
 pub(super) fn held_text(
     held: &Held,
     selected: Option<&MachineRef>,
-    stopping: &[&MachineRef],
+    about: &[&MachineRef],
 ) -> String {
     match held {
         Held::Elsewhere { .. } => format!(
@@ -258,8 +268,16 @@ pub(super) fn held_text(
             "no Machine is chosen; choose one with `ensemblr automation machine set NAME`"
                 .to_owned()
         }
+        Held::TurnedAway { .. } => {
+            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
+            format!(
+                "{} won't let this Machine in, as happens once it was removed from the Fleet; \
+                 a Machine that is gone for good can be taken out with `ensemblr fleet remove NAME`",
+                names.join(", ")
+            )
+        }
         Held::WaitingFor { .. } => {
-            let names: Vec<String> = stopping.iter().map(|it| visible(&it.name)).collect();
+            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
             format!("waiting for {} to stop", names.join(", "))
         }
         Held::Unasked => "this Machine asks the Fleet before it starts anything".to_owned(),
@@ -267,8 +285,13 @@ pub(super) fn held_text(
     }
 }
 
-/// `clause` as a sentence: its first letter capital, a full stop after it.
-pub(super) fn sentence(clause: &str) -> String {
+/// `clause`, [`held_text`]'s for `held`, as a sentence: its first letter
+/// capital, a full stop after it. A clause that starts with a Machine's name
+/// keeps the name as it is written.
+pub(super) fn held_sentence(held: &Held, clause: &str) -> String {
+    if matches!(held, Held::TurnedAway { .. }) {
+        return format!("{clause}.");
+    }
     let mut letters = clause.chars();
     let first: String = letters
         .next()
@@ -288,11 +311,11 @@ fn refusal(error: ClientError) -> CliError {
             AutomationFailure::Held {
                 held,
                 selected,
-                stopping,
+                machines,
             } => held_text(
                 &held,
                 selected.as_deref(),
-                &stopping.iter().collect::<Vec<_>>(),
+                &machines.iter().collect::<Vec<_>>(),
             ),
             other => other.to_string(),
         }),
@@ -314,13 +337,54 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_turned_away_is_told_by_whom_and_the_way_out() {
+        let by = machine(1, "macbook");
+        let held = Held::TurnedAway {
+            machines: vec![by.key],
+        };
+
+        let says = held_text(&held, None, &[&by]);
+
+        assert!(
+            says.starts_with("macbook won't let this Machine in"),
+            "{says}"
+        );
+        assert!(says.contains("`ensemblr fleet remove NAME`"), "{says}");
+    }
+
+    #[test]
+    fn the_state_of_a_machine_turned_away_names_who_did_it() {
+        let by = machine(1, "macbook");
+        let host = AutomationHost {
+            environment: by.environment,
+            fleet: true,
+            selected: Some(machine(2, "studio")),
+            stopping: Vec::new(),
+            held: Some(Held::TurnedAway {
+                machines: vec![by.key],
+            }),
+            turned_away: vec![by],
+            limit: None,
+            needs_selection: false,
+        };
+
+        let says = state(&host);
+
+        assert!(
+            says.starts_with("Automations run on studio.\nmacbook won't let this Machine in"),
+            "{says}"
+        );
+        assert!(says.ends_with("`ensemblr fleet remove NAME`.\n"), "{says}");
+    }
+
+    #[test]
     fn a_refused_choice_says_why_and_names_who_is_waited_for() {
         let busy = AutomationFailure::Held {
             held: Held::WaitingFor {
                 machines: vec![MachineKey([1; 32])],
             },
             selected: Some(Box::new(machine(2, "studio"))),
-            stopping: vec![machine(1, "macbook"), machine(3, "mini")],
+            machines: vec![machine(1, "macbook"), machine(3, "mini")],
         };
         for (failure, says) in [
             (busy, "waiting for macbook, mini to stop"),

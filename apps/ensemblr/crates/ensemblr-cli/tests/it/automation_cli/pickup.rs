@@ -42,6 +42,7 @@ fn host(limit: Option<u8>) -> AutomationHost {
         held: Some(Held::Elsewhere {
             machine: MachineKey([0xaa; 32]),
         }),
+        turned_away: Vec::new(),
         limit: limit.and_then(PickupLimit::new),
         needs_selection: false,
     }

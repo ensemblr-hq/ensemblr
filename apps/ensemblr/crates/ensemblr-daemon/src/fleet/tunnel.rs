@@ -11,13 +11,16 @@
 //! The first address that answers is used (ADR 0195, D8): the candidates are
 //! tried 250 ms apart, a candidate that answers for another Machine or
 //! refuses this one moves on to the next at once, and the first handshake
-//! that completes wins, as RFC 8305 does for connections.
+//! that completes wins, as RFC 8305 does for connections. Each address a
+//! hostname resolves to is a candidate of its own, and one that is this
+//! Machine's own listener is never one (ADR 0279).
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::net::SocketAddr;
 use std::pin::pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ensemblr_core::fleet::{FleetMember, MachineKey};
@@ -31,13 +34,14 @@ use tokio::net::{TcpStream, UnixStream, lookup_host};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
+use super::{listen, runner};
 use crate::shared::{Shared, StartError};
 use ensemblr_socket::local::{Listening, SocketLock};
 
 /// How far apart candidates start.
 const STAGGER: Duration = Duration::from_millis(250);
 
-/// How long a member gets to answer, all candidates together.
+/// How long a member gets to answer the app's tunnel, all candidates together.
 const DIAL_DEADLINE: Duration = Duration::from_secs(10);
 
 /// How long the app gets to send its one line.
@@ -89,8 +93,17 @@ async fn admit(shared: Arc<Shared>, stream: UnixStream, pid: Option<i32>) {
     serve(shared, stream).await;
 }
 
-/// One tunnel: the request, the dial, the answer, then the bytes.
-async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
+/// One tunnel: the request, the dial, the answer, then the bytes. How the dial
+/// of a member at its own endpoints ended is noted: a refusal before the answer,
+/// a passed handshake beside the answer and the bytes. The app sends its `Hello`
+/// only once answered, and the member hangs up when none comes within a second,
+/// so the answer never waits for the change lock (ADR 0279).
+///
+/// # Arguments
+///
+/// * `shared` - The daemon.
+/// * `stream` - The client's connection to `fleet.sock`.
+pub(super) async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
     let request = match timeout(LINE_WAIT, read_request(&mut stream)).await {
         Ok(Ok(request)) => request,
         Ok(Err(error)) => {
@@ -102,6 +115,7 @@ async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
             return;
         }
     };
+    let known = runner::Known::now(&shared);
     let Some(secret) = shared.fleet.secret() else {
         answer(
             &mut stream,
@@ -112,17 +126,48 @@ async fn serve(shared: Arc<Shared>, mut stream: UnixStream) {
         .await;
         return;
     };
-    match dial(&secret, shared.config.product.channel, &request).await {
+    let member = member_dialed(&shared, &request);
+    let own = listen::own(&shared);
+    let channel = shared.config.product.channel;
+    let opened = dial(&secret, channel, &request, own, DIAL_DEADLINE).await;
+    let admitted = runner::admission(&opened);
+    let noting = async {
+        if let Some(member) = &member {
+            runner::note_dial(&shared, &known, member, admitted).await;
+        }
+    };
+    match opened {
         Ok((remote, via)) => {
-            if answer(&mut stream, &TunnelAnswer::Open { via }).await {
-                relay(stream, remote).await;
-            }
+            let carrying = async move {
+                if answer(&mut stream, &TunnelAnswer::Open { via }).await {
+                    relay(stream, remote).await;
+                }
+            };
+            tokio::join!(noting, carrying);
         }
         Err(failure) => {
+            noting.await;
             tracing::debug!(%failure, "a tunnel didn't open");
             answer(&mut stream, &TunnelAnswer::Failed { failure }).await;
         }
     }
+}
+
+/// The member `request` dials, when it is one now and `request` names only its
+/// own endpoints: a client chose them, and only those say anything of the
+/// member.
+fn member_dialed(shared: &Shared, request: &TunnelRequest) -> Option<FleetMember> {
+    let member = shared.fleet.list().members.remove(&request.key)?;
+    let own = request_for(&member);
+    let at_its_own = request
+        .addresses
+        .iter()
+        .all(|address| own.addresses.contains(address))
+        && request
+            .hostnames
+            .iter()
+            .all(|host| own.hostnames.contains(host));
+    at_its_own.then_some(member)
 }
 
 /// Reads the app's one line, byte by byte so nothing past it is taken: what
@@ -177,30 +222,41 @@ async fn relay(local: UnixStream, remote: FleetStream<TcpStream>) {
 /// Where to try: an address with its port, or a name to resolve.
 #[derive(Debug, Clone)]
 enum Candidate {
-    Address(SocketAddr),
+    /// With the hostname that resolved to it, if one did.
+    Address(SocketAddr, Option<String>),
     Host(String, u16),
 }
 
 impl fmt::Display for Candidate {
+    /// Writes where it is, as a failure and a tunnel's answer name it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Address(address) => write!(f, "{address}"),
+            Self::Address(address, None) => write!(f, "{address}"),
+            Self::Address(address, Some(host)) => write!(f, "{host} ({address})"),
             Self::Host(host, port) => write!(f, "{host}:{port}"),
         }
     }
 }
 
-/// How one candidate went.
+/// How one candidate went. What it learned of the member is in [`Seen`].
 enum Attempt {
     Connected(FleetStream<TcpStream>, String),
-    /// It answered and closed on this Machine, or for another Machine.
-    Refused,
-    /// Nothing answered, or what did hung up mid-way.
-    Unreachable(String),
-    Version {
-        ours: u16,
-        theirs: u16,
-    },
+    /// A hostname's addresses, each still to try.
+    Resolved(Vec<Candidate>),
+    Failed,
+}
+
+/// What the attempts of one dial learned so far. Each writes as it learns, so
+/// that one that is still waiting when the dial ends takes nothing with it.
+#[derive(Default)]
+struct Seen {
+    /// Some address took a TCP connection.
+    connected: AtomicBool,
+    /// Some address answered and closed on this Machine, or for another one.
+    refused: AtomicBool,
+    /// The first version mismatch: it comes before authentication, so another
+    /// address may still reach the intended Machine.
+    mismatch: OnceLock<(u16, u16)>,
 }
 
 /// What a member's entry gives a dial: its addresses at its port, then its
@@ -223,15 +279,33 @@ pub(super) fn request_for(member: &FleetMember) -> TunnelRequest {
 
 /// Dials the member `request` names and completes the Noise handshake with
 /// `secret` → the stream and where it came through.
+///
+/// # Arguments
+///
+/// * `secret` - This Machine's key.
+/// * `channel` - The build's release channel.
+/// * `request` - Whom, and at which addresses and hostnames.
+/// * `own` - Whether an address is this Machine's own listener, which is never
+///   dialed.
+/// * `patience` - How long all candidates get together.
+///
+/// # Errors
+///
+/// Whether it ran out of candidates or of `patience`, the first of these that
+/// an address showed: a version mismatch, a refusal, then nothing that
+/// answered in time or at all.
 pub(super) async fn dial(
     secret: &Arc<MachineSecret>,
     channel: Channel,
     request: &TunnelRequest,
+    own: impl Fn(SocketAddr) -> bool + Send,
+    patience: Duration,
 ) -> Result<(FleetStream<TcpStream>, String), TunnelFailure> {
     let candidates: Vec<Candidate> = request
         .addresses
         .iter()
-        .map(|address| Candidate::Address(*address))
+        .filter(|address| !own(**address))
+        .map(|address| Candidate::Address(*address, None))
         .chain(
             request
                 .hostnames
@@ -239,131 +313,113 @@ pub(super) async fn dial(
                 .map(|(host, port)| Candidate::Host(host.clone(), *port)),
         )
         .collect();
-    let connected = Arc::new(AtomicBool::new(false));
+    let tried = || candidates.iter().map(ToString::to_string).collect();
+    let seen = Arc::new(Seen::default());
+    let mut waiting: VecDeque<Candidate> = candidates.iter().cloned().collect();
     let mut attempts = JoinSet::new();
-    let mut next = 0;
-    let mut refused = false;
-    // The first version mismatch: it comes before authentication, so another
-    // address may still reach the intended Machine.
-    let mut mismatch = None;
-    let mut tried = Vec::new();
-    let launch = |attempts: &mut JoinSet<Attempt>, next: &mut usize| {
-        let Some(candidate) = candidates.get(*next) else {
-            return;
-        };
-        *next += 1;
-        attempts.spawn(attempt(
-            Arc::clone(secret),
-            request.key,
-            channel,
-            candidate.clone(),
-            Arc::clone(&connected),
-        ));
-    };
-    let deadline = Instant::now() + DIAL_DEADLINE;
-    let mut stagger = pin!(sleep(STAGGER));
-    launch(&mut attempts, &mut next);
-    loop {
-        if attempts.is_empty() && next >= candidates.len() {
-            break;
+    let launch = |attempts: &mut JoinSet<Attempt>, waiting: &mut VecDeque<Candidate>| {
+        if let Some(candidate) = waiting.pop_front() {
+            attempts.spawn(attempt(
+                Arc::clone(secret),
+                request.key,
+                channel,
+                candidate,
+                Arc::clone(&seen),
+            ));
         }
+    };
+    let deadline = Instant::now() + patience;
+    let mut stagger = pin!(sleep(STAGGER));
+    launch(&mut attempts, &mut waiting);
+    let mut late = false;
+    while !(late || attempts.is_empty() && waiting.is_empty()) {
         tokio::select! {
             Some(done) = attempts.join_next(), if !attempts.is_empty() => {
                 match done {
                     Ok(Attempt::Connected(stream, via)) => return Ok((stream, via)),
-                    Ok(Attempt::Version { ours, theirs }) => {
-                        mismatch.get_or_insert((ours, theirs));
-                    }
-                    Ok(Attempt::Refused) => refused = true,
-                    Ok(Attempt::Unreachable(what)) => tried.push(what),
+                    Ok(Attempt::Resolved(found)) => waiting.extend(found.into_iter().filter(
+                        |candidate| !matches!(candidate, Candidate::Address(address, _) if own(*address)),
+                    )),
+                    Ok(Attempt::Failed) => {}
                     Err(error) => tracing::debug!(%error, "a dial attempt failed to finish"),
                 }
-                // One that ended gives way to the next at once.
-                launch(&mut attempts, &mut next);
+                launch(&mut attempts, &mut waiting);
                 stagger.as_mut().reset(Instant::now() + STAGGER);
             }
-            () = &mut stagger, if next < candidates.len() => {
-                launch(&mut attempts, &mut next);
+            () = &mut stagger, if !waiting.is_empty() => {
+                launch(&mut attempts, &mut waiting);
                 stagger.as_mut().reset(Instant::now() + STAGGER);
             }
-            () = tokio::time::sleep_until(deadline) => {
-                if let Some((ours, theirs)) = mismatch {
-                    return Err(TunnelFailure::FleetVersion { ours, theirs });
-                }
-                return Err(if connected.load(Ordering::Relaxed) {
-                    TunnelFailure::Timeout
-                } else {
-                    TunnelFailure::Unreachable {
-                        tried: candidates.iter().map(ToString::to_string).collect(),
-                    }
-                });
-            }
+            () = tokio::time::sleep_until(deadline) => late = true,
         }
     }
-    if let Some((ours, theirs)) = mismatch {
+    if let Some(&(ours, theirs)) = seen.mismatch.get() {
         return Err(TunnelFailure::FleetVersion { ours, theirs });
     }
-    Err(if refused {
+    Err(if seen.refused.load(Ordering::Relaxed) {
         TunnelFailure::NotAdmitted
+    } else if late && seen.connected.load(Ordering::Relaxed) {
+        TunnelFailure::Timeout
     } else {
-        TunnelFailure::Unreachable { tried }
+        TunnelFailure::Unreachable { tried: tried() }
     })
 }
 
-/// One candidate: resolve it if it is a name, connect, and handshake.
+/// One candidate: resolve it if it is a name, else connect and handshake.
+///
+/// # Arguments
+///
+/// * `secret` - This Machine's key.
+/// * `key` - The member expected to answer.
+/// * `channel` - The build's release channel.
+/// * `candidate` - Where to try.
+/// * `seen` - Takes what this address shows of the member.
+///
+/// # Returns
+///
+/// The connection, a hostname's addresses, or that it gave nothing.
 async fn attempt(
     secret: Arc<MachineSecret>,
     key: MachineKey,
     channel: Channel,
     candidate: Candidate,
-    connected: Arc<AtomicBool>,
+    seen: Arc<Seen>,
 ) -> Attempt {
-    let addresses: Vec<SocketAddr> = match &candidate {
-        Candidate::Address(address) => vec![*address],
-        Candidate::Host(host, port) => match lookup_host((host.as_str(), *port)).await {
-            Ok(found) => found.collect(),
-            Err(error) => {
-                tracing::debug!(%candidate, %error, "couldn't resolve a Fleet member's hostname");
-                return Attempt::Unreachable(candidate.to_string());
-            }
-        },
+    let address = match &candidate {
+        Candidate::Address(address, _) => *address,
+        Candidate::Host(host, port) => {
+            return match lookup_host((host.as_str(), *port)).await {
+                Ok(found) => Attempt::Resolved(
+                    found
+                        .map(|address| Candidate::Address(address, Some(host.clone())))
+                        .collect(),
+                ),
+                Err(error) => {
+                    tracing::debug!(%candidate, %error, "couldn't resolve a Fleet member's hostname");
+                    Attempt::Failed
+                }
+            };
+        }
     };
-    let mut result = Attempt::Unreachable(candidate.to_string());
-    for address in addresses {
-        let Ok(tcp) = TcpStream::connect(address).await else {
-            continue;
-        };
-        connected.store(true, Ordering::Relaxed);
-        if let Err(error) = tcp.set_nodelay(true) {
-            tracing::debug!(%error, "couldn't turn Nagle's algorithm off on a Fleet connection");
+    let Ok(tcp) = TcpStream::connect(address).await else {
+        return Attempt::Failed;
+    };
+    seen.connected.store(true, Ordering::Relaxed);
+    if let Err(error) = tcp.set_nodelay(true) {
+        tracing::debug!(%error, "couldn't turn Nagle's algorithm off on a Fleet connection");
+    }
+    match ensemblr_fleet::connect(tcp, &secret, &key, channel).await {
+        Ok(stream) => return Attempt::Connected(stream, candidate.to_string()),
+        Err(FleetError::Version { ours, theirs }) => {
+            let _first = seen.mismatch.set((ours, theirs));
         }
-        match ensemblr_fleet::connect(tcp, &secret, &key, channel).await {
-            Ok(stream) => return Attempt::Connected(stream, candidate_via(&candidate, address)),
-            // A mismatch comes before authentication: the name's next
-            // address may still reach the intended Machine. The first one
-            // is kept, and outranks a refusal.
-            Err(FleetError::Version { ours, theirs }) => {
-                if !matches!(result, Attempt::Version { .. }) {
-                    result = Attempt::Version { ours, theirs };
-                }
-            }
-            Err(FleetError::Io(error)) => {
-                tracing::debug!(%address, %error, "a Fleet handshake broke off");
-            }
-            Err(error) => {
-                tracing::debug!(%address, %error, "a Fleet member closed at the handshake");
-                if !matches!(result, Attempt::Version { .. }) {
-                    result = Attempt::Refused;
-                }
-            }
+        Err(FleetError::Io(error)) => {
+            tracing::debug!(%address, %error, "a Fleet handshake broke off");
+        }
+        Err(error) => {
+            tracing::debug!(%address, %error, "a Fleet member closed at the handshake");
+            seen.refused.store(true, Ordering::Relaxed);
         }
     }
-    result
-}
-
-fn candidate_via(candidate: &Candidate, address: SocketAddr) -> String {
-    match candidate {
-        Candidate::Address(_) => address.to_string(),
-        Candidate::Host(host, _) => format!("{host} ({address})"),
-    }
+    Attempt::Failed
 }

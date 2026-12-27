@@ -166,6 +166,7 @@ impl Fixture {
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)))
                 .collect(),
             harnesses: false,
+            survey_patience: crate::PATIENCE,
             ..Config::new(Places::under(&top.join("dirs"))).without_file_watching()
         }
     }
@@ -375,8 +376,8 @@ impl Fixture {
     /// Turns `automation` on with what the checkout declares and the links in
     /// effect.
     pub(super) async fn enable_declared(&self, automation: &str) {
-        let links = self.refresh().await.links_shown;
-        let shown = self.view(automation).await.action.shown(links);
+        let list = self.refresh().await;
+        let shown = list.shown_of(&self.view(automation).await.action);
         self.request(AutomationRequest::Enable {
             project: self.project,
             automation: name(automation),

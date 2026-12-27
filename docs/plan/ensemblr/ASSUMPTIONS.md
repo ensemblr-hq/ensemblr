@@ -4766,3 +4766,24 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** when two Machines changed a list while apart, one of the two lists is lost. An unlinked repository still takes every issue, also those another repository links. A Machine that leaves the Fleet right after an exchange broke off can forget an account or a row that no other member got.
 - **How to undo:** the picks are one table, `issue_links`, read only by `ensemblr-daemon/src/integrations/links.rs`. Without a row, or with one that has no list, the file counts, as before.
 - **ADR:** 0278.
+
+### 2026-12-27 · A Machine a member turns away starts no automation
+
+- **Decision:** chosen without the user: one handshake that one member doesn't admit holds the selected Machine, whatever the other members answer. A member that is silent or on another version doesn't. Every member goes on telling a removed Machine for 30 days.
+- **Why:** a removed Machine that nobody told would run beside the newly selected one for good, and the members that admit it may not have heard of the removal.
+- **Known limits:** a connection that something else closes during the handshake looks like a refusal, so a healthy Machine can stop until a handshake passes or the member is removed. A removed Machine that never slept notices at its next round, so it can fire for up to 10 minutes beside the new one. One that no refusing member can reach still runs.
+- **How to undo:** `may_fire` in `ensemblr-core/src/fleet/automations.rs`, and the notes and the removed Machines still to be told in `ensemblr-daemon/src/fleet/`. Both are kept in `local_settings`, so the store needs no migration back.
+- **ADR:** 0279.
+
+### 2026-12-27 · A pickup's repository is approved, and a missing name is said
+
+- **Decision:** chosen without the user:
+  - A run that finds another repository than the approved one turns the pickup off. That includes a merged change of `git.forge` or `git.remote_origin` that changes the repository.
+  - The ready marker is named as missing only when no searched tracker has it, and only after a search that found nothing.
+  - A notice about a name stays until the next run, also after the name was corrected.
+  - Another block's Workspace stops counting only when that block's marker differs. A renamed block whose report is gone is judged by the marker the block of the old name declares now, and keeps blocking when nothing tells its marker.
+  - An overview whose lookup takes more than 3 s keeps what was read before.
+- **Why:** agents can change a clone's remotes, and whoever writes the issues of the repository they name writes what an AFK Session is started on. The rest keeps a run cheap and errs on the side of not starting.
+- **Known limits:** a changed remote counts only at the next run, and one changed and changed back between two runs goes unnoticed. A late row can show a repository that has changed since. Turning the pickup on checks again and refuses it.
+- **How to undo:** the approved repository is its own table, so the store's `user_version` didn't move. The comparison is `turn_off_if_moved`, and the notices are in `ensemblr-daemon/src/automation/pickup/`.
+- **ADR:** 0280.

@@ -88,6 +88,7 @@ fn an_ssh_environment_is_its_own_runner() {
         host: Some(ensemblr_client::AutomationHost {
             fleet: false,
             held: None,
+            turned_away: Vec::new(),
             ..host(4, None, Vec::new())
         }),
         ..machine(4, "rented")
@@ -144,13 +145,33 @@ fn a_row_has_one_state() {
     assert_eq!(older.state, Some(State::NeedsUpdate));
     assert_eq!(older.limit, Limit::Unknown);
     assert_eq!(away.state, Some(State::Unreachable { stops: true }));
-    assert_eq!(away.line, Some(Line::NothingRuns));
+    assert_eq!(away.line, Some(Line::Unreached));
     assert_eq!(away.limit, Limit::Held(None, Off::Unreachable));
     assert_eq!(asking.state, Some(State::Checking));
     assert_eq!(changed.state, Some(State::Changed));
     assert_eq!(failing.state, Some(State::Failing));
     assert_eq!(off.state, Some(State::Off));
     assert_eq!(empty.state, None);
+}
+
+#[test]
+fn the_selected_machine_a_member_turns_away_says_by_whom() {
+    let mut machines = fleet();
+    if let Some(host) = &mut machines[1].host {
+        let by = named(3, "build-box");
+        host.held = Some(Held::TurnedAway {
+            machines: vec![by.key],
+        });
+        host.turned_away = vec![by];
+    }
+    let names = vec!["build-box".to_owned()];
+
+    let row = rows(env(1), true, &machines).remove(0);
+
+    assert_eq!(row.state, Some(State::Waiting));
+    assert_eq!(row.line, Some(Line::TurnedAway(names.clone())));
+    assert_eq!(card(&machines).turned_away, names);
+    assert_eq!(runner(env(1), &machines).turned_away, names);
 }
 
 #[test]
@@ -332,6 +353,7 @@ fn picking_up(survey: Survey, rows: &[&str], print: u8) -> Survey {
         )],
         links: vec![picked(LinkTracker::Linear, teams.collect())],
         links_shown: [print; 32],
+        repository: None,
         ..list.clone()
     };
     Survey {

@@ -28,7 +28,7 @@ mod gitlab;
 pub(crate) mod ready;
 pub(super) mod relay;
 mod seed;
-mod source;
+pub(crate) mod source;
 mod store;
 mod taken;
 

@@ -364,7 +364,12 @@ pub(super) fn run_availability(state: &Automations, automation: &AutomationView)
     let refused = state.runner().and_then(|runner| {
         held_off(runner).or_else(|| {
             let held = runner.held.as_ref()?;
-            Some(words::held(held, &runner.name, &runner.stopping))
+            let named = if runner.turned_away.is_empty() {
+                &runner.stopping
+            } else {
+                &runner.turned_away
+            };
+            Some(words::held(held, &runner.name, named))
         })
     });
     let enabled = refused.is_none() && availability.is_some_and(RunNow::enabled);
@@ -410,7 +415,9 @@ pub(super) fn next_run(automation: &AutomationView, now: i64) -> Option<String> 
 pub(super) fn state_chip(state: AutomationState, cx: &App) -> Option<AnyElement> {
     let tone = match state {
         AutomationState::Off | AutomationState::On => return None,
-        AutomationState::Changed | AutomationState::LinksChanged => Tone::Needs,
+        AutomationState::Changed
+        | AutomationState::LinksChanged
+        | AutomationState::RepositoryChanged => Tone::Needs,
         AutomationState::Failing => Tone::Failed,
     };
     Some(pill(tone, words::state(state), cx).into_any_element())

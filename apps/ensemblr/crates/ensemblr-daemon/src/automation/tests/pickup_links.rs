@@ -97,11 +97,8 @@ async fn a_start_compares_the_pick_itself_and_an_app_that_shows_an_old_one_is_re
     let team = [container("team-a")];
     picks(&fixture, Some(&team)).await;
     fixture.enable_declared("build").await;
-    let shown = fixture
-        .view("build")
-        .await
-        .action
-        .shown(fixture.list().await.links_shown);
+    let listed = fixture.list().await;
+    let shown = listed.shown_of(&fixture.view("build").await.action);
     let emptied = |sql: &rusqlite::Transaction<'_>| {
         sql.execute("UPDATE issue_links SET links = '[]'", [])?;
         Ok(())
@@ -210,8 +207,8 @@ async fn links_withdrawn_once_the_workspace_is_recorded_start_no_session() {
 async fn links_of_the_file_that_changed_since_they_were_shown_are_refused_and_never_stop_a_pickup()
 {
     let (_fake, fixture) = on_linear().await;
-    let shown = fixture.list().await.links_shown;
-    let shown = fixture.view("build").await.action.shown(shown);
+    let listed = fixture.list().await;
+    let shown = listed.shown_of(&fixture.view("build").await.action);
     let more = of_team().replace("\"ENG\"", "\"ENG\", \"OPS\"");
     fixture.merge(&more);
     let enable = || AutomationRequest::Enable {

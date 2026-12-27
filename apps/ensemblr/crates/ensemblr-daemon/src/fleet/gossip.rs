@@ -4,7 +4,8 @@
 //!
 //! A member that changes its list tells the rest, which is how a third Machine
 //! that joined through one member reaches both, and how a headless Machine
-//! learns it was removed. A merge or an exchange that changes nothing passes
+//! learns it was removed. A member that doesn't admit this Machine closes at
+//! the handshake, which is kept and holds its automations (ADR 0279). A merge or an exchange that changes nothing passes
 //! nothing on, so it stops. Each target is dialed as the tunnel dials, then
 //! runs ADR 0105's `Hello` as client `ensemblr-daemon-fleet`, sends one
 //! `Merge` and takes in the list it answers with. A member of both lists then
@@ -23,8 +24,7 @@ use std::time::Duration;
 use ensemblr_core::fleet::refresh::Asked;
 use ensemblr_core::fleet::sync::ItemKey;
 use ensemblr_core::fleet::{FleetList, FleetMember, MachineKey};
-use ensemblr_core::product::Channel;
-use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
+use ensemblr_fleet::{FleetReader, FleetStream, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
@@ -37,7 +37,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at, sleep, timeout};
 
-use super::{items, requests, tunnel};
+use super::{items, listen, requests, runner, store, tunnel};
 use crate::shared::Shared;
 use crate::state::lock;
 
@@ -46,6 +46,10 @@ const QUIET: Duration = Duration::from_millis(500);
 
 /// How long each step with a member gets: dialing, `Hello`, each answer.
 pub(super) const EACH: Duration = Duration::from_secs(5);
+
+/// How long one member's addresses get together, inside [`EACH`], so that
+/// [`ask_lists`], which drops what takes longer, still hears how the dial ended.
+const DIAL: Duration = Duration::from_secs(4);
 
 /// How often every member exchanges with the others, so a change reaches even
 /// a Machine nobody can dial.
@@ -167,11 +171,14 @@ pub(super) async fn run(shared: Arc<Shared>) {
 
 /// Tells each waiting member the list as it is now, reached by the entry the
 /// list holds, and, with `exchange`, exchanges what is shared with it. A
-/// member that couldn't be told is tried again; a newer entry added meanwhile
-/// wins, and a Machine that left meanwhile retries nothing. Without `exchange` it takes no lock, so a
-/// caller that holds the Fleet's change lock may call it.
+/// member that couldn't be told, or that still holds this Machine afterwards,
+/// is tried again, the latter without a wake; a newer entry added meanwhile
+/// wins, and a Machine that left meanwhile retries nothing. Without `exchange`
+/// it takes no lock and notes nothing of who admits this Machine, so a caller
+/// that holds the Fleet's change lock may call it.
 pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     let fleet = &shared.fleet;
+    let known = runner::Known::now(shared);
     let Some(secret) = fleet.secret() else {
         return;
     };
@@ -187,7 +194,6 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
     };
     let list = fleet.list();
     let me = secret.public();
-    let channel = shared.config.product.channel;
     let mut tellings = JoinSet::new();
     for (key, held) in waiting {
         if key == me {
@@ -195,9 +201,10 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         }
         let member = list.members.get(&key).cloned().unwrap_or(held);
         let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
+        let known = known.clone();
         tellings.spawn(async move {
-            match tell(&shared, &secret, channel, &member, list, exchange).await {
-                Ok(_) => None,
+            match tell(&shared, &known, &secret, &member, list, exchange).await {
+                Ok(_) => runner::held_by(&shared, member.key).then_some(member),
                 Err(reason) => {
                     tracing::debug!(
                         member = %member.name,
@@ -209,15 +216,16 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
             }
         });
     }
-    let mut failed = Vec::new();
+    let mut again = Vec::new();
     while let Some(done) = tellings.join_next().await {
         if let Ok(Some(member)) = done {
-            failed.push(member);
+            again.push(member);
         }
     }
     if fleet.secret().is_some() {
+        let again = still_to_tell(shared, again);
         let mut pending = lock(&fleet.gossip.pending);
-        for member in failed {
+        for member in again {
             pending.entry(member.key).or_insert(member);
         }
     }
@@ -229,6 +237,28 @@ pub(super) async fn pass_on(shared: &Arc<Shared>, exchange: bool) {
         let heard = ask_members(shared).await;
         crate::integrations::linear::tokens::settle_waiting(shared, &heard).await;
     }
+}
+
+/// Of the `again` ones, those to try again: every member, and any other, a
+/// removed Machine, while the store still says to tell it. A store that can't
+/// say keeps them all.
+fn still_to_tell(shared: &Shared, again: Vec<FleetMember>) -> Vec<FleetMember> {
+    let now = chrono::Utc::now().timestamp();
+    let untold = match store::untold(&shared.state, now) {
+        Ok(untold) => untold,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read which removed Machines still have to be told");
+            return again;
+        }
+    };
+    let list = shared.fleet.list();
+    again
+        .into_iter()
+        .filter(|member| {
+            list.members.contains_key(&member.key)
+                || untold.iter().any(|held| held.key == member.key)
+        })
+        .collect()
 }
 
 /// What came of asking every other member for newer items.
@@ -261,6 +291,7 @@ impl Heard {
 /// takes longer isn't cut off: what it brings is still taken in.
 pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
     let fleet = &shared.fleet;
+    let known = runner::Known::now(shared);
     let list = fleet.list();
     let Some(me) = items::me(shared) else {
         return Heard::default();
@@ -278,15 +309,15 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
             ..Heard::default()
         };
     };
-    let channel = shared.config.product.channel;
     let asked: Vec<_> = others
         .into_iter()
         .map(|member| {
             let (secret, list, shared) = (Arc::clone(&secret), list.clone(), Arc::clone(shared));
+            let known = known.clone();
             shared
                 .tasks
                 .clone()
-                .spawn(async move { tell(&shared, &secret, channel, &member, list, true).await })
+                .spawn(async move { tell(&shared, &known, &secret, &member, list, true).await })
         })
         .collect();
     let deadline = Instant::now() + EACH;
@@ -301,11 +332,15 @@ pub(crate) async fn ask_members(shared: &Arc<Shared>) -> Heard {
 
 /// What came of asking every other member for its list.
 #[derive(Debug, Default)]
-pub(super) struct Lists {
+pub(super) struct Replies {
     /// The list of each that sent one in time.
     pub(super) lists: Vec<FleetList>,
+    /// Each member whose handshake said whether it admits this Machine, for the
+    /// caller to note (ADR 0279).
+    pub(super) admissions: Vec<(FleetMember, bool)>,
     /// Whether asking again would bring nothing: a member answered, if only to
-    /// turn this Machine away, or there is no other one.
+    /// turn this Machine away, or there is no other one. Who turned it away is
+    /// kept apart, and holds it all the same.
     pub(super) answered: bool,
 }
 
@@ -314,25 +349,34 @@ pub(super) struct Lists {
 ///
 /// # Returns
 ///
-/// What they answered; the caller merges the lists.
+/// What they answered; the caller notes the admissions and merges the lists.
 pub(super) async fn ask_lists(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     secret: &Arc<MachineSecret>,
     list: &FleetList,
-) -> Lists {
+) -> Replies {
     let me = secret.public();
-    let channel = shared.config.product.channel;
     let mut asked = JoinSet::new();
     for member in list.members.values().filter(|member| member.key != me) {
         let (secret, member, list) = (Arc::clone(secret), member.clone(), list.clone());
-        asked.spawn(async move { meet(&secret, channel, &member, list).await });
+        let shared = Arc::clone(shared);
+        asked.spawn(async move {
+            let (admitted, met) = meet(&shared, &secret, &member, list).await;
+            (member, admitted, met)
+        });
     }
     let deadline = Instant::now() + EACH;
-    let mut heard = Lists {
+    let mut heard = Replies {
         answered: asked.is_empty(),
-        ..Lists::default()
+        ..Replies::default()
     };
     while let Ok(Some(met)) = tokio::time::timeout_at(deadline, asked.join_next()).await {
+        let met = met.map(|(member, admitted, met)| {
+            heard
+                .admissions
+                .extend(admitted.map(|admitted| (member, admitted)));
+            met
+        });
         match met {
             Ok(Ok((_, _, answer))) => {
                 heard.answered = true;
@@ -343,7 +387,7 @@ pub(super) async fn ask_lists(
                 }
             }
             Ok(Err(missed)) => {
-                heard.answered |= matches!(missed, Missed::Refused(_));
+                heard.answered |= matches!(missed, Missed::Refused(_) | Missed::TurnedAway(_));
                 tracing::debug!(reason = %String::from(missed), "couldn't ask a member for its list");
             }
             Err(error) => tracing::debug!(%error, "asking a member for its list stopped"),
@@ -356,6 +400,11 @@ pub(super) async fn ask_lists(
 enum Missed {
     /// It couldn't be reached, or stopped answering.
     Silent(String),
+    /// It was sent the request and the connection ended with no answer, as it
+    /// does when a Machine leaves on reading that it was removed.
+    HungUp(String),
+    /// It closed at the handshake, as it does on a key it doesn't admit.
+    TurnedAway(String),
     /// It answered and refused.
     Refused(String),
 }
@@ -371,7 +420,10 @@ impl From<Missed> for String {
     /// Why, in words.
     fn from(missed: Missed) -> Self {
         match missed {
-            Missed::Silent(reason) | Missed::Refused(reason) => reason,
+            Missed::Silent(reason)
+            | Missed::HungUp(reason)
+            | Missed::TurnedAway(reason)
+            | Missed::Refused(reason) => reason,
         }
     }
 }
@@ -400,7 +452,7 @@ async fn ask(
         loop {
             match read_message::<ServerFrame, _>(reader)
                 .await
-                .map_err(|error| error.to_string())?
+                .map_err(|error| Missed::HungUp(error.to_string()))?
             {
                 Some(ServerFrame::Response {
                     id: answered,
@@ -415,7 +467,9 @@ async fn ask(
                     };
                 }
                 Some(_) => {}
-                None => return Err("it hung up before answering".to_owned().into()),
+                None => {
+                    return Err(Missed::HungUp("it hung up before answering".to_owned()));
+                }
             }
         }
     };
@@ -465,31 +519,46 @@ type Met = (
     FleetResponse,
 );
 
-/// Dials `member`, says hello and sends it one `Merge` of `list`.
+/// Dials `member`, says hello and sends it one `Merge` of `list`. Every
+/// contact this daemon makes with a member goes through here.
 ///
 /// # Returns
 ///
-/// The connection and what it answered, which nothing has taken in yet.
+/// What the handshake said of whether it admits this Machine
+/// ([`runner::admission`]), for the caller to note (ADR 0279), and the
+/// connection with what it answered, which nothing has taken in yet.
+///
+/// The second is why the member wasn't told, and whether it turned this
+/// Machine away.
+async fn meet(
+    shared: &Shared,
+    secret: &Arc<MachineSecret>,
+    member: &FleetMember,
+    list: FleetList,
+) -> (Option<bool>, Result<Met, Missed>) {
+    let request = tunnel::request_for(member);
+    let own = listen::own(shared);
+    let channel = shared.config.product.channel;
+    let opened = tunnel::dial(secret, channel, &request, own, DIAL).await;
+    let admitted = runner::admission(&opened);
+    let met = match opened {
+        Ok((stream, _via)) => send(stream, list).await,
+        Err(failure @ TunnelFailure::NotAdmitted) => Err(Missed::TurnedAway(failure.to_string())),
+        Err(failure @ TunnelFailure::FleetVersion { .. }) => {
+            Err(Missed::Refused(failure.to_string()))
+        }
+        Err(failure) => Err(Missed::Silent(failure.to_string())),
+    };
+    (admitted, met)
+}
+
+/// Says hello over `stream`, which is open to a member, and sends it one
+/// `Merge` of `list`.
 ///
 /// # Errors
 ///
-/// Why the member wasn't told, and whether it turned this Machine away.
-async fn meet(
-    secret: &Arc<MachineSecret>,
-    channel: Channel,
-    member: &FleetMember,
-    list: FleetList,
-) -> Result<Met, Missed> {
-    let request = tunnel::request_for(member);
-    let (stream, _via) = timeout(EACH, tunnel::dial(secret, channel, &request))
-        .await
-        .map_err(|_| "dialing it took too long".to_owned())?
-        .map_err(|failure| match failure {
-            TunnelFailure::NotAdmitted | TunnelFailure::FleetVersion { .. } => {
-                Missed::Refused(failure.to_string())
-            }
-            _ => Missed::Silent(failure.to_string()),
-        })?;
+/// Why the member wasn't told.
+async fn send(stream: FleetStream<TcpStream>, list: FleetList) -> Result<Met, Missed> {
     let (mut reader, mut writer) = stream.into_split();
     greet(&mut reader, &mut writer).await?;
     let merge = FleetRequest::Merge { list };
@@ -497,9 +566,11 @@ async fn meet(
     Ok((reader, writer, answer))
 }
 
-/// [`meet`]s `member` and takes in the list it answers with; then, with `exchange` and while each still has the
+/// [`meet`]s `member`; with `exchange`, notes whether it admits this Machine,
+/// takes in the list it answers with and then, while each still has the
 /// other, exchanges what is shared. A removed Machine gets the `Merge` that
-/// tells it so, and nothing else. Answers the items the member left out or this
+/// tells it so, and nothing else; it counts as told once it was sent that,
+/// though it hangs up to leave before it answers. Answers the items the member left out or this
 /// Machine couldn't take in, which hold up no other.
 ///
 /// # Errors
@@ -507,13 +578,26 @@ async fn meet(
 /// Why the member wasn't told, or why the exchange didn't complete.
 async fn tell(
     shared: &Arc<Shared>,
+    known: &runner::Known,
     secret: &Arc<MachineSecret>,
-    channel: Channel,
     member: &FleetMember,
     list: FleetList,
     exchange: bool,
 ) -> Result<BTreeSet<ItemKey>, String> {
-    let (mut reader, mut writer, answer) = meet(secret, channel, member, list).await?;
+    let removed = list.removed.contains_key(&member.key);
+    let (admitted, met) = meet(shared, secret, member, list).await;
+    if exchange {
+        runner::note_dial(shared, known, member, admitted).await;
+    }
+    if removed && matches!(met, Ok(_) | Err(Missed::HungUp(_))) {
+        #[cfg(test)]
+        shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
+        if let Err(error) = store::told(&shared.state, member.key) {
+            tracing::warn!(%error, "couldn't note that a removed Machine was told");
+        }
+        return Ok(BTreeSet::new());
+    }
+    let (mut reader, mut writer, answer) = met?;
     #[cfg(test)]
     shared.fleet.gossip.sent.fetch_add(1, Ordering::Relaxed);
     if !exchange {

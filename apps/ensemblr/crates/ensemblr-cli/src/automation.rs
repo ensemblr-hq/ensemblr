@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
 use ensemblr_client::{
     AutomationFailure, AutomationList, AutomationRunView, AutomationView, Client, ClientError,
-    Failure, ForgeInfo, RunOutcome,
+    Failure, RunOutcome,
 };
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::automation::state::AutomationState;
@@ -23,7 +23,7 @@ use crate::{CliError, json, out};
 mod machine;
 mod pickup;
 
-use machine::{LimitArgument, MachineCommand, held_text, sentence};
+use machine::{LimitArgument, MachineCommand, held_sentence, held_text};
 
 /// What to do with a Project's automations.
 #[derive(Debug, Subcommand)]
@@ -207,8 +207,8 @@ async fn list(client: &Client, project: ProjectArgument, json: bool) -> Result<(
     if list.busy {
         eprintln!("A run of this Project is queued or running.");
     }
-    if let Some(held) = machine::held_now(client).await {
-        eprintln!("{}", sentence(&held));
+    if let Some((held, clause)) = machine::held_now(client).await {
+        eprintln!("{}", held_sentence(&held, &clause));
     }
     out(&table(&list.automations))
 }
@@ -282,13 +282,9 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
             project,
         )));
     };
-    let forge = match &declared.pickup {
-        Some(_) => forge_of(client, project).await?,
-        None => None,
-    };
-    out(&shown(&list, declared, forge.as_ref()))?;
+    out(&shown(&list, declared))?;
     let enabled = client
-        .enable_automation(project, name, declared.action.shown(list.links_shown))
+        .enable_automation(project, name, list.shown_of(&declared.action))
         .await;
     if matches!(
         enabled,
@@ -301,36 +297,22 @@ async fn enable(client: &Client, project: ProjectId, name: AutomationName) -> Re
             .await
             .map_err(refused(project))?;
         if let Some(declared) = now.automations.iter().find(|view| view.name == name) {
-            out(&format!(
-                "\nNow:\n{}",
-                shown(&now, declared, forge.as_ref())
-            ))?;
+            out(&format!("\nNow:\n{}", shown(&now, declared)))?;
         }
     }
     let view = enabled.map_err(refused(project))?;
     out(&format!("{} is on.\n", view.name))?;
     match machine::held_now(client).await {
-        Some(held) => out(&format!("It won't run here: {held}.\n")),
+        Some((_, clause)) => out(&format!("It won't run here: {clause}.\n")),
         None => Ok(()),
     }
 }
 
-/// The forge repository of `project`, when it has one.
-///
-/// # Errors
-///
-/// Returns the daemon's refusal.
-async fn forge_of(client: &Client, project: ProjectId) -> Result<Option<ForgeInfo>, CliError> {
-    let projects = client.list_projects().await?;
-    let found = projects.into_iter().find(|listed| listed.id == project);
-    Ok(found.and_then(|listed| listed.forge))
-}
-
 /// What the user approves by enabling `declared` of `list`: what it does and, for
-/// a pickup, every place it takes issues from, `forge` included.
-fn shown(list: &AutomationList, declared: &AutomationView, forge: Option<&ForgeInfo>) -> String {
+/// a pickup, every place it takes issues from, the forge's repository included.
+fn shown(list: &AutomationList, declared: &AutomationView) -> String {
     let scope = match declared.pickup {
-        Some(_) => pickup::scope_lines(&list.links, forge),
+        Some(_) => pickup::scope_lines(&list.links, list.repository.as_ref()),
         None => Vec::new(),
     };
     let mut text = enabling(declared);
@@ -478,16 +460,20 @@ fn describe(failure: &AutomationFailure, project: ProjectId) -> String {
         AutomationFailure::Held {
             held,
             selected,
-            stopping,
+            machines,
         } => held_text(
             held,
             selected.as_deref(),
-            &stopping.iter().collect::<Vec<_>>(),
+            &machines.iter().collect::<Vec<_>>(),
         ),
         AutomationFailure::SelectionChanged => {
             "the choice changed meanwhile; nothing was done".to_owned()
         }
         AutomationFailure::NotAMember => "no such member of the Fleet".to_owned(),
+        AutomationFailure::RepositoryUnknown { automation, why } => format!(
+            "{automation} stays off: it can't be told which repository it would read.\n{}",
+            pickup::skipped(why)
+        ),
     }
 }
 
@@ -541,7 +527,9 @@ const fn state_word(state: AutomationState) -> &'static str {
     match state {
         AutomationState::Off => "off",
         AutomationState::On => "on",
-        AutomationState::Changed | AutomationState::LinksChanged => "changed",
+        AutomationState::Changed
+        | AutomationState::LinksChanged
+        | AutomationState::RepositoryChanged => "changed",
         AutomationState::Failing => "failing",
     }
 }

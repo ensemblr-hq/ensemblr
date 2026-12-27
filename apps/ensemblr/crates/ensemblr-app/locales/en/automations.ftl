@@ -125,6 +125,7 @@ automations-failure-no-checkout = The Project's automation checkout isn't ready:
 
 # The daemon refused: what it does changed since it was shown. $name.
 automations-failure-command-changed = { $name } changed since it was shown.
+automations-failure-repository-unknown = { $name } wasn't turned on, because the repository it would read can't be identified. { $reason }
 
 # The daemon refused: the automation is off. $name.
 automations-failure-off = { $name } is off. Turn it on first.
@@ -155,6 +156,9 @@ automations-held-asking = It asks the Fleet first. Try again in a moment.
 
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = This Machine is leaving its Fleet.
+
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines } won't let { $machine } in, so { $machine } starts no automations. Check there whether { $machine } was removed from the Fleet. A Machine that is gone for good can be removed from the Fleet.
 
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = The choice changed meanwhile, so nothing was done.

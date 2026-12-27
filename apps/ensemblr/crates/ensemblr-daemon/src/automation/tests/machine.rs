@@ -6,7 +6,11 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
+
+use ensemblr_secrets::Secret;
+use tempfile::TempDir;
 
 use ensemblr_client::Client;
 use ensemblr_core::ProjectId;
@@ -22,7 +26,7 @@ use super::fixture::{Fixture, MINUTE, T0, name, pair, settings};
 use super::pickup::PICKUP;
 use crate::PATIENCE;
 use crate::daemon::Daemon;
-use crate::fleet::runner;
+use crate::fleet::{held_key, restore_key, runner};
 use crate::hub::tests::{subscriber, updates};
 
 /// A daemon that listens on loopback, and its Project.
@@ -58,6 +62,37 @@ impl Machine {
         }
     }
 
+    /// Has this Machine listen on the port it has now, which one started again
+    /// then keeps.
+    pub(super) async fn keep_port(&self) {
+        let port = self.client.fleet_view().await.unwrap().me.unwrap().port;
+        let setting = ListenSetting {
+            mode: Listen::Addresses(vec![Ipv4Addr::LOCALHOST.into()]),
+            port: Some(port),
+        };
+        self.client.fleet_set_listen(setting).await.unwrap();
+    }
+
+    /// Shuts this Machine's daemon down and waits until it let go of its store.
+    pub(super) async fn shut_down(self) -> Down {
+        let Self {
+            daemon,
+            client,
+            mut fixture,
+        } = self;
+        let key = held_key(daemon.shared()).await;
+        let project = fixture.project;
+        let temp = std::mem::replace(&mut fixture.temp, tempfile::tempdir().unwrap());
+        let left = Arc::downgrade(daemon.shared());
+        drop((client, fixture));
+        daemon.shutdown().await;
+        until("the daemon never let go of its store", async || {
+            left.strong_count() == 0
+        })
+        .await;
+        Down { temp, project, key }
+    }
+
     /// This Machine's key.
     pub(super) async fn key(&self) -> MachineKey {
         self.client.fleet_view().await.unwrap().me.unwrap().key
@@ -88,6 +123,47 @@ impl Machine {
     /// How many runs it has recorded.
     pub(super) fn runs(&self) -> i64 {
         self.fixture.runs("nightly")
+    }
+}
+
+/// A [`Machine`] whose daemon is shut down.
+pub(super) struct Down {
+    temp: TempDir,
+    project: ProjectId,
+    key: Option<Secret>,
+}
+
+impl Down {
+    /// Starts its daemon again over the same files, with the Fleet key the OS
+    /// keyring would have kept and the clock at [`T0`].
+    pub(super) async fn start(self) -> Machine {
+        let Self { temp, project, key } = self;
+        let daemon = Daemon::start(Fixture::config(temp.path(), false))
+            .await
+            .unwrap();
+        if let Some(key) = key {
+            restore_key(daemon.shared(), &key).await;
+        }
+        let clock = Arc::new(AtomicI64::new(T0));
+        let driven = Arc::clone(&clock);
+        daemon
+            .shared()
+            .automations
+            .set_clock(move || driven.load(Ordering::SeqCst));
+        let client = Client::connect(daemon.socket(), "machine-test")
+            .await
+            .unwrap();
+        let fixture = Fixture {
+            temp,
+            shared: Arc::clone(daemon.shared()),
+            project,
+            clock,
+        };
+        Machine {
+            daemon,
+            client,
+            fixture,
+        }
     }
 }
 
@@ -173,7 +249,7 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
     let refused = b.fixture.run_now("nightly").await.unwrap_err();
 
     assert_eq!((a.runs(), b.runs()), (1, 0));
-    let AutomationFailure::Held { held, stopping, .. } = refused else {
+    let AutomationFailure::Held { held, machines, .. } = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(
@@ -182,7 +258,7 @@ async fn after_a_move_the_new_machine_waits_until_the_old_ones_command_has_ended
             machines: vec![key_a]
         }
     );
-    assert_eq!(stopping[0].key, key_a);
+    assert_eq!(machines[0].key, key_a);
 
     std::fs::write(&flag, "").unwrap();
     assert_eq!(
@@ -228,6 +304,7 @@ async fn a_given_up_machine_that_returns_asks_first_and_fires_nothing() {
     let (key_a, key_b) = (a.key().await, b.key().await);
     b.client.select_automation_machine(key_a).await.unwrap();
     a.may_start().await;
+    crate::fleet::tests::quiet(&[&a.daemon, &b.daemon]).await;
     crate::fleet::stop(a.daemon.shared(), PATIENCE).await;
 
     let host = b.client.select_automation_machine(key_b).await.unwrap();
