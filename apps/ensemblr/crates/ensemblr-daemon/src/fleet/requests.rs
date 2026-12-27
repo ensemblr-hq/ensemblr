@@ -428,7 +428,8 @@ fn now() -> i64 {
 
 /// Stores `next` and, when it differs from the list now, installs it, ends the
 /// connections it no longer admits and notes whom to tell. A Machine `next`
-/// removes is stored with it until it has been told (ADR 0279).
+/// removes is stored with it until it has been told, unless it left by itself
+/// (ADR 0279).
 fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Failure> {
     let fleet = &shared.fleet;
     let before = fleet.list();
@@ -437,9 +438,11 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
     }
     let gone: Vec<FleetMember> = next
         .removed
-        .keys()
-        .filter(|key| **key != me && !before.removed.contains_key(key))
-        .filter_map(|key| before.members.get(key).cloned())
+        .iter()
+        .filter(|(key, removal)| {
+            **key != me && removal.removed_by != **key && !before.removed.contains_key(key)
+        })
+        .filter_map(|(key, _)| before.members.get(key).cloned())
         .collect();
     store::write_list(&shared.state, next, &gone, now()).map_err(|error| store_failed(&error))?;
     *lock(&fleet.list) = next.clone();

@@ -90,18 +90,25 @@ fn keep(file: &Path, line: &str) -> std::io::Result<()> {
 
 /// Returns the Machine's advertised IP addresses in OS order.
 fn addresses() -> Vec<IpAddr> {
+    advertised_addresses(Path::new("/sys/class/net"), interfaces().into_iter())
+}
+
+/// Returns every IP address of the Machine's interfaces, loopback included,
+/// with the interface's name, in OS order. Empty when the OS can't say.
+pub(crate) fn interfaces() -> Vec<(String, IpAddr)> {
     let Ok(interfaces) = nix::ifaddrs::getifaddrs() else {
         return Vec::new();
     };
-    let ips = interfaces.filter_map(|interface| {
-        let address = interface.address?;
-        let ip = address
-            .as_sockaddr_in()
-            .map(|v4| IpAddr::V4(v4.ip()))
-            .or_else(|| address.as_sockaddr_in6().map(|v6| IpAddr::V6(v6.ip())))?;
-        Some((interface.interface_name, ip))
-    });
-    advertised_addresses(Path::new("/sys/class/net"), ips)
+    interfaces
+        .filter_map(|interface| {
+            let address = interface.address?;
+            let ip = address
+                .as_sockaddr_in()
+                .map(|v4| IpAddr::V4(v4.ip()))
+                .or_else(|| address.as_sockaddr_in6().map(|v6| IpAddr::V6(v6.ip())))?;
+            Some((interface.interface_name, ip))
+        })
+        .collect()
 }
 
 /// Whether `interface` under `root` is a bridge port.

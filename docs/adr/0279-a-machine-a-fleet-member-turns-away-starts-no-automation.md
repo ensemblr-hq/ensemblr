@@ -14,13 +14,19 @@ A Machine notes each member whose handshake with it ends in "not admitted". Whil
 
 No other failure counts. A member on another Fleet wire version or another protocol version, or one that answers with an error, hasn't said that it doesn't know this Machine. The selected Machine goes on, so updating one Machine doesn't stop another. The wire version is checked before the key (ADR 0192), so a mismatch there leaves the note as it was. A rejected `Hello` or an error answer comes after the key was admitted, so it clears the note.
 
+Every contact counts: the gossip's pass, the question after a start or a wake, and the tunnel the app asked for. The tunnel's request comes from a client, so it counts only when its key is a current member and it was dialed at that member's own endpoints.
+
+A member's entry can list several addresses, and a hostname can resolve to several. Each is tried by itself, and a dial that connects nowhere ends the same way whether it ran out of addresses or of time: a version mismatch any of them showed, else a refusal any of them showed, else nothing that answered. So an address that never answers can't hide a refusal. The gossip's dial gets four seconds, inside the five that the question after a wake waits. No dial tries the address and port of this Machine's own listener, because an entry can list an address both Machines have, such as a container bridge's, and the Machine would turn itself away. Another port at such an address is still tried, since it may be a tunnel to the member.
+
+A note is written in one place, under the Fleet's change lock, and only while the Machine is in the Fleet it dialed for. So a note never lands between a command's last check and its start, or in the next Fleet. The code that dials only says how the handshake ended; whoever collects that writes it. The list a departing Machine sends last is sent while it holds that lock, and notes nothing.
+
 Any handshake that passes takes the member off. The Machine then asks the whole Fleet again before it starts anything, since what it knows of the selection may be old by then. A noted member waits with the others still to be told and is dialed again every minute. A member that hadn't heard this Machine joined therefore releases it about a minute after it hears.
 
 The rule reads the set from memory, and `local_settings` keeps it too, so a restart while that member is asleep doesn't forget it. There is no table and no migration, and the store's `user_version` stays where it is (ADR 0275). Leaving the Fleet clears the set. For a member that is gone for good, the way out is to remove it from the Fleet.
 
 ### A member goes on telling a removed Machine
 
-The transaction that stores a list which removes a Machine also stores that Machine's entry and the time, in `local_settings`. Every member does this, including one that learned of the removal from a merge. A restarted daemon queues these Machines beside the members.
+The transaction that stores a list which removes a Machine also stores that Machine's entry and the time, in `local_settings`. Every member does this, including one that learned of the removal from a merge. A Machine that left by itself is not stored: it knows. A restarted daemon queues these Machines beside the members.
 
 A removed Machine counts as told once it was sent the `Merge` that removes it, even if the connection ends with no answer. Taking that list in makes it leave, and leaving ends the connection it would have answered on.
 
@@ -34,7 +40,8 @@ Settings said "Nothing runs until it is back" of a selected Machine it couldn't 
 
 ## Limits
 
-- **The caller can't tell a refusal from a connection that something else closed during the handshake.** A proxy, a member closing callers because too many arrive at once, another Machine that now has the member's address, or a member that left and joined again with a new key all look the same. In doubt the Machine starts nothing and names the member, until a handshake passes or the user removes the member.
+- **The caller can't tell a refusal from a connection that something else closed during the handshake.** A proxy, a member closing callers because too many arrive at once, another Machine that now has the member's address, or a member that left and joined again with a new key all look the same. In doubt the Machine starts nothing and names the member, until a handshake passes or the user removes the member. One such address is enough while none of the member's others connects.
+- **A member that admits this Machine and then stops answering can stay noted a little longer.** The question after a wake gives up on it after five seconds without hearing how the handshake went, and the next try, a minute later, takes it off.
 - **A Machine that never slept notices at its next round**, up to ten minutes after the removal. Until then it and a newly selected Machine can both fire.
 - **A removed Machine that no refusing member can reach still runs.** If all of them are asleep when it wakes and it noted none before, it tries for 30 seconds and fires, as ADR 0276 has it.
 - **Versions can hide a removal.** A removed Machine whose members all speak another Fleet wire version is neither turned away nor told. One on a release without this ADR counts a refusal as an answer until it is updated.

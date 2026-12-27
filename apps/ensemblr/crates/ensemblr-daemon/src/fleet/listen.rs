@@ -205,6 +205,29 @@ fn listed_out(address: &IpAddr) -> bool {
     }
 }
 
+/// Which addresses are this Machine's own listeners now: what a member's entry
+/// lists can be one too, as a container bridge's address is on both (ADR 0279).
+pub(super) fn own(shared: &Shared) -> impl Fn(SocketAddr) -> bool + Send + use<> {
+    let bound = lock(&shared.fleet.listeners).bound.clone();
+    let local: Vec<IpAddr> = crate::environment::interfaces()
+        .into_iter()
+        .map(|(_, ip)| ip)
+        .collect();
+    move |address| reaches(&bound, &local, address)
+}
+
+/// Whether a connection to `address` lands on one of the listeners `bound`, on
+/// a Machine whose interfaces have the addresses `local`. The port counts as
+/// much as the address: loopback at another port can be a tunnel to a member.
+fn reaches(bound: &[SocketAddr], local: &[IpAddr], address: SocketAddr) -> bool {
+    let ip = address.ip().to_canonical();
+    let here = ip.is_loopback() || ip.is_unspecified() || local.contains(&ip);
+    bound.iter().any(|listener| {
+        let any = listener.ip().is_unspecified() && (listener.is_ipv6() || ip.is_ipv4());
+        listener.port() == address.port() && (listener.ip() == ip || any && here)
+    })
+}
+
 /// Keeps a Machine's listener and its entry's addresses current: a taken port
 /// is tried again every 30 s, the addresses are read again every 60 s.
 pub(super) async fn maintain(shared: Arc<Shared>) {
@@ -229,7 +252,30 @@ mod tests {
 
     use ensemblr_core::fleet::{Listen, ListenSetting};
 
-    use super::{bind, bound_only, listed_out};
+    use super::{bind, bound_only, listed_out, reaches};
+
+    #[test]
+    fn only_an_address_and_port_of_its_own_listener_reach_it() {
+        let at = |address: &str| address.parse::<SocketAddr>().unwrap();
+        let local = ["172.17.0.1".parse().unwrap()];
+        let all = [at("[::]:4000")];
+        for own in [
+            "172.17.0.1:4000",
+            "127.0.0.2:4000",
+            "[::1]:4000",
+            "0.0.0.0:4000",
+        ] {
+            assert!(reaches(&all, &local, at(own)), "{own}");
+        }
+        assert!(reaches(&all, &local, at("[::ffff:172.17.0.1]:4000")));
+        for other in ["172.17.0.1:4001", "127.0.0.1:4001", "172.17.0.2:4000"] {
+            assert!(!reaches(&all, &local, at(other)), "{other}");
+        }
+        assert!(!reaches(&[at("0.0.0.0:4000")], &local, at("[::1]:4000")));
+        let chosen = [at("127.0.0.1:4000")];
+        assert!(reaches(&chosen, &local, at("127.0.0.1:4000")));
+        assert!(!reaches(&chosen, &local, at("172.17.0.1:4000")));
+    }
 
     #[test]
     fn only_chosen_addresses_that_are_bound_are_advertised() {
