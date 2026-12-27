@@ -138,13 +138,13 @@ async fn found(
             .collect(),
         ..Ready::default()
     };
-    let searched = !claimed.is_empty();
-    let (mut cut, mut marked) = (false, false);
+    let any_project = !claimed.is_empty();
+    let (mut cut, mut any_status) = (false, false);
     for (account, project) in claimed {
         let left = MOST - ready.issues.len();
         let (tasks, more, has) = tasks(shared, account.id, project, marker, left).await?;
         cut |= more;
-        marked |= has;
+        any_status |= has;
         let tables = cache::Tables {
             projects: vec![project.clone()],
             ..cache::Tables::default()
@@ -156,8 +156,8 @@ async fn found(
     if cut {
         ready.notices.push(PickupNotice::Truncated { tracker });
     }
-    ready.searched.push(if searched {
-        Searched::Told(tracker, marked)
+    ready.searched.push(if any_project {
+        Searched::Told(tracker, any_status)
     } else {
         Searched::Unsearched
     });

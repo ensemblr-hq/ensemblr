@@ -122,7 +122,7 @@ where
 
 /// Waits until none of `daemons` has a change left to pass on or a pass under
 /// way: seen twice over, so a change one passed to another in between counts.
-pub(super) async fn quiet(daemons: &[&Daemon]) {
+pub(crate) async fn quiet(daemons: &[&Daemon]) {
     let settled = || -> Option<Vec<u64>> {
         daemons
             .iter()

@@ -27,7 +27,7 @@ pub(crate) enum State {
     NoRepository,
     /// It finishes its work before another Machine takes over.
     Stopping,
-    /// Selected, and waiting for another to stop.
+    /// Selected, and waiting for another Machine: to stop, or to let it in.
     Waiting,
     /// Selected, and not yet asked its Fleet.
     Checking,
@@ -43,12 +43,14 @@ pub(crate) enum State {
 
 /// The sentence under a row's name. A row that waits or stops has none: the
 /// line over the rows says who waits for whom.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Line {
     /// It can still run what was turned on there.
     Older,
-    /// Nothing runs until it is back.
-    NothingRuns,
+    /// This computer can't reach it; it may still be running automations.
+    Unreached,
+    /// These members don't let it in, so it starts nothing (ADR 0279).
+    TurnedAway(Vec<String>),
     /// The repository isn't on it.
     NoRepository,
     /// It asks the Fleet first.
@@ -172,7 +174,7 @@ fn state(
         Connection::Incompatible => return (Some(State::NeedsUpdate), Some(Line::Older)),
         Connection::Unreachable => {
             let line = match role {
-                Role::Selected => Some(Line::NothingRuns),
+                Role::Selected => Some(Line::Unreached),
                 Role::Stopping | Role::Member | Role::Outside | Role::Alone => None,
             };
             let stops = matches!(role, Role::Selected | Role::Stopping);
@@ -181,9 +183,13 @@ fn state(
         Connection::Connecting => return (Some(State::Connecting), None),
         Connection::Ready => {}
     }
+    let turned_away = super::turned_away(machine);
     match role {
         Role::Member => (None, None),
         Role::Stopping => (Some(State::Stopping), None),
+        Role::Selected if !turned_away.is_empty() => {
+            (Some(State::Waiting), Some(Line::TurnedAway(turned_away)))
+        }
         Role::Selected if machine.checkout.is_none() => {
             (Some(State::NoRepository), Some(Line::NoRepository))
         }

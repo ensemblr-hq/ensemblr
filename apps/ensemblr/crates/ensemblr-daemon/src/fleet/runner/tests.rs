@@ -2,6 +2,7 @@
 //! a start and a change of the list that never interleave. Two daemons moving
 //! the automations are in `automation::tests::machine`.
 
+use std::future::Future;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::pin::pin;
@@ -13,7 +14,7 @@ use ensemblr_core::fleet::{FleetList, FleetMember, Listen, ListenSetting, Machin
 use ensemblr_core::paths::Places;
 use ensemblr_fleet::{FleetReader, FleetWriter, MachineSecret};
 use ensemblr_protocol::frame::{read_message, write_message};
-use ensemblr_protocol::handshake::{Hello, HelloReply};
+use ensemblr_protocol::handshake::{Hello, HelloReply, PROTOCOL_MISMATCH};
 use ensemblr_protocol::{
     AutomationFailure, AutomationRequest, AutomationUpdate, ClientFrame, Failure, FleetRequest,
     FleetResponse, FleetView, Outcome, PROTOCOL_VERSION, RequestId, Response, ServerFrame, Update,
@@ -24,7 +25,7 @@ use tokio::time::Instant;
 
 use super::{allowed, answer, ask, hear, membership, reason, settle, sleep, still, turn, up_for};
 use crate::config::Config;
-use crate::fleet::{key, requests};
+use crate::fleet::{gossip, key, requests};
 use crate::hub::tests::{subscriber, updates};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -148,6 +149,36 @@ impl Peer {
             writer,
             _reader: reader,
         }
+    }
+
+    /// Answers the next caller as a member that speaks another version of the
+    /// Fleet's wire does.
+    async fn outdated(&self, shared: &Shared) {
+        let (stream, _) = self.listener.accept().await.unwrap();
+        let channel = shared.config.product.channel;
+        let version = ensemblr_fleet::WIRE_VERSION + 1;
+        let turned =
+            ensemblr_fleet::accept_with_version(stream, &self.secret, channel, |_| true, version)
+                .await;
+        assert!(turned.is_err());
+    }
+
+    /// Lets the next caller in and rejects its `Hello`, as a member of another
+    /// protocol version does.
+    async fn rejects(&self, shared: &Shared) {
+        let (stream, _) = self.listener.accept().await.unwrap();
+        let channel = shared.config.product.channel;
+        let (_, stream) = ensemblr_fleet::accept(stream, &self.secret, channel, |_| true)
+            .await
+            .unwrap();
+        let (mut reader, mut writer) = stream.into_split();
+        let hello: Option<Hello> = read_message(&mut reader).await.unwrap();
+        assert!(hello.is_some());
+        let rejected = HelloReply::Rejected {
+            protocol: PROTOCOL_VERSION + 1,
+            reason: PROTOCOL_MISMATCH.to_owned(),
+        };
+        write_message(&mut writer, &rejected).await.unwrap();
     }
 
     /// Turns the next caller away at the handshake, as one it doesn't admit.
@@ -308,17 +339,167 @@ async fn a_machine_that_wakes_before_its_network_hears_of_the_move_and_fires_not
     shared.close();
 }
 
-#[tokio::test]
-async fn a_member_that_refuses_the_connection_has_answered() {
-    let top = tempfile::tempdir().unwrap();
-    let shared = open(top.path());
-    let peer = Peer::new().await;
+/// A daemon in `top` that is selected in a Fleet with `peer`, which is all
+/// that waits to be told.
+async fn selected_beside(top: &Path, peer: &Peer) -> Arc<Shared> {
+    let shared = open(top);
     let me = join(&shared).await;
     add_and_select(&shared, peer.entry(), me).await;
+    shared.fleet.gossip.clear();
+    shared
+}
 
-    let ((), ()) = tokio::join!(peer.refuse(&shared), ask(&shared));
+/// What `peer` turning this Machine away holds it with.
+fn turned_away_by(peer: &Peer) -> Result<(), Held> {
+    Err(Held::TurnedAway {
+        machines: vec![peer.secret.public()],
+    })
+}
 
+/// Has `shared` pass its list to every member, as its round does, while the
+/// test answers for `peer` with `answering`.
+async fn round(shared: &Arc<Shared>, answering: impl Future<Output = ()>) {
+    crate::fleet::share_soon(shared);
+    tokio::join!(gossip::pass_on(shared, false), answering);
+}
+
+/// Has `peer` take the next caller and answer it with the list of `shared`.
+async fn takes(peer: &Peer, shared: &Shared) {
+    let call = peer.called(shared).await;
+    call.answer(shared.fleet.list()).await;
+}
+
+#[tokio::test]
+async fn a_member_that_turns_it_away_holds_it_until_it_takes_it_again() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+    assert_eq!(shared.fleet.gossip.pending_len(), 1, "it is tried again");
+    tokio::join!(gossip::pass_on(&shared, false), takes(&peer, &shared));
+    assert_eq!(
+        allowed(&shared),
+        Err(Held::Unasked),
+        "it asks once more before it fires"
+    );
+    tokio::join!(ask(&shared), takes(&peer, &shared));
     assert_eq!(allowed(&shared), Ok(()));
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_member_of_another_version_has_answered() {
+    let top = tempfile::tempdir().unwrap();
+    for wire in [true, false] {
+        let peer = Peer::new().await;
+        let shared = selected_beside(&top.path().join(wire.to_string()), &peer).await;
+        let answering = async {
+            if wire {
+                peer.outdated(&shared).await;
+            } else {
+                peer.rejects(&shared).await;
+            }
+        };
+
+        tokio::join!(answering, ask(&shared));
+
+        assert_eq!(allowed(&shared), Ok(()), "wire: {wire}");
+        shared.close();
+    }
+}
+
+#[tokio::test]
+async fn a_version_mismatch_says_nothing_of_whether_a_member_admits_it() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+
+    round(&shared, peer.outdated(&shared)).await;
+    assert_eq!(
+        allowed(&shared),
+        turned_away_by(&peer),
+        "checked before the key"
+    );
+
+    round(&shared, peer.rejects(&shared)).await;
+    assert_eq!(
+        allowed(&shared),
+        Err(Held::Unasked),
+        "it got in to be rejected"
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn leaving_the_fleet_forgets_who_turned_it_away() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    tokio::join!(peer.refuse(&shared), ask(&shared));
+    assert_eq!(allowed(&shared), turned_away_by(&peer));
+
+    change_fleet(&shared, peer.entry()).await;
+
+    assert_eq!(allowed(&shared), Err(Held::Unasked));
+    shared.close();
+}
+
+/// The keys of the removed Machines `shared` still has to tell.
+fn to_tell(shared: &Shared) -> Vec<MachineKey> {
+    let now = chrono::Utc::now().timestamp();
+    let untold = crate::fleet::store::untold(&shared.state, now).unwrap();
+    untold.into_iter().map(|member| member.key).collect()
+}
+
+#[tokio::test]
+async fn a_removed_machine_that_hangs_up_on_the_merge_counts_as_told() {
+    let top = tempfile::tempdir().unwrap();
+    let peer = Peer::new().await;
+    let shared = selected_beside(top.path(), &peer).await;
+    let key = peer.secret.public();
+    requests::handle(&shared, FleetRequest::Remove { key })
+        .await
+        .unwrap();
+    assert_eq!(to_tell(&shared), [key]);
+
+    let hangs_up = async { drop(peer.called(&shared).await) };
+    tokio::join!(gossip::pass_on(&shared, false), hangs_up);
+
+    assert_eq!(
+        (shared.fleet.gossip.pending_len(), to_tell(&shared)),
+        (0, Vec::new())
+    );
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_removal_it_learned_by_a_merge_is_told_after_a_restart_until_it_leaves() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let me = join(&shared).await;
+    let (other, by) = (MachineKey([9; 32]), MachineKey([8; 32]));
+    add_and_select(&shared, member(other), me).await;
+    let list = shared.fleet.list();
+    requests::merge(&shared, &ensemblr_fleet::remove(&list, other, by))
+        .await
+        .unwrap();
+    shared.fleet.gossip.clear();
+
+    requests::resume(&shared).await;
+
+    assert_eq!(
+        shared.fleet.gossip.pending_len(),
+        1,
+        "the removed one waits"
+    );
+    requests::handle(&shared, FleetRequest::Remove { key: me })
+        .await
+        .unwrap();
+    assert_eq!(to_tell(&shared), Vec::new());
     shared.close();
 }
 

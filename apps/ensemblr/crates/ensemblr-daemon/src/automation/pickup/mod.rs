@@ -184,25 +184,14 @@ pub(super) fn status(
             .cloned(),
     );
     notices.extend(sign_in);
-    notices.extend(moved_notice(shared, project, automation));
+    let moved = store::moved_notice(&shared.state.store(), project, automation)
+        .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the repository"));
+    notices.extend(moved.ok().flatten());
     Some(PickupStatus {
         scope: PickupScope::of(&settings),
         limit,
         notices,
     })
-}
-
-/// The notice for a pickup that is off because its forge issues come from
-/// another repository than the one it was turned on for.
-fn moved_notice(
-    shared: &Shared,
-    project: ProjectId,
-    automation: AutomationName,
-) -> Option<PickupNotice> {
-    let moved = store::moved_repository(&shared.state.store(), project, automation)
-        .inspect_err(|error| tracing::warn!(%project, %error, "couldn't read the repository"));
-    let (approved, now) = moved.ok()??;
-    Some(PickupNotice::RepositoryChanged { approved, now })
 }
 
 /// The limit on a Project's active pickups here: this Environment's, else the

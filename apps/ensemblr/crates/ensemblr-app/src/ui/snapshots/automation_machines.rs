@@ -53,6 +53,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         section("automation-machines-lacks", lacks),
         section("automation-machines-ssh-only", ssh_only),
         section("automation-machines-asking", asking),
+        section("automation-machines-turned-away", turned_away),
         section("automation-machines-long", long),
         dialog("automation-machines-notice", notice),
         card("runs-on-selected", card_selected),
@@ -60,6 +61,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         card("runs-on-waiting", card_waiting),
         card("runs-on-waiting-unreachable", card_away),
         card("runs-on-older", card_older),
+        card("runs-on-turned-away", card_turned_away),
         surface(
             "runs-on-menu",
             card_selected,
@@ -154,6 +156,11 @@ fn unreachable(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .scripts(chrome, window, cx)
 }
 
+/// The usual Fleet whose selected Studio build-box doesn't let in. Takes the chrome, window and app and returns the scene's view.
+fn turned_away(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    usual().turned_away_by(3).scripts(chrome, window, cx)
+}
+
 /// The usual Fleet with Studio holding no clone and this Machine's sweep off. Takes the chrome, window and app and returns the scene's view.
 fn no_repository(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     usual()
@@ -234,6 +241,11 @@ fn card_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn card_away(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let away = usual().stopping(3).contact(3, Connection::Unreachable);
     environments(&away, chrome, window, cx)
+}
+
+/// The Environments pane while Machine 3 doesn't let the selected one in. Takes the chrome, window and app and returns the scene's view.
+fn card_turned_away(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    environments(&usual().turned_away_by(3), chrome, window, cx)
 }
 
 /// The Environments pane with Machine 3 running an incompatible daemon. Takes the chrome, window and app and returns the scene's view.

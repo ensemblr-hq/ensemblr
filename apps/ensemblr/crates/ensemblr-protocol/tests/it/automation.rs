@@ -172,6 +172,7 @@ fn host() -> AutomationHost {
         held: Some(Held::WaitingFor {
             machines: vec![MachineKey([7; 32])],
         }),
+        turned_away: vec![machine()],
         limit: PickupLimit::new(6),
         needs_selection: false,
     }
@@ -362,7 +363,7 @@ fn an_automation_update_and_its_refusals_read_back() {
                 machine: MachineKey([7; 32]),
             },
             selected: Some(Box::new(machine())),
-            stopping: vec![machine()],
+            machines: vec![machine()],
         },
         AutomationFailure::SelectionChanged,
         AutomationFailure::NotAMember,

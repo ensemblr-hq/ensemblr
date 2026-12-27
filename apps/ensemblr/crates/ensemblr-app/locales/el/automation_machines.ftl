@@ -46,7 +46,7 @@ automation-machines-state-checking = Ελέγχει
 automation-machines-note-older = Μέχρι να ενημερωθεί, μπορεί ακόμα να εκτελεί όσα ενεργοποιήθηκαν εκεί.
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = Τίποτα δεν εκτελείται μέχρι να επιστρέψει.
+automation-machines-note-unreached = Αυτό το μηχάνημα δεν μπορεί να το φτάσει. Ίσως εκτελεί ακόμη αυτοματισμούς εκεί.
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Αυτό το αποθετήριο δεν υπάρχει εκεί. Δημιουργήστε εκεί ένα Workspace για να το κλωνοποιήσετε.

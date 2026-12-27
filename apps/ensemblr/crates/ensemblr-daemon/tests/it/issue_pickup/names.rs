@@ -48,7 +48,11 @@ async fn a_marker_no_github_label_has_is_named_until_one_does() {
     let report = rig.pick("work").await;
 
     let expected = unknown("redy", &[IssueSource::Github]);
-    assert_eq!(report.notices, [expected.clone()], "{report:#?}");
+    assert_eq!(
+        report.notices,
+        std::slice::from_ref(&expected),
+        "{report:#?}"
+    );
     assert_eq!(shown(&rig).await, [expected]);
 
     rig.labels(&["ready", "Redy "]);

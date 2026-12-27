@@ -161,7 +161,8 @@ In a Fleet, automations of both kinds run only on the one Machine the user selec
 
 The limits of that rule:
 
-- A Machine you removed or gave up on runs until it hears of it. It then starts nothing more, and what is already running finishes.
+- A Machine you gave up on runs until it hears of it. A Machine you removed runs until it hears of it or a member turns it away. Either way it then starts nothing more, and what is already running finishes.
+- A selected Machine that a member of its list won't let in starts nothing, and Settings names that member. It starts again when the member lets it in, or when you remove that member from the Fleet.
 - Machines that haven't met run by themselves, and finish what was running when they meet. Two choices made on Machines that can't reach each other can both run until they meet.
 - After a move, an issue that is ready again, or a Session you resume on the old Machine, can lead to a second start.
 - A Machine restored from an old backup can believe it is still chosen until it reaches the Fleet.

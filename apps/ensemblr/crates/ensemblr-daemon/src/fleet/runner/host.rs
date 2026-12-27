@@ -44,6 +44,17 @@ fn stopping_of(list: &FleetList) -> Vec<Stopping> {
         .collect()
 }
 
+/// The members of `list` that `held` says turned this Machine away.
+fn turned_away_of(list: &FleetList, held: Option<&Held>) -> Vec<MachineRef> {
+    match held {
+        Some(Held::TurnedAway { machines }) => machines
+            .iter()
+            .filter_map(|key| machine_of(list, *key))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// What this Environment knows of who runs automations.
 ///
 /// # Errors
@@ -53,12 +64,14 @@ fn host(shared: &Shared) -> Result<AutomationHost, StoreError> {
     let environment = crate::environment::facts(shared).environment;
     let list = shared.fleet.list();
     let held = allowed(shared).err();
+    let turned_away = turned_away_of(&list, held.as_ref());
     let store = shared.state.store();
     Ok(AutomationHost {
         environment,
         fleet: !(list.members.is_empty() && list.removed.is_empty()),
         selected: selected(&list).and_then(|key| machine_of(&list, key)),
         stopping: stopping_of(&list),
+        turned_away,
         needs_selection: held == Some(Held::NoSelection) && store::any_enabled(&store)?,
         held,
         limit: limit::limit(&store)?,
@@ -76,15 +89,19 @@ pub(super) fn push(shared: &Shared) {
 /// The refusal of a start that `held` stops, with the Machines it is about.
 pub(crate) fn refusal(shared: &Shared, held: Held) -> AutomationFailure {
     let list = shared.fleet.list();
+    let machines = match held {
+        Held::TurnedAway { .. } => turned_away_of(&list, Some(&held)),
+        _ => stopping_of(&list)
+            .into_iter()
+            .map(|stopping| stopping.machine)
+            .collect(),
+    };
     AutomationFailure::Held {
         held,
         selected: selected(&list)
             .and_then(|key| machine_of(&list, key))
             .map(Box::new),
-        stopping: stopping_of(&list)
-            .into_iter()
-            .map(|stopping| stopping.machine)
-            .collect(),
+        machines,
     }
 }
 
@@ -98,6 +115,13 @@ pub(crate) fn reason(shared: &Shared, held: &Held) -> String {
     match held {
         Held::Elsewhere { machine } => {
             format!("automations run on {} now", name(machine))
+        }
+        Held::TurnedAway { machines } => {
+            let names: Vec<String> = machines.iter().map(name).collect();
+            format!(
+                "this Machine is not let into the Fleet by {}",
+                names.join(", ")
+            )
         }
         Held::WaitingFor { machines } => {
             let names: Vec<String> = machines.iter().map(name).collect();

@@ -333,6 +333,7 @@ async fn enable(
         let repository = match repository {
             Some(PickupRepository::Unknown { why }) => {
                 view::push(shared, project);
+                let why = Box::new(why);
                 return Err(AutomationFailure::RepositoryUnknown { automation, why }.into());
             }
             Some(PickupRepository::Read { name }) => name,

@@ -46,7 +46,7 @@ automation-machines-state-checking = Проверяет
 automation-machines-note-older = До обновления она всё ещё может выполнять то, что на ней включили.
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = Пока она не вернётся, ничего не выполняется.
+automation-machines-note-unreached = Эта система не может до неё достучаться. Возможно, там всё ещё выполняются автоматизации.
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Этого репозитория на ней нет. Создайте там рабочее пространство, чтобы клонировать его.

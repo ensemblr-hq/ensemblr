@@ -13,7 +13,7 @@ use ensemblr_core::automation::declaration::repository_fingerprint;
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::automation::state::{Approval, Fingerprint};
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
-use ensemblr_protocol::{AutomationRunView, RunOutcome};
+use ensemblr_protocol::{AutomationRunView, PickupNotice, RunOutcome};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use crate::store::{Store, StoreError};
@@ -356,8 +356,8 @@ pub(crate) fn enabled(
 ///
 /// # Returns
 ///
-/// The approved repository when it is another one, `None` when it is the same
-/// or nothing is approved.
+/// The notice naming both when the approved repository is another one, `None`
+/// when it is the same or nothing is approved.
 ///
 /// # Errors
 ///
@@ -367,45 +367,46 @@ pub(crate) fn turn_off_if_moved(
     project: ProjectId,
     automation: AutomationName,
     read: Option<&str>,
-) -> Result<Option<Option<String>>, StoreError> {
+) -> Result<Option<PickupNotice>, StoreError> {
     let ids = params![project.to_string(), automation.as_str()];
     store.local(|sql| {
-        let approved: Option<Option<String>> = sql
+        let kept = sql
             .query_row(
                 "SELECT repository FROM automation_approved_repository
                  WHERE project = ?1 AND automation = ?2",
                 ids,
-                |row| row.get(0),
+                |row| row.get::<_, Option<String>>(0),
             )
             .optional()?;
-        let other = approved.filter(|approved| approved.as_deref() != read);
-        if other.is_some() {
-            sql.execute(
-                "UPDATE automation_approved_repository SET moved = 1, found = ?3
-                 WHERE project = ?1 AND automation = ?2",
-                params![project.to_string(), automation.as_str(), read],
-            )?;
-            sql.execute(
-                "UPDATE automation_enabled SET invalidated = 1
-                 WHERE project = ?1 AND automation = ?2",
-                ids,
-            )?;
-        }
-        Ok(other)
+        let Some(approved) = kept.filter(|approved| approved.as_deref() != read) else {
+            return Ok(None);
+        };
+        sql.execute(
+            "UPDATE automation_approved_repository SET moved = 1, found = ?3
+             WHERE project = ?1 AND automation = ?2",
+            params![project.to_string(), automation.as_str(), read],
+        )?;
+        sql.execute(
+            "UPDATE automation_enabled SET invalidated = 1
+             WHERE project = ?1 AND automation = ?2",
+            ids,
+        )?;
+        let now = read.map(str::to_owned);
+        Ok(Some(PickupNotice::RepositoryChanged { approved, now }))
     })
 }
 
-/// The repository `automation` was turned on for and the other one a run found,
-/// while it is off for that.
+/// The notice naming the repository `automation` was turned on for and the other
+/// one a run found, while it is off for that.
 ///
 /// # Errors
 ///
 /// A [`StoreError`] when the read fails.
-pub(crate) fn moved_repository(
+pub(crate) fn moved_notice(
     store: &Store,
     project: ProjectId,
     automation: AutomationName,
-) -> Result<Option<(Option<String>, Option<String>)>, StoreError> {
+) -> Result<Option<PickupNotice>, StoreError> {
     store.read(|connection| {
         Ok(connection
             .query_row(
@@ -413,7 +414,12 @@ pub(crate) fn moved_repository(
                  JOIN automation_enabled USING (project, automation)
                  WHERE project = ?1 AND automation = ?2 AND moved = 1",
                 params![project.to_string(), automation.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    Ok(PickupNotice::RepositoryChanged {
+                        approved: row.get(0)?,
+                        now: row.get(1)?,
+                    })
+                },
             )
             .optional()?)
     })

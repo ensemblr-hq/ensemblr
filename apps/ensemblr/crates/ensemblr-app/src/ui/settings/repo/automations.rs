@@ -364,7 +364,12 @@ pub(super) fn run_availability(state: &Automations, automation: &AutomationView)
     let refused = state.runner().and_then(|runner| {
         held_off(runner).or_else(|| {
             let held = runner.held.as_ref()?;
-            Some(words::held(held, &runner.name, &runner.stopping))
+            let named = if runner.turned_away.is_empty() {
+                &runner.stopping
+            } else {
+                &runner.turned_away
+            };
+            Some(words::held(held, &runner.name, named))
         })
     });
     let enabled = refused.is_none() && availability.is_some_and(RunNow::enabled);

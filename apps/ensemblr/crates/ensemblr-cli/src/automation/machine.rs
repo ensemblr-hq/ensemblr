@@ -237,17 +237,21 @@ fn state(host: &AutomationHost) -> String {
 /// when the daemon can't say, since this only adds a note to other output.
 pub(super) async fn held_now(client: &Client) -> Option<String> {
     let host = client.automation_host().await.ok()?;
-    let waiting: Vec<&MachineRef> = host.stopping.iter().map(|entry| &entry.machine).collect();
+    let named: Vec<&MachineRef> = if host.turned_away.is_empty() {
+        host.stopping.iter().map(|entry| &entry.machine).collect()
+    } else {
+        host.turned_away.iter().collect()
+    };
     host.held
         .as_ref()
-        .map(|held| held_text(held, host.selected.as_ref(), &waiting))
+        .map(|held| held_text(held, host.selected.as_ref(), &named))
 }
 
 /// One English clause for why a Machine starts nothing.
 pub(super) fn held_text(
     held: &Held,
     selected: Option<&MachineRef>,
-    stopping: &[&MachineRef],
+    about: &[&MachineRef],
 ) -> String {
     match held {
         Held::Elsewhere { .. } => format!(
@@ -258,8 +262,16 @@ pub(super) fn held_text(
             "no Machine is chosen; choose one with `ensemblr automation machine set NAME`"
                 .to_owned()
         }
+        Held::TurnedAway { .. } => {
+            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
+            format!(
+                "{} won't let this Machine in, as happens once it was removed from the Fleet; \
+                 a Machine that is gone for good can be taken out with `ensemblr fleet remove NAME`",
+                names.join(", ")
+            )
+        }
         Held::WaitingFor { .. } => {
-            let names: Vec<String> = stopping.iter().map(|it| visible(&it.name)).collect();
+            let names: Vec<String> = about.iter().map(|it| visible(&it.name)).collect();
             format!("waiting for {} to stop", names.join(", "))
         }
         Held::Unasked => "this Machine asks the Fleet before it starts anything".to_owned(),
@@ -288,11 +300,11 @@ fn refusal(error: ClientError) -> CliError {
             AutomationFailure::Held {
                 held,
                 selected,
-                stopping,
+                machines,
             } => held_text(
                 &held,
                 selected.as_deref(),
-                &stopping.iter().collect::<Vec<_>>(),
+                &machines.iter().collect::<Vec<_>>(),
             ),
             other => other.to_string(),
         }),
@@ -314,13 +326,29 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_turned_away_is_told_by_whom_and_the_way_out() {
+        let by = machine(1, "macbook");
+        let held = Held::TurnedAway {
+            machines: vec![by.key],
+        };
+
+        let says = held_text(&held, None, &[&by]);
+
+        assert!(
+            says.starts_with("macbook won't let this Machine in"),
+            "{says}"
+        );
+        assert!(says.contains("`ensemblr fleet remove NAME`"), "{says}");
+    }
+
+    #[test]
     fn a_refused_choice_says_why_and_names_who_is_waited_for() {
         let busy = AutomationFailure::Held {
             held: Held::WaitingFor {
                 machines: vec![MachineKey([1; 32])],
             },
             selected: Some(Box::new(machine(2, "studio"))),
-            stopping: vec![machine(1, "macbook"), machine(3, "mini")],
+            machines: vec![machine(1, "macbook"), machine(3, "mini")],
         };
         for (failure, says) in [
             (busy, "waiting for macbook, mini to stop"),

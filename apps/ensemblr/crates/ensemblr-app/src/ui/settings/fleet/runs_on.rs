@@ -107,6 +107,14 @@ impl FleetSection {
             .enumerate()
             .map(|(index, waited)| Self::waited(index, &shown, waited, cx))
             .collect();
+        let turned_away = shown
+            .selected
+            .as_ref()
+            .filter(|_| !shown.turned_away.is_empty())
+            .map(|(_, name)| {
+                let why = crate::strings::automations::turned_away(name, &shown.turned_away);
+                warned(why, cx)
+            });
         let older: Vec<AnyElement> = shown
             .older
             .iter()
@@ -123,6 +131,7 @@ impl FleetSection {
                         .then(|| warned(words::STOPPED.get().to_owned(), cx)),
                 )
                 .children(still)
+                .children(turned_away)
                 .children(waiting)
                 .children(older)
                 .children(
@@ -277,6 +286,7 @@ mod tests {
             stopped: false,
             waiting,
             older: Vec::new(),
+            turned_away: Vec::new(),
         };
         let waited = |pick| Waited {
             key: key(3),

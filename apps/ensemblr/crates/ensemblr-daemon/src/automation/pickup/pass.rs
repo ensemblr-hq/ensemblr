@@ -148,7 +148,7 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
     let reading = source::reading(shared, pass.project, &root, &pass.declared.settings).await;
     if let Ok(read) = &reading {
         let name = read.as_ref().map(Reading::name);
-        hold_to(shared, pass, name, &mut done.report)?;
+        hold_to(shared, pass, name.as_deref(), &mut done.report)?;
     }
     let found = ready::find(
         shared,
@@ -183,28 +183,25 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
 fn hold_to(
     shared: &Shared,
     pass: &mut Pass,
-    read: Option<String>,
+    read: Option<&str>,
     report: &mut PickupReport,
 ) -> Result<(), Stop> {
     let moved = store::turn_off_if_moved(
         &mut shared.state.store(),
         pass.project,
         pass.automation,
-        read.as_deref(),
+        read,
     )
     .map_err(store_failed)?;
-    let name = read.clone();
+    let name = read.map(str::to_owned);
     shared
         .automations
         .put_repository(pass.project, PickupRepository::Read { name });
-    if let Some(approved) = moved {
-        let now = read;
-        report
-            .notices
-            .push(PickupNotice::RepositoryChanged { approved, now });
+    if let Some(notice) = moved {
+        report.notices.push(notice);
         return Err(cancelled("the repository its issues are read from changed"));
     }
-    pass.declared.fingerprint.repository = Some(repository_fingerprint(read.as_deref()));
+    pass.declared.fingerprint.repository = Some(repository_fingerprint(read));
     Ok(())
 }
 

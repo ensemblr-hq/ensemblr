@@ -157,6 +157,9 @@ automations-held-asking = まずフリートに確認します。少し待って
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = このマシンはフリートから離脱中です。
 
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines } が { $machine } の接続を受け付けないため、{ $machine } ではオートメーションは開始されません。{ $machine } がフリートから削除されていないか、{ $machines } で確認してください。もう戻らないマシンはフリートから削除できます。
+
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = その間に選択が変わったため、何もしませんでした。
 

@@ -21,10 +21,10 @@ async fn listed(rig: &Rig) -> AutomationList {
 }
 
 /// The repository named `name`, as a list gives it.
-fn read(name: &str) -> Option<PickupRepository> {
-    Some(PickupRepository::Read {
+fn read(name: &str) -> PickupRepository {
+    PickupRepository::Read {
         name: Some(name.to_owned()),
-    })
+    }
 }
 
 /// Gives the clone of `rig` the remote `remote` on GitHub's `repository`, which
@@ -64,7 +64,10 @@ async fn the_repository_shown_is_the_one_the_upstream_remote_is_on() {
     add_remote(&rig, "upstream", "up/stream");
     rig.enable(rig.project, "work").await;
 
-    assert_eq!(listed(&rig).await.repository, read("github.com/up/stream"));
+    assert_eq!(
+        listed(&rig).await.repository,
+        Some(read("github.com/up/stream"))
+    );
     rig.shutdown().await;
 }
 
@@ -77,7 +80,7 @@ async fn the_repository_shown_is_the_one_gh_was_told() {
 
     assert_eq!(
         listed(&rig).await.repository,
-        read("github.com/other/chosen")
+        Some(read("github.com/other/chosen"))
     );
     rig.shutdown().await;
 }
@@ -90,7 +93,7 @@ async fn the_repository_shown_follows_the_remote_the_settings_name() {
     let list = rig.client.refresh_automations(rig.project).await;
     let list = list.unwrap_or_else(|error| panic!("no list: {error}"));
 
-    assert_eq!(list.repository, read("github.com/mirror/demo"));
+    assert_eq!(list.repository, Some(read("github.com/mirror/demo")));
     rig.shutdown().await;
 }
 
@@ -149,7 +152,7 @@ async fn a_repository_changed_since_it_was_shown_is_refused() {
     );
     let list = listed(&rig).await;
     assert_eq!(list.automations[0].state, AutomationState::Off);
-    assert_eq!(list.repository, read("github.com/up/stream"));
+    assert_eq!(list.repository, Some(read("github.com/up/stream")));
     assert_eq!(enable(&rig, &list).await, Ok(()));
     rig.shutdown().await;
 }
@@ -166,7 +169,10 @@ async fn a_gitlab_forks_upstream_is_shown_by_its_path() {
     rig.fixture.gitlab_get("projects/7", &parent.to_string());
     rig.enable(rig.project, "work").await;
 
-    assert_eq!(listed(&rig).await.repository, read("gitlab.com/main/repo"));
+    assert_eq!(
+        listed(&rig).await.repository,
+        Some(read("gitlab.com/main/repo"))
+    );
     rig.shutdown().await;
 }
 

@@ -46,7 +46,7 @@ automation-machines-state-checking = 檢查中
 automation-machines-note-older = 在更新之前，它仍可能執行在那裡開啟的項目。
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = 在它恢復連線之前，不會執行任何項目。
+automation-machines-note-unreached = 此裝置無法連線到它。它那邊可能仍在執行自動化。
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = 它上面沒有這個儲存庫。在那裡建立一個 Workspace 即可複製。

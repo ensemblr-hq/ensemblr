@@ -224,7 +224,7 @@ fn teams_of(terms: &[Value], seen: &Seen) -> Vec<String> {
         let listed = listed.into_iter().flatten().filter_map(Value::as_str);
         listed.map(str::to_owned).collect()
     };
-    let teams = terms.iter().flat_map(|term| {
+    let taken_of = terms.iter().flat_map(|term| {
         if term.get("team").is_some() {
             return ids(term, "/team/id/in");
         }
@@ -235,7 +235,7 @@ fn teams_of(terms: &[Value], seen: &Seen) -> Vec<String> {
             .filter(|held| projects.contains(&held.id));
         taken.flat_map(|held| held.teams.clone()).collect()
     });
-    teams.collect::<BTreeSet<_>>().into_iter().collect()
+    taken_of.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 /// The names `links` carry of teams and projects that none of `accounts` sees,
