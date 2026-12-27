@@ -2,6 +2,7 @@
 //! reaches the daemon when the user sends, steers, queues, closes and
 //! reads, and what the tabs keep meanwhile.
 
+mod auto_draft;
 mod close;
 mod connectors;
 mod create_from;

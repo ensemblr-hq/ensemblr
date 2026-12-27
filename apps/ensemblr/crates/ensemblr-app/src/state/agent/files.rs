@@ -199,7 +199,7 @@ fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Wind
     let (tab, app) = (state.tab(), state.app().clone());
     let TabKey::Session(session) = tab else {
         app.update(cx, |app, cx| {
-            app.chat_mut().drafts.entry(tab).or_default().linked = dirs;
+            app.chat_mut().edit_draft(tab).linked = dirs;
             cx.notify();
         });
         return;
@@ -274,15 +274,17 @@ fn pick(
 }
 
 /// Link Directory…: asks for directories, then links them to
-/// `composer`'s tab.
+/// `composer`'s tab, which is the user's from now
+/// ([`ComposerState::claim`]). Linked directories are on the disk of the
+/// Environment that holds the Workspace, so the picker shows that one's.
+/// `window` shows the picker, in `cx`.
 pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut App) {
     let (app, workspace) = {
         let state = composer.read(cx);
         (state.app().clone(), state.workspace())
     };
-    // Linked directories are on the disk of the Environment that holds the
-    // Workspace, so the picker shows that one's.
     let env = app.read(cx).key(workspace).env;
+    composer.update(cx, ComposerState::claim);
     let what = Pick {
         folders: true,
         files: false,
@@ -302,8 +304,11 @@ pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window
     .detach();
 }
 
-/// Attach Folder…: asks for folders, then attaches them to `composer`.
+/// Attach Folder…: asks for folders, then attaches them to `composer`,
+/// whose tab is the user's from before the picker opens
+/// ([`ComposerState::claim`]). `window` shows the picker, in `cx`.
 pub(crate) fn pick_to_attach(composer: &Entity<ComposerState>, window: &Window, cx: &mut App) {
+    composer.update(cx, ComposerState::claim);
     let composer = composer.clone();
     pick(
         words::PICK_ATTACH.get(),

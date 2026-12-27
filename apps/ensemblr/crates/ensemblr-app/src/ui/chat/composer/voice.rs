@@ -9,6 +9,7 @@ use gpui::{AnyElement, Context, Entity, EntityId, Window};
 
 use super::ComposerView;
 use crate::model::dictation::retry_label;
+use crate::state::chat::composer::ComposerState;
 use crate::state::dictation::{Dictated, DictationModel, Phase};
 
 impl voice::Source for DictationModel {
@@ -85,8 +86,19 @@ fn actions(dictation: &Entity<DictationModel>, owner: EntityId) -> Actions {
 }
 
 impl ComposerView {
-    /// Follows the app's dictation: what this composer started stops when
-    /// it closes, and its words land at the caret.
+    /// Follows the app's dictation: a tab whose composer starts one is the
+    /// user's ([`ComposerState::claim`]), what it started stops when it
+    /// closes, and its words land at the caret.
+    ///
+    /// # Arguments
+    ///
+    /// * `dictation` - the app's dictation.
+    /// * `window` - the composer's window.
+    /// * `cx` - the composer's context.
+    ///
+    /// # Returns
+    ///
+    /// The subscriptions to keep while the composer lives.
     pub(super) fn follow_dictation(
         dictation: &Entity<DictationModel>,
         window: &mut Window,
@@ -98,7 +110,12 @@ impl ComposerView {
             cx.on_release(move |_, cx| {
                 released.update(cx, |dictation, cx| dictation.release(owner, cx));
             }),
-            cx.observe(dictation, |_, _, cx| cx.notify()),
+            cx.observe(dictation, |this, dictation, cx| {
+                if dictation.read(cx).is_owned_by(cx.entity_id()) {
+                    this.state.update(cx, ComposerState::claim);
+                }
+                cx.notify();
+            }),
             cx.subscribe_in(
                 dictation,
                 window,

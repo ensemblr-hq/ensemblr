@@ -87,7 +87,7 @@ impl TabsModel {
         if self.active() == Some(key) {
             match next {
                 Some(next) => self.activate(next, cx),
-                None => self.new_tab(cx),
+                None => self.auto_tab(cx),
             }
         }
         if let TabKey::Session(session) = key {
@@ -140,11 +140,13 @@ impl TabsModel {
     }
 
     /// The daemon refused to close `session`: its tab comes back where it
-    /// was, in front, and `why` is told.
+    /// was, in front, in place of the draft tab closing the last one opened,
+    /// and `why` is told. `cx` is the tabs'.
     fn refused_close(&mut self, session: SessionId, why: String, cx: &mut Context<'_, Self>) {
         let workspace = self.workspace;
         self.app.update(cx, |app, cx| {
             app.chat_mut().closed(workspace, session);
+            app.replace_auto_drafts();
             cx.notify();
         });
         self.activate(TabKey::Session(session), cx);

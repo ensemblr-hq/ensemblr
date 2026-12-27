@@ -43,6 +43,9 @@ review-panel-large = Μεγάλος φάκελος. Ανοίξτε τον για
 # The worktree's first page is on its way.
 review-panel-listing = Φόρτωση λίστας…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = Αυτός ο φάκελος είναι κενός.
+
 # An empty worktree.
 review-panel-empty-worktree = Αυτό το worktree είναι κενό.
 

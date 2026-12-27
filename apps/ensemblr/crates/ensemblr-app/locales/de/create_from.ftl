@@ -110,12 +110,30 @@ create_from-delete-body = { $archived ->
 create_from-delete-blocked-title = { $project } lässt sich noch nicht löschen
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = { $live ->
-        [one] Archivieren Sie zuerst seinen Workspace. Ensemblr löscht ein Repository nur, wenn kein Workspace mehr darin ist.
-       *[other] Archivieren Sie zuerst seine { $live } Workspaces. Ensemblr löscht ein Repository nur, wenn kein Workspace mehr darin ist.
+        [one] Archivieren Sie zuerst seinen Workspace.
+       *[other] Archivieren Sie zuerst seine { $live } Workspaces.
     }
 create_from-delete-locked = { $locked ->
         [one] { $locked } archivierter Workspace darin ist gesperrt. Entsperren oder löschen Sie ihn zuerst im Verlauf.
        *[other] { $locked } archivierte Workspaces darin sind gesperrt. Entsperren oder löschen Sie sie zuerst im Verlauf.
+    }
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr vergisst das Repository auf jedem verbundenen Rechner, der es hat ({ $machines }). Die Ordner bleiben auf dem Datenträger.
+        [one] Ensemblr vergisst das Repository auf jedem verbundenen Rechner, der es hat ({ $machines }) und löscht seinen archivierten Workspace. Die Ordner bleiben auf dem Datenträger.
+       *[other] Ensemblr vergisst das Repository auf jedem verbundenen Rechner, der es hat ({ $machines }) und löscht seine { $archived } archivierten Workspaces. Die Ordner bleiben auf dem Datenträger.
+    }
+create_from-delete-unreachable = { $count ->
+        [one] { $machines } ist nicht erreichbar: Eine Kopie dort bleibt und steht wieder in der Liste, sobald der Rechner zurück ist.
+       *[other] Nicht erreichbar: { $machines }. Kopien dort bleiben und stehen wieder in der Liste, sobald die Rechner zurück sind.
+    }
+create_from-delete-failed = Das Repository konnte auf { $machine } nicht entfernt werden. { $reason }
+create_from-delete-blocked-machines = { $live ->
+        [one] Archivieren Sie zuerst seinen Workspace auf { $machines }.
+       *[other] Archivieren Sie zuerst seine { $live } Workspaces auf { $machines }.
+    }
+create_from-delete-locked-machines = { $locked ->
+        [one] { $locked } archivierter Workspace darin auf { $machines } ist gesperrt. Entsperren oder löschen Sie ihn zuerst im Verlauf.
+       *[other] { $locked } archivierte Workspaces darin auf { $machines } sind gesperrt. Entsperren oder löschen Sie sie zuerst im Verlauf.
     }
 # The delete dialog's red button.
 create_from-delete = Repository löschen

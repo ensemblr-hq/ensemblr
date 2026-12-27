@@ -31,7 +31,9 @@ use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
 impl ComposerState {
-    /// Sends what the field holds, `content`, as `how` says.
+    /// Sends what the field holds, `content`, as `how` says, emptying the
+    /// field, the tray and the draft; a send that may not go says why in the
+    /// strip. `cx` is the composer's.
     pub(crate) fn send(
         &mut self,
         how: SendHow,
@@ -68,7 +70,7 @@ impl ComposerState {
         self.tray.clear();
         let tab = self.tab;
         self.app.update(cx, |app, _| {
-            let draft = app.chat_mut().drafts.entry(tab).or_default();
+            let draft = app.chat_mut().edit_draft(tab);
             draft.message = Message::default();
             draft.cursor = 0;
         });

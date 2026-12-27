@@ -463,3 +463,115 @@ fn each_tab_knows_its_group_and_a_divider_spans_tabs_hidden_between_groups() {
     assert!(!divides((3, false), (5, false)));
     assert!(!divides((0, true), (0, true)));
 }
+
+/// Chat tabs of Workspace 1 whose only tab is the draft Ensemblr opened
+/// itself, number 1.
+fn with_auto_draft() -> ChatTabs {
+    let mut tabs = ChatTabs::default();
+    let entry = tabs.workspaces.entry(workspace_id(1)).or_default();
+    entry.drafts = vec![1];
+    entry.auto = Some(1);
+    entry.active = Some(TabKey::Draft(1));
+    tabs
+}
+
+/// A Store holding `sessions`.
+fn holding(sessions: Vec<SessionSummary>) -> Store {
+    let mut store = Store::default();
+    store.apply(WorkspacesEvent::SessionsChanged(sessions));
+    store
+}
+
+#[test]
+fn sessions_arriving_replace_the_untouched_automatic_draft() {
+    let mut tabs = with_auto_draft();
+    let store = holding(vec![
+        session(3, 1, "b", SessionState::Idle),
+        session(2, 1, "a", SessionState::Idle),
+    ]);
+
+    tabs.replace_auto_drafts(&store);
+
+    assert_eq!(order(&store, &tabs, workspace_id(1)), vec![key(2), key(3)]);
+    assert_eq!(tabs.workspaces[&workspace_id(1)].active, Some(key(2)));
+}
+
+#[test]
+fn a_replaced_draft_that_wasnt_open_leaves_the_open_tab() {
+    let mut tabs = with_auto_draft();
+    let entry = tabs.workspaces.entry(workspace_id(1)).or_default();
+    entry.drafts.push(2);
+    entry.active = Some(TabKey::Draft(2));
+    let store = holding(vec![session(2, 1, "a", SessionState::Idle)]);
+
+    tabs.replace_auto_drafts(&store);
+
+    assert_eq!(tabs.workspaces[&workspace_id(1)].drafts, vec![2]);
+    assert_eq!(
+        tabs.workspaces[&workspace_id(1)].active,
+        Some(TabKey::Draft(2))
+    );
+}
+
+#[test]
+fn a_draft_holding_anything_or_opened_on_purpose_stays() {
+    use ensemblr_core::WorktreeId;
+    use ensemblr_core::modes::SessionModes;
+
+    let store = holding(vec![session(2, 1, "a", SessionState::Idle)]);
+    let touched: [fn(&mut ChatTabs); 9] = [
+        |tabs| tabs.workspaces.get_mut(&workspace_id(1)).unwrap().auto = None,
+        |tabs| draft_1(tabs).message = Message::text("go"),
+        |tabs| draft_1(tabs).model = Some("opus".to_owned()),
+        |tabs| {
+            draft_1(tabs).modes = SessionModes {
+                afk: true,
+                ..SessionModes::default()
+            };
+        },
+        |tabs| draft_1(tabs).linked = vec!["/elsewhere".into()],
+        |tabs| {
+            draft_1(tabs).worktree = Some(WorktreeId::from_uuid(uuid::Uuid::from_u128(5)));
+        },
+        |tabs| {
+            let named = SessionId::from_uuid(uuid::Uuid::from_u128(9));
+            tabs.opening(workspace_id(1), 1, named);
+        },
+        |tabs| {
+            tabs.workspaces
+                .get_mut(&workspace_id(1))
+                .unwrap()
+                .branching
+                .push(1);
+        },
+        |tabs| tabs.keep_unstored(TabKey::Draft(1), Message::default(), "full".to_owned()),
+    ];
+    for (case, touch) in touched.into_iter().enumerate() {
+        let mut tabs = with_auto_draft();
+        touch(&mut tabs);
+        tabs.replace_auto_drafts(&store);
+        assert_eq!(
+            tabs.workspaces[&workspace_id(1)].drafts,
+            vec![1],
+            "case {case}"
+        );
+    }
+}
+
+/// What draft tab 1 holds.
+fn draft_1(tabs: &mut ChatTabs) -> &mut crate::model::chat::draft::Draft {
+    tabs.drafts.entry(TabKey::Draft(1)).or_default()
+}
+
+#[test]
+fn neither_a_sub_agent_nor_a_closed_session_replaces_the_draft() {
+    let store = holding(vec![
+        sub_agent(3, 2, 1, "a", SessionState::Idle),
+        session(2, 1, "b", SessionState::Closed),
+    ]);
+    let mut tabs = with_auto_draft();
+
+    tabs.replace_auto_drafts(&store);
+
+    assert_eq!(tabs.workspaces[&workspace_id(1)].drafts, vec![1]);
+}

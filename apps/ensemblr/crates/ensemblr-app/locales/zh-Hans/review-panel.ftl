@@ -42,6 +42,9 @@ review-panel-large = 文件夹较大，打开后可查看内容。
 # The worktree's first page is on its way.
 review-panel-listing = 正在列出文件…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = 此文件夹为空。
+
 # An empty worktree.
 review-panel-empty-worktree = 此工作树为空。
 

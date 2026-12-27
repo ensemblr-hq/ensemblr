@@ -105,7 +105,21 @@ create_from-delete-body = { $archived ->
 # The delete dialog's title while live Workspaces block it: it says what holds instead of asking what it can't do.
 create_from-delete-blocked-title = 目前無法刪除 { $project }
 # Why a Project with live Workspaces can't be deleted yet.
-create_from-delete-blocked = 請先封存其 { $live } 個工作區。只有沒有剩餘工作區時，Ensemblr 才能刪除儲存庫。
+create_from-delete-blocked = 請先封存其 { $live } 個工作區。
 create_from-delete-locked = 其中有 { $locked } 個已鎖定的封存工作區。請先在歷史記錄中解除鎖定或刪除。
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr 會在所有已連線且有此儲存庫的電腦（{ $machines }）上移除儲存庫的記錄。資料夾會保留在磁碟上。
+       *[other] Ensemblr 會在所有已連線且有此儲存庫的電腦（{ $machines }）上移除儲存庫的記錄，並刪除其中 { $archived } 個已封存的工作區。資料夾會保留在磁碟上。
+    }
+create_from-delete-unreachable = { $count ->
+       *[other] 現在無法連線至 { $machines }，那裡的副本會保留，恢復連線後會重新出現在清單中。
+    }
+create_from-delete-failed = 無法在 { $machine } 上移除此儲存庫。{ $reason }
+create_from-delete-blocked-machines = { $live ->
+       *[other] 請先封存 { $machines } 上的 { $live } 個工作區。
+    }
+create_from-delete-locked-machines = { $locked ->
+       *[other] { $machines } 上有 { $locked } 個已鎖定的封存工作區。請先在歷史記錄中解除鎖定或刪除。
+    }
 # The delete dialog's red button.
 create_from-delete = 刪除儲存庫

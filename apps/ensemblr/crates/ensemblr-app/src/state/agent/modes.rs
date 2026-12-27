@@ -135,7 +135,8 @@ pub(crate) fn toggle(
 /// through the daemon, which decides which may be on and whose summaries
 /// feed shows the result (an answer arriving after a newer change from
 /// another client would show a stale mode); a draft tab's in its draft,
-/// which its first message opens the Session with.
+/// which its first message opens the Session with. `app` holds the draft; a
+/// refusal is said in `window`; `cx` runs the request.
 pub(crate) fn set_mode(
     app: &Entity<AppState>,
     tab: TabKey,
@@ -151,7 +152,7 @@ pub(crate) fn set_mode(
     };
     let TabKey::Session(session) = tab else {
         app.update(cx, |app, cx| {
-            let draft = app.chat_mut().drafts.entry(tab).or_default();
+            let draft = app.chat_mut().edit_draft(tab);
             draft.modes = apply_mode_change(draft.modes, change);
             cx.notify();
         });

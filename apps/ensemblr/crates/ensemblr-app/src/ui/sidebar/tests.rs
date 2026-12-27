@@ -1,3 +1,5 @@
+mod removal;
+
 use ensemblr_client::WorkspacesEvent;
 use gpui::{AppContext as _, Entity, TestAppContext};
 

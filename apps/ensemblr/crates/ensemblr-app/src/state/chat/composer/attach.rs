@@ -230,8 +230,9 @@ impl ComposerState {
     /// Environment. When this composer is gone by then, what was stored,
     /// or why nothing was and the text pasted, goes on to the tab: the task is
     /// detached, as an attachment on its way outlives its composer (a tab switch
-    /// builds a new one). Until the answer the tab counts it as unsent. `cx`
-    /// runs it.
+    /// builds a new one). Until the answer the tab counts it as unsent. The
+    /// user asked, so an automatic draft tab is theirs from now, whatever
+    /// becomes of it. `cx` runs it.
     fn store_sourced(
         &mut self,
         id: SharedString,
@@ -239,6 +240,7 @@ impl ComposerState {
         source: Sourced,
         cx: &mut Context<'_, Self>,
     ) {
+        self.claim(cx);
         let pasted = source.pasted();
         let app = self.app.read(cx);
         let client = app.client_of(app.key(self.workspace)).cloned();

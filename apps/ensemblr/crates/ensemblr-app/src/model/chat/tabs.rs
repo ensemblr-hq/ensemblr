@@ -20,6 +20,7 @@ use unicode_width::UnicodeWidthStr;
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::message::Message;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::SharedString;
@@ -68,6 +69,10 @@ pub(crate) struct WorkspaceTabs {
     pub(crate) active: Option<TabKey>,
     /// Its draft tabs, in the order they were opened (`TabKey::Draft`).
     pub(crate) drafts: Vec<u32>,
+    /// The draft tab Ensemblr opened itself, the Workspace having no tab: a
+    /// Session that arrives takes its place
+    /// ([`ChatTabs::replace_auto_drafts`]).
+    pub(crate) auto: Option<u32>,
     /// Draft tabs whose first message is opening a Session, until the
     /// daemon answers.
     pub(crate) opening: Vec<Opening>,
@@ -92,6 +97,13 @@ pub(crate) struct Opening {
     pub(crate) session: SessionId,
     /// The tab became the Session's.
     pub(crate) adopted: bool,
+}
+
+impl WorkspaceTabs {
+    /// Whether draft tab `draft` is opening or branching a Session.
+    fn busy(&self, draft: u32) -> bool {
+        self.opening.iter().any(|opening| opening.draft == draft) || self.branching.contains(&draft)
+    }
 }
 
 impl ChatTabs {
@@ -177,9 +189,119 @@ impl ChatTabs {
         let Some(TabKey::Draft(draft)) = tabs.active else {
             return None;
         };
-        let busy = tabs.opening.iter().any(|opening| opening.draft == draft)
-            || tabs.branching.contains(&draft);
-        (tabs.drafts.contains(&draft) && !busy).then_some(draft)
+        (tabs.drafts.contains(&draft) && !tabs.busy(draft)).then_some(draft)
+    }
+
+    /// Whether `workspace`'s draft tab `draft` holds nothing to lose: no
+    /// Session on its way, nothing typed, attached, refused or being stored,
+    /// and no model, mode, linked directory or worktree picked.
+    pub(crate) fn is_blank_draft(&self, workspace: WorkspaceId, draft: u32) -> bool {
+        let tab = TabKey::Draft(draft);
+        let busy = self
+            .workspaces
+            .get(&workspace)
+            .is_some_and(|tabs| tabs.busy(draft));
+        !busy
+            && !self.is_storing(tab)
+            && !self.given_back.contains_key(&tab)
+            && !self.unstored.contains_key(&tab)
+            && self.drafts.get(&tab).is_none_or(|held| {
+                held.message.is_blank()
+                    && held.model.is_none()
+                    && held.thinking.is_none()
+                    && held.modes == SessionModes::default()
+                    && held.linked.is_empty()
+                    && held.worktree.is_none()
+            })
+    }
+
+    /// The user acted in `tab`: when it is the draft tab Ensemblr opened on
+    /// its own, it is theirs now, and nothing replaces it.
+    ///
+    /// # Arguments
+    ///
+    /// * `tab` - the tab acted in.
+    pub(crate) fn claim(&mut self, tab: TabKey) {
+        for tabs in self.workspaces.values_mut() {
+            if tabs.auto.map(TabKey::Draft) == Some(tab) {
+                tabs.auto = None;
+            }
+        }
+    }
+
+    /// What `tab` holds unsent, for a write the user asked for: the tab is
+    /// claimed ([`Self::claim`]), so changing something back leaves it
+    /// theirs. The app's own bookkeeping writes `drafts` directly.
+    ///
+    /// # Arguments
+    ///
+    /// * `tab` - the tab written in.
+    ///
+    /// # Returns
+    ///
+    /// Its draft, made when it has none.
+    pub(crate) fn edit_draft(&mut self, tab: TabKey) -> &mut Draft {
+        self.claim(tab);
+        self.drafts.entry(tab).or_default()
+    }
+
+    /// Takes `workspace`'s automatic draft tab away while it is untouched:
+    /// still the app's own ([`Self::claim`]) and blank. The open tab is left
+    /// as it was.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - whose tabs.
+    ///
+    /// # Returns
+    ///
+    /// The draft tab taken; `None` when there is no untouched one.
+    pub(crate) fn drop_untouched(&mut self, workspace: WorkspaceId) -> Option<u32> {
+        let held = self.workspaces.get(&workspace)?;
+        let draft = held.auto.filter(|draft| {
+            held.drafts.contains(draft) && self.is_blank_draft(workspace, *draft)
+        })?;
+        self.discard(TabKey::Draft(draft));
+        let tabs = self.workspaces.get_mut(&workspace)?;
+        tabs.drafts.retain(|kept| *kept != draft);
+        tabs.auto = None;
+        Some(draft)
+    }
+
+    /// Takes away each untouched automatic draft tab
+    /// ([`Self::drop_untouched`]) whose Workspace `store` now holds an open
+    /// root Session in, from whichever client, automation or agent started
+    /// it. The first of them is open instead when the draft tab was. A
+    /// sub-agent alone leaves the draft tab, the one place to type.
+    ///
+    /// # Arguments
+    ///
+    /// * `store` - the Sessions there are.
+    pub(crate) fn replace_auto_drafts(&mut self, store: &Store) {
+        let arrived: Vec<(WorkspaceId, SessionId)> = self
+            .workspaces
+            .iter()
+            .filter(|(_, tabs)| tabs.auto.is_some())
+            .filter_map(|(&workspace, _)| {
+                let (first, _) = tree(store, self, workspace).into_iter().find(|(id, _)| {
+                    store
+                        .sessions
+                        .get(id)
+                        .is_some_and(|session| session.depth == 0)
+                })?;
+                Some((workspace, first))
+            })
+            .collect();
+        for (workspace, first) in arrived {
+            let Some(draft) = self.drop_untouched(workspace) else {
+                continue;
+            };
+            if let Some(tabs) = self.workspaces.get_mut(&workspace)
+                && tabs.active == Some(TabKey::Draft(draft))
+            {
+                tabs.active = Some(TabKey::Session(first));
+            }
+        }
     }
 
     /// Every draft tab whose Session `store` now holds becomes its tab,

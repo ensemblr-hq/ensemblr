@@ -81,3 +81,26 @@ fn a_seed_landing_on_the_blank_draft_leaves_one_tab_after_sending(cx: &mut TestA
     let opened = TabKey::Session(named.lock().unwrap().unwrap());
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));
 }
+
+/// The user's own New chat, opened while the issue's prompt was on its way.
+#[gpui::test]
+fn a_seed_keeps_the_new_chat_the_user_opened(cx: &mut TestAppContext) {
+    let app = super::offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    run(&chat, ChatTabCommand::NewTab, cx);
+    let opened = tab_state(&chat, cx).1.unwrap();
+
+    app.update(cx, |app, cx| {
+        seed_draft(app, workspace_id(1), &seed());
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    let (order, _, _) = tab_state(&chat, cx);
+    assert_eq!(
+        order.len(),
+        2,
+        "the New chat and the seeded draft: {order:?}"
+    );
+    assert!(order.contains(&opened), "{order:?}");
+}

@@ -26,7 +26,9 @@ Each Project has a header in the sidebar. Right-click it to open its menu:
 | **Repository Settings** | Opens the Project's settings. See [Settings, shortcuts and the command palette](settings.md). |
 | **Delete Repository…** | Makes Ensemblr forget the Project. |
 
-Deleting a Project never touches files. The folder and everything in it stay on disk. Ensemblr refuses the deletion while the Project has a live Workspace: archive those first. Archived Workspaces of the Project are removed along with it.
+Deleting a Project never touches files. The folder and everything in it stay on disk. Ensemblr refuses the deletion while the Project has a live Workspace or a locked archived one: archive or unlock those first. Archived Workspaces of the Project are removed along with it.
+
+One deletion removes every clone with the same `origin` on the computers the app is connected to, and their archived Workspaces with them. The dialog won't delete while any of them still has live or locked Workspaces of the repository. A computer that can't be reached keeps it, and it shows in the list again once that computer is back. If removing it fails on one computer, a message names that computer and says why. `ensemblr project remove` removes only the Project you name, on the computer you run it on.
 
 ## Workspaces
 

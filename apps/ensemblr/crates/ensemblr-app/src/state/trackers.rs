@@ -20,7 +20,6 @@ use gpui_component::notification::Notification;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
-use crate::model::chat::TabKey;
 use crate::model::environment::ProjectAt;
 use crate::model::environment_picker::environment_name;
 use crate::model::trackers::{Backlog, Standing, seed_message};
@@ -688,28 +687,20 @@ fn fold_created(
     }
 }
 
-/// Puts `seed` in a new draft tab of `workspace` in `app`, the one it opens
-/// on, in place of the blank draft the tab strip may have opened already: the
-/// daemon tells every client of a new Workspace before it answers, and the
-/// Workspace opens on an empty tab by then.
+/// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
+/// place of the untouched automatic draft the tab strip may have opened
+/// already (`ChatTabs::drop_untouched`): the daemon tells every client of a
+/// new Workspace before it answers, and the Workspace opens on that tab by
+/// then. A tab the user opened or acted in stays.
+///
+/// # Arguments
+///
+/// * `app` - the app.
+/// * `workspace` - the Workspace made.
+/// * `seed` - the issue's prompt and attachments.
 pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
     let chat = app.chat_mut();
-    let tabs = chat.workspaces.entry(workspace).or_default();
-    let (opening, branching) = (&tabs.opening, &tabs.branching);
-    let blank = |number: &u32| {
-        !opening.iter().any(|opening| opening.draft == *number)
-            && !branching.contains(number)
-            && chat
-                .drafts
-                .get(&TabKey::Draft(*number))
-                .is_none_or(|draft| draft.message.is_blank())
-    };
-    let replaced: Vec<u32> = tabs.drafts.iter().copied().filter(blank).collect();
-    tabs.drafts.retain(|number| !replaced.contains(number));
-    for number in replaced {
-        chat.drafts.remove(&TabKey::Draft(number));
-        chat.echoes.remove(&TabKey::Draft(number));
-    }
+    chat.drop_untouched(workspace);
     chat.open_new_session_draft(
         workspace,
         seed_message(&seed.prompt, &seed.attachments),

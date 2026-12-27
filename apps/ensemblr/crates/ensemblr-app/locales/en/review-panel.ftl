@@ -42,6 +42,9 @@ review-panel-large = Large folder. Open to list it.
 # The worktree's first page is on its way.
 review-panel-listing = Listing…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = This folder is empty.
+
 # An empty worktree.
 review-panel-empty-worktree = This worktree is empty.
 

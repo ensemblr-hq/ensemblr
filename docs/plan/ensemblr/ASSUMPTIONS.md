@@ -4811,3 +4811,13 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** Concierge wrote no layout file until something changed, so a user who never changed anything is asked one launch later.
 - **How to undo:** the calls to `invite_to_star` in each app's `ui/main_window/`. The kept round is one optional field of each layout file.
 - **ADR:** 0286.
+
+### 2026-12-27 · The panel opens on Agents, and an automatic chat tab gives way
+
+- **Decision:** the user asked for Agents as the default tab (PS-436), an empty folder that says so (PS-435) and no leftover "New chat" tab (PS-437). Chosen without the user:
+  - An open diff, or a preview of a Workspace file, fetches GitHub's review threads whatever tab the panel is on. They used to come with the old default, Changes.
+  - The draft tab Ensemblr opens itself, also after the last tab is closed, is replaced by an arriving root Session until the user acts in it. Acting means typing, even if the text is cleared again, dictating, sending, attaching, changing the model, thinking level, Plan Mode, AFK or a linked directory, even if undone, or opening the Attach Files, Attach Folder or Link Directory picker, even if cancelled. Changing the Workspace's Permission mode doesn't count. Until then it is replaced only while it holds nothing: no text, attachment, model, mode, linked directory or worktree. A tab opened with New chat stays, also when a Workspace's issue prompt arrives.
+  - A sub-agent's Session alone doesn't replace it.
+- **Why:** nobody asked for the automatic tab, and a tab with anything in it is the user's.
+- **Known limits:** which draft tab is automatic is app state, so it isn't kept across a restart, as draft tabs aren't.
+- **How to undo:** `ChatTabs::replace_auto_drafts`, called where Sessions fold into the app's state, and `#[default]` on `PanelTab`.

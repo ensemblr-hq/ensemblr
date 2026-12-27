@@ -153,6 +153,8 @@ pub(crate) fn more(count: u32) -> String {
 pub(crate) const LARGE: Msg = msg("review-panel-large");
 /// The worktree's first page is on its way.
 pub(crate) const LISTING: Msg = msg("review-panel-listing");
+/// An open folder that holds nothing.
+pub(crate) const EMPTY_FOLDER: Msg = msg("review-panel-empty-folder");
 /// An empty worktree.
 pub(crate) const EMPTY_WORKTREE: Msg = msg("review-panel-empty-worktree");
 

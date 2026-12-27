@@ -48,6 +48,11 @@ pub(crate) enum FileRow {
         /// How deep its entries sit.
         depth: u16,
     },
+    /// An open folder that holds nothing, where its `Loading` row was.
+    Empty {
+        /// How deep its entries would sit.
+        depth: u16,
+    },
 }
 
 /// The tree: what is listed and what is open.
@@ -117,11 +122,16 @@ impl FileTree {
         rows
     }
 
+    /// Pushes `dir`'s rows, `depth` deep, and those of its open folders
+    /// onto `rows`. An empty root pushes none: the tab says that itself.
     fn walk(&self, dir: Option<&RepoPath>, depth: u16, rows: &mut Vec<FileRow>) {
         let Some(listing) = self.listings.get(&dir.cloned()) else {
             rows.push(FileRow::Loading { depth });
             return;
         };
+        if dir.is_some() && listing.entries.is_empty() && listing.more == 0 {
+            rows.push(FileRow::Empty { depth });
+        }
         for entry in &listing.entries {
             let open = entry.kind == DirEntryKind::Directory && self.open.contains(&entry.path);
             rows.push(FileRow::Entry {
@@ -202,6 +212,41 @@ mod tests {
         assert_eq!(tree.listed(Some(&src)), 1);
         assert!(!tree.toggle(&src));
         assert_eq!(tree.rows().len(), 3);
+    }
+
+    #[test]
+    fn an_empty_open_folder_says_so_where_its_listing_was() {
+        let mut tree = FileTree::default();
+        tree.receive(root(), 0);
+        let src = RepoPath::parse("src").unwrap();
+        tree.toggle(&src);
+        let listing = tree.rows();
+        assert_eq!(listing[2], FileRow::Loading { depth: 1 });
+        tree.receive(
+            DirListing {
+                dir: Some(src),
+                entries: Vec::new(),
+                more: 0,
+            },
+            0,
+        );
+        let rows = tree.rows();
+        assert_eq!(rows.len(), listing.len(), "nothing below it moves");
+        assert_eq!(rows[2], FileRow::Empty { depth: 1 });
+    }
+
+    #[test]
+    fn an_empty_root_has_no_row() {
+        let mut tree = FileTree::default();
+        tree.receive(
+            DirListing {
+                dir: None,
+                entries: Vec::new(),
+                more: 0,
+            },
+            0,
+        );
+        assert_eq!(tree.rows(), []);
     }
 
     #[test]

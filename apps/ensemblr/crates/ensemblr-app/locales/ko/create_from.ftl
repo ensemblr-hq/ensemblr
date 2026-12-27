@@ -104,8 +104,22 @@ create_from-delete-body =
 # The delete dialog's title while live Workspaces block it: it says what holds instead of asking what it can't do.
 create_from-delete-blocked-title = 아직 { $project } 프로젝트를 삭제할 수 없어요
 # Why a Project with live Workspaces can't be deleted yet.
-create_from-delete-blocked = 먼저 워크스페이스 { $live }개를 보관해 주세요. 남은 워크스페이스가 없어야 Ensemblr에서 저장소를 삭제할 수 있어요.
+create_from-delete-blocked = 먼저 워크스페이스 { $live }개를 보관해 주세요.
 create_from-delete-locked = 잠긴 보관 워크스페이스가 { $locked }개 있어요. 먼저 기록에서 잠금을 해제하거나 삭제해 주세요.
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr가 저장소가 있는 연결된 모든 컴퓨터({ $machines })에서 제거해요. 폴더는 디스크에 그대로 남아요.
+       *[other] Ensemblr가 저장소가 있는 연결된 모든 컴퓨터({ $machines })에서 제거하고 보관된 워크스페이스 { $archived }개를 삭제해요. 폴더는 디스크에 그대로 남아요.
+    }
+create_from-delete-unreachable = { $count ->
+       *[other] 지금 연결할 수 없는 기기: { $machines }. 그곳의 사본은 남아 있고, 다시 연결되면 목록에 다시 나타나요.
+    }
+create_from-delete-failed = { $machine }에서 저장소를 제거하지 못했어요. { $reason }
+create_from-delete-blocked-machines = { $live ->
+       *[other] 먼저 { $machines }에 있는 워크스페이스 { $live }개를 보관해 주세요.
+    }
+create_from-delete-locked-machines = { $locked ->
+       *[other] { $machines }에 잠긴 보관 워크스페이스가 { $locked }개 있어요. 먼저 기록에서 잠금을 해제하거나 삭제해 주세요.
+    }
 # The delete dialog's red button.
 create_from-delete = 저장소 삭제
 

@@ -43,6 +43,9 @@ review-panel-large = Dossier volumineux. Ouvrez-le pour le lister.
 # The worktree's first page is on its way.
 review-panel-listing = Listage…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = Ce dossier est vide.
+
 # An empty worktree.
 review-panel-empty-worktree = Ce worktree est vide.
 

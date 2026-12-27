@@ -42,6 +42,9 @@ review-panel-large = 大きなフォルダです。開くと一覧表示しま�
 # The worktree's first page is on its way.
 review-panel-listing = 一覧化中…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = このフォルダーは空です。
+
 # An empty worktree.
 review-panel-empty-worktree = このワークツリーは空です。
 

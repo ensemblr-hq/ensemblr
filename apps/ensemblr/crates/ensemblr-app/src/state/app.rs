@@ -864,6 +864,7 @@ mod fixtures;
 mod fold;
 mod notifications;
 mod place;
+mod removal;
 mod request;
 mod switching;
 #[cfg(test)]

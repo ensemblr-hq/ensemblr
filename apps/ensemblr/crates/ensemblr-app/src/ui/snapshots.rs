@@ -34,6 +34,7 @@ mod palette;
 mod pickup;
 mod questions;
 mod repo_settings;
+mod repository_removal;
 mod review;
 mod settings;
 mod settings_scrolled;
@@ -179,6 +180,7 @@ fn scenes() -> Vec<Scene> {
         environments::scenes(),
         move_scenes::scenes(),
         fleet_scenes::scenes(),
+        repository_removal::scenes(),
     ]
     .into_iter()
     .flatten()

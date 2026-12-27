@@ -30,6 +30,34 @@ pub(super) fn files(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
+/// All files with `src` open and `src/ui` open and empty.
+pub(super) fn files_empty_folder(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::AllFiles, w, cx);
+    review.update(cx, |review, cx| {
+        let workspace = workspace_id(fixtures::SELECTED);
+        let Ok(empty) = ensemblr_core::RepoPath::parse("src/ui") else {
+            return;
+        };
+        let listing = ensemblr_client::DirListing {
+            dir: Some(empty.clone()),
+            entries: Vec::new(),
+            more: 0,
+        };
+        review.receive_listing(workspace, listing, 0, cx);
+        review.update_view(
+            workspace,
+            |view| {
+                if let Ok(src) = ensemblr_core::RepoPath::parse("src") {
+                    view.tree.toggle(&src);
+                }
+                view.tree.toggle(&empty);
+            },
+            cx,
+        );
+    });
+    main.into()
+}
+
 /// All files with a root of every kind of file the icons tell apart.
 pub(super) fn files_icons(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::AllFiles, w, cx);

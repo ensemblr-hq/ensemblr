@@ -505,21 +505,27 @@ fn the_checks_feed_follows_the_tab_on_screen(cx: &mut TestAppContext) {
     };
     assert_eq!(
         subscribed_with(&remote.other),
-        Some(json!({"threads": true, "deployment": false})),
-        "the review surface shows threads, not the deployment"
+        Some(json!({"threads": false, "deployment": false})),
+        "the panel opens on Agents, which shows only the band"
     );
 
     review.update(cx, |review, cx| {
-        review.show_tab(PanelTab::Checks, gpui::px(320.), cx);
+        review.show_tab(PanelTab::Changes, gpui::px(320.), cx);
     });
     wait_until(cx, |_| {
         counted(&remote.other, "review", "set_checks_want") == 1
     });
     review.update(cx, |review, cx| {
-        review.show_tab(PanelTab::Agents, gpui::px(320.), cx);
+        review.show_tab(PanelTab::Checks, gpui::px(320.), cx);
     });
     wait_until(cx, |_| {
         counted(&remote.other, "review", "set_checks_want") == 2
+    });
+    review.update(cx, |review, cx| {
+        review.show_tab(PanelTab::Agents, gpui::px(320.), cx);
+    });
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "set_checks_want") == 3
     });
     let last = remote
         .other
@@ -533,6 +539,50 @@ fn the_checks_feed_follows_the_tab_on_screen(cx: &mut TestAppContext) {
         1,
         "a changed want is sent, not a new subscription"
     );
+}
+
+#[gpui::test]
+fn the_checks_feed_wants_threads_behind_a_diff_and_a_workspace_file(cx: &mut TestAppContext) {
+    use crate::state::review::{Preview, ReviewState};
+    use ensemblr_client::FileRef;
+    use ensemblr_core::review::DiffSource;
+
+    let remote = remote(cx);
+    let review = cx.new(|cx| ReviewState::new(remote.app.clone(), cx));
+    remote
+        .app
+        .update(cx, |app, cx| app.select(workspace_id(2), cx));
+    wait_until(cx, |_| {
+        counted(&remote.other, "review", "subscribe_checks") > 0
+    });
+    let path = ensemblr_core::RepoPath::parse("src/lib.rs").expect("a repository path");
+    let diff = Preview::Diff {
+        workspace: workspace_id(2),
+        source: DiffSource::default(),
+        worktree: None,
+        path: path.clone(),
+    };
+    let file = Preview::File {
+        workspace: workspace_id(2),
+        worktree: None,
+        file: FileRef::Workspace { path },
+    };
+    let fronts = [Some(diff), None, Some(file), None];
+
+    for (sent, front) in fronts.into_iter().enumerate() {
+        let threads = front.is_some();
+        review.update(cx, |review, cx| review.set_front(front, cx));
+        wait_until(cx, |_| {
+            counted(&remote.other, "review", "set_checks_want") == sent + 1
+        });
+        let last = remote
+            .other
+            .requests("review")
+            .into_iter()
+            .rfind(|request| request.to_string().contains("set_checks_want"))
+            .and_then(|request| request.pointer("/want").cloned());
+        assert_eq!(last, Some(json!({"threads": threads, "deployment": false})));
+    }
 }
 
 #[gpui::test]

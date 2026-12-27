@@ -295,11 +295,26 @@ impl TabsModel {
 
     /// Opens a new draft tab: it has no Session until its first message.
     pub(crate) fn new_tab(&mut self, cx: &mut Context<'_, Self>) {
+        self.add_tab(false, cx);
+    }
+
+    /// Opens the draft tab a Workspace with no tab gets: nobody asked for
+    /// it, so a Session arriving takes its place
+    /// (`ChatTabs::replace_auto_drafts`).
+    pub(super) fn auto_tab(&mut self, cx: &mut Context<'_, Self>) {
+        self.add_tab(true, cx);
+    }
+
+    /// Opens a new draft tab, `auto` when Ensemblr opens it on its own.
+    fn add_tab(&mut self, auto: bool, cx: &mut Context<'_, Self>) {
         let number = next_draft();
         let workspace = self.workspace;
         self.app.update(cx, |app, _| {
             let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
             tabs.drafts.push(number);
+            if auto {
+                tabs.auto = Some(number);
+            }
         });
         self.order.push(TabKey::Draft(number));
         self.activate(TabKey::Draft(number), cx);
@@ -418,7 +433,10 @@ impl TabsModel {
     }
 
     /// Follows the summaries and `AppState`'s chat tabs: a tab always, the
-    /// one it says is open, its unread cleared while the user sees it.
+    /// one it says is open, its unread cleared while the user sees it. An
+    /// Environment reconnecting, after its Machine or this one slept, lists
+    /// none of its Sessions for a while: the tabs wait for it rather than
+    /// giving way to a new chat. `cx` is the tabs'.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let (order, remembered, arrived, waiting) = {
             let app = self.app.read(cx);
@@ -441,14 +459,11 @@ impl TabsModel {
             });
         }
         if order.is_empty() {
-            // An Environment reconnecting, after its Machine or this one
-            // slept, lists none of its Sessions for a while: the tabs wait
-            // for it rather than giving way to a new chat.
             if waiting && !self.order.is_empty() {
                 return;
             }
             self.order.clear();
-            self.new_tab(cx);
+            self.auto_tab(cx);
             return;
         }
         let current = self.active();

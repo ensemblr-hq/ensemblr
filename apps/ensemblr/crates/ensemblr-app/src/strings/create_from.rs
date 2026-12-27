@@ -186,6 +186,48 @@ pub(crate) fn delete_locked(locked: usize) -> String {
     tr_with("create_from-delete-locked", &[("locked", locked.into())])
 }
 
+/// What deleting a Project with several clones does.
+pub(crate) fn delete_body_machines(machines: &[String], archived: usize) -> String {
+    let args = [
+        ("machines", machines.join(", ").into()),
+        ("archived", archived.into()),
+    ];
+    tr_with("create_from-delete-body-machines", &args)
+}
+
+/// What stays on the computers that can't be reached now.
+pub(crate) fn delete_unreachable(machines: &[String]) -> String {
+    let args = [
+        ("machines", machines.join(", ").into()),
+        ("count", machines.len().into()),
+    ];
+    tr_with("create_from-delete-unreachable", &args)
+}
+
+/// That removing the repository on `machine` failed, and why (`reason`).
+pub(crate) fn delete_failed(machine: &str, reason: &str) -> String {
+    let args = [("machine", machine.into()), ("reason", reason.into())];
+    tr_with("create_from-delete-failed", &args)
+}
+
+/// Why a Project with live Workspaces on `machines` can't be deleted yet.
+pub(crate) fn delete_blocked_machines(live: usize, machines: &[String]) -> String {
+    let args = [
+        ("live", live.into()),
+        ("machines", machines.join(", ").into()),
+    ];
+    tr_with("create_from-delete-blocked-machines", &args)
+}
+
+/// Why a Project with locked Workspaces on `machines` can't be deleted yet.
+pub(crate) fn delete_locked_machines(locked: usize, machines: &[String]) -> String {
+    let args = [
+        ("locked", locked.into()),
+        ("machines", machines.join(", ").into()),
+    ];
+    tr_with("create_from-delete-locked-machines", &args)
+}
+
 /// The delete dialog's red button.
 pub(crate) const DELETE: Msg = msg("create_from-delete");
 
