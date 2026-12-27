@@ -17,7 +17,7 @@ Today only the Concierge Origin may create a Workspace and start an AFK root Orc
 - a message no Concierge Task can take becomes a notification, not a refusal;
 - the CLI covers the new parts.
 
-**The consumer** is ensemblr-factory's `dispatch` command (`node .ensemblr-factory/engine/cli.mjs dispatch --json`), from a separate repository. Each tick it reads `ENSEMBLR_CONTROL_URL` and `ENSEMBLR_CONTROL_TOKEN`, lists the Project's Workspaces and their tabs, claims ready tracker items, creates a Workspace per item and starts an AFK root Orchestrator in it. Those Orchestrators reach the user through `messageConcierge`, which is why part 3 matters with no Concierge app. The consumer validates every answer field it reads, so the names in ADR 0251 are fixed.
+**The consumer** is ensemblr-factory's `dispatch` command (`node .ensemblr-factory/engine/cli.mjs dispatch --json`), from a separate repository. Each tick it reads `ENSEMBLR_CONTROL_URL` and `ENSEMBLR_CONTROL_TOKEN`, lists the Project's Workspaces and their tabs, claims ready tracker items, creates a Workspace per item and starts an AFK root Orchestrator in it. Those Orchestrators reach the user through `messageConcierge`, which is why part 3 matters with no Concierge app. The consumer validates every answer field it reads, so the names in ADR 0251 are fixed. That engine was later dropped for Issue pickup (phase 33), and the factory is now built in (ADR 0284).
 
 ## What each part does
 

@@ -1,4 +1,4 @@
-## Pack addendum: GPUI verifier
+## GPUI verifier
 
 Capture with the pack's script, one run per state:
 

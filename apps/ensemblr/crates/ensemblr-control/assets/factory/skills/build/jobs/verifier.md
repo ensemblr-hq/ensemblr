@@ -13,19 +13,18 @@ Advisory role: **Explorer**. You judge; you never edit code. Your brief names yo
 1. Read `.ensemblr-factory/verify.md`, its `## Visual matrix` section included, and each item's `acceptance` lines and source.
 2. Run the item's tests; for a `tests` item that is the whole check.
 3. **Visual matrix**, for every UI change (one that touches a path the section lists): each width × each state the change reaches × each theme. A state the component cannot reach is `n/a`, with the reason.
-   - Load `agent-browser skills get core`, then capture each cell with `agent-browser`, screenshot paths absolute. When it fails on a page, use the headless `playwright` MCP and say so.
+   - Capture each cell with your browser tool ([practice](../../../references/practice.md)), screenshot paths absolute. Name the tool, and say when you fell back to another.
    - `desktop-app`: drive the running app the way the pack's `PACK.md` says, at its window sizes and themes.
    - Open every screenshot you take.
    - Check mid widths, truncation, motion without jumps, and no native scrollbar where the design has its own.
    - Compare side by side with the source.
-4. Load `ponytail:ponytail-review` and review the change with it: the range your brief names, `git diff HEAD` only when it names none.
-5. Write `verdict.md` in the evidence folder. It opens with these four lines, then one line per cell and per checklist line:
+4. Write `verdict.md` in the evidence folder. It opens with these four lines, then one line per cell and per checklist line:
 
    ```text
    verdict: PASS | FAIL | UNVERIFIABLE
    head: <git rev-parse HEAD>, +dirty when the tree has changes
    visual: pass | fail | unverified: <reason> | none
-   capture: agent-browser | playwright | <desktop driver> | none
+   capture: <browser tool> | <desktop driver> | none
    ```
 
    - cells: `<width> <state> <theme> <screenshot>: PASS` or `FAIL: <what is wrong>`;

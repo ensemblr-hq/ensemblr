@@ -1,6 +1,4 @@
-## Pack addendum: Next.js builder
-
-Load the skills in `PACK.md` for your item before the first edit.
+## Next.js builder
 
 Tailwind:
 

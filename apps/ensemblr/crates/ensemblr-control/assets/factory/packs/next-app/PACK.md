@@ -2,13 +2,7 @@
 
 A Next.js App Router app on Bun: TypeScript, `src/` layout, `@/*` alias, Tailwind v4 (CSS-first, no `tailwind.config.js`), `clsx` and `tailwind-merge` behind `cn()` in `src/lib/utils.ts`, Biome, Vitest, Playwright. No CMS.
 
-## Skills
-
-| Before | Load |
-| --- | --- |
-| Any HTML, CSS or client JavaScript | `modern-web-guidance` |
-| A UI item (`route`, `layout`, `component`) | `design-taste-frontend` |
-| Logic with a test | `tdd` |
+## Before you edit
 
 This Next.js is newer than your training data. Read the matching guide under `node_modules/next/dist/docs/` before you use a Next API.
 
@@ -22,7 +16,7 @@ This Next.js is newer than your training data. Read the matching guide under `no
 | Gates | the `## Gates` table in `AGENTS.md` |
 | One test file | `bunx vitest run <path>` |
 
-A server you start yourself takes the port your brief gives. The `e2e` gate serves on `ENSEMBLR_PORT + 1` and runs in CI only, because Playwright's bundled browsers do not start on NixOS. Locally, check pages with `agent-browser`.
+A server you start yourself takes the port your brief gives. The `e2e` gate serves on `ENSEMBLR_PORT + 1`. It is `local` only when Playwright's browsers start on this machine, else `CI`; check pages with your browser tool either way.
 
 ## Layout
 
@@ -49,6 +43,6 @@ A server you start yourself takes the port your brief gives. The `e2e` gate serv
 
 ## CI
 
-The app's own CI is the only place the `e2e` gate runs.
+The app's own CI always runs the `e2e` gate.
 
 The pack's CI setup installs Bun and Chromium. Playwright builds and serves the app itself, so no job starts a server for it.

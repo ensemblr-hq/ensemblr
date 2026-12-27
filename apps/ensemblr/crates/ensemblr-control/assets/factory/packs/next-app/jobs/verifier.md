@@ -1,8 +1,8 @@
-## Pack addendum: Next.js verifier
+## Next.js verifier
 
-Capture the visual matrix with `agent-browser` against the dev server at the URL or port your brief gives.
+Capture the visual matrix with your browser tool against the dev server at the URL or port your brief gives.
 
-Headless Chrome reports `hover: none`, and Tailwind v4 applies `hover:` styles only under `@media (hover: hover)`. Launch every capture session with this flag, or each `hover` cell equals its `default` cell:
+Headless Chrome reports `hover: none`, and Tailwind v4 applies `hover:` styles only under `@media (hover: hover)`. With `agent-browser`, launch every capture session with this flag, or each `hover` cell equals its `default` cell:
 
 ```sh
 agent-browser --session <name> --args "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4" open <url>

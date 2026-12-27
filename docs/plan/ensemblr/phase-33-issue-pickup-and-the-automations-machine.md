@@ -10,7 +10,7 @@
 
 A repository declares a status or a label and a prompt. On an interval, the daemon opens a Workspace for each issue that carries it and starts an AFK Session there, with no app open and no program of the repository's own. In a Fleet, this and every other automation runs on the one Machine the user selected.
 
-The first consumer is ensemblr-factory, which drops its engine and its own tracker keys. Any repository can use it with any prompt.
+The first consumer is Ensemblr's factory (`/factory:maintain`), which drops its engine and its own tracker keys. Any repository can use it with any prompt.
 
 ADRs 0275 and 0276 have every decision and the reasons. This file says what is built, in which order, and what proves it.
 

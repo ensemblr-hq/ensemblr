@@ -2,14 +2,9 @@
 
 A Rust desktop app on GPUI Kit, with a Nix dev shell (`flake.nix`) and the toolchain pinned in `rust-toolchain.toml`.
 
-## Skills
+## Before you edit
 
-| Before | Load |
-| --- | --- |
-| Setup, a component, state ownership, a public API or a test | `gpui-kit`, and its Coding Guides |
-| Any screen, layout, copy or interaction state | `gpui-kit-design-guides` |
-| Any GPUI code, a build or linking failure | `gpui` |
-| Logic with a test | `tdd` |
+Read the pinned `gpui-kit` crate's source and its docs folder (`~/.cargo/git/checkouts/`), the Coding Guides before you decide where state lives, and the Design Guides before you lay out a screen. Skills for GPUI, where the user has them, are leads: check them against the pinned crate.
 
 ## Commands
 
@@ -30,7 +25,6 @@ A Rust desktop app on GPUI Kit, with a Nix dev shell (`flake.nix`) and the toolc
 ## Rules this stack adds
 
 - `gpui-kit` is pinned to a Git commit because the `driver` feature is not in a crates.io release. Move both entries (dependency and dev-dependency) together, as a change of its own, then run the gates and the capture script.
-- The pin is newer than the versions the `gpui` skill records. Treat its entries as leads and check the crate source.
 - Repeated elements get an `ElementId` from domain data, and elements a test or the driver must find call `.test_support()`.
 - On Linux the driver's `screenshot` command fails (`render_to_image not implemented`). `scripts/capture.sh` takes the pixels instead. Use the driver for input, `find`, theme and size.
 

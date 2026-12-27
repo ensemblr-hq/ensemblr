@@ -4,14 +4,6 @@ auto_run_after_setup = false
 
 [git]
 branch_from = "{{base_branch}}"
-archive_after_merge = true
-delete_local_branch_on_archive = true
-update_base_after_merge = true
-
-[prompts]
-general = "This repo follows the ensemblr-factory repo contract: read AGENTS.md, GLOSSARY.md, docs/adr/ and .ensemblr-factory/verify.md before you change anything. Never add AI attribution to commits or MR bodies."
-code_review = "Review against .ensemblr-factory/verify.md and docs/adr/. Severity: blocker, should, nit."
-create_pr = "Write the body with the pr skill, then humanizer. No AI attribution."
 
 # Issue pickup. `issues` is the ready marker: a status on Linear and Kaneo, a label on GitHub and GitLab.
 # `batch` hands all ready issues, at most 20, to one Session in one Workspace.
@@ -20,12 +12,12 @@ create_pr = "Write the body with the pr skill, then humanizer. No AI attribution
 every = "15m"
 issues = "{{explore_marker}}"
 batch = true
-prompt = "/ensemblr-factory:maintain explore"
+prompt = "/factory:maintain explore"
 
 [automations.implement]
 every = "15m"
 issues = "{{implement_marker}}"
-prompt = "/ensemblr-factory:maintain implement"
+prompt = "/factory:maintain implement"
 
 # Pickup skips a Linear or Kaneo issue outside these.
 [linear]

@@ -25,7 +25,7 @@ For an agent in a child:
 - `ENSEMBLR_WORKSPACE_PATH` is the child's folder and `ENSEMBLR_ROOT_WORKTREE` the root's. Your opening brief names the child, its folder and its branch.
 - You write in your own worktree, and scratch files may also go under the root's `.context/`. A file tool's write anywhere else in the root, or in another child, is refused: report what should change there, and the Orchestrator makes it.
 - Never push, open a pull or merge request or touch the Base branch. Merge the root's branch into yours only when asked to resolve a conflict.
-- Your own `.context/` moves to the root's `.context/worktrees/<child>/` when the child ends.
+- Your own `.context/` is a link to the root's, so what you write there is at the root's path and stays when the child ends. A child that already had a `.context/` of its own keeps it, and it moves to the root's `.context/worktrees/<child>/` when the child ends.
 
 Don't use Claude Code's own `EnterWorktree`: a Session that moves itself leaves Ensemblr judging its paths against the worktree it started in, and Plan Mode and Read only refuse it. Start a sub-agent with `worktree: "new"` instead.
 

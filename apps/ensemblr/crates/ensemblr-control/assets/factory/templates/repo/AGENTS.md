@@ -16,13 +16,13 @@ Each command checks and changes no file. Rows with `local` run on this machine, 
 
 ## Conventions
 
-- `.env.example` lists every environment variable the app reads. Secrets come from Infisical, Ensemblr Secret rows or CI variables, never from a file.
+- `.env.example` lists every environment variable the app reads. Secrets come from Ensemblr or CI variables, never from a file.
 - A dev server binds `${ENSEMBLR_PORT:-<framework default>}`.
-- Commit messages are `<type>: <description>`. Commits and change requests carry no AI attribution.
+- Follow the repository's commit style; without one, `<type>: <description>`.
 
 ## Factory
 
-This repo follows the ensemblr-factory repo contract: pack `{{pack}}`, base branch `{{base_branch}}`.
+This repo follows the repo contract of Ensemblr's factory: pack `{{pack}}`, base branch `{{base_branch}}`.
 
 | File | Holds |
 | --- | --- |
@@ -38,5 +38,5 @@ A `.out-of-scope/` file:
 **Decision:** <one sentence>
 **Why:**
 - <reason>
-**Rejected in:** <item ref or change request>
+**Rejected in:** <item ref or pull request>
 ```

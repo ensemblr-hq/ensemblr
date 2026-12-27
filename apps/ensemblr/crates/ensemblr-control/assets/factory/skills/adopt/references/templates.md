@@ -1,6 +1,6 @@
 # Rendering the repo contract
 
-How `templates/repo/` of this plugin (`${CLAUDE_PLUGIN_ROOT}`) and a pack become the **repo contract** in a target repo. `adopt` and the `build` foundation both write it by hand from this file.
+How `$FACTORY/templates/repo/` and a pack become the **repo contract** in a target repo. `adopt` and the `build` foundation both write it by hand from this file.
 
 Each template lands at the same path in the target. Fill every placeholder; none may be left in the result.
 
@@ -9,7 +9,7 @@ Each template lands at the same path in the target. Fill every placeholder; none
 | Placeholder | In | Value |
 | --- | --- | --- |
 | `{{project_name}}` | `AGENTS.md` | the repo's name |
-| `{{pack}}`, `{{base_branch}}` | `AGENTS.md`, `verify.md`, `settings.toml` | the pack's `id`; the base branch |
+| `{{pack}}`, `{{base_branch}}` | `AGENTS.md`, `settings.toml` | the pack's `id`; the base branch |
 | `{{gates}}` | `AGENTS.md` | one row per gate: ``\| <name> \| `<command>` \| <where> \|``, `<where>` being `local`, `CI` or `local, CI`. Escape a pipe inside a command as `\|` |
 | `{{visual_paths}}`, `{{visual_widths}}`, `{{visual_states}}`, `{{visual_themes}}` | `verify.md` | the pack's `[visual]`, comma-separated, each path in backticks; the paths corrected to where this repo's UI files live |
 | `{{explore_marker}}`, `{{implement_marker}}` | `settings.toml` | the two marker names; unless the user chose others, `Needs triage` and `Ready for agent` |
@@ -43,7 +43,7 @@ Kaneo organization: `<organization id or slug>`
 
 ## Merging into files that exist
 
-An existing value is never overwritten.
+An existing value is never overwritten, except an old factory prompt.
 
 - **`.ensemblr/settings.toml`**: add each key and table that is missing. A key with another value stays, and is a **conflict**. Keep comments and order.
 - **`AGENTS.md`, `GLOSSARY.md`, `verify.md`**: add each missing section. A section that is there stays; add the gates and lines it lacks. An id in `verify.md` keeps its meaning: a pack line whose id is taken gets the next free number.
@@ -57,7 +57,7 @@ Report every conflict as file, key, the value kept and the value proposed. A con
 One file, `.github/workflows/ci.yml` or `.gitlab-ci.yml`, for the gates whose Where holds `CI`:
 
 - one job per gate, named after it, running its command;
-- on change requests and on pushes to the base branch;
+- on pull requests and on pushes to the base branch;
 - each job set up by the pack's snippet: the steps of `ci/github-setup.yml` after `actions/checkout`, or `ci/gitlab-setup.yml` as `default:`. A pack without one: the toolchain and install command the repo's lockfile names;
 - read-only token permissions, and no secret unless a gate cannot run without it.
 

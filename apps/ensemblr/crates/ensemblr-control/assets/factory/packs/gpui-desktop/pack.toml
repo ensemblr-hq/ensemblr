@@ -3,7 +3,6 @@ name = "GPUI desktop app"
 description = "A Rust desktop app on GPUI Kit, with a Nix dev shell."
 item_kinds = ["window", "view", "component", "action", "model", "service"]
 ui_kinds = ["window", "view", "component"]
-required_skills = ["gpui-kit", "gpui-kit-design-guides", "gpui"]
 audit = ["design-guides", "keyboard", "performance"]
 
 [scaffold]
