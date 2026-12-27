@@ -26,9 +26,10 @@ fn side(event: &KeyDownEvent) -> Option<bool> {
 /// How deep `row` sits.
 const fn depth(row: &FileRow) -> u16 {
     match row {
-        FileRow::Entry { depth, .. } | FileRow::More { depth, .. } | FileRow::Loading { depth } => {
-            *depth
-        }
+        FileRow::Entry { depth, .. }
+        | FileRow::More { depth, .. }
+        | FileRow::Loading { depth }
+        | FileRow::Empty { depth } => *depth,
     }
 }
 

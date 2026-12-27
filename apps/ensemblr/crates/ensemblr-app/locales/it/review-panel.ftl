@@ -42,6 +42,9 @@ review-panel-large = Cartella grande. Aprila per elencarne il contenuto.
 # The worktree's first page is on its way.
 review-panel-listing = Elenco in corso…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = Questa cartella è vuota.
+
 # An empty worktree.
 review-panel-empty-worktree = Questo worktree è vuoto.
 

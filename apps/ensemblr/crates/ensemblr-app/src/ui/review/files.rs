@@ -20,6 +20,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 
 use ensemblr_client::{DirEntry, DirEntryKind};
 use ensemblr_core::RepoPath;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::scrollbars;
@@ -107,7 +108,8 @@ impl FilesTab {
     }
 
     /// `row`'s stop, when the keyboard stops on it: every entry and every
-    /// page's "N more" row, never a listing on its way.
+    /// page's "N more" row, never a listing on its way or an empty folder's
+    /// note.
     fn stop(row: &FileRow) -> Option<Stop<'_>> {
         match row {
             FileRow::Entry { entry, .. } => Some(Stop::Path {
@@ -115,7 +117,7 @@ impl FilesTab {
                 file: entry.kind != DirEntryKind::Directory,
             }),
             FileRow::More { dir, .. } => Some(Stop::More(dir.as_ref())),
-            FileRow::Loading { .. } => None,
+            FileRow::Loading { .. } | FileRow::Empty { .. } => None,
         }
     }
 
@@ -304,17 +306,24 @@ impl FilesTab {
                         .reachable_by(&focus)
                         .into_any_element()
                 }
-                FileRow::Loading { depth } => div()
-                    .h(px(parts::ROW))
-                    .pl(px(38. + f32::from(depth) * INDENT))
-                    .flex()
-                    .items_center()
-                    .text_small()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words::LISTING)
-                    .into_any_element(),
+                FileRow::Loading { depth } => Self::note(depth, words::LISTING, cx),
+                FileRow::Empty { depth } => Self::note(depth, words::EMPTY_FOLDER, cx),
             })
             .collect()
+    }
+
+    /// A muted row that only says `text`, `depth` deep: a folder's listing
+    /// on its way, or that it holds nothing.
+    fn note(depth: u16, text: Msg, cx: &App) -> AnyElement {
+        div()
+            .h(px(parts::ROW))
+            .pl(px(38. + f32::from(depth) * INDENT))
+            .flex()
+            .items_center()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+            .into_any_element()
     }
 
     /// An entry's row, `depth` deep, a folder `open` or not, `selected`

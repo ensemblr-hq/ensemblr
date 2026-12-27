@@ -42,6 +42,9 @@ review-panel-large = Большая папка. Откройте, чтобы п�
 # The worktree's first page is on its way.
 review-panel-listing = Составляется список…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = Эта папка пуста.
+
 # An empty worktree.
 review-panel-empty-worktree = Этот worktree пуст.
 

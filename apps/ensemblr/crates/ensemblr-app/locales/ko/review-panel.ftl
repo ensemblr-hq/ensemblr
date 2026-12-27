@@ -42,6 +42,9 @@ review-panel-large = 큰 폴더예요. 열면 목록을 가져와요.
 # The worktree's first page is on its way.
 review-panel-listing = 목록을 가져오는 중…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = 이 폴더는 비어 있어요.
+
 # An empty worktree.
 review-panel-empty-worktree = 이 워크트리는 비어 있어요.
 

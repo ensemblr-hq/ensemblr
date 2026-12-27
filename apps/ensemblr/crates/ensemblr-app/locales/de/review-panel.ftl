@@ -43,6 +43,9 @@ review-panel-large = Großer Ordner. Zum Auflisten öffnen.
 # The worktree's first page is on its way.
 review-panel-listing = Wird aufgelistet…
 
+# An open folder that holds nothing.
+review-panel-empty-folder = Dieser Ordner ist leer.
+
 # An empty worktree.
 review-panel-empty-worktree = Dieser Worktree ist leer.
 

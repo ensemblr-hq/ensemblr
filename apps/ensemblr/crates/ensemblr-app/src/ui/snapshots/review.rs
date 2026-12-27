@@ -39,8 +39,8 @@ use self::dialogs::{
     merge_preparing,
 };
 use self::panels::{
-    agents_working, changes, changes_empty, changes_folders, checks, files, files_icons,
-    missing_worktree,
+    agents_working, changes, changes_empty, changes_folders, checks, files, files_empty_folder,
+    files_icons, missing_worktree,
 };
 use super::{Chromes, Scene, fixtures, scene};
 use crate::model::layout;
@@ -114,6 +114,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("changes-worktree-picker", changes_worktree_picker),
         scene("files-worktree-picker", files_worktree_picker),
         scene("review-files", files),
+        scene("review-files-empty-folder", files_empty_folder),
         scene("review-files-icons", files_icons),
         scene("review-changes", changes),
         scene("review-changes-folders", changes_folders),
