@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use ensemblr_core::message::Message;
-use ensemblr_core::terminal::Input;
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::pr::PrRef;
+use ensemblr_core::terminal::Input;
 use ensemblr_core::{BranchName, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     ARCHIVE_CHECK_REASON, NewSession, PickedUp, Request, Response, StartTerminal, TerminalOp,
@@ -383,7 +383,7 @@ async fn a_finished_batch_is_checked_once_without_starting_newly_marked_issues()
     offered(&fixture, &[(1, "Waiting"), (2, "Todo"), (3, "Todo")]);
 
     fixture.tick(T0 + MINUTE).await;
-    assert!(report_of(&fixture, "triage").await.started.is_empty());
+    assert_eq!(report_of(&fixture, "triage").await.started, []);
     assert!(live(&fixture, picked.workspace));
     assert_eq!(fixture.runs("triage"), 2);
     let view = fixture.view("triage").await;

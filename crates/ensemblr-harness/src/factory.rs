@@ -48,7 +48,10 @@ mod tests {
     fn only_an_opening_bundled_command_is_one() {
         for (text, command) in [
             ("/factory:build", Some("factory:build")),
-            ("  /factory:maintain implement\nnow", Some("factory:maintain")),
+            (
+                "  /factory:maintain implement\nnow",
+                Some("factory:maintain"),
+            ),
             ("/factory:builder", None),
             ("/factory:", None),
             ("/build", None),

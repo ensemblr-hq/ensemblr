@@ -179,30 +179,6 @@ fn disallowed_tools(settings: &SpawnSettings) -> Option<&'static str> {
     }
 }
 
-/// Passes each plugin directory once and leaves an empty list without plugin flags.
-#[test]
-fn every_plugin_directory_gets_its_own_flag() {
-    for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
-        let settings = SpawnSettings {
-            skills: paths.iter().map(std::path::PathBuf::from).collect(),
-            ..SpawnSettings::new("/workspace")
-        };
-        let args = arguments(
-            &settings,
-            SessionStart::new_session(),
-            OptionalFlags {
-                chrome: false,
-                forward_subagent_text: false,
-            },
-        );
-        let plugins: Vec<_> = args
-            .iter()
-            .filter_map(|arg| arg.to_str()?.strip_prefix("--plugin-dir="))
-            .collect();
-        assert_eq!(plugins, paths);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
@@ -530,5 +506,29 @@ mod tests {
                 "--resume-session-at=5704ac0f-51c0-4575-b5ec-ff3a8c43ee1b",
             ]
         );
+    }
+
+    /// Passes each plugin directory once and leaves an empty list without plugin flags.
+    #[test]
+    fn every_plugin_directory_gets_its_own_flag() {
+        for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
+            let settings = SpawnSettings {
+                skills: paths.iter().map(std::path::PathBuf::from).collect(),
+                ..SpawnSettings::new("/workspace")
+            };
+            let args = arguments(
+                &settings,
+                SessionStart::new_session(),
+                OptionalFlags {
+                    chrome: false,
+                    forward_subagent_text: false,
+                },
+            );
+            let plugins: Vec<_> = args
+                .iter()
+                .filter_map(|arg| arg.to_str()?.strip_prefix("--plugin-dir="))
+                .collect();
+            assert_eq!(plugins, paths);
+        }
     }
 }

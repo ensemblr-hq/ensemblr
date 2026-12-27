@@ -150,36 +150,13 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
     }
 }
 
-/// Proves either staging failure leaves the other plugin available.
-#[test]
-fn plugins_stage_independently() {
-    for failed in ["plugin", "factory"] {
-        let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join(failed), "blocked").unwrap();
-        let staged = plugins_at(root.path(), HarnessId::ClaudeCode);
-        assert_eq!(staged.len(), 1);
-        assert!(staged[0].join(".claude-plugin/plugin.json").is_file());
-        assert!(!staged[0].starts_with(root.path().join(failed)));
-    }
-}
-
-/// Proves Pi's derived content gets a separate hash while the other plugin stays identical.
-#[test]
-fn pi_factory_staging_preserves_sibling_paths() {
-    let root = tempfile::tempdir().unwrap();
-    let native = plugins_at(root.path(), HarnessId::ClaudeCode);
-    let pi = plugins_at(root.path(), HarnessId::Pi);
-    assert_eq!(native[0], pi[0]);
-    assert_ne!(native[1], pi[1]);
-    let original = fs::read_to_string(native[1].join("skills/build/SKILL.md")).unwrap();
-    let derived = fs::read_to_string(pi[1].join("skills/build/SKILL.md")).unwrap();
-    assert_ne!(original, derived);
-    assert!(pi[1].join("packs/generic/PACK.md").is_file());
-}
-
 #[cfg(test)]
 mod tests {
-    use super::stage;
+    use std::fs;
+
+    use ensemblr_core::HarnessId;
+
+    use super::{plugins_at, stage};
 
     #[test]
     fn staged_files_land_once_in_a_directory_named_by_their_hash() {
@@ -193,10 +170,10 @@ mod tests {
         assert_eq!(first, again);
         assert_ne!(first, other);
         assert_eq!(
-            std::fs::read_to_string(first.join("skills/x/SKILL.md")).unwrap(),
+            fs::read_to_string(first.join("skills/x/SKILL.md")).unwrap(),
             "two"
         );
-        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(top.path()).unwrap().count(), 2);
     }
 
     #[test]
@@ -217,11 +194,38 @@ mod tests {
 
         let first = staged[0].as_ref().unwrap();
         assert!(staged.iter().all(|one| one.as_ref().ok() == Some(first)));
-        assert_eq!(std::fs::read_to_string(first.join("a.md")).unwrap(), text);
+        assert_eq!(fs::read_to_string(first.join("a.md")).unwrap(), text);
         assert_eq!(
-            std::fs::read_to_string(first.join("skills/x/SKILL.md")).unwrap(),
+            fs::read_to_string(first.join("skills/x/SKILL.md")).unwrap(),
             "two"
         );
-        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(top.path()).unwrap().count(), 1);
+    }
+
+    /// Proves either staging failure leaves the other plugin available.
+    #[test]
+    fn plugins_stage_independently() {
+        for failed in ["plugin", "factory"] {
+            let root = tempfile::tempdir().unwrap();
+            fs::write(root.path().join(failed), "blocked").unwrap();
+            let staged = plugins_at(root.path(), HarnessId::ClaudeCode);
+            assert_eq!(staged.len(), 1);
+            assert!(staged[0].join(".claude-plugin/plugin.json").is_file());
+            assert!(!staged[0].starts_with(root.path().join(failed)));
+        }
+    }
+
+    /// Proves Pi's derived content gets a separate hash while the other plugin stays identical.
+    #[test]
+    fn pi_factory_staging_preserves_sibling_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let native = plugins_at(root.path(), HarnessId::ClaudeCode);
+        let pi = plugins_at(root.path(), HarnessId::Pi);
+        assert_eq!(native[0], pi[0]);
+        assert_ne!(native[1], pi[1]);
+        let original = fs::read_to_string(native[1].join("skills/build/SKILL.md")).unwrap();
+        let derived = fs::read_to_string(pi[1].join("skills/build/SKILL.md")).unwrap();
+        assert_ne!(original, derived);
+        assert!(pi[1].join("packs/generic/PACK.md").is_file());
     }
 }

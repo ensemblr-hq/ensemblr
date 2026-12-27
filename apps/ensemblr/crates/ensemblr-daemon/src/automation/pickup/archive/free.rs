@@ -38,7 +38,10 @@ const QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM queued_messages WHERE session
 /// Whether a later check could still archive `workspace`: no pull or merge
 /// request is on record for it and none of its Sessions holds a second prompt.
 /// Neither clears, unlike a pin, an open window or changed files.
-pub(in crate::automation::pickup) fn could_be_free(shared: &Shared, workspace: WorkspaceId) -> bool {
+pub(in crate::automation::pickup) fn could_be_free(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> bool {
     let sessions = left::sessions_of(shared, workspace);
     unrequested(shared, workspace)
         && shared

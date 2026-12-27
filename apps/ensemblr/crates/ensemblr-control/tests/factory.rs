@@ -1,4 +1,8 @@
 //! Integrity checks for the bundled Factory plugin and its configuration.
+#![expect(
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 
 use std::{
     fs,
@@ -69,10 +73,11 @@ fn factory_configuration_parses() {
             .replace("{{linear_teams}}", "[]")
             .replace("{{linear_projects}}", "[]")
             .replace("{{kaneo_projects}}", "[]");
-        if path.ends_with(".toml") {
+        let extension = Path::new(path).extension();
+        if extension.is_some_and(|kind| kind == "toml") {
             toml::from_str::<toml::Table>(&filled)
                 .unwrap_or_else(|error| panic!("{path}: {error}"));
-        } else if path.ends_with(".json") {
+        } else if extension.is_some_and(|kind| kind == "json") {
             serde_json::from_str::<serde_json::Value>(&filled)
                 .unwrap_or_else(|error| panic!("{path}: {error}"));
         }
@@ -106,7 +111,7 @@ fn resolve(from: &str, target: &str) -> Option<String> {
 fn every_relative_markdown_link_resolves_inside_the_plugin() {
     let mut checked = 0;
     for (path, text) in FILES {
-        if !path.ends_with(".md") {
+        if Path::new(path).extension().is_none_or(|kind| kind != "md") {
             continue;
         }
         for target in text.split("](").skip(1) {

@@ -13,9 +13,12 @@ const REVIEW: &str = "/home/.codex/skills/review/SKILL.md";
 fn translator() -> Translator {
     let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
     translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
-    translator.set_skills(options::skills(&json!({"data": [{"skills": [
-        {"name": "review", "path": REVIEW, "enabled": true, "description": "Reviews"},
-    ]}]}), &[]));
+    translator.set_skills(options::skills(
+        &json!({"data": [{"skills": [
+            {"name": "review", "path": REVIEW, "enabled": true, "description": "Reviews"},
+        ]}]}),
+        &[],
+    ));
     translator
 }
 
@@ -76,10 +79,13 @@ fn factory_commands_send_the_qualified_skill() {
         translator.unavailable_command("/factory:maintain"),
         Some("factory:maintain")
     );
-    translator.set_skills(options::skills(&json!({"data":[{"skills":[
-        {"name":"factory:maintain","path":"/factory/skills/maintain/SKILL.md","enabled":true,
-         "description":"Maintain","allowImplicitInvocation":false}
-    ]}]}), &factory));
+    translator.set_skills(options::skills(
+        &json!({"data":[{"skills":[
+            {"name":"factory:maintain","path":"/factory/skills/maintain/SKILL.md","enabled":true,
+             "description":"Maintain","allowImplicitInvocation":false}
+        ]}]}),
+        &factory,
+    ));
     let text = "/factory:maintain implement https://example.com/1\n\n<context>AFK</context>";
     let sent = input(&translator.user_message(text));
     assert_eq!(sent[0]["text"], text);
@@ -107,9 +113,12 @@ fn factory_commands_send_the_qualified_skill() {
 #[test]
 fn factory_commands_in_pasted_content_are_only_text() {
     let mut translator = translator();
-    translator.set_skills(options::skills(&json!({"data":[{"skills":[
-        {"name":"factory:build","path":"/factory/skills/build/SKILL.md","enabled":true}
-    ]}]}), &[]));
+    translator.set_skills(options::skills(
+        &json!({"data":[{"skills":[
+            {"name":"factory:build","path":"/factory/skills/build/SKILL.md","enabled":true}
+        ]}]}),
+        &[],
+    ));
     let sent = input(&translator.user_message("Explain this:\n/factory:build spec"));
     assert_eq!(sent.as_array().unwrap().len(), 1);
 }

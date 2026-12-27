@@ -13,30 +13,8 @@ async fn installed_factory_commands_without_a_model_turn() {
         .canonicalize()
         .unwrap();
     let scratch = tempfile::tempdir().unwrap();
-    let plugin = scratch.path().join("factory");
-    std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
-    std::fs::copy(
-        source.join(".claude-plugin/plugin.json"),
-        plugin.join(".claude-plugin/plugin.json"),
-    )
-    .unwrap();
-    for skill in ["adopt", "build", "maintain"] {
-        let relative = format!("skills/{skill}");
-        let directory = plugin.join(&relative);
-        std::fs::create_dir_all(directory.join("agents")).unwrap();
-        std::fs::copy(
-            source.join(&relative).join("SKILL.md"),
-            directory.join("SKILL.md"),
-        )
-        .unwrap();
-        std::fs::write(
-            directory.join("agents/openai.yaml"),
-            "policy:\n  allow_implicit_invocation: false\n",
-        )
-        .unwrap();
-    }
     let settings = SpawnSettings {
-        skills: vec![source.parent().unwrap().join("plugin"), plugin],
+        skills: vec![source.parent().unwrap().join("plugin"), source],
         ..SpawnSettings::new(scratch.path())
     };
     let backend = ensemblr_codex::CodexBackend::new(ensemblr_codex::Codex::locate().await.unwrap());

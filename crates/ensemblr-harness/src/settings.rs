@@ -334,21 +334,6 @@ impl fmt::Display for PermissionMode {
     }
 }
 
-/// Keeps every supplied plugin root in caller order, including the empty case.
-#[test]
-fn skill_roots_keep_every_plugin() {
-    let settings = SpawnSettings::new("/workspace");
-    assert_eq!(settings.skill_roots(), Vec::<PathBuf>::new());
-    let settings = SpawnSettings {
-        skills: vec!["/one".into(), "/two".into()],
-        ..settings
-    };
-    assert_eq!(
-        settings.skill_roots(),
-        vec![PathBuf::from("/one/skills"), PathBuf::from("/two/skills")]
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
@@ -410,6 +395,21 @@ mod tests {
         assert_ne!(
             SessionStart::new_session().session_id(),
             SessionStart::new_session().session_id()
+        );
+    }
+
+    /// Keeps every supplied plugin root in caller order, including the empty case.
+    #[test]
+    fn skill_roots_keep_every_plugin() {
+        let settings = SpawnSettings::new("/workspace");
+        assert_eq!(settings.skill_roots(), Vec::<PathBuf>::new());
+        let settings = SpawnSettings {
+            skills: vec!["/one".into(), "/two".into()],
+            ..settings
+        };
+        assert_eq!(
+            settings.skill_roots(),
+            vec![PathBuf::from("/one/skills"), PathBuf::from("/two/skills")]
         );
     }
 }

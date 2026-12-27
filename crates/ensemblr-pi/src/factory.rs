@@ -172,8 +172,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["skill:factory-adopt", "factory:build"]
         );
-        assert_eq!(unavailable("/factory:adopt x", &aliases), Some("factory:adopt"));
-        assert_eq!(unavailable("/factory:maintain", &aliases), Some("factory:maintain"));
+        assert_eq!(
+            unavailable("/factory:adopt x", &aliases),
+            Some("factory:adopt")
+        );
+        assert_eq!(
+            unavailable("/factory:maintain", &aliases),
+            Some("factory:maintain")
+        );
         assert_eq!(unavailable("/factory:build", &aliases), None);
         assert_eq!(unavailable("/skill:factory-adopt", &aliases), None);
     }

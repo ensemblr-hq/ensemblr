@@ -78,7 +78,6 @@ pub use discovery::{
     sort_newest_first,
 };
 pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
-pub use factory::{factory_command, factory_files};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
     BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,
@@ -88,6 +87,7 @@ pub use event::{
     SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
     UserMessage, background_kind, image_note, result_image, starts_subagent,
 };
+pub use factory::{factory_command, factory_files};
 pub use install::{
     INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,
     start_install, without_inherited_ensemblr,

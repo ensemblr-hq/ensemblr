@@ -212,7 +212,10 @@ fn still_marked(shared: &Shared, report: &PickupReport, issues: &[LinkedIssue]) 
 }
 
 /// Every Session `workspace` records, closed chats and sub-agents included.
-pub(in crate::automation::pickup) fn sessions_of(shared: &Shared, workspace: WorkspaceId) -> Vec<SessionId> {
+pub(in crate::automation::pickup) fn sessions_of(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Vec<SessionId> {
     shared
         .state
         .records()

@@ -672,7 +672,7 @@ async fn a_workspace_archived_before_the_next_block_was_brought_forward_still_br
 
     fixture.tick(T0 + 18 * MINUTE).await;
     assert_eq!(fixture.runs("build"), 3);
-    assert!(report_of(&fixture, "build").await.started.is_empty());
+    assert_eq!(report_of(&fixture, "build").await.started, []);
 }
 
 /// Archives the triage Workspace of [`triaged`] as the user does, at once, its

@@ -191,39 +191,10 @@ pub(crate) fn pi_server(server: &Value) -> Option<Value> {
     Some(Value::Object(pi))
 }
 
-/// Passes every skills root as its own CLI option, including the zero-root case.
-#[test]
-fn every_plugin_directory_gets_its_own_skill_flag() {
-    for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
-        let settings = SpawnSettings {
-            skills: paths.iter().map(PathBuf::from).collect(),
-            ..SpawnSettings::new("/workspace")
-        };
-        let args = arguments(
-            &settings,
-            Path::new("/extension.ts"),
-            Path::new("/sessions"),
-            Opening::New(ensemblr_harness::SessionStart::new_session().session_id()),
-        );
-        let roots: Vec<_> = args
-            .windows(2)
-            .filter(|pair| pair[0] == "--skill")
-            .map(|pair| pair[1].to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            roots,
-            paths
-                .iter()
-                .map(|path| format!("{path}/skills"))
-                .collect::<Vec<_>>()
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use ensemblr_base::{SessionId, ThinkingLevel};
     use ensemblr_harness::SpawnSettings;
@@ -424,5 +395,34 @@ mod tests {
         assert_eq!(made, directory);
         assert_eq!(again, directory);
         assert!(directory.is_dir());
+    }
+
+    /// Passes every skills root as its own CLI option, including the zero-root case.
+    #[test]
+    fn every_plugin_directory_gets_its_own_skill_flag() {
+        for paths in [vec![], vec!["/one"], vec!["/one", "/two"]] {
+            let settings = SpawnSettings {
+                skills: paths.iter().map(PathBuf::from).collect(),
+                ..SpawnSettings::new("/workspace")
+            };
+            let args = arguments(
+                &settings,
+                Path::new("/extension.ts"),
+                Path::new("/sessions"),
+                Opening::New(ensemblr_harness::SessionStart::new_session().session_id()),
+            );
+            let roots: Vec<_> = args
+                .windows(2)
+                .filter(|pair| pair[0] == "--skill")
+                .map(|pair| pair[1].to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(
+                roots,
+                paths
+                    .iter()
+                    .map(|path| format!("{path}/skills"))
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 }

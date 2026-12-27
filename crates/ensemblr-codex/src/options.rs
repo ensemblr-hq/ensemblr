@@ -258,9 +258,7 @@ mod tests {
 
     #[test]
     fn a_bundled_command_is_only_its_staged_skill() {
-        let skill = |name: &str, path: &str| {
-            json!({"name": name, "path": path, "enabled": true, "description": "d"})
-        };
+        let skill = |name: &str, path: &str| json!({"name": name, "path": path, "enabled": true, "description": "d"});
         let answer = json!({"data": [{"skills": [
             skill("factory:maintain", "/theirs/maintain/SKILL.md"),
             skill("factory:maintain", "/staged/maintain/SKILL.md"),

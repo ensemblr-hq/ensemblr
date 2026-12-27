@@ -16,8 +16,8 @@ use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use self::left::Left;
 pub(super) use self::free::could_be_free;
+use self::left::Left;
 pub(super) use self::left::sessions_of;
 use crate::automation::permit::permit;
 use crate::fleet::runner;

@@ -2,8 +2,8 @@
 //! dialog, the ready marker's menu and a run's record. Tracker, forge and
 //! branch names are arguments, never translated.
 
-use ensemblr_client::{ARCHIVE_CHECK_REASON, PickupNotice};
 use ensemblr_client::integrations::SourceProblem;
+use ensemblr_client::{ARCHIVE_CHECK_REASON, PickupNotice};
 use ensemblr_core::automation::pickup::BATCH_MAX;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::IssueSource;

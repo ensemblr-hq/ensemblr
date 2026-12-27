@@ -19,8 +19,8 @@ use ensemblr_core::{
     AutomationName, AutomationRunId, ProjectId, SessionId, Source, Tracker, WorkspaceId,
 };
 use ensemblr_protocol::{
-    ARCHIVE_CHECK_REASON,    Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue, PickupNotice, PickupReport,
-    PickupRepository, RunOutcome, StartProblem,
+    ARCHIVE_CHECK_REASON, Failure, LeftOutReason, PickedUp, PickedUpState, PickupIssue,
+    PickupNotice, PickupReport, PickupRepository, RunOutcome, StartProblem,
 };
 use rusqlite::Transaction;
 

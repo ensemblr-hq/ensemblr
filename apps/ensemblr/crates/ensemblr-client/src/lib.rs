@@ -82,6 +82,12 @@ pub use ensemblr_protocol::start::StartRefusal;
 #[cfg(feature = "test-support")]
 pub use ensemblr_protocol::testing;
 pub use ensemblr_protocol::{
+    ARCHIVE_CHECK_REASON, AutomationFailure, AutomationHost, AutomationList, AutomationRunView,
+    AutomationView, LeftOut, LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue,
+    PickupLinks, PickupNotice, PickupReport, PickupRepository, PickupStatus, RunOutcome,
+    StartProblem, Stopping,
+};
+pub use ensemblr_protocol::{
     ActivityBrief, BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask,
     BackgroundTaskView, GoalCapability, GoalChange, GoalStatus, GoalView, LiveStatus,
     SessionActivity, SessionCapabilities, StopProblem, TaskUsage,
@@ -101,11 +107,6 @@ pub use ensemblr_protocol::{
     SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView, SetupState,
     SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
-};
-pub use ensemblr_protocol::{
-    ARCHIVE_CHECK_REASON, AutomationFailure, AutomationHost, AutomationList, AutomationRunView, AutomationView, LeftOut,
-    LeftOutReason, MachineRef, PickedUp, PickedUpState, PickupIssue, PickupLinks, PickupNotice,
-    PickupReport, PickupRepository, PickupStatus, RunOutcome, StartProblem, Stopping,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,
