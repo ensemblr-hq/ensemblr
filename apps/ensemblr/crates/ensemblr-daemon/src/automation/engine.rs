@@ -329,7 +329,7 @@ async fn project_tick(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: 
 
 /// What `project`'s pickups ask of its tick at `now`, past its intervals: the
 /// archives of the Workspaces they are done with, which a tick that `wait`s
-/// sees through, then the run a Session brings forward.
+/// sees through, then the run a Session brings forward and its own archive check.
 async fn follow_up(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: bool) {
     for archive in pickup::archive_unmarked(shared, project) {
         if wait {
@@ -339,6 +339,7 @@ async fn follow_up(shared: &Arc<Shared>, project: ProjectId, now: i64, wait: boo
         }
     }
     bring_forward(shared, project, now).await;
+    check_finished(shared, project, now).await;
 }
 
 /// Runs, before its interval, the first pickup block of `project` for which
@@ -360,6 +361,53 @@ async fn bring_forward(shared: &Arc<Shared>, project: ProjectId, now: i64) {
         if let Some(run) = fire(shared, project, name, Mode::HandOver { ran }, now).await {
             run_over(shared, project, run).await;
             return;
+        }
+    }
+}
+
+/// Runs each idle, approved pickup's archive check once after its own Session
+/// ends, using the latest run to consume that end without moving its interval.
+async fn check_finished(shared: &Arc<Shared>, project: ProjectId, now: i64) {
+    let Some(facts) = facts(shared, project).filter(|facts| !facts.busy) else {
+        return;
+    };
+    let latest = match store::latest(&shared.state.store(), project) {
+        Ok(latest) => latest,
+        Err(error) => {
+            tracing::warn!(%project, %error, "couldn't read the latest runs for archive checks");
+            return;
+        }
+    };
+    for name in facts.enabled.keys().copied() {
+        let Some(declared) = shared.automations.cached(shared, project).declared else {
+            continue;
+        };
+        let Some(block) = declared.get(&name) else {
+            continue;
+        };
+        if !matches!(block.action, Action::Pickup { .. })
+            || !facts.enabled[&name]
+                .approves(block.action.fingerprint(&links::picked(shared, project)))
+        {
+            continue;
+        }
+        let Some(latest) = latest.get(&name) else {
+            continue;
+        };
+        let since = facts.enabled[&name].since(facts.fired.get(&name).copied());
+        if !pickup::stopped_here(shared, project, name, latest, now) {
+            continue;
+        }
+        if let Some(run) = fire(
+            shared,
+            project,
+            name,
+            Mode::ArchiveCheck { ran: since },
+            now,
+        )
+        .await
+        {
+            run_over(shared, project, run).await;
         }
     }
 }

@@ -47,6 +47,11 @@ pub(crate) enum Mode {
     },
     /// The user pressed Run now.
     RunNow,
+    /// A stopped pickup's own block reads without starting or moving its interval.
+    ArchiveCheck {
+        /// The unchanged last-fired time.
+        ran: i64,
+    },
 }
 
 impl Mode {
@@ -54,7 +59,7 @@ impl Mode {
     const fn cause(self) -> Cause {
         match self {
             Self::Interval { cause, .. } => cause,
-            Self::HandOver { .. } => Cause::Interval,
+            Self::HandOver { .. } | Self::ArchiveCheck { .. } => Cause::Interval,
             Self::RunNow => Cause::RunNow,
         }
     }
@@ -132,6 +137,11 @@ pub(crate) async fn start(
     let gate = shared.automations.gate(project);
     let _held = gate.lock().await;
     let since = admitted(shared, project, automation, mode, now)?;
+    let fired_at = if matches!(mode, Mode::ArchiveCheck { .. }) {
+        since
+    } else {
+        now
+    };
     let fetched = fetch::refresh(shared, project).await;
     let _turn = runner::turn(shared).await.map_err(Refused::Held)?;
     if let Err(error) = fetched {
@@ -152,15 +162,21 @@ pub(crate) async fn start(
     };
     match verified {
         Verified::Command { command, timeout } => {
-            record(shared, project, &run, now)?;
+            record(shared, project, &run, fired_at)?;
             queue(shared, project, &run, (command, timeout), now)
         }
         Verified::Pickup(declared) => {
             run.outcome = RunOutcome::Running;
             run.started_at = Some(now);
             run.pickup = Some(pickup::report::empty(&declared.issues));
-            record(shared, project, &run, now)?;
-            pickup::begin(shared, project, &run, *declared);
+            record(shared, project, &run, fired_at)?;
+            pickup::begin(
+                shared,
+                project,
+                &run,
+                *declared,
+                matches!(mode, Mode::ArchiveCheck { .. }),
+            );
             view::push(shared, project);
             Ok(run)
         }
@@ -201,7 +217,7 @@ fn admitted(
     let fired = store::last_fired(&shared.state.store(), project).map_err(logged)?;
     let since = approved.since(fired.get(&automation).copied());
     let known = shared.automations.cached(shared, project).declared;
-    if matches!(mode, Mode::HandOver { ran } if ran != since) {
+    if matches!(mode, Mode::HandOver { ran } | Mode::ArchiveCheck { ran } if ran != since) {
         return Err(Refused::NotDue);
     }
     if matches!(mode, Mode::Interval { .. })
@@ -252,9 +268,14 @@ fn verified(
         .map(|declared| declared.action.fingerprint(&picked));
     let approved = permit(shared, project, automation, fingerprint)?;
     let declared = declared.ok_or(Refused::Unknown)?;
+    if matches!(mode, Mode::ArchiveCheck { .. })
+        && !matches!(declared.action, Action::Pickup { .. })
+    {
+        return Err(Refused::Changed);
+    }
     let cause = match mode {
         Mode::RunNow => Cause::RunNow,
-        Mode::HandOver { .. } => Cause::Interval,
+        Mode::HandOver { .. } | Mode::ArchiveCheck { .. } => Cause::Interval,
         Mode::Interval { .. } => due(declared.every, since, now).ok_or(Refused::NotDue)?,
     };
     let verified = match declared.action {
@@ -401,7 +422,11 @@ pub(super) fn fetch_failed(
         reason: Some(error.0.clone()),
         pickup: None,
     };
-    if let Err(refused) = record(shared, project, &run, now) {
+    let fired_at = match mode {
+        Mode::ArchiveCheck { ran } => ran,
+        _ => now,
+    };
+    if let Err(refused) = record(shared, project, &run, fired_at) {
         return refused;
     }
     view::push(shared, project);

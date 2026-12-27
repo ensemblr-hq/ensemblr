@@ -2,7 +2,7 @@
 
 - Linear: to be filed
 - Depends on: [phase 33](phase-33-issue-pickup-and-the-automations-machine.md)
-- ADRs: 0284, with 0275, 0281 and 0283
+- ADRs: 0284 and 0285, with 0275, 0281 and 0283
 - Crates: `ensemblr-control`, `ensemblr-harness`, `ensemblr-pi`, `ensemblr-daemon`, `ensemblr-policy`, `ensemblr-app`
 - Protocol and store: unchanged.
 
@@ -13,6 +13,7 @@ A user or an Issue pickup types `/factory:maintain`, `/factory:build` or `/facto
 ## What each part does
 
 - **The assets.** The factory's skills, packs and templates in `ensemblr-control/assets/factory/`, adapted so that they stand on their own and contradict no rule of Ensemblr's.
+- **Archive.** A finished pickup gets one read-only archive check before its next interval, with every ADR 0283 guard retained (ADR 0285).
 - **Staging.** A Session gets two plugin folders.
 - **The command.** `/factory:<skill>` resolves on every Harness, goes first on every turn, and the composer offers the three commands before a Session starts.
 

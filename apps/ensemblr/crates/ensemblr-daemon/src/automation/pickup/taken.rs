@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use ensemblr_core::automation::pickup::marks;
 use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
-use ensemblr_protocol::{PickedUpState, SessionState};
+use ensemblr_protocol::{AutomationRunView, PickedUpState, SessionState};
 
 use super::report::{self, Kept};
 use super::{PickedSession, at_work, hold, issues_of, picked_sessions, sessions_picked};
@@ -143,5 +143,29 @@ pub(in crate::automation) fn stopped_elsewhere(
             .hub
             .session(picked.session)
             .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }))
+    })
+}
+
+/// Whether an own live pickup Session stopped successfully after the newest
+/// `run` of `automation` in `project` and by `now`. A run in the same
+/// millisecond cannot prove it began after the end, so still earns a check.
+pub(in crate::automation) fn stopped_here(
+    shared: &Shared,
+    project: ProjectId,
+    automation: AutomationName,
+    run: &AutomationRunView,
+    now: i64,
+) -> bool {
+    picked_sessions(shared).iter().any(|picked| {
+        picked.by.project == project
+            && picked.by.automation == automation
+            && conversation::ended_at(shared, picked.session)
+                .is_some_and(|ended| run.queued_at <= ended && ended < now)
+            && !at_work(shared, picked.session)
+            && shared
+                .live
+                .hub
+                .session(picked.session)
+                .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }))
     })
 }

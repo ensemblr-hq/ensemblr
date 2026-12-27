@@ -64,6 +64,8 @@ pub(super) struct Pass {
     pub(super) run: AutomationRunId,
     /// The block it runs.
     pub(super) declared: Declared,
+    /// Whether this pass may only read for an archive.
+    pub(super) check_only: bool,
 }
 
 /// Why a pass ended before it was through its issues.
@@ -117,7 +119,10 @@ pub(super) async fn run(shared: &Arc<Shared>, mut pass: Pass) {
         started_at: None,
         finished_at: shared.automations.now(),
         exit_code: None,
-        reason,
+        reason: reason.or_else(|| {
+            pass.check_only
+                .then(|| "Archive check; new issues wait for the interval".to_owned())
+        }),
     };
     {
         let mut store = shared.state.store();
@@ -141,7 +146,8 @@ fn outcome(stopped: Result<(), Stop>, failed: Option<String>) -> (RunOutcome, Op
     }
 }
 
-/// Finds the ready issues and starts them, filling in `done`.
+/// Finds the ready issues, filling in `done`, and starts them unless `pass`
+/// only checks for archive. A check has no places for new starts.
 ///
 /// # Errors
 ///
@@ -175,6 +181,10 @@ async fn work(shared: &Arc<Shared>, pass: &mut Pass, done: &mut Done) -> Result<
     }
     done.report.notices.extend(found.notices);
     let issues = free(shared, pass, found.issues, &mut done.report)?;
+    if pass.check_only {
+        over_limit(&mut done.report, issues.iter().map(named));
+        return Ok(());
+    }
     start(shared, pass, &picked, issues, done).await
 }
 

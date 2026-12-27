@@ -220,6 +220,7 @@ async fn a_follow_up_to_a_sub_agent_keeps_the_workspace() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+/// An archive failure is attempted once even after prompt completion checks.
 async fn an_archive_that_failed_is_not_tried_again() {
     let settings = format!("{TWO}\n[scripts]\narchive = \"echo ran >> ../archive-runs\"\n");
     let fixture = picking_the_script(&settings).await;
@@ -234,6 +235,7 @@ async fn an_archive_that_failed_is_not_tried_again() {
     fixture.tick(T0 + 2 * MINUTE).await;
     let build = report_of(&fixture, "build").await.started[0].clone();
     turn_over(&fixture, build.session).await;
+    show(&fixture, Some(triage.workspace));
     fixture.tick(T0 + 3 * MINUTE).await;
     fixture.wait_ended("triage").await;
     let runs = fixture.shared.state.records().workspaces[&triage.workspace]
@@ -242,6 +244,7 @@ async fn an_archive_that_failed_is_not_tried_again() {
         .with_file_name("archive-runs");
     let kept = crate::root::places(&fixture.shared).archived_contexts();
     std::fs::write(kept, "in the way").unwrap();
+    show(&fixture, None);
 
     fixture.tick(T0 + 4 * MINUTE).await;
     fixture.tick(T0 + 5 * MINUTE).await;
@@ -354,4 +357,60 @@ async fn a_send_the_archive_waits_for_keeps_the_workspace() {
 
     assert!(matches!(answer, Ok(Response::Sent { .. })), "{answer:?}");
     assert!(handed.live(handed.triage));
+}
+
+/// A batch keeps its marked issue, and a new issue waits for the unchanged interval.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_batch_is_checked_once_without_starting_newly_marked_issues() {
+    use super::pickup_handover::live;
+
+    let settings = "[automations.triage]\nevery = \"15m\"\nissues = \"Todo\"\nprompt = \"/triage\"\nbatch = true\n";
+    let fixture = picking_the_script(settings).await;
+    fixture.enable_declared("triage").await;
+    offered(&fixture, &[(1, "Todo"), (2, "Todo")]);
+    let report = run_to_end(&fixture, "triage").await;
+    let picked = &report.started[0];
+    turn_over(&fixture, picked.session).await;
+    offered(&fixture, &[(1, "Waiting"), (2, "Todo"), (3, "Todo")]);
+
+    fixture.tick(T0 + MINUTE).await;
+    assert!(report_of(&fixture, "triage").await.started.is_empty());
+    assert!(live(&fixture, picked.workspace));
+    assert_eq!(fixture.runs("triage"), 2);
+    let view = fixture.view("triage").await;
+    assert_eq!(view.last_fired_at, Some(T0));
+    assert_eq!(view.next_due_at, Some(T0 + 15 * MINUTE));
+    fixture.tick(T0 + 2 * MINUTE).await;
+    assert_eq!(fixture.runs("triage"), 2);
+    assert_eq!(fixture.shared.state.records().workspaces.len(), 1);
+    fixture.tick(T0 + 15 * MINUTE).await;
+    assert_eq!(report_of(&fixture, "triage").await.started.len(), 1);
+    assert_eq!(fixture.runs("triage"), 3);
+}
+
+/// A finished batch leaves the Board promptly when all its issues moved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_batch_is_archived_two_ticks_after_its_session_ends() {
+    use super::pickup_handover::live;
+
+    let settings = "[automations.triage]\nevery = \"15m\"\nissues = \"Todo\"\nprompt = \"/triage\"\nbatch = true\n";
+    let fixture = picking_the_script(settings).await;
+    fixture.enable_declared("triage").await;
+    offered(&fixture, &[(1, "Todo"), (2, "Todo")]);
+    let report = run_to_end(&fixture, "triage").await;
+    let picked = &report.started[0];
+    turn_over(&fixture, picked.session).await;
+    offered(&fixture, &[(1, "Waiting"), (2, "Waiting"), (3, "Todo")]);
+
+    fixture.tick(T0 + MINUTE).await;
+    let check = report_of(&fixture, "triage").await;
+    assert!(check.started.is_empty());
+    assert_eq!(check.left_out.len(), 1);
+    fixture.tick(T0 + 2 * MINUTE).await;
+    assert!(!live(&fixture, picked.workspace));
+    assert_eq!(fixture.runs("triage"), 2);
+    assert_eq!(
+        fixture.view("triage").await.next_due_at,
+        Some(T0 + 15 * MINUTE)
+    );
 }

@@ -92,7 +92,7 @@ No state fits: leave the issue where it is and say so in the comment.
 One per issue and run, short and plain. An `explore` comment starts with its heading, which is how a later run finds it:
 
 - **`## Triage: ready`**: what the change is, in a sentence or two; `### Acceptance criteria`, one `- [ ]` line each; `### Assumptions`, when there are any; for a master's sub-issue, "Built with <master's URL>."
-- **`## Triage: needs a person`**: what you found; `### Questions`, each with its options and the one you recommend; then "To triage again: answer here and set `<explore marker>`. If nothing starts, archive the triage Workspace." Ensemblr archives that Workspace once a later run of the pickup finds none of its issues marked; set sooner, the old Workspace still holds the issue.
+- **`## Triage: needs a person`**: what you found; `### Questions`, each with its options and the one you recommend; then "To triage again: answer here and set `<explore marker>`. If nothing starts, archive the triage Workspace." After the Session stops without failing, Ensemblr checks once at the next tick and archives that Workspace at the following tick if none of its issues is marked and every archive guard holds; set sooner, the old Workspace still holds the issue.
 - **`## Triage: duplicate`**: the issue it repeats and why they are the same. Closing it is the user's.
 - **`## Triage: out of scope`**: the `.out-of-scope/` file and its decision. Closing it is the user's.
 - **`## Blocked`**: the reason, and what would unblock it.
