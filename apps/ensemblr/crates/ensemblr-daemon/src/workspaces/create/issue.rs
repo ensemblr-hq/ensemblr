@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::settings::RepoSettings;
-use ensemblr_core::{ProjectId, Source, WorkspaceId, layers};
+use ensemblr_core::{ProjectId, Source, WorkspaceId, layers, naming};
 use ensemblr_protocol::Failure;
 
 use super::{Unheld, finish, make, planned, project_place, resolve};
@@ -26,6 +26,7 @@ pub(crate) struct PickupWorkspace<'a> {
     pub(crate) issues: Vec<LinkedIssue>,
     /// What names it and its branch provisionally. Git quotes a branch it
     /// can't rename to, which is logged, so this holds nothing of the title.
+    /// A batch's Workspace adds its folder's name (ADR 0290).
     pub(crate) name_from: String,
     /// The committed settings that name its remote and its Base branch: the
     /// verified ones, never the checkout's.
@@ -68,6 +69,9 @@ impl From<Failure> for Unmade {
 /// Makes `new` as any Workspace is made. Its `unheld` is asked before git runs,
 /// under the Project's lock, and again where the Workspace is recorded.
 ///
+/// Every batch of a block starts from the same name, so each adds its folder's,
+/// which no other Workspace of the Project has, an archived one included.
+///
 /// # Arguments
 ///
 /// * `shared` - the daemon's state.
@@ -96,6 +100,7 @@ pub(crate) async fn create_for_pickup(
     let layers = settings::layer_data(shared, project, committed.clone())?;
     let configured = layers::remote(&layers.layers());
     let remote = base::remote(&shared.config, &root, configured).await?;
+    let batch = !issues.is_empty();
     let resolved = resolve::found(source, issues, name_from);
     let mut plan = planned(shared, &root, layers, remote, None, (None, None), resolved).await?;
     let made = {
@@ -105,6 +110,9 @@ pub(crate) async fn create_for_pickup(
         unheld(shared)?;
         make(shared, (id, project), &root, &slug, &mut plan).await?
     };
+    if batch {
+        plan.prompt = plan.prompt.map(|name| naming::beside(&name, &made.slug));
+    }
     #[cfg(test)]
     crate::workspaces::pause::pause_for_test(shared, crate::workspaces::pause::PauseAt::AfterMake)
         .await;

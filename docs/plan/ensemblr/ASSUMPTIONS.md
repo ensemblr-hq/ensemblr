@@ -4831,3 +4831,15 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** messages recorded before this change keep their links.
 - **How to undo:** `first_message` in the daemon's `automation/pickup/pass.rs`, and `argument` in `sessions/opening.rs`.
 - **ADR:** 0288.
+
+### 2026-12-28 · A pickup's Workspace gets a name of its own
+
+- **Decision:** the user asked for a unique branch name for each `explore` Workspace, and for a proper name in place of the ticket on an `implement` one. Chosen without the user:
+  - What makes a batch's name unique is the composer its folder is named after.
+  - The agent of `implement` picks the name once it has taken the issue, and leaves the issue's key out.
+  - `explore` keeps the name it was given, also for a single issue.
+  - An automatic name of any Workspace avoids the branches of archived ones, deleted or not. A Workspace named like an archived one gets a number more often.
+- **Why:** the folder's name is unique already, archived Workspaces included. An archived Workspace needs its branch name back for a restore. The agent has read the issue and can name the work without copying its title.
+- **Known limits:** the key shows until the agent has named the Workspace.
+- **How to undo:** `naming::beside`, called in `create_for_pickup`, the recorded branches in `workspaces::taken`, and the paragraph "Then name the Workspace" in the factory's `maintain` skill.
+- **ADR:** 0290.

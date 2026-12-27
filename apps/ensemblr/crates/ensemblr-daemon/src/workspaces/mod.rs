@@ -295,7 +295,8 @@ pub(crate) fn internal(error: &dyn std::fmt::Display) -> Failure {
 
 /// What new names in `project` must not take: every local branch of the
 /// repository at `root`, every folder in `folder`, the Project's own under
-/// `workspaces/`, and every slug its Workspaces hold.
+/// `workspaces/`, and every slug and branch its Workspaces hold. An archived
+/// one counts too: its branch may be deleted, and a restore puts it back.
 fn taken(
     shared: &Shared,
     project: ProjectId,
@@ -319,17 +320,15 @@ fn taken(
                 .collect()
         })
         .unwrap_or_default();
-    slugs.extend(
-        shared
-            .state
-            .records()
-            .workspaces
-            .values()
-            .filter(|entry| entry.workspace.project == project)
-            .map(|entry| entry.place.slug.clone()),
-    );
+    let records = shared.state.records();
+    let recorded = || {
+        let entries = records.workspaces.values();
+        entries.filter(|entry| entry.workspace.project == project)
+    };
+    slugs.extend(recorded().map(|entry| entry.place.slug.clone()));
+    let held = recorded().map(|entry| entry.workspace.branch.to_string());
     Ok(Taken {
-        branches: branches.into_iter().collect(),
+        branches: branches.into_iter().chain(held).collect(),
         slugs,
     })
 }

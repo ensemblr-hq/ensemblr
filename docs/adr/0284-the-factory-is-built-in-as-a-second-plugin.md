@@ -1,6 +1,6 @@
 # The factory is built in, as a second plugin
 
-Applies to Ensemblr. Folds in what still holds of the factory's own ADRs 0020 (it runs on Ensemblr alone) and 0021 (triage is batched under a master issue).
+Applies to Ensemblr. Folds in what still holds of the factory's own ADRs 0020 (it runs on Ensemblr alone) and 0021 (triage is batched under a master issue). Amended by [ADR 0290](0290-a-pickups-workspace-gets-a-name-of-its-own.md): `implement` names its Workspace.
 
 The factory was a Claude Code plugin in a repository of its own, `ensemblr-factory`: skills that take tracker issues to pull requests, build an app from a source and install a repository's contract files. A user had to install it, it ran only on Claude Code, and it loaded skills from its author's own setup. Issue pickup (ADR 0275) starts Sessions on whatever Harness the user picked as the default, so the pickup's prompt could reach Codex or Pi as plain text.
 

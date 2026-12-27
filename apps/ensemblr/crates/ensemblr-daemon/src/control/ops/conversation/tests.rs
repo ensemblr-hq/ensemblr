@@ -1000,6 +1000,25 @@ async fn the_records_keep_what_the_caller_set() {
 }
 
 #[tokio::test]
+async fn a_branch_name_that_is_taken_asks_for_another_one() {
+    let world = world().await;
+    let me = world.0.root(SessionModes::default());
+
+    let taken = world
+        .call(
+            &me,
+            Op::SetBranchName,
+            json!({"name": "main", "userRequested": true}),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(taken.code, Code::Conflict, "{}", taken.error);
+    assert!(taken.error.contains("`main`"), "{}", taken.error);
+    world.close();
+}
+
+#[tokio::test]
 async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
     let world = world().await;
     let elsewhere = WorkspaceId::from_uuid(uuid::Uuid::from_u128(99));

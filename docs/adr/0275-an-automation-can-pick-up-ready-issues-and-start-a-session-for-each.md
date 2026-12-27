@@ -1,6 +1,6 @@
 # An automation can pick up ready issues and start a Session for each
 
-Applies to Ensemblr. Extends ADR 0250 and 0251. Amends ADR 0111: `getLinkedIssue` becomes a tool. ADR 0276 says which Machine of a Fleet runs automations.
+Applies to Ensemblr. Extends ADR 0250 and 0251. Amends ADR 0111: `getLinkedIssue` becomes a tool. ADR 0276 says which Machine of a Fleet runs automations. Amended by [ADR 0290](0290-a-pickups-workspace-gets-a-name-of-its-own.md): the factory's agent names an issue's Workspace.
 
 A repository that wants an agent on every ready issue has to bring its own program for it: a command automation that reads the tracker with its own key, remembers what it started and calls the Control layer (ADR 0250, 0251). The daemon already has the tracker accounts, the Workspaces and the interval. This ADR gives an automation a second action, issue pickup, which does that work in the daemon. When no issue is ready, it runs no command and spends no tokens.
 
