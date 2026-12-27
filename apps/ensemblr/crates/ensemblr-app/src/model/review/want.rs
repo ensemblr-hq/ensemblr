@@ -1,17 +1,27 @@
 //! What the shown Workspace's Checks feed carries, from what is on screen
-//! (ADR 0241): the band always, review threads while the diff or the Checks
-//! tab shows, the deployment preview only on the Checks tab.
+//! (ADR 0241): the band always, review threads while a diff, a Workspace
+//! file or the Changes or Checks tab shows, the deployment preview only on the Checks tab.
 
 use ensemblr_client::ChecksWant;
 
 use super::PanelTab;
 
-/// What the Checks feed carries while `tab` is the right panel's open tab
-/// and, when `diff` is set, a diff is in front of the chat.
+/// What the Checks feed carries, from what is on screen.
 ///
-/// Checks shows everything; Changes and an open diff show threads without
-/// the deployment; Agents and All files alone show only the status band.
-pub(crate) const fn checks_want(tab: PanelTab, diff: bool) -> ChecksWant {
+/// Checks shows everything; Changes and a surface with threads show threads
+/// without the deployment; Agents and All files alone show only the status
+/// band.
+///
+/// # Arguments
+///
+/// * `tab` - the right panel's open tab.
+/// * `threads_in_front` - whether a diff or a Workspace file is in front of
+///   the chat.
+///
+/// # Returns
+///
+/// What the feed should carry.
+pub(crate) const fn checks_want(tab: PanelTab, threads_in_front: bool) -> ChecksWant {
     match tab {
         PanelTab::Checks => ChecksWant {
             threads: true,
@@ -22,7 +32,7 @@ pub(crate) const fn checks_want(tab: PanelTab, diff: bool) -> ChecksWant {
             deployment: false,
         },
         PanelTab::Agents | PanelTab::AllFiles => ChecksWant {
-            threads: diff,
+            threads: threads_in_front,
             deployment: false,
         },
     }
@@ -48,7 +58,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_diff_wants_threads_on_any_tab() {
+    fn a_surface_with_threads_wants_them_on_any_tab() {
         for tab in PanelTab::ALL {
             assert!(checks_want(tab, true).threads, "{tab:?}");
         }

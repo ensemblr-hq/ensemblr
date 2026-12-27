@@ -453,12 +453,20 @@ impl ReviewState {
         }
     }
 
-    /// Whether a diff of the shown Workspace is in front of the chat, where
-    /// review threads show whatever tab the panel is on.
-    fn diff_in_front(&self) -> bool {
+    /// Whether a surface with review threads is in front of the chat: a diff
+    /// of the shown Workspace or a preview of one of its files, not of a file
+    /// outside it. The threads show there whatever tab the panel is on.
+    fn threads_in_front(&self) -> bool {
         matches!(
             &self.front,
-            Some(Preview::Diff { workspace, .. }) if Some(*workspace) == self.shown.workspace
+            Some(
+                Preview::Diff { workspace, .. }
+                    | Preview::File {
+                        workspace,
+                        file: FileRef::Workspace { .. },
+                        ..
+                    }
+            ) if Some(*workspace) == self.shown.workspace
         )
     }
 
@@ -694,7 +702,7 @@ impl ReviewState {
                 .is_some_and(|(followed, _)| *followed == (view.source, view.worktree))
                 || self.follows.review.is_none()
                 || self.follows.checks.as_ref().is_none_or(|follow| {
-                    follow.current() != checks_want(view.tab, self.diff_in_front())
+                    follow.current() != checks_want(view.tab, self.threads_in_front())
                 })
                 || self.files_follow_differs(view)
         };
@@ -751,7 +759,7 @@ impl ReviewState {
             });
         self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
-        self.follow_checks(workspace, checks_want(tab, self.diff_in_front()), cx);
+        self.follow_checks(workspace, checks_want(tab, self.threads_in_front()), cx);
         self.follow_files(workspace, tab == PanelTab::AllFiles, worktree, cx);
     }
 
