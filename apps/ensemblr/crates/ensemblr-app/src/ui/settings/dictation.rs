@@ -34,12 +34,7 @@ pub(super) fn group(
     cx: &App,
 ) -> AnyElement {
     let extra = dictation
-        .map(|dictation| {
-            SpeechModelId::ALL
-                .into_iter()
-                .map(|model| model_row(model, dictation, cx))
-                .collect()
-        })
+        .map(|dictation| model_rows(dictation, cx))
         .unwrap_or_default();
     let body = form.body(
         &[SettingId::DictationEnabled, SettingId::DictationSpeechModel],
@@ -54,6 +49,31 @@ pub(super) fn group(
         cx,
     )
     .into_any_element()
+}
+
+/// A row per model, or, where dictation can't run here, one row saying why.
+fn model_rows(dictation: &Entity<DictationModel>, cx: &App) -> Vec<AnyElement> {
+    let unavailable =
+        dictation
+            .read(cx)
+            .status()
+            .and_then(|status| match status.selected().state {
+                SpeechModel::Unavailable { why } => Some((status.selected, why)),
+                _ => None,
+            });
+    match unavailable {
+        Some((model, why)) => vec![row(
+            model_name(model).get(),
+            Some(words::trouble(Trouble::Daemon(why)).into()),
+            div().into_any_element(),
+            None,
+            cx,
+        )],
+        None => SpeechModelId::ALL
+            .into_iter()
+            .map(|model| model_row(model, dictation, cx))
+            .collect(),
+    }
 }
 
 /// What a model's row shows: its state's line, its button and what goes

@@ -421,3 +421,41 @@ fn links_to(name: Option<&str>) -> IssueLinksInfo {
         kaneo: tracker(LinkSource::Nowhere, Vec::new(), Vec::new(), Vec::new()),
     }
 }
+
+#[gpui::test]
+fn the_speech_model_picker_chooses_from_the_keyboard(cx: &mut TestAppContext) {
+    use ensemblr_core::config::spec::SettingId;
+
+    let (app, cx) = settings(cx);
+    cx.update(|_, cx| ensemblr_ui::focus::bind_keys(cx));
+    app.update(cx, |app, cx| {
+        app.show(View::Settings(Route::to(Pane::Integrations)), cx);
+    });
+    cx.run_until_parked();
+    let chosen = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            let config = Prefs::get(cx).expect("the prefs").config.clone();
+            config
+                .read(cx)
+                .pending(SettingId::DictationSpeechModel)
+                .and_then(|pending| pending.value)
+        })
+    };
+
+    let reached = (0..60).find(|_| {
+        cx.simulate_keystrokes("tab");
+        let in_the_list = cx.debug_bounds(ensemblr_ui::focus::RING).is_some();
+        if !in_the_list {
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+            cx.simulate_keystrokes("down down enter");
+            cx.run_until_parked();
+        }
+        chosen(cx) == Some(json!("whisper-base-en"))
+    });
+
+    assert!(
+        reached.is_some(),
+        "Tab, Enter and the arrows pick the other model"
+    );
+}

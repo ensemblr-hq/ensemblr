@@ -64,8 +64,46 @@ fn picks(chosen: SpeechModelId) -> Vec<Pick> {
 #[cfg(test)]
 mod tests {
     use ensemblr_base::SpeechModelId;
+    use gpui::{
+        AppContext as _, Context, IntoElement, ParentElement as _, Render, TestAppContext, Window,
+        div,
+    };
 
-    use super::picks;
+    use super::{dictation_section, picks};
+    use crate::state::dictation::install;
+
+    /// The section alone, so the picker is the window's only tab stop.
+    struct Section;
+
+    impl Render for Section {
+        /// Draws the section.
+        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+            div().children(dictation_section(cx))
+        }
+    }
+
+    #[gpui::test]
+    fn the_keyboard_picks_the_other_model(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let models = tempfile::tempdir().unwrap();
+        let dictation = cx.update(|cx| install(models.path(), cx));
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|_| Section);
+            gpui::base::Root::new(view, window, cx)
+        });
+        ensemblr_ui::test_support::draw(cx);
+
+        cx.update(Window::focus_next);
+        ensemblr_ui::test_support::draw(cx);
+        assert!(cx.update(|window, cx| window.focused(cx)).is_some());
+        for keys in ["enter", "down down enter"] {
+            cx.simulate_keystrokes(keys);
+            ensemblr_ui::test_support::draw(cx);
+        }
+
+        let chosen = dictation.read_with(cx, |dictation, _| dictation.choice());
+        assert_eq!(chosen, SpeechModelId::WhisperBaseEn);
+    }
 
     #[test]
     fn the_picker_offers_both_models_and_checks_the_chosen_one() {

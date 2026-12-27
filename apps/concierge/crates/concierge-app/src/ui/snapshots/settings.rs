@@ -25,6 +25,7 @@
 mod account;
 
 use super::open_main_window;
+use ensemblr_base::SpeechModelId;
 use std::path::{Path, PathBuf};
 
 use concierge_client::{
@@ -215,7 +216,7 @@ impl Scene {
             Self::Diagnostics | Self::DiagnosticsFixes => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
-            Self::GeneralDictation => 700.,
+            Self::GeneralDictation => 750.,
             Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
@@ -707,13 +708,77 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     super::surfaces::Opened::new(cx, app, main, window, runtime)
 }
 
+/// What the speech model row is doing in a shot.
+#[derive(Clone, Copy)]
+enum PickerState {
+    Rest,
+    Hover,
+    Focus,
+    Open,
+}
+
+/// Every state of the speech model row, with each model picked.
+const DICTATION_SHOTS: [((SpeechModelId, PickerState), &str); 8] = {
+    use PickerState::{Focus, Hover, Open, Rest};
+    use SpeechModelId::{CohereTranscribe2Nano as Cohere, WhisperBaseEn as Whisper};
+    [
+        ((Cohere, Rest), "settings-screen-general-dictation"),
+        ((Cohere, Hover), "settings-screen-general-dictation-hover"),
+        ((Cohere, Focus), "settings-screen-general-dictation-focus"),
+        ((Cohere, Open), "settings-screen-general-dictation-open"),
+        ((Whisper, Rest), "settings-screen-general-dictation-whisper"),
+        (
+            (Whisper, Hover),
+            "settings-screen-general-dictation-whisper-hover",
+        ),
+        (
+            (Whisper, Focus),
+            "settings-screen-general-dictation-whisper-focus",
+        ),
+        (
+            (Whisper, Open),
+            "settings-screen-general-dictation-whisper-open",
+        ),
+    ]
+};
+
+/// Writes General with `model` picked and the row in `state`, in `mode`'s
+/// theme, to `path`. In a developer build the picker is the second tab stop
+/// from the end, before the title bar's sidebar button.
+fn render_dictation((model, state): (SpeechModelId, PickerState), mode: ThemeMode, path: &Path) {
+    const PICKER: &str = "settings-dictation-model";
+    let mut opened = open(Scene::GeneralDictation, mode);
+    opened.cx.update(|cx| {
+        if let Some(dictation) = crate::state::dictation::dictation(cx) {
+            dictation.update(cx, |dictation, cx| dictation.pick(model, cx));
+        }
+    });
+    opened.cx.run_until_parked();
+    let _drawn = opened.cx.capture_screenshot(opened.window).unwrap();
+    match state {
+        PickerState::Rest => {}
+        PickerState::Hover => opened.hover_probed(PICKER),
+        PickerState::Open => opened.click_probed(PICKER),
+        PickerState::Focus => {
+            for _ in 0..2 {
+                opened
+                    .cx
+                    .update_window(opened.window, |_, window, cx| {
+                        window.dispatch_keystroke(gpui::Keystroke::parse("shift-tab").unwrap(), cx);
+                    })
+                    .unwrap();
+                opened.cx.run_until_parked();
+                let _drawn = opened.cx.capture_screenshot(opened.window).unwrap();
+            }
+        }
+    }
+    opened.shoot(path);
+}
+
 /// Renders General with the speech model row, a renderer of its own so
 /// `CONCIERGE_SCENES=settings-dictation` draws it alone.
 pub(super) fn render_settings_dictation() {
-    super::render_scenes(
-        &[(Scene::GeneralDictation, "settings-screen-general-dictation")],
-        render,
-    );
+    super::render_scenes(&DICTATION_SHOTS, render_dictation);
 }
 
 #[cfg_attr(test, test)]

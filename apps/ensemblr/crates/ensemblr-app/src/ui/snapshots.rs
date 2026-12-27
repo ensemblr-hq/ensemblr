@@ -125,6 +125,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(automation_machines::surfaces())
         .chain(pickup::surfaces())
         .chain(chat::code::surfaces())
+        .chain(dictation::surfaces())
         .collect()
 }
 

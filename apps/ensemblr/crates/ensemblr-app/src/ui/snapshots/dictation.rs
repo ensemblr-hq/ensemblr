@@ -19,12 +19,20 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
 use super::chat::composer::{app_with, chat_window, open_session, three_tabs};
+use super::surface::Surface;
 use super::{Chromes, Scene};
 use crate::model::chat::TabKey;
 use crate::model::dictation::{Recovery, Trouble};
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
 use crate::state::dictation::{Phase, Step, Take};
+
+/// The probe of the speech model's picker.
+const PICKER: &str = "app.dictation.speechModel";
+
+/// The speech model's picker is the pane's second control, after
+/// dictation's switch.
+const PICKER_STOP: usize = 2;
 
 /// Where a download that is a third done stands.
 const THIRD: u64 = 27 * 1024 * 1024;
@@ -48,6 +56,31 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("dictation-settings-downloading", settings_downloading),
         scene("dictation-settings-ready", settings_ready),
         scene("dictation-settings-failed", settings_failed),
+        scene("dictation-settings-partial", settings_partial),
+        scene("dictation-settings-checking", settings_checking),
+        scene("dictation-settings-unavailable", settings_unavailable),
+    ]
+}
+
+/// The speech model's picker under the pointer, with the keyboard on it and
+/// open.
+pub(super) fn surfaces() -> Vec<Surface> {
+    vec![
+        Surface::both(
+            "dictation-settings-picker-hover",
+            settings_missing,
+            Some(|d| d.hover(PICKER)),
+        ),
+        Surface::both(
+            "dictation-settings-picker-focus",
+            settings_missing,
+            Some(|d| d.tab_into_pane(PICKER_STOP)),
+        ),
+        Surface::both(
+            "dictation-settings-picker-open",
+            settings_missing,
+            Some(|d| d.click(PICKER)),
+        ),
     ]
 }
 
@@ -232,4 +265,21 @@ fn settings_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
         downloaded: THIRD,
     };
     settings(status(failed), chrome, window, cx)
+}
+
+fn settings_partial(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let partial = SpeechModel::Partial { downloaded: THIRD };
+    settings(status(partial), chrome, window, cx)
+}
+
+fn settings_checking(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    settings(None, chrome, window, cx)
+}
+
+fn settings_unavailable(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let unavailable = SpeechModel::Unavailable {
+        why: DictationProblem::UnsupportedProcessor,
+    };
+    let status = Some(both(unavailable, unavailable));
+    settings(status, chrome, window, cx)
 }

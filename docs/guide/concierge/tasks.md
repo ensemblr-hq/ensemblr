@@ -67,9 +67,11 @@ Some slash commands Claude Code runs by itself, such as `/context` or `/mcp`. No
 
 ### Dictation
 
+Concierge dictates on Linux only. On macOS, use the system's own dictation.
+
 Press the microphone button, **Dictate**, to speak a message instead of typing it. The first time, the Composer asks to download the speech model, naming its size. Choose **Download**, or **Not now**. Concierge turns your speech into text on your own Machine, and the audio never leaves it. The one network request is that first model download.
 
-While you record, the status line says **Listening**. `Enter` finishes and transcribes, and `Esc` cancels. You choose the speech model in Settings. Cohere Transcribe 2 Nano, the default, is a 503 MB download and understands Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. Whisper base is 78 MB and understands English only. A change takes effect at your next dictation. If a transcription fails, the status line offers **Try again**, or **Download again** when the model file is the problem. Only one Composer records at a time; the button's tooltip says when another is in use. Dictation runs on Linux and macOS. **Settings → Tasks and storage** can remove the downloaded models, and dictation asks to download yours again the next time you use it.
+While you record, the status line says **Listening**. `Enter` finishes and transcribes, and `Esc` cancels. You pick the speech model in **Settings → General**, under **Dictation**. Cohere Transcribe 2 Nano, the default, is a 503 MB download and understands Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. Whisper base is 78 MB and understands English only. A change takes effect at your next dictation. If a transcription fails, the status line offers **Try again**, or **Download again** when the model file is the problem. Only one Composer records at a time; the button's tooltip says when another is in use. **Settings → Tasks and storage** can remove the downloaded models, and dictation asks to download yours again the next time you use it.
 
 ## Harness, model and thinking level
 
