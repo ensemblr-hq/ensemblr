@@ -4,7 +4,7 @@
 //! looked at. Workspace ids are made in time order, so they say which came
 //! first.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use ensemblr_core::automation::AutomationRef;
 use ensemblr_core::automation::pickup::marks;
@@ -18,7 +18,7 @@ use super::super::{PickedSession, hold, issues_of, pass, sessions_picked};
 use crate::automation::store;
 use crate::control::ops::conversation;
 use crate::integrations::links;
-use crate::integrations::trackers::{Taken, same_issue};
+use crate::integrations::trackers::same_issue;
 use crate::shared::Shared;
 
 /// A pickup's Workspace its block is done with.
@@ -195,26 +195,20 @@ fn stopped_at(shared: &Shared, workspace: WorkspaceId) -> i64 {
 
 /// Whether the run of `report` found one of `issues`, a Workspace's, marked: it
 /// names each such issue as taken by a Workspace that holds it, which is that
-/// one or an earlier one for the same issue.
+/// one or an earlier one for the same issue, archived since or not. A holder
+/// that names no issue any more, one deleted since among them, can't be told
+/// and counts.
 fn still_marked(shared: &Shared, report: &PickupReport, issues: &[LinkedIssue]) -> bool {
-    let holders: HashSet<WorkspaceId> = report
-        .left_out
-        .iter()
-        .filter_map(|left| match left.reason {
-            LeftOutReason::Taken { workspace } => Some(workspace),
-            _ => None,
-        })
-        .collect();
-    let marked = Taken::of(shared, |holder| {
-        if holders.contains(&holder.id) {
-            issues_of(holder)
-        } else {
-            Vec::new()
-        }
-    });
-    issues
-        .iter()
-        .any(|issue| marked.holder(&issue.tracker, &issue.url).is_some())
+    report.left_out.iter().any(|left| {
+        let LeftOutReason::Taken { workspace } = left.reason else {
+            return false;
+        };
+        let held = hold::issues_in(shared, workspace);
+        held.is_empty()
+            || held
+                .iter()
+                .any(|held| issues.iter().any(|issue| same_issue(held, issue)))
+    })
 }
 
 /// Every Session `workspace` records, closed chats and sub-agents included.

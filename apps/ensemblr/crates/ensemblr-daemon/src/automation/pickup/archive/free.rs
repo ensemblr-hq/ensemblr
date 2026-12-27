@@ -23,6 +23,15 @@ use crate::{review, sessions, stats, terminals, workspaces};
 const PROMPTS: &str = "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
      AND parent_call IS NULL AND json_extract(body, '$.kind.continued_by') IS NULL";
 
+/// Whether the last step of a Session's own thread was text: the newest of what
+/// it wrote, thought or ran, what it was told and a turn that failed. A failure
+/// the user's Stop writes is one. No row says that a turn ended well, so one a
+/// restart cut off right after a text passes.
+const ANSWERED: &str = "SELECT EXISTS (SELECT 1 FROM (SELECT kind FROM timeline
+     WHERE session = ?1 AND parent_call IS NULL AND kind IN
+         ('text', 'thinking', 'tool_call', 'tool_result', 'user_prompt', 'failure')
+     ORDER BY seq DESC LIMIT 1) WHERE kind = 'text')";
+
 /// Whether any message waits in a Session's queue, a parked one included.
 const QUEUED: &str = "SELECT EXISTS (SELECT 1 FROM queued_messages WHERE session = ?1)";
 
@@ -120,8 +129,9 @@ fn rests(summary: &SessionSummary) -> bool {
         && matches!(summary.activity.goal, None | Some(GoalStatus::Complete))
 }
 
-/// Whether only the pickup wrote to the Workspace of `left` and its worktree
-/// holds nothing its Base branch doesn't, read off the async threads.
+/// Whether the pickup's Session of `left` finished with an answer, only the
+/// pickup wrote to its Workspace and its worktree holds nothing its Base branch
+/// doesn't, read off the async threads.
 async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> bool {
     let branch = {
         let records = shared.state.records();
@@ -140,13 +150,17 @@ async fn unwritten_and_merged(shared: &Arc<Shared>, left: &Left) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether no message waits for any Session of the Workspace of `left` and none
-/// holds a prompt but the one it was started with, a sub-agent's brief
-/// included.
+/// Whether the root Session of `left` got as far as an answer, no message waits
+/// for any Session of its Workspace and none holds a prompt but the one it was
+/// started with, a sub-agent's brief included.
 fn unwritten(shared: &Shared, left: &Left) -> bool {
     let sessions = left::sessions_of(shared, left.workspace);
     sessions::flush_timeline(shared);
     let read = |sql: &Connection| -> Result<bool, StoreError> {
+        let root = params![left.root.to_string()];
+        if !sql.query_row(ANSWERED, root, |row| row.get::<_, bool>(0))? {
+            return Ok(false);
+        }
         for session in sessions.iter().map(ToString::to_string) {
             let queued: bool = sql.query_row(QUEUED, params![session], |row| row.get(0))?;
             let prompts: i64 = sql.query_row(PROMPTS, params![session], |row| row.get(0))?;

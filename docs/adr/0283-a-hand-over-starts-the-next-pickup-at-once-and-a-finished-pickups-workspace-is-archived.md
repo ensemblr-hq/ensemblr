@@ -16,7 +16,7 @@ The block's newest run says so only if all of this is true:
 - It looked for the marker the Workspace was picked by or the one the block has now.
 - It left nothing out without naming it.
 - It met no notice about a tracker it was meant to read: one unread, cut short, not connected, ambiguous, unreadable by its links, or without any status or label of the marker. A renamed status still holds its issues. A missing scope counts only for a tracker one of the Workspace's issues is on, since a repository that doesn't use a tracker can be told so at every run.
-- It names no Workspace that holds one of these issues.
+- It names no Workspace that holds one of these issues, whether that one has been archived since or not. A named Workspace that has been deleted since can't be asked, so it counts as holding one.
 
 What can't be told keeps the Workspace. So it goes at the block's next run, which is at most one `every` after it ended.
 
@@ -24,6 +24,7 @@ What can't be told keeps the Workspace. So it goes at the block's next run, whic
 
 All of this must also hold at the moment of the archive:
 
+- The pickup's own Session got as far as an answer: the last thing in its own thread, notices aside, is text. One whose turn failed, was stopped or was cut off in a tool call keeps the Workspace, since its issue may be left half done.
 - Nothing in it works or waits: no turn, sub-agent, job, script, terminal program or line just typed, queued message, open plan, armed continuation, background work or unfinished goal.
 - The user hasn't taken it over. It isn't pinned or open in an app, was never archived before and holds no chat outside the pickup's own.
 - No Session in it, sub-agents included, was sent a second message. A record doesn't say who sent one, so a follow-up from an agent keeps the Workspace too.
@@ -42,11 +43,12 @@ The daemon holds the Workspace as a Move does while it checks and archives it. I
 ## Limits
 
 - While the archive runs, a message to that Workspace is refused as one is during a Move, and with the Move's wording.
-- A run that fails for any reason archives nothing, even when what failed was another issue's start. A notice that stays, such as a link no account knows, keeps every Workspace of that block.
+- A run that fails for any reason archives nothing, even when what failed was another issue's start. A notice that stays, such as a missing `gh` sign-in, keeps every Workspace of that block.
 - An issue the block no longer reads isn't marked for it. Once the Issue links or the repository changed and the pickup was turned on again, a Workspace whose issue is outside them goes, unless a notice says its tracker wasn't read.
 - The earlier Workspace of a renamed block counts as another block's, so it keeps the later ones.
 - An archive that fails once it has begun isn't tried again until the daemon restarts, so the archive script doesn't run at every tick. The user can still archive by hand.
 - Files that git ignores go with the Workspace, as in a manual archive; only `.context/` and the files to copy are kept.
+- Nothing records that a turn ended well. One that a restart cut off right after a text counts as finished, and one that ends without a last text keeps the Workspace.
 - A window that opens in the instant between the last look and the mark isn't seen.
 - A goal or background work the daemon heard of before it restarted is no longer known afterwards.
 - A deleted Workspace no longer counts as earlier, and a Workspace that moved to another Machine and back isn't known to have been archived.

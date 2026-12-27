@@ -1,23 +1,32 @@
 //! When a pickup's Workspace goes (ADR 0283): a run of its own block, begun
-//! after the Workspace stopped working, finds none of its issues marked.
+//! after the Workspace stopped working, finds none of its issues marked, and
+//! its Session finished with an answer.
 
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use ensemblr_core::automation::interval::Cause;
 use ensemblr_core::{AutomationRunId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
-    AutomationRunView, PickedUpState, PickupNotice, PickupReport, Request, RunOutcome,
+    AutomationRunView, LeftOutReason, PickedUpState, PickupNotice, PickupReport, Request,
+    RunOutcome, SessionState,
 };
 
 use super::fixture::{Fixture, MINUTE, T0, name};
-use super::pickup::pause_at;
-use super::pickup_handover::{live, picking_the_script, report_of, run_to_end, turn_over};
+use super::pickup::{on_github, pause_at, picking_with, playing, write_gh};
+use super::pickup_handover::{
+    default_to_the_script, live, picking_the_script, report_of, run_to_end, turn_over,
+};
 use super::pickup_handover_kept::offered;
+use crate::automation::engine::TICK;
 use crate::automation::pickup::report;
 use crate::automation::store;
 use crate::control::ops::conversation;
-use crate::ops;
+use crate::store::StoreError;
 use crate::workspaces::pause::PauseAt;
+use crate::{Config, Daemon, ops, sessions};
 
 /// A triage block that opens a Workspace for each issue.
 const TRIAGE: &str =
@@ -26,6 +35,28 @@ const TRIAGE: &str =
 /// The same, with one Workspace for all of them.
 const BATCH_TRIAGE: &str = "[automations.triage]\nevery = \"15m\"\nissues = \"Todo\"\n\
      prompt = \"/triage\"\nbatch = true\n";
+
+/// A script whose turn fails after it said something.
+const FAILS_MIDWAY: &str = r#"{"step":"text","literal":"Looking."}
+{"step":"failure","kind":"invalid_request"}"#;
+
+/// A script whose turn is still running after it said something.
+const NEVER_ENDS: &str = r#"{"step":"text","literal":"Looking."}
+{"step":"pause","ms":600000}"#;
+
+/// A script whose turn is in the middle of a tool call.
+const IN_A_CALL: &str = r#"{"step":"text","literal":"Looking."}
+{"step":"tool","name":"Read","input":{"file_path":"README.md"},"result":"ok","took_ms":600000}"#;
+
+/// A script that answers, then says something of its own that is no answer.
+const ANSWERS_THEN_WARNS: &str = r#"{"step":"text","literal":"Done."}
+{"step":"warning","source":"hook","text":"A hook spoke."}"#;
+
+/// A script that runs into a usage limit and answers when told to go on.
+const LIMITED: &str = include_str!("../../../../../bench/scripts/errors/continue-at-reset.jsonl");
+
+/// How long a test waits before it takes something for hung.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The Workspace a run of the triage block made, and that run's report.
 struct Triaged {
@@ -56,12 +87,18 @@ impl Triaged {
 /// Turns on the triage block of `settings` and runs it over `issues` at `T0`,
 /// until its Session is done.
 async fn triage_on(fixture: Fixture, issues: &[(u64, &str)]) -> Triaged {
+    let triaged = started_on(fixture, issues).await;
+    turn_over(&triaged.fixture, triaged.session).await;
+    triaged
+}
+
+/// [`triage_on`], without waiting for the Session's turn.
+async fn started_on(fixture: Fixture, issues: &[(u64, &str)]) -> Triaged {
     fixture.enable_declared("triage").await;
     offered(&fixture, issues);
     let report = run_to_end(&fixture, "triage").await;
     let picked = report.started[0].clone();
     assert_eq!(picked.state, PickedUpState::Started, "{report:#?}");
-    turn_over(&fixture, picked.session).await;
     Triaged {
         fixture,
         workspace: picked.workspace,
@@ -72,6 +109,183 @@ async fn triage_on(fixture: Fixture, issues: &[(u64, &str)]) -> Triaged {
 /// [`triage_on`] a new daemon with `settings`.
 async fn triage(settings: &str, issues: &[(u64, &str)]) -> Triaged {
     triage_on(picking_the_script(settings).await, issues).await
+}
+
+/// A triage of one issue whose Session plays `script`, started and not waited
+/// for, on a daemon that has run long enough to archive.
+async fn playing_triage(script: &str) -> Triaged {
+    let fixture = picking_with(TRIAGE, |config| {
+        default_to_the_script(&config);
+        Config {
+            fake: Some(playing(script)),
+            continue_margin: Duration::from_millis(50),
+            ..config
+        }
+    })
+    .await;
+    fixture.shared.automations.advance_monotonic(TICK);
+    started_on(fixture, &[(1, "Todo")]).await
+}
+
+/// Waits until the timeline of `session` holds an entry of `kind`.
+async fn written(fixture: &Fixture, session: SessionId, kind: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        sessions::flush_timeline(&fixture.shared);
+        let found = fixture.shared.state.store().read(|sql| {
+            let sql_of = "SELECT EXISTS (SELECT 1 FROM timeline WHERE session = ?1 AND kind = ?2)";
+            let params = [session.to_string(), kind.to_owned()];
+            Ok::<bool, StoreError>(sql.query_row(sql_of, params, |row| row.get(0))?)
+        });
+        if found.unwrap() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "no {kind} was ever written");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Waits until `session` shows that its turn failed.
+async fn failed(fixture: &Fixture, session: SessionId) {
+    let deadline = Instant::now() + PATIENCE;
+    let shows = || {
+        fixture
+            .shared
+            .live
+            .hub
+            .session(session)
+            .map(|feed| feed.summary().state)
+    };
+    while !matches!(shows(), Some(SessionState::Failed { .. })) {
+        assert!(Instant::now() < deadline, "the turn never failed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The configuration of a daemon in `top` whose Sessions play `script`.
+fn daemon_config(top: &Path, script: &str) -> Config {
+    let config = Config {
+        gh: top.join("bin/gh"),
+        fake: Some(playing(script)),
+        ..Fixture::config(top, false)
+    };
+    default_to_the_script(&config);
+    config
+}
+
+/// Triages one issue on a real daemon, stops that daemon once the Session is in
+/// a tool call, and answers what a daemon started again on the same folders
+/// holds, with that daemon.
+async fn cut_off_in_a_call() -> (Triaged, Daemon) {
+    let temp = tempfile::tempdir().unwrap();
+    write_gh(temp.path());
+    let first = Daemon::start(daemon_config(temp.path(), IN_A_CALL))
+        .await
+        .unwrap();
+    let fixture = Fixture::on(temp, Arc::clone(first.shared()), TRIAGE).await;
+    on_github(&fixture, "");
+    let mut cut = started_on(fixture, &[(1, "Todo")]).await;
+    written(&cut.fixture, cut.session, "tool_call").await;
+    let temp = std::mem::replace(&mut cut.fixture.temp, tempfile::tempdir().unwrap());
+    let (project, clock) = (cut.fixture.project, Arc::clone(&cut.fixture.clock));
+    let (workspace, session) = (cut.workspace, cut.session);
+    let left = Arc::downgrade(first.shared());
+    drop(cut);
+    first.shutdown().await;
+    let deadline = Instant::now() + PATIENCE;
+    while left.strong_count() > 0 {
+        assert!(Instant::now() < deadline, "the daemon never let go");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let again = Daemon::start(daemon_config(temp.path(), IN_A_CALL))
+        .await
+        .unwrap();
+    let shared = Arc::clone(again.shared());
+    let driven = Arc::clone(&clock);
+    shared
+        .automations
+        .set_clock(move || driven.load(Ordering::SeqCst));
+    shared.automations.advance_monotonic(TICK);
+    let fixture = Fixture {
+        temp,
+        shared,
+        project,
+        clock,
+    };
+    let triaged = Triaged {
+        fixture,
+        workspace,
+        session,
+    };
+    (triaged, again)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_turn_failed_keeps_its_workspace() {
+    let triaged = playing_triage(FAILS_MIDWAY).await;
+    turn_over(&triaged.fixture, triaged.session).await;
+
+    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+
+    assert!(triaged.stays_at(T0 + 2 * MINUTE).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_the_user_stopped_keeps_its_workspace() {
+    let triaged = playing_triage(NEVER_ENDS).await;
+    written(&triaged.fixture, triaged.session, "text").await;
+    let session = triaged.session;
+    ops::handle(
+        &triaged.fixture.shared,
+        Request::InterruptSession { session },
+    )
+    .await
+    .unwrap();
+    turn_over(&triaged.fixture, session).await;
+
+    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+
+    assert!(triaged.stays_at(T0 + 2 * MINUTE).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_a_restart_cut_off_in_a_tool_call_keeps_its_workspace() {
+    let (triaged, daemon) = cut_off_in_a_call().await;
+
+    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+
+    assert!(triaged.stays_at(T0 + MINUTE + 1_000).await);
+    drop(triaged);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_notice_after_the_answer_keeps_no_workspace() {
+    let triaged = playing_triage(ANSWERS_THEN_WARNS).await;
+    turn_over(&triaged.fixture, triaged.session).await;
+    written(&triaged.fixture, triaged.session, "notice").await;
+
+    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+
+    assert!(!triaged.stays_at(T0 + 2 * MINUTE).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_went_on_after_a_usage_limit_and_answered_keeps_no_workspace() {
+    let triaged = playing_triage(LIMITED).await;
+    failed(&triaged.fixture, triaged.session).await;
+    let arm = Request::ContinueAtReset {
+        session: triaged.session,
+        on: true,
+    };
+    ops::handle(&triaged.fixture.shared, arm).await.unwrap();
+    written(&triaged.fixture, triaged.session, "text").await;
+    turn_over(&triaged.fixture, triaged.session).await;
+
+    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+
+    assert!(!triaged.stays_at(T0 + 2 * MINUTE).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -259,8 +473,10 @@ async fn a_run_that_finds_the_ticket_marked_again_while_the_archive_is_decided_w
     assert!(live(&triaged.fixture, triaged.workspace));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_earlier_workspace_holding_the_same_issue_hides_no_marker() {
+/// The first triage Workspace of an issue, restored after it went, and the
+/// second one, triaged since, with a run that found the issue marked and named
+/// the first as holding it.
+async fn held_by_a_restored_one() -> (Triaged, WorkspaceId) {
     let first = triage(TRIAGE, &[(1, "Todo")]).await;
     first.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
     assert!(!first.stays_at(T0 + 2 * MINUTE).await);
@@ -272,10 +488,47 @@ async fn an_earlier_workspace_holding_the_same_issue_hides_no_marker() {
     };
     ops::handle(&first.fixture.shared, restore).await.unwrap();
 
-    first.run_at(T0 + 4 * MINUTE, &[(1, "Todo")]).await;
+    let report = first.run_at(T0 + 4 * MINUTE, &[(1, "Todo")]).await;
+    let holder = LeftOutReason::Taken {
+        workspace: first.workspace,
+    };
+    assert_eq!(report.left_out[0].reason, holder, "{report:#?}");
+    (first, second.workspace)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_workspace_holding_the_same_issue_hides_no_marker() {
+    let (first, second) = held_by_a_restored_one().await;
+
     first.fixture.tick(T0 + 5 * MINUTE).await;
 
-    assert!(live(&first.fixture, second.workspace));
+    assert!(live(&first.fixture, second));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_holder_archived_after_the_run_hides_no_marker() {
+    let (first, second) = held_by_a_restored_one().await;
+    let archive = Request::ArchiveWorkspace {
+        workspace: first.workspace,
+    };
+    ops::handle(&first.fixture.shared, archive).await.unwrap();
+
+    first.fixture.tick(T0 + 5 * MINUTE).await;
+
+    assert!(live(&first.fixture, second));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_holder_deleted_after_the_run_counts_as_marked() {
+    let (first, second) = held_by_a_restored_one().await;
+    let delete = Request::DeleteWorkspace {
+        workspace: first.workspace,
+    };
+    ops::handle(&first.fixture.shared, delete).await.unwrap();
+
+    first.fixture.tick(T0 + 5 * MINUTE).await;
+
+    assert!(live(&first.fixture, second));
 }
 
 #[tokio::test(flavor = "multi_thread")]
