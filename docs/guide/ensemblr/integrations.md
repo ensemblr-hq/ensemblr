@@ -119,6 +119,7 @@ The Workspace also stays if:
 - any of its Sessions was sent a second message
 - you have used it: pinned it, left it open, added a chat or restored it from the archive
 - another pickup had already made a Workspace for one of its issues, as when a build block takes over from triage
+- its Session failed, was stopped or ended without an answer
 - the run failed, or couldn't read everything it should have, for example because a tracker isn't connected or no tracker has the marker
 
 ### Work on issue from Linear

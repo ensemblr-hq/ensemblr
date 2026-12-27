@@ -26,7 +26,7 @@ const PROMPTS: &str = "SELECT COUNT(*) FROM timeline WHERE session = ?1 AND kind
 /// Whether the last step of a Session's own thread was text: the newest of what
 /// it wrote, thought or ran, what it was told and a turn that failed. A failure
 /// the user's Stop writes is one. No row says that a turn ended well, so one a
-/// restart cut off right after a text passes.
+/// restart, or closing its chat, cut off right after a text passes.
 const ANSWERED: &str = "SELECT EXISTS (SELECT 1 FROM (SELECT kind FROM timeline
      WHERE session = ?1 AND parent_call IS NULL AND kind IN
          ('text', 'thinking', 'tool_call', 'tool_result', 'user_prompt', 'failure')

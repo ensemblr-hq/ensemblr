@@ -48,7 +48,7 @@ The daemon holds the Workspace as a Move does while it checks and archives it. I
 - The earlier Workspace of a renamed block counts as another block's, so it keeps the later ones.
 - An archive that fails once it has begun isn't tried again until the daemon restarts, so the archive script doesn't run at every tick. The user can still archive by hand.
 - Files that git ignores go with the Workspace, as in a manual archive; only `.context/` and the files to copy are kept.
-- Nothing records that a turn ended well. One that a restart cut off right after a text counts as finished, and one that ends without a last text keeps the Workspace.
+- Nothing records that a turn ended well. One that a restart, or closing its chat, cut off right after a text counts as finished, and one that ends without a last text keeps the Workspace.
 - A window that opens in the instant between the last look and the mark isn't seen.
 - A goal or background work the daemon heard of before it restarted is no longer known afterwards.
 - A deleted Workspace no longer counts as earlier, and a Workspace that moved to another Machine and back isn't known to have been archived.

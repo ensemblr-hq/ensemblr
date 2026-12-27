@@ -11,7 +11,7 @@ use ensemblr_core::{AutomationName, ProjectId, WorkspaceId};
 use ensemblr_protocol::{PickedUpState, SessionState};
 
 use super::report::{self, Kept};
-use super::{PickedSession, at_work, hold, issues_of, picked_sessions};
+use super::{PickedSession, at_work, hold, issues_of, picked_sessions, sessions_picked};
 use crate::control::ops::conversation;
 use crate::integrations::trackers::Taken;
 use crate::shared::Shared;
@@ -101,8 +101,12 @@ fn done_elsewhere<'a>(
 /// Whether a Session another block of `project` started, as [`blocking`] tells
 /// them apart, stopped working after `since` and by `now` without failing: what
 /// brings the pickup `automation`, whose ready marker is `marker`, forward
-/// (ADR 0283). A Session that failed brings nothing forward, or two failing
-/// blocks would use up each other's lists at the engine's pace. A turn the
+/// (ADR 0283). An archived Workspace's Session counts, since it can be archived
+/// before the pickup had its turn: it keeps its feed, its state and its turn's
+/// end, and only a deleted one loses its feed. A Session that failed brings
+/// nothing forward, or two failing blocks would use up each other's lists at the
+/// engine's pace. The end is looked at first, so that old archived Sessions cost
+/// a tick no more than that. A turn the
 /// daemon ran before its last start isn't known, so the interval decides then,
 /// as it does for an end the clock has since gone back behind.
 ///
@@ -122,19 +126,22 @@ pub(in crate::automation) fn stopped_elsewhere(
     since: i64,
     now: i64,
 ) -> bool {
+    let picked: Vec<PickedSession> = sessions_picked(shared, |_lifecycle| true)
+        .into_iter()
+        .filter(|picked| {
+            conversation::ended_at(shared, picked.session)
+                .is_some_and(|ended| since < ended && ended <= now)
+        })
+        .collect();
     let kept = report::kept(&shared.state.store(), Some(project)).unwrap_or_else(|error| {
         tracing::warn!(%project, %error, "couldn't read the pickup reports");
         Vec::new()
     });
-    let picked = picked_sessions(shared);
     done_elsewhere(shared, &picked, (project, automation), marker, &kept).any(|picked| {
-        let ran_well = shared
+        shared
             .live
             .hub
             .session(picked.session)
-            .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }));
-        ran_well
-            && conversation::ended_at(shared, picked.session)
-                .is_some_and(|ended| since < ended && ended <= now)
+            .is_some_and(|feed| !matches!(feed.summary().state, SessionState::Failed { .. }))
     })
 }

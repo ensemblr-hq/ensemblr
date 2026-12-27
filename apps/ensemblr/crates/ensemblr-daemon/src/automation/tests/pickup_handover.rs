@@ -11,13 +11,14 @@ use ensemblr_core::message::Message;
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::pr::PrRef;
 use ensemblr_core::terminal::TerminalId;
+use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{
     BranchName, ChildWorktree, Lifecycle, MoveId, SessionId, WorkspaceId, WorktreeId, WorktreeName,
     WorktreeState,
 };
 use ensemblr_protocol::{
     AutomationRequest, LeftOutReason, NewSession, PickedUpState, PickupReport, Request,
-    StartTerminal, TerminalRequest, TerminalResponse, WorkState,
+    SessionState, StartTerminal, TerminalRequest, TerminalResponse, WorkState,
 };
 use tokio::time::Instant;
 
@@ -648,6 +649,56 @@ async fn a_block_due_by_its_interval_goes_before_one_brought_forward() {
     fixture.tick(T0 + 2 * MINUTE + 1_000).await;
     fixture.wait_ended("build").await;
     assert_eq!((fixture.runs("docs"), fixture.runs("build")), (1, 2));
+}
+
+#[tokio::test]
+async fn a_workspace_archived_before_the_next_block_was_brought_forward_still_brings_it_once() {
+    let settings = TWO.replacen("15m", "1h", 1);
+    let (fixture, triage, _) = triaged_on(picking_the_script(&settings).await).await;
+
+    fixture.tick(T0 + 16 * MINUTE).await;
+    assert_eq!(report_of(&fixture, "triage").await.started, []);
+    assert!(live(&fixture, triage));
+    assert_eq!(fixture.runs("build"), 1);
+
+    fixture.tick(T0 + 17 * MINUTE).await;
+    assert!(!live(&fixture, triage));
+    assert_eq!(report_of(&fixture, "build").await.started.len(), 1);
+
+    fixture.tick(T0 + 18 * MINUTE).await;
+    assert_eq!(fixture.runs("build"), 2);
+}
+
+/// Archives the triage Workspace of [`triaged`] as the user does, at once, its
+/// Session showing `state` if one is given, ticks, and returns how often the
+/// build block has run.
+async fn build_runs_after_the_user_archives(state: Option<SessionState>) -> i64 {
+    let (fixture, triage, session) = triaged().await;
+    if let Some(state) = state {
+        let feed = fixture.shared.live.hub.session(session).unwrap();
+        feed.set_state(&fixture.shared.live.hub, state);
+    }
+    let archive = Request::ArchiveWorkspace { workspace: triage };
+    ops::handle(&fixture.shared, archive).await.unwrap();
+    assert!(!live(&fixture, triage));
+
+    fixture.tick(T0 + 2 * MINUTE).await;
+
+    fixture.runs("build")
+}
+
+#[tokio::test]
+async fn a_workspace_the_user_archives_at_once_still_brings_the_next_block_forward() {
+    assert_eq!(build_runs_after_the_user_archives(None).await, 2);
+}
+
+#[tokio::test]
+async fn an_archived_session_that_failed_brings_nothing_forward() {
+    let failed = SessionState::Failed {
+        failure: TurnFailure::Crash { exit: None },
+    };
+
+    assert_eq!(build_runs_after_the_user_archives(Some(failed)).await, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
