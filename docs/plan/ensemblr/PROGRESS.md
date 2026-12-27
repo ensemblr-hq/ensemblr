@@ -81,6 +81,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 31 | Project automations and the `automation` Origin | PS-424 | In Progress | ADR 0250, 0251 (and 0252 for part 3); W1 writes the docs, the declaration and the Origin, W2 part 3, W3 the engine and CLI |
 | 32 | A Fleet shares its accounts and Secret rows | PS-427 | In progress | ADR 0259; all four parts and the review fixes are committed. Left: the Linear probe, which the user runs before the merge, and the check by hand with three Machines |
 | 33 | Issue pickup and the automations Machine | PS-430 | In progress | ADR 0275, 0276; all parts and the fixes of review round 1 are merged on `psoldunov/issue-pickup`; `just doctor` and `just ci` pass. Left: `just check`, both signoffs, the gaps the phase file lists, the live run on a scratch repository and the run with two Machines |
+| 34 | The built-in factory | PS-433 | In Review | ADR 0284, 0285; built and approved by the council at `465e115ea`; the manual test list is open |
 
 ## Blockers
 
@@ -207,4 +208,4 @@ Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matche
 the reference both while scrolling and at the end of the conversation.
 - 2026-12-21 · Phase 32 (PS-427) · built part 4, the app: the shared line, the waiting Linear account, the Fleet-wide disconnect and delete questions, the "Only on this Machine" switch, the removal dialog's list, no Fleet-shared sign-ins in "Copy Sign-in to…", and the first-sync notice. The changed crates' tests and `just doctor` pass; `just check`, the signoffs and Linux were not run.
 - 2026-12-21 · Phase 32 (PS-427) · five rounds of review by two models, with their fixes; nothing above a nit is open, and ADR 0259 states one known limit of the repair rule. The Linear probe and the check by hand with three Machines are still open.
-- 2026-12-27 · Phase 34 · the factory's text is adapted to stand alone inside Ensemblr (ADR 0284). The Linear issue is to be filed and the manual test list is open.
+- 2026-12-27 · Phase 34 (PS-433) · the factory's text is adapted to stand alone inside Ensemblr (ADR 0284). The council reviewed it in three rounds with two models, and both approved `465e115ea`. The manual test list is open.

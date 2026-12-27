@@ -1,6 +1,6 @@
 # Phase 34: The built-in factory
 
-- Linear: to be filed
+- Linear: [PS-433](https://linear.app/soldunov-dev/issue/PS-433)
 - Depends on: [phase 33](phase-33-issue-pickup-and-the-automations-machine.md)
 - ADRs: 0284 and 0285, with 0275, 0281 and 0283
 - Crates: `ensemblr-control`, `ensemblr-harness`, `ensemblr-claude`, `ensemblr-codex`, `ensemblr-pi`, `ensemblr-protocol`, `ensemblr-daemon`, `ensemblr-policy`, `ensemblr-app`
