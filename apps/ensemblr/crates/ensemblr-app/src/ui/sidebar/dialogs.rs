@@ -5,7 +5,7 @@
 //! dims the window behind them (`docs/gpui.md` §Dialogs).
 
 use ensemblr_client::WorkspaceSummary;
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -202,9 +202,18 @@ fn confirm(
     );
 }
 
-/// Asks before Ensemblr forgets `project`, its folder kept on disk. While
-/// it has live Workspaces or locked archived ones, which the daemon
-/// refuses, it says what to do first and offers nothing else.
+/// Asks before Ensemblr forgets the repository of `project` on every
+/// computer, the folders kept on disk. While a connected one has live
+/// Workspaces or locked archived ones, which its daemon refuses, it says what
+/// to do first and offers nothing else. Computers that can't be reached are
+/// named: a clone there stays (ADR 0286).
+///
+/// # Arguments
+///
+/// * `app` - the app's state.
+/// * `project` - one clone of the repository.
+/// * `window` - the window it asks in.
+/// * `cx` - the app's context.
 pub(crate) fn delete_project(
     app: Entity<AppState>,
     project: ProjectId,
@@ -212,27 +221,26 @@ pub(crate) fn delete_project(
     cx: &mut App,
 ) {
     let state = app.read(cx);
-    let Some(info) = state.store().project(project) else {
+    let (Some(info), Some(removal)) = (state.store().project(project), state.removal(project))
+    else {
         return;
     };
     let title = from::delete_title(info.name.as_str());
-    let path = info.path.display().to_string();
-    let ours = state
-        .store()
-        .workspaces()
-        .filter(|workspace| workspace.project == project);
-    let (live, archived, locked) =
-        ours.fold(
-            (0, 0, 0),
-            |(live, archived, locked), workspace| match workspace.lifecycle {
-                Lifecycle::Live => (live + 1, archived, locked),
-                Lifecycle::Archived => (live, archived + 1, locked + usize::from(workspace.locked)),
-            },
-        );
-    let blocked = if live > 0 {
-        Some(from::delete_blocked(live))
+    let several = state.has_several_environments();
+    let blocked = if removal.live > 0 {
+        Some(if several {
+            from::delete_blocked_machines(removal.live, &removal.live_on)
+        } else {
+            from::delete_blocked(removal.live)
+        })
     } else {
-        (locked > 0).then(|| from::delete_locked(locked))
+        (removal.locked > 0).then(|| {
+            if several {
+                from::delete_locked_machines(removal.locked, &removal.locked_on)
+            } else {
+                from::delete_locked(removal.locked)
+            }
+        })
     };
     if let Some(why) = blocked {
         let title = from::delete_blocked_title(info.name.as_str()).into();
@@ -243,10 +251,19 @@ pub(crate) fn delete_project(
         dialog::open(Size::Small, &view, window, cx);
         return;
     }
+    let mut body = if removal.clones > 1 {
+        from::delete_body_machines(&removal.machines, removal.archived)
+    } else {
+        from::delete_body(&info.path.display().to_string(), removal.archived)
+    };
+    if !removal.unreachable.is_empty() {
+        body = [body, from::delete_unreachable(&removal.unreachable)].join("\n\n");
+    }
     let handle = Some(window.window_handle());
+    let repository = removal.repository;
     let question = Question {
         title: title.into(),
-        description: from::delete_body(&path, archived).into(),
+        description: body.into(),
         ok: from::DELETE.into(),
         variant: ButtonVariant::Danger,
     };
@@ -254,7 +271,7 @@ pub(crate) fn delete_project(
         question,
         move |cx| {
             app.update(cx, |app, cx| {
-                app.remove_project(project, handle, cx).detach();
+                app.remove_repository(&repository, handle, cx).detach();
             });
         },
         window,

@@ -115,5 +115,28 @@ create_from-delete-locked = { $locked ->
         [one] { $locked } archived Workspace in it is locked. Unlock it or delete it in History first.
        *[other] { $locked } archived Workspaces in it are locked. Unlock or delete them in History first.
     }
+# What deleting a repository cloned more than once does. $machines are the names of the computers that have it.
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr forgets the repository everywhere it is cloned ({ $machines }). The folders stay on disk.
+        [one] Ensemblr forgets the repository everywhere it is cloned ({ $machines }) and deletes its archived Workspace. The folders stay on disk.
+       *[other] Ensemblr forgets the repository everywhere it is cloned ({ $machines }) and deletes its { $archived } archived Workspaces. The folders stay on disk.
+    }
+# A second paragraph of the delete dialog: computers that can't be reached now. $machines are their names.
+create_from-delete-unreachable = { $count ->
+        [one] { $machines } can't be reached, so any copy there stays and shows in the list again once it's back.
+       *[other] { $machines } can't be reached, so any copy there stays and shows in the list again once they're back.
+    }
+# A toast's line: a computer kept its clone. $machine is it, $reason is why.
+create_from-delete-kept = { $machine } kept the repository. { $reason }
+# Why it can't be deleted yet, in an app with several computers. $machines are those with its live Workspaces.
+create_from-delete-blocked-machines = { $live ->
+        [one] Archive its Workspace on { $machines } first. Ensemblr deletes a repository only when no Workspace is left in it.
+       *[other] Archive its { $live } Workspaces on { $machines } first. Ensemblr deletes a repository only when no Workspace is left in it.
+    }
+# Why it can't be deleted yet, in an app with several computers. $machines are those with its locked Workspaces.
+create_from-delete-locked-machines = { $locked ->
+        [one] { $locked } archived Workspace in it on { $machines } is locked. Unlock it or delete it in History first.
+       *[other] { $locked } archived Workspaces in it on { $machines } are locked. Unlock or delete them in History first.
+    }
 # The delete dialog's red button.
 create_from-delete = Delete repository

@@ -107,5 +107,19 @@ create_from-delete-blocked-title = 暂时无法删除 { $project }
 # Why a Project with live Workspaces can't be deleted yet.
 create_from-delete-blocked = 请先归档其余 { $live } 个工作区。仓库中没有未归档的工作区时才可删除。
 create_from-delete-locked = 其中有 { $locked } 个已锁定的归档工作区。请先在历史记录中解锁或删除。
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr 会在克隆了该仓库的所有位置（{ $machines }）移除仓库记录。文件夹会保留在磁盘上。
+       *[other] Ensemblr 会在克隆了该仓库的所有位置（{ $machines }）移除仓库记录，并删除其 { $archived } 个已归档的工作区。文件夹会保留在磁盘上。
+    }
+create_from-delete-unreachable = { $count ->
+       *[other] 现在无法连接 { $machines }，那里的副本会保留，恢复连接后会重新出现在列表中。
+    }
+create_from-delete-kept = { $machine } 保留了该仓库。{ $reason }
+create_from-delete-blocked-machines = { $live ->
+       *[other] 请先归档 { $machines } 上的 { $live } 个工作区。仓库中没有未归档的工作区时才可删除。
+    }
+create_from-delete-locked-machines = { $locked ->
+       *[other] { $machines } 上有 { $locked } 个已锁定的归档工作区。请先在历史记录中解锁或删除。
+    }
 # The delete dialog's red button.
 create_from-delete = 删除仓库

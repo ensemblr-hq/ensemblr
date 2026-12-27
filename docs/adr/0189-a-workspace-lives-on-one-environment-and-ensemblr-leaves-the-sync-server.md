@@ -1,6 +1,6 @@
 # A Workspace lives on one Environment, and Ensemblr leaves the Sync server
 
-Supersedes ADR 0113 and the Ensemblr half of ADR 0123, and amends ADR 0105.
+Supersedes ADR 0113 and the Ensemblr half of ADR 0123, and amends ADR 0105. Amended by [ADR 0286](0286-removing-a-repository-removes-every-clone-the-app-is-connected-to.md): the app removes every clone behind a repository's row.
 
 Phase 16 let a Workspace follow the user from Machine to Machine through the Sync server. One Machine held its lease, and the code crossed as Bundle parts (ADR 0113, 0123). On 2026-11-14 the user asked for something else: to start a Workspace on another computer from the one they sit at, mostly to run heavy work on a server, and to configure that computer from any of the others. They never set up a Sync server for Ensemblr, so nothing has to migrate.
 

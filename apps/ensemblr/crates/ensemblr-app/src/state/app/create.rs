@@ -179,25 +179,4 @@ impl AppState {
     pub(crate) fn is_creating(&self, project: ProjectId) -> bool {
         self.creating.iter().any(|creating| creating.id == project)
     }
-
-    /// Forgets `project`; its files stay. The daemon refuses while it has
-    /// live Workspaces, which the dialog says before asking.
-    pub(crate) fn remove_project(
-        &self,
-        project: ProjectId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) -> Task<bool> {
-        self.request_in(
-            self.project_key(project).env,
-            move |client| async move {
-                client
-                    .remove_project(project)
-                    .await
-                    .map(|()| (None, Vec::new()))
-            },
-            window,
-            cx,
-        )
-    }
 }

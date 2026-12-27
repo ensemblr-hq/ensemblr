@@ -115,5 +115,23 @@ create_from-delete-locked = { $locked ->
         [one] Contiene { $locked } spazio di lavoro archiviato e bloccato. Prima sbloccalo o eliminalo nella Cronologia.
        *[other] Contiene { $locked } spazi di lavoro archiviati e bloccati. Prima sbloccali o eliminali nella Cronologia.
     }
+create_from-delete-body-machines = { $archived ->
+        [0] Ensemblr rimuove il repository dall’app ovunque sia clonato ({ $machines }). Le cartelle restano sul disco.
+        [one] Ensemblr rimuove il repository dall’app ovunque sia clonato ({ $machines }) ed elimina il suo spazio di lavoro archiviato. Le cartelle restano sul disco.
+       *[other] Ensemblr rimuove il repository dall’app ovunque sia clonato ({ $machines }) ed elimina i suoi { $archived } spazi di lavoro archiviati. Le cartelle restano sul disco.
+    }
+create_from-delete-unreachable = { $count ->
+        [one] { $machines } non è raggiungibile: un'eventuale copia lì resta e ricompare nell'elenco quando tornerà.
+       *[other] Non raggiungibili: { $machines }. Eventuali copie lì restano e ricompaiono nell'elenco quando torneranno.
+    }
+create_from-delete-kept = { $machine } ha conservato il repository. { $reason }
+create_from-delete-blocked-machines = { $live ->
+        [one] Archivia prima il suo spazio di lavoro su { $machines }. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
+       *[other] Archivia prima i suoi { $live } spazi di lavoro su { $machines }. Ensemblr elimina il repository solo quando tutti i suoi spazi di lavoro sono archiviati.
+    }
+create_from-delete-locked-machines = { $locked ->
+        [one] Contiene { $locked } spazio di lavoro archiviato e bloccato su { $machines }. Prima sbloccalo o eliminalo nella Cronologia.
+       *[other] Contiene { $locked } spazi di lavoro archiviati e bloccati su { $machines }. Prima sbloccali o eliminali nella Cronologia.
+    }
 # The delete dialog's red button.
 create_from-delete = Elimina repository
