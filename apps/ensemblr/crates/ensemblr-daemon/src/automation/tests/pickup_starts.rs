@@ -224,7 +224,7 @@ async fn a_slow_harness_holds_up_its_own_project_only() {
 
 /// Makes a Workspace of issue 1 of the Project by hand, as the app asks: `gh`
 /// answers for it whatever the repository is called.
-async fn by_hand(fixture: &Fixture) -> WorkspaceId {
+pub(super) async fn by_hand(fixture: &Fixture) -> WorkspaceId {
     let gh = fixture.temp.path().join("gh");
     std::fs::copy(gh.join("issue-o-r-1.json"), gh.join("issue-1.json")).unwrap();
     let request = Request::CreateWorkspace(NewWorkspace {

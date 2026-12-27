@@ -419,6 +419,7 @@ mod tests {
             base: Some(BaseBranch::new("main").unwrap()),
             source: Source::DefaultBranch,
             column: BoardColumn::InProgress,
+            issues: Vec::new(),
             rank: String::new(),
             pinned: false,
             locked: false,
@@ -488,6 +489,7 @@ mod tests {
                 duplicate: true,
             },
             column: BoardColumn::InProgress,
+            issues: Vec::new(),
         };
 
         let json = serde_json::to_value(event).unwrap();

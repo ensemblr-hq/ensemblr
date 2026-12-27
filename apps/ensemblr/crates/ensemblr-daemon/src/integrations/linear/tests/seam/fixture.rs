@@ -223,6 +223,58 @@ impl Fake {
                 .collect(),
         }
     }
+    /// Raises the first organization's call budget past what a test spends.
+    pub(super) fn unpaced(&self) {
+        if let Self::Kaneo(pair) = self {
+            pair.0.rate_limit(10_000);
+        }
+    }
+    /// Lists the requests the first Kaneo instance was asked for.
+    pub(super) fn kaneo_requests(&self) -> Vec<String> {
+        match self {
+            Self::Linear(_) => Vec::new(),
+            Self::Kaneo(pair) => pair.0.requests(),
+        }
+    }
+    /// Counts the relation reads the first Kaneo organization was asked for.
+    pub(super) fn relation_reads(&self) -> usize {
+        match self {
+            Self::Linear(_) => 0,
+            Self::Kaneo(pair) => pair
+                .0
+                .requests()
+                .iter()
+                .filter(|r| r.starts_with("GET /task-relation/"))
+                .count(),
+        }
+    }
+    /// Takes the relation read away from the first Kaneo instance.
+    pub(super) fn drop_relations(&self) {
+        if let Self::Kaneo(pair) = self {
+            pair.0.drop_operation("GET", "/task-relation/{taskId}");
+        }
+    }
+    /// Counts the writes the first organization was asked for that change an
+    /// issue or its relations.
+    pub(super) fn writes(&self) -> usize {
+        match self {
+            Self::Linear(fake) => fake
+                .requests()
+                .iter()
+                .filter(|r| r.operation.as_deref() == Some("IssueUpdate"))
+                .count(),
+            Self::Kaneo(pair) => pair
+                .0
+                .requests()
+                .iter()
+                .filter(|r| {
+                    r.starts_with("PATCH ")
+                        || r.starts_with("POST /task-relation")
+                        || r.starts_with("DELETE /task-relation")
+                })
+                .count(),
+        }
+    }
     /// Adds `count` comments to `id`, ending with that count's decimal spelling.
     pub(super) fn comment_on(&self, id: &str, count: usize) {
         match self {

@@ -15,7 +15,9 @@ pub(super) fn failure(error: &KaneoError) -> Failure {
         KaneoError::SpecMismatch { .. } => TrackerProblem::SpecRefused,
         KaneoError::NotFound => TrackerProblem::NotFound,
         KaneoError::Http { status: 403 } => TrackerProblem::PermissionDenied,
-        KaneoError::Http { status: 400 | 422 } => TrackerProblem::InvalidRequest,
+        KaneoError::Http {
+            status: 400 | 409 | 422,
+        } => TrackerProblem::InvalidRequest,
         _ => TrackerProblem::Unreachable,
     })
 }

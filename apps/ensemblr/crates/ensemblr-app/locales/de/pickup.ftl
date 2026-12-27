@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Issue-Übernahme
 # What the section is for.
-pickup-intro = Startet einen Agenten für jedes bereite Issue.
+pickup-intro = Startet Agenten für bereite Issues.
 pickup-empty = Dieses Projekt übernimmt keine Issues.
 pickup-loading = Übernahmen werden gelesen …
 # Button that opens the dialog for a new pickup.
@@ -53,6 +53,8 @@ pickup-row-marked = Issues mit Markierung
 pickup-row-at-work = { $active } von { $limit } arbeiten
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = Höchstens { $limit } gleichzeitig
+pickup-row-batched = Eine Sitzung für alle bereiten Issues
+pickup-row-unbatched = Eine Sitzung je Issue
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Zuletzt vor { $ago }: { $started } gestartet, { $left } ausgelassen
 # $ago is a span such as 4m.
@@ -100,6 +102,9 @@ pickup-form-every = Alle
 pickup-form-at-most = Höchstens
 # After the At most field.
 pickup-form-at-most-unit = Issues gleichzeitig
+pickup-form-at-most-unit-batched = Sitzungen gleichzeitig
+pickup-form-batch = Bereite Issues zusammen bearbeiten
+pickup-form-batch-help = Eine Sitzung übernimmt alle bereiten Issues, höchstens { $count } auf einmal.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = In { $workspace } gespeichert. Gilt, sobald dieser Branch gemergt ist.
 pickup-form-turns-off = Wird beim Merge ausgeschaltet, bis Sie sie erneut einschalten.

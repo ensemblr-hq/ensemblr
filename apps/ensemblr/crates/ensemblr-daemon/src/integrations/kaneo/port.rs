@@ -1,5 +1,7 @@
 //! The frozen control DTOs over Kaneo REST operations.
-use super::{Arc, Failure, KaneoAccountId, Shared, accounts, cache, call, changed, reads, sync};
+use super::{
+    Arc, Failure, KaneoAccountId, Shared, accounts, cache, call, changed, reads, relations, sync,
+};
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue};
 use ensemblr_core::integrations::KaneoStates;
 use ensemblr_protocol::{ContainerChoice, NamedChoice, StateChoice};
@@ -257,15 +259,21 @@ pub(super) async fn update(
     if let Some(value) = change.priority {
         fields.insert("priority".into(), json!(reads::priority_name(value)));
     }
-    let value = call::request::<ensemblr_kaneo::model::Task>(
-        shared,
-        account,
-        "PATCH",
-        &format!("/task/{}", call::segment(&task.id)),
-        Some(Value::Object(fields)),
-    )
-    .await?;
-    cache::upsert(shared, account, &value)?;
+    let value = if let Some(parent) = &change.parent_id {
+        relations::set_parent(shared, account, &task.id, parent).await?;
+        task
+    } else {
+        let value = call::request::<ensemblr_kaneo::model::Task>(
+            shared,
+            account,
+            "PATCH",
+            &format!("/task/{}", call::segment(&task.id)),
+            Some(Value::Object(fields)),
+        )
+        .await?;
+        cache::upsert(shared, account, &value)?;
+        value
+    };
     let row = reads::row(&accounts::get(shared, account)?, &tables, &value)?;
     changed(shared);
     Ok(reads::control(&value, &row, account, &tables))

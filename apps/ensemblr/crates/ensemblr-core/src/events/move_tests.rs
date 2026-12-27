@@ -36,6 +36,7 @@ fn created(on: ProjectId) -> WorkspaceEvent {
         base: Some(BaseBranch::new("main").unwrap()),
         source: Source::DefaultBranch,
         column: BoardColumn::InProgress,
+        issues: Vec::new(),
     }
 }
 

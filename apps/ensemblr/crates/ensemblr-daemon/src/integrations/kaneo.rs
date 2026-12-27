@@ -13,6 +13,7 @@ mod port;
 mod problem;
 mod reads;
 mod ready;
+mod relations;
 mod relay;
 mod sign_in;
 pub(crate) mod sync;
@@ -154,6 +155,7 @@ pub(crate) async fn update_user(
             ensemblr_protocol::Assignee::Nobody => String::new(),
             ensemblr_protocol::Assignee::User { id } => id.clone(),
         }),
+        parent_id: None,
     };
     port::update(shared, account, issue, &change).await?;
     let detail = reads::detail(shared, account, issue, super::tracker::ReadDepth::Detail).await?;

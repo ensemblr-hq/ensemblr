@@ -99,6 +99,12 @@ An automation that picks up ready issues takes Linear and Kaneo issues from the 
 
 For pickup, the file's list counts once it is merged into the base branch, so an edit in a Workspace changes nothing yet. With an empty list, pickup takes no Linear or Kaneo issues at all, because it would start an agent on each one.
 
+#### One Session for all ready issues
+
+An issue pickup normally opens a Workspace and starts a Session for each ready issue. For work that looks at issues side by side, such as triage, turn on the batch switch in the pickup's form, or add `batch = true` to its block in `.ensemblr/settings.toml`. A run then opens one Workspace and gives all the ready issues to one Session, up to 20 at a time.
+
+Issues that become ready while that Session works wait until it is done, and the next run takes them together. They stay in the Backlog the whole time. Merging the Workspace's pull request completes none of them, so tell the Session in the prompt how to move them. To have the pickup start an issue again, archive the batch's Workspace while the issue is still marked ready.
+
 ### Work on issue from Linear
 
 Linear's desktop app can run a command of your choice from an issue's **Work on issue** menu. Ensemblr supplies that command, so **Work on issue → Custom script** opens the issue here: a new Workspace, selected, with the window in front and the issue in a draft. Nothing is sent to an agent. You pick the model and press Send. Linear's own prompt is ignored, because the draft already attaches the issue.

@@ -396,7 +396,7 @@ pub(super) async fn get_issue(
         }
     };
     let mut issue = match backend
-        .read(shared, &account, &issue_id, ReadDepth::Detail)
+        .read(shared, &account, &issue_id, ReadDepth::WithParent)
         .await
     {
         Ok(Some(issue)) => issue,
@@ -409,7 +409,7 @@ pub(super) async fn get_issue(
     let total = comments.len();
     while let Some(comment) = comments.pop() {
         issue.comments.insert(0, comment);
-        if issue_reply(&issue, total - issue.comments.len())
+        if issue_reply(&issue, total - issue.comments.len(), organization)
             .to_string()
             .len()
             > MAX_AGENT_PAYLOAD_CHARS
@@ -418,15 +418,26 @@ pub(super) async fn get_issue(
             break;
         }
     }
-    issue_reply(&issue, total - issue.comments.len())
+    issue_reply(&issue, total - issue.comments.len(), organization)
 }
 
-/// Returns the complete agent detail envelope for `issue` and its `omitted` comment count.
-fn issue_reply(issue: &Issue, omitted: usize) -> Value {
+/// Returns the complete agent detail envelope for `issue` and its `omitted`
+/// comment count. A Linear issue, one read with no `organization`, names its
+/// project too; a Kaneo issue's `teamId` already is one.
+fn issue_reply(issue: &Issue, omitted: usize, organization: Option<&str>) -> Value {
+    let parent = (!issue.parent_unavailable).then(|| ("parent", json!(issue.parent)));
+    let project = organization.is_none().then(|| {
+        let named = issue.project.as_ref().and_then(|project| {
+            let id = project.id.as_ref()?;
+            Some(json!({"id": id, "name": project.name}))
+        });
+        ("project", json!(named))
+    });
+    let shown = with_fields(json!(issue), parent.into_iter().chain(project));
     json!({
         "status": "ok",
         "message": "The issue, its description and its latest comments.",
-        "issue": issue,
+        "issue": shown,
         "omittedComments": omitted,
     })
 }
@@ -630,21 +641,171 @@ pub(super) async fn update_issue(
     {
         return refusal;
     }
+    let parent = match &args.parent_id {
+        Some(wanted) => {
+            match parent_change(shared, &backend, &account, &issue, wanted, origin).await {
+                Ok(parent) => parent,
+                Err(refusal) => return refusal,
+            }
+        }
+        None => None,
+    };
     let change = Change {
         state_id: args.state_id.clone(),
         assignee_id: args.assignee_id.clone(),
         priority: args.priority,
         title: args.title.clone(),
         description: args.description.clone(),
+        parent_id: None,
     };
-    match backend.update(shared, &account, &issue.id, &change).await {
-        Ok(issue) => json!({
-            "status": "ok",
-            "message": format!("Updated {}.", issue.identifier),
-            "issue": issue,
-        }),
-        Err(problem) => trouble(problem, origin),
+    let fields = change != Change::default();
+    let mut updated = None;
+    if fields || args.parent_id.is_none() {
+        match backend.update(shared, &account, &issue.id, &change).await {
+            Ok(issue) => updated = Some(issue),
+            Err(problem) => return trouble(problem, origin),
+        }
     }
+    if let Some(parent_id) = parent {
+        let change = Change {
+            parent_id: Some(parent_id),
+            ..Change::default()
+        };
+        match backend.update(shared, &account, &issue.id, &change).await {
+            Ok(issue) => updated = Some(issue),
+            Err(problem) if fields => {
+                return parent_failed(trouble(problem, origin), updated.as_ref());
+            }
+            Err(problem) => return trouble(problem, origin),
+        }
+    }
+    let message = if updated.is_some() {
+        format!("Updated {}.", issue.identifier)
+    } else if args.parent_id.as_deref() == Some("") {
+        format!(
+            "{} has no parent to detach; nothing was written.",
+            issue.identifier
+        )
+    } else {
+        format!(
+            "{} already has that parent; nothing was written.",
+            issue.identifier
+        )
+    };
+    json!({
+        "status": "ok",
+        "message": message,
+        "issue": updated.unwrap_or(issue),
+    })
+}
+
+/// Judges `wanted` as `issue`'s parent before anything is written.
+///
+/// # Arguments
+///
+/// * `shared` - the daemon's state.
+/// * `backend` - reads `account`'s issues.
+/// * `account` - the account's local id.
+/// * `issue` - the issue to change.
+/// * `wanted` - the parent's id or key; empty detaches.
+/// * `origin` - supplies the tool spellings.
+///
+/// # Returns
+///
+/// The parent id to write, empty to detach, or `None` when the issue is
+/// already as asked.
+///
+/// # Errors
+///
+/// Returns the reply for an issue or parent that can't be read, for the issue
+/// itself, and for a second parent.
+async fn parent_change(
+    shared: &Arc<Shared>,
+    backend: &Backend,
+    account: &str,
+    issue: &Issue,
+    wanted: &str,
+    origin: &Origin,
+) -> Result<Option<String>, Value> {
+    let current = match backend.parent(shared, account, &issue.id).await {
+        Ok(current) => current,
+        Err(Trouble::NotFound) if backend.1 => {
+            return Err(answer(
+                "failed",
+                "This Kaneo instance answers no task relations, so a parent can't be read or \
+                 set there. Nothing in the call was applied.",
+            ));
+        }
+        Err(problem) => return Err(trouble(problem, origin)),
+    };
+    if wanted.is_empty() {
+        return Ok(current.map(|_| String::new()));
+    }
+    let found = match backend
+        .read(shared, account, wanted, ReadDepth::Lookup)
+        .await
+    {
+        Ok(found) => found,
+        Err(Trouble::NotFound) => None,
+        Err(problem) => return Err(trouble(problem, origin)),
+    };
+    let Some(parent) = found else {
+        return Err(answer(
+            "not-found",
+            format!(
+                "The account of `{}` has no issue `{wanted}` to be its parent. Nothing in the \
+                 call was applied.",
+                issue.identifier
+            ),
+        ));
+    };
+    if parent.id == issue.id {
+        return Err(answer(
+            "refused",
+            format!(
+                "`{}` can't be its own parent. Nothing in the call was applied.",
+                issue.identifier
+            ),
+        ));
+    }
+    match current {
+        None => Ok(Some(parent.id)),
+        Some(current) if current.id == parent.id => Ok(None),
+        Some(current) => Err(answer(
+            "refused",
+            format!(
+                "`{}` already has the parent `{}`, which this call doesn't replace. Nothing in \
+                 the call was applied.",
+                issue.identifier, current.identifier
+            ),
+        )),
+    }
+}
+
+/// Adds to `reply`, the parent step's failure, that the call's other changes
+/// were applied, and the issue `updated` as they left it.
+fn parent_failed(reply: Value, updated: Option<&Issue>) -> Value {
+    let message = reply.get("message").and_then(Value::as_str);
+    let message = format!(
+        "The call's other changes were applied; the parent step failed: {}",
+        message.unwrap_or_default()
+    );
+    with_fields(
+        reply,
+        [("message", json!(message)), ("issue", json!(updated))],
+    )
+}
+
+/// Returns the JSON object `value` with each of `fields` set on it.
+fn with_fields(mut value: Value, fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.extend(
+            fields
+                .into_iter()
+                .map(|(key, field)| (key.to_owned(), field)),
+        );
+    }
+    value
 }
 
 /// Judges `state` as `issue`'s next state against metadata read now, so a

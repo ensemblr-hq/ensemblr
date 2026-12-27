@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 이슈 자동 착수
 # What the section is for.
-pickup-intro = 준비된 이슈마다 에이전트를 시작합니다.
+pickup-intro = 준비된 이슈를 처리할 에이전트를 시작합니다.
 pickup-empty = 이 프로젝트는 이슈에 자동 착수하지 않습니다.
 pickup-loading = 자동 착수 설정을 읽는 중…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = 다음 표시가 있는 이슈
 pickup-row-at-work = { $limit }개 중 { $active }개 작업 중
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = 동시에 최대 { $limit }개
+pickup-row-batched = 준비된 모든 이슈를 세션 하나로 처리
+pickup-row-unbatched = 이슈마다 세션 하나
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = { $ago } 전 마지막 실행: { $started }개 시작, { $left }개 제외
 # $ago is a span such as 4m.
@@ -97,6 +99,9 @@ pickup-form-every = 실행 간격
 pickup-form-at-most = 최대
 # After the At most field.
 pickup-form-at-most-unit = 개 이슈 동시 처리
+pickup-form-at-most-unit-batched = 개 세션 동시 실행
+pickup-form-batch = 준비된 이슈를 함께 처리
+pickup-form-batch-help = 세션 하나가 준비된 이슈를 모두 맡습니다. 한 번에 최대 { $count }개입니다.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = { $workspace }에 저장됩니다. 해당 브랜치를 병합하면 적용됩니다.
 pickup-form-turns-off = 병합하면 꺼지며 다시 켤 때까지 실행되지 않습니다.

@@ -135,6 +135,7 @@ fn pickup_of(
         issues: marker.to_owned(),
         prompt: prompt.to_owned(),
         max_active: PickupLimit::DEFAULT,
+        batch: false,
     };
     AutomationView {
         pickup: Some(PickupStatus {

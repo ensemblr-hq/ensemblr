@@ -1,5 +1,6 @@
 //! Issue pickup (ADR 0275): a run finds a Project's ready issues and starts an
-//! AFK Session in a Workspace for each, while the Project has a free place.
+//! AFK Session in a Workspace for each, while the Project has a free place, or
+//! one for all of them when the block says `batch` (ADR 0281).
 //!
 //! - [`pass`]: one run.
 //! - [`taken`]: which live Workspaces block an issue for one block.
@@ -20,9 +21,10 @@ use ensemblr_core::automation::pickup::{PickupLimit, PickupScope};
 use ensemblr_core::automation::state::{Approval, Fingerprint};
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{IssueSource, PickedLinks};
+use ensemblr_core::review::merge::{LinkedIssue, linked_issue};
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::setup::{Check, CheckProblem, CheckState};
-use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId, WorkspaceId};
+use ensemblr_core::{AutomationName, Lifecycle, ProjectId, SessionId, Workspace, WorkspaceId};
 use ensemblr_protocol::{
     AutomationRunView, PickupNotice, PickupReport, PickupStatus, SessionState, SourceProblem,
 };
@@ -44,6 +46,8 @@ pub(super) struct Declared {
     pub(super) prompt: String,
     /// The block's `max_active`.
     pub(super) max_active: PickupLimit,
+    /// Whether one Session takes every free ready issue.
+    pub(super) batch: bool,
     /// The approval the run started under.
     pub(super) approved: Approval,
     /// The fingerprint the run began with, its links' too.
@@ -109,6 +113,13 @@ fn picked_sessions(shared: &Shared) -> Vec<PickedSession> {
                 })
         })
         .collect()
+}
+
+/// The issues `workspace` was made for: the one its source names, or those of
+/// its batch.
+fn issues_of(workspace: &Workspace) -> Vec<LinkedIssue> {
+    let own = linked_issue(&workspace.source).into_iter();
+    own.chain(workspace.issues.iter().cloned()).collect()
 }
 
 /// Whether `session` is at work: starting, running, waiting for the user, or

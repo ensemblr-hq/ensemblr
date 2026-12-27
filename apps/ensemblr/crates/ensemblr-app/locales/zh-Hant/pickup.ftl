@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 議題自動接手
 # What the section is for.
-pickup-intro = 為每個已就緒的議題啟動代理程式。
+pickup-intro = 啟動代理程式處理已就緒的議題。
 pickup-empty = 此專案不自動接手議題。
 pickup-loading = 正在讀取自動接手設定…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = 帶有以下標記的議題
 pickup-row-at-work = { $active } / { $limit } 個正在處理
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = 同時最多 { $limit } 個
+pickup-row-batched = 所有已就緒的議題共用一個工作階段
+pickup-row-unbatched = 每個議題一個工作階段
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = 最近一次在 { $ago } 前：啟動 { $started } 個，略過 { $left } 個
 # $ago is a span such as 4m.
@@ -97,6 +99,9 @@ pickup-form-every = 執行間隔
 pickup-form-at-most = 最多
 # After the At most field.
 pickup-form-at-most-unit = 個議題同時處理
+pickup-form-at-most-unit-batched = 個工作階段同時執行
+pickup-form-batch = 合併處理已就緒的議題
+pickup-form-batch-help = 由一個工作階段處理所有已就緒的議題，每次最多 { $count } 個。
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = 儲存到 { $workspace }。待該分支合併後才會生效。
 pickup-form-turns-off = 合併後會關閉，直到你重新開啟。

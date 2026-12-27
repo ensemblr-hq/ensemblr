@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Подхват задач
 # What the section is for.
-pickup-intro = Запускает агента для каждой готовой задачи.
+pickup-intro = Запускает агентов для готовых задач.
 pickup-empty = Этот проект не подхватывает задачи.
 pickup-loading = Чтение правил подхвата…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = Задачи с отметкой
 pickup-row-at-work = В работе { $active } из { $limit }
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = Не более { $limit } одновременно
+pickup-row-batched = Одна сессия на все готовые задачи
+pickup-row-unbatched = Отдельная сессия на каждую задачу
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Последний запуск { $ago } назад: начато { $started }, пропущено { $left }
 # $ago is a span such as 4m.
@@ -97,6 +99,9 @@ pickup-form-every = Каждые
 pickup-form-at-most = Не более
 # After the At most field.
 pickup-form-at-most-unit = задач одновременно
+pickup-form-at-most-unit-batched = сессий одновременно
+pickup-form-batch = Брать готовые задачи вместе
+pickup-form-batch-help = Одна сессия берёт все готовые задачи, не более { $count } за раз.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Сохраняется в { $workspace }. Применяется после merge этой ветки.
 pickup-form-turns-off = После merge отключается, пока вы не включите снова.

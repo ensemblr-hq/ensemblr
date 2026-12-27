@@ -240,6 +240,11 @@ fn declared(index: usize, row: &Row<'_>, cx: &App) -> AnyElement {
     v_flex()
         .gap_2()
         .child(marked(pickup.issues, cx))
+        .children(pickup.batch.then(|| {
+            div()
+                .probe(format!("pickup-batched-{index}"))
+                .child(note(words::BATCHED.get(), cx))
+        }))
         .child(command_chip(
             ("pickup-prompt", index),
             pickup.prompt.to_owned(),
@@ -273,6 +278,14 @@ fn changed_keys(index: usize, branch: &str, changes: &Changes, cx: &App) -> AnyE
         .child(note(words::after_merge(branch), cx));
     if let Some(issues) = &changes.issues {
         lines = lines.child(marked(issues, cx));
+    }
+    if let Some(batch) = changes.batch {
+        let said = if batch {
+            words::BATCHED
+        } else {
+            words::UNBATCHED
+        };
+        lines = lines.child(note(said.get(), cx));
     }
     if let Some(prompt) = &changes.prompt {
         lines = lines.child(command_chip(

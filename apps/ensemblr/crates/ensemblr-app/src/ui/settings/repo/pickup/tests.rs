@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_client::{AutomationList, AutomationView};
-use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::declaration::{Action, Automation};
 use ensemblr_core::automation::pickup::{PickupLimit, PickupScope, PickupSettings};
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::integrations::{LinkKind, LinkTracker};
@@ -646,4 +646,62 @@ fn a_long_list_of_picked_links_opens_from_its_count(cx: &mut TestAppContext) {
     assert!(height() > folded + gpui::px(9. * 14.));
     rig.click("pickup-links-linear");
     assert_eq!(height(), folded);
+}
+
+/// [`held`]'s block, batching.
+fn batched() -> Automation {
+    let mut block = held().pickups[&name("build")].clone();
+    if let Action::Pickup { batch, .. } = &mut block.action {
+        *batch = true;
+    }
+    block
+}
+
+#[gpui::test]
+fn the_batch_switch_writes_batch(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+    let form = rig.open(Some("build"));
+    assert!(!form.read_with(rig.window, |form, _| form.batch));
+
+    rig.click("pickup-batch");
+    rig.submit();
+
+    assert_eq!(rig.written().pickups.get(&name("build")), Some(&batched()));
+}
+
+#[gpui::test]
+fn editing_another_field_of_a_batched_pickup_keeps_the_batch(cx: &mut TestAppContext) {
+    let mut held_batched = settings_view();
+    held_batched.pickup.pickups.insert(name("build"), batched());
+    let read = Arc::new(Mutex::new(to_json(&held_batched)));
+    let written = Arc::new(Mutex::new(json!({"ok": {"type": "done"}})));
+    let mut rig = Rig::holding(read, written, listed(), cx);
+    let form = rig.open(Some("build"));
+    assert!(form.read_with(rig.window, |form, _| form.batch));
+
+    rig.set(&form, |form| &form.every, "2h");
+    rig.submit();
+
+    let next = &rig.all_written(1)[0];
+    let block = &next.pickups[&name("build")];
+    assert_eq!(block.action, batched().action);
+    assert_eq!(block.every.to_string(), "2h");
+}
+
+#[gpui::test]
+fn only_a_batched_row_says_that_it_batches(cx: &mut TestAppContext) {
+    let done = json!({"ok": {"type": "done"}});
+    let merged = view("build", &batched(), AutomationState::Off, held().scope);
+    let mut rig = Rig::serving(done, answer_listing(merged), cx);
+
+    rig.drawn("pickup-batched-0");
+}
+
+#[gpui::test]
+fn an_unbatched_row_says_nothing_of_batches(cx: &mut TestAppContext) {
+    let mut rig = Rig::new(cx);
+
+    rig.drawn("pickup-switch-0");
+
+    assert!(ensemblr_ui::probe::bounds("pickup-batched-0").is_none());
 }

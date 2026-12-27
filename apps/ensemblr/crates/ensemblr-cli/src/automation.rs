@@ -13,6 +13,7 @@ use ensemblr_client::{
     Failure, RunOutcome,
 };
 use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::pickup::BATCH_MAX;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, AutomationRunId, ProjectId};
 
@@ -336,10 +337,16 @@ fn enabling(declared: &AutomationView) -> String {
             issues,
             prompt,
             max_active,
+            batch,
         } => format!(
-            "Enabling {name}\n  issues   {}\n  prompt   {}\n  every    {every}\n  at once  {}\n",
+            "Enabling {name}\n  issues   {}\n  prompt   {}\n{}  every    {every}\n  at once  {}\n",
             visible(issues),
             visible(prompt),
+            if *batch {
+                format!("  batch    one Session for all ready issues, up to {BATCH_MAX}\n")
+            } else {
+                String::new()
+            },
             declared
                 .pickup
                 .as_ref()
@@ -514,10 +521,11 @@ fn table(views: &[AutomationView]) -> String {
     text
 }
 
-/// The word for a kind of automation.
+/// The word for a kind of automation: a pickup that batches has its own.
 const fn kind_word(action: &Action) -> &'static str {
     match action {
         Action::Command { .. } => "command",
+        Action::Pickup { batch: true, .. } => "batch",
         Action::Pickup { .. } => "pickup",
     }
 }

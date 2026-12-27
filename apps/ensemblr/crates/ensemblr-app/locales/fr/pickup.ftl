@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Prise en charge des tickets
 # What the section is for.
-pickup-intro = Lance un agent pour chaque ticket prêt.
+pickup-intro = Lance des agents pour les tickets prêts.
 pickup-empty = Ce projet ne prend en charge aucun ticket.
 pickup-loading = Lecture des prises en charge…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = Tickets marqués
 pickup-row-at-work = { $active } sur { $limit } en cours
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = Au plus { $limit } à la fois
+pickup-row-batched = Une session pour tous les tickets prêts
+pickup-row-unbatched = Une session par ticket
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Dernière fois il y a { $ago } : { $started } lancés, { $left } ignorés
 # $ago is a span such as 4m.
@@ -98,6 +100,9 @@ pickup-form-every = Tous les
 pickup-form-at-most = Au plus
 # After the At most field.
 pickup-form-at-most-unit = tickets à la fois
+pickup-form-at-most-unit-batched = sessions à la fois
+pickup-form-batch = Prendre les tickets prêts ensemble
+pickup-form-batch-help = Une seule session prend tous les tickets prêts, jusqu'à { $count } à la fois.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Enregistré dans { $workspace }. S'applique une fois cette branche fusionnée.
 pickup-form-turns-off = La prise en charge sera désactivée à la fusion, jusqu'à ce que vous la réactiviez.

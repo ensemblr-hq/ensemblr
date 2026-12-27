@@ -1,7 +1,8 @@
 //! Adding and editing a pickup: its name, the ready marker with the trackers'
-//! statuses and labels to choose from, the prompt, how often and how many at
-//! once. Each field says its problem once it was left, by the checks the
-//! settings parser makes; the write goes to the picked Workspace's file.
+//! statuses and labels to choose from, the prompt, how often, how many at once
+//! and whether one Session takes them all. Each field says its problem once it
+//! was left, by the checks the settings parser makes; the write goes to the
+//! picked Workspace's file.
 
 use std::collections::BTreeSet;
 
@@ -22,6 +23,7 @@ use gpui::{
 };
 use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::pickup::{self, Draft, Field, taken_names};
@@ -67,6 +69,8 @@ pub(super) struct PickupForm {
     pub(super) prompt: Entity<TextareaState>,
     pub(super) every: Entity<InputState>,
     pub(super) at_most: Entity<InputState>,
+    /// Whether one Session takes all ready issues.
+    pub(super) batch: bool,
     /// The fields the user has left, whose problems show.
     pub(super) left: BTreeSet<Field>,
     _subscriptions: Vec<Subscription>,
@@ -152,6 +156,7 @@ impl PickupForm {
             prompt,
             every,
             at_most,
+            batch: draft.batch,
             left: BTreeSet::new(),
             _subscriptions: subscriptions,
         }
@@ -178,6 +183,7 @@ impl PickupForm {
             prompt: self.prompt.read(cx).value().to_string(),
             every: value(&self.every),
             at_most: value(&self.at_most),
+            batch: self.batch,
         }
     }
 
@@ -324,6 +330,22 @@ impl PickupForm {
         self.field(Field::Marker, words::marker_label(kind), control, notes, cx)
     }
 
+    /// The switch that batches the ready issues, over what it does.
+    fn batch_field(&self, cx: &Context<'_, Self>) -> AnyElement {
+        let switch = Switch::new("pickup-batch")
+            .label(words::FORM_BATCH.get())
+            .checked(self.batch)
+            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                this.batch = *on;
+                cx.notify();
+            }));
+        v_flex()
+            .gap_1()
+            .child(h_flex().child(div().probe("pickup-batch").child(switch)))
+            .child(note(words::batch_help(), cx))
+            .into_any_element()
+    }
+
     /// Whether saving turns the merged pickup off once the change is merged.
     fn turns_off(&self, cx: &App) -> bool {
         let automations = self.target.automations.read(cx);
@@ -399,7 +421,14 @@ impl Render for PickupForm {
                     .probe("pickup-input-AtMost")
                     .child(Input::new(&self.at_most).dense()),
             )
-            .child(note(words::FORM_AT_MOST_UNIT.get(), cx))
+            .child(note(
+                if self.batch {
+                    words::FORM_AT_MOST_UNIT_BATCHED.get()
+                } else {
+                    words::FORM_AT_MOST_UNIT.get()
+                },
+                cx,
+            ))
             .into_any_element();
         let at_most = self.field(
             Field::AtMost,
@@ -421,6 +450,7 @@ impl Render for PickupForm {
                     .child(div().flex_1().min_w_0().child(every))
                     .child(div().flex_1().min_w_0().child(at_most)),
             )
+            .child(self.batch_field(cx))
             .child(
                 v_flex()
                     .gap_1()

@@ -119,6 +119,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-12-27 · Phase 33 (PS-430) · on `psoldunov/batch-pickup`: a pickup block with `batch = true` hands all its ready issues to one Session (ADR 0281). The targeted tests of the crates it changes pass. `just check`, the signoffs, `just bench` and a live run are not recorded for this branch.
+
 - 2026-12-27 · Phase 33 (PS-430) · on `psoldunov/ensemblr-removed-machine`: a pickup's repository is approved with it and a name that matches nothing is said (ADR 0280), and a Machine a Fleet member turns away starts no automation (ADR 0279). Four review rounds by two models; round 4 approved at 7d79e148b. The live checks with a scratch repository and with two Machines, a removed one included, passed at d8dd5cc30. They found that `automation machine show` didn't name who turned the Machine away, fixed in eb96b5085. The Settings walk with screenshots is open. `just check`, the signoffs and `just bench` are not recorded for this branch.
 
 - 2026-12-26 · Phase 33 (PS-430) · issue pickup, the automations Machine, their panes and records are merged on `psoldunov/issue-pickup` (reviewed at 3e3f18cf1). Review round 1 by two models ruled 66 findings to fix, 9 of them blockers. Builders ran the tests of the crates they changed. `just check` has not passed: the Linux gate failed on eight blocking rust-doctor diagnostics. Neither signoff, `just bench` nor the live checks were run.

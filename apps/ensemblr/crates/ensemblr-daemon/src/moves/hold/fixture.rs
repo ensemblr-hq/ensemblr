@@ -109,6 +109,7 @@ impl Fixture {
                     base: None,
                     source: Source::DefaultBranch,
                     column: BoardColumn::default(),
+                    issues: Vec::new(),
                     rank: String::new(),
                     pinned: false,
                     locked: false,

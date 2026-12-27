@@ -1,5 +1,5 @@
 //! Adapts the account seam to the control operations' stable reply shapes.
-use super::{Change, Issue, Metadata, NewIssue, Trouble};
+use super::{Change, Issue, Metadata, NewIssue, Parent, Trouble};
 use crate::integrations::tracker::{IssueFilter, ReadDepth, TrackerAccounts};
 use crate::shared::Shared;
 use ensemblr_core::integrations::TrackerAccountRef;
@@ -202,6 +202,33 @@ impl Backend {
                 Trouble::NotFound => Ok(None),
                 other => Err(other),
             },
+        }
+    }
+    /// Reads the parent of the issue `id`, an id already resolved in
+    /// `account`, through `shared`. Kaneo, which paces its requests, is asked
+    /// for the task's relations alone.
+    ///
+    /// # Errors
+    /// Returns the account or implementation's typed refusal; `NotFound` for
+    /// an issue that isn't there, or from a Kaneo without task relations.
+    pub(crate) async fn parent(
+        &self,
+        shared: &Arc<Shared>,
+        account: &str,
+        id: &str,
+    ) -> Result<Option<Parent>, Trouble> {
+        match self.account(shared, account)? {
+            TrackerAccountRef::Kaneo(kaneo) if self.projects(shared, account)?.is_some() => {
+                let found = crate::integrations::kaneo::control::parent(shared, kaneo, id)
+                    .await
+                    .map_err(|failure| trouble(&failure));
+                self.timed(shared, account, found).await
+            }
+            _ => Ok(self
+                .read(shared, account, id, ReadDepth::Detail)
+                .await?
+                .ok_or(Trouble::NotFound)?
+                .parent),
         }
     }
     /// Reads `account`'s metadata from `shared`, including upstream truncation.

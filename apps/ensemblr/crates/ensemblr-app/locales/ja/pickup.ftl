@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 課題の自動着手
 # What the section is for.
-pickup-intro = 準備ができた課題ごとにエージェントを起動します。
+pickup-intro = 準備ができた課題に取り組むエージェントを起動します。
 pickup-empty = このプロジェクトでは課題に自動着手しません。
 pickup-loading = 自動着手の設定を読み込み中…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = 次の印が付いた課題
 pickup-row-at-work = { $limit } 件中 { $active } 件が作業中
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = 同時に最大 { $limit } 件
+pickup-row-batched = 準備ができた課題はすべて 1 つのセッションで処理
+pickup-row-unbatched = 課題ごとに 1 つのセッション
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = 最終実行は { $ago } 前：開始 { $started } 件、対象外 { $left } 件
 # $ago is a span such as 4m.
@@ -97,6 +99,9 @@ pickup-form-every = 実行間隔
 pickup-form-at-most = 上限
 # After the At most field.
 pickup-form-at-most-unit = 件を同時に処理
+pickup-form-at-most-unit-batched = 件のセッションを同時に実行
+pickup-form-batch = 準備ができた課題をまとめて処理
+pickup-form-batch-help = 1 つのセッションが準備ができた課題をすべて引き受けます（一度に最大 { $count } 件）。
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = { $workspace } に保存されます。そのブランチがマージされると反映されます。
 pickup-form-turns-off = マージ時にオフになり、再びオンにするまで実行されません。

@@ -4,11 +4,12 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::automation::declaration::Action;
-use ensemblr_core::{Source, Tracker, WorkspaceId};
+use ensemblr_core::review::merge::LinkedIssue;
 
 use super::report::{self, Kept};
-use super::{PickedSession, at_work, picked_sessions};
+use super::{PickedSession, at_work, issues_of, picked_sessions};
 use crate::integrations::trackers::ready;
 use crate::shared::Shared;
 
@@ -32,10 +33,10 @@ pub(crate) async fn holds_an_issue(shared: &Arc<Shared>) -> bool {
         let markers = kept
             .as_deref()
             .and_then(|kept| markers(shared, &picked, kept));
-        if let Some((tracker, url)) = issue_of(shared, picked.workspace)
-            && ready::still_ready(shared, &tracker, &url, markers.as_deref()).await
-        {
-            return true;
+        for LinkedIssue { url, tracker } in issues_in(shared, picked.workspace) {
+            if ready::still_ready(shared, &tracker, &url, markers.as_deref()).await {
+                return true;
+            }
         }
     }
     false
@@ -70,11 +71,9 @@ pub(super) fn markers(
     (!markers.is_empty()).then_some(markers)
 }
 
-/// The issue `workspace` was made from, as its tracker names it, and its page.
-fn issue_of(shared: &Shared, workspace: WorkspaceId) -> Option<(Tracker, String)> {
+/// The issues `workspace` was made for; none once it is gone.
+fn issues_in(shared: &Shared, workspace: WorkspaceId) -> Vec<LinkedIssue> {
     let records = shared.state.records();
-    match &records.workspaces.get(&workspace)?.workspace.source {
-        Source::Issue { tracker, url, .. } => Some((tracker.clone(), url.clone())),
-        _ => None,
-    }
+    let entry = records.workspaces.get(&workspace);
+    entry.map_or_else(Vec::new, |entry| issues_of(&entry.workspace))
 }

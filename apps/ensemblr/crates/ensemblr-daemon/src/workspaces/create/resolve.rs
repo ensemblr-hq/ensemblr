@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::integrations::LinkTracker;
+use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::{BranchName, ProjectId, Source};
 use ensemblr_protocol::{Failure, SourceRequest};
 
@@ -28,6 +29,8 @@ pub(super) struct Resolved {
     /// What names a cut Workspace provisionally: an issue's title, or that of
     /// another repository's pull request.
     pub(super) prompt: Option<String>,
+    /// The issues of the batch it is made for; none but for a pickup's.
+    pub(super) issues: Vec<LinkedIssue>,
 }
 
 /// Resolves the `request` in `shared` for `project`, whose checkout is at
@@ -129,11 +132,12 @@ async fn resolve_kaneo(
     })
 }
 
-/// The resolution of an issue the caller has read already: `source`, with
-/// `named` naming the Workspace and its branch provisionally.
-pub(super) fn found(source: Source, named: String) -> Resolved {
+/// The resolution of what a pickup has read already: `source` and the `issues`
+/// of its batch, with `named` naming the Workspace and its branch provisionally.
+pub(super) fn found(source: Source, issues: Vec<LinkedIssue>, named: String) -> Resolved {
     Resolved {
         prompt: Some(named),
+        issues,
         ..unresolved_source(source)
     }
 }
@@ -146,5 +150,6 @@ fn unresolved_source(source: Source) -> Resolved {
         base: None,
         label: None,
         prompt: None,
+        issues: Vec::new(),
     }
 }

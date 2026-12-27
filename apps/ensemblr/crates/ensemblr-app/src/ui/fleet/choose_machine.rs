@@ -8,6 +8,7 @@ mod work;
 
 use std::collections::HashSet;
 
+use ensemblr_client::AutomationView;
 use ensemblr_core::automation::declaration::Action;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
 use ensemblr_ui::commands::command_chip;
@@ -70,6 +71,24 @@ pub(crate) fn open(
     view
 }
 
+/// What one automation of an offer does, in words, and its command or prompt.
+fn facts_of(view: &AutomationView) -> (String, String) {
+    let every = crate::strings::automations::every(&view.every.to_string());
+    match &view.action {
+        Action::Command { command, .. } => (every, command.clone()),
+        Action::Pickup {
+            issues,
+            prompt,
+            batch,
+            ..
+        } => {
+            let mut facts = vec![words::marked(issues), every];
+            facts.extend(batch.then(|| crate::strings::pickup::BATCHED.get().to_owned()));
+            (facts.join(" · "), prompt.clone())
+        }
+    }
+}
+
 impl ChooseMachine {
     /// The dialog for `env`, reading what it can run at once.
     fn new(app: Entity<AppState>, env: EnvironmentId, cx: &mut Context<'_, Self>) -> Self {
@@ -119,14 +138,7 @@ impl ChooseMachine {
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let (name, ticked) = (offered.view.name, offered.ticked);
-        let every = crate::strings::automations::every(&offered.view.every.to_string());
-        let (facts, text) = match &offered.view.action {
-            Action::Command { command, .. } => (every, command.clone()),
-            Action::Pickup { issues, prompt, .. } => (
-                format!("{} · {every}", words::marked(issues)),
-                prompt.clone(),
-            ),
-        };
+        let (facts, text) = facts_of(&offered.view);
         let (offer, at) = index;
         let box_ = Checkbox::new(SharedString::from(format!("choose-machine-{offer}-{at}")))
             .checked(ticked)

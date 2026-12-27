@@ -382,6 +382,8 @@ pub struct LinearUpdateIssue {
     pub title: Option<String>,
     /// The issue's text, at most 32000 characters.
     pub description: Option<String>,
+    /// The parent issue's id or key; empty detaches the issue from its parent.
+    pub parent_id: Option<String>,
 }
 
 mod kaneo;
@@ -579,6 +581,10 @@ fn new_issue(args: &LinearCreateIssue) -> Result<(), Envelope> {
     }
 }
 
+/// Refuses an issue update in `args` that changes nothing or passes a limit.
+///
+/// # Errors
+/// Returns the invalid-arguments answer.
 fn issue_change(args: &LinearUpdateIssue) -> Result<(), Envelope> {
     let fields = [
         args.state_id.is_some(),
@@ -586,11 +592,12 @@ fn issue_change(args: &LinearUpdateIssue) -> Result<(), Envelope> {
         args.priority.is_some(),
         args.title.is_some(),
         args.description.is_some(),
+        args.parent_id.is_some(),
     ];
     if !fields.contains(&true) {
         return Err(invalid(
-            "Change at least one of `stateId`, `assigneeId`, `priority`, `title` or \
-             `description`.",
+            "Change at least one of `stateId`, `assigneeId`, `priority`, `title`, \
+             `description` or `parentId`.",
         ));
     }
     if let Some(title) = &args.title {

@@ -451,6 +451,69 @@
         ]
       }
     },
+    "/task-relation/{taskId}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "taskId",
+            "in": "path"
+          }
+        ]
+      }
+    },
+    "/task-relation": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sourceTaskId": {
+                    "type": "string"
+                  },
+                  "targetTaskId": {
+                    "type": "string"
+                  },
+                  "relationType": {
+                    "type": "string",
+                    "enum": [
+                      "subtask",
+                      "blocks",
+                      "related"
+                    ]
+                  }
+                },
+                "required": [
+                  "sourceTaskId",
+                  "targetTaskId",
+                  "relationType"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task-relation/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      }
+    },
     "/comment/{taskId}": {
       "get": {
         "parameters": [

@@ -45,6 +45,8 @@ pub(super) struct Held {
     pub(super) description: Option<String>,
     pub(super) comments: Vec<(String, String)>,
     pub(super) archived: bool,
+    /// The id of its parent issue.
+    pub(super) parent: Option<String>,
 }
 
 impl Org {
@@ -60,6 +62,7 @@ impl Org {
                 description: None,
                 comments: Vec::new(),
                 archived: false,
+                parent: None,
             })
             .collect::<Vec<_>>();
         let named: BTreeSet<(String, String)> = issues
@@ -125,9 +128,17 @@ impl Org {
         })
     }
 
+    /// Returns `held` as an issue's detail, its row with what only a detail has.
     fn detail(&self, held: &Held) -> Value {
         let mut row = self.row(held);
         if let Some(fields) = row.as_object_mut() {
+            let parent = held.parent.as_ref().and_then(|id| {
+                self.issues
+                    .iter()
+                    .find(|other| other.data.id == *id)
+                    .map(|other| json!({"id": other.data.id, "identifier": other.data.identifier}))
+            });
+            fields.insert("parent".to_owned(), json!(parent));
             fields.insert("description".to_owned(), json!(held.description));
             fields.insert("cycle".to_owned(), Value::Null);
             fields.insert(
@@ -605,6 +616,8 @@ fn any_of(filter: Option<&Value>, id: &str, field: &str, value: &str) -> bool {
     })
 }
 
+/// Applies an `IssueUpdate`'s `variables` to `org` and returns the issue. A
+/// parent that is unknown, or is the issue's own sub-issue, is refused.
 fn update(org: &mut Org, variables: &Value) -> Response {
     let Some(at) = variables
         .get("id")
@@ -614,6 +627,17 @@ fn update(org: &mut Org, variables: &Value) -> Response {
         return error(StatusCode::OK, "INVALID_INPUT");
     };
     let input = variables.get("input").unwrap_or(&Value::Null);
+    if let Some(parent) = input.get("parentId").and_then(Value::as_str)
+        && org
+            .issues
+            .iter()
+            .find(|held| held.data.id == parent)
+            .is_none_or(|held| {
+                held.parent.as_deref() == org.issues.get(at).map(|own| own.data.id.as_str())
+            })
+    {
+        return error(StatusCode::OK, "INVALID_INPUT");
+    }
     {
         let Some(held) = org.issues.get_mut(at) else {
             return error(StatusCode::OK, "INVALID_INPUT");
@@ -637,6 +661,9 @@ fn update(org: &mut Org, variables: &Value) -> Response {
         }
         if let Some(priority) = input.get("priority").and_then(Value::as_u64) {
             held.data.priority = u8::try_from(priority).unwrap_or(0);
+        }
+        if let Some(parent) = input.get("parentId") {
+            held.parent = parent.as_str().map(str::to_owned);
         }
         if let Some(assignee) = input.get("assigneeId") {
             held.assignee = assignee.as_str().map(str::to_owned);
@@ -692,6 +719,7 @@ fn create(org: &mut Org, variables: &Value) -> Response {
             .map(str::to_owned),
         comments: Vec::new(),
         archived: false,
+        parent: None,
     };
     let row = org.row(&held);
     org.issues.push(held);

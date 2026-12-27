@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Recogida de incidencias
 # What the section is for.
-pickup-intro = Inicia un agente para cada incidencia que esté lista.
+pickup-intro = Inicia agentes para las incidencias que estén listas.
 pickup-empty = Este proyecto no recoge incidencias.
 pickup-loading = Leyendo las recogidas…
 # Button that opens the dialog for a new pickup.
@@ -52,6 +52,8 @@ pickup-row-marked = Incidencias marcadas
 pickup-row-at-work = { $active } de { $limit } en curso
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = Como máximo { $limit } a la vez
+pickup-row-batched = Una sesión para todas las incidencias listas
+pickup-row-unbatched = Una sesión por incidencia
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Última vez hace { $ago }: { $started } iniciadas, { $left } omitidas
 # $ago is a span such as 4m.
@@ -98,6 +100,9 @@ pickup-form-every = Cada
 pickup-form-at-most = Como máximo
 # After the At most field.
 pickup-form-at-most-unit = incidencias a la vez
+pickup-form-at-most-unit-batched = sesiones a la vez
+pickup-form-batch = Tomar juntas las incidencias listas
+pickup-form-batch-help = Una sola sesión toma todas las incidencias listas, hasta { $count } a la vez.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Se guarda en { $workspace }. Se aplica al fusionar esa rama.
 pickup-form-turns-off = Se desactiva al fusionar, hasta que la actives de nuevo.

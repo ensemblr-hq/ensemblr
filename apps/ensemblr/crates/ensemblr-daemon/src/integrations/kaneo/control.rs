@@ -69,6 +69,19 @@ pub(crate) async fn issue(
     Ok(task.id)
 }
 
+/// Reads the parent of the task `id`, already resolved, through `account` in
+/// `shared`, with one request.
+/// # Errors
+/// Returns the REST or cache failure.
+pub(crate) async fn parent(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+) -> Result<Option<crate::control::ops::workspace::trackers::Parent>, Failure> {
+    let tables = cache::tables(shared, account)?;
+    super::relations::parent(shared, account, id, &tables).await
+}
+
 /// Reads metadata confined to `organization` for `account` in `shared` before truncation.
 /// # Errors
 /// Returns metadata failures or refuses an unknown organization.
