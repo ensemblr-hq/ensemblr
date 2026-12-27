@@ -1114,11 +1114,12 @@ async fn a_survey_begun_before_a_release_doesnt_count_as_asking_after_it() {
         let shared = Arc::clone(&shared);
         async move { ask(&shared).await }
     });
-    drop(peer.listener.accept().await.unwrap());
+    peer.rejects(&shared).await;
     let waiting = slow.called(&shared).await;
 
     refuses_the_tunnel(&shared, &slow).await;
     lets_the_tunnel_in(&shared, &slow).await;
+    assert_eq!(allowed(&shared), Err(Held::Unasked), "the release is noted");
     waiting.answer(shared.fleet.list()).await;
     let again = async { tokio::join!(peer.refuse(&shared), takes(&slow, &shared)) };
     tokio::select! {
