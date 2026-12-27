@@ -22,7 +22,7 @@ use ensemblr_protocol::{
 };
 use tokio::time::Instant;
 
-use super::fixture::{Fixture, MINUTE, T0, git, name, settle};
+use super::fixture::{Fixture, MINUTE, T0, git, name};
 use super::pickup::{labelled, logging, pause_at, picking_with};
 use crate::PATIENCE;
 use crate::automation::engine::TICK;
@@ -495,13 +495,12 @@ async fn what_works_holds_work_or_was_taken_over_keeps_the_workspace() {
     for keeps in KEEPS {
         kept_while(&handed, keeps).await;
     }
-    settle().await;
-    handed.tick().await;
-
-    assert!(
-        !handed.live(handed.triage),
-        "with everything undone it goes"
-    );
+    let deadline = Instant::now() + PATIENCE;
+    while handed.live(handed.triage) {
+        assert!(Instant::now() < deadline, "with everything undone it goes");
+        handed.tick().await;
+        tokio::task::yield_now().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

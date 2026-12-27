@@ -24,6 +24,7 @@ use crate::automation::engine::TICK;
 use crate::automation::pickup::report;
 use crate::automation::store;
 use crate::control::ops::conversation;
+use crate::integrations::trackers::now_ms;
 use crate::store::StoreError;
 use crate::workspaces::pause::PauseAt;
 use crate::{Config, Daemon, ops, sessions};
@@ -175,8 +176,14 @@ fn daemon_config(top: &Path, script: &str) -> Config {
 
 /// Triages one issue on a real daemon, stops that daemon once the Session is in
 /// a tool call, and answers what a daemon started again on the same folders
-/// holds, with that daemon.
-async fn cut_off_in_a_call() -> (Triaged, Daemon) {
+/// holds, with that daemon and the time of that triage.
+///
+/// # Remarks
+///
+/// The daemon started again ticks at once, by the real clock until the test's
+/// is set. The triage therefore runs at the real time, so that neither clock
+/// finds the block overdue and the daemon starts no run of its own.
+async fn cut_off_in_a_call() -> (Triaged, Daemon, i64) {
     let temp = tempfile::tempdir().unwrap();
     write_gh(temp.path());
     let first = Daemon::start(daemon_config(temp.path(), IN_A_CALL))
@@ -184,6 +191,8 @@ async fn cut_off_in_a_call() -> (Triaged, Daemon) {
         .unwrap();
     let fixture = Fixture::on(temp, Arc::clone(first.shared()), TRIAGE).await;
     on_github(&fixture, "");
+    let ran_at = now_ms();
+    fixture.at(ran_at);
     let mut cut = started_on(fixture, &[(1, "Todo")]).await;
     written(&cut.fixture, cut.session, "tool_call").await;
     let temp = std::mem::replace(&mut cut.fixture.temp, tempfile::tempdir().unwrap());
@@ -218,7 +227,7 @@ async fn cut_off_in_a_call() -> (Triaged, Daemon) {
         workspace,
         session,
     };
-    (triaged, again)
+    (triaged, again, ran_at)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -251,11 +260,11 @@ async fn a_session_the_user_stopped_keeps_its_workspace() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_a_restart_cut_off_in_a_tool_call_keeps_its_workspace() {
-    let (triaged, daemon) = cut_off_in_a_call().await;
+    let (triaged, daemon, ran_at) = cut_off_in_a_call().await;
 
-    triaged.run_at(T0 + MINUTE, &[(1, "Waiting")]).await;
+    triaged.run_at(ran_at + MINUTE, &[(1, "Waiting")]).await;
 
-    assert!(triaged.stays_at(T0 + MINUTE + 1_000).await);
+    assert!(triaged.stays_at(ran_at + MINUTE + 1_000).await);
     drop(triaged);
     daemon.shutdown().await;
 }
