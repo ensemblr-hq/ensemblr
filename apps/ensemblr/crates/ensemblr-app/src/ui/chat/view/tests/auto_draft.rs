@@ -102,8 +102,8 @@ enum Change {
     LinkedDirectory,
 }
 
-/// Makes `change` in the draft tab in front of `chat` and takes it back,
-/// where it can be taken back; a mode is set through `app`, all in `cx`.
+/// Makes `change` in the draft tab in front of `chat` and takes it back;
+/// a mode is set through `app`, all in `cx`.
 fn change_and_revert(
     change: Change,
     app: &Entity<AppState>,
