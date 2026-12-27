@@ -87,6 +87,7 @@ pub(crate) fn notice(notice: &SessionNotice) -> &'static str {
         | SessionNotice::GoalResumed
         | SessionNotice::CompactionFailed
         | SessionNotice::ConnectorDown { .. }
+        | SessionNotice::CommandUnavailable { .. }
         | SessionNotice::HarnessWarning { .. } => "",
         SessionNotice::SteerQueued => tr("chat-timeline-notice-your-message-waits-in"),
         SessionNotice::PlanSubmitted => tr("chat-timeline-notice-plan-submitted-for-your"),
@@ -100,11 +101,15 @@ pub(crate) fn notice(notice: &SessionNotice) -> &'static str {
 }
 
 /// What a notice that names something says: Compaction failed, a Connector
-/// down and a Harness warning. `None` for any other notice, which
+/// down, a command that wasn't sent and a Harness warning. `None` for any other notice, which
 /// [`notice`] words.
 pub(crate) fn named_notice(notice: &SessionNotice) -> Option<String> {
     match notice {
         SessionNotice::CompactionFailed => Some(tr("chat-timeline-compaction-failed").to_owned()),
+        SessionNotice::CommandUnavailable { command } => Some(tr_with(
+            "failures-command-unavailable",
+            &[("command", format!("/{command}").into())],
+        )),
         SessionNotice::ConnectorDown {
             name,
             trouble: ConnectorTrouble::Failed,

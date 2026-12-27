@@ -16,6 +16,7 @@ use ensemblr_update::daemon::Admitted;
 
 use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
+use crate::sessions::normalize;
 use crate::sessions::opening;
 use crate::store::TimelineRow;
 
@@ -65,7 +66,7 @@ impl Actor {
         continued_by: Option<ContinueBy>,
         admission: Option<&Admitted>,
     ) -> Result<Disposition, Failure> {
-        self.check_command(&message)?;
+        self.check_command(&message).await?;
         let mode = self.out.shared.state.user_config().follow_up;
         let disposition = match on_message(self.out.turn_open, mode, how) {
             Disposition::Start | Disposition::Steer
@@ -133,7 +134,7 @@ impl Actor {
             let _ = self.consume_queued(prompt_id)?;
             return Ok(Disposition::Start);
         }
-        if let Err(refusal) = self.check_command(&message) {
+        if let Err(refusal) = self.check_command(&message).await {
             self.out.park();
             return Err(refusal);
         }
@@ -178,13 +179,32 @@ impl Actor {
 
     /// Refuses `message` before it is sent or queued when it opens with a
     /// bundled Factory command this Session's Harness can't run.
-    fn check_command(&self, message: &Message) -> Result<(), Failure> {
-        match self.session.unavailable_command(&opening::typed(message)) {
-            Some(command) => Err(Failure::CommandUnavailable {
-                command: command.to_owned(),
-            }),
-            None => Ok(()),
+    ///
+    /// The command and why it wasn't sent are recorded as a notice, since a
+    /// queued message and a pickup's first one have no one waiting to read
+    /// the returned [`Failure::CommandUnavailable`]. The prompt stays
+    /// unrecorded, so a retry isn't taken for delivered. A Session still
+    /// starting goes idle: no turn will move it, and `Starting` counts
+    /// against a pickup's limit.
+    async fn check_command(&mut self, message: &Message) -> Result<(), Failure> {
+        let typed = opening::typed(message);
+        let Some(command) = self.session.unavailable_command(&typed) else {
+            return Ok(());
+        };
+        let command = command.to_owned();
+        let notice = SessionNotice::CommandUnavailable {
+            command: command.clone(),
+        };
+        let entry = EntryKind::Notice {
+            notice,
+            detail: None,
+        };
+        self.out.record(entry, None).await;
+        if self.out.state == SessionState::Starting && !self.turn_running() {
+            self.apply(normalize::Change::State(SessionState::Idle))
+                .await;
         }
+        Err(Failure::CommandUnavailable { command })
     }
 
     /// `prompt_id` if it names the claimed message being delivered, so a

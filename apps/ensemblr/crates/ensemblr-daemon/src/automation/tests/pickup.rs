@@ -19,13 +19,14 @@ use ensemblr_core::{AutomationRunId, ProjectId, SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_protocol::{
     AutomationRequest, AutomationResponse, AutomationRunView, LeftOutReason, PickedUp,
-    PickedUpState, PickupIssue, PickupReport, RunOutcome, StartProblem,
+    PickedUpState, PickupIssue, PickupReport, RunOutcome, SessionState, StartProblem,
 };
 
 use super::fixture::{Fixture, git, name};
 use crate::automation::{engine, limit, pickup, store};
 use crate::config::Config;
 use crate::sessions::{self, Opened};
+use crate::store::StoreError;
 use crate::workspaces::pause::{Pause, PauseAt};
 
 /// A pickup block, `build`, of the label `Ready`.
@@ -542,6 +543,71 @@ async fn this_environments_limit_wins_over_max_active_and_changes_no_file() {
     let view = fixture.view("build").await;
     assert_eq!(view.pickup.unwrap().limit, PickupLimit::new(1).unwrap());
     assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+/// A script of a Harness that loaded no `/factory:build`.
+const NO_BUILD: &str = concat!(
+    r#"{"step":"script","name":"work","version":1,"unavailable_commands":["factory:build"]}"#,
+    "\n",
+    r#"{"step":"text","literal":"Done."}"#,
+);
+
+/// The notices in the timeline of `session`, as they are stored.
+fn notices(fixture: &Fixture, session: SessionId) -> Vec<String> {
+    sessions::flush_timeline(&fixture.shared);
+    let found = fixture.shared.state.store().read(|sql| {
+        let mut select = sql.prepare(
+            "SELECT body FROM timeline WHERE session = ?1 AND kind = 'notice' ORDER BY seq",
+        )?;
+        let rows = select.query_map([session.to_string()], |row| row.get(0))?;
+        Ok::<Vec<String>, StoreError>(rows.collect::<Result<_, _>>()?)
+    });
+    found.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_first_command_says_so_in_the_chat_and_uses_no_place() {
+    let settings = PICKUP.replace("/build", "/factory:build");
+    let fixture = picking_with(&settings, |config| Config {
+        fake: Some(playing(NO_BUILD)),
+        ..config
+    })
+    .await;
+    ready(&fixture, &[(1, "One"), (2, "Two")]);
+    limit::set_limit(&mut fixture.shared.state.store(), PickupLimit::new(1)).unwrap();
+
+    let (_, report) = run(&fixture).await;
+    let [refused] = report.started.as_slice() else {
+        panic!("one start: {report:?}");
+    };
+    let session = refused.session;
+    let state = fixture
+        .shared
+        .live
+        .hub
+        .session(session)
+        .unwrap()
+        .summary()
+        .state;
+    assert_eq!(state, SessionState::Idle);
+    let deadline = Instant::now() + PATIENCE;
+    while !notices(&fixture, session)
+        .iter()
+        .any(|notice| notice.contains("command_unavailable"))
+    {
+        assert!(Instant::now() < deadline, "no notice was written");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    fixture.run_now("build").await.unwrap();
+    let (_, report) = ended(&fixture).await;
+
+    let next: Vec<_> = report
+        .started
+        .iter()
+        .map(|started| started.issue.identifier.as_str())
+        .collect();
+    assert_eq!(next, ["#2"], "{report:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
