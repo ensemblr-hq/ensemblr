@@ -156,6 +156,9 @@ automations-held-asking = Сначала она спросит Fleet. Повто
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = Эта система покидает свой Fleet.
 
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines }: подключение { $machine } там не принимают, поэтому автоматизации на { $machine } не запускаются. Проверьте там, не удалена ли система { $machine } из Fleet. Систему, которая больше не вернётся, можно удалить из Fleet.
+
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = Выбор тем временем изменился, поэтому ничего не сделано.
 

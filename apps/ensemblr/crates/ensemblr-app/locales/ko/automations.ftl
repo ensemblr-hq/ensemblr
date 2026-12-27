@@ -156,6 +156,9 @@ automations-held-asking = 먼저 플릿에 확인해요. 잠시 뒤에 다시 �
 # Run now's tooltip and refusal: the Machine is leaving its Fleet.
 automations-held-leaving = 이 기기는 플릿에서 나가는 중이에요.
 
+# Run now's tooltip and refusal, the selected Machine's row and the Fleet's card: members don't admit it. $machine is the selected one, $machines the members.
+automations-held-turned-away = { $machines }에서 { $machine }의 연결을 받아들이지 않아 { $machine }에서는 자동화가 시작되지 않아요. { $machine } 기기가 플릿에서 제거됐는지 { $machines }에서 확인하세요. 다시 돌아오지 않을 기기는 플릿에서 제거할 수 있어요.
+
 # The daemon refused: the selection changed while the question was open.
 automations-failure-selection-changed = 그사이 선택이 바뀌어서 아무것도 하지 않았어요.
 

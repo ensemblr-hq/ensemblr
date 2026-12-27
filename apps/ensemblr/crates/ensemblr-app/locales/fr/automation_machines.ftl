@@ -46,7 +46,7 @@ automation-machines-state-checking = Vérification
 automation-machines-note-older = Tant qu'elle n'est pas mise à jour, elle peut encore exécuter ce qui y a été activé.
 
 # Under the selected Machine's row while it can't be reached.
-automation-machines-note-nothing-runs = Rien ne s'exécute avant son retour.
+automation-machines-note-unreached = Cette machine ne peut pas la joindre. Des automatisations s'y exécutent peut-être encore.
 
 # Under the selected Machine's row when it lacks the repository.
 automation-machines-note-no-repository = Ce dépôt n'y est pas. Créez-y un espace de travail pour le cloner.

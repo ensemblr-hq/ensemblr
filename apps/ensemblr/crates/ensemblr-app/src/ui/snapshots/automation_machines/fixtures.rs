@@ -65,6 +65,8 @@ pub(super) struct Fleet {
     members: Vec<Member>,
     selected: Option<u8>,
     stopping: Vec<u8>,
+    /// The members that don't let the selected Machine in.
+    turned_away_by: Vec<u8>,
     joined: bool,
     needs_selection: bool,
     rented: bool,
@@ -212,10 +214,17 @@ impl Fleet {
                 .collect(),
             selected: None,
             stopping: Vec::new(),
+            turned_away_by: Vec::new(),
             joined: true,
             needs_selection: false,
             rented: false,
         }
+    }
+
+    /// Has Machine `n` not let the selected one in, and returns the Fleet.
+    pub(super) fn turned_away_by(mut self, n: u8) -> Self {
+        self.turned_away_by.push(n);
+        self
     }
 
     /// Applies `edit` to Machine `n`, counted from 1, and returns the Fleet; a number past the end changes nothing.
@@ -315,6 +324,21 @@ impl Fleet {
             }),
             _ => None,
         };
+        let turned_away: Vec<MachineRef> = if self.selected == Some(n) {
+            self.turned_away_by
+                .iter()
+                .map(|n| self.reference(*n))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let held = if turned_away.is_empty() {
+            held
+        } else {
+            Some(Held::TurnedAway {
+                machines: turned_away.iter().map(|machine| machine.key).collect(),
+            })
+        };
         AutomationHost {
             environment: env(u128::from(n)),
             fleet: self.joined,
@@ -331,6 +355,7 @@ impl Fleet {
                 })
                 .collect(),
             held,
+            turned_away,
             limit: member.limit.and_then(PickupLimit::new),
             needs_selection: self.needs_selection,
         }
@@ -430,6 +455,7 @@ impl Fleet {
             selected: None,
             stopping: Vec::new(),
             held: None,
+            turned_away: Vec::new(),
             limit: None,
             needs_selection: false,
         };

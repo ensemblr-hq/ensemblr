@@ -89,13 +89,14 @@ pub(crate) fn state(state: State) -> &'static str {
     }
 }
 
-/// The sentence under a row's name.
-pub(crate) fn line(line: Line) -> &'static str {
+/// The sentence under the name of the row of `machine`.
+pub(crate) fn line(line: &Line, machine: &str) -> String {
     match line {
-        Line::Older => tr("automation-machines-note-older"),
-        Line::NothingRuns => tr("automation-machines-note-nothing-runs"),
-        Line::NoRepository => tr("automation-machines-note-no-repository"),
-        Line::Checking => tr("automation-machines-note-checking"),
+        Line::Older => tr("automation-machines-note-older").to_owned(),
+        Line::Unreached => tr("automation-machines-note-unreached").to_owned(),
+        Line::TurnedAway(by) => crate::strings::automations::turned_away(machine, by),
+        Line::NoRepository => tr("automation-machines-note-no-repository").to_owned(),
+        Line::Checking => tr("automation-machines-note-checking").to_owned(),
     }
 }
 

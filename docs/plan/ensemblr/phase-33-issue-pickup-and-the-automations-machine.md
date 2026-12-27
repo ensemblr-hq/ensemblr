@@ -38,6 +38,7 @@ Paths are under `apps/ensemblr/crates/` unless they say otherwise.
 
 - The selection, the confirmation and giving a Machine up, in `ensemblr-daemon/src/fleet/`.
 - The question to the Fleet after a start and a wake.
+- A member that doesn't admit this Machine holds its automations, and a member goes on telling a Machine it removed after a restart (ADR 0279).
 - Both guards handed to the Compute queue, and the pipe a process waits on until its group is recorded.
 - Turning automations off on leaving, and finishing a leave that was cut off.
 
@@ -94,6 +95,7 @@ Test-first, against the existing fakes. Each row is proved by at least one test,
 | 15 | No selection fires nothing in a Fleet, and an agent's process can't change the selection | `ensemblr-daemon/tests/it/` | `an_automation_that_was_on_waits_for_a_selection_in_a_fleet_and_fires_outside_one`, `a_raw_client_this_daemon_marked_is_turned_away_on_both_sockets` |
 | 16 | A `prompt` that starts with `/` runs as a slash command in a repository with `prompts.general`, with the issue attached | `ensemblr-daemon/src/sessions/opening/tests.rs`, `ensemblr-daemon/tests/it/` | `a_slash_command_goes_first_and_the_rest_of_the_preamble_follows_it`, `a_typed_slash_command_still_reaches_the_harness_first`, `a_slash_command_prompt_stays_first_before_the_general_prompt` |
 | 17 | After an upgrade an automation that was on fires nothing in a Fleet until a Machine is selected, and fires as before outside one | `ensemblr-daemon` | `an_automation_that_was_on_waits_for_a_selection_in_a_fleet_and_fires_outside_one` |
+| 18 | A removed Machine that a member turns away starts nothing, also with every other member restarted or one of them asleep, and one that never slept; a member of another version doesn't stop the selected Machine; a restarted member still tells a removed Machine, which leaves | `ensemblr-daemon` | `a_removed_machine_that_a_restarted_member_turns_away_starts_nothing`, `a_turned_away_machine_starts_nothing_while_that_member_is_asleep`, `a_selected_machine_that_never_slept_is_held_by_its_next_round`, `a_member_of_another_version_has_answered`, `a_member_that_turns_it_away_holds_it_until_it_takes_it_again`, `a_restarted_member_tells_the_removed_machine_which_leaves` |
 
 What those tests don't prove yet:
 

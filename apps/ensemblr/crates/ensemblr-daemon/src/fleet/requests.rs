@@ -189,7 +189,8 @@ fn is_leaving(shared: &Shared) -> bool {
 /// Loads the key of a Machine that joined before and listens again. One that
 /// was removed while the daemon was down, or stopped while leaving, finishes
 /// leaving. Call it holding the change lock. The port is refreshed and every
-/// member hears the stored list, including removals queued before restart. With
+/// member hears the stored list, and so does a removed Machine that wasn't told
+/// yet. With
 /// its key it can settle a stop it owes, which an unchanged list wouldn't say.
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
@@ -217,10 +218,14 @@ async fn resume_held(shared: &Arc<Shared>) {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
             }
             runner::changed(shared);
-            let members = fleet.list().members;
+            let members = fleet.list().members.into_values();
+            let removed = store::untold(&shared.state, now()).unwrap_or_else(|error| {
+                tracing::warn!(%error, "couldn't read which removed Machines still have to be told");
+                Vec::new()
+            });
             fleet
                 .gossip
-                .changed(members.into_values().filter(|member| member.key != me));
+                .changed(members.filter(|member| member.key != me).chain(removed));
         }
         Ok(None) => tracing::warn!(
             "this Machine's Fleet list has members but the keyring holds no key for it; join the Fleet again"
@@ -416,15 +421,27 @@ pub(super) async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<
     install(shared, &next, me)
 }
 
+/// Now, in seconds since the epoch.
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
 /// Stores `next` and, when it differs from the list now, installs it, ends the
-/// connections it no longer admits and notes whom to tell.
+/// connections it no longer admits and notes whom to tell. A Machine `next`
+/// removes is stored with it until it has been told (ADR 0279).
 fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Failure> {
     let fleet = &shared.fleet;
     let before = fleet.list();
     if *next == before {
         return Ok(());
     }
-    store::write_list(&shared.state, next).map_err(|error| store_failed(&error))?;
+    let gone: Vec<FleetMember> = next
+        .removed
+        .keys()
+        .filter(|key| **key != me && !before.removed.contains_key(key))
+        .filter_map(|key| before.members.get(key).cloned())
+        .collect();
+    store::write_list(&shared.state, next, &gone, now()).map_err(|error| store_failed(&error))?;
     *lock(&fleet.list) = next.clone();
     shared.live.hub.fleet_changed();
     runner::changed(shared);
@@ -453,6 +470,7 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
     fleet.gossip.clear();
     *lock(&fleet.secret) = None;
     fleet.runner.membership_changed();
+    fleet.runner.forget_turned_away();
     items::leftovers(shared).await;
     let cleared = key::delete_and_commit(shared, || {
         store::clear(&shared.state).map_err(|error| store_failed(&error))
