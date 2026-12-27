@@ -23,6 +23,7 @@ use std::collections::HashSet;
 
 use ensemblr_core::RepoPath;
 use ensemblr_ui::focus::step;
+use ensemblr_ui::scrollbars;
 use gpui::{
     App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Point, ScrollStrategy, Subscription,
     UniformListScrollHandle, Window, point, px, size,
@@ -347,15 +348,18 @@ fn next_stop<'a, T>(
 
 /// Where the list drew its row `index`, derived from its scroll handle:
 /// the list is `uniform_list`, whose rows have no bounds of their own. The
-/// rows sit inside the padding the list's bounds and its viewport differ by
-/// (the same on every side), `parts::ROW` tall, shifted by the scroll.
-/// `None` before the first frame, and for a row outside the viewport.
+/// rows sit inside the padding the list's bounds and its viewport differ by,
+/// `parts::ROW` tall, shifted by the scroll. At the right it is the bar's
+/// strip, at the left and the foot the same, and the head has what is left:
+/// more while the tools float there. `None` before the first frame, and for a
+/// row outside the viewport.
 fn row_bounds(scroll: &UniformListScrollHandle, index: usize) -> Option<Bounds<Pixels>> {
     let state = scroll.0.borrow();
     let viewport = state.last_item_size?.item;
     let list = state.base_handle.bounds();
-    let padding = (list.size.height - viewport.height) / 2.;
-    let top = list.top() + padding + state.base_handle.offset().y + px(parts::ROW) * index;
+    let padding = list.size.width - viewport.width - px(scrollbars::GUTTER);
+    let head = list.size.height - viewport.height - padding;
+    let top = list.top() + head + state.base_handle.offset().y + px(parts::ROW) * index;
     let row = Bounds::new(
         point(list.left() + padding, top),
         size(viewport.width, px(parts::ROW)),
@@ -364,6 +368,6 @@ fn row_bounds(scroll: &UniformListScrollHandle, index: usize) -> Option<Bounds<P
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 #[cfg(test)]
-mod tree_tests;
+pub(super) mod tree_tests;

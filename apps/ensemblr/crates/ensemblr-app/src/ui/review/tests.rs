@@ -786,7 +786,7 @@ impl gpui::Render for FilesTools {
         cx: &mut gpui::Context<'_, Self>,
     ) -> impl gpui::IntoElement {
         use gpui::ParentElement as _;
-        gpui::div().child(super::files::tools(&self.0, cx))
+        gpui::div().child(super::files::tools(&self.0, false, cx))
     }
 }
 

@@ -2,7 +2,7 @@
 //! section rows. Its one question is "can this be merged, and if not,
 //! what's in the way?"; the pull request's band answers it in the title
 //! band (`ui::review::pr_band`, ADR 0155) with its number, its state and
-//! its next action, and Refresh sits on the tab line. The list runs the
+//! its next action, and Refresh is the tab's one tool. The list runs the
 //! pull request's title and description, the editor, Git status with Push
 //! and Commit and push, the conflicts, the checks failing first, the
 //! comments unresolved first as one-line rows that open one at a time,
@@ -57,6 +57,8 @@ pub(crate) struct ChecksTab {
     list: ListState,
     /// Rows run on past the panel's foot.
     below: Rc<Cell<bool>>,
+    /// The room over the first row, as the list last measured it.
+    top_room: Option<Pixels>,
     fields: Option<Fields>,
     /// The title and description editor is open over an existing pull
     /// request, whose title its details row already shows.
@@ -92,6 +94,7 @@ impl ChecksTab {
             laid: None,
             list,
             below,
+            top_room: None,
             fields: None,
             editing: false,
             opened: checks::Opened::default(),
@@ -196,6 +199,15 @@ impl ChecksTab {
     fn remeasure(&mut self, cx: &mut Context<'_, Self>) {
         self.laid = None;
         cx.notify();
+    }
+
+    /// Keeps `room` over the first row, which the list measures again when
+    /// the room changes.
+    fn keep_top_room(&mut self, room: Option<Pixels>) {
+        if self.top_room != room {
+            self.top_room = room;
+            self.list.remeasure_items(0..self.rows.len().min(1));
+        }
     }
 
     /// Whether `thread` is the open one.
@@ -329,7 +341,9 @@ impl Render for ChecksTab {
     /// The head over the rows' list. Rows run on under the panel's foot, so
     /// the last one fades there rather than being cut; the wrapper carries a
     /// probe for the scenes to scroll it by, and its rows span the tab, as a
-    /// list lays a row out at its own width.
+    /// list lays a row out at its own width. While the tools float, the head
+    /// starts below them, or without one the first row does, so the rows
+    /// scroll under them; a list's own padding would hide a row there.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         let (title, body, todo) = self.fields(window, cx);
@@ -337,9 +351,14 @@ impl Render for ChecksTab {
         let rows = self.rows.clone();
         let below = more_below(&self.list);
         self.below.set(below);
+        let head = head(&self.review, cx);
+        let room = parts::tools_room(self.review.read(cx));
+        let top_room = room.filter(|_| head.is_none());
+        self.keep_top_room(top_room);
         v_flex()
             .size_full()
-            .children(head(&self.review, cx))
+            .when_some(room.filter(|_| head.is_some()), gpui::Styled::pt)
+            .children(head)
             .child(
                 gpui::div()
                     .relative()
@@ -359,6 +378,7 @@ impl Render for ChecksTab {
                             };
                             gpui::div()
                                 .w_full()
+                                .when_some(top_room.filter(|_| index == 0), gpui::Styled::pt)
                                 .child(rows::row(&tab, row, &inputs, cx))
                                 .into_any_element()
                         })

@@ -7,9 +7,9 @@
 //! indents one step, with a guide line down the level's edge, so a Manager's
 //! Leaves read as its own. The row of the open chat tab takes the selected
 //! fill; a closed row is dimmed, says so where the last line would be, and
-//! reopens when clicked. Closed rows are hidden until the toggle at the tab
-//! strip's end (`tools`) shows them, a Workspace at a time, while the app
-//! runs, as Changes keeps its grouping.
+//! reopens when clicked. Closed rows are hidden until the tab's toggle
+//! (`tools`) shows them, a Workspace at a time, while the app runs, as
+//! Changes keeps its grouping.
 //!
 //! An Orchestrator's tree takes one hue (`model::agents`'s `hue`): its rows'
 //! icons and guide lines are drawn in it, the same hue its tabs take in the
@@ -88,7 +88,7 @@ const CLOSED_OPACITY: f32 = 0.55;
 /// What a tree's guide lines keep of its hue: quieter than its icons.
 const GUIDE_OPACITY: f32 = 0.5;
 
-/// The tools for the tab strip's end while Agents shows: the toggle that
+/// The tools while Agents shows: the toggle that
 /// shows or hides the closed agents, its icon what a click turns it to. None
 /// before a Workspace shows.
 pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
@@ -473,17 +473,23 @@ impl AgentsTab {
 }
 
 impl Render for AgentsTab {
+    /// The tab: its rows, or why it has none. While the tools float, the
+    /// rows start below them and scroll under them.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // A no-op unless a change came since the rows were worked out: a
         // view drawn before its observer ran still shows the latest.
         self.relayout(cx);
+        let room = parts::tools_room(self.review.read(cx));
         let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {
             let empty = if self.all_hidden {
                 words::ALL_CLOSED_HIDDEN
             } else {
                 words::EMPTY
             };
-            return parts::quiet(empty, cx).pt_3().into_any_element();
+            return div()
+                .when_some(room, gpui::Styled::pt)
+                .child(parts::quiet(empty, cx).pt_3())
+                .into_any_element();
         };
         let mut models = self.model_lines(cx).into_iter();
         let rows: Vec<AnyElement> = self
@@ -501,6 +507,7 @@ impl Render for AgentsTab {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .py_1()
+                    .when_some(room, gpui::Styled::pt)
                     .children(rows),
             )
             .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))

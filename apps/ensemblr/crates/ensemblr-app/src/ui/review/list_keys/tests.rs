@@ -30,7 +30,7 @@ use crate::ui::review::fixtures;
 use crate::ui::review::tests::{offline, opened};
 
 /// The previews a tab opened, in order.
-pub(super) type Seen = Rc<RefCell<Vec<Preview>>>;
+pub(in crate::ui::review) type Seen = Rc<RefCell<Vec<Preview>>>;
 
 /// How tall the short list's window is: about seven rows.
 const SHORT: f32 = 200.;
@@ -61,31 +61,31 @@ impl Render for Short {
 }
 
 /// Presses `key` and draws.
-pub(super) fn press(key: &str, cx: &mut VisualTestContext) {
+pub(in crate::ui::review) fn press(key: &str, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes(key);
     draw(cx);
 }
 
 /// Where the row `probe` names drew.
-pub(super) fn row(probe: &str) -> gpui::Bounds<gpui::Pixels> {
+pub(in crate::ui::review) fn row(probe: &str) -> gpui::Bounds<gpui::Pixels> {
     ensemblr_ui::probe::bounds(probe).unwrap_or_else(|| panic!("{probe} drew"))
 }
 
 /// Clicks the row `probe` names and draws.
-pub(super) fn click(probe: &str, cx: &mut VisualTestContext) {
+pub(in crate::ui::review) fn click(probe: &str, cx: &mut VisualTestContext) {
     cx.simulate_click(row(probe).center(), Modifiers::none());
     draw(cx);
 }
 
 /// Whether the keyboard's ring sits on the row `probe` names.
-pub(super) fn ring_on(probe: &str, cx: &mut VisualTestContext) -> bool {
+pub(in crate::ui::review) fn ring_on(probe: &str, cx: &mut VisualTestContext) -> bool {
     let row = row(probe);
     cx.debug_bounds(RING)
         .is_some_and(|ring| row.contains(&ring.center()))
 }
 
 /// The paths of the previews `seen` holds, in the order they opened.
-pub(super) fn paths(seen: &Seen) -> Vec<String> {
+pub(in crate::ui::review) fn paths(seen: &Seen) -> Vec<String> {
     seen.borrow()
         .iter()
         .filter_map(Preview::path)
@@ -105,7 +105,7 @@ pub(super) fn entry(path: &str, kind: DirEntryKind) -> DirEntry {
 
 /// A root of a folder `a`, which holds twenty files, then thirty files,
 /// `f00.rs` to `f29.rs`.
-fn thirty_files() -> Vec<DirListing> {
+pub(in crate::ui::review) fn thirty_files() -> Vec<DirListing> {
     let root = std::iter::once(entry("a", DirEntryKind::Directory))
         .chain((0..30).map(|n| entry(&format!("f{n:02}.rs"), DirEntryKind::File)))
         .collect();
@@ -205,7 +205,11 @@ pub(super) fn open(review: &Entity<ReviewState>, dir: &str, cx: &mut VisualTestC
 }
 
 /// Turns the wheel by `dy` over `at`: the list scrolls down when negative.
-pub(super) fn wheel(at: gpui::Point<gpui::Pixels>, dy: f32, cx: &mut VisualTestContext) {
+pub(in crate::ui::review) fn wheel(
+    at: gpui::Point<gpui::Pixels>,
+    dy: f32,
+    cx: &mut VisualTestContext,
+) {
     cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
@@ -219,7 +223,7 @@ pub(super) fn wheel(at: gpui::Point<gpui::Pixels>, dy: f32, cx: &mut VisualTestC
 
 /// Presses and lets go of Enter: GPUI clicks a focused row on the release,
 /// which `simulate_keystrokes` doesn't send.
-pub(super) fn enter(cx: &mut VisualTestContext) {
+pub(in crate::ui::review) fn enter(cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("enter");
     cx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse("enter").unwrap(),

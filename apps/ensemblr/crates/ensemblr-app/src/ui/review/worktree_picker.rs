@@ -1,12 +1,13 @@
-//! The worktree picker All files and Changes share (ADR 0248): one button in
-//! the tab strip's tools, shown while the Workspace has a live Child
-//! worktree, naming the worktree both tabs show and choosing another.
+//! The worktree picker All files and Changes share (ADR 0248): one button
+//! among their tools, shown while the Workspace has a live Child worktree,
+//! naming the worktree both tabs show and choosing another.
 
 use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Entity, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div, px,
@@ -15,6 +16,7 @@ use gpui_component::Icon;
 use gpui_component::button::Button;
 
 use super::agents::dialogs::live_children;
+use super::parts;
 use crate::state::review::ReviewState;
 use crate::strings::child_worktrees as words;
 
@@ -46,11 +48,13 @@ pub(crate) fn label(
 /// The picker: Root, the default, and each live Child worktree, the one shown
 /// checked. `id` names its button and its probe, so each tab's is its own.
 /// A child's files and changes are read-only; the label is cut when the
-/// strip runs short. `None` while the Workspace has no live child.
+/// panel is narrow. `floating`, the tools' surface has the one edge. `None`
+/// while the Workspace has no live child.
 pub(crate) fn picker(
     id: &'static str,
     review: &Entity<ReviewState>,
     workspace: WorkspaceId,
+    floating: bool,
     cx: &App,
 ) -> Option<AnyElement> {
     let state = review.read(cx);
@@ -67,7 +71,7 @@ pub(crate) fn picker(
     let review = review.clone();
     let button = Button::new(id)
         .probe(id)
-        .outline()
+        .map(|picker| parts::tool_edge(picker, floating))
         .dense()
         .max_w_full()
         .icon(Icon::default().path("icons/git-fork.svg"))

@@ -7,11 +7,13 @@
 //! tab counts the Sessions that are open, the Changes tab its files, and the
 //! Checks tab wears the pull request's mark.
 //!
-//! The strip measures itself, and while the panel is too narrow for every
-//! label and the shown tab's tools (`model::review::strip`), the tabs
-//! behind keep their icon and what trails it, named in a tooltip, and the
-//! shown tab keeps its label. The shown tab's tools keep their width at the
-//! strip's end; a panel narrower still cuts the labels short instead.
+//! `model::review::strip` lays the strip out for the width the Main window
+//! gives the panel (ADR 0291). Up to 560 px the tabs fill the strip and the
+//! shown tab's tools float over the top of its content, which starts below
+//! them and scrolls under them. On a wider panel the tabs keep to the left,
+//! and the tools sit at the strip's end once every label and all of them
+//! fit. While the labels don't fit, the tabs behind keep their icon and what
+//! trails it, named in a tooltip, and the shown tab keeps its label.
 
 use ensemblr_core::review::DiffSource;
 use ensemblr_ui::focus::ring_when_on;
@@ -20,9 +22,9 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, canvas, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
@@ -31,20 +33,14 @@ use super::changes::ChangesTab;
 use super::checks::ChecksTab;
 use super::files::FilesTab;
 use super::{parts, worktree_picker};
+use crate::model::layout::RIGHT_MIN;
 use crate::model::review::PanelTab;
-use crate::model::review::strip::{
-    self, COMPACT_GAP, COMPACT_PAD, Trailing, labels_fit, tools_room,
-};
+use crate::model::review::strip::{self, COMPACT_GAP, COMPACT_PAD, StripLayout, Trailing};
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::focus_set::FocusSet;
 use crate::ui::status_mark::TAB_ICON;
-
-/// How readily a labelled tab gives way, next to the tools' 1: so much more
-/// that the shown tab cuts its label first, and only then a chip or the
-/// worktree picker cuts theirs. A tool button never shrinks.
-const TAB_SHRINK: f32 = 1000.;
 
 /// The right panel: its four tabs and the one that shows.
 pub(crate) struct RightPanel {
@@ -54,8 +50,8 @@ pub(crate) struct RightPanel {
     changes: Entity<ChangesTab>,
     checks: Entity<ChecksTab>,
     tab_focus: FocusSet<PanelTab>,
-    /// The strip's width as it last drew; until it has drawn, every tab
-    /// keeps its label.
+    /// The panel's width, as the Main window gives it before the panel
+    /// draws.
     width: f32,
     /// The Agents tab's count as the strip last drew it.
     agents_count: usize,
@@ -102,18 +98,35 @@ impl RightPanel {
             changes,
             checks,
             tab_focus: FocusSet::default(),
-            width: f32::MAX,
+            width: RIGHT_MIN,
             agents_count,
             _subscriptions: subscriptions,
         }
     }
 
-    /// The strip drew `width` wide: which tabs keep their label follows.
-    fn resized(&mut self, width: f32, cx: &mut Context<'_, Self>) {
-        if (self.width - width).abs() > 0.5 {
-            self.width = width;
-            cx.notify();
+    /// The panel is `width` wide from now on: where its tools go and which
+    /// tabs keep their label follow.
+    pub(crate) fn resized(&mut self, width: f32, cx: &mut Context<'_, Self>) {
+        self.width = width;
+        cx.notify();
+    }
+
+    /// The tools of the `shown` tab, `floating` or in the strip; none for a
+    /// tab without any now.
+    fn tools(&self, shown: PanelTab, floating: bool, cx: &App) -> Option<AnyElement> {
+        match shown {
+            PanelTab::Changes => super::changes::tools(&self.changes, floating, cx),
+            PanelTab::Checks => super::checks::tools(&self.checks, cx),
+            PanelTab::Agents => super::agents::tools(&self.agents, cx),
+            PanelTab::AllFiles => Some(super::files::tools(&self.files, floating, cx)),
         }
+    }
+
+    /// The room the `shown` tab's tools need in the strip, a `source` other
+    /// than All changes showing as a chip.
+    fn tools_need(&self, shown: PanelTab, source: DiffSource, cx: &App) -> f32 {
+        strip::tools_room(shown, source != DiffSource::AllChanges)
+            + self.tools_extra(shown, source, cx)
     }
 
     /// The room the tools take beyond the guess while All files or Changes
@@ -160,15 +173,17 @@ impl RightPanel {
         }
     }
 
-    /// One tab of the strip: its icon, its label unless it gave it up, and
-    /// what trails it, `width` wide. A tab that gave its label up is named
-    /// in its tooltip; a labelled one keeps room for its icon and trailing
-    /// content. Each tab is reachable by keyboard at either width in `window`.
+    /// One tab of the strip laid out as `strip`: its icon, its label unless
+    /// it gave it up, and what trails it, `width` wide. A tab that gave its
+    /// label up is named in its tooltip; a labelled one keeps room for its
+    /// icon and trailing content. Stretched tabs share what the strip has
+    /// left evenly, their content centred. Each tab is reachable by keyboard
+    /// at either width in `window`.
     fn tab(
         &mut self,
         tab: PanelTab,
         shown: PanelTab,
-        labelled: bool,
+        strip: StripLayout,
         (width, trailing): (Trailing, Option<AnyElement>),
         window: &Window,
         cx: &mut App,
@@ -176,7 +191,7 @@ impl RightPanel {
         let focus = self.tab_focus.of(tab, cx).tab_stop(true);
         let active = tab == shown;
         let name = words::tab(tab);
-        let compact = !labelled && !active;
+        let compact = !strip.labelled && !active;
         let review = self.review.clone();
         let workspace = review.read(cx).shown().workspace;
         let ink = if active {
@@ -197,14 +212,12 @@ impl RightPanel {
                     .text_color(ink)
                     .flex_none(),
             )
+            .when(strip.stretched, |tab| tab.flex_grow(1.).justify_center())
             .when(compact, |tab| {
-                tab.flex_none()
-                    .px(px(COMPACT_PAD))
-                    .gap(px(COMPACT_GAP))
-                    .tip(name)
+                tab.px(px(COMPACT_PAD)).gap(px(COMPACT_GAP)).tip(name)
             })
             .when(!compact, |tab| {
-                tab.flex_shrink(TAB_SHRINK)
+                tab.flex_shrink(1.)
                     .min_w(px(strip::least_width(width)))
                     .child(tab_strip::label(name, active, cx))
             })
@@ -258,9 +271,10 @@ fn pill(review: &Entity<ReviewState>, cx: &App) -> Option<ensemblr_core::review:
 }
 
 impl Render for RightPanel {
-    /// Draws the tab strip and the shown tab in `window`, with the tab's tools
-    /// at the strip's end. When space is short, inactive tabs give up their
-    /// labels. The strip's first child measures the room available.
+    /// Draws the tab strip and the shown tab in `window`, the tab's tools at
+    /// the strip's end or floating over the content. Floating, they paint
+    /// after the content but come before it for Tab: the content is a tab
+    /// group, whose stops follow those outside one.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.review.read(cx);
         if state.shown().workspace.is_none() {
@@ -280,64 +294,55 @@ impl Render for RightPanel {
                 (tab, width, element)
             })
             .collect();
-        let chip = source != DiffSource::AllChanges;
         let widths: Vec<_> = facts
             .iter()
             .map(|(tab, width, _)| (words::tab(*tab), *width))
             .collect();
-        let room = tools_room(shown, chip) + self.tools_extra(shown, source, cx);
-        let labelled = labels_fit(self.width, room, &widths);
+        let strip = strip::layout(self.width, self.tools_need(shown, source, cx), &widths);
+        let tools = self.tools(shown, strip.floating, cx);
+        let (floating, in_strip) = if strip.floating {
+            (tools, None)
+        } else {
+            (None, tools)
+        };
+        if self.review.read(cx).tools_float() != floating.is_some() {
+            self.review.update(cx, |review, cx| {
+                review.set_tools_float(floating.is_some(), cx);
+            });
+        }
         let tabs: Vec<_> = facts
             .into_iter()
             .map(|(tab, width, element)| {
-                self.tab(tab, shown, labelled, (width, element), window, cx)
+                self.tab(tab, shown, strip, (width, element), window, cx)
                     .into_any_element()
             })
             .collect();
-        let tools = match shown {
-            PanelTab::Changes => super::changes::tools(&self.changes, cx),
-            PanelTab::Checks => super::checks::tools(&self.checks, cx),
-            PanelTab::Agents => super::agents::tools(&self.agents, cx),
-            PanelTab::AllFiles => Some(super::files::tools(&self.files, cx)),
-        };
         let body = match shown {
             PanelTab::Agents => self.agents.clone().into_any_element(),
             PanelTab::AllFiles => self.files.clone().into_any_element(),
             PanelTab::Changes => self.changes.clone().into_any_element(),
             PanelTab::Checks => self.checks.clone().into_any_element(),
         };
-        let measured = cx.entity().downgrade();
         v_flex()
             .size_full()
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
-                    .child(
-                        canvas(
-                            move |bounds: Bounds<Pixels>, _, cx| {
-                                let width = f32::from(bounds.size.width);
-                                let _gone = measured.update(cx, |this, cx| {
-                                    this.resized(width, cx);
-                                });
-                            },
-                            |_, (), _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
                     .children(tabs)
-                    .children(tools.map(|tools| {
-                        h_flex()
-                            .flex_grow(1.)
-                            .min_w_0()
-                            .flex_shrink(1.)
-                            .justify_end()
-                            .pr_2()
-                            .child(tools)
-                    })),
+                    .children(
+                        in_strip.map(|tools| h_flex().flex_none().ml_auto().pr_2().child(tools)),
+                    ),
             )
-            .child(div().flex_1().min_h_0().child(body))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().size_full().tab_group().child(body))
+                    .children(floating.map(|tools| parts::floating_tools(tools, cx))),
+            )
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

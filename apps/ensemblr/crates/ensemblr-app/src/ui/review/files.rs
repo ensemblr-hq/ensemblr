@@ -419,7 +419,8 @@ impl FilesTab {
 impl Render for FilesTab {
     /// The tab: its rows, laid out again only when the tree moved, keeping
     /// the bar's strip clear so a long name or "large" never runs under
-    /// it, and taking ↑ and ↓ while the keyboard is in the list.
+    /// it, and taking ↑ and ↓ while the keyboard is in the list. While the
+    /// tools float, the rows start below them and scroll under them.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         self.keys.watch(window, cx);
@@ -441,12 +442,14 @@ impl Render for FilesTab {
             }
         }
         let empty = self.rows.is_empty();
+        let room = parts::tools_room(self.review.read(cx));
         v_flex()
             .size_full()
             .track_focus(self.keys.list())
             .on_key_down(cx.listener(Self::arrow))
             .when(empty, |tab| {
-                tab.child(parts::quiet(words::EMPTY_WORKTREE, cx).pt_3())
+                tab.when_some(room, gpui::Styled::pt)
+                    .child(parts::quiet(words::EMPTY_WORKTREE, cx).pt_3())
             })
             .when(!empty, |tab| {
                 tab.child(
@@ -465,6 +468,7 @@ impl Render for FilesTab {
                             .track_scroll(&self.scroll)
                             .size_full()
                             .p_1()
+                            .when_some(room, gpui::Styled::pt)
                             .pr(px(scrollbars::GUTTER)),
                         )
                         .child(scrollbars::pane_edge(&self.scroll)),
@@ -474,16 +478,15 @@ impl Render for FilesTab {
     }
 }
 
-/// The tab strip's tools while All files shows: the worktree picker while
-/// the Workspace has a live Child worktree, then Go to file, the magnifier
-/// that opens Go to File as its command (⌘P) does.
-pub(crate) fn tools(tab: &Entity<FilesTab>, cx: &App) -> AnyElement {
+/// The tools while All files shows, `floating` or in the tab strip: the
+/// worktree picker while the Workspace has a live Child worktree, then Go to
+/// file, the magnifier that opens Go to File as its command (⌘P) does.
+pub(crate) fn tools(tab: &Entity<FilesTab>, floating: bool, cx: &App) -> AnyElement {
     let review = tab.read(cx).review.clone();
     let command = ReviewCommand::SearchFiles;
-    let picker =
-        review.read(cx).shown().workspace.and_then(|workspace| {
-            worktree_picker::picker("files-worktree", &review, workspace, cx)
-        });
+    let picker = review.read(cx).shown().workspace.and_then(|workspace| {
+        worktree_picker::picker("files-worktree", &review, workspace, floating, cx)
+    });
     h_flex()
         .min_w_0()
         .gap_1()

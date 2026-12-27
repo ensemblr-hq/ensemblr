@@ -11,7 +11,8 @@
 //! picture taller than the surface, shrunk to fit, the merge
 //! dialog with and without blockers, the discard dialog, the conflict
 //! view, Go to File and the empty Changes tab, at every size, light and
-//! dark, in both chromes, from fixture data alone.
+//! dark, in both chromes, from fixture data alone. `panel_widths` holds the
+//! panel at set widths.
 //!
 //! The diff, Markdown and conflict scenes show their code surface in a
 //! preview tab of the chat tab strip, as Open Diff does (phase 10's
@@ -26,6 +27,7 @@ pub(super) mod activity;
 mod agents;
 mod code;
 mod dialogs;
+pub(super) mod panel_widths;
 mod panels;
 
 use self::agents::{
@@ -180,6 +182,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-go-to-file-no-match", go_to_file_no_match),
     ];
     scenes.extend(gitlab_scenes());
+    scenes.extend(panel_widths::scenes());
     scenes
 }
 

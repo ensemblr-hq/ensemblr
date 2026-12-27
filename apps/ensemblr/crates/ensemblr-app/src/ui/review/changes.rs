@@ -4,8 +4,8 @@
 //! and its status's mark (shape, not colour alone); a viewed file fades.
 //! A click opens its diff, a right click its menu; the click gives the list
 //! the keyboard, and ↑ ↓ step it through the files, opening each diff they
-//! land on (`list_keys`). Its tools, the
-//! grouping and the source, sit at the tab strip's end (`tools`). Its one
+//! land on (`list_keys`). Its tools (`tools`), the grouping and the source,
+//! float over its top or sit at the tab strip's end (ADR 0291). Its one
 //! question: what did this Workspace change, and what is left to look at?
 
 mod row;
@@ -23,6 +23,7 @@ use ensemblr_core::review::DiffSource;
 use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::scrollbars;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Pixels, Point, Render, Styled as _, Subscription,
@@ -326,7 +327,8 @@ impl Render for ChangesTab {
     /// only when the feed moved (so a view drawn before its observer ran
     /// still shows the latest), keeping the bar's strip clear so a file's
     /// counts never run under it, and taking ↑ and ↓ while the keyboard is
-    /// in the list.
+    /// in the list. While the tools float, the rows start below them and
+    /// scroll under them; a note, or a line in the list's place, stays below.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.relayout(cx);
         self.keys.watch(window, cx);
@@ -351,6 +353,9 @@ impl Render for ChangesTab {
                     .update(cx, |review, _| review.clear_list_focus());
             }
         }
+        let room = parts::tools_room(self.review.read(cx));
+        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
+        let scrolls = notes.is_none() && list.as_ref().is_some_and(|list| !list.files.is_empty());
         let body: AnyElement = match &list {
             None => parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
             Some(list) if list.files.is_empty() => empty(
@@ -376,14 +381,15 @@ impl Render for ChangesTab {
                     .track_scroll(&self.scroll)
                     .size_full()
                     .p_1()
+                    .when_some(room.filter(|_| scrolls), gpui::Styled::pt)
                     .pr(px(scrollbars::GUTTER)),
                 )
                 .child(scrollbars::pane_edge(&self.scroll))
                 .into_any_element(),
         };
-        let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
             .size_full()
+            .when_some(room.filter(|_| !scrolls), gpui::Styled::pt)
             .track_focus(self.keys.list())
             .on_key_down(cx.listener(Self::arrow))
             .children(notes)

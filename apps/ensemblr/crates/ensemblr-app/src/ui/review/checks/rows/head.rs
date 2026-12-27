@@ -120,8 +120,8 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// The tab strip's tool while Checks shows on a forge, or after a refresh that
-/// failed: Refresh. The band's chip opens the pull request on GitHub.
+/// The tool while Checks shows on a forge, or after a refresh that failed:
+/// Refresh. The band's chip opens the pull request on GitHub.
 pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone()?;
     if !on_forge(&checks) && checks.failure.is_none() {

@@ -154,6 +154,15 @@ fn tab_and_shift_tab_reach_every_region_of_the_main_window(cx: &mut TestAppConte
             "Tab never reached the {region}; it reached {places:?}"
         );
     }
+    let below: Vec<&str> = places
+        .iter()
+        .map(String::as_str)
+        .filter(|place| matches!(*place, "right panel" | "dock"))
+        .collect();
+    assert!(
+        below.is_sorted_by_key(|place| *place == "dock"),
+        "Tab leaves the panel's content for the dock: {below:?}"
+    );
 }
 
 #[gpui::test]

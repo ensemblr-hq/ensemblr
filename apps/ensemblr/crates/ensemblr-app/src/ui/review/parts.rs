@@ -1,7 +1,7 @@
 //! Small pieces the review views share: the status pill (DL §2.3), a
 //! panel row's frame, a section heading, change stats, a status letter,
 //! the pull request's mark, a failure banner, the neutral primary on a
-//! tint, and a tab that follows the review.
+//! tint, a tab that follows the review, and the surface its tools float on.
 
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::Mark;
@@ -9,13 +9,16 @@ use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::review::{ChangeStatus, Lines};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::parts::DENSE_CONTROL;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{Shape, Tone as MarkTone};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::{scrollbars, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Subscription, div, px,
+    AnyElement, App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, Subscription, div, px,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
@@ -27,7 +30,7 @@ use crate::strings::review::checks as checks_words;
 use crate::strings::review::panel as words;
 
 /// A file row's, a check's and a heading's height (DL §2.8).
-pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
+pub(crate) const ROW: f32 = space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
@@ -308,6 +311,63 @@ pub(crate) fn failed_banner(body: impl IntoElement, cx: &App) -> Div {
                 .text_color(failed),
         )
         .child(div().flex_1().min_w_0().child(body))
+}
+
+/// The room round the tools inside their floating surface.
+const FLOAT_PAD: f32 = 2.;
+
+/// The floating tools' surface: a dense control, the room round it and the
+/// surface's edges.
+const FLOAT_HEIGHT: f32 = DENSE_CONTROL + 2. * FLOAT_PAD + 2.;
+
+/// The room above and below the floating tools.
+const FLOAT_GAP: f32 = space::TIGHT;
+
+/// The room a tab's content keeps at its top while its tools float there.
+const FLOAT_ROOM: f32 = FLOAT_HEIGHT + 2. * FLOAT_GAP;
+
+/// The room the shown tab's content keeps at its top, in px: the floating
+/// tools' while `review`'s tools float, none while they sit in the tab strip.
+pub(crate) fn tools_room(review: &ReviewState) -> Option<Pixels> {
+    review.tools_float().then_some(px(FLOAT_ROOM))
+}
+
+/// A named tool, a chip or a picker: outlined in the tab strip, and without
+/// an edge of its own while the tools are `floating` on a surface that has
+/// one.
+pub(crate) fn tool_edge(tool: Button, floating: bool) -> Button {
+    if floating {
+        tool.ghost()
+    } else {
+        tool.outline()
+    }
+}
+
+/// A tab's `tools` floating over the top of its content (ADR 0291), at the
+/// right edge and clear of the scrollbar's strip: an opaque raised surface as
+/// wide as they are, cut before the panel's other edge. Rows scroll under it.
+/// It keeps the pointer from the row beneath it but lets the wheel through,
+/// and the room beside it is the content's.
+pub(crate) fn floating_tools(tools: AnyElement, cx: &App) -> Div {
+    let surface = h_flex()
+        .min_w_0()
+        .h(px(FLOAT_HEIGHT))
+        .p(px(FLOAT_PAD))
+        .border_1()
+        .border_color(cx.theme().border)
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().popover)
+        .shadow_sm()
+        .block_mouse_except_scroll()
+        .probe("panel-tools-floating")
+        .child(tools);
+    h_flex()
+        .absolute()
+        .top(px(FLOAT_GAP))
+        .left(px(FLOAT_GAP))
+        .right(px(scrollbars::GUTTER))
+        .justify_end()
+        .child(ensemblr_ui::chrome::floating(surface, cx))
 }
 
 /// A sentence in secondary text where a section's rows would be.
