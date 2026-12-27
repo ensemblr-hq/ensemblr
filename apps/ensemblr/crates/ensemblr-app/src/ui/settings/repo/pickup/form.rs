@@ -1,7 +1,8 @@
 //! Adding and editing a pickup: its name, the ready marker with the trackers'
 //! statuses and labels to choose from, the prompt, how often, how many at once
-//! and whether one Session takes them all. Each field says its problem once it was left, by the checks the
-//! settings parser makes; the write goes to the picked Workspace's file.
+//! and whether one Session takes them all. Each field says its problem once it
+//! was left, by the checks the settings parser makes; the write goes to the
+//! picked Workspace's file.
 
 use std::collections::BTreeSet;
 
