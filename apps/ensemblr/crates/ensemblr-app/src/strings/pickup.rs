@@ -4,6 +4,7 @@
 
 use ensemblr_client::PickupNotice;
 use ensemblr_client::integrations::SourceProblem;
+use ensemblr_core::automation::pickup::BATCH_MAX;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::IssueSource;
 use ensemblr_lang::Msg;
@@ -50,6 +51,10 @@ pub(crate) const FORM_PROMPT_HINT: Msg = msg("pickup-form-prompt-hint");
 pub(crate) const FORM_EVERY: Msg = msg("pickup-form-every");
 pub(crate) const FORM_AT_MOST: Msg = msg("pickup-form-at-most");
 pub(crate) const FORM_AT_MOST_UNIT: Msg = msg("pickup-form-at-most-unit");
+pub(crate) const FORM_AT_MOST_UNIT_BATCHED: Msg = msg("pickup-form-at-most-unit-batched");
+pub(crate) const FORM_BATCH: Msg = msg("pickup-form-batch");
+pub(crate) const BATCHED: Msg = msg("pickup-row-batched");
+pub(crate) const UNBATCHED: Msg = msg("pickup-row-unbatched");
 pub(crate) const FORM_TURNS_OFF: Msg = msg("pickup-form-turns-off");
 pub(crate) const FORM_STALE: Msg = msg("pickup-form-stale");
 pub(crate) const FORM_ADD: Msg = msg("pickup-form-add");
@@ -104,6 +109,12 @@ pub(crate) fn at_work(active: u32, limit: u8) -> String {
 /// A changed limit, under After merges.
 pub(crate) fn at_most(limit: u8) -> String {
     tr_with("pickup-row-at-most", &[("limit", u32::from(limit).into())])
+}
+
+/// What the batch switch does, with the most issues one Session takes.
+pub(crate) fn batch_help() -> String {
+    let count = u64::try_from(BATCH_MAX).unwrap_or(u64::MAX);
+    tr_with("pickup-form-batch-help", &[("count", count.into())])
 }
 
 /// The latest run's counts, `ago` a span.

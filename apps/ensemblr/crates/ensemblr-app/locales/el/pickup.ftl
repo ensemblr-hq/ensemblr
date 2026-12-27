@@ -52,6 +52,8 @@ pickup-row-marked = Ζητήματα με σήμανση
 pickup-row-at-work = { $active } από { $limit } σε εργασία
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = Έως { $limit } ταυτόχρονα
+pickup-row-batched = Μία συνεδρία για όλα τα έτοιμα ζητήματα
+pickup-row-unbatched = Μία συνεδρία για κάθε ζήτημα
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Τελευταία εκτέλεση πριν από { $ago }: ξεκίνησαν { $started }, παραλείφθηκαν { $left }
 # $ago is a span such as 4m.
@@ -98,6 +100,9 @@ pickup-form-every = Κάθε
 pickup-form-at-most = Έως
 # After the At most field.
 pickup-form-at-most-unit = ζητήματα ταυτόχρονα
+pickup-form-at-most-unit-batched = συνεδρίες ταυτόχρονα
+pickup-form-batch = Ανάληψη των έτοιμων ζητημάτων μαζί
+pickup-form-batch-help = Μία συνεδρία αναλαμβάνει όλα τα έτοιμα ζητήματα, έως { $count } τη φορά.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Αποθηκεύεται στο { $workspace }. Ισχύει όταν γίνει merge αυτός ο κλάδος.
 pickup-form-turns-off = Απενεργοποιείται με το merge, μέχρι να την ενεργοποιήσετε ξανά.

@@ -53,6 +53,10 @@ pickup-row-marked = Issues marked
 pickup-row-at-work = { $active } of { $limit } at work
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = At most { $limit } at once
+# On the row of a pickup whose ready issues go to one Session, and where it is approved.
+pickup-row-batched = One Session for all ready issues
+# A change from that back to a Session per issue.
+pickup-row-unbatched = One Session for each issue
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = Latest { $ago } ago: started { $started }, left out { $left }
 # $ago is a span such as 4m.
@@ -98,6 +102,11 @@ pickup-form-every = Every
 pickup-form-at-most = At most
 # After the At most field.
 pickup-form-at-most-unit = issues at once
+# After the At most field when the ready issues go to one Session.
+pickup-form-at-most-unit-batched = Sessions at once
+pickup-form-batch = Take ready issues together
+# $count is the most issues one Session takes.
+pickup-form-batch-help = One Session takes all ready issues, up to { $count } at a time.
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = Saved in { $workspace }. It counts once that branch is merged.
 pickup-form-turns-off = It turns off when this is merged, until you turn it on again.

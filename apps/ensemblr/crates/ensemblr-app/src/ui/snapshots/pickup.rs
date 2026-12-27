@@ -136,6 +136,12 @@ fn dialogs() -> Vec<Surface> {
             d.click("pickup-edit-0");
             d.expect_dialog();
         }),
+        scene("pickup-edit-batch", |d| {
+            d.scroll_to_top(SECTION, PANE);
+            d.click("pickup-edit-0");
+            d.expect_dialog();
+            d.click("pickup-batch");
+        }),
         scene("pickup-marker-menu", |d| {
             d.scroll_to_top(SECTION, PANE);
             d.click("pickup-edit-0");
@@ -504,7 +510,11 @@ fn going_by(links: Vec<PickupLinks>) -> AutomationList {
 /// A block only the Workspace holds.
 fn not_merged(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut held = blocks();
-    held.push(("audit", pickup("Needs audit", "/security-audit", "24h")));
+    let mut audit = pickup("Needs audit", "/security-audit", "24h");
+    if let Action::Pickup { batch, .. } = &mut audit.action {
+        *batch = true;
+    }
+    held.push(("audit", audit));
     let shown = usual(Some(usual_list()), file(&held, scope()));
     scene(shown, chrome, window, cx)
 }

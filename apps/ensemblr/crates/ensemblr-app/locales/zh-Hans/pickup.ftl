@@ -52,6 +52,8 @@ pickup-row-marked = 带有以下标记的事项
 pickup-row-at-work = { $active } / { $limit } 个正在处理
 # $limit is the most Sessions at once, 1 to 10.
 pickup-row-at-most = 同时最多 { $limit } 个
+pickup-row-batched = 所有已就绪的事项共用一个会话
+pickup-row-unbatched = 每个事项一个会话
 # $ago is a span such as 4m. $started and $left are counts of issues.
 pickup-row-latest = 最近一次在 { $ago } 前：启动 { $started } 个，跳过 { $left } 个
 # $ago is a span such as 4m.
@@ -97,6 +99,9 @@ pickup-form-every = 运行间隔
 pickup-form-at-most = 最多
 # After the At most field.
 pickup-form-at-most-unit = 个事项同时处理
+pickup-form-at-most-unit-batched = 个会话同时运行
+pickup-form-batch = 合并处理已就绪的事项
+pickup-form-batch-help = 由一个会话处理所有已就绪的事项，每次最多 { $count } 个。
 # $workspace is the Workspace whose settings.toml is written.
 pickup-form-saved-in = 保存到 { $workspace }。该分支合并后才会生效。
 pickup-form-turns-off = 合并后会关闭，直到你重新开启。

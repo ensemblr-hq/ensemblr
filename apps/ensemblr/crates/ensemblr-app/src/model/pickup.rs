@@ -29,6 +29,7 @@ pub(crate) struct Changes {
     pub(crate) prompt: Option<String>,
     pub(crate) every: Option<Span>,
     pub(crate) max_active: Option<PickupLimit>,
+    pub(crate) batch: Option<bool>,
 }
 
 /// How a row's block in the picked file stands against the Base branch.
@@ -133,6 +134,7 @@ fn changes(base: &Automation, file: &Automation) -> Changes {
         prompt: (was.prompt != now.prompt).then(|| now.prompt.to_owned()),
         every: (base.every != file.every).then_some(file.every),
         max_active: (was.max_active != now.max_active).then_some(now.max_active),
+        batch: (was.batch != now.batch).then_some(now.batch),
     }
 }
 
@@ -142,6 +144,7 @@ pub(crate) struct Pickup<'a> {
     pub(crate) issues: &'a str,
     pub(crate) prompt: &'a str,
     pub(crate) max_active: PickupLimit,
+    pub(crate) batch: bool,
 }
 
 impl<'a> Pickup<'a> {
@@ -152,10 +155,12 @@ impl<'a> Pickup<'a> {
                 issues,
                 prompt,
                 max_active,
+                batch,
             } => Some(Self {
                 issues,
                 prompt,
                 max_active: *max_active,
+                batch: *batch,
             }),
             Action::Command { .. } => None,
         }
@@ -234,6 +239,7 @@ pub(crate) struct Draft {
     pub(crate) prompt: String,
     pub(crate) every: String,
     pub(crate) at_most: String,
+    pub(crate) batch: bool,
 }
 
 impl Draft {
@@ -245,6 +251,7 @@ impl Draft {
             prompt: String::new(),
             every: DEFAULT_EVERY.to_owned(),
             at_most: String::new(),
+            batch: false,
         }
     }
 
@@ -264,6 +271,7 @@ impl Draft {
             } else {
                 pickup.max_active.get().to_string()
             },
+            batch: pickup.batch,
         }
     }
 
@@ -325,6 +333,7 @@ impl Draft {
                 issues: declaration::ready_marker(&self.marker).ok()?,
                 prompt: declaration::prompt(&self.prompt).ok()?,
                 max_active: self.limit()?,
+                batch: self.batch,
             },
         };
         Some((AutomationName::new(self.name.trim()).ok()?, automation))
@@ -512,6 +521,7 @@ pub(crate) mod testing {
                 issues: issues.to_owned(),
                 prompt: prompt.to_owned(),
                 max_active: PickupLimit::DEFAULT,
+                batch: false,
             },
         }
     }
@@ -589,6 +599,7 @@ mod tests {
                 prompt: Some("/go fast".to_owned()),
                 every: Some(Span::parse_every("30m").expect("a valid interval")),
                 max_active: None,
+                batch: None,
             })
         );
     }
@@ -684,6 +695,7 @@ mod tests {
             prompt: "/go".to_owned(),
             every: "15m".to_owned(),
             at_most: String::new(),
+            batch: false,
         };
         let taken = BTreeSet::new();
         let cases: &[(&str, &str, &str, &str, &str)] = &[
@@ -705,6 +717,7 @@ mod tests {
                 prompt: (*prompt).to_owned(),
                 every: (*every).to_owned(),
                 at_most: (*at_most).to_owned(),
+                batch: false,
             };
             let limit = if at_most.is_empty() {
                 String::new()
@@ -809,5 +822,24 @@ mod tests {
         assert_eq!(groups[0].issues.len(), SHOWN_PER_REASON);
         assert_eq!(groups[0].more, 4);
         assert_eq!(groups[1].more, 0);
+    }
+
+    #[test]
+    fn a_form_keeps_batch_and_a_change_of_it_is_named() {
+        let base = pickup("Ready", "/go", "15m");
+        let mut batched = base.clone();
+        if let Action::Pickup { batch, .. } = &mut batched.action {
+            *batch = true;
+        }
+        let draft = Draft::of(name("build"), &batched);
+
+        assert!(draft.batch);
+        assert_eq!(
+            draft.built(&BTreeSet::new()),
+            Some((name("build"), batched.clone()))
+        );
+        assert_eq!(changes(&base, &batched).batch, Some(true));
+        assert_eq!(changes(&batched, &base).batch, Some(false));
+        assert_eq!(changes(&base, &base).batch, None);
     }
 }

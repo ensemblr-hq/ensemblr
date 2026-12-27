@@ -12,6 +12,8 @@ use ensemblr_client::{
     AutomationList, AutomationView, FleetList, FleetMember, FleetView, ListenSetting, MachineRef,
     SocketDial,
 };
+use ensemblr_core::automation::declaration::Action;
+use ensemblr_core::automation::pickup::PickupLimit;
 use ensemblr_core::automation::state::AutomationState;
 use ensemblr_core::{AutomationName, EnvironmentId, ProjectId};
 use gpui::{AppContext as _, Entity, SharedString, TestAppContext};
@@ -531,4 +533,24 @@ fn confirm(dialog: &Entity<ChooseMachine>, cx: &mut TestAppContext) -> Result<bo
     .detach();
     wait_until(cx, |_| outcome.borrow().is_some());
     outcome.borrow_mut().take().expect("an outcome")
+}
+
+#[test]
+fn what_is_approved_says_that_a_pickup_batches() {
+    let block = |batch| Action::Pickup {
+        issues: "Ready".to_owned(),
+        prompt: "/go".to_owned(),
+        max_active: PickupLimit::DEFAULT,
+        batch,
+    };
+    let facts = |batch| {
+        let view = AutomationView {
+            action: block(batch),
+            ..audit(AutomationState::Off)
+        };
+        super::facts_of(&view).0
+    };
+
+    assert!(facts(true).contains(crate::strings::pickup::BATCHED.get()));
+    assert!(!facts(false).contains(crate::strings::pickup::BATCHED.get()));
 }
