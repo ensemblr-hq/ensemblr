@@ -42,7 +42,7 @@ A Project may declare several pickup blocks, usually one for each status.
 
 **Step 3 counts live Workspaces of this Environment only.** Moving a Workspace to another Machine archives the copy here, so while its issue is still ready a later run can pick it up again.
 
-**One block can hand an issue to another.** A Workspace that another pickup block of the same Project created stops counting in step 3 once its Session is idle with no continuation armed. An issue that a triage block moved to the build block's status is then built.
+**One block can hand an issue to another.** A Workspace that another pickup block of the same Project created stops counting in step 3 once its Session is idle with no continuation armed. An issue that a triage block moved to the build block's status is then built. Since [ADR 0280](0280-a-pickups-repository-is-approved-and-a-missing-name-is-said.md), only a block with another ready marker counts as another.
 
 **Active** means a Session that a pickup of this Project started and that is starting, running or waiting for something. A wait for a usage limit to reset counts while Continue at reset is armed, although the turn that hit the limit failed: the Session keeps its place and its issue until it resumes or is disarmed. The count reads Sessions' lineage, because run records are pruned after 50 runs. A Session that finished, or failed with nothing armed, frees its place. Its Workspace stays and still blocks its issue for the block that started it.
 
@@ -68,6 +68,8 @@ The file's scope comes from the same verified settings as the declaration (ADR 0
 The approval and the picks it is compared with are those of the automations Machine. A pick changed on another Machine stops the pickup when it arrives there, and until then the approved links still count.
 
 **Every approval given before this stays valid.** A command's fingerprint is still the SHA-256 of its text. A pickup's is the SHA-256 over three hashes: a fixed word, the marker and the prompt. No command text has a pickup's fingerprint, and text can't move from the marker to the prompt unnoticed. A block that changes its action therefore loses its approval. The picks have a fingerprint of their own in a table beside the approvals, so Settings can say which of the two changed.
+
+[ADR 0280](0280-a-pickups-repository-is-approved-and-a-missing-name-is-said.md) adds the repository the forge issues come from to what is approved, and says when a marker or a link names nothing.
 
 ### No retry
 

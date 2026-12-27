@@ -222,8 +222,6 @@ impl Automations {
         lock(&self.cache).entry(project).or_insert(loaded).clone()
     }
 
-    /// Caches what the checkout declares after a fetch, and that fetch's
-    /// error.
     /// The repository the pickups of `project` read, as it was last worked out.
     pub(crate) fn repository(&self, project: ProjectId) -> Option<PickupRepository> {
         lock(&self.repositories).get(&project).cloned()
@@ -234,6 +232,8 @@ impl Automations {
         lock(&self.repositories).insert(project, repository);
     }
 
+    /// Caches what the checkout declares after a fetch, and that fetch's
+    /// error.
     pub(crate) fn put_cached(&self, project: ProjectId, cached: Cached) {
         lock(&self.cache).insert(project, cached);
     }
