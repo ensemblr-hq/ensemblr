@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Recogida de incidencias
 # What the section is for.
-pickup-intro = Inicia un agente para cada incidencia que esté lista.
+pickup-intro = Inicia agentes para las incidencias que estén listas.
 pickup-empty = Este proyecto no recoge incidencias.
 pickup-loading = Leyendo las recogidas…
 # Button that opens the dialog for a new pickup.

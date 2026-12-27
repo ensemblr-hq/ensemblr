@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Issue pickup
 # What the section is for.
-pickup-intro = Starts an agent on each issue that is ready.
+pickup-intro = Starts agents on the issues that are ready.
 pickup-empty = This Project picks up no issues.
 pickup-loading = Reading the pickups…
 # Button that opens the dialog for a new pickup.

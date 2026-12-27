@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Prise en charge des tickets
 # What the section is for.
-pickup-intro = Lance un agent pour chaque ticket prêt.
+pickup-intro = Lance des agents pour les tickets prêts.
 pickup-empty = Ce projet ne prend en charge aucun ticket.
 pickup-loading = Lecture des prises en charge…
 # Button that opens the dialog for a new pickup.

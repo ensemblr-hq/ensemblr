@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 課題の自動着手
 # What the section is for.
-pickup-intro = 準備ができた課題ごとにエージェントを起動します。
+pickup-intro = 準備ができた課題に取り組むエージェントを起動します。
 pickup-empty = このプロジェクトでは課題に自動着手しません。
 pickup-loading = 自動着手の設定を読み込み中…
 # Button that opens the dialog for a new pickup.

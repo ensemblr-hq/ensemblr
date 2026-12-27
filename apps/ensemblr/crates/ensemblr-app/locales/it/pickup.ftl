@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Presa in carico delle issue
 # What the section is for.
-pickup-intro = Avvia un agente per ogni issue pronta.
+pickup-intro = Avvia agenti per le issue pronte.
 pickup-empty = Questo progetto non prende in carico issue.
 pickup-loading = Lettura delle prese in carico…
 # Button that opens the dialog for a new pickup.

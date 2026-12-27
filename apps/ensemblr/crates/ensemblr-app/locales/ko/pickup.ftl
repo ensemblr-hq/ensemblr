@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 이슈 자동 착수
 # What the section is for.
-pickup-intro = 준비된 이슈마다 에이전트를 시작합니다.
+pickup-intro = 준비된 이슈를 처리할 에이전트를 시작합니다.
 pickup-empty = 이 프로젝트는 이슈에 자동 착수하지 않습니다.
 pickup-loading = 자동 착수 설정을 읽는 중…
 # Button that opens the dialog for a new pickup.

@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Подхват задач
 # What the section is for.
-pickup-intro = Запускает агента для каждой готовой задачи.
+pickup-intro = Запускает агентов для готовых задач.
 pickup-empty = Этот проект не подхватывает задачи.
 pickup-loading = Чтение правил подхвата…
 # Button that opens the dialog for a new pickup.

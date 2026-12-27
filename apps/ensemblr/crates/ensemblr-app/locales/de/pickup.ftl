@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Issue-Übernahme
 # What the section is for.
-pickup-intro = Startet einen Agenten für jedes bereite Issue.
+pickup-intro = Startet Agenten für bereite Issues.
 pickup-empty = Dieses Projekt übernimmt keine Issues.
 pickup-loading = Übernahmen werden gelesen …
 # Button that opens the dialog for a new pickup.

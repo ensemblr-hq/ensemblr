@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = Ανάληψη ζητημάτων
 # What the section is for.
-pickup-intro = Ξεκινά έναν πράκτορα για κάθε έτοιμο ζήτημα.
+pickup-intro = Ξεκινά πράκτορες για τα έτοιμα ζητήματα.
 pickup-empty = Αυτό το έργο δεν αναλαμβάνει ζητήματα.
 pickup-loading = Ανάγνωση των αναλήψεων…
 # Button that opens the dialog for a new pickup.

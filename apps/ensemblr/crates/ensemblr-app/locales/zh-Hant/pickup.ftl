@@ -3,7 +3,7 @@
 # The section's title.
 pickup-title = 議題自動接手
 # What the section is for.
-pickup-intro = 為每個已就緒的議題啟動代理程式。
+pickup-intro = 啟動代理程式處理已就緒的議題。
 pickup-empty = 此專案不自動接手議題。
 pickup-loading = 正在讀取自動接手設定…
 # Button that opens the dialog for a new pickup.
