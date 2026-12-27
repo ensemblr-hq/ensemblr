@@ -229,6 +229,22 @@ impl ChatTabs {
         }
     }
 
+    /// What `tab` holds unsent, for a write the user asked for: the tab is
+    /// claimed ([`Self::claim`]), so changing something back leaves it
+    /// theirs. The app's own bookkeeping writes `drafts` directly.
+    ///
+    /// # Arguments
+    ///
+    /// * `tab` - the tab written in.
+    ///
+    /// # Returns
+    ///
+    /// Its draft, made when it has none.
+    pub(crate) fn edit_draft(&mut self, tab: TabKey) -> &mut Draft {
+        self.claim(tab);
+        self.drafts.entry(tab).or_default()
+    }
+
     /// Takes `workspace`'s automatic draft tab away while it is untouched:
     /// still the app's own ([`Self::claim`]) and blank. The open tab is left
     /// as it was.

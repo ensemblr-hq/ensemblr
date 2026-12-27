@@ -58,7 +58,8 @@ impl ComposerState {
     }
 
     /// Picks `entry` at `level` (`None`: the closest it takes to
-    /// config.json's default level, else its own default).
+    /// config.json's default level, else its own default): a draft tab's in
+    /// its draft, a Session's through the daemon. `cx` is the composer's.
     pub(crate) fn pick_model(
         &mut self,
         entry: &ModelEntry,
@@ -73,7 +74,7 @@ impl ComposerState {
             TabKey::Draft(_) => {
                 let tab = self.tab;
                 self.app.update(cx, |app, _| {
-                    let draft = app.chat_mut().drafts.entry(tab).or_default();
+                    let draft = app.chat_mut().edit_draft(tab);
                     draft.model = Some(model);
                     draft.thinking = level;
                 });
