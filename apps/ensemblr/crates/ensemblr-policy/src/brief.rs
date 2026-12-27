@@ -32,7 +32,7 @@
 //!   Workspace's, which Ensemblr doesn't follow (ADR 0243). Every turn it
 //!   holds.
 //! - [`restored_block`]: the user restored the workspace's files to
-//!   before turn N. Once.
+//!   before turn N. Until a plain turn has carried it.
 //!
 //! [`on_request_block`] goes after them, from the daemon, when the user
 //! set `app.models.delegationInitiative` to `on-request`: a root that
@@ -90,8 +90,9 @@ pub struct BriefFacts<'a> {
     pub approved: Option<&'a str>,
     /// Its linked directories.
     pub linked: &'a [PathBuf],
-    /// The turn the user restored the files to before: once, on the next
-    /// turn.
+    /// The turn the user restored the files to before, on every turn until a
+    /// plain one has carried it: a slash command leads its turn, so the
+    /// note stays pending past it.
     pub restored: Option<u32>,
     /// Where it works among the Workspace's worktrees.
     pub worktree: WorktreeBrief<'a>,
@@ -389,14 +390,15 @@ fn merged_note(merged: &MergedBrief<'_>) -> String {
     )
 }
 
-/// A restore's note, on the next turn.
+/// A restore's note. It may be said again after turns that changed files
+/// since the restore, so it claims nothing about what is in the tree now.
 #[must_use]
 pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
     facts.restored.map(|turn| {
         format!(
-            "The user restored the workspace's files to how they were before turn {turn}; the \
-             changes made since then are gone from the working tree. Earlier messages describe \
-             work that is no longer there, so check the files before you rely on it."
+            "The user restored the workspace's files to how they were before turn {turn}. \
+             Changes made between that turn and the restore may be gone. Check the files before \
+             you rely on earlier messages."
         )
     })
 }
