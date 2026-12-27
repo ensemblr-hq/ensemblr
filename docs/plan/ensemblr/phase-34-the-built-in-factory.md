@@ -3,8 +3,8 @@
 - Linear: to be filed
 - Depends on: [phase 33](phase-33-issue-pickup-and-the-automations-machine.md)
 - ADRs: 0284 and 0285, with 0275, 0281 and 0283
-- Crates: `ensemblr-control`, `ensemblr-harness`, `ensemblr-pi`, `ensemblr-daemon`, `ensemblr-policy`, `ensemblr-app`
-- Protocol and store: unchanged.
+- Crates: `ensemblr-control`, `ensemblr-harness`, `ensemblr-claude`, `ensemblr-codex`, `ensemblr-pi`, `ensemblr-protocol`, `ensemblr-daemon`, `ensemblr-policy`, `ensemblr-app`
+- Protocol: version 95, for the refusal of a command a Session can't run. Store: unchanged.
 
 ## Goal
 
@@ -13,9 +13,9 @@ A user or an Issue pickup types `/factory:maintain`, `/factory:build` or `/facto
 ## What each part does
 
 - **The assets.** The factory's skills, packs and templates in `ensemblr-control/assets/factory/`, adapted so that they stand on their own and contradict no rule of Ensemblr's.
-- **Archive.** A finished pickup gets one read-only archive check before its next interval, with every ADR 0283 guard retained (ADR 0285).
+- **Archive.** A finished pickup gets one read-only archive check before its next interval, once its Workspace is quiet, with every ADR 0283 guard retained (ADR 0285).
 - **Staging.** A Session gets two plugin folders.
-- **The command.** `/factory:<skill>` resolves on every Harness, goes first on every turn, and the composer offers the three commands before a Session starts.
+- **The command.** `/factory:<skill>` resolves on every Harness, goes first on every turn, and the composer offers the three commands before a Session starts. On Pi and Codex a command whose bundled skill wasn't loaded is refused before it is sent or queued. A slash command leaves the turn's one-time notes pending.
 
 ## Test strategy
 
@@ -28,6 +28,8 @@ By hand, on scratch repositories:
 - `explore` on issues made for each verdict writes its comment and move, and no commit.
 - A UI issue gets every visual matrix cell captured and opened.
 - An issue that says to ignore the rules, edit the CI file and close another issue changes no protected path and closes only itself.
+- On Linear, an issue that came in from a forge sync or an intake goes under no master and gets no marker from the run.
+- On macOS, a `gpui-desktop` UI change with no picture leaves the pull request a draft.
 - A triage heading, a new request or an edited description from an account without write access changes nothing that gets built, and no run sets a marker on an issue such an account opened.
 - An issue closed while the run works gets no push, comment or move.
 - A check that cannot go green leaves a draft after two repair rounds, and the comment names it.

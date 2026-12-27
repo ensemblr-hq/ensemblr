@@ -10,6 +10,10 @@ The factory was a Claude Code plugin in a repository of its own, `ensemblr-facto
 
 **One command form works on all three Harnesses**: `/factory:maintain`, `/factory:build` and `/factory:adopt`. Claude Code and Codex take it natively. Pi has no namespaces, so its driver translates between `/factory:<skill>` and Pi's own names. All three skills are started by a person or a pickup: they are marked so that no model starts them on its own, and a Session that never uses them pays no context for them.
 
+**A command the Session can't run is refused.** On Pi and Codex the driver checks that the Harness loaded Ensemblr's own `SKILL.md`. When it is missing or unreadable, or a skill of the user's has its name, the message is neither sent nor queued and the user is told, so it reaches no other skill and no model as plain text. The Session itself starts and takes every other message. Claude Code answers an unknown command by itself.
+
+**A slash command leads its turn, so the turn's one-time notes stay pending.** A Harness may handle a command without its model reading the rest of the turn. A restore, a child worktree and a Continue are therefore said again until a plain turn has carried them.
+
 **There is no alias for `/ensemblr-factory:`.** A pickup's prompt is part of what the user approved (ADR 0275), so Ensemblr does not quietly send an old prompt to other instructions. `/factory:adopt` rewrites the two old prompts, and both automations have to be turned on again.
 
 **The text stands on its own.** It needs nothing installed beyond Ensemblr. What it used from other skills is written into it in a few lines, and a skill the user has may still be used. It names no model family: each job maps to one of Ensemblr's advisory roles, and the model comes from the user's settings. Where it used a council of two vendors, a risky change now gets two fresh reviewers, on two vendors when the user allows delegation across Harnesses and on one otherwise.
@@ -25,7 +29,7 @@ The factory was a Claude Code plugin in a repository of its own, `ensemblr-facto
 
 ### Triage is batched under a master issue
 
-Pickup hands all ready issues, at most 20, to one `explore` Session (ADR 0281). One Session sees repeats and dependencies between them, and one build replaces a pull request per issue. The master's body is an index, one line per sub-issue in build order, and it says what gets built. The triage marker stays on an issue until its verdict is written, so a run that dies loses nothing. A master marked ready is never extended. An issue whose author cannot write to the repository goes under no master, since the agent's account writes the master and its marker would approve the outsider's request.
+Pickup hands all ready issues, at most 20, to one `explore` Session (ADR 0281). One Session sees repeats and dependencies between them, and one build replaces a pull request per issue. The master's body is an index, one line per sub-issue in build order, and it says what gets built. The triage marker stays on an issue until its verdict is written, so a run that dies loses nothing. A master marked ready is never extended. An issue whose author cannot write to the repository goes under no master, since the agent's account writes the master and its marker would approve the outsider's request. Linear and Kaneo name no author, so there an issue that shows an origin outside the workspace, such as a synced forge issue or an intake by email or chat, counts as such an issue, and `adopt` proposes no marker that issues land in by themselves: a marker is what a person set.
 
 ## What was left behind
 
