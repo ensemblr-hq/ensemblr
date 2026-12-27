@@ -425,18 +425,15 @@ pub(super) async fn get_issue(
 /// comment count. A Linear issue, one read with no `organization`, names its
 /// project too; a Kaneo issue's `teamId` already is one.
 fn issue_reply(issue: &Issue, omitted: usize, organization: Option<&str>) -> Value {
-    let mut shown = json!(issue);
-    if !issue.parent_unavailable {
-        shown["parent"] = json!(issue.parent);
-    }
-    if organization.is_none() {
-        shown["project"] = json!(issue.project.as_ref().and_then(|project| {
-            project
-                .id
-                .as_ref()
-                .map(|id| json!({"id": id, "name": project.name}))
-        }));
-    }
+    let parent = (!issue.parent_unavailable).then(|| ("parent", json!(issue.parent)));
+    let project = organization.is_none().then(|| {
+        let named = issue.project.as_ref().and_then(|project| {
+            let id = project.id.as_ref()?;
+            Some(json!({"id": id, "name": project.name}))
+        });
+        ("project", json!(named))
+    });
+    let shown = with_fields(json!(issue), parent.into_iter().chain(project));
     json!({
         "status": "ok",
         "message": "The issue, its description and its latest comments.",
@@ -787,13 +784,28 @@ async fn parent_change(
 
 /// Adds to `reply`, the parent step's failure, that the call's other changes
 /// were applied, and the issue `updated` as they left it.
-fn parent_failed(mut reply: Value, updated: Option<&Issue>) -> Value {
-    let message = reply["message"].as_str().unwrap_or_default();
-    reply["message"] = json!(format!(
-        "The call's other changes were applied; the parent step failed: {message}"
-    ));
-    reply["issue"] = json!(updated);
-    reply
+fn parent_failed(reply: Value, updated: Option<&Issue>) -> Value {
+    let message = reply.get("message").and_then(Value::as_str);
+    let message = format!(
+        "The call's other changes were applied; the parent step failed: {}",
+        message.unwrap_or_default()
+    );
+    with_fields(
+        reply,
+        [("message", json!(message)), ("issue", json!(updated))],
+    )
+}
+
+/// Returns the JSON object `value` with each of `fields` set on it.
+fn with_fields(mut value: Value, fields: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        object.extend(
+            fields
+                .into_iter()
+                .map(|(key, field)| (key.to_owned(), field)),
+        );
+    }
+    value
 }
 
 /// Judges `state` as `issue`'s next state against metadata read now, so a

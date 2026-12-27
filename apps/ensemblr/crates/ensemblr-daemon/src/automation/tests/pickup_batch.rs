@@ -4,7 +4,8 @@
 use ensemblr_core::{SessionId, Source, WorkspaceId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_protocol::{
-    LeftOutReason, PickedUpState, PickupReport, RunOutcome, SessionState, StartProblem,
+    AutomationRunView, LeftOutReason, PickedUpState, PickupReport, RunOutcome, SessionState,
+    StartProblem,
 };
 
 use super::fixture::{Fixture, git, name};
@@ -73,6 +74,27 @@ async fn wait_idle(fixture: &Fixture, session: SessionId) {
     tokio::time::timeout(PATIENCE, idle)
         .await
         .expect("the turn ends");
+}
+
+/// Runs a batch of two issues and turns its automation off while its start is
+/// held at `at`. Returns the fixture and the run as it ended, with its report.
+async fn turned_off_at(at: PauseAt) -> (Fixture, AutomationRunView, PickupReport) {
+    let fixture = picking(BATCH).await;
+    ready(&fixture, &[(1, "One"), (2, "Two")]);
+    fixture.enable_declared("build").await;
+    let held = pause_at(&fixture, at);
+    fixture.run_now("build").await.unwrap();
+    held.reached.notified().await;
+
+    store::disable(
+        &mut fixture.shared.state.store(),
+        fixture.project,
+        name("build"),
+    )
+    .unwrap();
+    held.resume.notify_one();
+    let (run, report) = ended(&fixture).await;
+    (fixture, run, report)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -196,21 +218,7 @@ async fn a_batch_holds_at_most_twenty_issues() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_off_between_the_workspace_and_its_session_fails_every_issue() {
-    let fixture = picking(BATCH).await;
-    ready(&fixture, &[(1, "One"), (2, "Two")]);
-    fixture.enable_declared("build").await;
-    let held = pause_at(&fixture, PauseAt::AfterRecord);
-    fixture.run_now("build").await.unwrap();
-    held.reached.notified().await;
-
-    store::disable(
-        &mut fixture.shared.state.store(),
-        fixture.project,
-        name("build"),
-    )
-    .unwrap();
-    held.resume.notify_one();
-    let (run, report) = ended(&fixture).await;
+    let (_fixture, run, report) = turned_off_at(PauseAt::AfterRecord).await;
 
     assert_eq!(run.outcome, RunOutcome::Failed);
     let why = StartProblem::Interrupted;
@@ -220,21 +228,7 @@ async fn a_turn_off_between_the_workspace_and_its_session_fails_every_issue() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_off_before_the_workspace_is_recorded_leaves_no_start() {
-    let fixture = picking(BATCH).await;
-    ready(&fixture, &[(1, "One"), (2, "Two")]);
-    fixture.enable_declared("build").await;
-    let held = pause_at(&fixture, PauseAt::AfterMake);
-    fixture.run_now("build").await.unwrap();
-    held.reached.notified().await;
-
-    store::disable(
-        &mut fixture.shared.state.store(),
-        fixture.project,
-        name("build"),
-    )
-    .unwrap();
-    held.resume.notify_one();
-    let (run, report) = ended(&fixture).await;
+    let (fixture, run, report) = turned_off_at(PauseAt::AfterMake).await;
 
     assert_eq!(run.outcome, RunOutcome::Cancelled);
     assert_eq!(report.started, []);

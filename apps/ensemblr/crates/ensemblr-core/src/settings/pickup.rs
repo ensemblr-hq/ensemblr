@@ -131,8 +131,11 @@ fn dropped(source: &str, before: &PickupSettings, next: &PickupSettings) -> Vec<
             Some([max_active == PickupLimit::DEFAULT, !batch])
         };
         let (was, now) = (is_default(old), is_default(new));
-        for (at, key) in ["max_active", "batch"].into_iter().enumerate() {
-            let reset = was.is_some_and(|was| !was[at]) && now.is_some_and(|now| now[at]);
+        let (Some(was), Some(now)) = (was, now) else {
+            continue;
+        };
+        for ((key, was), now) in ["max_active", "batch"].into_iter().zip(was).zip(now) {
+            let reset = !was && now;
             let key = path(&["automations", &name, key]);
             if reset && !splice::annotated(source, &key) {
                 paths.push(key);
