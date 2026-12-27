@@ -60,6 +60,21 @@ pub(super) fn turn_text(
     }
 }
 
+/// The text `message` was typed as, without the tray's attachments.
+pub(super) fn typed(message: &Message) -> String {
+    Message {
+        tray: Vec::new(),
+        ..message.clone()
+    }
+    .compose()
+}
+
+/// Whether `message` opens with a slash command, which a Harness may handle
+/// without its model reading the rest of the turn.
+pub(super) fn is_command(message: &Message) -> bool {
+    typed(message).trim_start().starts_with('/')
+}
+
 /// The text of a first turn: `preamble`, then `general`, then `message`. A
 /// message that is a slash command goes first instead, followed by the
 /// preamble, `general` and the tray's attachments.
@@ -71,15 +86,11 @@ pub(super) fn turn_text(
 /// the whole message to itself.
 fn first_turn(message: &Message, preamble: Option<&str>, general: Option<&str>) -> String {
     let general = general.map(str::trim).unwrap_or_default();
-    let typed = Message {
-        tray: Vec::new(),
-        ..message.clone()
-    }
-    .compose();
-    let command = typed.trim_start();
-    if !command.starts_with('/') {
+    if !is_command(message) {
         return compose_turn(preamble, &paragraphs([general, &message.compose()]));
     }
+    let typed = typed(message);
+    let command = typed.trim_start();
     let attached: Vec<String> = message.tray.iter().map(block).collect();
     let rest = paragraphs([general, &attached.join("\n")]);
     paragraphs([command, &compose_turn(preamble, &rest)])

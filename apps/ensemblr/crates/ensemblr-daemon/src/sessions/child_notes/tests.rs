@@ -7,7 +7,7 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::worktree::WorktreeEvent;
 
-use super::{gather, merged_files};
+use super::{Gathered, gather, merged_files, told};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 
 fn manager() -> Lineage {
@@ -19,8 +19,18 @@ fn manager() -> Lineage {
     }
 }
 
+/// What `session`'s next turn says, the turn reaching the model.
+fn heard(fixture: &Fixture, session: ensemblr_core::SessionId) -> Gathered {
+    let mut gathered = gather(&fixture.shared, session);
+    if let Some(heard) = gathered.heard.take() {
+        told(&fixture.shared, session, heard);
+    }
+    gathered
+}
+
+/// The live children `session`'s next delivered turn names.
 fn names(fixture: &Fixture, session: ensemblr_core::SessionId) -> Option<Vec<String>> {
-    gather(&fixture.shared, session).live_children
+    heard(fixture, session).live_children
 }
 
 #[tokio::test]
@@ -60,19 +70,21 @@ async fn a_merge_is_told_once_with_its_files_and_old_merges_are_not_news() {
     merged(old);
     let root = fixture.session(Lineage::ROOT, SessionModes::default());
     assert!(
-        gather(&fixture.shared, root).merged.is_empty(),
+        heard(&fixture, root).merged.is_empty(),
         "a first turn is a baseline"
     );
 
     let parser = fixture.child("parser");
     merged(parser);
     merged_files(&fixture.shared, parser, vec!["src/a.rs".to_owned()]);
-    let note = gather(&fixture.shared, root).merged;
+    let undelivered = gather(&fixture.shared, root).merged;
+    let note = heard(&fixture, root).merged;
     assert_eq!(
         note,
         vec![("parser".to_owned(), vec!["src/a.rs".to_owned()])]
     );
-    assert!(gather(&fixture.shared, root).merged.is_empty(), "told once");
+    assert_eq!(undelivered, note, "a turn the model never read keeps it");
+    assert!(heard(&fixture, root).merged.is_empty(), "told once");
 }
 
 #[tokio::test]

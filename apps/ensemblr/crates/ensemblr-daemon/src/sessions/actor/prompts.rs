@@ -179,12 +179,7 @@ impl Actor {
     /// Refuses `message` before it is sent or queued when it opens with a
     /// bundled Factory command this Session's Harness can't run.
     fn check_command(&self, message: &Message) -> Result<(), Failure> {
-        let typed = Message {
-            tray: Vec::new(),
-            ..message.clone()
-        }
-        .compose();
-        match self.session.unavailable_command(&typed) {
+        match self.session.unavailable_command(&opening::typed(message)) {
             Some(command) => Err(Failure::CommandUnavailable {
                 command: command.to_owned(),
             }),
@@ -352,13 +347,13 @@ impl Actor {
             self.stop_hold.release();
             crate::control::bridge::commit(&shared, id, self.claimed(prompt_id));
         }
-        if sent.is_ok() && preamble.approval {
-            crate::plans::delivered(&shared, id);
-        }
-        if sent.is_ok()
-            && let Some(workspace) = preamble.continued
-        {
-            shared.agent.continued.told(workspace, id);
+        if sent.is_ok() {
+            if preamble.approval {
+                crate::plans::delivered(&shared, id);
+            }
+            if !opening::is_command(&message) {
+                preamble.told(&shared, id);
+            }
         }
         let settled = self.out.settle_prompt(pending, sent.as_ref().err()).await;
         match &settled {
