@@ -25,7 +25,7 @@ An issue whose author can't write to the repository goes under no master: you wr
 
   One line per sub-issue, in build order; "Needs" only where it does. Criteria and assumptions stay in the sub-issue's triage comment.
 
-**It is a master** when it is open and has both the title prefix and the body heading, and on GitHub and GitLab your own account wrote it. Linear's and Kaneo's tools name no author; every member decides there.
+**It is a master** when it is open and has both the title prefix and the body heading, and on GitHub and GitLab your own account wrote it. Linear's and Kaneo's tools name no author, so there an issue with an [outside origin](trackers.md#who-decides) is no master.
 
 **It is marked ready** once, on Linear and Kaneo, its state is neither parked nor the triage marker, or, on GitHub and GitLab, its label events show that the `implement` label was set.
 
@@ -49,7 +49,7 @@ In this order, each skipped when it is already done. `explore` step 6 guards the
 2. Rewrite the not-yet-ready master's index and detach what it no longer lists, or else create the master.
 3. Attach the sub-issues.
 4. Post each sub-issue's `## Triage: ready` comment, naming the master's URL.
-5. Read the master and its sub-issues once more. Strike from the index and detach a sub-issue that is closed, has lost the triage marker it had, or carries the `implement` marker. Judge again, once, a sub-issue whose text someone who decides has changed: still `ready`, it gets a new `## Triage: ready` comment and index line; otherwise strike and detach it, then give it its new verdict's comment and move. A dependent struck with another keeps its triage marker for the next batch, and the report names it.
+5. Read the master and its sub-issues once more. Strike from the index and detach a sub-issue that is closed, has lost the triage marker it had, or carries the `implement` marker. Judge again, once, a sub-issue whose text someone who decides has changed: still `ready`, it gets a new `## Triage: ready` comment and index line; otherwise strike and detach it, then give it its new verdict's comment and move. A dependent struck with another gets the `needs a person` verdict, naming what it waits for, and is parked: a kept marker would hold this Workspace for good.
 6. **Mark ready**: give the master the `implement` marker. An index that ended up empty stays unmarked: the report says to close that master.
 7. Read each listed sub-issue again, past the cache, right before its park, and park only one that still carries the triage marker: an `implement` run may have started on the master already.
 

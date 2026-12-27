@@ -8,7 +8,8 @@ Read-only. Each check answers `ok` or stops the factory run, naming what is miss
 4. **Pack.** `--pack`, else the pack the `## Factory` section of `AGENTS.md` names, else from the source (web app: `next-app`; desktop app: `gpui-desktop`; another stack: `generic`), logged as an assumption. Then:
    - `$FACTORY/packs/<id>/pack.toml` and `PACK.md` exist;
    - `command -v` finds `git` (2.38 or newer), `gh` or `glab` to match `origin`, and each program the pack's scaffold, setup and gate commands call (`gpui-desktop`: `nix` stands in for `cargo`);
-   - `generic`: `AGENTS.md` names the stack, a scaffold command and the audits.
+   - `generic`: `AGENTS.md` names the stack, a scaffold command and the audits;
+   - `gpui-desktop` on macOS: log that its capture script needs Linux, so captures come from the driver's `screenshot`, and a UI change with no picture leaves the pull request a draft.
 5. **Connectors.** A Figma source: a Figma MCP server. A Linear source: `ensemblr_linear_list_issues` answers a `status` other than `not-connected`; a Kaneo source: the same from `ensemblr_kaneo_list_issues` with [Kaneo's `organization`](../../maintain/references/trackers.md#kaneos-organization); no id found: stop and ask for the issue's dashboard URL, which carries it. A server still connecting is waited on once, up to 2 minutes.
 6. **Auth.** `gh auth status` or `glab auth status`. A GitHub token used over HTTPS has the `workflow` scope, or the CI file cannot be pushed.
 7. **Disk.** `df -Pk .` shows at least 10 GB free; 20 GB for `gpui-desktop`.

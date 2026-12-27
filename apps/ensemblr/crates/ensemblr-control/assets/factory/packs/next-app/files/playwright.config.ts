@@ -1,5 +1,5 @@
 /**
- * @file End-to-end tests. They run in CI only: Playwright's bundled browsers do not start on NixOS.
+ * @file End-to-end tests.
  *
  * @remarks With `PLAYWRIGHT_BASE_URL` set, the tests use that server. Without it, Playwright builds
  * the current tree and serves the production build itself, so the gate never reads a stale build.

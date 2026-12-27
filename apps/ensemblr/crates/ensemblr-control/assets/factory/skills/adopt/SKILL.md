@@ -44,7 +44,7 @@ One round with `ensemblr_ask_user_question`, the recommended option first. Under
 | --- | --- |
 | Pack | the detected one |
 | Trackers, with their scope: a Linear team and project, a Kaneo project | the forge's issues; Linear or Kaneo only when step 1 found it, with the team or project it named |
-| The two ready markers: one for triage (`explore`), one for building (`implement`). The same names serve every tracker | `Needs triage` and `Ready for agent`; a status or label the tracker already uses that way comes first |
+| The two ready markers: one for triage (`explore`), one for building (`implement`). The same names serve every tracker | `Needs triage` and `Ready for agent`; a status or label the tracker already uses that way comes first, but never one that issues land in by themselves (Linear's Triage intake, a status a sync fills): a marker is what a person set. Say so when you pass one over |
 | Gates, each with where it runs | the list of step 2 |
 | Only without CI: write the app's own CI | yes |
 

@@ -27,6 +27,7 @@ Read the pinned `gpui-kit` crate's source and its docs folder (`~/.cargo/git/che
 - `gpui-kit` is pinned to a Git commit because the `driver` feature is not in a crates.io release. Move both entries (dependency and dev-dependency) together, as a change of its own, then run the gates and the capture script.
 - Repeated elements get an `ElementId` from domain data, and elements a test or the driver must find call `.test_support()`.
 - On Linux the driver's `screenshot` command fails (`render_to_image not implemented`). `scripts/capture.sh` takes the pixels instead. Use the driver for input, `find`, theme and size.
+- `scripts/capture.sh` needs Linux (Xvfb, ImageMagick). On macOS take the pictures with the driver's `screenshot` command. When that gives no picture, record `visual: unverified`: the pull request stays a draft.
 
 ## Foundation notes
 
