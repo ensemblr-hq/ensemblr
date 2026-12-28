@@ -178,8 +178,10 @@ impl Relay {
             "timeout": TOOL_GATE_TIMEOUT.as_secs(),
             "type": "command",
         });
-        if self.blocks_on_failure {
-            handler["onFailure"] = json!("block");
+        if self.blocks_on_failure
+            && let Some(fields) = handler.as_object_mut()
+        {
+            fields.insert("onFailure".to_owned(), json!("block"));
         }
         let trusted = trust_hash(&handler);
         json!({

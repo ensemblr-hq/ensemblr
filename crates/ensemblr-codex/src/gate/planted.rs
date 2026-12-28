@@ -279,7 +279,7 @@ async fn a_call_no_file_can_be_opened_for_loses_its_answer_fifo() {
     let before = getrlimit(Resource::Nofile);
     let none_left = Rlimit {
         current: Some(3),
-        ..before.clone()
+        ..before
     };
     setrlimit(Resource::Nofile, none_left).unwrap();
 

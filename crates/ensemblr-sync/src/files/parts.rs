@@ -374,7 +374,8 @@ impl Read for Joined<'_> {
             if let Some(file) = &mut self.open {
                 let read = file.read(buffer)?;
                 if read > 0 {
-                    self.hashed.write_all(&buffer[..read])?;
+                    self.hashed
+                        .write_all(buffer.get(..read).unwrap_or_default())?;
                     self.bytes += read as u64;
                     return Ok(read);
                 }
@@ -423,7 +424,7 @@ mod tests {
         let before = getrlimit(Resource::Nofile);
         let limit = Rlimit {
             current: Some(MAY_BE_OPEN),
-            ..before.clone()
+            ..before
         };
         setrlimit(Resource::Nofile, limit).unwrap();
 
