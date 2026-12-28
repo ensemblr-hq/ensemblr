@@ -52,11 +52,15 @@ for binary in concierge-app concierge-daemon concierge Ensemblr ensemblr-daemon 
     printf '#!/bin/sh\n' >"$fake_app/Contents/MacOS/$binary"
     chmod +x "$fake_app/Contents/MacOS/$binary"
 done
-check_app_status() { # <script> <otool's exit status> <otool's output> [<its output for the Share extension>]
+# Prints the exit status of check_app in the bundle script $1, with an otool
+# that exits with $2 and prints $3, or $4 for the Share extension when given.
+check_app_status() {
     local status=0
     (
         eval "$(sed -n '/^binaries=/p;/^check_app() {/,/^}/p' "$macos/$1")"
+        # Ends the subshell with 1, as the script's own does.
         fail() { exit 1; }
+        # Prints what the last argument, a program, loads.
         otool() {
             case "${!#}" in
             */PlugIns/*) printf '%s\n' "$extension_load" ;;
@@ -64,6 +68,7 @@ check_app_status() { # <script> <otool's exit status> <otool's output> [<its out
             esac
             return "$otool_status"
         }
+        # Prints the one architecture every program has.
         lipo() { echo arm64; }
         app=$fake_app ENSEMBLR_APP=$fake_app ENSEMBLR_RUST_TARGET=aarch64-apple-darwin
         extension=$fake_app/Contents/PlugIns/ConciergeShare.appex
@@ -92,28 +97,36 @@ done
 extension="$fake_app/Contents/PlugIns/ConciergeShare.appex"
 mkdir -p "$extension/Contents/MacOS"
 touch "$extension/Contents/MacOS/concierge-share"
-# Runs one function of the release scripts on the fake app, and prints its exit
-# status. The tools answer with <app_says> for the app and its programs and
-# with <extension_says> for the extension.
-release_status() { # <app_says> <extension_says> <function> [<argument>...]
+# Prints the exit status of $3, a function of the release scripts, run with the
+# arguments after it. The tools answer with $1 for the app and its programs,
+# and with $2 for the Share extension.
+release_status() {
     local status=0
     (
         eval "$(sed -n '/^programs() {/,/^}/p;/^check_team() {/,/^}/p' "$macos/signing.sh")"
         eval "$(sed -n '/^minimum_macos=/p;/^version_at_most() {/,/^}/p;/^check_[a-z]*() {/,/^}/p' "$macos/release.sh")"
         app_says=$1 extension_says=$2
         shift 2
+        # Ends the subshell with 1, as the script's own does.
         fail() { exit 1; }
+        # Prints the answer for the path $1.
         answer() { case "$1" in */PlugIns/*) echo "$extension_says" ;; *) echo "$app_says" ;; esac; }
+        # Prints the architectures of the last argument.
         lipo() { answer "${!#}"; }
+        # Prints the least macOS of the last argument.
         vtool() { echo "minos $(answer "${!#}")"; }
+        # Prints the value asked for from the last argument, a plist.
         plutil() { answer "${!#}"; }
+        # Prints the signature of the last argument.
         codesign() { answer "${!#}"; }
         APPLE_TEAM_ID=OURS
         "$@"
     ) >/dev/null 2>&1 || status=$?
     echo "$status"
 }
-expect() { # <status> <what went wrong otherwise> <release_status's arguments>...
+# Fails with the message $2 unless release_status, run with the arguments after
+# it, prints $1.
+expect() {
     local want=$1 wrong=$2
     shift 2
     [ "$(release_status "$@")" = "$want" ] || fail "$wrong"
@@ -130,6 +143,10 @@ runtime='CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+1 location
 expect 0 "the release refuses a sandboxed, hardened extension" "" "$runtime
 $sandbox" check_extension "$fake_app"
 expect 1 "the release accepts an extension without the App Sandbox" "" "$runtime" check_extension "$fake_app"
+expect 1 "the release accepts an extension with the App Sandbox off" "" "$runtime
+${sandbox/true/false}" check_extension "$fake_app"
+expect 1 "the release accepts an entitlement that only looks like the App Sandbox" "" "$runtime
+${sandbox//./-}" check_extension "$fake_app"
 expect 1 "the release accepts an extension without the hardened runtime" "" "$sandbox" check_extension "$fake_app"
 expect 1 "the release accepts an app without its extension" "$runtime
 $sandbox" "" check_extension "$fake_app/Contents"
@@ -139,6 +156,7 @@ $sandbox" "" check_extension "$fake_app/Contents"
 rm "$fake_app"/Contents/MacOS/Ensemblr "$fake_app"/Contents/MacOS/ensemblr-*
 signed=$(
     eval "$(sed -n '/^identifier() {/,/^}/p;/^main() {/,/^}/p' "$macos/sign.sh")"
+    # Prints what is signed, the last argument, and whether it is sandboxed.
     codesign() {
         case " $* " in
         *' --sign '*share/share.entitlements*) echo "sandboxed ${!#}" ;;
@@ -154,7 +172,8 @@ grep -A1 -Fx "sandboxed $extension" <<<"$signed" | grep -qFx "signed $fake_app" 
 
 # What the extension's plist, its entitlements and its code each name.
 share="$root/apps/concierge/crates/concierge-share/src"
-value() { # <plist> <key>
+# Prints the string under every key $2 in the plist $1, one a line.
+value() {
     grep -A1 "<key>$2</key>" "$1" | sed -n 's|.*<string>\(.*\)</string>.*|\1|p'
 }
 grep -q "name = \"$(value "$macos/share/Info.plist" NSExtensionPrincipalClass)\"" "$share/extension.rs" ||

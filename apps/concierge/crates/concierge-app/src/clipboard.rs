@@ -108,6 +108,21 @@ pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, Strin
     })
 }
 
+/// Clears the kept files that are old enough and that no draft holds, off the
+/// UI thread. A Share that macOS had the app open may have brought new ones
+/// (ADR 0292), which an app left running would otherwise keep until a paste.
+pub(crate) fn clear_old(cx: &App) {
+    let Some(clipboard) = cx.try_global::<Clipboard>() else {
+        return;
+    };
+    let Some(directory) = clipboard.pictures.clone() else {
+        return;
+    };
+    let held = (clipboard.held)(cx);
+    cx.background_spawn(async move { pictures::prune(&directory, SystemTime::now(), &held) })
+        .detach();
+}
+
 /// Puts the picture at `path` on the clipboard as an image, off the UI
 /// thread, so it pastes into another app as one. Resolves to what to tell
 /// the user when it couldn't.

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use concierge_core::Share;
+use concierge_core::{Share, ShareArgumentError};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::command::{Received, ShareRequest, ShareTarget, Source, UiCommand};
@@ -42,13 +42,18 @@ impl Opened {
 
 /// The Share that `addresses` make up, for the picker: any program can have
 /// the app open something, so none of them chooses a Task. An address that
-/// can't be shared is logged and left out; `None` when nothing is left.
+/// can't be shared is left out, and the log says only of what kind it was: it
+/// may name anything. `None` when nothing is left.
 fn share(addresses: &[String]) -> Option<ShareRequest> {
     let share = addresses.iter().fold(Share::new(), |share, address| {
         match Share::from_argument(address, Path::new("")) {
             Ok(opened) => share.merged(opened),
-            Err(error) => {
-                tracing::warn!(%error, "macOS had the app open something it can't share");
+            Err(ShareArgumentError::NotAShare(_)) => {
+                tracing::warn!("a concierge:// link that isn't concierge://share was opened");
+                share
+            }
+            Err(ShareArgumentError::UnusableFile(_)) => {
+                tracing::warn!("a file that isn't on this machine was opened");
                 share
             }
         }

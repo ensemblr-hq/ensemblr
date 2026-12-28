@@ -109,6 +109,8 @@ make_extension() {
     cp "$app/Contents/Resources/Concierge.icns" "$extension/Contents/Resources/Concierge.icns"
 }
 
+# Builds the app at $app from the binaries in $release, replacing one that is
+# there. It is unsigned, and incomplete when this fails.
 make_app() {
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Library/LaunchAgents"

@@ -214,7 +214,7 @@ check_extension() {
     [ -d "$extension" ] || fail "$1 has no Share extension"
     signature=$(codesign --display --verbose=2 --entitlements - --xml "$extension" 2>&1) ||
         fail "codesign can't read $extension"
-    grep -q '<key>com.apple.security.app-sandbox</key><true/>' <<<"$signature" ||
+    grep -qF '<key>com.apple.security.app-sandbox</key><true/>' <<<"$signature" ||
         fail "$extension isn't signed for the App Sandbox"
     grep -q '^CodeDirectory .*flags=.*runtime' <<<"$signature" ||
         fail "$extension isn't signed with the hardened runtime"

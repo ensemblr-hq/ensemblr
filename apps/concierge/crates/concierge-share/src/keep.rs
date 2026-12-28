@@ -2,13 +2,12 @@
 //! into a file the app can attach.
 //!
 //! macOS deletes the file it gives an extension for such an item as soon as
-//! the extension has seen it, and an app may export one to a folder it clears
-//! itself ([`is_passing`]). A file in any app's container, the extension's own
-//! included, is behind a permission prompt for the daemon that reads
-//! Attachments. So the copy goes where the app keeps pasted pictures (ADR 0035), in the user's
-//! cache folder, which the extension's entitlements open to it. The app clears
-//! that folder of files older than a day that no draft holds, by the time they
-//! were written.
+//! the extension has seen it, an app may export one to a folder it clears
+//! itself, and macOS closes much of the user's Library to the daemon, which
+//! reads Attachments ([`is_passing`]). So the copy goes where the app keeps
+//! pasted pictures (ADR 0035), in the user's cache folder, which the
+//! extension's entitlements open to it. The app clears that folder of files
+//! older than a day that no draft holds, by the time they were written.
 
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -32,27 +31,26 @@ const TEMPORARY: [&str; 4] = [
     "/tmp",
 ];
 
-/// Where apps keep files of their own, under the user's home folder. macOS
-/// asks before another program reads the first two, and clears the last.
-const OWN_TO_APPS: [&str; 3] = [
-    "Library/Containers",
-    "Library/Group Containers",
-    "Library/Caches",
-];
+/// The folders in the user's Library that hold their own documents: iCloud
+/// Drive, and what other cloud drives keep on the Mac.
+const CLOUD_DRIVES: [&str; 2] = ["Mobile Documents", "CloudStorage"];
 
 /// Whether `file` may be gone, or closed to the daemon, by the time the
-/// user's message goes: it is in a temporary folder, in a folder an app keeps
-/// to itself under `home`, or inside a Photos library.
+/// user's message goes: it is in a temporary folder, inside a Photos library,
+/// or in the Library under `home`, where apps keep what is theirs, other than
+/// on a cloud drive.
 #[must_use]
 pub fn is_passing(file: &Path, home: &Path) -> bool {
-    TEMPORARY.iter().any(|folder| file.starts_with(folder))
-        || OWN_TO_APPS
-            .iter()
-            .any(|folder| file.starts_with(home.join(folder)))
-        || file
-            .ancestors()
+    let in_photos = || {
+        file.ancestors()
             .skip(1)
             .any(|folder| folder.extension() == Some(OsStr::new("photoslibrary")))
+    };
+    let of_an_app = || {
+        file.strip_prefix(home.join("Library"))
+            .is_ok_and(|file| !CLOUD_DRIVES.iter().any(|drive| file.starts_with(drive)))
+    };
+    TEMPORARY.iter().any(|folder| file.starts_with(folder)) || of_an_app() || in_photos()
 }
 
 /// Copies the file at `file` into `directory` under its own name, or that name
@@ -174,6 +172,7 @@ mod tests {
             "/Users/me/Library/Containers/com.apple.Photos/Data/tmp/IMG_1.heic",
             "/Users/me/Library/Group Containers/group.chat/IMG_1.jpeg",
             "/Users/me/Library/Caches/app/preview.pdf",
+            "/Users/me/Library/Messages/Attachments/0a/IMG_1.heic",
             "/Users/me/Pictures/Photos Library.photoslibrary/originals/1/1.heic",
         ] {
             assert!(is_passing(Path::new(passing), home), "{passing}");
@@ -183,7 +182,8 @@ mod tests {
             "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/a.pdf",
             "/Users/me/Pictures/Photos Library.photoslibrary",
             "/Volumes/tmp/a.txt",
-            "/Users/other/Library/Caches2/a.txt",
+            "/Users/me/Library/CloudStorage/Dropbox/a.txt",
+            "/Users/me/Library2/a.txt",
         ] {
             assert!(!is_passing(Path::new(lasting), home), "{lasting}");
         }

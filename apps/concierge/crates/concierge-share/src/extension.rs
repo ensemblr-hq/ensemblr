@@ -12,12 +12,13 @@
 
 use std::env;
 use std::ffi::{CString, OsStr, c_char, c_int};
-use std::io;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
+use std::time::Duration;
+use std::{fs, io};
 
 use block2::RcBlock;
 use dispatch2::{MainThreadBound, run_on_main};
@@ -43,9 +44,15 @@ use crate::keep;
 /// The domain of the errors the extension ends a Share with.
 const ERROR_DOMAIN: &str = "dev.ensemblr.concierge.share";
 
-/// The type macOS gives a picture an app shares from memory. Its data is
-/// mostly the archived `NSImage`, not a picture in any format.
-const ANY_PICTURE: &str = "public.image";
+/// How long the extension waits for the next attachment before it goes on
+/// without the ones still missing. Photos may have to download a film first.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The type of every picture.
+const PICTURE: &str = "public.image";
+
+/// The type of every film and sound.
+const RECORDING: &str = "public.audiovisual-content";
 
 /// What reading one attachment came to: a piece, or why there is none.
 type Read = Result<Piece, String>;
@@ -136,11 +143,11 @@ fn serve(context: &NSExtensionContext, mtm: MainThreadMarker) {
     drop(sender);
     let context = MainThreadBound::new(context.retain(), mtm);
     thread::spawn(move || {
-        let (items, problems) = with_pieces(items, attached, &reads);
+        let (items, problems) = with_pieces(items, attached, &reads, PATIENCE);
         for problem in &problems {
             log(problem);
         }
-        run_on_main(|mtm| hand_over(context.get(mtm).retain(), items, problems.first()));
+        run_on_main(|mtm| hand_over(context, items, problems.first(), mtm));
     });
 }
 
@@ -171,18 +178,26 @@ fn request(context: &NSExtensionContext, reads: &Sender<(Place, Read)>) -> (Vec<
 }
 
 /// `items` with the `attached` pieces that `reads` brings, in the order they
-/// were shared, and why any are missing.
+/// were shared, and why any are missing. After `patience` without another
+/// piece it goes on with the ones it has.
 fn with_pieces(
     mut items: Vec<Item>,
     attached: usize,
     reads: &Receiver<(Place, Read)>,
+    patience: Duration,
 ) -> (Vec<Item>, Vec<String>) {
-    let mut arrived: Vec<_> = reads.iter().take(attached).collect();
-    arrived.sort_by_key(|(place, _)| *place);
+    let mut arrived = Vec::new();
     let mut problems = Vec::new();
-    if arrived.len() < attached {
-        problems.push("an app didn't hand over everything it shared".to_owned());
+    while arrived.len() < attached {
+        match reads.recv_timeout(patience) {
+            Ok(read) => arrived.push(read),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                problems.push("an app didn't hand over everything it shared".to_owned());
+                break;
+            }
+        }
     }
+    arrived.sort_by_key(|(place, _)| *place);
     for ((item, _), read) in arrived {
         match read {
             Ok(piece) => {
@@ -206,10 +221,12 @@ fn read(provider: &NSItemProvider, place: Place, reads: Sender<(Place, Read)>) {
     let holds = |kind: &str| provider.hasItemConformingToTypeIdentifier(&NSString::from_str(kind));
     if holds("public.file-url") {
         read_value(provider, "public.file-url", place, reads, |url| {
-            file_path(&url).map(|file| Piece::File(lasting(file)))
+            file_path(&url).and_then(lasting).map(Piece::File)
         });
-    } else if holds("public.image") || holds("public.audiovisual-content") {
-        read_file(provider, place, reads);
+    } else if holds(PICTURE) {
+        read_file(provider, &NSString::from_str(PICTURE), place, reads);
+    } else if holds(RECORDING) {
+        read_file(provider, &NSString::from_str(RECORDING), place, reads);
     } else if holds("public.url") {
         read_value(provider, "public.url", place, reads, |url| {
             Ok(Piece::Link(url))
@@ -218,8 +235,11 @@ fn read(provider: &NSItemProvider, place: Place, reads: Sender<(Place, Read)>) {
         read_value(provider, "public.plain-text", place, reads, |text| {
             Ok(Piece::Text(text))
         });
+    } else if let Some(kind) = provider.registeredTypeIdentifiers().firstObject() {
+        read_file(provider, &kind, place, reads);
     } else {
-        read_file(provider, place, reads);
+        let nothing = Err("an app shared something of no type".to_owned());
+        let _nobody_waits = reads.send((place, nothing));
     }
 }
 
@@ -230,7 +250,7 @@ fn read_value(
     kind: &'static str,
     place: Place,
     reads: Sender<(Place, Read)>,
-    piece: impl Fn(String) -> Read + 'static,
+    piece: fn(String) -> Read,
 ) {
     let done = RcBlock::new(
         move |value: *mut ProtocolObject<dyn NSSecureCoding>, error: *mut NSError| {
@@ -240,7 +260,7 @@ fn read_value(
             let read = value
                 .and_then(string)
                 .ok_or_else(|| format!("couldn't read a shared {kind}: {}", reason(error)))
-                .and_then(&piece);
+                .and_then(piece);
             let _nobody_waits = reads.send((place, read));
         },
     );
@@ -278,32 +298,29 @@ fn file_path(url: &str) -> Result<PathBuf, String> {
 }
 
 /// `file`, or a copy the app keeps when it may be gone before the message is
-/// sent. One that can't be copied, such as a folder, goes as it is.
-fn lasting(file: PathBuf) -> PathBuf {
-    let copied = home().and_then(|home| {
-        keep::is_passing(&file, &home)
-            .then(|| keep::copy(&file, &kept_in(&home)))
-            .transpose()
-    });
-    match copied {
-        Ok(copy) => copy.unwrap_or(file),
-        Err(error) => {
-            log(&format!("couldn't copy a file that may go away: {error}"));
-            file
-        }
-    }
+/// sent. A folder goes as it is, since only files are copied.
+fn lasting(file: PathBuf) -> Result<PathBuf, String> {
+    home()
+        .and_then(|home| {
+            if keep::is_passing(&file, &home) && !file.is_dir() {
+                keep::copy(&file, &kept_in(&home))
+            } else {
+                Ok(file)
+            }
+        })
+        .map_err(|error| format!("couldn't copy a file that may go away: {error}"))
 }
 
-/// Reads what `provider` holds into a file the app can keep. macOS deletes
-/// its own file when the block returns, so it is copied there.
-fn read_file(provider: &NSItemProvider, place: Place, reads: Sender<(Place, Read)>) {
-    let kinds = provider.registeredTypeIdentifiers();
-    let Some(kind) = kinds.firstObject() else {
-        let nothing = Err("an app shared something of no type".to_owned());
-        let _nobody_waits = reads.send((place, nothing));
-        return;
-    };
-    let from_memory = kind.to_string() == ANY_PICTURE;
+/// Reads what `provider` holds of `kind` into a file the app can keep, and
+/// sends it with its `place` through `reads`. macOS takes the first type the
+/// provider has that is a `kind`, and names the file after it. It deletes that
+/// file when the block returns, so it is copied there.
+fn read_file(
+    provider: &NSItemProvider,
+    kind: &NSString,
+    place: Place,
+    reads: Sender<(Place, Read)>,
+) {
     let done = RcBlock::new(move |url: *mut NSURL, error: *mut NSError| {
         // SAFETY: macOS passes an address or null, and it lives until the
         // block returns.
@@ -311,7 +328,7 @@ fn read_file(provider: &NSItemProvider, place: Place, reads: Sender<(Place, Read
         let read = file
             .ok_or_else(|| format!("couldn't read something shared: {}", reason(error)))
             .and_then(|file| {
-                kept(&file, from_memory)
+                kept(&file)
                     .map(Piece::File)
                     .map_err(|error| format!("couldn't keep something shared: {error}"))
             });
@@ -320,20 +337,24 @@ fn read_file(provider: &NSItemProvider, place: Place, reads: Sender<(Place, Read
     // SAFETY: the block only touches a `Sender` and the file system, which
     // any thread may use, and takes the arguments the method documents.
     unsafe {
-        provider.loadFileRepresentationForTypeIdentifier_completionHandler(&kind, &done);
+        provider.loadFileRepresentationForTypeIdentifier_completionHandler(kind, &done);
     }
 }
 
-/// Keeps `file` where the app finds it, as a PNG when it is a picture that
-/// was shared `from_memory`, and returns its new path.
-fn kept(file: &Path, from_memory: bool) -> io::Result<PathBuf> {
+/// Keeps `file` where the app finds it, and returns its new path. A picture an
+/// app shares from memory has no format, so macOS gives its file no extension:
+/// that one is kept as a PNG.
+fn kept(file: &Path) -> io::Result<PathBuf> {
     let directory = kept_in(&home()?);
-    if !from_memory {
-        return keep::copy(file, &directory);
+    let picture = if file.extension().is_none() {
+        png(&fs::read(file)?)
+    } else {
+        None
+    };
+    match picture {
+        Some(picture) => keep::write(picture.as_slice(), OsStr::new("image.png"), &directory),
+        None => keep::copy(file, &directory),
     }
-    let picture = png(&std::fs::read(file)?)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "it isn't a picture"))?;
-    keep::write(picture.as_slice(), OsStr::new("image.png"), &directory)
 }
 
 /// The app's folder for what has no lasting file, in the cache folder of the
@@ -373,20 +394,27 @@ fn png(data: &[u8]) -> Option<Vec<u8>> {
 
 /// Opens `items` in the app around the extension, then ends the request in
 /// `context`: with an error when there is nothing to open, because of
-/// `problem` when there is one, or when macOS couldn't open it.
+/// `problem` when there is one, or when macOS couldn't open it. macOS says so
+/// on any thread, and the request ends on the main one, which `mtm` proves
+/// this is.
 ///
 /// The app isn't brought to the front, so the app the user shared from stays
 /// there under the Share picker, as it does for the global shortcut.
-fn hand_over(context: Retained<NSExtensionContext>, items: Vec<Item>, problem: Option<&String>) {
+fn hand_over(
+    context: MainThreadBound<Retained<NSExtensionContext>>,
+    items: Vec<Item>,
+    problem: Option<&String>,
+    mtm: MainThreadMarker,
+) {
     let handover = Handover::of(items);
     if handover.is_empty() {
         let nothing = "nothing that was shared can go to Concierge".to_owned();
-        return give_up(&context, problem.unwrap_or(&nothing));
+        return give_up(context.get(mtm), problem.unwrap_or(&nothing));
     }
     let extension = NSBundle::mainBundle().bundleURL().to_file_path();
     let app = extension.as_deref().and_then(enclosing_app);
     let Some(app) = app.and_then(NSURL::from_directory_path) else {
-        return give_up(&context, "the extension isn't in an app");
+        return give_up(context.get(mtm), "the extension isn't in an app");
     };
     let configuration = NSWorkspaceOpenConfiguration::configuration();
     configuration.setActivates(false);
@@ -395,11 +423,8 @@ fn hand_over(context: Retained<NSExtensionContext>, items: Vec<Item>, problem: O
         move |_app: *mut NSRunningApplication, error: *mut NSError| {
             // SAFETY: macOS passes an error or null, and it lives until the block
             // returns.
-            if let Some(error) = unsafe { error.as_ref() } {
-                return refuse(&context, error, &described(error));
-            }
-            // SAFETY: nothing goes back to the app that shared, and no block runs.
-            unsafe { context.completeRequestReturningItems_completionHandler(None, None) };
+            let error = unsafe { error.as_ref() }.map(NSError::retain);
+            run_on_main(|mtm| finish(context.get(mtm), error.as_deref()));
         },
     );
     NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_configuration_completionHandler(
@@ -418,6 +443,16 @@ fn urls(handover: &Handover) -> Retained<NSArray<NSURL>> {
         .iter()
         .filter_map(|link| NSURL::URLWithString(&NSString::from_str(link)));
     NSArray::from_retained_slice(&files.chain(link).collect::<Vec<_>>())
+}
+
+/// Ends the request in `context`: with `error` when macOS couldn't open what
+/// was shared, which is logged.
+fn finish(context: &NSExtensionContext, error: Option<&NSError>) {
+    match error {
+        Some(error) => refuse(context, error, &described(error)),
+        // SAFETY: nothing goes back to the app that shared, and no block runs.
+        None => unsafe { context.completeRequestReturningItems_completionHandler(None, None) },
+    }
 }
 
 /// Ends the request in `context` with `error`, and logs `why`.
@@ -470,6 +505,8 @@ fn log(message: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use objc2::AnyThread as _;
     use objc2_foundation::NSKeyedArchiver;
 
@@ -491,7 +528,7 @@ mod tests {
         sender.send(((0, 2), Err("lost".to_owned()))).unwrap();
 
         let items = vec![Item::default(), Item::default()];
-        let (items, problems) = with_pieces(items, 4, &reads);
+        let (items, problems) = with_pieces(items, 4, &reads, PATIENCE);
 
         assert_eq!(items[0].pieces, [text("a"), text("b")]);
         assert_eq!(items[1].pieces, [text("c")]);
@@ -500,15 +537,19 @@ mod tests {
 
     #[test]
     fn an_app_that_never_hands_a_piece_over_doesnt_hold_up_the_rest() {
-        let (sender, reads) = mpsc::channel();
         let file = Piece::File(PathBuf::from("/tmp/a"));
-        sender.send(((0, 0), Ok(file.clone()))).unwrap();
-        drop(sender);
+        for keeps_quiet in [true, false] {
+            let (sender, reads) = mpsc::channel();
+            sender.send(((0, 0), Ok(file.clone()))).unwrap();
+            let quiet = keeps_quiet.then_some(sender);
 
-        let (items, problems) = with_pieces(vec![Item::default()], 2, &reads);
+            let patience = Duration::from_millis(1);
+            let (items, problems) = with_pieces(vec![Item::default()], 2, &reads, patience);
 
-        assert_eq!(items[0].pieces, [file]);
-        assert_eq!(problems.len(), 1);
+            assert_eq!(items[0].pieces, slice::from_ref(&file));
+            assert_eq!(problems.len(), 1);
+            drop(quiet);
+        }
     }
 
     #[test]

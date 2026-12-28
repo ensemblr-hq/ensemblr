@@ -207,17 +207,18 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Starts the app in `cx`: its globals, menus, tray, windows and services. `io`
-/// runs the client, `startup` says what to open, `commands` brings what later
-/// launches ask for and `opened` what macOS has the app open. macOS says a login item started the app only while
-/// it handles the launch, so that is read first. The daemon's agent and the app
-/// start at login once the app from the bundle registered them. The menu bar's
-/// own keys go before the user's shortcuts, so a shortcut put on one of them
-/// keeps it, and the menus, which show the shortcuts, come after. A daemon that
-/// doesn't answer is started through its service manager (ADR 0064). Computer
-/// use refuses to start while no UI hosts its consent prompts and overlays, so
-/// the app hosts them for as long as it runs. A Share that couldn't go where it
-/// was sent comes back to the picker.
+/// Starts the app in `cx`: its globals, menus, tray, windows and services.
+/// `io` runs the client, `startup` says what to open, `commands` brings what
+/// later launches ask for and `opened` what macOS has the app open. macOS says
+/// a login item started the app only while it handles the launch, so that is
+/// read first. The daemon's agent and the app start at login once the app from
+/// the bundle registered them. The menu bar's own keys go before the user's
+/// shortcuts, so a shortcut put on one of them keeps it, and the menus, which
+/// show the shortcuts, come after. A daemon that doesn't answer is started
+/// through its service manager (ADR 0064). Computer use refuses to start while
+/// no UI hosts its consent prompts and overlays, so the app hosts them for as
+/// long as it runs. A Share that couldn't go where it was sent comes back to
+/// the picker.
 fn start(
     io: &Io,
     mut startup: Startup,
@@ -327,8 +328,9 @@ fn start(
 }
 
 /// Opens what `startup` asks for, and what macOS had the app open while it
-/// was starting; `opened` goes on bringing more. An app that was started to
-/// take a Share shows the Share picker alone, without the Main window.
+/// was starting; `opened` goes on bringing more, and the files each brings may
+/// take the place of old ones. An app that was started to take a Share shows
+/// the Share picker alone, without the Main window.
 fn open_first(startup: Startup, mut opened: Opened, cx: &mut App) {
     let waiting = opened.waiting();
     if startup.main_window && waiting.is_empty() {
@@ -340,7 +342,10 @@ fn open_first(startup: Startup, mut opened: Opened, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         while let Some(received) = opened.next().await {
-            cx.update(|cx| on_command(received, cx));
+            cx.update(|cx| {
+                clipboard::clear_old(cx);
+                on_command(received, cx);
+            });
         }
     })
     .detach();

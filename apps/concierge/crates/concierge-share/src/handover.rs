@@ -80,8 +80,9 @@ impl Handover {
 
 impl Item {
     /// The item's title, and its content when that is text to share. Beside a
-    /// link, content as short as a title is the page's title: Safari sends it
-    /// that way. Content that repeats a text piece is left out.
+    /// link, content as short as a title is the page's title when the item has
+    /// no other: Safari sends it that way. Content that repeats the title or
+    /// stands in a text piece is left out.
     fn title_and_text(&self) -> (Option<String>, Option<String>) {
         let filled = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
         let title = filled(&self.title);
@@ -92,15 +93,19 @@ impl Item {
             .pieces
             .iter()
             .any(|piece| matches!(piece, Piece::Link(_)));
-        let has_text = self
-            .pieces
-            .iter()
-            .any(|piece| matches!(piece, Piece::Text(_)));
+        let repeats = |text: &str| text.contains(content.trim());
+        let is_repeated = title
+            .as_deref()
+            .is_some_and(|title| title.trim() == content.trim())
+            || self
+                .pieces
+                .iter()
+                .any(|piece| matches!(piece, Piece::Text(text) if repeats(text)));
         let reads_as_title = content.len() <= MAX_TITLE_LENGTH && !content.trim().contains('\n');
-        if has_link && reads_as_title {
-            (title.or(Some(content)), None)
-        } else if has_text {
+        if is_repeated {
             (title, None)
+        } else if has_link && reads_as_title && title.is_none() {
+            (Some(content), None)
         } else {
             (title, Some(content))
         }
@@ -195,6 +200,27 @@ mod tests {
         assert_eq!(share.text(), quote.trim());
         assert_eq!(share.links(), ["https://example.com"]);
         assert_eq!(share.title(), None);
+    }
+
+    #[test]
+    fn a_note_beside_a_titled_page_or_a_quote_isnt_lost() {
+        let page = Piece::Link("https://example.com".to_owned());
+        let titled = Item {
+            title: Some("Tea".to_owned()),
+            ..item(Some("my note"), vec![page.clone()])
+        };
+        let quoted = item(Some("my note"), vec![Piece::Text("quote".to_owned())]);
+        let repeated = Item {
+            title: Some("Tea".to_owned()),
+            ..item(Some("Tea"), vec![page])
+        };
+
+        let share = read(&Handover::of(vec![titled]));
+        assert_eq!((share.title(), share.text()), (Some("Tea"), "my note"));
+        let share = read(&Handover::of(vec![quoted]));
+        assert_eq!(share.text(), "my note\n\nquote");
+        let share = read(&Handover::of(vec![repeated]));
+        assert_eq!((share.title(), share.text()), (Some("Tea"), ""));
     }
 
     #[test]
