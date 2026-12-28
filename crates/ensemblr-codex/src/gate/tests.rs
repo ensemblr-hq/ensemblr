@@ -98,8 +98,8 @@ async fn an_mcp_hook_passes_the_name_only_for_display() {
             .await
             .unwrap()
             .unwrap();
-        let decision: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), "Unvouched");
     }
 }
 
@@ -138,31 +138,51 @@ async fn a_server_or_tool_that_only_starts_like_the_control_server_reaches_the_g
             .await
             .unwrap()
             .unwrap();
-        assert!(!output.stdout.is_empty(), "{name}: {output:?}");
+        assert_eq!(output.status.code(), Some(2), "{name}: {output:?}");
     }
 }
 
-#[tokio::test]
-async fn a_denied_hook_call_prints_codexs_deny_with_the_message() {
-    let mut relay = Relay::open().unwrap();
-    let hook = run_hook(&relay, &bash_call("touch x")).await;
-    let request = next_request(&mut relay).await;
-    let refusal = PermissionDecision::deny("Read only: it's a 'write'.\nNo.");
-    assert!(relay.answer(&request.id, &refusal));
-    let output = timeout(WAIT, hook.wait_with_output())
+/// Runs the hook as `command` for `input`, denies its call with `message`,
+/// and returns how the hook ended.
+async fn denied(relay: &mut Relay, command: &str, message: &str) -> std::process::Output {
+    let hook = run_command(command, &bash_call("touch x")).await;
+    let request = next_request(relay).await;
+    assert!(relay.answer(&request.id, &PermissionDecision::deny(message)));
+    timeout(WAIT, hook.wait_with_output())
         .await
         .unwrap()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_denied_hook_call_is_blocked_with_the_message() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command();
+    let output = denied(&mut relay, &command, "Read only: it's a 'write'.\nNo.").await;
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
     assert_eq!(
-        printed,
-        json!({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": "Read only: it's a 'write'.\nNo.",
-        }})
+        String::from_utf8_lossy(&output.stderr).trim(),
+        "Read only: it's a 'write'.\nNo."
     );
+}
+
+#[tokio::test]
+async fn a_shell_profile_that_prints_cannot_turn_a_deny_into_an_allow() {
+    let mut relay = Relay::open().unwrap();
+    let command = format!("echo Welcome; {}", relay.command());
+    let output = denied(&mut relay, &command, "No.").await;
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), "No.");
+}
+
+#[tokio::test]
+async fn a_deny_without_a_reason_still_blocks_with_one() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command();
+    let output = denied(&mut relay, &command, " ").await;
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_ne!(String::from_utf8_lossy(&output.stderr).trim(), "");
 }
 
 #[tokio::test]
@@ -265,6 +285,7 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
         .arg(relay.command())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
@@ -275,11 +296,10 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let printed = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        printed.contains("\"permissionDecision\":\"deny\""),
-        "{printed}"
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).trim(),
+        "Ensemblr couldn't read this call."
     );
     assert!(
         timeout(Duration::from_millis(200), relay.next_event())

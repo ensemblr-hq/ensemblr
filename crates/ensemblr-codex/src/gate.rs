@@ -12,12 +12,12 @@
 //!    and writes that directory's path and the token, one line, to the
 //!    directory's FIFO `q`, which the session reads.
 //! 2. The session hands the call on as [`Event::ToolGate`] and writes its
-//!    answer to `a`: `allow <token>`, or the token and the hook's deny as
-//!    one line of JSON. A possible control server call continues without
+//!    answer to `a`: `allow <token>`, or `deny <token> <reason>`. A possible control server call continues without
 //!    emitting an event so Codex can present the raw names for approval.
-//! 3. The script prints a deny and exits 0, exits 0 on `allow <token>`,
-//!    and exits 2, which blocks the call, on anything else, and when no
-//!    answer comes by [`SCRIPT_DEADLINE`].
+//! 3. The script exits 0 on `allow <token>`. Anything else blocks the call:
+//!    exit 2 with the reason on stderr for a deny, for any other answer, and
+//!    when none comes by [`SCRIPT_DEADLINE`]. A deny is never printed on
+//!    stdout, where a shell profile's own output would stop Codex reading it.
 //!
 //! Codex runs unsandboxed (ADR 0109), so the commands it runs can reach
 //! the directory: the token keeps a blind `allow` written to every `a`
@@ -75,6 +75,9 @@ const BASH: &str = "Bash";
 const UNKNOWN_MCP: &str = "Codex MCP tool";
 /// The largest hook input read; a bigger one is refused.
 const MAX_REQUEST: u64 = 16 * 1024 * 1024;
+/// What a deny with no reason of its own says, as Codex takes a block with an
+/// empty reason for a hook that failed, and runs the call.
+const REFUSED: &str = "This call was refused.";
 /// How long an answer waits for the script to open its FIFO.
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 /// The key Codex keeps the hook's trust under: the first handler of the
@@ -95,7 +98,7 @@ const TOKEN_LEN: usize = 32;
 /// pid at the deadline, so it ends even with `a` gone while it waits to
 /// open it. Its trap stops its `sleep` once answered. The script's
 /// `fail` function writes the blocking reason Codex expects on stderr.
-const SCRIPT: &str = r#"fail() { echo "Ensemblr could not judge this call." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; fail"#;
+const SCRIPT: &str = r#"fail() { echo "Ensemblr could not judge this call." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "deny $t "*) printf "%s\n" "${a#"deny $t "}" >&2; exit 2 ;; esac; fail"#;
 
 /// One session's end of the hook.
 #[derive(Debug)]
@@ -276,14 +279,12 @@ fn answer_line(decision: &PermissionDecision, token: &str) -> String {
     match decision {
         PermissionDecision::Allow { .. } => format!("{ALLOW} {token}"),
         PermissionDecision::Deny { message, .. } => {
-            let deny = json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": message,
-                }
-            });
-            format!("{token}{deny}")
+            let reason = if message.trim().is_empty() {
+                REFUSED
+            } else {
+                message
+            };
+            format!("deny {token} {reason}")
         }
     }
 }
