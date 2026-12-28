@@ -66,8 +66,9 @@ chat-composer-folder-remote = An einen Workspace auf einem anderen Computer kön
 chat-composer-picture-unkept = Das eingefügte Bild konnte nicht gespeichert werden.
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = Während der Workspace die Umgebung wechselt, lässt sich nichts anhängen. Versuchen Sie es danach erneut.
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = Diese Nachricht ist nicht mehr in der Warteschlange. Ihr Entwurf bleibt unverändert.
 # A message refused because the Workspace blocks follow-ups.
-chat-composer-queued-gone = Diese Nachricht ist nicht mehr in der Warteschlange. Dein Entwurf bleibt unverändert.
 chat-composer-blocked = Ein Turn läuft und Folgenachrichten warten auf sein Ende. Senden Sie dann erneut oder nutzen Sie „Jetzt senden“.
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.
 chat-composer-prompt-gone = Der Prompt dieses Turns ist nicht geladen. Scrollen Sie dorthin und versuchen Sie es erneut.
