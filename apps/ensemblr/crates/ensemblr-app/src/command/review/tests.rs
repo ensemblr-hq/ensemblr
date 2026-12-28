@@ -11,7 +11,11 @@ fn the_pull_request_commands_follow_its_pill() {
     let contexts = contexts();
     let selected = &contexts[3].1;
     let with = |pr: Option<PrPill>, files: Option<u32>| Ctx {
-        review: Facts { pr, files },
+        review: Facts {
+            pr,
+            files,
+            ..Facts::default()
+        },
         ..selected.clone()
     };
     let why = |reason| Availability::Disabled(DisabledReason::Review(reason));
