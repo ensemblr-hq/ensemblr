@@ -577,34 +577,52 @@ fn every_task_is_told_how_a_chart_block_draws_a_chart() {
     }
 }
 
+/// Checks each Access level's sentences on every Harness in every Approval
+/// mode. Only a Sandboxed Codex or Pi Task that can ask is told of a shell.
 #[test]
 fn each_harness_is_told_what_its_level_reaches() {
-    let reach = [
-        (
-            AccessLevel::Sandboxed,
-            "The Task reaches files only in the Scratch and, in a Project, that Project's own \
-             directory and Memory. Running commands isn't part of this level. Web search works only where \
-             the model's provider runs it. Opening a page from this computer fails because of \
-             the sandbox. That doesn't mean the site is down.",
-        ),
-        (
-            AccessLevel::FolderAccess,
-            "A contained shell, the Task's Folders, and the network through an allowlist.",
-        ),
-        (
-            AccessLevel::HomeAccess,
-            "The home directory except secrets, a contained shell, and open network.",
-        ),
-        (
-            AccessLevel::FullAccess,
-            "It acts as the user, with no containment.",
-        ),
-    ];
     for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
-        for (level, sentence) in reach {
-            let task = task(1, level).with_harness(harness);
-            let prompt = system_prompt(&task, None, scratch(), client());
-            assert!(prompt.contains(sentence), "{harness:?} {level:?}: {prompt}");
+        for mode in [
+            ApprovalMode::Ask,
+            ApprovalMode::Auto,
+            ApprovalMode::NeverAsk,
+        ] {
+            let commands = if harness != Harness::ClaudeCode && mode != ApprovalMode::NeverAsk {
+                "It has a contained shell, where Concierge asks the user about each command when \
+                 you call it."
+            } else {
+                "Running commands isn't part of this level."
+            };
+            let sandboxed = format!(
+                "The Task reaches files only in the Scratch and, in a Project, that Project's own \
+                 directory and Memory. {commands} Web search works only where the model's provider \
+                 runs it. Opening a page from this computer fails because of the sandbox. That \
+                 doesn't mean the site is down."
+            );
+            for (level, sentence) in [
+                (AccessLevel::Sandboxed, sandboxed.as_str()),
+                (
+                    AccessLevel::FolderAccess,
+                    "A contained shell, the Task's Folders, and the network through an allowlist.",
+                ),
+                (
+                    AccessLevel::HomeAccess,
+                    "The home directory except secrets, a contained shell, and open network.",
+                ),
+                (
+                    AccessLevel::FullAccess,
+                    "It acts as the user, with no containment.",
+                ),
+            ] {
+                let task = task(1, level)
+                    .with_harness(harness)
+                    .with_approval_mode(mode);
+                let prompt = system_prompt(&task, None, scratch(), client());
+                assert!(
+                    prompt.contains(sentence),
+                    "{harness:?} {level:?} {mode}: {prompt}"
+                );
+            }
         }
     }
 }
