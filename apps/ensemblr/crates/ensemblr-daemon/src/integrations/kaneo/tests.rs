@@ -894,3 +894,60 @@ async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
         Some(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
     );
 }
+
+#[tokio::test]
+async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let fake = fake().await;
+    let column = |id: &str, name: &str, is_final: bool| {
+        json!({"id":id,"projectId":"project","name":name,"slug":id,"position":0,
+            "isFinal":is_final,"createdAt":"x","updatedAt":"x"})
+    };
+    fake.set(
+        "/column/project",
+        json!([
+            column("done", "Done", false),
+            column("shipped", "Shipped", true)
+        ]),
+    );
+    fake.set(
+        "/task/issue",
+        json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug",
+            "status":"done","priority":"high","createdAt":"2026-01-01"}),
+    );
+    let account = connect(shared, &fake).await;
+
+    let request = R::IssueMetadata {
+        account: Some(account.into()),
+        force: true,
+    };
+    let answer = crate::integrations::handle(shared, request).await.unwrap();
+    let Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }) = answer else {
+        panic!("expected the metadata")
+    };
+    let closed: Vec<(&str, bool)> = metadata.containers[0]
+        .states
+        .iter()
+        .map(|state| (state.name.as_str(), state.closed))
+        .collect();
+    assert_eq!(closed, [("Done", false), ("Shipped", true)]);
+
+    let links = crate::integrations::links::Links {
+        kaneo: Some(vec![crate::integrations::links::tests::container(
+            "project",
+        )]),
+        ..Default::default()
+    };
+    let ask = crate::integrations::trackers::ready::Ask {
+        marker: "Done",
+        links: &links,
+    };
+    let found = ready::ready(shared, &ask).await;
+    let picked: Vec<&str> = found
+        .issues
+        .iter()
+        .map(|issue| issue.identifier.as_str())
+        .collect();
+    assert_eq!(picked, ["KAN-1"]);
+}

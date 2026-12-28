@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = { $key }는 여러 Linear 조직의 팀을 가리�
 pickup-skip-project-ambiguous = { $key }는 여러 Kaneo 조직의 프로젝트를 가리키므로 건너뜁니다. 목록에서 올바른 프로젝트를 선택하세요.
 pickup-forge-unknown = 저장소의 포지를 확인할 수 없습니다. Linear 또는 Kaneo만 사용한다면 git.forge = "none"으로 설정하세요.
 pickup-skip-unknown-link = 연결된 { $tracker } 계정에 { $name }이(가) 없어 여기서는 이슈에 착수하지 않습니다.
-pickup-skip-unknown-marker = { $marker }(이)라는 상태나 라벨이 없어({ $trackers }) 준비된 이슈가 없습니다.
+pickup-skip-unknown-marker = { $marker }(이)라는 라벨이나 열린 상태가 없어({ $trackers }) 준비된 이슈가 없습니다.
 
 pickup-form-add-title = 이슈 자동 착수 추가
 # $name is the pickup.

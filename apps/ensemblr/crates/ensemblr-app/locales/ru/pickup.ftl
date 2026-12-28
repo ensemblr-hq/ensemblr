@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = Ключ { $key } используется кома
 pickup-skip-project-ambiguous = Ключ { $key } используется проектами в нескольких организациях Kaneo, поэтому пропущен. Выберите нужный проект из списка.
 pickup-forge-unknown = Не удалось определить forge репозитория. Если вы используете только Linear или Kaneo, задайте git.forge = "none".
 pickup-skip-unknown-link = Ни в одной подключённой учётной записи { $tracker } нет { $name }, поэтому задачи оттуда не подхватываются.
-pickup-skip-unknown-marker = Статуса или метки с названием { $marker } нет ({ $trackers }), поэтому готовых задач нет.
+pickup-skip-unknown-marker = Метки или открытого статуса с названием { $marker } нет ({ $trackers }), поэтому готовых задач нет.
 
 pickup-form-add-title = Добавить подхват задач
 # $name is the pickup.

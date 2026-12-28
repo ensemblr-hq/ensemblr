@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = { $key } désigne une équipe dans plusieurs organi
 pickup-skip-project-ambiguous = { $key } désigne un projet dans plusieurs organisations Kaneo et est donc ignoré. Choisissez le projet dans la liste pour désigner le bon.
 pickup-forge-unknown = Impossible d’identifier la forge du dépôt. Si vous n’utilisez que Linear ou Kaneo, définissez git.forge = "none".
 pickup-skip-unknown-link = Aucun compte { $tracker } connecté ne connaît { $name }, aucun ticket n'y est donc pris en charge.
-pickup-skip-unknown-marker = Il n'existe ni statut ni étiquette nommés { $marker } ({ $trackers }), aucun ticket n'est donc prêt.
+pickup-skip-unknown-marker = Il n'existe ni étiquette ni statut ouvert nommé { $marker } ({ $trackers }), aucun ticket n'est donc prêt.
 
 pickup-form-add-title = Ajouter une prise en charge de tickets
 # $name is the pickup.
