@@ -187,22 +187,6 @@ pub fn open_nofollow(path: &Path) -> io::Result<File> {
     .map_err(io::Error::from)
 }
 
-/// The file at `path`, opened for appending. A link in its place isn't
-/// followed: opening it fails.
-///
-/// # Errors
-///
-/// What opening it failed with.
-pub fn append_nofollow(path: &Path) -> io::Result<File> {
-    rustix::fs::open(
-        path,
-        OFlags::WRONLY | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )
-    .map(File::from)
-    .map_err(io::Error::from)
-}
-
 /// Fails when `path` is a link, which a file that is put there or beside it
 /// would follow out of the directory it is for. A `path` that isn't there
 /// is fine.
@@ -291,30 +275,6 @@ pub fn write_whole(path: &Path, bytes: &[u8], prefix: &str) -> io::Result<()> {
     }
 }
 
-/// Copies the file at `source`, which isn't followed if it is a link, to
-/// `destination` through a new temporary file beside `destination`, named
-/// with `prefix`, that is renamed into place.
-///
-/// # Errors
-///
-/// What reading, writing or renaming failed with; no temporary file stays.
-pub fn install_copy(source: &Path, destination: &Path, prefix: &str) -> io::Result<()> {
-    let directory = destination.parent().unwrap_or_else(|| Path::new("."));
-    let temporary = temporary_in(directory, prefix);
-    let installed = open_nofollow(source)
-        .and_then(|mut from| {
-            let mut to = create_private(&temporary)?;
-            io::copy(&mut from, &mut to)?;
-            to.flush()
-        })
-        .and_then(|()| fs::rename(&temporary, destination));
-    if installed.is_err() {
-        // Nothing to do if it isn't there.
-        let _ = fs::remove_file(&temporary);
-    }
-    installed
-}
-
 /// Whether `path` is a path a log's file may have: relative, not empty, and
 /// made only of names, so it can't climb out of the directory it is
 /// relative to.
@@ -398,9 +358,8 @@ mod tests {
     use ensemblr_event::BlobHash;
 
     use super::{
-        Unplaceable, append_nofollow, copy_range, hash_file, install_copy, is_leftover,
-        is_relative_safe, open_nofollow, place_inside, refuse_link, sweep, temporary_in,
-        write_whole,
+        Unplaceable, copy_range, hash_file, is_leftover, is_relative_safe, open_nofollow,
+        place_inside, refuse_link, sweep, temporary_in, write_whole,
     };
 
     const PREFIX: &str = ".app-sync.";
@@ -499,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_never_read_or_appended_to_through_a_link() {
+    fn a_file_is_never_read_through_a_link() {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("target"), "secret").unwrap();
         symlink(
@@ -510,7 +469,6 @@ mod tests {
 
         assert!(open_nofollow(&directory.path().join("link")).is_err());
         assert!(hash_file(&directory.path().join("link")).is_err());
-        assert!(append_nofollow(&directory.path().join("link")).is_err());
         assert!(open_nofollow(&directory.path().join("target")).is_ok());
     }
 
@@ -523,27 +481,6 @@ mod tests {
         assert!(refuse_link(&directory.path().join("entry")).is_err());
         assert!(refuse_link(&directory.path().join("missing")).is_ok());
         assert!(refuse_link(directory.path()).is_ok());
-    }
-
-    #[test]
-    fn a_copy_replaces_a_link_at_its_destination_and_refuses_a_link_as_its_source() {
-        let directory = tempfile::tempdir().unwrap();
-        let outside = directory.path().join("outside");
-        fs::write(&outside, "precious").unwrap();
-        let destination = directory.path().join("CLAUDE.md");
-        symlink(&outside, &destination).unwrap();
-        let source = directory.path().join("source");
-        fs::write(&source, "new").unwrap();
-        let linked = directory.path().join("linked");
-        symlink(&outside, &linked).unwrap();
-
-        install_copy(&source, &destination, PREFIX).unwrap();
-        let refused = install_copy(&linked, &directory.path().join("copy.md"), PREFIX);
-
-        assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
-        assert_eq!(fs::read_to_string(&destination).unwrap(), "new");
-        assert!(refused.is_err());
-        assert!(!directory.path().join("copy.md").exists());
     }
 
     #[test]

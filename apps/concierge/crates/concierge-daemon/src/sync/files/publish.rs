@@ -197,7 +197,8 @@ fn local(error: impl std::fmt::Display) -> SyncError {
 }
 
 /// The file `path` below `root`, or `None` when it is gone, a link, or no
-/// file. Its bytes are read unless it holds more than `limit`.
+/// file. Its bytes are read unless it holds more than `limit`; a file that
+/// grew since it was opened is cut where it was.
 fn read_one(root: &Path, path: String, limit: Option<u64>) -> Option<Read> {
     let file = left_out(&path, disk::open_below(root, Path::new(&path)))?;
     let metadata = left_out(&path, file.metadata())?;
@@ -213,7 +214,6 @@ fn read_one(root: &Path, path: String, limit: Option<u64>) -> Option<Read> {
             bytes: None,
         });
     }
-    // A file that grew since it was opened is cut where it was.
     let mut bytes = Vec::new();
     left_out(&path, file.take(size).read_to_end(&mut bytes))?;
     Some(Read {

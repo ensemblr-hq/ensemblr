@@ -91,7 +91,6 @@ pub fn install_below(
             Ok(metadata)
         });
     if installed.is_err() {
-        // Nothing to do if it isn't there.
         let _ = rustix::fs::unlinkat(&directory, &temporary, AtFlags::empty());
     }
     installed

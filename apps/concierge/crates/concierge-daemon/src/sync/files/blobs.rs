@@ -168,7 +168,12 @@ async fn seal_all(
 }
 
 /// Seals `file` again into a file in `directory`, uploads it as the blob
-/// `seal` names, and removes it.
+/// `seal` names, and removes it, however the upload went. Returns what came
+/// of it.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the server can't be used.
 async fn upload(
     server: &ServerSession,
     keys: &Arc<AccountKeys>,
@@ -192,7 +197,6 @@ async fn upload(
             return Ok(Sealed::Left);
         }
     };
-    // The sealed copy is done with either way.
     let _ = tokio::fs::remove_file(&temporary).await;
     match put {
         Ok(()) => Ok(Sealed::Stored(seal)),

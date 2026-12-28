@@ -436,6 +436,10 @@ const PREVIEW_LIMIT: usize = 16 * 1024;
 /// file is in a directory a Task writes in, so a link in its place isn't
 /// followed to what the client is then sent.
 ///
+/// One byte past the limit is read, which says whether the file goes on. A
+/// cut that splits a character drops that stub; bytes that were never UTF-8
+/// are replaced.
+///
 /// # Errors
 ///
 /// When there is something at `path` that isn't a plain file, or it can't be
@@ -452,14 +456,11 @@ fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
         Err(error) => return Err(error),
     };
     let mut bytes = Vec::new();
-    // One byte past the limit says whether the file goes on.
     file.take(PREVIEW_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
     let truncated = bytes.len() > PREVIEW_LIMIT;
     bytes.truncate(PREVIEW_LIMIT);
     if truncated {
-        // The cut may have split a character: drop that stub, but keep
-        // replacing bytes that were never UTF-8.
         bytes.truncate(whole_characters(&bytes));
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();

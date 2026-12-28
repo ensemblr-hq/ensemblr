@@ -428,19 +428,20 @@ const UNREADABLE_INDEX: &str =
 /// Opens the plain file at `path` for reading without following a link at
 /// its end. Returns the open file.
 ///
+/// `O_NOFOLLOW` fails on a link with `ELOOP`, and `O_NONBLOCK` keeps a FIFO
+/// from holding the open until a writer comes.
+///
 /// # Errors
 ///
 /// What opening it failed with, or that it isn't a plain file.
 pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
     let file = rustix::fs::open(
         path,
-        // `NONBLOCK` keeps a FIFO from holding the open until a writer comes.
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
         Mode::empty(),
     )
     .map(File::from)
     .map_err(|error| {
-        // `O_NOFOLLOW` on a link fails with `ELOOP`.
         if error == rustix::io::Errno::LOOP {
             not_plain()
         } else {
@@ -454,11 +455,9 @@ pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
     }
 }
 
+/// The error for something that isn't a plain file where one is read.
 fn not_plain() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "it isn't a plain file",
-    )
+    io::Error::new(io::ErrorKind::InvalidInput, "it isn't a plain file")
 }
 
 fn too_long() -> io::Error {

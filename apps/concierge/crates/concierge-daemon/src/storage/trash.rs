@@ -198,9 +198,9 @@ mod platform {
                 top: None,
             }
         } else {
-            let parent = path.parent().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "it has no folder")
-            })?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it has no folder"))?;
             let top = top_directory(parent, device);
             top_trash(&top, rustix::process::getuid().as_raw())
         };
