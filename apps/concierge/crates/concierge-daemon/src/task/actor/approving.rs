@@ -2,6 +2,8 @@
 //! asks the user and says why. History keeps each prompt once it ends
 //! (ADR 0084).
 
+use std::collections::HashSet;
+
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
 use concierge_protocol::{Failure, FailureKind, Resolution, Update};
@@ -110,6 +112,8 @@ impl Actor {
                 agent: request.agent_id,
                 tool: request.tool_name,
                 input: request.input,
+                asked: false,
+                covered: HashSet::new(),
             };
             self.allowances.insert(call, allowance);
         }
@@ -341,6 +345,8 @@ impl Actor {
                 agent: waiting.agent.clone(),
                 tool: waiting.prompt.tool.clone(),
                 input: waiting.input.clone(),
+                asked: true,
+                covered: HashSet::new(),
             };
             self.allowances.insert(call, allowance);
         }

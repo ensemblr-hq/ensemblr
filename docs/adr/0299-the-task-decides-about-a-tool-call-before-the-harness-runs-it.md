@@ -8,7 +8,7 @@ Concierge decided only about the calls a Harness passed on to it. A tool that th
 
 **Every Claude Code and Codex Task registers the Harness's `PreToolUse` hook,** a warm spare included. Pi already asks about every call and is unchanged.
 
-**The hook decides about shell commands, writes and MCP calls on Claude Code, and about shell commands on Codex.** That includes commands such as `ls`. Reads, Questions and the rest go on to Claude Code's own rules. Codex patches and MCP calls are still judged when Codex asks: its hook gives no patch, and it names an MCP tool without naming its server ([ADR 0224](0224-codex-mcp-hooks-refuse-unvouched-calls.md)).
+**The hook decides about shell commands, writes and MCP calls on Claude Code, and about shell commands on Codex.** That includes commands such as `ls`. Reads, Questions and the rest go on to Claude Code's own rules. Codex patches and MCP calls are still judged when Codex asks: its hook gives no patch, and it names an MCP tool without naming its server ([ADR 0224](0224-codex-mcp-hooks-refuse-unvouched-calls.md)). A patch that Codex runs from a shell command carries the command's call id, so a command the user allowed at the hook covers that patch, once per file. A command that went ahead unasked covers nothing: in Auto, a delete in its patch still asks.
 
 **A hook call is decided as a permission request is.** A Connector that is Off refuses it, one set to Ask first asks, and then the Approval mode and the Access level the agent started with decide. A call the hook lets go on is remembered once. If the Harness's own rules then ask about that call, under the same call id and with the same input, the daemon allows it without a second card. Codex's request names only the command, so only the command is compared there.
 
@@ -43,7 +43,6 @@ The Approval mode doesn't cover these:
 - Calls of Codex plugin servers and managed apps that send no approval request.
 - Another `PreToolUse` hook of the user's that rewrites a call after Concierge's saw it.
 
-Two more:
+One more:
 
 - On Codex 0.166 to 0.172, a hook that starts failing after the check lets its call run.
-- A patch that Codex runs as a shell command can be asked about twice, once as a command and once as a change to files.

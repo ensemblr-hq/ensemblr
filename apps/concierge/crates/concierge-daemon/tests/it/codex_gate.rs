@@ -12,7 +12,7 @@ use std::fs;
 use concierge_client::{
     Client, PermissionAnswer, PermissionPrompt, TaskSubscription, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TaskId};
+use concierge_core::{AccessLevel, ApprovalMode, AskReason, Harness as TaskHarness, TaskId};
 use serde_json::{Value, json};
 
 use crate::approval::asked;
@@ -305,6 +305,58 @@ async fn a_patch_and_an_mcp_call_get_one_card_each() {
     );
     assert_eq!(later_prompts(&mut subscription).await, []);
     assert_eq!(hooked(&harness, "2").0, 0);
+}
+
+/// A turn that runs the patch of `changes` from a shell command: the hook
+/// judges the command as `call-1`, and Codex then asks, as request 101,
+/// about the patch under the same call id.
+fn patch_from_the_shell(changes: &[Value]) -> [String; 3] {
+    [
+        hook("1", "Bash", &bash("apply_patch p")),
+        started(
+            &json!({"type": "fileChange", "id": "call-1", "status": "inProgress", "changes": changes}),
+        ),
+        request(
+            101,
+            "item/fileChange/requestApproval",
+            &json!({"itemId": "call-1"}),
+        ),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_patch_run_as_a_shell_command_is_asked_about_once() {
+    let harness = with_codex();
+    let changes = ["/tmp/a.md", "/tmp/b.md"]
+        .map(|path| json!({"path": path, "kind": {"type": "add"}, "diff": "a"}));
+    let calls = patch_from_the_shell(&changes);
+    let (client, task, mut subscription) =
+        codex_chat(&harness, AccessLevel::FullAccess, ApprovalMode::Ask, &calls).await;
+
+    let command = answers(&client, task, &mut subscription, PermissionAnswer::Allow).await;
+
+    assert_eq!(command.tool, "Bash");
+    assert_eq!(later_prompts(&mut subscription).await, []);
+    assert_eq!(answer(&harness, 101), json!({"decision": "accept"}));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_patch_that_deletes_is_asked_about_when_its_command_went_ahead_unasked() {
+    let harness = with_codex();
+    let change = json!({"path": "/tmp/a.md", "kind": {"type": "delete"}, "diff": "a"});
+    let calls = patch_from_the_shell(&[change]);
+    let (client, task, mut subscription) = codex_chat(
+        &harness,
+        AccessLevel::FullAccess,
+        ApprovalMode::Auto,
+        &calls,
+    )
+    .await;
+
+    let delete = answers(&client, task, &mut subscription, PermissionAnswer::Allow).await;
+
+    assert_eq!(delete.why, AskReason::PermanentDelete);
+    assert_eq!(later_prompts(&mut subscription).await, []);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
-    Event, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
+    Event, PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
     QuestionRequest, SessionError, mcp_tool_prefix,
 };
 use serde_json::{Map, Value, json};
@@ -85,7 +85,9 @@ impl Translator {
                     .into_iter()
                     .flatten()
                     .map(|(call, tool, input)| {
-                        permission(tool, input.clone(), Some(call.clone()), reason)
+                        let mut asked = permission(tool, input.clone(), Some(call.clone()), reason);
+                        asked.extra.insert(PATCH_CALL.to_owned(), item.into());
+                        asked
                     })
                     .collect();
                 // Asked before Codex said what it changes, so it could

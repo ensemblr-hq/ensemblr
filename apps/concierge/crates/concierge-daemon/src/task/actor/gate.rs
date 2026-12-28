@@ -9,12 +9,13 @@
 //! for the user ends by their answer, or is refused: by a Stop, by the end of
 //! what asked, or after the longest wait.
 
+use std::collections::HashSet;
 use std::mem;
 
 use concierge_core::Harness;
 use concierge_protocol::Resolution;
 use ensemblr_harness::{
-    PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, SessionError,
+    PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, SessionError,
 };
 use serde_json::Value;
 use tokio::time::Instant;
@@ -49,6 +50,10 @@ pub(super) struct Allowance {
     pub(super) tool: String,
     /// Exactly what it gives the tool.
     pub(super) input: Value,
+    /// Whether the user was asked about it and allowed it.
+    pub(super) asked: bool,
+    /// The files of a patch run as this command that it has covered.
+    pub(super) covered: HashSet<String>,
 }
 
 impl Actor {
@@ -106,8 +111,15 @@ impl Actor {
     /// Whether `request` repeats a call the hook let go on: the same call id,
     /// Subagent, tool and input. The call's allowance is used up either way.
     /// Of a Codex command only the command is compared (see [`same_input`]).
+    /// A file of a patch is covered as [`Actor::covers_patch`] says.
     pub(super) fn take_allowance(&mut self, request: &PermissionRequest) -> bool {
         let harness = self.task.harness();
+        let patch = request.extra.get(PATCH_CALL).and_then(Value::as_str);
+        if harness == Harness::Codex
+            && let Some(patch) = patch
+        {
+            return self.covers_patch(request, patch);
+        }
         request
             .tool_use_id
             .as_deref()
@@ -117,6 +129,21 @@ impl Actor {
                     && allowance.tool == request.tool_name
                     && same_input(harness, &allowance.tool, &allowance.input, &request.input)
             })
+    }
+
+    /// Whether the shell command the user allowed at the hook covers
+    /// `request`, a file of the patch Codex ran it as under the call id
+    /// `patch`, so that one call asks one question. Each file is covered
+    /// once. A command that went ahead unasked covers nothing: what its patch
+    /// does, such as a delete, is judged by itself.
+    fn covers_patch(&mut self, request: &PermissionRequest, patch: &str) -> bool {
+        let file = request.tool_use_id.clone().unwrap_or_default();
+        self.allowances.get_mut(patch).is_some_and(|allowance| {
+            allowance.asked
+                && allowance.tool == "Bash"
+                && allowance.agent == request.agent_id
+                && allowance.covered.insert(file)
+        })
     }
 
     /// Forgets the allowances of the turn that ended, keeping those of the
