@@ -1196,6 +1196,30 @@ async fn a_refusal_among_several_errors_is_the_one_the_message_ends_with() {
 }
 
 #[tokio::test]
+async fn a_refusal_printed_only_on_stderr_is_still_the_line_the_message_ends_with() {
+    let (_, reason) = other_account_refusal();
+    let fake = Fake::new(&format!(
+        "stderr {reason}\nstderr a warning about connectors\nexit 1\n"
+    ));
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let refused = fake.backend().start(&fake.settings(), start).await;
+
+    let Err(refused) = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(resume_refused(&refused), "{refused:?}");
+    assert!(
+        refused.to_string().ends_with(&format!("{reason})")),
+        "{refused}"
+    );
+    let StartError::Exited { stderr, .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(stderr.contains("a warning about connectors"), "{stderr}");
+}
+
+#[tokio::test]
 async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
     // What Claude Code 2.1.309 wrote for `--resume` of an id it never saw.
     let stdout = include_str!("fixtures/resume-not-found.jsonl").trim();
