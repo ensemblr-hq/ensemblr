@@ -2,7 +2,7 @@
 
 **Ensemblr 0.2 can no longer migrate.** If you're on 0.2, install the current version and add your Projects by hand. A 0.2 install that still updates itself gets this release with no migration, and on macOS it doesn't open again by itself. If your Mac runs macOS 13 or older, or your Linux has a glibc older than 2.39, this release won't run there: turn off **Update Ensemblr automatically** in 0.2's settings.
 
-This release puts Concierge in the macOS Share menu, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. If this release fails to start after the update, the app can put back the version it replaced, as long as that version can read the data and its backup passes a check.
+This release puts Concierge in the macOS Share menu, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. It also tightens Concierge's sandbox on macOS. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. If this release fails to start after the update, the app can put back the version it replaced, as long as that version can read the data and its backup passes a check.
 
 **If you have a Fleet, update every Machine in it.** Until a Machine runs this release, it shows **Needs an update** and the others can't reach it.
 
@@ -10,10 +10,25 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 - On macOS, you can share files, pages, text and pictures to Concierge from any app with a Share menu. macOS leaves it off, so turn on **Concierge** in **System Settings → General → Login Items & Extensions → Sharing** (on macOS 14, under **Privacy & Security → Extensions**).
 
+## Changes in Concierge
+
+- On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
+- Detaching a Folder from a working Task, or from its Project, stops the agent at once, and the history offers **Continue**.
+
+## Fixes in Concierge
+
+- On macOS, a Claude Code Task below Full access can save items in the login keychain.
+- A Codex or Claude Code home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden from the other Harnesses' Tasks.
+
 ## Changes in Ensemblr
 
 - **Move from Ensemblr 0.2…** and `ensemblr cutover` are gone. A root folder that already came over from 0.2 still works as before.
 - On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Replace your own symlinks with an alias in your shell's startup file: `alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
+- Picking a file in the command palette opens it, and the palette no longer lists folders under **Files**.
+- **Open in…** works for any Workspace, from the sidebar, the Board and the command palette, without selecting it. On macOS, Open in now prefers the same editors as on Linux.
+- The **Discard** and **Archive** dialogs say that files git ignores are deleted.
+- A merge that leaves its Linear or Kaneo issue open because no account is connected says so.
+- A pickup's **Choose** menu lists only open statuses, and a pickup set to a closed one starts nothing.
 
 ## Fixes in Ensemblr
 
@@ -22,6 +37,10 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - If the reply to a Steer is lost, the message stays in the timeline, marked as failed, and isn't sent twice. Retrying a message whose reply was lost doesn't send it twice either.
 - Editing a queued message puts it back in your draft with its attachments and links, even if the connection drops while you do it. If the message was already sent, your draft doesn't change.
 - Plan Mode waits for a plan tool that's still connecting and tells you when the connection fails. A first message it refuses stays in the queue, held, and **Resume** says why it can't go yet.
+- An approval card names the action when an agent asks to merge or discard a child worktree, change a Kaneo issue or hand in a plan.
+- GitLab's sign-in works when your Projects name no host, shows hosts without quotes, and lets `glab` ask how you want to sign in.
+- Setup no longer counts a Linear you never connected. Kaneo without an account reads **Not connected**, and the setup wizard offers to connect it.
+- A Setup or Archive script you set is labelled `settings.toml` instead of **Your override**, the automation log's heading lines up with its section, and **Developer mode** promises only the protocol version.
 
 ## Both apps
 
@@ -29,6 +48,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - Stopping an agent that ignores the request to quit ends after two seconds, even when more commands arrive.
 - On Linux, a sandboxed Pi can lock its sign-in, settings and trust files even when a lock was already there as it started.
 - When Claude Code won't resume a conversation because another account or API key started it, the apps show its reason.
+- On macOS, the content panel in dark mode with blur has the same fill as on Linux.
 
 ## Agent versions
 
