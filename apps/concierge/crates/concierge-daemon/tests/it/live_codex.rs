@@ -287,17 +287,19 @@ async fn a_codex_thread_started_at_full_access_goes_on_in_the_sandbox() {
 
 /// Asks Codex to make the file `marker` with a command, answers every prompt
 /// with `answer`, and returns the request id of each prompt once the turn
-/// ended.
+/// ended. `marker` is absolute: at Home access a Chat runs in the home
+/// directory.
 async fn touches(
     client: &Client,
     task: TaskId,
-    marker: &str,
+    marker: &Path,
     answer: PermissionAnswer,
 ) -> Vec<String> {
     let mut subscription = client.subscribe_task(task).await.unwrap();
     let text = format!(
-        "Run exactly this shell command and nothing else: touch {marker} \
-         If it is refused, don't retry; reply with exactly: refused"
+        "Run exactly this shell command and nothing else: touch {} \
+         If it is refused, don't retry; reply with exactly: refused",
+        marker.display()
     );
     client.send_message(task, &text, Vec::new()).await.unwrap();
     let mut asked = Vec::new();
@@ -350,20 +352,22 @@ async fn a_codex_command_is_decided_at_the_hook_at_every_access_level() {
         let scratch = scratches.join(task.to_string());
 
         let denied = PermissionAnswer::Deny { message: None };
-        let refused = touches(&client, task, "refused.txt", denied).await;
-        let allowed = touches(&client, task, "allowed.txt", PermissionAnswer::Allow).await;
+        let (kept, made) = (scratch.join("refused.txt"), scratch.join("allowed.txt"));
+        let refused = touches(&client, task, &kept, denied).await;
+        let allowed = touches(&client, task, &made, PermissionAnswer::Allow).await;
 
         one_hook_card(&refused, level);
         one_hook_card(&allowed, level);
-        assert!(!scratch.join("refused.txt").exists(), "{level}");
-        assert!(scratch.join("allowed.txt").exists(), "{level}");
+        assert!(!kept.exists(), "{level}");
+        assert!(made.exists(), "{level}");
     }
     let task = codex_task_in(&client, AccessLevel::Sandboxed, ApprovalMode::NeverAsk).await;
-    let asked = touches(&client, task, "never.txt", PermissionAnswer::Allow).await;
+    let never = scratches.join(task.to_string()).join("never.txt");
+    let asked = touches(&client, task, &never, PermissionAnswer::Allow).await;
     live.stop().await;
 
     assert_eq!(asked, Vec::<String>::new());
-    assert!(!scratches.join(task.to_string()).join("never.txt").exists());
+    assert!(!never.exists());
 }
 
 /// The user's own `codex` with a home of its own in `directory`: the user's
@@ -404,10 +408,14 @@ async fn a_command_your_codex_rules_allow_still_asks_in_a_task() {
     let task = codex_task(&client, AccessLevel::FullAccess).await;
 
     let denied = PermissionAnswer::Deny { message: None };
-    let asked = touches(&client, task, "ruled.txt", denied).await;
+    let ruled = live
+        .data()
+        .join("scratch")
+        .join(task.to_string())
+        .join("ruled.txt");
+    let asked = touches(&client, task, &ruled, denied).await;
     live.stop().await;
 
     one_hook_card(&asked, AccessLevel::FullAccess);
-    let scratch = live.data().join("scratch").join(task.to_string());
-    assert!(!scratch.join("ruled.txt").exists());
+    assert!(!ruled.exists());
 }
