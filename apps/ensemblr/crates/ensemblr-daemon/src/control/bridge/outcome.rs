@@ -53,8 +53,8 @@ pub(crate) struct Due {
 ///
 /// # Returns
 /// What to tell. `None` for a silent end, a stopping daemon, a Session no Task
-/// started or steered, a turn whose tree wrote to the Task or that the Task
-/// waits for, and a wait the Task was already told of.
+/// started or steered, a turn the Task waits for, a wait the Task was already
+/// told of, and any other end of a turn whose tree wrote to the Task.
 pub(crate) fn due(
     shared: &Shared,
     session: SessionId,
@@ -65,9 +65,11 @@ pub(crate) fn due(
         return None;
     }
     let task = shared.control.bridge.started.of(session)?.task;
-    let heard = closed.reported.contains(&task)
-        || closed.tasks.contains(&task)
-        || (end == TurnEnd::Waiting && closed.asked);
+    let heard = closed.tasks.contains(&task)
+        || match end {
+            TurnEnd::Waiting => closed.asked,
+            _ => closed.reported.contains(&task),
+        };
     (!heard).then_some(Due {
         task,
         turn: closed.turn,
@@ -97,8 +99,8 @@ pub(crate) fn ended(
 }
 
 /// `session` of `workspace` waits for the user in its running turn: tells the
-/// Task behind it once a turn, unless the tree wrote to it or it waits for the
-/// turn. `shared` holds both.
+/// Task behind it once a turn, unless it waits for the turn. `shared` holds
+/// both.
 pub(crate) fn waiting(shared: &Shared, workspace: WorkspaceId, session: SessionId) {
     if shared.updates.is_stopping() {
         return;

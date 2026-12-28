@@ -172,6 +172,26 @@ async fn decline(world: &World, session: SessionId, not: Option<&str>) -> String
     request
 }
 
+/// Records `task-1` as the Task behind `root` in `world`, and has the root
+/// tell it how far it is, which Concierge takes.
+async fn report_progress(world: &World, root: SessionId) {
+    let by = StartedBy {
+        task: "task-1".to_owned(),
+        title: "Title task-1".to_owned(),
+    };
+    world.shared.control.bridge.started.record(root, by);
+    hear(world);
+    let origin = world.origin(root);
+    let call = world.call(
+        &origin,
+        Op::MessageConcierge,
+        json!({"reason": "progress", "message": "Half way."}),
+    );
+    let (answer, taken) = tokio::join!(call, received(world));
+    assert_eq!(answer.unwrap()["delivered"], "concierge");
+    assert_eq!(taken.len(), 1, "{taken:?}");
+}
+
 #[tokio::test]
 async fn a_finished_turn_without_a_report_tells_the_task() {
     let world = listening().await;
@@ -403,6 +423,47 @@ async fn a_question_is_told_once() {
     decline(&world, root, Some(&first)).await;
 
     heard_of(&world, root, "finished").await;
+    world.close();
+}
+
+#[tokio::test]
+async fn a_report_hides_no_question_from_the_task() {
+    let world = listening().await;
+    let root = world.root("fake/asks_twice", None, Some("Work.")).await;
+    world.until_asked(root, true).await;
+    report_progress(&world, root).await;
+
+    let first = decline(&world, root, None).await;
+    heard_of(&world, root, "waiting").await;
+    decline(&world, root, Some(&first)).await;
+    world.settled(root).await;
+
+    nothing_but_a_sentinel(&world).await;
+    world.close();
+}
+
+#[tokio::test]
+async fn a_report_hides_no_plan_review_from_the_task() {
+    let world = listening().await;
+    let plan = SessionModes {
+        plan: true,
+        ..SessionModes::default()
+    };
+    let root = world.root("fake/asks", Some(plan), Some("Plan.")).await;
+    world.until_asked(root, true).await;
+    world
+        .call(
+            &world.origin(root),
+            Op::ExitPlanMode,
+            json!({"title": "Parser", "plan": "Ship it."}),
+        )
+        .await
+        .unwrap();
+    report_progress(&world, root).await;
+
+    decline(&world, root, None).await;
+
+    heard_of(&world, root, "waiting").await;
     world.close();
 }
 
