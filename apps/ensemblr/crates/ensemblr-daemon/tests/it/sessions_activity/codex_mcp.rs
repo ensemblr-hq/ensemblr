@@ -124,9 +124,8 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
         let (fixture, daemon, workspace) = world("codex", CODEX).await;
         let session = mcp_turn(&daemon, workspace, plan, mode).await;
         let output = mcp_hook(&fixture.temp.path().join("bin"), name).await;
-        assert!(output.status.success(), "{output:?}");
-        let decision: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_ne!(String::from_utf8_lossy(&output.stderr).trim(), "");
         let refused = tokio::time::timeout(PATIENCE, async {
             loop {
                 let refused: Vec<_> = entries(&daemon, session)
