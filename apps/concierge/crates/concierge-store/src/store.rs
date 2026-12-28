@@ -119,9 +119,8 @@ impl Store {
     }
 
     /// The Machine id of the stream of This Machine only, which no server
-    /// ever gets (ADR 0097). Until the daemon gives the store the Account it
-    /// is signed in to ([`Store::adopt_stream`]), it is the id the store
-    /// made up the first time it opened a new database (ADR 0011).
+    /// ever gets (ADR 0097). The store makes it up the first time it opens a
+    /// new database (ADR 0011).
     #[must_use]
     pub const fn machine(&self) -> MachineId {
         self.streams.local
