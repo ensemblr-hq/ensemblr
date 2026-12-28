@@ -195,7 +195,7 @@ impl ProjectView {
         };
         let project = info.id;
         let tasks = project_tasks(self.app.read(cx).tasks(), project, true);
-        let words = detaching(&info.name, &folder, &tasks);
+        let words = detaching(info, &folder, &tasks);
         let app = self.app.clone();
         confirm(
             Question {

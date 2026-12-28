@@ -208,13 +208,21 @@ projects-detach-question = ¿Quitar «{ $folder }» de «{ $project }»?
 projects-detach-losing-none = Todavía no está adjunta a ninguna tarea del proyecto y no se adjuntará a las nuevas.
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = La tarea del proyecto pierde el acceso.
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = Las { $count } tareas del proyecto pierden el acceso.
-# What happens to the Project's only Task when it is working.
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = Ninguna tarea del proyecto pierde el acceso.
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = Una de las tareas del proyecto pierde el acceso.
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = { $count } de las tareas del proyecto pierden el acceso.
+# What happens to the only Task that loses the Folder when it is working.
 projects-detach-busy-only = Está en curso y se detiene de inmediato.
-# What happens when one of several Tasks is working.
+# What happens when one of the Tasks that lose the Folder is working.
 projects-detach-busy-one = Una está en curso y se detiene de inmediato.
-# What happens when several Tasks are working. $busy is how many.
+# What happens when several of those Tasks are working. $busy is how many.
 projects-detach-busy-many = Hay { $busy } en curso que se detienen de inmediato.
 # What happens to the files.
 projects-detach-nothing-deleted = No se elimina nada: la carpeta y sus archivos se quedan donde están.

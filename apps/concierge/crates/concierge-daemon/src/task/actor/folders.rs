@@ -17,7 +17,9 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{ConnectorChoices, Folder, FolderMode, Project, ProjectId, Task};
+use concierge_core::{
+    ConnectorChoices, Folder, FolderMode, Project, ProjectId, Task, detach_takes_away,
+};
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, WaitingChange};
 use concierge_store::Cursor;
@@ -487,18 +489,15 @@ fn detached_reason(folder: &Folder) -> String {
 }
 
 /// Whether detaching `folder`, which the Task reached as `before`, takes
-/// anything from it as it is `now`: its level reaches Folders, and no Folder
-/// it still has, its own or `project`'s, holds `folder` with as much. The
-/// deepest of those that hold it decides, as in the sandbox.
+/// anything from it as it is `now`, with the Folders of its own and of
+/// `project` it has left ([`detach_takes_away`]).
 fn takes_away(folder: &Folder, before: FolderMode, now: &Task, project: Option<&Project>) -> bool {
-    now.access().level().reaches_folders()
-        && now
-            .own_folders()
-            .iter()
-            .chain(project.map_or(&[][..], Project::folders))
-            .filter(|held| folder.path().starts_with(held.path()))
-            .max_by_key(|held| held.path().components().count())
-            .is_none_or(|held| now.folder_mode(held, project) > before)
+    let left = now
+        .own_folders()
+        .iter()
+        .chain(project.map_or(&[][..], Project::folders))
+        .map(|held| (held.path(), now.folder_mode(held, project)));
+    detach_takes_away(folder.path(), before, now.access().level(), left)
 }
 
 /// What narrowed from `was`, the Task the actor holds, to `now`, the Task
