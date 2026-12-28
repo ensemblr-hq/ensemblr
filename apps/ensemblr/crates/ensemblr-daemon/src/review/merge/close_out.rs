@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::Tracker;
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::events::CloseOut;
-use ensemblr_core::Tracker;
 use ensemblr_core::review::merge::{
     IssueCloseOut, LinkedIssue, MergeOrigin, UnconnectedTracker, linked_issue,
 };

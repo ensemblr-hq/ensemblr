@@ -2,8 +2,8 @@
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::merge::{
-    BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome, UnconnectedTracker,
-    ProjectMergeMethod,
+    BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome,
+    ProjectMergeMethod, UnconnectedTracker,
 };
 use ensemblr_lang::Msg;
 
@@ -278,7 +278,9 @@ pub(crate) fn discard(tracked: u32, untracked: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker};
+    use ensemblr_core::review::merge::{
+        IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
+    };
 
     use super::{discard_body, merged_on};
 
@@ -309,7 +311,7 @@ mod tests {
     #[test]
     fn a_merge_says_why_its_issue_stayed_open_and_promises_nothing() {
         let said = |issue, unconnected| {
-            super::merged_on(
+            merged_on(
                 &MergeOutcome::Merged {
                     number: 7,
                     issue,
