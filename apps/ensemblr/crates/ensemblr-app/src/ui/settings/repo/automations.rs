@@ -314,11 +314,16 @@ impl AutomationsSection {
             .into_any_element()
     }
 
-    /// The log panel: the latest run's log in a scrolling box that opens at
-    /// its end, with its truncation said, and the way out.
+    /// The log panel for `open`: the latest run's log in a box that scrolls
+    /// with `scroll` and opens at its end, with its truncation said, and the
+    /// way out. Its bare lines, the heading included, take the section's
+    /// inset. `cx` is the section's context.
     fn log_panel(open: &OpenLog, scroll: &ScrollHandle, cx: &Context<'_, Self>) -> AnyElement {
+        let inset = gpui::px(ensemblr_ui::space::CARD);
         let body = match &open.state {
-            LogState::Loading => note(words::LOG_LOADING.get(), cx).into_any_element(),
+            LogState::Loading => note(words::LOG_LOADING.get(), cx)
+                .px(inset)
+                .into_any_element(),
             LogState::Failed(reason) => refused(reason, cx),
             LogState::Shown { text, truncated } => v_flex()
                 .gap_2()
@@ -329,7 +334,7 @@ impl AutomationsSection {
                     Some(scroll),
                     cx,
                 ))
-                .children(truncated.then(|| note(words::LOG_TRUNCATED.get(), cx)))
+                .children(truncated.then(|| note(words::LOG_TRUNCATED.get(), cx).px(inset)))
                 .into_any_element(),
         };
         v_flex()
@@ -339,7 +344,7 @@ impl AutomationsSection {
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .px(gpui::px(ensemblr_ui::space::CARD))
+                    .px(inset)
                     .child(
                         div()
                             .flex_1()
