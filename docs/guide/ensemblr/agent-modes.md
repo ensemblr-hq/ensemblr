@@ -130,10 +130,10 @@ The pull request then continues in [Review](review.md).
 While AFK is on, Ensemblr refuses shell commands such as these and tells the agent to leave them for you:
 
 - `gh pr merge`, and many `gh api` calls that merge, queue, auto-merge, close or reopen a pull request, or that review it, comment on its lines, or answer, resolve or dismiss a review
-- `gh pr review`, `comment`, `close` and `reopen`, and `gh issue close` on a pull request's address
+- `gh pr review`, `comment`, `close` and `reopen`, and `gh issue close` and `reopen` on a pull request's address
 - `glab mr merge` (or `accept`), `approve`, `unapprove`, `revoke`, `note`, `comment`, `close`, `reopen`, `delete` and `update --auto-merge`, and many `glab api` calls that do the same, delete a merge request or change a merge train
 - `gh api` and `glab api` calls that delete a branch, and `gh api` calls that rename or force-move one
-- `gh api graphql` and `glab api graphql` with the query in a file or built by a `$(…)` substitution
+- `gh api graphql` and `glab api graphql` with a request body or the query read from a file, or a query that starts with a variable or a `$(…)` substitution
 - `glab` commands that print secrets: `variable`, `config get token`, `auth status --show-token`, `ci get --with-variables`, and `glab api` on variables or tokens
 - `alias set` and `alias import` of `gh` and `glab`, because an alias can hide a refused command
 - `git push` with `--force`, `--mirror`, `--delete` or `--prune`, or with a refspec that starts with `+` or `:`

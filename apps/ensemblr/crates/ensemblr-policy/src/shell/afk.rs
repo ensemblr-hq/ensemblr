@@ -1,5 +1,5 @@
 //! AFK's history deny list (the plan's §1.2, ADR 0197): `gh pr merge`, `gh pr
-//! review|comment|close|reopen`, `gh issue close` on a pull request's
+//! review|comment|close|reopen`, `gh issue close|reopen` on a pull request's
 //! address, a `git push` that forces without
 //! `--force-with-lease` or deletes, `git commit --amend`, and `git
 //! filter-branch`/`filter-repo`; for `glab`, `mr merge|accept`, `approve`,
@@ -22,8 +22,8 @@ use super::words::{dispatch, long_match, words};
 const GH_MERGE: &str = "`gh pr merge` merges a pull request.";
 const GH_ANSWER: &str = "`gh pr review`, `comment`, `close` and `reopen` answer or close a pull \
                          request.";
-const GH_ISSUE_PULL: &str = "`gh issue close` on a pull request's address closes the pull \
-                             request.";
+const GH_ISSUE_PULL: &str = "`gh issue close` and `reopen` on a pull request's address close \
+                             and reopen the pull request.";
 const PUSH: &str = "This `git push` forces without `--force-with-lease`, or deletes, so it can \
                     throw away what's on the remote.";
 const AMEND: &str = "`git commit --amend` rewrites a commit.";
@@ -77,6 +77,8 @@ fn gh(args: &[&str]) -> Option<&'static str> {
     gh_reading(args, false).or_else(|| gh_reading(args, true))
 }
 
+/// The rule `args` break when a flag before the subcommand does
+/// (`flag_takes_value`) or doesn't take the next word as its value.
 fn gh_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
     let mut positionals = Vec::new();
     let mut words = args.iter();
@@ -96,9 +98,7 @@ fn gh_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
         ["pr", "merge", ..] => Some(GH_MERGE),
         ["pr", "review" | "comment" | "close" | "reopen", ..] => Some(GH_ANSWER),
         ["alias", "set" | "import", ..] => Some(ALIAS),
-        ["issue", "close", targets @ ..] if targets.iter().any(|url| pull_address(url)) => {
-            Some(GH_ISSUE_PULL)
-        }
+        ["issue", "close" | "reopen", ..] if names_pull(args) => Some(GH_ISSUE_PULL),
         ["api", ..] => gh_api(args),
         _ => None,
     }
@@ -162,11 +162,32 @@ fn glab_command(positionals: &[&str], args: &[&str]) -> Option<&'static str> {
     }
 }
 
-/// Whether `target` is a pull request's address (`…/pull/<n>`), which `gh
-/// issue close` closes.
+/// Whether `args`, the words of a `gh issue close` or `reopen` line, name a
+/// pull request's address anywhere but in the value of a flag that takes text.
+fn names_pull(args: &[&str]) -> bool {
+    let mut words = args.iter();
+    while let Some(&word) = words.next() {
+        if matches!(
+            word,
+            "-c" | "--comment" | "-r" | "--reason" | "--duplicate-of"
+        ) {
+            words.next();
+        } else if !word.starts_with('-') && pull_address(word) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `target` is a pull request's address (`…/pull/<n>`, and whatever
+/// follows the number), which `gh issue close` and `reopen` act on. The number
+/// may be a variable; a repository or an owner named `pull` is none.
 fn pull_address(target: &str) -> bool {
-    let mut tail = segments(target).collect::<Vec<_>>().into_iter().rev();
-    tail.next().is_some() && tail.next() == Some("pull")
+    let path: Vec<&str> = segments(target).collect();
+    path.windows(2).any(|pair| {
+        matches!(pair, ["pull", number]
+            if number.starts_with(|first: char| first.is_ascii_digit() || first == '$'))
+    })
 }
 
 fn git(args: &[&str]) -> Option<&'static str> {
