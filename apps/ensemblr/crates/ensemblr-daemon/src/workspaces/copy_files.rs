@@ -156,7 +156,8 @@ const SET_ASIDE_TRIES: usize = 16;
 /// free or holds it already: `path`, then
 /// `.context/kept-at-archive/<path>`, `.context/kept-at-archive-2/<path>`
 /// and on, so an earlier restore's set-aside is never written over. Where
-/// it landed.
+/// it landed. The folder of a file already there is noted in `unsynced` too:
+/// the copy that wrote it may have failed to flush it.
 ///
 /// What is there counts only inside the worktree, not behind a link where a
 /// folder of the place was, which the copy refuses too. A place is taken when
@@ -179,6 +180,9 @@ fn land(
         let there = to.join(&place);
         match there.symlink_metadata() {
             Ok(_) if folders_are_real(to, &place) && same_entry(source, &there) => {
+                if let Some(folder) = there.parent() {
+                    unsynced.note(to, &std::fs::canonicalize(folder)?);
+                }
                 return Ok(place);
             }
             Ok(_) => continue,
@@ -456,5 +460,37 @@ mod tests {
         );
         let exclude = fs::read_to_string(worktree.join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches(".replacing.").count(), 1);
+    }
+
+    #[test]
+    fn an_exclude_that_is_not_utf_8_gains_the_line_once_on_its_own_line() {
+        let temp = tempfile::tempdir().unwrap();
+        git(temp.path(), &["init", "--quiet"]);
+        let exclude = temp.path().join(".git/info/exclude");
+        fs::write(&exclude, b"caf\xe9").unwrap();
+
+        super::ignore_staged(temp.path());
+        super::ignore_staged(temp.path());
+
+        assert_eq!(fs::read(&exclude).unwrap(), b"caf\xe9\n.replacing.*\n");
+    }
+
+    #[test]
+    fn a_retry_still_flushes_the_folder_of_a_file_already_there() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        for dir in [&kept, &worktree] {
+            fs::create_dir_all(dir.join("config")).unwrap();
+            fs::write(dir.join("config/local.env"), "A=1").unwrap();
+        }
+        let folder = worktree.join("config");
+        let mode = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o300);
+
+        let flushed = copy_back_all(&kept, &worktree, &[PathBuf::from("config/local.env")]);
+        mode(0o700);
+
+        assert!(!flushed, "a folder that can't be opened can't be flushed");
     }
 }

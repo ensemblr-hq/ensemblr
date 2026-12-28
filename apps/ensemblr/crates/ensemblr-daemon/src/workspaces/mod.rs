@@ -129,12 +129,19 @@ fn exclude(folder: &Path, line: &str) -> std::io::Result<()> {
     let (_, common) = git_dirs(folder)
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no git directory"))?;
     let file = common.join("info").join("exclude");
-    let current = std::fs::read_to_string(&file).unwrap_or_default();
-    if current.lines().any(|there| there.trim() == line) {
+    let current = match std::fs::read(&file) {
+        Ok(current) => current,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    if current
+        .split(|&byte| byte == b'\n')
+        .any(|there| there.trim_ascii() == line.as_bytes())
+    {
         return Ok(());
     }
     std::fs::create_dir_all(common.join("info"))?;
-    let separator = if current.is_empty() || current.ends_with('\n') {
+    let separator = if current.is_empty() || current.ends_with(b"\n") {
         ""
     } else {
         "\n"

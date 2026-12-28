@@ -175,15 +175,17 @@ pub(crate) struct Unsynced(BTreeSet<PathBuf>);
 
 impl Unsynced {
     /// Adds `folder`, under `root`, with every folder from it up to `root` and
-    /// the one `root` is in: each may hold the entry of one the copy made.
-    fn note(&mut self, root: &Path, folder: &Path) {
+    /// the two above: each may hold the entry of one the copy made, and a
+    /// Project's first archive makes its folder as well as `root`.
+    pub(crate) fn note(&mut self, root: &Path, folder: &Path) {
         self.0.insert(folder.to_owned());
         let Ok(base) = fs::canonicalize(root) else {
             return;
         };
         let above = folder.ancestors().take_while(|dir| dir.starts_with(&base));
         self.0.extend(above.map(Path::to_owned));
-        self.0.extend(base.parent().map(Path::to_owned));
+        self.0
+            .extend(base.ancestors().skip(1).take(2).map(Path::to_owned));
     }
 
     /// Syncs every folder noted, so that what was renamed or linked into them
@@ -545,6 +547,7 @@ mod tests {
 
         let root = fs::canonicalize(&root).unwrap();
         let folders = [
+            root.parent().unwrap().parent().unwrap(),
             root.parent().unwrap(),
             &root,
             &root.join("a"),
