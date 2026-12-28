@@ -1175,7 +1175,10 @@ async fn a_refused_resume_of_another_accounts_session_ends_with_claude_codes_rea
 async fn a_refusal_among_several_errors_is_the_one_the_message_ends_with() {
     let (stdout, reason) = other_account_refusal();
     let mut result: Value = serde_json::from_str(stdout).unwrap();
-    result["errors"] = serde_json::json!([reason, "a hook failed to run"]);
+    result["errors"] = serde_json::json!([
+        format!("{reason}\na note after the refusal"),
+        "a hook failed to run"
+    ]);
     let fake = Fake::new(&format!("> {result}\nexit 1\n"));
     let start = SessionStart::Resume(SessionStart::new_session().session_id());
 

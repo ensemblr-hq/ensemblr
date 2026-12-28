@@ -707,12 +707,14 @@ impl Drop for Forget {
 /// message ends with that last line, so a warning `claude` printed after the
 /// reason, or a reason it printed only on stdout, doesn't hide why. A refusal
 /// to resume another sign-in's session goes last of all, wherever `claude`
-/// printed it: it says how to continue.
+/// printed it: it says how to continue. An error of several lines is ordered
+/// line by line.
 fn with_reasons_last(stderr: &str, reasons: &[String]) -> String {
+    let reasons: Vec<&str> = reasons.iter().flat_map(|reason| reason.lines()).collect();
     let (refusals, others): (Vec<&str>, Vec<&str>) = stderr
         .lines()
-        .filter(|line| !reasons.iter().any(|reason| reason == line))
-        .chain(reasons.iter().map(String::as_str))
+        .filter(|line| !reasons.contains(line))
+        .chain(reasons.iter().copied())
         .partition(|line| line.contains(OTHER_SIGN_IN));
     others
         .into_iter()
