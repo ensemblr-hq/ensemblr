@@ -53,8 +53,9 @@ use crate::state::lock;
 const SETTLE: Duration = Duration::from_secs(1);
 
 /// Each close-out started, by Workspace and pull request: its outcome
-/// once it has one.
-type Closings = HashMap<(WorkspaceId, u64), watch::Sender<Option<CloseOut>>>;
+/// once it has one. Only the close-out's task holds the sender, so one that
+/// panics ends the wait of its callers.
+type Closings = HashMap<(WorkspaceId, u64), watch::Receiver<Option<CloseOut>>>;
 
 /// A GitHub port and a Linear one.
 #[cfg(test)]
@@ -470,10 +471,10 @@ pub(crate) async fn close_out(
     let mut outcome = {
         let mut closing = lock(&merges.closing);
         if let Some(started) = closing.get(&(workspace, number)) {
-            started.subscribe()
+            started.clone()
         } else {
             let (sender, receiver) = watch::channel(None);
-            closing.insert((workspace, number), sender.clone());
+            closing.insert((workspace, number), receiver.clone());
             // A refresh that saw the merge first closes it out as whoever
             // is merging: an agent's merge never archives.
             let origin = match origin {

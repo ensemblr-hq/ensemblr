@@ -14,7 +14,7 @@ use ensemblr_core::review::merge::{
 };
 use ensemblr_core::{BoardColumn, Lifecycle};
 
-use super::{Closing, LinkedIssueCloser, merge};
+use super::{Closing, LinkedIssueCloser, close_out, merge};
 use crate::review::forge::fixture::{NUMBER, World, git};
 use crate::review::forge::refresh;
 use crate::shared::Shared;
@@ -115,6 +115,43 @@ async fn the_close_out_runs_once_under_two_merges_and_a_monitor_observation() {
     let origin_main = git(&world.seed, &["rev-parse", "HEAD"]);
     let root = world.temp.path().join("src/demo");
     assert_eq!(git(&root, &["rev-parse", "refs/heads/main"]), origin_main);
+}
+
+/// Panics when asked to complete an issue.
+#[derive(Debug)]
+struct Panicking;
+
+impl LinkedIssueCloser for Panicking {
+    /// Panics, whatever `_shared` and `_issue` are.
+    fn complete<'a>(&'a self, _shared: &'a Arc<Shared>, _issue: &'a LinkedIssue) -> Closing<'a> {
+        Box::pin(async { panic!("the closer broke") })
+    }
+}
+
+#[tokio::test]
+async fn a_close_out_that_stops_midway_answers_its_callers() {
+    let world = World::new().await;
+    let port: Arc<dyn LinkedIssueCloser> = Arc::new(Panicking);
+    world
+        .shared
+        .review
+        .merge
+        .set_closers(Arc::clone(&port), port);
+    let close = || {
+        let (shared, workspace) = (&world.shared, world.workspace);
+        close_out(
+            shared,
+            workspace,
+            NUMBER,
+            String::new(),
+            MergeOrigin::Button,
+        )
+    };
+
+    for _ in 0..2 {
+        let answer = tokio::time::timeout(crate::PATIENCE, close()).await;
+        assert_eq!(answer.expect("a caller waited for ever"), None);
+    }
 }
 
 #[tokio::test]
