@@ -4,7 +4,8 @@
 //!
 //! The button sits in the title band while a Workspace shows. ⌘O opens the
 //! primary; the chevron, a row's Open in… and the palette open the menu,
-//! which `state::open_in` holds so the button draws it whoever opened it.
+//! which `state::open_in` holds. The chevron's hangs under the button; the
+//! Main window draws any other where the pointer was.
 
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -17,8 +18,9 @@ use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div, img, px,
+    Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Point, SharedString, Styled as _, Window, anchored, deferred, div,
+    img, px,
 };
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -78,8 +80,9 @@ fn target_icon(target: &OpenTarget, cx: &App) -> AnyElement {
     }
 }
 
-/// The split button for `workspace`: the primary's icon, which opens it,
-/// and the chevron, which opens the menu.
+/// The split button for `workspace`, from `app`'s Open in: the primary's
+/// icon, which opens it, the chevron, which opens the menu, and that menu
+/// while it is open. `None` where nothing can open the Workspace.
 pub(crate) fn button(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -94,6 +97,10 @@ pub(crate) fn button(
         return None;
     }
     let primary = crate::model::open_in::primary(&targets, state.primary_id()).cloned();
+    let menu = state
+        .menu()
+        .filter(|menu| menu.at.is_none() && menu.workspace == workspace)
+        .map(|menu| menu.menu.clone());
     // The icon says which app; its name is in the tooltip.
     let tooltip: SharedString = primary.as_ref().map_or(words::OPEN_IN.into(), |target| {
         words::open_in(&target.name).into()
@@ -122,7 +129,7 @@ pub(crate) fn button(
                 if open_in.read(cx).primary().is_some() {
                     launch(&open_in, workspace, None, None, window, cx);
                 } else {
-                    show_menu(&app, &open_in, workspace, window, cx);
+                    show_button_menu(&app, &open_in, workspace, window, cx);
                 }
             }
         });
@@ -144,29 +151,45 @@ pub(crate) fn button(
                 if open_in.update(cx, |open_in, _| open_in.take_open_at_press()) {
                     open_in.update(cx, OpenIn::close_menu);
                 } else {
-                    show_menu(&app, &open_in, workspace, window, cx);
+                    show_button_menu(&app, &open_in, workspace, window, cx);
                 }
             }
         });
     Some(
         div()
+            .relative()
             .flex_none()
+            .debug_selector(|| "open-in-split".to_owned())
             // As tall as the pull request's band beside it.
             .child(ensemblr_ui::split_button::split_button(
                 main,
                 chevron,
                 crate::ui::review::pr_band::BAND,
             ))
+            .when_some(menu, |button, menu| {
+                button.child(
+                    div().absolute().top_full().right_0().child(
+                        deferred(
+                            anchored()
+                                .anchor(Anchor::TopRight)
+                                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
+                                .child(menu_frame(&open_in, workspace, menu)),
+                        )
+                        .with_priority(POPUP),
+                    ),
+                )
+            })
             .into_any_element(),
     )
 }
 
-/// The open menu, drawn over everything where it was opened, or `None`. The
-/// Main window draws it, so every view and every way of opening it shows it.
+/// The open menu the title band's button did not open, drawn over everything
+/// where the pointer was, or `None`. The Main window draws it, so every view
+/// shows it.
 pub(crate) fn menu(cx: &App) -> Option<AnyElement> {
     let open_in = Prefs::get(cx)?.open_in.clone();
     let shown = open_in.read(cx).menu()?;
-    let (workspace, menu, at) = (shown.workspace, shown.menu.clone(), shown.at);
+    let (workspace, menu, at) = (shown.workspace, shown.menu.clone(), shown.at?);
     Some(
         deferred(
             anchored()
@@ -207,11 +230,38 @@ fn menu_frame(
         .into_any_element()
 }
 
-/// Opens `workspace`'s Open in menu at the pointer, with the keyboard in it.
+/// Opens `workspace`'s Open in menu at the pointer, with the keyboard in
+/// it, from `app`'s targets in `open_in`.
 pub(crate) fn show_menu(
     app: &Entity<AppState>,
     open_in: &Entity<OpenIn>,
     workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let at = window.mouse_position();
+    open_menu(app, open_in, workspace, Some(at), window, cx);
+}
+
+/// Opens `workspace`'s Open in menu under the title band's button, with the
+/// keyboard in it, from `app`'s targets in `open_in`.
+fn show_button_menu(
+    app: &Entity<AppState>,
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_menu(app, open_in, workspace, None, window, cx);
+}
+
+/// Builds `workspace`'s menu from `app`'s targets and keeps it in `open_in`
+/// at `at`, with the keyboard in it.
+fn open_menu(
+    app: &Entity<AppState>,
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    at: Option<Point<Pixels>>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -257,7 +307,6 @@ pub(crate) fn show_menu(
         .detach();
     }
     menu.focus_handle(cx).focus(window, cx);
-    let at = window.mouse_position();
     open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, at, cx));
 }
 
@@ -496,15 +545,24 @@ pub(crate) fn copy_path(
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_client::WorkspacesEvent;
     use ensemblr_client::settings::OpenTargets;
     use ensemblr_core::RepoPath;
     use ensemblr_ui::menu::Menu;
-    use gpui::TestAppContext;
+    use gpui::base::Root;
+    use gpui::{
+        AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, point, px,
+    };
 
     use super::path_submenu;
-    use crate::model::workspaces::testing::workspace_id;
+    use crate::model::open_in::testing::targets;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+    use crate::state::layout::Layout;
+    use crate::state::open_in::OpenIn;
     use crate::state::open_in::remote_tests::{app_with_remote_workspace, target};
     use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
 
     #[gpui::test]
     fn a_file_row_of_a_remote_workspace_no_editor_can_open_has_no_open_in(cx: &mut TestAppContext) {
@@ -536,30 +594,22 @@ mod tests {
         });
     }
 
-    #[gpui::test]
-    fn the_menu_of_a_workspace_not_selected_draws_and_escape_closes_it(cx: &mut TestAppContext) {
-        use ensemblr_client::WorkspacesEvent;
-        use gpui::AppContext as _;
-        use gpui::base::Root;
-
-        use crate::model::open_in::testing::targets;
-        use crate::model::workspaces::testing::{project, workspace};
-        use crate::state::app::{AppState, Feed};
-        use crate::state::layout::Layout;
-        use crate::ui::main_window::MainWindow;
-
+    /// A Main window in `cx` over two Workspaces, the first selected, with
+    /// Open in's targets found. Returns the app, its Open in and the window's
+    /// context.
+    fn window_with_targets(
+        cx: &mut TestAppContext,
+    ) -> (Entity<AppState>, Entity<OpenIn>, &mut VisualTestContext) {
         cx.update(gpui_component::init);
         cx.update(ensemblr_ui::theme::init);
         let app = cx.new(|_| AppState::offline());
         app.update(cx, |app, cx| {
-            app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project(
-                1, "p",
-            ))));
-            for n in [1, 2] {
-                app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(
-                    n, 1, "w",
-                ))));
-            }
+            app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "p")],
+                workspaces: [1, 2].map(|n| workspace(n, 1, "w")).to_vec(),
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }));
             app.select(workspace_id(1), cx);
         });
         cx.update(|cx| Prefs::offline(&app, cx));
@@ -583,6 +633,43 @@ mod tests {
             Root::new(main, window, cx)
         });
         cx.run_until_parked();
+        (app, open_in, cx)
+    }
+
+    #[gpui::test]
+    fn the_title_bands_menu_hangs_from_its_button(cx: &mut TestAppContext) {
+        let (_, _, cx) = window_with_targets(cx);
+        let chevron = ensemblr_ui::probe::bounds("open-in-more").expect("the chevron draws");
+        let button = cx.debug_bounds("open-in-split").expect("the button draws");
+
+        cx.simulate_click(chevron.center(), Modifiers::default());
+        cx.run_until_parked();
+
+        let menu = cx.debug_bounds("open-in-menu").expect("the menu draws");
+        assert!(
+            (menu.right() - button.right()).abs() <= px(2.),
+            "the menu {menu:?} doesn't end where the button {button:?} does"
+        );
+        assert!(menu.top() >= button.bottom(), "{menu:?} covers {button:?}");
+    }
+
+    #[gpui::test]
+    fn a_menu_the_title_band_did_not_open_is_at_the_pointer(cx: &mut TestAppContext) {
+        let (app, open_in, cx) = window_with_targets(cx);
+        let pointer = point(px(300.), px(400.));
+        cx.simulate_mouse_move(pointer, None, Modifiers::default());
+
+        cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(1), window, cx));
+        cx.run_until_parked();
+
+        let menu = cx.debug_bounds("open-in-menu").expect("the menu draws");
+        assert_eq!(menu.left(), pointer.x);
+        assert!((menu.top() - pointer.y).abs() <= px(4.), "{menu:?}");
+    }
+
+    #[gpui::test]
+    fn the_menu_of_a_workspace_not_selected_draws_and_escape_closes_it(cx: &mut TestAppContext) {
+        let (app, open_in, cx) = window_with_targets(cx);
 
         cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
         cx.run_until_parked();
@@ -604,10 +691,7 @@ mod tests {
 
         cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
         cx.run_until_parked();
-        cx.simulate_click(
-            gpui::point(gpui::px(5.), gpui::px(500.)),
-            gpui::Modifiers::default(),
-        );
+        cx.simulate_click(point(px(5.), px(500.)), Modifiers::default());
         cx.run_until_parked();
         cx.update(|_, cx| assert!(open_in.read(cx).menu().is_none()));
     }

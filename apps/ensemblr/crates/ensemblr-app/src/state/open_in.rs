@@ -2,8 +2,8 @@
 //! once at the start and on the menu's Refresh, and launches one with the
 //! app's display and activation token. Its menu, opened from the title
 //! band's split button, a Workspace's row or card menu or the palette, is
-//! kept here so whichever opened it, the Main window draws it, where the
-//! pointer was.
+//! kept here: the button's hangs under the button, and the Main window draws
+//! any other where the pointer was.
 
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{OpenTarget, OpenTargets, launch_env};
@@ -23,8 +23,9 @@ pub(crate) struct OpenMenu {
     pub(crate) workspace: WorkspaceId,
     /// The menu.
     pub(crate) menu: Entity<PopupMenu>,
-    /// Where it opened, in the window.
-    pub(crate) at: Point<Pixels>,
+    /// Where in the window it opened, or `None` for the one the title band's
+    /// button opened, which hangs under the button.
+    pub(crate) at: Option<Point<Pixels>>,
     _dismissed: Subscription,
 }
 
@@ -197,12 +198,13 @@ impl OpenIn {
         self.menu.as_ref()
     }
 
-    /// Keeps `menu` open for `workspace` at `at`, until it is dismissed.
+    /// Keeps `menu` open for `workspace` at `at`, or under the title band's
+    /// button with `None`, until it is dismissed.
     pub(crate) fn show_menu(
         &mut self,
         workspace: WorkspaceId,
         menu: Entity<PopupMenu>,
-        at: Point<Pixels>,
+        at: Option<Point<Pixels>>,
         cx: &mut Context<'_, Self>,
     ) {
         let dismissed = cx.subscribe(&menu, |this, _, _: &gpui::DismissEvent, cx| {
