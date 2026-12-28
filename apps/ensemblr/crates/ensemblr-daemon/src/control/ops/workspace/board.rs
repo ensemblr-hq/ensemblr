@@ -455,27 +455,38 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
     )
     .await;
     match outcome {
-        Ok(MergeOutcome::Merged {
+        Ok(outcome) => Ok(merged_answer(method, outcome)),
+        Err(Failure::Review(ReviewFailure::NoPullRequest)) => Err(no_pull_request()),
+        Err(failure) => Ok(merge_failed(&failure)),
+    }
+}
+
+/// What the agent reads of a merge by `method` that came out as `outcome`: of
+/// an issue left open for want of an account, `unconnected` names the tracker.
+fn merged_answer(
+    method: ensemblr_core::review::merge::MergeMethod,
+    outcome: MergeOutcome,
+) -> Value {
+    match outcome {
+        MergeOutcome::Merged {
             number,
             issue,
             unconnected,
             base,
             ..
-        }) => Ok(json!({
+        } => json!({
             "outcome": "merged",
             "method": method,
             "prNumber": number,
             "closeOut": issue,
             "unconnected": unconnected,
             "base": base,
-        })),
-        Ok(MergeOutcome::Queued { number }) => Ok(json!({
+        }),
+        MergeOutcome::Queued { number } => json!({
             "outcome": "queued",
             "method": method,
             "prNumber": number,
-        })),
-        Err(Failure::Review(ReviewFailure::NoPullRequest)) => Err(no_pull_request()),
-        Err(failure) => Ok(merge_failed(&failure)),
+        }),
     }
 }
 
@@ -501,8 +512,33 @@ mod tests {
     use ensemblr_core::review::CommitId;
     use ensemblr_protocol::{Failure, GhCommand};
 
-    use super::create_failed;
+    use super::{create_failed, merged_answer};
     use crate::control::ops::workspace::tests::fixture::Fixture;
+    use ensemblr_core::review::merge::{
+        IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome, UnconnectedTracker,
+    };
+
+    #[test]
+    fn an_agents_merge_tells_an_unconnected_tracker_from_a_close_that_failed() {
+        let answer = |unconnected| {
+            let outcome = MergeOutcome::Merged {
+                number: 7,
+                issue: IssueCloseOut::Failed,
+                unconnected,
+                base: LocalBaseSync::UpToDate,
+                archived: false,
+            };
+            merged_answer(MergeMethod::Squash, outcome)
+        };
+
+        let unconnected = answer(Some(UnconnectedTracker::Linear));
+        let failed = answer(None);
+
+        assert_eq!(unconnected["closeOut"], "failed");
+        assert_eq!(unconnected["unconnected"], "linear");
+        assert_eq!(failed["closeOut"], "failed");
+        assert!(failed["unconnected"].is_null());
+    }
 
     #[tokio::test]
     async fn a_fork_a_foreign_worktree_and_a_forge_failure_say_what_to_do() {

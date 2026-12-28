@@ -866,3 +866,31 @@ async fn a_kaneo_issue_is_ready_by_its_own_status_in_whatever_project_it_is() {
     fake.set("/task/issue", task("unread", "ready"));
     assert_eq!(ready("org", "ready").await, None);
 }
+
+#[tokio::test]
+async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let (first, second) = (fake().await, fake().await);
+    connect(shared, &first).await;
+    connect(shared, &second).await;
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(Implementation.accounts(shared).len(), 2);
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        IssueCloseOut::Failed
+    );
+    assert_eq!(
+        crate::review::merge::close_out::unconnected(shared, IssueCloseOut::Failed, &linked),
+        Some(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
+    );
+}
