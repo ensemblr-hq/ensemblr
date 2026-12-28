@@ -48,7 +48,7 @@ fn harness(setup: WarmSpareSetup) -> Harness {
 /// only once it is ready, and never waits for one that is still starting.
 /// The wait counts from the `initialize` request, which the fake answers
 /// at once, so a slow process start doesn't eat into it.
-async fn ready(harness: &Harness, starts: usize) {
+pub(crate) async fn ready(harness: &Harness, starts: usize) {
     eventually(|| harness.started().len() == starts && initialized(harness) >= starts).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
 }

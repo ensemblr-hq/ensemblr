@@ -14,7 +14,7 @@ use std::time::Duration;
 use concierge_event::TaskActivity;
 use concierge_protocol::Update;
 use ensemblr_harness::{
-    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock,
+    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, STOPPED,
     UserMessage, starts_subagent,
 };
 use tokio::time::{Instant, timeout_at};
@@ -328,6 +328,8 @@ impl Actor {
         if self.subagents.running.is_empty() {
             return;
         }
+        self.refuse_held(STOPPED, |waiting| waiting.agent.is_some())
+            .await;
         let deadline = Instant::now() + WIND_DOWN;
         let spared = matches!(
             &self.session,
@@ -390,8 +392,9 @@ impl Actor {
         }
     }
 
-    /// The Subagents in `ended` ended: what they asked the user goes, and
-    /// clients hear it. Once none runs, messages held while the user
+    /// The Subagents in `ended` ended: what they asked the user goes, so do
+    /// the calls the hook let them make and they never made, and clients
+    /// hear it. Once none runs, messages held while the user
     /// stopped them go to Claude, unless a stopped run is still ending, whose
     /// Result delivers them. A `claude` waiting to move to the Task's model
     /// can, once nothing else holds it.
@@ -401,6 +404,12 @@ impl Actor {
             .filter_map(|running| running.id.as_deref())
             .collect();
         self.withdraw_prompts_of(&ids).await;
+        self.allowances.retain(|_, allowance| {
+            allowance
+                .agent
+                .as_deref()
+                .is_none_or(|agent| !ids.contains(&agent))
+        });
         self.subagents_changed();
         if !self.subagents.running.is_empty() {
             return;

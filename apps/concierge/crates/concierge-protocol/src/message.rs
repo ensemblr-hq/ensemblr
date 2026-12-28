@@ -102,7 +102,8 @@ pub enum Update {
         /// The new status.
         status: TaskStatus,
     },
-    /// Claude asks before using a tool.
+    /// Claude asks before using a tool. Sent again with a waiting request's
+    /// id when what approval says about the call changed, to replace it.
     PermissionRequested {
         /// The request.
         prompt: PermissionPrompt,

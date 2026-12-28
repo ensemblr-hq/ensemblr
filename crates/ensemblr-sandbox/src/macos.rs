@@ -19,7 +19,9 @@
 //! What a Linux mount point keeps in place, a rule keeps here: no directory
 //! above a path a rule decides can be renamed or removed, so the path keeps
 //! the rule that holds it. A read-only Folder is one of those paths: its
-//! rule denies writes under it, even inside a writable directory.
+//! rule denies writes under it, even inside a writable directory. Nor can a
+//! directory the sandbox writes be removed or renamed, so it can't come
+//! back as a link for the next sandbox to follow.
 //!
 //! At Full access a Task with read-only Folders runs under a profile too,
 //! one that allows everything but writing them ([`full_profile`],
@@ -311,6 +313,23 @@ pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
     Ok(profile)
 }
 
+/// Keeps every directory the sandbox of `reach` writes where it is: removed
+/// or renamed, it could be made again as a link, which the next sandbox
+/// would follow to whatever it names. What it makes and removes itself, its
+/// [`Reach::rooms`], is left out, and so are files.
+///
+/// # Errors
+///
+/// [`SandboxError::Unnamed`] when one can't be named in `profile`.
+fn keep_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
+    for (path, show) in reach.shown().iter() {
+        if show == Show::Write && path.is_dir() && !reach.rooms().iter().any(|room| room == path) {
+            keep_in_place(profile, path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Keeps in place what stays writable right inside a read-only Folder, or
 /// inside something in one that isn't writable: a writable Folder, the
 /// Scratch, the harness's state. Its own rule would let it be moved out or
@@ -415,6 +434,7 @@ pub(crate) fn profile(
         keep_in_place(&mut profile, directory)?;
     }
     pin_writable(&mut profile, reach)?;
+    keep_writable(&mut profile, reach)?;
     Ok(profile)
 }
 

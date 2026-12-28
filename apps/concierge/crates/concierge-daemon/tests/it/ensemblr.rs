@@ -13,6 +13,8 @@ mod roots;
 
 mod reads;
 
+use crate::approval::{asked, until_asked};
+use crate::gate::{hook, hooked, native, turn};
 use std::time::Duration;
 
 use crate::support::ensemblr::{FakeEnsemblr, PROJECT, VERSION};
@@ -22,7 +24,7 @@ use crate::support::{
 };
 use concierge_client::{
     Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind,
-    PermissionAnswer, TaskStatus, TaskSubscription, Update,
+    PermissionAnswer, PermissionPrompt, TaskStatus, TaskSubscription, Update,
 };
 use concierge_core::AccessLevel;
 use concierge_core::{ApprovalMode, ConnectorSetting, Harness as HarnessKind};
@@ -738,4 +740,37 @@ fn message_from(id: &str, text: &str, task: Option<String>) -> ConciergeMessage 
         },
         task,
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_tool_allowed_at_the_hook_gets_one_permit_and_one_card() {
+    let tool = "mcp__ensemblr__ensemblr_update_app_settings";
+    let input = serde_json::json!({"general": {"language": "en"}});
+    let scenario = turn(&[hook(1, tool, &input), native(1, tool, &input)]);
+    let ensemblr = FakeEnsemblr::start().await;
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{scenario}"),
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    enable(&client, task).await;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "change it", Vec::new())
+        .await
+        .unwrap();
+
+    until_asked(&mut subscription, "hook-1").await;
+    client
+        .answer_permission(task, "hook-1", PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(asked(&updates), Vec::<&PermissionPrompt>::new());
+    assert_eq!(hooked(&harness, 1), "continue");
+    assert_eq!(ensemblr.approvals().len(), 1);
 }

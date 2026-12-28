@@ -119,7 +119,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .additional_directories
         .extend(crate::ensemblr::directories(&reads));
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
-    check_folders(&settings).await?;
+    check_folders(&settings, level).await?;
     let read_only = own_read_only
         .into_iter()
         .chain(mandatory_read_only.iter().cloned())
@@ -269,6 +269,8 @@ async fn prepare_pi(shared: &Shared, task: &Task, sandboxed: bool) -> Result<(),
         .map_err(|error| format!("Couldn't write Concierge's Pi extension. ({error})"))?;
     if sandboxed {
         let directory = ensemblr_pi::session_directory(&files::pi_home(shared), task.session());
+        crate::layout::refuse_link(&directory)
+            .map_err(|error| format!("Couldn't make the directory for Pi's session. ({error})"))?;
         tokio::fs::create_dir_all(&directory)
             .await
             .map_err(|error| format!("Couldn't make the directory for Pi's session. ({error})"))?;
@@ -381,9 +383,12 @@ async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String>
         .map_err(|error| format!("Couldn't read where the Task's Folders are. ({error})"))
 }
 
-/// Fails when a Folder `settings` attach isn't there. The error is a
+/// Fails when a Folder `settings` attach isn't there, or, at a `level`
+/// below Full access, is a link now or leads through one. A Folder is kept
+/// at its path without links, so such a one was swapped after it was
+/// attached, and a sandbox would open wherever it leads. The error is a
 /// message for the user.
-async fn check_folders(settings: &SpawnSettings) -> Result<(), String> {
+async fn check_folders(settings: &SpawnSettings, level: AccessLevel) -> Result<(), String> {
     for folder in &settings.additional_directories {
         let present = tokio::fs::metadata(folder)
             .await
@@ -392,6 +397,17 @@ async fn check_folders(settings: &SpawnSettings) -> Result<(), String> {
             return Err(format!(
                 "The Folder {} isn't there any more. Put it back, or detach it, then send the \
                  message again.",
+                folder.display()
+            ));
+        }
+        let moved = level != AccessLevel::FullAccess
+            && tokio::fs::canonicalize(folder)
+                .await
+                .is_ok_and(|real| real != *folder);
+        if moved {
+            return Err(format!(
+                "The Folder {} is a link now, or is inside one. Detach it and attach it again, \
+                 then send the message again.",
                 folder.display()
             ));
         }

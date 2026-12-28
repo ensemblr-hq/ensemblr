@@ -3,7 +3,8 @@
 # `codex app-server` for a Task to start a thread, run a turn that answers
 # with FAKE_CODEX_REPLY ("hi" by default), and resume the thread later.
 #
-# `--version` says codex-cli 0.166.0 and `login status` exits 0, or 1
+# `--version` says codex-cli 0.166.0, or what the file `codex-version`
+# beside FAKE_CODEX_THREADS holds, and `login status` exits 0, or 1
 # while the file FAKE_CODEX_LOGGED_OUT names exists. Under
 # `app-server` it reads JSON-RPC lines from stdin, appends each to
 # FAKE_CODEX_STDIN, and answers the requests the daemon sends:
@@ -14,6 +15,8 @@
 #                  file that lists every thread it made
 #   thread/resume  the thread asked for if FAKE_CODEX_THREADS lists it;
 #                  an error, like Codex's for a missing rollout, if not
+#   hooks/list     the thread's hook as enabled and trusted, or what the
+#                  file `codex-hooks` beside FAKE_CODEX_THREADS holds
 #   turn/start     the turn, then its notifications and its end; but while
 #                  the file FAKE_CODEX_DIES names exists, it removes that
 #                  file, forgets the thread, as Codex does a thread it
@@ -26,12 +29,22 @@
 # While a file `codex-signs-out` sits beside FAKE_CODEX_THREADS, `app-server`
 # removes it, signs Codex out and exits at once.
 #
+# A file `codex-calls` beside FAKE_CODEX_THREADS is run within each turn, as
+# shell, with two functions:
+#
+#   hook_call LABEL TOOL CALL_ID INPUT   runs the thread's `PreToolUse` hook
+#                  as Codex does, and writes what it printed and how it ended
+#                  to `hook-LABEL.out`, `.err` and `.status` beside it
+#   ask_call ID METHOD PARAMS            sends a server request and waits for
+#                  its answer, which FAKE_CODEX_STDIN records
+#
 # The daemon writes requests as `{"id":N,"method":"...",...}`, keys in
 # that order, which is all the parsing here relies on.
 
 case "$1" in
 --version)
-	echo 'codex-cli 0.166.0'
+	version="$(dirname "${FAKE_CODEX_THREADS:-/dev/null}")/codex-version"
+	if [ -e "$version" ]; then cat "$version"; else echo 'codex-cli 0.166.0'; fi
 	exit 0
 	;;
 login)
@@ -65,6 +78,31 @@ answer() {
 	printf '{"id":%s,"result":%s}\n' "$1" "$2"
 }
 
+beside=$(dirname "$threads")
+hook=
+
+# The hook command of the thread's config in the request `$1`, unquoted.
+hook_of() {
+	printf '%s' "$1" | sed -nE 's/.*"command":"(\/bin\/sh -c ([^"\\]|\\.)*)".*/\1/p' | sed -E 's/\\(["\\])/\1/g'
+}
+
+# Runs the hook for a call, as Codex does, and records how it ended.
+hook_call() {
+	printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_use_id":"%s","tool_input":%s}' "$thread" "$2" "$3" "$4" |
+		/bin/sh -c "$hook" >"$beside/hook-$1.out" 2>"$beside/hook-$1.err"
+	echo $? >"$beside/hook-$1.tmp"
+	mv "$beside/hook-$1.tmp" "$beside/hook-$1.status"
+}
+
+# Sends a server request and reads until its answer.
+ask_call() {
+	printf '{"id":%s,"method":"%s","params":%s}\n' "$1" "$2" "$3"
+	while IFS= read -r reply; do
+		printf '%s\n' "$reply" >>"${FAKE_CODEX_STDIN:-/dev/null}"
+		case "$reply" in *"\"id\":$1,"* | *"\"id\":$1}"*) break ;; esac
+	done
+}
+
 while IFS= read -r line; do
 	if [ -n "$FAKE_CODEX_STDIN" ]; then
 		printf '%s\n' "$line" >>"$FAKE_CODEX_STDIN"
@@ -93,13 +131,22 @@ while IFS= read -r line; do
 			answer "$id" '{"data":[],"nextCursor":null}'
 		fi
 		;;
+	hooks/list)
+		if [ -e "$beside/codex-hooks" ]; then
+			answer "$id" "$(cat "$beside/codex-hooks")"
+		else
+			answer "$id" '{"data":[{"hooks":[{"key":"/<session-flags>/config.toml:pre_tool_use:0:0","matcher":"^(Bash|mcp__.*)$","enabled":true,"trustStatus":"trusted"}]}]}'
+		fi
+		;;
 	thread/start)
+		hook=$(hook_of "$line")
 		count=$(grep -c . "$threads" 2>/dev/null || true)
 		thread=$(printf '0190f0e2-6c1e-7b1a-9f00-%012d' $((${count:-0} + 1)))
 		echo "$thread" >>"$threads"
 		answer "$id" "{\"thread\":{\"id\":\"$thread\"},\"model\":\"gpt-fake\",\"approvalsReviewer\":\"$reviewer\"}"
 		;;
 	thread/resume)
+		hook=$(hook_of "$line")
 		asked=$(printf '%s' "$line" | sed -n 's/.*"threadId":"\([^"]*\)".*/\1/p')
 		if grep -qx "$asked" "$threads" 2>/dev/null; then
 			thread=$asked
@@ -119,6 +166,9 @@ while IFS= read -r line; do
 		turn="turn-$turns"
 		answer "$id" "{\"turn\":{\"id\":\"$turn\",\"status\":\"inProgress\"}}"
 		printf '{"method":"turn/started","params":{"threadId":"%s","turn":{"id":"%s","status":"inProgress"}}}\n' "$thread" "$turn"
+		if [ -e "$beside/codex-calls" ]; then
+			. "$beside/codex-calls"
+		fi
 		printf '{"method":"item/completed","params":{"threadId":"%s","turnId":"%s","item":{"type":"agentMessage","id":"msg-%s","text":"%s","phase":"final_answer"}}}\n' "$thread" "$turn" "$turns" "$reply"
 		printf '{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"%s","status":"completed","error":null,"durationMs":1}}}\n' "$thread" "$turn"
 		;;

@@ -30,6 +30,11 @@ impl fmt::Display for PermissionRequestId {
     }
 }
 
+/// The key of a [`PermissionRequest::extra`] that names, for a file of a
+/// patch, the call that patch came from. Codex runs a patch typed into its
+/// shell under the command's own call id.
+pub const PATCH_CALL: &str = "patch_call";
+
 /// Claude wants to use a tool and needs the user's answer first: the
 /// control protocol's `can_use_tool` request.
 #[derive(Debug, Clone, PartialEq)]

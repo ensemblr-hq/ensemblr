@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_base::Harness;
 
-use super::{Builder, Show};
+use super::{Builder, Show, is_link};
 use crate::lists::{
     CLAUDE_HOME, CLAUDE_STATE, CODEX_CONFIGURATION, CODEX_DATABASES, CODEX_HISTORY, CODEX_HOME,
     PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE, SQLITE_JOURNALS,
@@ -28,6 +28,9 @@ impl Builder {
     pub(super) fn codex_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
         let codex = self.codex_home(places);
+        if self.leads_into_hidden(&codex, places) {
+            return;
+        }
         self.show(&codex, Show::Write);
         for name in CODEX_CONFIGURATION {
             self.cover(&codex.join(name), Show::Read);
@@ -118,6 +121,9 @@ impl Builder {
     pub(super) fn pi_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
         let pi = self.pi_home(places);
+        if self.leads_into_hidden(&pi, places) {
+            return;
+        }
         self.show(&pi, Show::Read);
         let sessions = pi.join(PI_SESSIONS);
         self.cover(&sessions, Show::Omit);
@@ -144,18 +150,20 @@ impl Builder {
     /// private parent tmpfs so Pi can create and remove a fresh directory;
     /// binding even an empty directory would make its mount point unremovable.
     fn room(&mut self, path: &Path) {
-        if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        if is_link(path) {
             return;
         }
-        if self.real(path).is_some() {
+        if let Some(real) = self.real(path) {
             let show = if cfg!(target_os = "linux") {
                 Show::Omit
             } else {
                 Show::Write
             };
             self.show(path, show);
+            self.rooms.push(real);
         } else if let Some(would_be) = self.would_be(path) {
             self.editable.set(&would_be, false);
+            self.rooms.push(would_be.clone());
             self.shown.set(would_be, Show::Write);
         }
     }

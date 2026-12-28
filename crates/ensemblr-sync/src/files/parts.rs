@@ -11,8 +11,8 @@
 //! the file's directory is refused ([`refuse_links`]). Everything here
 //! blocks; callers run it off the async threads.
 
-use std::fs::{self, File};
-use std::io::{self, Seek, SeekFrom, Write};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use ensemblr_event::{BlobHash, BlobHasher};
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 pub use ensemblr_host::files::Staged;
 
-use super::disk;
+use super::{below, disk};
 
 /// What this Machine's transcript file is made of.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,9 +285,11 @@ pub struct Written {
 
 /// Writes `parts`, in order, into the transcript at `path`: after what is
 /// there when `append`, and as the whole of it, through a temporary file
-/// in `entry` named with `prefix` that is renamed into place, when not.
+/// beside it named with `prefix` that is renamed into place, when not.
 /// `places` are `root`, where a link is refused from, and `entry`, the
-/// directory of the file.
+/// directory of the file. `path` is below `root`, and is reached from it
+/// without following a link, so a directory swapped for one after the check
+/// takes nothing.
 ///
 /// # Errors
 ///
@@ -301,59 +303,52 @@ pub fn write(
 ) -> io::Result<Written> {
     let (root, entry) = places;
     refuse_links(root, entry)?;
-    disk::private_directory(entry)?;
-    refuse_links(root, entry)?;
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not below its root"))?;
+    disk::private_directory(root)?;
     if append {
-        append_parts(path, parts)
+        append_parts(root, relative, parts)
     } else {
-        rewrite_parts(path, entry, parts, prefix)
+        rewrite_parts(root, relative, parts, prefix)
     }
 }
 
-/// Appends `parts` to the transcript at `path`, as it is.
-fn append_parts(path: &Path, parts: &[PathBuf]) -> io::Result<Written> {
-    let mut file = disk::append_nofollow(path)?;
+/// Appends `parts` to the transcript at `relative` below `root`, as it is.
+fn append_parts(root: &Path, relative: &Path, parts: &[PathBuf]) -> io::Result<Written> {
+    let mut file = below::append_below(root, relative)?;
     for part in parts {
         io::copy(&mut File::open(part)?, &mut file)?;
     }
     file.flush()?;
+    file.seek(SeekFrom::Start(0))?;
     Ok(Written {
-        bytes: fs::metadata(path)?.len(),
-        hash: disk::hash_file(path)?,
+        hash: disk::hash_open(&mut file)?,
+        bytes: file.metadata()?.len(),
     })
 }
 
-/// Writes `parts` as the whole transcript at `path`, through a temporary
-/// file in `entry` that is renamed into place.
+/// Writes `parts` as the whole transcript at `relative` below `root`,
+/// through a temporary file beside it that is renamed into place. The parts
+/// are files the daemon fetched, so they are the same each time they are
+/// read.
 fn rewrite_parts(
-    path: &Path,
-    entry: &Path,
+    root: &Path,
+    relative: &Path,
     parts: &[PathBuf],
     prefix: &str,
 ) -> io::Result<Written> {
-    let temporary = disk::temporary_in(entry, prefix);
-    let made = copy_parts(parts, &temporary).and_then(|written| {
-        fs::rename(&temporary, path)?;
-        Ok(written)
-    });
-    if made.is_err() {
-        // Nothing to do if it isn't there.
-        let _ = fs::remove_file(&temporary);
-    }
-    made
-}
-
-/// Copies `parts`, in order, into a new file at `destination`.
-fn copy_parts(parts: &[PathBuf], destination: &Path) -> io::Result<Written> {
-    let mut sink = disk::Hashing::new(disk::create_private(destination)?);
+    let mut hashed = disk::Hashing::new(io::sink());
     let mut bytes = 0;
+    let mut joined: Box<dyn Read> = Box::new(io::empty());
     for part in parts {
-        bytes += io::copy(&mut File::open(part)?, &mut sink)?;
+        bytes += io::copy(&mut File::open(part)?, &mut hashed)?;
+        joined = Box::new(joined.chain(File::open(part)?));
     }
-    sink.flush()?;
+    below::install_below(&mut joined, root, relative, prefix)?;
     Ok(Written {
         bytes,
-        hash: sink.finish(),
+        hash: hashed.finish(),
     })
 }
 
@@ -361,10 +356,14 @@ fn copy_parts(parts: &[PathBuf], destination: &Path) -> io::Result<Written> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
+    use std::path::Path;
 
     use ensemblr_event::BlobHash;
 
-    use super::{Held, ToFill, ToSend, inspect, pieces, what_to_fill, what_to_send, write};
+    use super::{
+        Held, ToFill, ToSend, append_parts, inspect, pieces, rewrite_parts, what_to_fill,
+        what_to_send, write,
+    };
 
     const PREFIX: &str = ".app-sync.";
 
@@ -483,5 +482,26 @@ mod tests {
             .is_err()
         );
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    }
+
+    /// The directory of the file is checked before it is written to, and an
+    /// agent can swap it for a link in between.
+    #[test]
+    fn a_directory_swapped_after_the_check_takes_neither_an_append_nor_a_rewrite() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("a.jsonl"), "mine\n").unwrap();
+        symlink(outside.path(), root.path().join("entry")).unwrap();
+        let part = root.path().join("part");
+        fs::write(&part, "theirs\n").unwrap();
+        let relative = Path::new("entry/a.jsonl");
+
+        assert!(append_parts(root.path(), relative, std::slice::from_ref(&part)).is_err());
+        assert!(rewrite_parts(root.path(), relative, &[part], PREFIX).is_err());
+
+        assert_eq!(
+            fs::read_to_string(outside.path().join("a.jsonl")).unwrap(),
+            "mine\n"
+        );
     }
 }

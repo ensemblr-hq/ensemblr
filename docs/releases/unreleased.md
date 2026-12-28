@@ -12,16 +12,21 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 ## Changes in Concierge
 
+- A Claude Code Task asks before a shell command, write or MCP call that your own Claude Code rules allow, and a Codex Task before a command that your rules in `~/.codex/rules` allow. In **Ask** that includes commands like `ls`, and in **Auto** a permanent delete. **Never ask** adds no question. One of these calls that is still unanswered after 23 hours is refused.
+- A Sandboxed Codex Task asks about every command in **Auto** as well as **Ask**, and **Never ask** refuses the ones your rules used to let through.
+- A Codex Task needs Codex 0.166 or later. On an older one it fails and says which version to install.
 - On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
 - If detaching a Folder, from a Task or its Project, takes it away from a working Task, the agent stops at once and the history offers **Continue**.
 
 ## Fixes in Concierge
 
 - On macOS, a Claude Code Task below Full access can save items in the login keychain.
+- On a Mac with Nix, a Task below Full access can start programs from `/run/current-system`, your shell among them.
 - A Codex or Claude Code home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden from the other Harnesses' Tasks.
 - A Sandboxed Codex or Pi Task no longer skips a command you ask it to run. It was told that it has no shell, although it can ask you about each command.
 - Pi and Codex installed with npm under a prefix of your own start in a sandboxed Task. Below Full access, a Task on one of them reads the `node_modules` folder around it and can't change it, even at Home access, where such a Task could write most of the installed package.
 - A sandboxed Task can't open your secrets through a link left where a tool folder or a `PATH` folder was missing. A Task at Home access could make such a link.
+- A sandboxed Task can't swap a folder it writes for a link and so open whatever the link leads to when it next starts. Concierge also no longer follows a link that a Task left in its folders when it syncs, trashes or imports files. A Folder that has been replaced with a link since you attached it stops the Task with a message; detach it and attach it again.
 - Pi and Codex installed globally with pnpm 11 start in a sandboxed Task too, on a Mac and under a `PNPM_HOME` of your own.
 - The Access level list no longer says that a Sandboxed Task has no shell and only its Scratch. It says the Task reaches files only in its Scratch and its Project's own directory and Memory.
 - **Settings → Defaults** names the Grants a lower Access level switches off in your language, not in English.
@@ -41,6 +46,8 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 ## Fixes in Ensemblr
 
 - Flinging through a long conversation redraws fewer messages.
+- A Codex command that Ensemblr refuses stays blocked when your shell's startup file prints something.
+- A Codex Session no longer runs tool calls unchecked when the hook that checks them can't run. It fails to start and says why, and Codex 0.173 or later also blocks a call whose hook fails later.
 - Moving a Workspace back to a computer it left puts the ignored files that computer had kept, such as an edited `.env`, into the Workspace again. They used to be deleted.
 - A message you send right after `/goal clear` in a Claude Code Session, or with **Send Now** while it runs, waits for it to finish and starts a turn of its own. It could be steered into the Clear. If the Clear fails or times out, the message stays in the queue.
 - **Restart** asks before it stops a Shell when you typed a line while a command was running, also right after that command ended.

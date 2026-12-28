@@ -5,7 +5,7 @@ use std::path::Path;
 
 use concierge_core::Harness;
 use ensemblr_claude::{CliBackend, resume_refused};
-use ensemblr_codex::{CodexBackend, thread_not_found};
+use ensemblr_codex::{Codex, CodexBackend, OLDEST_SUPPORTED, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_pi::{PiBackend, session_not_found};
 
@@ -117,6 +117,9 @@ impl HarnessBackend {
         start: SessionStart,
         fallback: SessionStart,
     ) -> Result<Box<dyn Session>, String> {
+        if let Self::Codex(backend) = self {
+            require_supported(backend.codex()).await?;
+        }
         let started = match self {
             Self::ClaudeCode(backend) => start_either(backend, settings, start, fallback).await,
             Self::Codex(backend) if matches!(start, SessionStart::Resume(_)) => {
@@ -147,6 +150,27 @@ impl HarnessBackend {
                             `pi`, then send your message again."
                 .to_owned(),
         }
+    }
+}
+
+/// Refuses a `codex` older than the first release that reports the tool
+/// approval hook, before a thread is started or resumed, so the user is told
+/// what to do even when that release fails earlier (ADR 0299).
+///
+/// # Errors
+///
+/// Why `codex` can't be used, as the Task's failure says it.
+async fn require_supported(codex: &Codex) -> Result<(), String> {
+    match codex.version().await {
+        Ok(version) if version >= OLDEST_SUPPORTED => Ok(()),
+        Ok(version) => Err(format!(
+            "Codex {version} can’t verify the tool approval hook. Update Codex to \
+             {OLDEST_SUPPORTED} or later and send your message again."
+        )),
+        Err(error) => Err(format!(
+            "Couldn't check the Codex version: {}. Codex {OLDEST_SUPPORTED} or later is required.",
+            describe(&error)
+        )),
     }
 }
 

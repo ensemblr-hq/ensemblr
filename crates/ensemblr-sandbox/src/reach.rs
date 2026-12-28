@@ -30,7 +30,7 @@ use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 
 use crate::config::Config;
 use crate::lists::{
-    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY,
+    ATTACHMENTS, CACHES, CLAUDE_CONFIGURATION, CLAUDE_FRESH, CLAUDE_HISTORY, CLAUDE_STATE,
     CODEX_PROJECT_CONFIGURATION, GIT, PI_PROJECT_CONFIGURATION, PLATFORM_CACHES, PLATFORM_SECRETS,
     PLATFORM_STARTUP, PLATFORM_TOOLS, PRIVATE_SYSTEM, PROJECT_CONFIGURATION, PROTECTED, RUN_LINKS,
     SECRETS, STARTUP, SYSTEM, TOOLS,
@@ -111,6 +111,9 @@ pub struct Reach {
     /// home directory or Folder around it stays whole (ADR 0018,
     /// ADR 0093).
     read_only: Vec<PathBuf>,
+    /// The writable directories a program in the sandbox makes and removes
+    /// itself, such as Pi's locks.
+    rooms: Vec<PathBuf>,
     network: NetworkPolicy,
     /// Hosts a Task's Connectors reach on one port each, past an
     /// allowlist's own hosts and ports.
@@ -194,7 +197,8 @@ impl Reach {
         builder.system();
         builder.home(level);
         builder.tools(&places.programs);
-        if places.harness == Harness::ClaudeCode {
+        let claude = places.home.join(".claude");
+        if places.harness == Harness::ClaudeCode && !builder.leads_into_hidden(&claude, places) {
             builder.claude_state(places);
         }
         builder.startup(level, places, config);
@@ -212,14 +216,16 @@ impl Reach {
         builder.keep_hidden();
         builder.keep_linked_tools_hidden(&places.programs);
         match (places.harness, &places.codex_state, &places.pi_extension) {
-            (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
+            (Harness::Codex, Some(state), _) if unlinked(state) => {
+                builder.show(state, Show::Write);
+            }
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
             _ => {}
         }
         builder.knowledge(places);
         builder.packages(places.harness_program.as_deref());
         builder.workspace(level, places);
-        builder.exceptions(config);
+        builder.exceptions(places, config);
         builder.read_only(level, places);
         builder.protect(level, places);
         Self {
@@ -232,6 +238,7 @@ impl Reach {
             exceptions: builder.exceptions,
             protected: builder.protected,
             read_only: builder.read_only,
+            rooms: builder.rooms,
             network: network(level, places.harness, config),
             connector_hosts: Vec::new(),
             ports: forwarded_ports(config),
@@ -367,6 +374,16 @@ impl Reach {
     pub(crate) fn read_only(&self) -> &[PathBuf] {
         &self.read_only
     }
+
+    /// The writable directories a program in the sandbox makes and removes
+    /// itself.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "bubblewrap keeps nothing in place by name")
+    )]
+    pub(crate) fn rooms(&self) -> &[PathBuf] {
+        &self.rooms
+    }
 }
 
 /// The ports MCP servers' exceptions in `config` forward, each once, in
@@ -405,6 +422,8 @@ struct Builder {
     /// What [`Builder::cover`] showed, links resolved, for
     /// [`Builder::keep_hidden`].
     covered: Vec<PathBuf>,
+    /// What [`Builder::room`] showed, for [`Reach::rooms`].
+    rooms: Vec<PathBuf>,
 }
 
 impl Builder {
@@ -417,6 +436,7 @@ impl Builder {
             protected: Vec::new(),
             read_only: Vec::new(),
             covered: Vec::new(),
+            rooms: Vec::new(),
         }
     }
 
@@ -522,13 +542,29 @@ impl Builder {
         let real = fs::canonicalize(path).ok()?;
         if real != path {
             for ancestor in path.ancestors() {
-                let link = matches!(tree::entry(ancestor), Some(Entry::Link(_)));
-                if link && !self.shown.has(ancestor) {
-                    self.shown.set(ancestor, Show::Read);
+                if matches!(tree::entry(ancestor), Some(Entry::Link(_))) {
+                    self.show_link(ancestor);
                 }
             }
         }
         Some(real)
+    }
+
+    /// Shows the link at `path`, unless a rule names it already. Seatbelt
+    /// decides by where a link really is, so on macOS it is also shown with
+    /// the links above it resolved: there `/run/current-system` is
+    /// `/private/var/run/current-system`, as `/run` is a link too.
+    fn show_link(&mut self, path: &Path) {
+        let resolved = path
+            .parent()
+            .zip(path.file_name())
+            .filter(|_| cfg!(target_os = "macos"))
+            .and_then(|(parent, name)| Some(fs::canonicalize(parent).ok()?.join(name)));
+        for link in [Some(path.to_owned()), resolved].into_iter().flatten() {
+            if !self.shown.has(&link) {
+                self.shown.set(link, Show::Read);
+            }
+        }
     }
 
     /// Where the first missing part of `path` would be: its nearest
@@ -592,6 +628,34 @@ impl Builder {
             .map(|relative| self.home.join(relative))
             .chain(programs.iter().filter(|path| path.is_absolute()).cloned())
             .collect()
+    }
+
+    /// Whether `path` is a link, or leads through one, into what no level
+    /// below Full access shows: a secret, another program's state or the
+    /// daemon's own files, or else holds the home directory. A Task that
+    /// could write around `path` may have put the link there, so it isn't
+    /// followed. A link the user made elsewhere is. `places` names the
+    /// daemon's own files.
+    fn leads_into_hidden(&self, path: &Path, places: &Places) -> bool {
+        let Ok(real) = fs::canonicalize(path) else {
+            return false;
+        };
+        if real == path {
+            return false;
+        }
+        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        self.holds_home(path)
+            || SECRETS
+                .iter()
+                .chain(PLATFORM_SECRETS)
+                .chain(CLAUDE_STATE)
+                .map(|relative| home.join(relative))
+                .chain(places.private.iter().cloned())
+                .filter(|hidden| hidden != path)
+                .any(|hidden| {
+                    let target = fs::canonicalize(&hidden).unwrap_or(hidden);
+                    real.starts_with(target)
+                })
     }
 
     /// Takes back what a link at `~/.config`, a tool directory or a `PATH`
@@ -676,12 +740,15 @@ impl Builder {
     /// directory or a Project the Task moved out of.
     ///
     /// Every Task that runs in a directory can write its entry, so another
-    /// Task may have put a link where this Task's session would be. A link
-    /// there is left out, so it can't make whatever it points at writable.
+    /// Task may have put a link where this Task's session would be, or where
+    /// the entry itself was. A link there is left out, so it can't make
+    /// whatever it points at writable.
     fn transcripts(&mut self, places: &Places) {
         self.cover(&self.home.join(".claude/projects"), Show::Empty);
         let here = claude_projects_entry(&self.home, &places.working_directory);
-        self.show(&here, Show::Write);
+        if !is_link(&here) {
+            self.show(&here, Show::Write);
+        }
         let Some(session) = places.session.as_deref().filter(|id| is_session_id(id)) else {
             return;
         };
@@ -691,11 +758,9 @@ impl Builder {
             .chain(&places.earlier);
         for directory in earlier {
             let entry = claude_projects_entry(&self.home, directory);
-            if entry != here {
+            if entry != here && !is_link(&entry) {
                 for path in [entry.join(format!("{session}.jsonl")), entry.join(session)] {
-                    let link = fs::symlink_metadata(&path)
-                        .is_ok_and(|metadata| metadata.file_type().is_symlink());
-                    if !link {
+                    if !is_link(&path) {
                         self.show(&path, Show::Write);
                     }
                 }
@@ -719,8 +784,25 @@ impl Builder {
         }
     }
 
+    /// Shows the Scratch, the Project directory and the Folders of a Task at
+    /// `level` writable, and the project configuration in its Project
+    /// directory read-only.
+    ///
+    /// The daemon hands each over without links, so a Scratch or a Project
+    /// directory that is a link, or leads through one, was swapped since: it
+    /// is left out rather than followed. A Folder's link is followed, unless
+    /// it leads into what is hidden ([`Builder::leads_into_hidden`]); the
+    /// daemon refuses to start with one that changed since it was attached.
     fn workspace(&mut self, level: AccessLevel, places: &Places) {
         for path in workspace_roots(level, places) {
+            let followed = if places.folders.contains(&path) {
+                !self.leads_into_hidden(&path, places)
+            } else {
+                unlinked(&path)
+            };
+            if !followed {
+                continue;
+            }
             self.show(&path, Show::Write);
             if let Some(real) = self.real(&path) {
                 self.editable.set(real, true);
@@ -734,7 +816,10 @@ impl Builder {
         }
     }
 
-    fn exceptions(&mut self, config: &Config) {
+    /// Shows what the MCP servers' exceptions in `config` name, unless a
+    /// link there leads into what `places` keeps hidden
+    /// ([`Builder::leads_into_hidden`]).
+    fn exceptions(&mut self, places: &Places, config: &Config) {
         for server in &config.servers {
             let paths = server
                 .read
@@ -742,6 +827,9 @@ impl Builder {
                 .map(|path| (path, Show::Read))
                 .chain(server.write.iter().map(|path| (path, Show::Write)));
             for (path, show) in paths {
+                if self.leads_into_hidden(path, places) {
+                    continue;
+                }
                 self.show(path, show);
                 if let Some(real) = self.real(path) {
                     self.editable.set(&real, false);
@@ -796,6 +884,11 @@ impl Builder {
 /// Whether `path` is there, is no link and has none on its way.
 fn unlinked(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|real| real == path)
+}
+
+/// Whether `path` itself is a link.
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
 }
 
 /// Whether `path` is one of the [`PRIVATE_SYSTEM`] directories itself.

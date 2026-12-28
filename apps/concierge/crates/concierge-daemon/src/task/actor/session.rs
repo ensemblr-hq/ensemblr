@@ -11,6 +11,7 @@ use ensemblr_harness::{Event as ClaudeEvent, Exit, SessionStart, exit_summary, p
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
+use super::gate::CLOSING;
 use super::{
     Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
 };
@@ -42,6 +43,7 @@ impl Actor {
         let shared = Arc::clone(&self.shared);
         let task = self.task.clone();
         let session = self.task.session();
+        let level = self.task.access().level();
         let (start, fallback) = if self.conversation == Conversation::Resumable {
             (SessionStart::Resume(session), SessionStart::New(session))
         } else {
@@ -74,6 +76,7 @@ impl Actor {
                         folders,
                         model: settings.model,
                         effort: settings.effort,
+                        level,
                     }),
                 Err(message) => Err(message),
             };
@@ -132,6 +135,7 @@ impl Actor {
                 folders,
                 model,
                 effort,
+                level,
             }) => {
                 if connectors
                     .ensemblr
@@ -153,6 +157,7 @@ impl Actor {
                 self.session = Slot::Running(session);
                 self.launched_model.clone_from(&model);
                 self.effort = effort;
+                self.launched_level = Some(level);
                 self.refresh_options();
                 if model.as_deref() != self.task.model().map(Model::as_str) {
                     self.send_model().await;
@@ -221,8 +226,10 @@ impl Actor {
     }
 
     /// Stops the running `claude` and nothing else: the turn, the messages
-    /// waiting and the status stay for the one that starts next.
+    /// waiting and the status stay for the one that starts next. The calls
+    /// its hook let go on end with it.
     pub(super) async fn stop_running(&mut self) {
+        self.allowances.clear();
         if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped)
             && let Err(error) = session.stop().await
         {
@@ -307,6 +314,7 @@ impl Actor {
         self.computer_use = None;
         self.ensemblr = None;
         self.refused.clear();
+        self.allowances.clear();
         self.stale.widened.clear();
         self.stop_hold.reset();
         tracing::warn!(task = %self.task.id(), %message, "claude exited");
@@ -359,7 +367,8 @@ impl Actor {
     }
 
     /// Reads the ended Harness's remaining events for at most [`WIND_DOWN`]
-    /// before handling its exit.
+    /// before handling its exit. A hook among them has nobody left to answer,
+    /// so it raises no card.
     pub(super) async fn drain_exited(&mut self) {
         let deadline = Instant::now() + WIND_DOWN;
         loop {
@@ -367,6 +376,7 @@ impl Actor {
                 return;
             };
             match timeout_at(deadline, session.next_event()).await {
+                Ok(Some(ClaudeEvent::ToolGate(_))) => {}
                 Ok(Some(event)) => self.on_event(event).await,
                 Ok(None) => break,
                 Err(_) => {
@@ -387,6 +397,7 @@ impl Actor {
         if self.turn.is_running() {
             self.wind_down().await;
         }
+        self.refuse_held(CLOSING, |_| true).await;
         self.stop_running().await;
         self.session_stopped().await;
     }
@@ -446,6 +457,7 @@ impl Actor {
         self.forget_subagents();
         self.open_calls.clear();
         self.refused.clear();
+        self.allowances.clear();
         if working {
             self.settle_outputs().await;
             self.finish_turn(TurnOutcome::Interrupted).await;
@@ -461,14 +473,15 @@ impl Actor {
     }
 
     /// Interrupts the running turn and follows `claude` until the turn
-    /// ends, each step for at most [`WIND_DOWN`].
+    /// ends, each step for at most [`WIND_DOWN`]. A `claude` that doesn't
+    /// take the interrupt won't end the turn either, so it is stopped
+    /// straight away. Nobody is asked about a tool, or asked Questions, on
+    /// the way out, and every call the hook holds is refused.
     async fn wind_down(&mut self) {
         let Slot::Running(session) = &mut self.session else {
             return;
         };
         self.turn.interrupting = true;
-        // A `claude` that doesn't take the interrupt won't end the turn
-        // either; it's stopped straight away.
         match timeout(WIND_DOWN, session.interrupt()).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => {
@@ -480,6 +493,7 @@ impl Actor {
                 return;
             }
         }
+        self.refuse_held(CLOSING, |_| true).await;
         let deadline = Instant::now() + WIND_DOWN;
         loop {
             let Slot::Running(session) = &mut self.session else {
@@ -488,13 +502,14 @@ impl Actor {
             let Ok(Some(event)) = timeout_at(deadline, session.next_event()).await else {
                 return;
             };
-            // Nobody gets asked about a tool, or asked Questions, on the
-            // way out.
-            if matches!(
-                event,
-                ClaudeEvent::PermissionRequest(_) | ClaudeEvent::Question(_)
-            ) {
-                continue;
+            match event {
+                ClaudeEvent::PermissionRequest(_) | ClaudeEvent::Question(_) => continue,
+                ClaudeEvent::ToolGate(request) => {
+                    self.refuse_unasked(&request.id, request.tool_use_id, CLOSING)
+                        .await;
+                    continue;
+                }
+                _ => {}
             }
             let ends_turn = matches!(event, ClaudeEvent::Result(_));
             self.on_event(event).await;

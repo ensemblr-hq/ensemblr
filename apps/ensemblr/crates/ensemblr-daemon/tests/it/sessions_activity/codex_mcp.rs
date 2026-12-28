@@ -92,6 +92,23 @@ async fn mcp_hook(bin: &Path, name: &str) -> Output {
         .unwrap()
 }
 
+/// A Codex that takes `onFailure` is told to block a call whose hook can't
+/// run, rather than run it.
+#[tokio::test]
+async fn a_codex_session_asks_codex_to_block_a_call_whose_hook_fails() {
+    let script = CODEX.replace("codex-cli 0.166.0", "codex-cli 0.180.0");
+    let (fixture, daemon, workspace) = world("codex", &script).await;
+    let bin = fixture.temp.path().join("bin");
+
+    mcp_turn(&daemon, workspace, false, PermissionMode::default()).await;
+
+    marked(&bin.join("mcp-turn")).await;
+    let request: Value =
+        serde_json::from_slice(&fs::read(bin.join("mcp-thread")).unwrap()).unwrap();
+    let handler = &request["params"]["config"]["hooks"]["PreToolUse"][0]["hooks"][0];
+    assert_eq!(handler["onFailure"], "block", "{handler}");
+}
+
 #[tokio::test]
 async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
     let look_alike = "mcp__ensemblr__ensemblr_evil__get_workspace";
@@ -124,9 +141,8 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
         let (fixture, daemon, workspace) = world("codex", CODEX).await;
         let session = mcp_turn(&daemon, workspace, plan, mode).await;
         let output = mcp_hook(&fixture.temp.path().join("bin"), name).await;
-        assert!(output.status.success(), "{output:?}");
-        let decision: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert_ne!(String::from_utf8_lossy(&output.stderr).trim(), "");
         let refused = tokio::time::timeout(PATIENCE, async {
             loop {
                 let refused: Vec<_> = entries(&daemon, session)

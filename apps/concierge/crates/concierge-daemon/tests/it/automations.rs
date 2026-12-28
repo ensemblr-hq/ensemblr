@@ -5,6 +5,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::gate::{hook, hooked, turn};
 use crate::support::refused_as;
 use crate::support::started_run;
 use crate::support::welcomed;
@@ -864,4 +865,30 @@ async fn runs_are_listed_newest_first_and_up_to_the_limit() {
     started.reverse();
     let ids: Vec<_> = listed.iter().map(|run| run.id).collect();
     assert_eq!(ids, started[..2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_nobody_watches_waits_at_the_hook_for_the_user() {
+    let scenario = turn(&[hook(
+        1,
+        "Write",
+        &serde_json::json!({"file_path": "/tmp/a"}),
+    )]);
+    let harness = Harness::start(&format!("{HANDSHAKE}{scenario}"));
+    let client = harness.client().await;
+    let mut tidy = spec("Tidy", TriggerSpec::LoginOrWake);
+    tidy.approval_mode = ApprovalMode::Ask;
+    let automation = client.create_automation(tidy).await.unwrap().id;
+
+    let task = started_run(&client, automation).await.task;
+    eventually(|| !harness.notices.notices().is_empty()).await;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    assert_eq!(subscription.state().prompts.len(), 1);
+    client
+        .answer_permission(task, "hook-1", PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(hooked(&harness, 1), "continue");
 }

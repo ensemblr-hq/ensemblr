@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, Grants};
+use concierge_core::{AccessLevel, ApprovalMode, Grants};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TurnOutcome,
@@ -150,16 +150,25 @@ impl Actor {
         Ok(())
     }
 
+    /// Answers the prompt `request` with `answer`. Allowing a delete for the
+    /// rest of the Task lets the same delete waiting in another prompt go
+    /// ahead too.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a request that doesn't wait, an answer it doesn't offer, a
+    /// `claude` that can't be told, or while another Task's Computer use
+    /// session runs, whose pointer could answer this Task's prompt in the app
+    /// (ADR 0022).
     pub(super) async fn answer(
         &mut self,
         request: &str,
         answer: PermissionAnswer,
     ) -> Result<(), Failure> {
-        // While another Task's Computer use session runs, Claude's pointer
-        // could answer this Task's prompt in the app (ADR 0022).
         self.shared
             .computer_use
             .refuse_permission_answer(self.task.id())?;
+        self.refuse_unanswered().await;
         let (decision, resolution) = match answer {
             PermissionAnswer::Allow => (PermissionDecision::allow(), Resolution::Allowed),
             PermissionAnswer::AllowForTask => {
@@ -174,7 +183,6 @@ impl Actor {
             ),
         };
         self.conclude(request, decision, resolution).await?;
-        // The same delete waiting in another prompt goes ahead too.
         if resolution == Resolution::AllowedForTask {
             self.decide_waiting_again().await;
         }
@@ -182,14 +190,15 @@ impl Actor {
     }
 
     /// Fails unless the prompt `request` waits and offers "Allow for the
-    /// rest of this Task".
+    /// rest of this Task", which only the Approval mode Auto does.
     fn offers_allow_for_task(&self, request: &str) -> Result<(), Failure> {
         let waiting = self
             .prompts
             .iter()
             .find(|waiting| waiting.prompt.request == request);
+        let auto = self.task.approval_mode() == ApprovalMode::Auto;
         match waiting {
-            Some(waiting) if waiting.prompt.allow_for_task.is_none() => Err(Failure::new(
+            Some(waiting) if !auto || waiting.prompt.allow_for_task.is_none() => Err(Failure::new(
                 FailureKind::InvalidRequest,
                 format!(
                     "Permission request {request} doesn't offer to allow it for the rest of \

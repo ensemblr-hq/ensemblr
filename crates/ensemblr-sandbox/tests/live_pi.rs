@@ -160,7 +160,10 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
     let id = session_id();
     let root = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(root.path()).unwrap();
-    let places = places(&root, &id);
+    let places = Places {
+        harness_program: Some(pi.clone()),
+        ..places(&root, &id)
+    };
     let _remove = Remove(places.pi_session.clone().unwrap());
     let (session, extension, scratch) = (
         places.pi_session.clone().unwrap(),

@@ -2,12 +2,16 @@
 //! asks the user and says why. History keeps each prompt once it ends
 //! (ADR 0084).
 
+use std::collections::HashSet;
+
 use concierge_core::{ApprovalMode, AskReason, Decision};
 use concierge_event::TaskActivity;
 use concierge_protocol::{Failure, FailureKind, Resolution, Update};
 use ensemblr_harness::{PermissionDecision, PermissionRequest, PermissionRequestId};
 use serde_json::Value;
+use tokio::time::Instant;
 
+use super::gate::{Allowance, UNANSWERED};
 use super::{Actor, Slot, Waiting, describe};
 use crate::connectors::{ENSEMBLR_SETTINGS_TOOL, pi::named_server};
 use crate::task::approval::{self, Context};
@@ -46,10 +50,17 @@ struct Asked {
 impl Actor {
     /// Decides about `request` as the Task's Approval mode, Access level
     /// and Connectors say: it goes ahead, it is refused, or it asks.
-    pub(super) async fn decide_permission(&mut self, request: PermissionRequest) {
-        // A Pi call that reads the resources of a Connector that is Off for
-        // the Task names it in an argument, so `on_permission` can't tell
-        // by the tool's name (ADR 0056, 0089).
+    /// `held_until` is set for the hook's call. A permission request for a
+    /// call the hook let go on goes ahead without being judged again.
+    ///
+    /// A Pi call that reads the resources of a Connector that is Off for the
+    /// Task names it in an argument, so `on_permission` can't tell by the
+    /// tool's name, and it is refused here (ADR 0056, 0089).
+    pub(super) async fn decide_permission(
+        &mut self,
+        request: PermissionRequest,
+        held_until: Option<Instant>,
+    ) {
         if let Some(name) = self
             .connectors
             .turned_off_for_resources(&request.tool_name, &request.input)
@@ -67,33 +78,44 @@ impl Actor {
                 .await;
             return;
         }
+        if held_until.is_none() && self.take_allowance(&request) {
+            self.allow(&request.id).await;
+            return;
+        }
         match self.rule(&request.tool_name, &request.input) {
-            Ruling::GoAhead => {
-                if let Err(failure) = approve_ensemblr_settings(
-                    self.ensemblr.as_deref(),
-                    &request.tool_name,
-                    &request.input,
-                )
-                .await
-                {
-                    tracing::warn!(task = %self.task.id(), %failure, "couldn't authorize Ensemblr's settings change");
-                    self.refuse_unasked(&request.id, request.tool_use_id, SETTINGS_NOT_APPROVED)
-                        .await;
-                    return;
-                }
-                if let Slot::Running(session) = &mut self.session
-                    && let Err(error) = session
-                        .answer_permission(&request.id, PermissionDecision::allow())
-                        .await
-                {
-                    tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't allow a tool call");
-                }
-            }
+            Ruling::GoAhead => self.go_ahead(request, held_until.is_some()).await,
             Ruling::Refuse => {
                 self.refuse_unasked(&request.id, request.tool_use_id, REFUSED_IN_NEVER_ASK)
                     .await;
             }
-            Ruling::Ask(asked) => self.ask(request, asked),
+            Ruling::Ask(asked) => self.ask(request, asked, held_until),
+        }
+    }
+
+    /// Lets `request` go ahead without asking, and for the hook's call
+    /// remembers that it did.
+    async fn go_ahead(&mut self, request: PermissionRequest, hook: bool) {
+        if let Err(failure) =
+            approve_ensemblr_settings(self.ensemblr.as_deref(), &request.tool_name, &request.input)
+                .await
+        {
+            tracing::warn!(task = %self.task.id(), %failure, "couldn't authorize Ensemblr's settings change");
+            self.refuse_unasked(&request.id, request.tool_use_id, SETTINGS_NOT_APPROVED)
+                .await;
+            return;
+        }
+        if self.allow(&request.id).await
+            && hook
+            && let Some(call) = request.tool_use_id
+        {
+            let allowance = Allowance {
+                agent: request.agent_id,
+                tool: request.tool_name,
+                input: request.input,
+                asked: false,
+                covered: HashSet::new(),
+            };
+            self.allowances.insert(call, allowance);
         }
     }
 
@@ -119,8 +141,9 @@ impl Actor {
         }
     }
 
-    /// Raises `request` for a client to answer.
-    fn ask(&mut self, request: PermissionRequest, asked: Asked) {
+    /// Raises `request` for a client to answer, as `asked` says why.
+    /// `held_until` is set for the hook's call.
+    fn ask(&mut self, request: PermissionRequest, asked: Asked, held_until: Option<Instant>) {
         let watched = self.has_subscribers();
         let prompt = record::permissions::prompt(
             &request,
@@ -140,6 +163,7 @@ impl Actor {
             agent: request.agent_id,
             subagent,
             deleter: asked.deleter,
+            held_until,
         });
         self.broadcast(&Update::PermissionRequested {
             prompt: prompt.clone(),
@@ -150,7 +174,9 @@ impl Actor {
         }
     }
 
-    /// What approval rules about a call of `tool` with `input` now.
+    /// What approval rules about a call of `tool` with `input` now. A
+    /// Connector set to Ask first asks whatever the Approval mode, Never ask
+    /// included (ADR 0056).
     fn rule(&self, tool: &str, input: &Value) -> Ruling {
         let scratch = self.shared.layout.scratch(self.task.id());
         let home = self.shared.layout.home();
@@ -161,8 +187,6 @@ impl Actor {
             allowed: &self.allowed_for_task,
         };
         let sorted = approval::sort(tool, input, &context);
-        // A Connector set to Ask first asks whatever the Approval mode,
-        // Never ask included (ADR 0056).
         if let Some(name) = self
             .connectors
             .asks_first(tool)
@@ -176,11 +200,11 @@ impl Actor {
             });
         }
         let mode = self.task.approval_mode();
-        match mode.decide(approval::action(
-            tool,
-            sorted.kind,
-            self.task.access().level(),
-        )) {
+        let level = self.task.access().level();
+        let reach = self
+            .launched_level
+            .map_or(level, |launched| launched.min(level));
+        match mode.decide(approval::action(tool, sorted.kind, reach)) {
             Decision::GoAhead => Ruling::GoAhead,
             Decision::Refuse => Ruling::Refuse,
             Decision::Ask(why) => {
@@ -201,8 +225,9 @@ impl Actor {
     /// Decides again about every request that waits, now that the Approval
     /// mode changed or the user allowed a delete for the rest of the Task:
     /// what goes ahead now is allowed, what Never ask refuses is refused,
-    /// and the rest keeps waiting.
+    /// and the rest keeps waiting, its card brought up to date.
     pub(super) async fn decide_waiting_again(&mut self) {
+        self.refuse_unanswered().await;
         let rulings: Vec<(String, Ruling)> = self
             .prompts
             .iter()
@@ -218,7 +243,10 @@ impl Actor {
                     PermissionDecision::deny(REFUSED_IN_NEVER_ASK),
                     Resolution::Denied,
                 ),
-                Ruling::Ask(_) => continue,
+                Ruling::Ask(asked) => {
+                    self.refresh_prompt(&request, asked);
+                    continue;
+                }
             };
             if let Err(failure) = self.conclude(&request, decision, resolution).await {
                 tracing::warn!(task = %self.task.id(), %failure, "couldn't settle a waiting request again");
@@ -226,8 +254,34 @@ impl Actor {
         }
     }
 
+    /// Brings the card of the waiting `request` up to date with what `asked`
+    /// says about it now, such as whether it offers to allow a delete for the
+    /// rest of the Task, and tells clients when that changes it.
+    fn refresh_prompt(&mut self, request: &str, asked: Asked) {
+        let Some(waiting) = self
+            .prompts
+            .iter_mut()
+            .find(|waiting| waiting.prompt.request == request)
+        else {
+            return;
+        };
+        let prompt = record::permissions::ruled(
+            waiting.prompt.clone(),
+            asked.why,
+            asked.trigger.as_deref(),
+            asked.allow_for_task,
+        );
+        if prompt == waiting.prompt {
+            return;
+        }
+        waiting.deleter = asked.deleter;
+        waiting.prompt = prompt.clone();
+        self.broadcast(&Update::PermissionRequested { prompt });
+    }
+
     /// Passes `decision` on `request` to Claude, and ends its prompt as
-    /// `resolution`: clients hear it, and history keeps it.
+    /// `resolution`: clients hear it, and history keeps it. An allow for a
+    /// call whose hold is over is a refusal instead.
     pub(super) async fn conclude(
         &mut self,
         request: &str,
@@ -256,10 +310,16 @@ impl Actor {
             let input = waiting.input.clone();
             approve_ensemblr_settings(self.ensemblr.as_deref(), &tool, &input).await?;
         }
+        let held_until = self
+            .prompts
+            .get(index)
+            .and_then(|waiting| waiting.held_until);
+        let (decision, resolution) = within_hold(held_until, Instant::now(), decision, resolution);
         let Slot::Running(session) = &mut self.session else {
             return Err(unknown());
         };
         let waiting = self.prompts.remove(index);
+        let allows = matches!(&decision, PermissionDecision::Allow { .. });
         if let Err(error) = session.answer_permission(&waiting.id, decision).await {
             self.prompt_ended(waiting, Resolution::Withdrawn).await;
             return Err(match error {
@@ -276,6 +336,19 @@ impl Actor {
         }
         if resolution == Resolution::Denied {
             self.refused.extend(waiting.call.clone());
+        }
+        if allows
+            && waiting.held_until.is_some()
+            && let Some(call) = waiting.call.clone()
+        {
+            let allowance = Allowance {
+                agent: waiting.agent.clone(),
+                tool: waiting.prompt.tool.clone(),
+                input: waiting.input.clone(),
+                asked: true,
+                covered: HashSet::new(),
+            };
+            self.allowances.insert(call, allowance);
         }
         if resolution == Resolution::AllowedForTask
             && let Some(deleter) = waiting.prompt.allow_for_task.clone()
@@ -353,11 +426,52 @@ pub(super) fn asks_less(mode: ApprovalMode, current: ApprovalMode) -> bool {
     rank(mode) > rank(current)
 }
 
+/// What becomes of `decision`, ending as `resolution`, on a call whose hook
+/// is held until `held_until`, at `now`: an allow that comes past it is
+/// refused, as the timer refuses the call, since the Harness may have given
+/// up on the hook.
+fn within_hold(
+    held_until: Option<Instant>,
+    now: Instant,
+    decision: PermissionDecision,
+    resolution: Resolution,
+) -> (PermissionDecision, Resolution) {
+    let overdue = held_until.is_some_and(|until| until <= now);
+    if overdue && matches!(decision, PermissionDecision::Allow { .. }) {
+        (PermissionDecision::deny(UNANSWERED), Resolution::Denied)
+    } else {
+        (decision, resolution)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use concierge_core::ApprovalMode;
+    use std::time::Duration;
 
-    use super::asks_less;
+    use concierge_core::ApprovalMode;
+    use concierge_protocol::Resolution;
+    use ensemblr_harness::PermissionDecision;
+    use tokio::time::Instant;
+
+    use super::{asks_less, within_hold};
+
+    #[test]
+    fn an_allow_past_the_hold_of_its_call_is_a_refusal() {
+        let now = Instant::now();
+        let minute = Duration::from_secs(60);
+        let allow = || (PermissionDecision::allow(), Resolution::Allowed);
+
+        for (held_until, ends_as) in [
+            (None, Resolution::Allowed),
+            (Some(now + minute), Resolution::Allowed),
+            (Some(now), Resolution::Denied),
+        ] {
+            let (decision, resolution) = allow();
+            let (_, resolution) = within_hold(held_until, now, decision, resolution);
+
+            assert_eq!(resolution, ends_as, "{held_until:?}");
+        }
+    }
 
     #[test]
     fn only_a_mode_further_along_asks_less() {

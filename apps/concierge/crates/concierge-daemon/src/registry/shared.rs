@@ -65,6 +65,7 @@ impl Shared {
             ensemblr: crate::ensemblr::Bridge::default(),
             media: crate::media::Fetches::default(),
             chat_idle: crate::config::CHAT_IDLE,
+            tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
         }
     }
 

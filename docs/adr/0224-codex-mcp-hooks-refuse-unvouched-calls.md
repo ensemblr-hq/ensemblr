@@ -17,8 +17,9 @@ start. The old `Bash` hook failed the same check on 0.163.0. Both apps now
 name 0.166.0 as their oldest supported Codex, and Ensemblr's error says so.
 We checked this with real binaries, without an account or a turn. On
 0.166.0, 0.167.0 and 0.172.0, `hooks/list` reports the hook as enabled and
-trusted, with the same hash we compute. Older versions can still run in
-Concierge, which doesn't use the hook and marks them as outdated.
+trusted, with the same hash we compute. Concierge used the hook for no
+Task then; since [ADR 0299](0299-the-task-decides-about-a-tool-call-before-the-harness-runs-it.md)
+it does, and a Task refuses an older Codex too.
 
 The hook sends an ordinary MCP call to the gate as an unvouched tool.
 Codex reports a normalized model name, which has no authority to select a
@@ -76,9 +77,11 @@ daemon. Approval required can ask only when Codex sends a request.
 
 Codex's configured MCP hooks and the client-only `mcpServer/tool/call`
 RPC have their own dispatch. Neither app calls that RPC. Concierge
-shares the prompt overrides and leaves `gate_tool_calls` off. Calls
-without a daemon approval request can still miss its Approval mode, and
-its OS sandbox still applies below Full access. [Hook executor][hooks] ·
+shares the prompt overrides and, since ADR 0299, turns
+`gate_tool_calls` on. Its hook lets an MCP call go on unjudged and the
+Task decides when Codex asks, so calls without a daemon approval request
+can still miss the Approval mode. Its OS sandbox still applies below Full
+access. [Hook executor][hooks] ·
 [Client RPC][rpc]
 
 [163]: https://github.com/openai/codex/blob/rust-v0.163.0/codex-rs/core/src/tools/registry.rs#L701

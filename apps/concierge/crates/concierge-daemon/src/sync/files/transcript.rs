@@ -264,7 +264,8 @@ enum Parts {
 }
 
 /// Sends the bytes of the transcript at `path` from `range.0` up to
-/// `range.1`, as one blob, or as one for each piece that fits under `limit`.
+/// `range.1`, as one blob, or as one for each piece that fits under `limit`
+/// once encrypted.
 /// Nothing is recorded: the parts are all on the server or none is reported.
 async fn send_parts(
     shared: &Shared,
@@ -275,7 +276,6 @@ async fn send_parts(
 ) -> Result<Parts, FilesError> {
     let ranges = {
         let target = path.to_owned();
-        // Each piece is cut to fit once encrypted.
         let plain = blobs::plain_limit(limit);
         disk::blocking(move || pieces(&target, range.0, range.1, plain))
             .await?
@@ -301,7 +301,8 @@ async fn send_parts(
         let outgoing = Outgoing {
             hash,
             size,
-            path: copy,
+            relative: copy.strip_prefix(&directory).unwrap_or(&copy).to_owned(),
+            root: directory.clone(),
         };
         match blobs::send_sealed_one(server, limit, shared.layout.data(), outgoing).await? {
             Sealed::Stored(seal) => sent.push(BlobRef {

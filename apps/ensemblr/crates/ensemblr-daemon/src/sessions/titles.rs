@@ -138,7 +138,9 @@ fn own(shared: &Shared, session: SessionId) -> Option<Ask> {
     })
 }
 
-/// Asks `ask`'s model for a title from `prompt`.
+/// Asks `ask`'s model for a title from `prompt`. Every tool call reaches the
+/// gate, which [`run`] refuses, and a Codex whose hook can't run isn't
+/// asked.
 async fn ask_once(shared: &Shared, ask: &Ask, prompt: &str) -> Result<String, String> {
     let backend = shared
         .sessions
@@ -150,8 +152,8 @@ async fn ask_once(shared: &Shared, ask: &Ask, prompt: &str) -> Result<String, St
         model: ask.model.clone(),
         effort: ask.thinking,
         environment: super::harnesses::without_inherited_ensemblr(),
-        // Every call reaches the gate, which `answer` then refuses.
         gate_tool_calls: true,
+        gate_fails_closed: true,
         ..SpawnSettings::new(&folder)
     };
     let answer = tokio::time::timeout(ASK_TIMEOUT, run(&backend, &settings, &folder, prompt))

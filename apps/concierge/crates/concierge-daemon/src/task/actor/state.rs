@@ -15,6 +15,7 @@ use concierge_protocol::{
 
 use concierge_store::SealedKey;
 
+use super::gate::WITHDRAWN;
 use super::{Actor, Waiting, describe};
 use crate::config::RUN_IDLE;
 use crate::connection::ConnectionId;
@@ -266,11 +267,11 @@ impl Actor {
         }
     }
 
-    /// Withdraws every waiting request and Question. The caller settles the
-    /// status.
+    /// Withdraws every request and Question that waits. The caller settles
+    /// the status.
     pub(super) async fn withdraw_prompts(&mut self) {
         let prompts = mem::take(&mut self.prompts);
-        self.withdraw(prompts).await;
+        self.withdraw(prompts, WITHDRAWN).await;
         self.withdraw_questions();
     }
 
@@ -288,7 +289,7 @@ impl Actor {
                     .is_some_and(|agent| subagents.runs_as(agent))
             });
         self.prompts = kept;
-        self.withdraw(ended).await;
+        self.withdraw(ended, WITHDRAWN).await;
         self.withdraw_questions();
     }
 
@@ -304,13 +305,15 @@ impl Actor {
                     .is_some_and(|agent| agents.contains(&agent))
             });
         self.prompts = kept;
-        self.withdraw(ended).await;
+        self.withdraw(ended, WITHDRAWN).await;
     }
 
-    /// Tells clients `prompts` were withdrawn, and history keeps them.
-    async fn withdraw(&mut self, prompts: Vec<Waiting>) {
+    /// Tells clients `prompts` were withdrawn, and history keeps them. A
+    /// call the hook still holds is refused first, with `message`.
+    pub(super) async fn withdraw(&mut self, prompts: Vec<Waiting>, message: &str) {
         let mut asked = Vec::with_capacity(prompts.len());
         for waiting in prompts {
+            self.release_hook(&waiting, message).await;
             asked.push(self.permission_asked(&waiting, Resolution::Withdrawn));
             self.broadcast(&Update::PermissionResolved {
                 request: waiting.prompt.request,

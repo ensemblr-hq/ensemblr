@@ -14,7 +14,7 @@ An Automation is a Task definition plus a Trigger. Each Run starts with:
 - an Access level, an Approval mode and Grants;
 - the Connectors you allowed or turned off for it (see [Connectors](connectors.md)).
 
-A new Automation starts at the **Folder access** Access level and the **Ask** Approval mode, so a Run works in its Folders, with a limited network, and asks before it writes. Nobody watches a Run, so raise the level only when the prompt needs it. See [Access levels and Grants](access.md) for what each level allows. Automations keep their own settings and don't follow the defaults you set for new Tasks.
+A new Automation starts at the **Folder access** Access level and the **Ask** Approval mode, so a Run works in its Folders, with a limited network, and asks before it writes or runs a command. Nobody watches a Run, so raise the level only when the prompt needs it. See [Access levels and Grants](access.md) for what each level allows. Automations keep their own settings and don't follow the defaults you set for new Tasks.
 
 ![The Access level menu of an Automation, open with Folder access ticked, under its Project and Folders](images/automations-access-menu.png)
 
@@ -240,11 +240,13 @@ Open the **Runs** tab for the **Run history**. Each row shows a status chip, the
 | Status | Meaning |
 | --- | --- |
 | **Running** | The Task is working or between turns. |
-| **Awaiting approval** | The Task waits for you to approve an action (Approval mode Ask). |
+| **Awaiting approval** | The Task waits for you to approve an action (Approval mode Ask or Auto, or a Connector set to Ask first). |
 | **Awaiting answer** | The Task waits for you to answer Claude's Questions. |
 | **Completed** | Claude finished the Task's first turn. |
 | **Failed** | The first turn ended in an error. |
 | **Interrupted** | The turn was cut short: you stopped it, or the daemon went down while it ran. |
+
+A Run in **Ask** or **Auto** can stop to ask even where your own Claude Code or Codex rules allow the call. A Codex Run at Sandboxed asks about every command in **Auto**, and a Connector set to **Ask first** asks in **Never ask** too. Open the Run to answer. A Claude Code shell command, write or MCP call, or a Codex shell command, that nobody answers within 23 hours is refused, and the agent can go on without it. Other calls, such as a Codex patch, wait until you answer.
 
 A Run stays in the history after you delete its Task. It then reads **Task deleted** and opens nothing. A Run also stays after you delete its Automation. Deleting a Run's Task shows **This Task is a Run of …. Run history keeps the Run, without its conversation.**
 

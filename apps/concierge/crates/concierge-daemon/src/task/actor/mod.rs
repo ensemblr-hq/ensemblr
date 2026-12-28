@@ -5,7 +5,7 @@
 //! changes the Folders, `filing` titles, pins and moves the Task,
 //! `widening` decides whether a change to what it can do waits for the turn
 //! or stops it, `session` starts and stops `claude`, `events` reads what it
-//! says, `connectors`
+//! says, `gate` decides about the calls its hook asks about, `connectors`
 //! asks it about its MCP servers, `subagents` follows the Subagents Claude
 //! starts, `state` records it and tells subscribers, `cut_off` keeps
 //! what a crash would cut off, and `remote` follows what the Account's other
@@ -26,6 +26,7 @@ mod cut_off;
 mod events;
 mod filing;
 mod folders;
+mod gate;
 mod harness;
 mod held;
 mod lease;
@@ -41,7 +42,7 @@ mod subagents;
 mod thinking;
 mod widening;
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::future::pending;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -49,7 +50,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use concierge_core::{RunId, Task, ThinkingLevel};
+use concierge_core::{AccessLevel, RunId, Task, ThinkingLevel};
 use concierge_event::Hlc;
 use concierge_protocol::{
     ClaudeOptions, EntryId, PermissionPrompt, QuestionPrompt, TaskStatus, WaitingChange,
@@ -83,6 +84,7 @@ use context_window::ContextWindowMeter;
 use cut_off::OpenCall;
 use ensemblr_base::describe;
 use filing::{Titling, next_title};
+use gate::Allowance;
 use held::Held;
 use lease::{Parking, Uploads};
 use remote::Reload;
@@ -189,6 +191,7 @@ fn prepare_actor(
             &shared.offered_by(initial.task.harness()).models(),
         )
     });
+    let launched_level = initial.warm.as_ref().map(|_| AccessLevel::FullAccess);
     let (session, working_directory, unused_until, launched_model, effort, connectors) =
         match initial.warm {
             Some(warm) => (
@@ -245,6 +248,7 @@ fn prepare_actor(
         working_directory,
         unused_until,
         idle_stop,
+        launched_level,
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
@@ -262,6 +266,7 @@ fn prepare_actor(
         subagents: Subagents::default(),
         answers: Answers::default(),
         prompts: Vec::new(),
+        allowances: HashMap::new(),
         allowed_for_task: initial.allowed_for_task,
         company: Company::new(initial.sharing, initial.senders),
         refused: HashSet::new(),
@@ -333,6 +338,8 @@ struct Started {
     model: Option<String>,
     /// The thinking level it was started with, `None` for the default.
     effort: Option<ThinkingLevel>,
+    /// The Access level it was started at.
+    level: AccessLevel,
 }
 
 /// The turn Claude is on, and the messages it hasn't taken yet.
@@ -487,6 +494,9 @@ struct Waiting {
     /// For a permanent delete, what deletes, whether or not the prompt
     /// offers to allow it for the rest of the Task.
     deleter: Option<String>,
+    /// For a call the hook holds, when it is refused unanswered. `None` for a
+    /// permission request, which waits as long as it takes.
+    held_until: Option<Instant>,
 }
 
 /// Questions waiting for a client.
@@ -572,6 +582,9 @@ struct Actor {
     /// How long the running Harness lasts once the Task has nothing to do:
     /// none after a Run's turn, the Chat's idle time after any other.
     idle_stop: Duration,
+    /// The Access level the running Harness was started at. A higher one
+    /// the Task took since reaches nothing until it starts again.
+    launched_level: Option<AccessLevel>,
     /// The sandbox the running `claude` is in, and the proxy it reaches
     /// the network through. Dropped once that `claude` has stopped.
     sandbox: Option<Sandboxed>,
@@ -611,6 +624,9 @@ struct Actor {
     /// The answer being streamed, and those before it.
     answers: Answers,
     prompts: Vec<Waiting>,
+    /// The calls the hook let go on, by their id, until the permission
+    /// request that may repeat one, its result, or its turn's end.
+    allowances: HashMap<String, Allowance>,
     /// What the user allowed to delete for the rest of the Task: deleting
     /// programs and MCP tools, by the names approval gives them.
     allowed_for_task: BTreeSet<String>,
@@ -642,6 +658,7 @@ impl Actor {
     async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
         let mut updates = self.shared.updates.worker.subscribe();
         loop {
+            let hold_expires = self.hold_expires();
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => {
@@ -659,6 +676,7 @@ impl Actor {
                 () = wait_until(self.company.typing_expires()) => self.typing_expired(),
                 prepared = next_prepared(&mut self.preparing) => self.prepared(prepared).await,
                 () = wait_until(self.unused_until) => self.release_unused().await,
+                () = wait_until(hold_expires) => self.refuse_unanswered().await,
                 () = wait_until(self.turn.stop_by) => self.stop_overdue().await,
                 () = wait_until(self.subagents.stop_by) => self.subagents_overdue().await,
                 () = wait_until(self.subagents.reports_by) => self.reports_overdue().await,

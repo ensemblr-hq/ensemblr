@@ -210,6 +210,19 @@ fn a_resolved_permission_request_leaves_the_waiting_ones() {
 }
 
 #[test]
+fn a_permission_request_sent_again_replaces_its_card() {
+    let mut timeline = Timeline::new(Vec::new(), &state(None, vec![prompt("r1")]));
+    let mut judged_again = prompt("r1");
+    judged_again.allow_for_task = Some("rm".to_owned());
+
+    timeline.apply(Update::PermissionRequested {
+        prompt: judged_again.clone(),
+    });
+
+    assert_eq!(timeline.prompts(), [judged_again]);
+}
+
+#[test]
 fn outputs_list_each_file_once() {
     let mut timeline = Timeline::default();
     for (sequence, path) in [(1, "a.md"), (2, "b.md"), (3, "a.md")] {
