@@ -12,9 +12,9 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AccessLevel {
     /// Files only in the Task's Scratch and, in a Project, that Project's own
-    /// directory. Running commands isn't part of this level. Web search works
-    /// only where the model's provider runs it. No page opens from the user's
-    /// computer.
+    /// directory and Memory. Running commands isn't part of this level. Web
+    /// search works only where the model's provider runs it. No page opens from
+    /// the user's computer.
     Sandboxed,
     /// A contained shell and the Task's attached Folders. Network goes
     /// through an allowlist.

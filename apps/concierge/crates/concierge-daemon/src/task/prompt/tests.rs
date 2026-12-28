@@ -583,7 +583,7 @@ fn each_harness_is_told_what_its_level_reaches() {
         (
             AccessLevel::Sandboxed,
             "The Task reaches files only in the Scratch and, in a Project, that Project's own \
-             directory. Running commands isn't part of this level. Web search works only where \
+             directory and Memory. Running commands isn't part of this level. Web search works only where \
              the model's provider runs it. Opening a page from this computer fails because of \
              the sandbox. That doesn't mean the site is down.",
         ),
