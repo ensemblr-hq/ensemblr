@@ -695,8 +695,8 @@ pub(crate) mod environment {
     pub(crate) const BAD_NAME: Msg = msg("settings-rows-environment-bad-name");
     /// A name already in the list.
     pub(crate) const ALREADY_SET: Msg = msg("settings-rows-environment-already-set");
-    /// A secret, until phase 14's keyring.
-    pub(crate) const SECRET_WAITS: Msg = msg("settings-rows-environment-secret-waits");
+    /// A secret: it belongs in Settings > Secrets, as a Secret row.
+    pub(crate) const SECRET_REFUSED: Msg = msg("settings-rows-environment-secret-refused");
     /// A name Ensemblr sets.
     pub(crate) const RESERVED_NAME: Msg = msg("settings-rows-environment-reserved-name");
     /// The disclosure.

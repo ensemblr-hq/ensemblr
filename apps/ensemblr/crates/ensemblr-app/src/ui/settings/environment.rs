@@ -120,7 +120,7 @@ fn refusal(name: &str, existing: &Map<String, Value>) -> Option<&'static str> {
     if !is_variable_name(name) {
         Some(words::BAD_NAME.get())
     } else if is_secret(name) {
-        Some(words::SECRET_WAITS.get())
+        Some(words::SECRET_REFUSED.get())
     } else if RESERVED.contains(&name) {
         Some(words::RESERVED_NAME.get())
     } else if existing.contains_key(name) {
@@ -524,6 +524,20 @@ mod tests {
     }
 
     #[test]
+    fn each_refused_name_says_why() {
+        let existing = Map::from_iter([("DEBUG".to_owned(), json!("1"))]);
+        let cases = [
+            ("API_TOKEN", words::SECRET_REFUSED),
+            ("1X", words::BAD_NAME),
+            (super::RESERVED[0], words::RESERVED_NAME),
+            ("DEBUG", words::ALREADY_SET),
+        ];
+        for (name, said) in cases {
+            assert_eq!(refusal(name, &existing), Some(said.get()), "{name}");
+        }
+    }
+
+    #[test]
     fn a_secret_name_is_kept_out_of_the_file() {
         assert!(is_secret("GITHUB_TOKEN"));
         assert!(is_secret("OPENAI_API_KEY"));
@@ -629,6 +643,32 @@ mod tests {
             "off",
             "a saved field follows the file"
         );
+    }
+
+    #[gpui::test]
+    fn adding_a_secret_name_saves_nothing(cx: &mut TestAppContext) {
+        let (config, pane, cx) = open(cx);
+        cx.update(|window, cx| {
+            pane.update(cx, |pane, cx| {
+                pane.name
+                    .update(cx, |field, cx| field.set_value("API_TOKEN", window, cx));
+                pane.value
+                    .update(cx, |field, cx| field.set_value("made-up", window, cx));
+                pane.add(cx);
+            });
+        });
+        cx.run_until_parked();
+
+        pane.read_with(cx, |pane, _| {
+            assert_eq!(pane.refused, Some(words::SECRET_REFUSED.get()));
+            assert_eq!(pane.adding, None);
+        });
+        cx.update(|_, cx| {
+            assert_eq!(
+                super::variables(&config, cx),
+                Map::from_iter([("DEBUG".to_owned(), json!("1"))])
+            );
+        });
     }
 
     #[gpui::test]

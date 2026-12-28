@@ -37,7 +37,7 @@ settings-rows-pane-experimental = 仍在开发中的功能。
 settings-rows-pane-repo-environment = 此项目的共享变量和个人变量。
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = 此项目的智能体可用的机密。
+settings-rows-pane-repo-secrets = 此项目的终端、脚本和计算队列作业可用的机密。
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = 选择哪些 Linear 和 Kaneo 事项属于此仓库。看板的待办和“新建工作区”只显示这些事项。
@@ -387,8 +387,8 @@ settings-rows-environment-bad-name = 名称只能包含字母、数字和下划�
 # A name already in the list.
 settings-rows-environment-already-set = 此变量已存在。请在其所在行修改值。
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = 此值像是机密。机密应保存在密钥环中，而不是 config.json；密钥环可用后即可添加。
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = 此值像是机密，机密不能写入 config.json。请在项目设置的“机密”中，将它添加到“机密条目”。
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Ensemblr 会在每个工作区中设置此变量。

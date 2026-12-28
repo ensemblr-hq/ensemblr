@@ -37,7 +37,7 @@ settings-rows-pane-experimental = 개발 중인 기능이에요.
 settings-rows-pane-repo-environment = 이 프로젝트의 공유 변수와 개인 변수예요.
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = 이 프로젝트의 에이전트에 전달할 시크릿이에요.
+settings-rows-pane-repo-secrets = 이 프로젝트의 터미널, 스크립트, 실행 대기열 작업에 전달할 시크릿이에요.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = 이 저장소에 속하는 Linear와 Kaneo 이슈를 고르세요. 보드의 백로그와 ‘새 워크스페이스’에는 그 이슈만 표시돼요.
@@ -388,8 +388,8 @@ settings-rows-environment-bad-name = 이름에는 문자, 숫자, 밑줄만 쓸 
 # A name already in the list.
 settings-rows-environment-already-set = 이미 설정된 변수예요. 해당 항목에서 값을 바꾸세요.
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = 시크릿으로 보여요. 시크릿은 config.json이 아니라 키링에 저장해요. 키링에 저장하는 기능이 준비되면 추가할 수 있어요.
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = 시크릿으로 보여요. 시크릿은 config.json에 넣지 않아요. 프로젝트 설정의 ‘시크릿’에서 ‘시크릿 항목’에 추가해 주세요.
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Ensemblr가 모든 워크스페이스에 이 변수를 설정해요.
