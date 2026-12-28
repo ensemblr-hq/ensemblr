@@ -11,7 +11,7 @@
 //! §1.9, §2.8.
 
 mod base_sync;
-mod close_out;
+pub(crate) mod close_out;
 mod gitlab;
 mod preview;
 
@@ -381,12 +381,14 @@ async fn merged(
     let closed = close_out(shared, workspace, number, origin).await;
     let closed = closed.unwrap_or(CloseOut {
         issue: IssueCloseOut::Failed,
+        unconnected: None,
         base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
         archived: false,
     });
     MergeOutcome::Merged {
         number,
         issue: closed.issue,
+        unconnected: closed.unconnected,
         base: closed.base,
         archived: closed.archived,
     }

@@ -86,6 +86,7 @@ async fn a_merge_closes_out_the_card_the_issue_and_the_base_once() {
                 outcome: MergeOutcome::Merged {
                     number: NUMBER,
                     issue: IssueCloseOut::Closed,
+                    unconnected: None,
                     base: LocalBaseSync::FastForwarded,
                     archived: false,
                 }
@@ -136,6 +137,7 @@ async fn an_issue_done_already_is_left_alone() {
             Ok(ReviewResponse::Merged {
                 outcome: MergeOutcome::Merged {
                     issue: IssueCloseOut::AlreadyDone,
+                    unconnected: None,
                     ..
                 }
             })
@@ -244,6 +246,7 @@ async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
             outcome: MergeOutcome::Merged {
                 number: NUMBER,
                 issue: IssueCloseOut::NoLinkedIssue,
+                unconnected: None,
                 base: LocalBaseSync::Disabled,
                 archived: true,
             }

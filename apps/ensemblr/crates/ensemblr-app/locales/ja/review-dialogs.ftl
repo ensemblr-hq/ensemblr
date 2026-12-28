@@ -154,8 +154,14 @@ review-dialogs-issue-closed = 関連する課題をクローズしました。
 # A sentence in the post-merge toast: the linked issue was already done.
 review-dialogs-issue-already-done = 関連する課題はすでに完了していました。
 
-# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
-review-dialogs-issue-deferred = Linear を接続すると、関連する Linear の課題がクローズされます。
+# A sentence in the post-merge toast: the issue stayed open, with no reason on record (an old merge).
+review-dialogs-issue-deferred = 関連する課題はオープンのままです。
+
+# A sentence in the post-merge toast: the Linear issue stayed open because its account isn't connected.
+review-dialogs-issue-unconnected-linear = 関連する Linear の課題はオープンのままです。対応する Linear アカウントが接続されていません。
+
+# A sentence in the post-merge toast: the Kaneo issue stayed open because no account, or more than one, matches it.
+review-dialogs-issue-unconnected-kaneo = 関連する Kaneo の課題はオープンのままです。一致する接続済みの Kaneo アカウントが 1 つに定まりません。
 
 # A sentence in the post-merge toast: the issue couldn't be closed.
 review-dialogs-issue-failed = 関連する課題をクローズできませんでした。理由は Ensemblr のログにあります。

@@ -9,6 +9,8 @@ mod relay;
 mod seam;
 mod work_on_issue;
 
+use crate::review::merge::close_out::unconnected;
+use ensemblr_core::review::merge::UnconnectedTracker;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -735,6 +737,15 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
 
     let elsewhere = linked("org-b", "b-1", "ENG-1", "team-b");
     assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
+    assert_eq!(
+        unconnected(shared, IssueCloseOut::Failed, &elsewhere),
+        Some(UnconnectedTracker::Linear)
+    );
+    assert_eq!(
+        unconnected(shared, IssueCloseOut::Failed, &issue),
+        None,
+        "a close that failed with its account connected is a real failure"
+    );
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),
@@ -744,6 +755,11 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     let bolt = sign_in(shared, &fake, "org-b").await;
     tokens::reconnect(shared, bolt);
     assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
+    assert_eq!(
+        unconnected(shared, IssueCloseOut::Failed, &elsewhere),
+        Some(UnconnectedTracker::Linear),
+        "one to connect again counts as not connected"
+    );
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),

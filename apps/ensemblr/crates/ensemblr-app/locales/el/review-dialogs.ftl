@@ -176,8 +176,14 @@ review-dialogs-issue-closed = Το ζήτημά του έκλεισε.
 # A sentence in the post-merge toast: the linked issue was already done.
 review-dialogs-issue-already-done = Το ζήτημά του ήταν ήδη ολοκληρωμένο.
 
-# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
-review-dialogs-issue-deferred = Το ζήτημά του στο Linear θα κλείσει μόλις συνδεθεί το Linear.
+# A sentence in the post-merge toast: the issue stayed open, with no reason on record (an old merge).
+review-dialogs-issue-deferred = Το ζήτημά του έμεινε ανοιχτό.
+
+# A sentence in the post-merge toast: the Linear issue stayed open because its account isn't connected.
+review-dialogs-issue-unconnected-linear = Το ζήτημά του στο Linear έμεινε ανοιχτό: δεν έχει συνδεθεί λογαριασμός Linear για αυτό.
+
+# A sentence in the post-merge toast: the Kaneo issue stayed open because no account, or more than one, matches it.
+review-dialogs-issue-unconnected-kaneo = Το ζήτημά του στο Kaneo έμεινε ανοιχτό: δεν αντιστοιχεί ακριβώς σε έναν συνδεδεμένο λογαριασμό Kaneo.
 
 # A sentence in the post-merge toast: the issue couldn't be closed.
 review-dialogs-issue-failed = Το ζήτημά του δεν μπόρεσε να κλείσει· το αρχείο καταγραφής του Ensemblr λέει γιατί.

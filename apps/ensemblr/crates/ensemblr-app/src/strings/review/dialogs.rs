@@ -2,7 +2,7 @@
 
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::merge::{
-    BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome,
+    BaseSyncPlan, Blocker, IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome, UnconnectedTracker,
     ProjectMergeMethod,
 };
 use ensemblr_lang::Msg;
@@ -157,6 +157,7 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
         MergeOutcome::Merged {
             number,
             issue,
+            unconnected,
             base,
             archived,
         } => {
@@ -164,7 +165,7 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
                 "review-dialogs-merged",
                 &[forge_arg(forge), ("number", (*number).into())],
             )];
-            said.extend(issue_said(*issue).map(str::to_owned));
+            said.extend(issue_said(*issue, *unconnected).map(str::to_owned));
             said.extend(base_said(base));
             if *archived {
                 said.push(tr("review-dialogs-archive-yes").to_owned());
@@ -175,8 +176,22 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
     }
 }
 
-/// What became of the linked issue, when there was one.
-fn issue_said(issue: IssueCloseOut) -> Option<&'static str> {
+/// What became of the linked `issue`, when there was one: with `unconnected`,
+/// that it stayed open for want of that tracker's account. Returns the
+/// sentence.
+fn issue_said(
+    issue: IssueCloseOut,
+    unconnected: Option<UnconnectedTracker>,
+) -> Option<&'static str> {
+    match unconnected {
+        Some(UnconnectedTracker::Linear) => {
+            return Some(tr("review-dialogs-issue-unconnected-linear"));
+        }
+        Some(UnconnectedTracker::Kaneo) => {
+            return Some(tr("review-dialogs-issue-unconnected-kaneo"));
+        }
+        None => {}
+    }
     match issue {
         IssueCloseOut::NoLinkedIssue => None,
         IssueCloseOut::Closed => Some(tr("review-dialogs-issue-closed")),
@@ -263,7 +278,7 @@ pub(crate) fn discard(tracked: u32, untracked: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, MergeOutcome};
+    use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker};
 
     use super::{discard_body, merged_on};
 
@@ -272,6 +287,7 @@ mod tests {
         let outcome = MergeOutcome::Merged {
             number: 482,
             issue: IssueCloseOut::Closed,
+            unconnected: None,
             base: LocalBaseSync::FastForwarded,
             archived: false,
         };
@@ -288,5 +304,27 @@ mod tests {
             "Reverts 2 files to the last commit and deletes 1 file, which git doesn't track. \
              This can't be undone."
         );
+    }
+
+    #[test]
+    fn a_merge_says_why_its_issue_stayed_open_and_promises_nothing() {
+        let said = |issue, unconnected| {
+            super::merged_on(
+                &MergeOutcome::Merged {
+                    number: 7,
+                    issue,
+                    unconnected,
+                    base: LocalBaseSync::UpToDate,
+                    archived: false,
+                },
+                None,
+            )
+        };
+        let failed = IssueCloseOut::Failed;
+
+        assert!(said(failed, Some(UnconnectedTracker::Linear)).contains("no Linear account"));
+        assert!(said(failed, Some(UnconnectedTracker::Kaneo)).contains("Kaneo account"));
+        assert!(said(failed, None).contains("log says why"));
+        assert!(said(IssueCloseOut::Deferred, None).ends_with("Its issue was left open."));
     }
 }

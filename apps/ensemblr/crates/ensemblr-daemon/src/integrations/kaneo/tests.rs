@@ -645,6 +645,10 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
         Implementation.close_out(shared, &linked).await,
         IssueCloseOut::Failed
     );
+    assert_eq!(
+        crate::review::merge::close_out::unconnected(shared, IssueCloseOut::Failed, &linked),
+        Some(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
+    );
     assert!(
         crate::integrations::linear::tests::notices(&mut received)
             .iter()

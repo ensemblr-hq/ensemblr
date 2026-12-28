@@ -79,6 +79,7 @@ async fn the_close_out_runs_once_under_two_merges_and_a_monitor_observation() {
                 MergeOutcome::Merged {
                     number: NUMBER,
                     issue: IssueCloseOut::Closed,
+                    unconnected: None,
                     base: LocalBaseSync::FastForwarded,
                     archived: false,
                 }

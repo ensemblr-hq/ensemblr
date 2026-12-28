@@ -189,10 +189,24 @@ pub enum IssueCloseOut {
     Closed,
     /// It was done or canceled already, and left alone.
     AlreadyDone,
-    /// Its tracker comes in a later phase (Linear, phase 14).
+    /// Left open without a reason on record. Only old records hold it.
     Deferred,
     /// Completing it failed; the daemon's log says why.
     Failed,
+}
+
+/// The tracker whose missing account left a linked issue open. It stands
+/// beside [`IssueCloseOut::Failed`] rather than being a value of it: a build
+/// without the field still reads the record, and skips one with a value it
+/// doesn't know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnconnectedTracker {
+    /// The issue's Linear organization isn't connected, or has to be
+    /// connected again.
+    Linear,
+    /// No Kaneo account, or more than one, matches the issue.
+    Kaneo,
 }
 
 /// What became of the local Base branch (Ensemblr 0.2 ADR 0086).
@@ -231,6 +245,9 @@ pub enum MergeOutcome {
         number: u64,
         /// The linked issue.
         issue: IssueCloseOut,
+        /// Why `issue` failed, when no account reached it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unconnected: Option<UnconnectedTracker>,
         /// The local Base branch.
         base: LocalBaseSync,
         /// Whether the Workspace was archived.

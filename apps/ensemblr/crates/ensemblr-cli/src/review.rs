@@ -489,10 +489,14 @@ async fn merge(
         MergeOutcome::Merged {
             number,
             issue,
+            unconnected,
             base,
             archived,
         } => format!(
-            "Merged #{number}. Issue: {issue:?}. Base: {base:?}. {}\n",
+            "Merged #{number}. Issue: {issue:?}{}. Base: {base:?}. {}\n",
+            unconnected.map_or(String::new(), |tracker| format!(
+                " (no {tracker:?} account connected for it)"
+            )),
             if archived { "Archived." } else { "Kept." }
         ),
         MergeOutcome::Queued { number } => format!("#{number} is in the merge queue.\n"),

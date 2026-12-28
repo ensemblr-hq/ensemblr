@@ -287,7 +287,7 @@ A Workspace made from a pull request that lives in another repository, such as a
 After a merge, the close-out runs once, whoever merged:
 
 1. The Workspace's card moves to **Done** on the Board.
-2. The linked issue is completed: a GitHub or GitLab issue is closed, and a Linear or Kaneo issue moves to its completed state. If it was already done, it is left alone. If the issue's Linear organization isn't connected on this Machine, the close-out skips it and says so.
+2. The linked issue is completed: a GitHub or GitLab issue is closed, and a Linear or Kaneo issue moves to its completed state. If it was already done, it is left alone. If the issue's Linear organization isn't connected on this Machine, or no single connected Kaneo account matches the issue, it stays open and the message after the merge says so. It isn't closed later.
 3. The local Base branch is fast-forwarded when the **Update the base branch** setting is on (the default). It is left alone when it has commits of its own, is checked out in another worktree, or has no upstream.
 4. The Workspace is archived when **Archive after merge** is on. It is off by default.
 

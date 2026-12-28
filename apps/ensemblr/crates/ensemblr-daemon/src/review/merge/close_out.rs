@@ -8,11 +8,15 @@ use std::sync::Arc;
 
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::events::CloseOut;
-use ensemblr_core::review::merge::{IssueCloseOut, MergeOrigin, linked_issue};
+use ensemblr_core::Tracker;
+use ensemblr_core::review::merge::{
+    IssueCloseOut, LinkedIssue, MergeOrigin, UnconnectedTracker, linked_issue,
+};
 use ensemblr_core::review::settings;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 
 use super::base_sync;
+use crate::integrations::tracker::TrackerAccounts as _;
 use crate::review::forge::facts;
 use crate::review::records;
 use crate::shared::Shared;
@@ -31,6 +35,7 @@ pub(super) async fn run(
             tracing::warn!(%workspace, %failure, "couldn't close out a merge");
             return CloseOut {
                 issue: IssueCloseOut::Failed,
+                unconnected: None,
                 base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
                 archived: false,
             };
@@ -39,12 +44,13 @@ pub(super) async fn run(
     if let Err(failure) = workspaces::set_column(shared, workspace, BoardColumn::Done, None) {
         tracing::warn!(%workspace, %failure, "couldn't move the merged card to Done");
     }
-    let issue = match linked_issue(&facts.source) {
-        Some(issue) => {
-            let closer = shared.review.merge.closer(&issue);
-            closer.complete(shared, &issue).await
+    let (issue, unconnected) = match linked_issue(&facts.source) {
+        Some(linked) => {
+            let closer = shared.review.merge.closer(&linked);
+            let issue = closer.complete(shared, &linked).await;
+            (issue, unconnected(shared, issue, &linked))
         }
-        None => IssueCloseOut::NoLinkedIssue,
+        None => (IssueCloseOut::NoLinkedIssue, None),
     };
     let base = base_sync::run(shared, &facts).await;
     let archive = settings::archive_after_merge(&facts.layers.layers())
@@ -60,12 +66,14 @@ pub(super) async fn run(
         };
     let done = CloseOut {
         issue,
+        unconnected,
         base: base.clone(),
         archived,
     };
     let event = ReviewEvent::ClosedOut {
         number,
         issue,
+        unconnected,
         base,
         archived,
     };
@@ -74,4 +82,23 @@ pub(super) async fn run(
     }
     tracing::info!(%workspace, number, ?origin, ?done, "closed out a merged pull request");
     done
+}
+
+/// Returns the tracker whose missing account is why closing `linked` came out
+/// as `issue`: `None` unless it failed and no account in `shared` reaches it.
+/// A GitHub or GitLab issue never has one, its CLI being the account.
+pub(crate) fn unconnected(
+    shared: &Shared,
+    issue: IssueCloseOut,
+    linked: &LinkedIssue,
+) -> Option<UnconnectedTracker> {
+    let tracker = match linked.tracker {
+        Tracker::Linear(_) => UnconnectedTracker::Linear,
+        Tracker::Kaneo(_) => UnconnectedTracker::Kaneo,
+        _ => return None,
+    };
+    let reached = crate::integrations::tracker::TrackerRegistry
+        .account_for(shared, &linked.tracker)
+        .is_some();
+    (issue == IssueCloseOut::Failed && !reached).then_some(tracker)
 }

@@ -458,6 +458,7 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
         Ok(MergeOutcome::Merged {
             number,
             issue,
+            unconnected,
             base,
             ..
         }) => Ok(json!({
@@ -465,6 +466,7 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
             "method": method,
             "prNumber": number,
             "closeOut": issue,
+            "unconnected": unconnected,
             "base": base,
         })),
         Ok(MergeOutcome::Queued { number }) => Ok(json!({
