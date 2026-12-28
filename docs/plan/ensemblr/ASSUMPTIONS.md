@@ -4867,3 +4867,99 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** the user guide's pictures of the right panel still show the tools in the tab strip.
 - **How to undo:** `strip::layout` in `model/review/strip.rs` decides where the tools go, and `parts::floating_tools` draws them.
 - **ADR:** 0291.
+
+### 2026-12-28 · Plan Mode waits for a connected plan tool (PS-415)
+
+- **Decision:** chosen while the user was away:
+  - A Session with no process has unknown tool status. Its mode can be selected before launch; the actor checks the live process before delivering its first planning message.
+  - The Harness's existing MCP status is asked at each planning boundary, every 100 ms, for at most ten seconds in total. Only Pending is polled. Failed, disabled, needs-auth, absent and unknown states refuse at once; a listed Codex server with no state stays Pending.
+  - Pi is ready when its staged extension and its own tools file exist and the file lists the plan tool, since it reports no MCP connection.
+  - The actor keeps its command order: Stop waits behind an unanswered check, then follows its usual path.
+  - A refused first planning message stays in the held queue and the Session becomes idle; Retry by its prompt id claims that row. A refused queued one stays held, with no automatic retry.
+- **Why:** waiting for a connection is different from retrying a failed one, and a user's message must survive a refusal.
+- **Known limits:** a server can disconnect after a successful check; Plan Mode still restricts writes and the next planning request checks again. The check can add ten seconds to Stop. Live Harness accounts and Linux were not exercised.
+- **How to undo:** `control::launch::check_plan_tool`, `connected_within`, and the actor's planning checks, mode-check command and refusal handling.
+- **ADR:** 0294, amending 0223.
+
+### 2026-12-28 · Queued-message edits and input waiting in the Dock (PS-415)
+
+- **Decision:** chosen while the user was away:
+  - Editing a queued message uses the existing queue transaction and claim lock, with no new ADR or stored format.
+  - A line submitted while a foreground job owns the terminal is held for as long as the job runs. Its five seconds start when the shell is first seen back, by the query or the poller. A line submitted to the shell keeps five seconds from submission.
+- **Why:** prompt ownership belongs to the daemon, and what it already knows is enough.
+- **Known limits:** the wait ends five seconds after the shell is back, or after submission for shell input.
+- **How to undo:** `sessions::followup::take_for_edit`, the composer's `edit_queued`, and `Terminal::has_foreground_job`, `Inner::foreground` and `Inner::foreground_loop`.
+- **ADR:** none.
+
+### 2026-12-28 · A lost reply, and Send under a queued row's id (PS-415)
+
+- **Decision:** chosen while the user was away:
+  - A lost reply to a written Steer is `Unanswered`: the message is kept and never resent. Other lost replies end as an exit.
+  - A queued row is taken only by a Retry of the held message: the row is parked, and the content is identical under the same prompt id. A queued row that isn't held gets no special case.
+- **Why:** a message that may have reached the agent must not be sent twice, and every sender gets the same rule from the daemon.
+- **Known limits:** a Send with different text under a queued row's id still records that id, so the queued row is later dropped as already sent. No app path does that.
+- **How to undo:** `SessionError::after_write` and `retries_held` in the daemon's `sessions/actor/prompts.rs`.
+- **ADR:** none.
+
+### 2026-12-28 · A failed update check keeps recovery possible (PS-415)
+
+- **Decision:** the update's record is kept on a read failure that doesn't prove the backup missing, permission failures included.
+- **Why:** an unreadable copy has not been shown to be invalid.
+- **Known limits:** a permanent permission problem has to be fixed before recovery finishes.
+- **How to undo:** the error guard and `recover_failed_candidate` in `crates/ensemblr-update/src/daemon/startup.rs`.
+- **ADR:** 0293.
+
+### 2026-12-28 · Every Pi store lock is isolated the same way on Linux (PS-415)
+
+- **Decision:** the existing auth, settings and trust lock entries are left out of Linux's private parent tmpfs; Seatbelt's writable-by-name policy stays.
+- **Why:** all three use the same helper and lock directories, and could become bind mount points nothing can remove.
+- **Known limits:** locks inside the Linux sandbox don't coordinate with Pi processes outside it.
+- **How to undo:** `Builder::room` in `crates/ensemblr-sandbox/src/reach/harnesses.rs`.
+- **ADR:** 0089 stays in force.
+
+### 2026-12-28 · Test-only language changes get no captures (PS-415)
+
+- **Decision:** the localized sign-in tests were run and the tests' language setters audited; no scene was captured.
+- **Why:** only tests gained serial guards. No rendered code or catalogue changed.
+- **Known limits:** no fresh visual verdict for the unchanged screens.
+- **How to undo:** capture the sign-in scenes during the root's verification.
+- **ADR:** none.
+
+### 2026-12-28 · What goes with the cutover (PS-439)
+
+- **Decision:** chosen while the user was away:
+  - `exec_legacy_cli` went, although 0.3.0 and 0.3.1 shipped the CLI at the path it served. The release notes say what to repoint.
+  - The Harness session discovery went too: `transcripts_by_cwd`, `rollouts_by_cwd`, `sessions_by_cwd` and their bounds had no other caller.
+  - Four readers beyond the issue's list went (question pairing without a request id, English state labels in the layout file, the `--appimage-extract-and-run` Linear script, the queued-prompt ids), since no release tag wrote their old form.
+  - The adopted-root record is read for its `root` alone.
+  - The release's signature check keeps 0.2.6's rule text under a 0.3 name, since `codesign` derives the same requirement for the installed 0.3 app.
+  - `.worktreeinclude`, the SSH fallback to `MacOS/ensemblr` and the protection of the 0.2 installer folder stay.
+  - `PROTOCOL_VERSION` stays 97 with a new fingerprint, as no release has shipped 97.
+  - The Linux guides no longer send anyone to 0.2.6, and the release notes tell 0.2 users on macOS 13 or an old glibc to turn off automatic updates.
+- **Why:** the issue asks for the cutover and its old forms to go; what stays still has a reader or protects a user's files.
+- **Known limits:** pre-release development data in the old forms is no longer read.
+- **How to undo:** revert the `cutover-removal` commits.
+- **ADR:** 0292, which also amends 0226.
+
+### 2026-12-28 · The live Pi tests' default model (PS-401)
+
+- **Decision:** the default, `openai-codex/gpt-6-luna`, is written once, in `ensemblr_pi::live_test_model`. Chosen without the user:
+  - An empty `*_LIVE_PI_MODEL` counts as unset, since `.env.example` lists the variables empty.
+  - `ensemblr-sandbox` takes `ensemblr-pi` as a dev-dependency for it, and its live test now always sends its prompt.
+  - The daemon's live test allows the control confirmations a write turn raises, as a user would.
+  - The refused-question test names the `AskUserQuestion` tool, because Pi's model also has `ensemblr_ask_user_question`.
+- **Why:** both apps' tests share one default, with or without `just`.
+- **Known limits:** the confirmation answering is compiled, not run live. `just test-live-pi` wasn't run.
+- **How to undo:** revert the two `test(pi)` commits.
+- **ADR:** none.
+
+### 2026-12-28 · What a fling updates (PS-399)
+
+- **Decision:** the timeline notes its rows in view without an entity update, and the prompt rail redraws only when its marked prompt or its size changes. Chosen without the user:
+  - The rows in view live in a `RefCell` on `SessionTimeline`.
+  - Concierge's transcript is left as it is: with motion reduced, a scroller that never notifies gave the same counts as gpui-component's `MessageScroller`.
+  - The fling is measured in a test window with gpui-fast's layer counts, since `just bench` needs Linux and a visible window.
+- **Why:** an update on every frame of a fling made the drawn rows paint again.
+- **Known limits:** `app_fling_frame_p99` is unmeasured. With motion on, Concierge's counts in a test window differ from run to run.
+- **How to undo:** revert the `fix(ensemblr)` commit.
+- **ADR:** none.

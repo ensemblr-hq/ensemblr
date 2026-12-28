@@ -1,5 +1,7 @@
 # Phase 17: Linux packaging and cutover
 
+> The cutover ended on 2026-12-28 (ADR 0292). Kept as history.
+
 - Linear: [TSC-329](https://linear.app/theswisscheese/issue/TSC-329)
 - Milestone: M7 Release
 - Depends on: phases [4](phase-04-daemon-workspaces.md), [5](phase-05-benchmark.md), [6](phase-06-agent-sessions.md), [7](phase-07-app-shell-and-board.md), [8](phase-08-timeline-and-composer.md), [9](phase-09-terminals.md), [10](phase-10-review-and-prs.md), [11](phase-11-agent-modes.md), [12](phase-12-control-layer.md), [13](phase-13-concierge-bridge.md), [14](phase-14-integrations.md), [15](phase-15-settings-and-onboarding.md), [16](phase-16-workspace-sync.md)
