@@ -409,7 +409,8 @@ impl Actor {
 
     /// Detaches the Task's own Folder attached under one of `candidates`,
     /// which only its owner may do, and tells the Task's clients. Claude
-    /// stops at once if the Task has the Folder no other way.
+    /// stops at once if the Task has the Folder no other way, before the
+    /// detach is recorded, as for a Folder made read only.
     ///
     /// # Errors
     ///
@@ -427,7 +428,6 @@ impl Actor {
         let detached = self.task.clone().without_folder(&folder);
         let before = self.task.folder_mode(&folder, project.as_ref());
         let lost = takes_away(&folder, before, &detached, project.as_ref());
-        // Claude stops first, as for a Folder made read only.
         let stopped = lost && self.stop_for_narrowing().await;
         self.record(vec![event.into()]).await?;
         self.task = detached;
@@ -704,7 +704,6 @@ mod tests {
         ));
         assert!(!takes_away(&shop, rw, &was, Some(&project)));
         assert!(!takes_away(&stock, rw, &was, Some(&project)));
-        // The one left is read only, so writing goes.
         let marked = was
             .clone()
             .with_folder_mode(shop.clone(), FolderMode::ReadOnly);

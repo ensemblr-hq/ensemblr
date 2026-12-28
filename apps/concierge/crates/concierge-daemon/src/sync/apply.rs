@@ -127,6 +127,8 @@ impl Sorted {
         sorted
     }
 
+    /// Takes note of the Project `event` is about, and of a Folder whose
+    /// mode it may have changed or that it detached.
     fn project_event(&mut self, event: &Event) {
         let Event::Project(event) = event else {
             return;
