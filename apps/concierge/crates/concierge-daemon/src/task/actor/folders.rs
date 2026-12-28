@@ -249,12 +249,12 @@ impl Actor {
     /// Another Machine made a Folder read only or detached it, lowered the
     /// Access level, switched a Grant off, moved the Task out of its Project,
     /// changed its Connectors or removed an Ensemblr link in `recorded` (or a
-    /// rebuild).
-    /// That narrows what Claude can do, so it can't wait for the turn: Claude stops at once and the Task is
-    /// read again now, as for a change made here (ADR 0083, 0093). Returns
-    /// whether it was. One that doesn't narrow is taken now, so a later one
-    /// is judged against it, and what it widens waits for the turn, with the
-    /// messages written meanwhile, as for a change made here (ADR 0083).
+    /// rebuild). That narrows what Claude can do, so it can't wait for the
+    /// turn: Claude stops at once and the Task is read again now, as for a
+    /// change made here (ADR 0083, 0093). Returns whether it was. One that
+    /// doesn't narrow is taken now, so a later one is judged against it, and
+    /// what it widens waits for the turn, with the messages written meanwhile,
+    /// as for a change made here (ADR 0083).
     ///
     /// `claude` takes its Connectors only when it starts, and an idle one isn't
     /// read again for them, so they count even while nothing works. A Project

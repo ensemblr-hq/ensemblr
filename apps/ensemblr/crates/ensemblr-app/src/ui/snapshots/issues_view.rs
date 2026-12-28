@@ -235,7 +235,7 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
                     id: "completed".to_owned(),
                     name: "Done".to_owned(),
                     state: Some(IssueState::Completed),
-                    closed: false,
+                    closed: true,
                 },
             ],
         }],

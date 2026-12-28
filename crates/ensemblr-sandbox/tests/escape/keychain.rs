@@ -118,8 +118,9 @@ impl Drop for Throwaway<'_> {
     }
 }
 
-/// What opens the keychain is the harness, for reading an item and for
-/// saving one. The write to the keychain's file comes last, since it spoils the keychain for `security`.
+/// What opens the keychain is the harness, for reading an item and for saving
+/// one. The write to the keychain's file comes last, since it spoils the
+/// keychain for `security`.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_claude_code_task_reaches_the_login_keychain_below_full_access() {
     let world = world!();

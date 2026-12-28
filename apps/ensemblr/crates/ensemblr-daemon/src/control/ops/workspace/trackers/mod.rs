@@ -30,6 +30,7 @@ use ensemblr_control::{Origin, Tree};
 use serde_json::{Value, json};
 
 use super::board::fit_list;
+use crate::integrations::linear::CLOSED_TYPES;
 use crate::integrations::tracker::ReadDepth;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -65,9 +66,6 @@ const DESCRIPTION_MAX: usize = 8_000;
 
 /// The workflow types a new issue may start in.
 const OPEN_TYPES: [&str; 3] = ["backlog", "triage", "unstarted"];
-
-/// The workflow types an agent may never move an issue to.
-use crate::integrations::linear::CLOSED_TYPES as TERMINAL_TYPES;
 
 mod model;
 pub(crate) use model::*;
@@ -844,7 +842,7 @@ async fn state_refusal(
     let Some(known) = known.filter(|known| {
         known.team_id == issue.team_id
             && known.kind.as_deref().is_some_and(|kind| {
-                OPEN_TYPES.contains(&kind) || TERMINAL_TYPES.contains(&kind) || kind == "started"
+                OPEN_TYPES.contains(&kind) || CLOSED_TYPES.contains(&kind) || kind == "started"
             })
     }) else {
         return Some(answer(
@@ -859,7 +857,7 @@ async fn state_refusal(
     let terminal = known
         .kind
         .as_deref()
-        .is_some_and(|kind| TERMINAL_TYPES.contains(&kind));
+        .is_some_and(|kind| CLOSED_TYPES.contains(&kind));
     if !terminal {
         return None;
     }

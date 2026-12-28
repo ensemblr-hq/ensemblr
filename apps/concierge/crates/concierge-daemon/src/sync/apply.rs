@@ -152,9 +152,9 @@ impl Sorted {
     }
 }
 
-/// Another Machine made a Project's Folder read only or read and write
-/// again, or detached it: its Tasks here stop or wait as for a change here. Only where the
-/// batch leaves each of `moded` counts, against where it was `before`.
+/// Another Machine made a Project's Folder read only or read and write again,
+/// or detached it: its Tasks here stop or wait as for a change here. Only where
+/// the batch leaves each of `moded` counts, against where it was `before`.
 async fn modes_changed(
     registry: &Registry,
     before: Option<&[Project]>,
@@ -192,12 +192,12 @@ pub(super) async fn projects_now(registry: &Registry) -> Option<Vec<Project>> {
 /// its mode before and its mode after.
 type ModeChange = (ProjectId, Folder, FolderMode, Option<FolderMode>);
 
-/// The Folders among `touched` whose mode differs between `before` and
-/// `after`, the Projects before and after a batch. One its Project didn't
-/// have `before` was attached, which changes nothing; one it no longer has
-/// `after` was detached, and gets no mode there. Without `before`, a Folder counts as having been read and
-/// write, so a read-only one still stops a turn. An unreadable `after`
-/// narrows every touched Folder to read only.
+/// The Folders among `touched` whose mode differs between `before` and `after`,
+/// the Projects before and after a batch. One its Project didn't have `before`
+/// was attached, which changes nothing; one it no longer has `after` was
+/// detached, and gets no mode there. Without `before`, a Folder counts as
+/// having been read and write, so a read-only one still stops a turn. An
+/// unreadable `after` narrows every touched Folder to read only.
 fn mode_changes(
     before: Option<&[Project]>,
     after: Option<&[Project]>,
