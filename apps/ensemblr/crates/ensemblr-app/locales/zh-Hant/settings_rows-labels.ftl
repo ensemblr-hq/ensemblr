@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = 捲動緩衝區
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = 聽寫
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = 語音模型
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = 診斷也會顯示通訊協定
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 在訊息輸入區提供麥克風。語音會在此電腦上轉成文字。
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = 在本機將語音轉為文字的模型。音訊不會離開此電腦，每個模型只需下載一次。
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = 隨時可以重新執行精靈。已設定的項目會保留。

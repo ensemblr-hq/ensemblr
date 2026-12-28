@@ -78,10 +78,10 @@ let
       # `concierge-app`'s D-Bus tests run a private `dbus-daemon`.
       dbus
       # Sets LIBCLANG_PATH and BINDGEN_EXTRA_CLANG_ARGS for the PipeWire
-      # bindings that Computer use's screen capture builds (ADR 0022), and
-      # for whisper.cpp's, which dictation builds (ADR 0027).
+      # bindings that Computer use's screen capture and dictation's microphone
+      # build (ADR 0022, 0027).
       rustPlatform.bindgenHook
-      # whisper-rs-sys builds whisper.cpp from source with CMake.
+      # transcribe-cpp-sys builds transcribe.cpp from source with CMake.
       cmake
       # `just bench-profile` records the daemon with perf and draws it with
       # cargo-flamegraph's `flamegraph` (ADR 0108).
@@ -103,8 +103,8 @@ let
     packages = tools ++ [
       # `just bundle` draws the app's icon with resvg (ADR 0067).
       resvg
-      # whisper-rs-sys builds whisper.cpp from source with CMake, for
-      # Ensemblr's dictation on macOS (ADR 0142). The C++ compiler is
+      # transcribe-cpp-sys builds transcribe.cpp from source with CMake, for
+      # Ensemblr's dictation on macOS (ADR 0142, 0289). The C++ compiler is
       # Xcode's.
       cmake
     ];

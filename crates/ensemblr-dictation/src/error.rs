@@ -42,7 +42,7 @@ pub enum DictationError {
     /// finished yet.
     #[error("The speech model isn't downloaded yet.")]
     ModelMissing,
-    /// The model's file is there but whisper.cpp can't read it.
+    /// The model's file is there but transcribe.cpp can't read it.
     #[error(
         "The speech model at {} couldn't be loaded. Download it again to replace it.",
         path.display()
@@ -80,7 +80,7 @@ pub enum DictationError {
         /// What the system said.
         source: io::Error,
     },
-    /// whisper.cpp failed on the recording.
+    /// transcribe.cpp failed on the recording.
     #[error("Couldn't transcribe the recording: {0}")]
     Transcription(String),
     /// The recording held nothing louder than silence, or Whisper found no

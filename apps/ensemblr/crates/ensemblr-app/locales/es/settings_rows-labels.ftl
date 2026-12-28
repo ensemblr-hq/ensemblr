@@ -149,6 +149,8 @@ settings-rows-labels-terminal-scrollback-mb = Historial
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Dictado
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Modelo de voz
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -266,6 +268,8 @@ settings-rows-labels-developer-mode-description = La sección Diagnóstico tambi
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Activa el micrófono del editor de mensajes. La voz se convierte en texto en este equipo.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = El modelo que convierte la voz en texto en este equipo. El audio no sale de aquí y cada modelo se descarga una sola vez.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Vuelve a ejecutarlo cuando quieras. Conserva tus ajustes.

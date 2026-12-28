@@ -39,7 +39,7 @@ pub(crate) const LICENSE: &str = "Apache License 2.0";
 pub(crate) const BUILT_ON: [(&str, &str); 3] = [
     ("GPUI", "Apache-2.0"),
     ("gpui-component", "Apache-2.0"),
-    ("whisper.cpp (dictation)", "MIT"),
+    ("transcribe.cpp (dictation)", "MIT"),
 ];
 
 /// The licenses the Rust crates it builds from carry: `deny.toml`'s allow

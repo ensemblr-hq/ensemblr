@@ -4,7 +4,7 @@
 # `headless = true` is the package for a server with no display (ADR 0193):
 # the daemon and the CLI and its systemd user unit, with no GPUI app, no GPUI
 # libraries, no desktop entry and no icons. Dictation's PipeWire and
-# whisper.cpp stay: they are the daemon's.
+# transcribe.cpp stay: they are the daemon's.
 {
   lib,
   callPackage,
@@ -105,14 +105,14 @@ rustPlatform.buildRustPackage {
   ]
   ++ lib.optional (!headless) desktop-file-utils
   ++ [
-    # Dictation's PipeWire and whisper.cpp bindings (ADR 0027).
+    # Dictation's PipeWire bindings (ADR 0027).
     rustPlatform.bindgenHook
-    # whisper-rs-sys builds whisper.cpp with CMake from its build script.
+    # transcribe-cpp-sys builds transcribe.cpp with CMake from its build script.
     cmake
   ];
 
   # cmake's setup hook would configure the source tree as a CMake project;
-  # only whisper-rs-sys's build script runs it.
+  # only transcribe-cpp-sys's build script runs it.
   dontUseCmakeConfigure = true;
 
   buildInputs = [

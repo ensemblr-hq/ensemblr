@@ -1,7 +1,9 @@
-//! [`Client`]'s dictation (ADR 0142): the app records, the daemon keeps the
-//! speech model and transcribes.
+//! [`Client`]'s dictation (ADR 0142, 0289): the app records, the daemon
+//! keeps the speech models and transcribes.
 
-use ensemblr_protocol::{DictationRequest, DictationStatus, Request, Response, encode_audio};
+use ensemblr_protocol::{
+    DictationRequest, DictationStatus, Request, Response, SpeechModelId, encode_audio,
+};
 
 use crate::client::Client;
 use crate::error::ClientError;
@@ -16,61 +18,74 @@ impl Client {
         self.dictation(DictationRequest::Status).await
     }
 
-    /// Starts downloading the speech model, or resumes it.
+    /// Starts downloading `model`, or resumes it.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn download_speech_model(&self) -> Result<DictationStatus, ClientError> {
-        self.dictation(DictationRequest::Download).await
+    pub async fn download_speech_model(
+        &self,
+        model: SpeechModelId,
+    ) -> Result<DictationStatus, ClientError> {
+        self.dictation(DictationRequest::Download { model }).await
     }
 
-    /// Stops the speech model's download, keeping what arrived.
+    /// Stops `model`'s download, keeping what arrived.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn cancel_speech_model_download(&self) -> Result<DictationStatus, ClientError> {
-        self.dictation(DictationRequest::CancelDownload).await
+    pub async fn cancel_speech_model_download(
+        &self,
+        model: SpeechModelId,
+    ) -> Result<DictationStatus, ClientError> {
+        self.dictation(DictationRequest::CancelDownload { model })
+            .await
     }
 
-    /// Deletes the speech model from this Machine.
+    /// Deletes `model` from this Machine.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn remove_speech_model(&self) -> Result<DictationStatus, ClientError> {
-        self.dictation(DictationRequest::Remove).await
+    pub async fn remove_speech_model(
+        &self,
+        model: SpeechModelId,
+    ) -> Result<DictationStatus, ClientError> {
+        self.dictation(DictationRequest::Remove { model }).await
     }
 
-    /// Asks the daemon to load the speech model while the user speaks, and
-    /// returns once it has taken the request.
+    /// Asks the daemon to load `model` while the user speaks, and returns
+    /// once it has taken the request.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] when the daemon can't be reached.
-    pub async fn prepare_dictation(&self) -> Result<(), ClientError> {
-        self.done(Request::Dictation(DictationRequest::Prepare))
+    pub async fn prepare_dictation(&self, model: SpeechModelId) -> Result<(), ClientError> {
+        self.done(Request::Dictation(DictationRequest::Prepare { model }))
             .await
     }
 
-    /// What `samples`, mono at 16 kHz, say.
+    /// What `samples`, mono at 16 kHz, say, as `model` hears them.
     ///
     /// # Errors
     ///
     /// A [`ClientError`] carrying `Failure::Dictation` when the recording
     /// held no words or couldn't be transcribed.
-    pub async fn transcribe(&self, samples: &[f32]) -> Result<String, ClientError> {
+    pub async fn transcribe(
+        &self,
+        model: SpeechModelId,
+        samples: &[f32],
+    ) -> Result<String, ClientError> {
         let audio = encode_audio(samples);
-        match self
-            .request(Request::Dictation(DictationRequest::Transcribe { audio }))
-            .await?
-        {
+        let request = DictationRequest::Transcribe { model, audio };
+        match self.request(Request::Dictation(request)).await? {
             Response::Transcribed { text } => Ok(text),
             _ => Err(ClientError::Unexpected),
         }
     }
 
+    /// Sends `request` and returns the status the daemon answers with.
     async fn dictation(&self, request: DictationRequest) -> Result<DictationStatus, ClientError> {
         match self.request(Request::Dictation(request)).await? {
             Response::Dictation { status } => Ok(status),

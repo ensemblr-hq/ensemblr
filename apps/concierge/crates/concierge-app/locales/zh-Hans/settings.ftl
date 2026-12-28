@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = 列出所有未删除的任务，以及磁盘上
 settings-m-storage-orphans-line = 不属于任何已知任务的暂存区文件夹和 Claude Code 文件。
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = 下次使用听写时会重新下载。
+settings-m-storage-speech-model-note = 下次使用听写时会重新下载所需的模型。
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = 任务仍在使用此项。要移除它，请删除任务。
@@ -1064,3 +1064,9 @@ settings-language-description = Concierge 的界面显示语言。
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = 跟随系统
+
+# General pane, heading of the dictation section.
+settings-dictation-title = 听写
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = 语音模型

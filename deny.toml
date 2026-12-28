@@ -64,10 +64,8 @@ exceptions = [
   { crate = "enum-iterator-derive", allow = ["0BSD"] },
   { crate = "notify", allow = ["CC0-1.0"] },
   { crate = "tiny-keccak", allow = ["CC0-1.0"] },
-  # Dictation (ADR 0027): whisper.cpp's bindings, and the root certificates
-  # the model's download checks against, which are Mozilla's data.
-  { crate = "whisper-rs", allow = ["Unlicense"] },
-  { crate = "whisper-rs-sys", allow = ["Unlicense"] },
+  # Dictation (ADR 0027): the root certificates the model's download checks
+  # against, which are Mozilla's data.
   { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
   # The Sync server's sign-in emails (ADR 0070): lettre encodes them with it.
   { crate = "quoted_printable", allow = ["0BSD"] },

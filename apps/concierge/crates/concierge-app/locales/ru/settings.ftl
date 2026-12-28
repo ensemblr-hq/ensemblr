@@ -125,7 +125,7 @@ settings-m-storage-tasks-line = Все существующие задачи и 
 settings-m-storage-orphans-line = Папки черновиков и файлы Claude Code, которые не принадлежат ни одной известной Concierge задаче.
 
 # Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = Диктовка скачает её снова при следующем использовании.
+settings-m-storage-speech-model-note = Диктовка снова скачает нужную модель при следующем использовании.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = Задача всё ещё это использует. Удалите задачу, чтобы убрать это.
@@ -212,7 +212,7 @@ settings-m-storage-kind-changed = Изменён
 settings-m-storage-kind-work-folder = Рабочая папка
 
 # Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Речевая модель
+settings-m-storage-kind-speech-model = Речевые модели
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = Не найден
@@ -1009,7 +1009,7 @@ settings-storage-remove-orphans-title = Удалить все ничейные �
 settings-storage-orphans-title = Ничейные файлы
 
 # Storage pane, heading of the speech model section.
-settings-storage-speech-title = Речевая модель
+settings-storage-speech-title = Речевые модели
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = Очистить удалённые задачи?
@@ -1103,3 +1103,9 @@ settings-language-system = Как в системе
 # Settings panes, the failure line: what failed, then why. $what is the pane's own sentence, $reason the daemon's words.
 # Same as English.
 settings-parts-failed-with-reason = { $what }: { $reason }
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Диктовка
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Речевая модель

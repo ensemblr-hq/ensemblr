@@ -27,18 +27,16 @@ dictation-problem-transcription = Die Aufnahme konnte nicht transkribiert werden
 dictation-problem-nothing-heard = Nichts gehört. Prüfen Sie, ob das richtige Mikrofon gewählt und nicht stummgeschaltet ist.
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = Die Aufnahme ließ sich nicht lesen. Versuchen Sie es erneut.
-# The speech model's row's label.
-dictation-model = Sprachmodell
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base, Englisch, { $size }. Es wird einmal geladen und wandelt Sprache auf diesem Computer in Text um; Audio verlässt ihn nie.
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = Nicht heruntergeladen, { $size }.
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = Teilweise heruntergeladen, { $progress }. Der Download wird an dieser Stelle fortgesetzt.
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = Lädt herunter… { $progress }
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = Heruntergeladen, { $size }. Das Diktat funktioniert auf diesem Computer offline.
-# The row's line while the daemon hasn't said.
-dictation-checking = Prüft das Sprachmodell…
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = Heruntergeladen, { $size }.
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = Wird geprüft…
 # Button: downloads the model.
 dictation-download = Herunterladen
 # Button: resumes a download that stopped.
@@ -49,7 +47,7 @@ dictation-cancel = Abbrechen
 dictation-remove = Entfernen
 # Button: tries the download again.
 dictation-try-again = Erneut versuchen
-# The tooltip on Remove.
-dictation-remove-tip = Sprachmodell von diesem Computer löschen
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = Dieses Modell von diesem Computer löschen
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = Erneut herunterladen

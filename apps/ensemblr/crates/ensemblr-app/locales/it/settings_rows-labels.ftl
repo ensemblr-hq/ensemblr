@@ -149,6 +149,8 @@ settings-rows-labels-terminal-scrollback-mb = Cronologia di scorrimento
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = Dettatura
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = Modello vocale
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -265,6 +267,8 @@ settings-rows-labels-developer-mode-description = La diagnostica mostra anche il
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Il microfono nel campo di composizione. La voce viene trasformata in testo su questo computer.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = Il modello che trascrive la voce su questo computer. L’audio resta qui e ogni modello si scarica una sola volta.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = Puoi rieseguirla quando vuoi. Non modifica nulla di ciò che hai impostato.

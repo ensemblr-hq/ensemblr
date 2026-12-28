@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = 음성이 감지되지 않았어요. 올바른
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = 녹음을 읽지 못했어요. 다시 시도해 주세요.
 
-# The speech model's row's label.
-dictation-model = 음성 모델
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base, 영어, { $size }. 한 번 다운로드하면 이 기기에서 음성을 텍스트로 바꿀 수 있어요. 오디오는 기기 밖으로 전송하지 않아요.
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = 다운로드 안 됨 ({ $size })
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = 일부 다운로드됨 ({ $progress }). 중단된 지점부터 이어서 다운로드해요.
@@ -54,11 +51,11 @@ dictation-model-partial = 일부 다운로드됨 ({ $progress }). 중단된 지�
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = 다운로드 중… { $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = 다운로드 완료 ({ $size }). 이 기기에서 오프라인으로 받아쓸 수 있어요.
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = 다운로드 완료 ({ $size })
 
-# The row's line while the daemon hasn't said.
-dictation-checking = 음성 모델 확인 중…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = 확인 중…
 
 # Button: downloads the model.
 dictation-download = 다운로드
@@ -75,8 +72,8 @@ dictation-remove = 제거
 # Button: tries the download again.
 dictation-try-again = 다시 시도
 
-# The tooltip on Remove.
-dictation-remove-tip = 이 기기에서 음성 모델 삭제
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = 이 기기에서 이 모델 삭제
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = 다시 다운로드

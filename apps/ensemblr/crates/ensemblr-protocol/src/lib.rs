@@ -98,8 +98,8 @@ pub use cutover::{
     CutoverRequest, CutoverResource, CutoverResponse, CutoverScanProblem,
 };
 pub use dictation::{
-    AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
-    encode_audio,
+    AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, ModelStatus, SpeechModel,
+    SpeechModelId, decode_audio, encode_audio,
 };
 pub use ensemblr_core::fleet::{
     FleetList, FleetMember, HostnameProblem, Listen, ListenSetting, MachineKey, Removal,

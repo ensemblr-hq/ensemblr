@@ -442,6 +442,30 @@ impl<'a> Driver<'a> {
         panic!("{name_of_scene}: Tab never put the ring on {name:?}");
     }
 
+    /// Presses Tab past the Settings list, whose rows carry the app's ring,
+    /// into the pane, `stops` controls deep. A button draws the component
+    /// library's ring, which no probe names, so the pane is found by leaving
+    /// the list twice: the first unringed stop is the list's own repository
+    /// picker, the second the pane's first control. Panics when Tab never
+    /// leaves it twice.
+    pub(super) fn tab_into_pane(&mut self, stops: usize) {
+        let (mut listed, mut exits) = (false, 0);
+        for _ in 0..200 {
+            probe::clear();
+            self.press("tab");
+            let ringed = probe::bounds(ensemblr_ui::focus::RING).is_some();
+            exits += u8::from(listed && !ringed);
+            if exits == 2 {
+                for _ in 1..stops {
+                    self.press("tab");
+                }
+                return;
+            }
+            listed = ringed;
+        }
+        panic!("{}: Tab never left the list", self.name);
+    }
+
     /// Types one keystroke, `key`, as GPUI writes it.
     fn press(&mut self, key: &'static str) {
         let name = self.name;

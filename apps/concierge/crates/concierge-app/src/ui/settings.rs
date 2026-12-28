@@ -14,6 +14,7 @@ mod account;
 mod connectors;
 mod defaults;
 mod diagnostics;
+mod dictation;
 mod ensemblr;
 mod general;
 pub(crate) mod hotkeys;

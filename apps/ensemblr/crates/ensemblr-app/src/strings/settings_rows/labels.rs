@@ -161,6 +161,10 @@ const LABELS: &[(S, Msg)] = &[
         msg("settings-rows-labels-dictation-enabled"),
     ),
     (
+        S::DictationSpeechModel,
+        msg("settings-rows-labels-dictation-speech-model"),
+    ),
+    (
         S::ConciergeProvider,
         msg("settings-rows-labels-concierge-provider"),
     ),
@@ -311,6 +315,10 @@ const DESCRIPTIONS: &[(S, Msg)] = &[
     (
         S::DictationEnabled,
         msg("settings-rows-labels-dictation-enabled-description"),
+    ),
+    (
+        S::DictationSpeechModel,
+        msg("settings-rows-labels-dictation-speech-model-description"),
     ),
     (
         S::OnboardingCompletedAt,

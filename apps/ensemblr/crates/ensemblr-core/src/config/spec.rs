@@ -12,6 +12,7 @@
 //! `repositoryDefaults` keys and `repositoryRules` are the Repo panes'
 //! read-only User default layer (phase 15 Q25).
 
+use ensemblr_base::SpeechModelId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -139,6 +140,8 @@ settings! {
     /// The composer shows the microphone, which dictates on this Machine
     /// (ADR 0142).
     DictationEnabled = "app.dictation.enabled",
+    /// The speech model dictation transcribes with (ADR 0289).
+    DictationSpeechModel = "app.dictation.speechModel",
     /// Ensemblr 0.2's built-in Concierge, which the Concierge Bridge
     /// replaces (ADR 0112).
     ConciergeProvider = "app.concierge.provider",
@@ -285,6 +288,10 @@ const NULL: fn() -> Value = || Value::Null;
 const EMPTY_LIST: fn() -> Value = || json!([]);
 const SYSTEM: fn() -> Value = || json!("system");
 const MONO: fn() -> Value = || json!("JetBrainsMono Nerd Font Mono");
+const SPEECH_MODELS: &[&str] = &[
+    SpeechModelId::CohereTranscribe2Nano.word(),
+    SpeechModelId::WhisperBaseEn.word(),
+];
 const ON_OFF: &[&str] = &["system", "on", "off"];
 const THEMES: &[&str] = &["system", "light", "dark"];
 const MODES: &[&str] = &["workspace-trusted", "approval-required", "read-only"];
@@ -432,6 +439,12 @@ pub const SPECS: &[Spec] = &[
         ReadWrite,
     ),
     spec(S::DictationEnabled, Bool, ON, Read),
+    spec(
+        S::DictationSpeechModel,
+        Choice(SPEECH_MODELS),
+        || json!(SpeechModelId::default().word()),
+        Read,
+    ),
     spec(
         S::ConciergeProvider,
         Choice(&["pi", "claude"]),

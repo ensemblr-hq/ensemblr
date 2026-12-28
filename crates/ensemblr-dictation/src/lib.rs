@@ -5,9 +5,10 @@
 //! leaves the machine; the one network request is the model's first
 //! download.
 //!
-//! - [`Dictation`] owns the model: whether it's on disk, the download that
-//!   puts it there, and the whisper.cpp context, loaded once and reused.
-//!   [`Dictation::transcribe`] turns audio into text.
+//! - [`Dictation`] owns one speech model: whether it's on disk, the download
+//!   that puts it there, and the loaded model, loaded once and reused by
+//!   transcribe.cpp (ADR 0289). [`Dictation::transcribe`] turns audio into
+//!   text.
 //! - [`Capture`] is one take from the default microphone, into memory:
 //!   `PipeWire` on Linux, Core Audio on macOS, with a live input level.
 //! - [`Recording`] is a [`Capture`] with the [`Dictation`] that started it,
@@ -43,15 +44,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_base::SpeechModelId;
+
 pub use error::DictationError;
-pub use model::{BASE_EN, Model, ModelState, partial_path};
+pub use model::{BASE_EN, COHERE_TRANSCRIBE_2_NANO, Model, ModelState, partial_path};
 
 /// The longest a recording runs. Capture stops keeping audio past it, which
 /// bounds the memory a forgotten recording takes to a few tens of
 /// megabytes; [`Recording::reached_limit`] tells the UI to finish.
 pub const MAX_RECORDING: Duration = Duration::from_mins(5);
 
-/// Dictation for one user: the model on disk and, once loaded, in memory.
+/// Dictation with one speech model: its file on disk and, once loaded, in
+/// memory.
 pub struct Dictation {
     model: Model,
     path: PathBuf,
@@ -68,29 +72,30 @@ impl fmt::Debug for Dictation {
 }
 
 impl Dictation {
-    /// Dictation with [`BASE_EN`] kept in `directory`, which is created on
-    /// the first download.
+    /// Dictation with the model `id` names, kept in `directory`, which is
+    /// created on the first download.
     #[must_use]
-    pub fn new(directory: impl AsRef<Path>) -> Self {
-        let model = BASE_EN;
+    pub fn new(directory: impl AsRef<Path>, id: SpeechModelId) -> Self {
+        let model = Model::of(id);
         let path = directory.as_ref().join(model.file_name);
         Self {
-            transcriber: Arc::new(platform::Transcriber::new(path.clone(), model.sha256)),
+            transcriber: Arc::new(platform::Transcriber::new(path.clone(), model)),
             model,
             path,
         }
     }
 
-    /// Dictation with its model in `$XDG_DATA_HOME/concierge/models`, or
+    /// Dictation with the model `id` names in
+    /// `$XDG_DATA_HOME/concierge/models`, or
     /// `~/.local/share/concierge/models`, where Concierge keeps it.
     ///
     /// # Errors
     ///
     /// [`DictationError::NoDataDirectory`] when neither variable holds an
     /// absolute path.
-    pub fn from_env() -> Result<Self, DictationError> {
+    pub fn from_env(id: SpeechModelId) -> Result<Self, DictationError> {
         model::models_directory(env::var_os("HOME"), env::var_os("XDG_DATA_HOME"))
-            .map(Self::new)
+            .map(|directory| Self::new(directory, id))
             .ok_or(DictationError::NoDataDirectory)
     }
 
@@ -179,7 +184,7 @@ impl Dictation {
     /// [`DictationError::NothingHeard`] for silence, and
     /// [`DictationError::Transcription`],
     /// [`DictationError::ModelMissing`] or
-    /// [`DictationError::ModelUnreadable`] from whisper.cpp.
+    /// [`DictationError::ModelUnreadable`] from transcribe.cpp.
     pub fn transcribe(&self, audio: &[f32]) -> Result<String, DictationError> {
         platform::check_support()?;
         self.transcriber.transcribe(audio)
@@ -316,7 +321,7 @@ impl Recording {
     /// [`DictationError::NothingHeard`] for a silent recording, and
     /// [`DictationError::Transcription`],
     /// [`DictationError::ModelMissing`] or
-    /// [`DictationError::ModelUnreadable`] from whisper.cpp.
+    /// [`DictationError::ModelUnreadable`] from transcribe.cpp.
     pub fn finish(self) -> Result<String, DictationError> {
         let audio = self.capture.finish()?;
         self.transcriber.transcribe(&audio)
@@ -325,12 +330,14 @@ impl Recording {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_base::SpeechModelId;
+
     use super::{Dictation, DictationError, ModelState};
 
     #[test]
     fn a_new_dictation_keeps_its_model_in_the_directory_it_is_given() {
         let directory = tempfile::tempdir().unwrap();
-        let dictation = Dictation::new(directory.path());
+        let dictation = Dictation::new(directory.path(), SpeechModelId::default());
         assert_eq!(
             dictation.model_path(),
             directory.path().join(dictation.model().file_name)
@@ -339,9 +346,17 @@ mod tests {
     }
 
     #[test]
+    fn each_model_has_a_file_of_its_own_in_the_same_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        let [cohere, whisper] = SpeechModelId::ALL.map(|id| Dictation::new(directory.path(), id));
+        assert_ne!(cohere.model_path(), whisper.model_path());
+        assert_eq!(cohere.model_path().parent(), whisper.model_path().parent());
+    }
+
+    #[test]
     fn recording_needs_the_model_first() {
         let directory = tempfile::tempdir().unwrap();
-        let dictation = Dictation::new(directory.path());
+        let dictation = Dictation::new(directory.path(), SpeechModelId::default());
         let refused = dictation.start("Concierge").unwrap_err();
         if Dictation::check_support().is_ok() {
             assert!(matches!(refused, DictationError::ModelMissing), "{refused}");
@@ -356,7 +371,7 @@ mod tests {
     #[test]
     fn loading_a_missing_model_says_so() {
         let directory = tempfile::tempdir().unwrap();
-        let dictation = Dictation::new(directory.path());
+        let dictation = Dictation::new(directory.path(), SpeechModelId::default());
         if Dictation::check_support().is_ok() {
             assert!(matches!(
                 dictation.load_model(),

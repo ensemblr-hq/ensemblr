@@ -188,7 +188,7 @@ The quiet line under the composer shows how many Connectors the Session has and 
 
 The microphone button in the toolbar turns speech into text in the field. Recognition runs on your computer with a speech model that downloads once; no audio leaves it.
 
-1. Click the microphone. The first time, the composer asks **Download the 78 MB speech model?** Click **Download**. You can also manage the model in Settings, under **Integrations**, in the **Speech model** row.
+1. Click the microphone. The first time, the composer asks to download the speech model and names its size. Click **Download**. You can also choose and manage the models in Settings, under **Integrations**.
 2. Speak. The composer says **Listening** and shows **Enter finishes · Esc cancels**.
 3. Press Enter to finish. The status says **Transcribing…**, then the text lands in the field.
 

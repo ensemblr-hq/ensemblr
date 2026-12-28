@@ -14,6 +14,7 @@ use gpui_component::button::Button;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
+use super::dictation::dictation_section;
 use super::language::language_section;
 use super::parts::sections;
 use super::parts::{alert, dimmable_row, group, note_with_code, section};
@@ -51,10 +52,13 @@ impl GeneralPane {
         app: Entity<crate::state::app::AppState>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.observe(&app, |_, _, cx| cx.notify()),
         ];
+        if let Some(dictation) = crate::state::dictation::dictation(cx) {
+            subscriptions.push(cx.observe(&dictation, |_, _, cx| cx.notify()));
+        }
         Self {
             model,
             app,
@@ -148,6 +152,7 @@ impl Render for GeneralPane {
                 cx,
             ))
             .child(language_section(cx))
+            .children(dictation_section(cx))
             .child(ensemblr_ui::updates::settings_with(
                 self.app.read(cx).updates(),
                 false,

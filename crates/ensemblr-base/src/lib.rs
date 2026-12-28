@@ -28,6 +28,7 @@ mod same_name;
 pub mod serde_text;
 mod sign_in;
 mod size;
+mod speech_model;
 mod terminal_text;
 #[cfg(feature = "serde")]
 mod text_serde;
@@ -51,6 +52,7 @@ pub use question::{RECOMMENDED, plain_label};
 pub use same_name::same_name;
 pub use sign_in::{InvalidSignInCode, SignInCode};
 pub use size::readable_size;
+pub use speech_model::SpeechModelId;
 pub use terminal_text::{describe, error_chain, for_stdout, visible};
 pub use thinking::ThinkingLevel;
 

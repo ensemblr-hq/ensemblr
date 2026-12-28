@@ -9,6 +9,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use ensemblr_host::replace::write_replacing;
+
+/// The mode a saved file is made with, before the umask takes its share:
+/// these hold settings and window state, no secrets.
+const MODE: u32 = 0o666;
+
 /// A file the UI saves to.
 #[derive(Debug)]
 pub(crate) struct SavedFile {
@@ -66,6 +72,9 @@ impl SavedFile {
 
     /// Writes `text`, the user's `change`th change, unless a later one is
     /// already written.
+    ///
+    /// The new file is staged under a name of this write's own, so two
+    /// copies of the app don't write into or rename away each other's.
     pub(crate) fn write(&self, change: u64, text: &str) -> io::Result<()> {
         let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
         if change <= *written {
@@ -74,11 +83,28 @@ impl SavedFile {
         if let Some(directory) = self.path.parent() {
             fs::create_dir_all(directory)?;
         }
-        let mut partial = self.path.clone().into_os_string();
-        partial.push(".partial");
-        fs::write(&partial, text)?;
-        fs::rename(&partial, &self.path)?;
+        write_replacing(&self.path, text.as_bytes(), MODE)?;
         *written = change;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::SavedFile;
+
+    #[test]
+    fn a_write_leaves_another_copys_staged_file_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("main-window.json");
+        let theirs = directory.path().join("main-window.json.partial");
+        fs::write(&theirs, "half of theirs").unwrap();
+
+        SavedFile::at(path.clone()).write(1, "ours").unwrap();
+
+        assert_eq!(fs::read_to_string(&path).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(&theirs).unwrap(), "half of theirs");
     }
 }

@@ -124,8 +124,8 @@ settings-m-storage-tasks-line = Every live Task, and each deleted Task that stil
 # Storage settings, line above the orphans: files that belong to no Task.
 settings-m-storage-orphans-line = Scratch folders and Claude Code files that belong to no Task Concierge knows.
 
-# Storage settings, note under the speech model row: what removing it costs.
-settings-m-storage-speech-model-note = Dictation downloads it again the next time it's used.
+# Storage settings, note under the speech models row: what removing them costs.
+settings-m-storage-speech-model-note = Dictation downloads the model it needs again the next time it's used.
 
 # Storage settings, tooltip on a disabled Move to trash button for a live Task's Scratch or Claude Code files.
 settings-m-storage-in-use = The Task still uses it. Delete the Task to remove it.
@@ -211,8 +211,8 @@ settings-m-storage-kind-changed = Changed
 # Storage item kind label: a folder the Task works in.
 settings-m-storage-kind-work-folder = Work folder
 
-# Storage item kind label: the downloaded speech model.
-settings-m-storage-kind-speech-model = Speech model
+# Storage item kind label: the folder of downloaded speech models.
+settings-m-storage-kind-speech-model = Speech models
 
 # Storage item line when the file is gone.
 settings-m-storage-missing = Missing
@@ -998,8 +998,8 @@ settings-storage-remove-orphans-title = Remove all orphans?
 # Storage pane, heading of the orphans section.
 settings-storage-orphans-title = Orphans
 
-# Storage pane, heading of the speech model section.
-settings-storage-speech-title = Speech model
+# Storage pane, heading of the speech models section.
+settings-storage-speech-title = Speech models
 
 # Storage pane, title of the question about cleaning up deleted Tasks.
 settings-storage-cleanup-question = Clean up deleted Tasks?
@@ -1089,3 +1089,9 @@ settings-language-description = The language Concierge shows its words in.
 
 # General pane, first choice of the language picker: follow the computer's language. Other choices are language names in their own language and are not translated.
 settings-language-system = Match system
+
+# General pane, heading of the dictation section.
+settings-dictation-title = Dictation
+
+# General pane, label of the row that picks the speech model dictation uses.
+settings-dictation-model = Speech model

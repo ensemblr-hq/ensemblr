@@ -1,6 +1,6 @@
-//! Dictation (ADR 0142): the app records the microphone and the daemon
-//! keeps the speech model, downloads it and transcribes what the app
-//! recorded, on this Machine. Rides [`crate::Request::Dictation`]
+//! Dictation (ADR 0142, 0289): the app records the microphone and the
+//! daemon keeps the speech models, downloads them and transcribes what the
+//! app recorded with the one the dictation began on, on this Machine. Rides [`crate::Request::Dictation`]
 //! (`{"type":"dictation","dictation":"status"}`), answered with
 //! [`crate::Response::Dictation`] or [`crate::Response::Transcribed`].
 
@@ -8,28 +8,46 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
+pub use ensemblr_base::SpeechModelId;
+
 /// The rate of the audio [`DictationRequest::Transcribe`] carries, the one
-/// Whisper reads.
+/// both speech models read.
 pub const AUDIO_RATE: u32 = 16_000;
 
 /// A request about dictation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "dictation", rename_all = "snake_case")]
 pub enum DictationRequest {
-    /// Where the speech model is → `Dictation`.
+    /// Where the speech models are → `Dictation`.
     Status,
-    /// Starts downloading the speech model, or resumes a download that
-    /// stopped, unless one runs → `Dictation`.
-    Download,
-    /// Stops the download; what arrived is kept for the next → `Dictation`.
-    CancelDownload,
-    /// Deletes the speech model from this Machine → `Dictation`.
-    Remove,
-    /// Loads the speech model into memory ahead of a transcription, as a
-    /// recording starts → `Done`. A failure shows when it transcribes.
-    Prepare,
-    /// What `audio` says → `Transcribed`.
+    /// Starts downloading `model`, or resumes a download of it that
+    /// stopped, unless one of it runs → `Dictation`.
+    Download {
+        /// The model to download.
+        model: SpeechModelId,
+    },
+    /// Stops the download of `model`; what arrived is kept for the next →
+    /// `Dictation`.
+    CancelDownload {
+        /// The model whose download stops.
+        model: SpeechModelId,
+    },
+    /// Deletes `model` from this Machine → `Dictation`.
+    Remove {
+        /// The model to delete.
+        model: SpeechModelId,
+    },
+    /// Loads `model` into memory ahead of a transcription, as a recording
+    /// starts → `Done`. A failure shows when it transcribes.
+    Prepare {
+        /// The model the dictation began on.
+        model: SpeechModelId,
+    },
+    /// What `audio` says, as `model` hears it → `Transcribed`.
     Transcribe {
+        /// The model the dictation began on, which the setting may no longer
+        /// name.
+        model: SpeechModelId,
         /// One recording, mono at [`AUDIO_RATE`], as [`encode_audio`]
         /// writes it.
         audio: String,
@@ -39,9 +57,28 @@ pub enum DictationRequest {
 /// Where dictation stands on this Machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictationStatus {
-    /// The speech model.
-    pub model: SpeechModel,
-    /// The speech model's whole size, in bytes.
+    /// Every model, in [`SpeechModelId::ALL`]'s order.
+    pub models: [ModelStatus; SpeechModelId::ALL.len()],
+}
+
+impl DictationStatus {
+    /// Where `model` stands.
+    #[must_use]
+    pub fn of(&self, model: SpeechModelId) -> ModelStatus {
+        let [first, second] = self.models;
+        if first.id == model { first } else { second }
+    }
+}
+
+/// Where one speech model stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelStatus {
+    /// Which model.
+    pub id: SpeechModelId,
+    /// Where it is, written beside `id` as `state` and its fields.
+    #[serde(flatten)]
+    pub state: SpeechModel,
+    /// Its whole size, in bytes.
     pub size: u64,
 }
 
@@ -102,7 +139,7 @@ pub enum DictationProblem {
     /// The model's folder couldn't be read or written.
     #[error("the speech model's folder couldn't be used")]
     Storage,
-    /// whisper.cpp failed on the recording.
+    /// transcribe.cpp failed on the recording.
     #[error("the recording couldn't be transcribed")]
     Transcription,
     /// The recording was silent, or held no words.
@@ -153,8 +190,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
-        encode_audio,
+        DictationProblem, DictationRequest, DictationStatus, ModelStatus, SpeechModel,
+        SpeechModelId, decode_audio, encode_audio,
     };
     use crate::{Failure, Request, Response};
 
@@ -163,22 +200,47 @@ mod tests {
         let request: Request =
             serde_json::from_value(json!({ "type": "dictation", "dictation": "status" })).unwrap();
         assert_eq!(request, Request::Dictation(DictationRequest::Status));
+        let request: Request = serde_json::from_value(
+            json!({ "type": "dictation", "dictation": "download", "model": "whisper-base-en" }),
+        )
+        .unwrap();
+        assert_eq!(
+            request,
+            Request::Dictation(DictationRequest::Download {
+                model: SpeechModelId::WhisperBaseEn
+            })
+        );
         let status = Response::Dictation {
             status: DictationStatus {
-                model: SpeechModel::Failed {
-                    problem: DictationProblem::Network,
-                    downloaded: 12,
-                },
-                size: 81,
+                models: [
+                    ModelStatus {
+                        id: SpeechModelId::CohereTranscribe2Nano,
+                        state: SpeechModel::Failed {
+                            problem: DictationProblem::Network,
+                            downloaded: 12,
+                        },
+                        size: 81,
+                    },
+                    ModelStatus {
+                        id: SpeechModelId::WhisperBaseEn,
+                        state: SpeechModel::Ready,
+                        size: 7,
+                    },
+                ],
             },
         };
+        let written = serde_json::to_value(&status).unwrap();
         assert_eq!(
-            serde_json::to_value(&status).unwrap(),
+            written,
             json!({ "type": "dictation", "status": {
-                "model": { "state": "failed", "problem": "network", "downloaded": 12 },
-                "size": 81,
+                "models": [
+                    { "id": "cohere-transcribe-2-nano", "state": "failed",
+                      "problem": "network", "downloaded": 12, "size": 81 },
+                    { "id": "whisper-base-en", "state": "ready", "size": 7 },
+                ],
             } })
         );
+        assert_eq!(serde_json::from_value::<Response>(written).unwrap(), status);
         let failure = Failure::Dictation {
             problem: DictationProblem::NothingHeard,
         };
@@ -201,6 +263,7 @@ mod tests {
     fn five_minutes_of_audio_fit_in_one_frame() {
         let five_minutes = vec![0.25; 16_000 * 300];
         let request = Request::Dictation(DictationRequest::Transcribe {
+            model: SpeechModelId::CohereTranscribe2Nano,
             audio: encode_audio(&five_minutes),
         });
         let length = serde_json::to_vec(&request).unwrap().len();

@@ -42,8 +42,10 @@ impl voice::Source for DictationModel {
 fn voice_of(model: &DictationModel) -> Voice {
     match model.phase() {
         Phase::Idle => Voice::Idle,
-        Phase::Confirming => Voice::Confirming,
-        Phase::Downloading => {
+        Phase::Confirming => Voice::Confirming {
+            size: model.progress().1,
+        },
+        Phase::Downloading { .. } => {
             let (downloaded, total) = model.progress();
             Voice::Downloading {
                 downloaded,

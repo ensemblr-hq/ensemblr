@@ -211,7 +211,7 @@ pub(super) fn report(now: u64) -> StorageReport {
     let speech = item(
         format!("{DATA}/models"),
         StorageItemKind::SpeechModel,
-        78_000_000,
+        606_000_000,
         true,
     );
     StorageReport {
@@ -222,7 +222,7 @@ pub(super) fn report(now: u64) -> StorageReport {
             claude_sessions: 3_344_000,
             codex_sessions: 0,
             pi_sessions: 0,
-            speech_models: 78_000_000,
+            speech_models: 606_000_000,
             database: 18_350_080,
         },
         tasks: tasks(now),

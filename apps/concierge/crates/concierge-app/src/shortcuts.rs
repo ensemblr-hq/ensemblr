@@ -104,6 +104,7 @@ mod tests {
         ShortcutsFile::at(path.clone()).save(1, &shortcuts).unwrap();
 
         assert_eq!(ShortcutsFile::at(path.clone()).load().unwrap().0, shortcuts);
-        assert!(!path.with_extension("json.partial").exists());
+        let beside = std::fs::read_dir(path.parent().unwrap()).unwrap();
+        assert_eq!(beside.count(), 1, "no staged file is left");
     }
 }

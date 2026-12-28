@@ -33,6 +33,7 @@ pub(crate) mod summaries;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 
+use ensemblr_base::SpeechModelId;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -98,6 +99,9 @@ pub(crate) struct Preferences {
     pub(crate) always_show_context: bool,
     /// `app.dictation.enabled`: the composer shows the microphone.
     pub(crate) dictation: bool,
+    /// `app.dictation.speechModel`: dictation asks the daemon again when it
+    /// changes.
+    pub(crate) speech_model: SpeechModelId,
 }
 
 impl Default for Preferences {
@@ -113,6 +117,7 @@ impl Default for Preferences {
             auto_convert_long_text: true,
             always_show_context: true,
             dictation: true,
+            speech_model: SpeechModelId::CohereTranscribe2Nano,
         }
     }
 }
@@ -149,6 +154,9 @@ impl Preferences {
                 defaults.always_show_context,
             ),
             dictation: flag(SettingId::DictationEnabled, defaults.dictation),
+            speech_model: text(SettingId::DictationSpeechModel)
+                .and_then(SpeechModelId::from_word)
+                .unwrap_or(defaults.speech_model),
         }
     }
 }

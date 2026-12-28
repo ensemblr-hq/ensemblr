@@ -213,8 +213,22 @@ ui-timeline-draw-show-source = 显示源文本
 ui-timeline-draw-showing-start = 这里只显示开头。打开文件可查看全文。
 ## Dictation: the microphone button, its status line and the speech-model download. Model picker: the composer's model chooser.
 
-# Composer status line, before the first speech-model download. 78 MB is the model's size.
-ui-dictation-download-question = 要下载 78 MB 的语音模型吗？模型将保存在此计算机上。
+# Composer status line, before the first speech-model download. { $size } is the model's size, such as "503 MB".
+ui-dictation-download-question = 要下载 { $size } 的语音模型吗？模型将保存在此计算机上。
+
+# The speech model's name in Settings. A product name; keep it as it is.
+# Same as English.
+ui-dictation-model-cohere = Cohere Transcribe 2 Nano
+
+# The line under that name: every language the model hears.
+ui-dictation-model-cohere-about = 阿拉伯语、中文、荷兰语、英语、法语、德语、希腊语、意大利语、日语、韩语、波兰语、葡萄牙语、西班牙语和越南语。
+
+# The other speech model's name in Settings. "Whisper" is a product name.
+# Same as English.
+ui-dictation-model-whisper = Whisper base
+
+# The line under that name.
+ui-dictation-model-whisper-about = 仅支持英语。
 
 # Status line while a recording is transcribed.
 ui-dictation-transcribing = 正在转写…

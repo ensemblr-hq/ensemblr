@@ -129,7 +129,9 @@ pub use ensemblr_protocol::{
     CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
     CutoverScanProblem,
 };
-pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
+pub use ensemblr_protocol::{
+    DictationProblem, DictationStatus, ModelStatus, SpeechModel, SpeechModelId,
+};
 pub use ensemblr_protocol::{
     Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp,
 };

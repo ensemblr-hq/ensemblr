@@ -42,11 +42,8 @@ dictation-problem-nothing-heard = 未偵測到聲音。請確認已選取正確�
 # Problem: the recording couldn't be read.
 dictation-problem-bad-audio = 無法讀取錄音。請重試。
 
-# The speech model's row's label.
-dictation-model = 語音模型
-
-# The row's line when the model isn't downloaded. { $size } is a size such as "78 MB". "Whisper" is the model's name.
-dictation-model-missing = Whisper base，英文，{ $size }。只需下載一次，即可在本機將語音轉為文字，音訊不會離開此電腦。
+# A speech model's row's line when it isn't downloaded. { $size } is a size such as "503 MB".
+dictation-model-missing = 尚未下載，{ $size }。
 
 # The row's line while a download stopped part way. { $progress } is such as "12 of 78 MB".
 dictation-model-partial = 已下載部分內容，{ $progress }。會從上次停止的位置繼續下載。
@@ -54,11 +51,11 @@ dictation-model-partial = 已下載部分內容，{ $progress }。會從上次�
 # The row's line while it downloads. { $progress } is such as "12 of 78 MB".
 dictation-model-downloading = 正在下載…{ $progress }
 
-# The row's line once the model is in place. { $size } is a size such as "78 MB".
-dictation-model-ready = 已下載，{ $size }。此電腦可離線使用聽寫。
+# A speech model's row's line once it is in place. { $size } is a size such as "503 MB".
+dictation-model-ready = 已下載，{ $size }。
 
-# The row's line while the daemon hasn't said.
-dictation-checking = 正在檢查語音模型…
+# A speech model's row's line while the daemon hasn't said.
+dictation-checking = 正在檢查…
 
 # Button: downloads the model.
 dictation-download = 下載
@@ -75,8 +72,8 @@ dictation-remove = 移除
 # Button: tries the download again.
 dictation-try-again = 重試
 
-# The tooltip on Remove.
-dictation-remove-tip = 從這部電腦刪除語音模型
+# The tooltip on a speech model's Remove.
+dictation-remove-tip = 從這部電腦刪除此模型
 
 # The voice button's way out after the speech model came down damaged.
 dictation-download-again = 重新下載

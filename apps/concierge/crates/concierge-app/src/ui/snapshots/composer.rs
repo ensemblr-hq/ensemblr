@@ -510,7 +510,7 @@ fn stage(
             // `render_the_composer` renders this scene only on Linux.
             let dictation = dictation.unwrap();
             let progress = Arc::new(Progress::default());
-            progress.set(31 * 1024 * 1024, 81_781_811);
+            progress.set(168 * 1024 * 1024, 527_797_280);
             cx.update(|cx| {
                 let owner = composer.entity_id();
                 dictation.update(cx, |dictation, cx| {

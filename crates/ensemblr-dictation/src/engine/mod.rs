@@ -1,5 +1,5 @@
 //! What dictation does the same on Linux and macOS: the model's download
-//! over HTTPS, whisper.cpp on the CPU, and the audio arithmetic and
+//! over HTTPS, transcribe.cpp on the CPU, and the audio arithmetic and
 //! bookkeeping both captures share.
 
 pub(crate) mod audio;
@@ -15,7 +15,7 @@ pub(crate) use transcribe::Transcriber;
 
 use crate::{DictationError, Model};
 
-/// Whether this processor runs the whisper.cpp this crate was built with.
+/// Whether this processor runs the transcribe.cpp this crate was built with.
 ///
 /// On x86-64, `.cargo/config.toml` builds GGML for AVX2, FMA and F16C
 /// rather than for the build machine, so a release runs everywhere those
@@ -53,5 +53,6 @@ pub(crate) fn download(
         size: model.size,
         sha256: model.sha256,
     };
-    download::download(&http::Http::new(model.url), expected, path, progress)
+    let source = http::Http::new(model.url, model.size);
+    download::download(&source, expected, path, progress)
 }

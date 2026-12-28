@@ -148,6 +148,8 @@ settings-rows-labels-terminal-scrollback-mb = 스크롤백
 
 # The label of the dictation enabled setting, in the You panes.
 settings-rows-labels-dictation-enabled = 받아쓰기
+# The label of the dictation speech model setting, in the You panes.
+settings-rows-labels-dictation-speech-model = 음성 모델
 
 # The label of the concierge provider setting, in the You panes.
 # Same as English.
@@ -264,6 +266,8 @@ settings-rows-labels-developer-mode-description = 진단에 프로토콜, 검사
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 메시지 입력창에 마이크를 표시해요. 음성은 이 기기에서 텍스트로 변환돼요.
+# The line under the dictation speech model setting's label.
+settings-rows-labels-dictation-speech-model-description = 이 기기에서 음성을 텍스트로 바꾸는 모델이에요. 오디오는 기기 밖으로 전송하지 않고, 모델은 한 번만 다운로드해요.
 
 # The line under the onboarding completed at setting's label.
 settings-rows-labels-onboarding-completed-at-description = 설정을 바꾸지 않고 언제든 마법사를 다시 실행할 수 있어요.
