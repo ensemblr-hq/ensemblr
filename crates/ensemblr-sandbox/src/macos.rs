@@ -28,8 +28,8 @@
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
 //! reads and writes it where it lies, in `~/.claude`. So here a Claude Code
 //! Task's sandbox reaches the keychain's services and the login keychain's
-//! file. The file rule permits writes, but `security` still cannot add or
-//! update items below Full access (ADR 0296). The rest of
+//! file, and may read the name macOS gives the copy that replaces the file,
+//! without which `security` can't save an item (ADR 0296). The rest of
 //! `~/Library/Keychains` stays out of reach. What the keychain's own
 //! access rules let the `security` command read, that sandbox can read
 //! (ADR 0055). Codex and Pi keep their sign-in in files, so their sandboxes
@@ -64,6 +64,12 @@ const KEYCHAINS: &str = "Library/Keychains";
 /// The login keychain's file in [`KEYCHAINS`]. The `security` command
 /// replaces it with a copy it wrote beside it, named after it.
 const LOGIN_KEYCHAIN: &str = "login.keychain-db";
+
+/// The `sysctl` macOS's C library reads to name the copy a file is replaced
+/// with: `<file>.sb-<id>-<random>`. When it can't, `security` fails to save
+/// an item with `Operation not permitted`. Reading it gives that id alone,
+/// the same for every program, and changes nothing.
+const COPY_NAME: &str = "security.mac.sandbox.sentinel";
 
 /// Where `claude` inside the sandbox finds the init: its own path without
 /// links, which the profile lets the sandbox read and run. Seatbelt has no
@@ -408,10 +414,11 @@ pub(crate) fn profile(
     Ok(profile)
 }
 
-/// File permissions for the login keychain under `home`: its file and
-/// the copies `security` writes beside it and the lock files there. Only a Claude Code Task's profile gets them,
-/// since only Claude Code keeps its sign-in there (ADR 0296). Returns the
-/// file's path.
+/// The rules that let `security` read and save items in the login keychain
+/// under `home`: for its file, the copies `security` writes beside it, how
+/// those are named ([`COPY_NAME`]), and the lock files there. Only a Claude
+/// Code Task's profile gets them, since only Claude Code keeps its sign-in
+/// there (ADR 0296). Returns the file's path.
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
@@ -421,7 +428,8 @@ fn keychain(profile: &mut String, home: &Path) -> PathBuf {
         let name = regex_escape(LOGIN_KEYCHAIN);
         let _ = writeln!(
             profile,
-            "(allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
+            "(allow sysctl-read (sysctl-name \"{COPY_NAME}\"))\n\
+             (allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
              (allow file-read* file-write* (regex #\"^{directory}/{name}\"))"
         );
     } else {

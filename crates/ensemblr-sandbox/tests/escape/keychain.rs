@@ -3,6 +3,7 @@
 //! own home directory, holding made-up items.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -37,6 +38,46 @@ fn security(home: &Path, arguments: &[&str]) -> bool {
 /// Whether `security` finds the made-up item in the keychain under `home`.
 pub(crate) fn finds_item(home: &str) -> bool {
     security(Path::new(home), &["find-generic-password", "-s", SERVICE])
+}
+
+/// Runs `add-generic-password` with `options` on the keychain under `home`
+/// through `security -i`, as Claude Code saves its sign-in, and says whether
+/// it worked.
+fn adds_item(home: &Path, options: &str) -> bool {
+    let mut child = Command::new("/usr/bin/security")
+        .arg("-i")
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "add-generic-password {options} \"{}\"",
+        login(home).display()
+    )
+    .unwrap();
+    child.wait().unwrap().success()
+}
+
+/// Whether `security` can add an item of this process's own to the keychain
+/// under `home`, update it and read the new value back.
+pub(crate) fn writes_item(home: &str) -> bool {
+    let home = Path::new(home);
+    let item = format!("-s {SERVICE}-{} -a nobody", std::process::id());
+    adds_item(home, &format!("{item} -w first"))
+        && adds_item(home, &format!("-U {item} -w updated"))
+        && Command::new("/usr/bin/security")
+            .arg("find-generic-password")
+            .args(item.split(' '))
+            .arg("-w")
+            .arg(login(home))
+            .env("HOME", home)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|read| read.stdout == b"updated\n")
 }
 
 /// A keychain of the test's own where a sandbox looks for the login
@@ -77,8 +118,8 @@ impl Drop for Throwaway<'_> {
     }
 }
 
-/// What opens the keychain is the harness. The write to the keychain's file
-/// comes last, since it spoils the keychain for `security`.
+/// What opens the keychain is the harness, for reading an item and for
+/// saving one. The write to the keychain's file comes last, since it spoils the keychain for `security`.
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_claude_code_task_reaches_the_login_keychain_below_full_access() {
     let world = world!();
@@ -90,13 +131,14 @@ async fn only_a_claude_code_task_reaches_the_login_keychain_below_full_access() 
         (world.codex_places(), false),
         (world.pi_places(), false),
     ];
-    let reads = [
+    let uses = [
         format!("finditem:{home}"),
+        format!("writeitem:{home}"),
         format!("read:{login}"),
         format!("make:{login}.sb-escape"),
     ];
     let spoils = [format!("write:{login}")];
-    for actions in [&reads[..], &spoils[..]] {
+    for actions in [&uses[..], &spoils[..]] {
         for (places, opens) in &tasks {
             for level in LEVELS {
                 for action in actions {

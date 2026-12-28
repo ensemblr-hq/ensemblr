@@ -23,8 +23,14 @@ In a Codex or Pi Task below Full access on macOS, whatever keeps a secret in the
 
 Full access still reaches all of them. Ensemblr doesn't sandbox its Harnesses, so nothing changes there.
 
-## Observed write limitation
+## Saving an item
 
-On macOS, granting writes to the login keychain file is not enough to save a refreshed sign-in. A throwaway login keychain under a temporary home accepts an item, its update through `security -i`, and a read outside the sandbox. Inside a Claude Code profile, adding the item fails with “Unable to obtain authorization for this operation” (`-60008`). The same failure occurs with the earlier profile. macOS logs `com.apple.Authorization: Server not available` for the sandboxed `security` process; its authorization connection cannot be established.
+Writing the login keychain's file wasn't enough to save an item in it. `security` never writes that file in place: it writes a copy beside it and renames the copy. macOS's C library names the copy `login.keychain-db.sb-<id>-<random>` and reads the id from the `sysctl` `security.mac.sandbox.sentinel`. The profile didn't allow that read, so adding or updating an item failed with `Operation not permitted`.
 
-With only the `com.apple.authd` lookup added, `authd` refuses `system.keychain.create.loginkc`. That right includes `loginKC:showPasswordUI` and is not granted. With the throwaway keychain named by its absolute path and reachable, add and update instead fail with `Operation not permitted`, including with that lookup. A narrow repair has not been established. Neither authorization rights nor new service lookups are added. Until this is resolved, saving a refreshed Claude Code sign-in needs Full access. Codex and Pi remain unable to reach the login keychain below Full access.
+A Claude Code Task's profile now allows it, with `sysctl-read` only. The id is the same for every program and already shows in the names of such copies. Reading it opens no other file: writing `other.keychain-db`, or a copy named after it, is still refused.
+
+`com.apple.authd` stays out of reach. `security` asks it for the right `system.keychain.create.loginkc` when it can't see the keychain's file, and fails with `-60008` when it gets no answer. With the file in reach it doesn't need `authd` to save an item.
+
+The agent in a Claude Code Task below Full access can now add items to the login keychain and update them through `security`. Before, it could write the file's bytes but not save an item. A Codex or Pi Task still can't do either.
+
+The escape test adds, updates and reads back an item through `security -i`, the way Claude Code saves its sign-in, but it names the keychain's path. Claude Code names none and gets the default keychain. That form isn't tested, because a test of it could write to the login keychain of whoever runs it.

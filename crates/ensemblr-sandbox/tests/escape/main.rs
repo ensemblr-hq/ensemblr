@@ -92,6 +92,8 @@ fn probe() {
         "pid1" => pid_one(target),
         #[cfg(target_os = "macos")]
         "finditem" => keychain::finds_item(target),
+        #[cfg(target_os = "macos")]
+        "writeitem" => keychain::writes_item(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));

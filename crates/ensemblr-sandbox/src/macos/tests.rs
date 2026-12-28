@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_base::{AccessLevel, Harness};
 
-use super::{CERTIFICATES, ancestors, codex_roots, full_profile, profile, quote, regex_escape};
+use super::{
+    CERTIFICATES, COPY_NAME, ancestors, codex_roots, full_profile, profile, quote, regex_escape,
+};
 use crate::config::{Config, ServerException};
 use crate::places::Places;
 use crate::reach::Reach;
@@ -286,6 +288,7 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
             .starts_with("(allow file-read* file-write* (regex #\"^"),
         "{profile}"
     );
+    assert!(profile.contains(COPY_NAME), "{profile}");
 }
 
 #[test]
@@ -307,6 +310,7 @@ fn a_codex_or_pi_task_gets_no_rule_that_opens_the_login_keychain() {
             let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
 
             assert!(!profile.contains("keychain-db"), "{harness:?} {level}");
+            assert!(!profile.contains(COPY_NAME), "{harness:?} {level}");
             assert!(profile.contains("com.apple.SecurityServer"), "{harness:?}");
         }
     }
