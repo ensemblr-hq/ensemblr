@@ -82,6 +82,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         still("composer-problem", problem),
+        still("composer-queued-gone", queued_gone),
         surface(
             "hover-timeline-file-chip",
             super::super::chat::timeline::echo_sending,
@@ -162,6 +163,19 @@ fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             });
             composer.state().update(cx, |state, cx| {
                 state.show_problem(crate::strings::chat::composer::STILL_STORING.get(), cx);
+            });
+        });
+    })
+}
+
+/// Edit on a queued message that had already left the queue: the strip says
+/// so, and the draft stays as it was.
+fn queued_gone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Then check the dock at the smallest size", window, cx);
+            composer.state().update(cx, |state, cx| {
+                state.show_problem(crate::strings::chat::composer::QUEUED_GONE.get(), cx);
             });
         });
     })
