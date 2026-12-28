@@ -210,6 +210,7 @@ impl Reach {
             builder.show(private, Show::Omit);
         }
         builder.keep_hidden();
+        builder.keep_linked_tools_hidden(&places.programs);
         match (places.harness, &places.codex_state, &places.pi_extension) {
             (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
@@ -569,18 +570,46 @@ impl Builder {
     /// The user's tools are read-only. Their caches are shown under a layer
     /// of the sandbox's own, at Home access too, so nothing the sandbox
     /// writes there reaches a build outside it; a missing one can't be made.
-    /// A `PATH` entry that holds the home directory itself, such as `/` or
-    /// `~`, would show all of it, so it's left out.
+    /// A tool directory or `PATH` entry that holds the home directory itself,
+    /// such as `/`, `~` or a link to either, would show all of it, so it's
+    /// left out.
     fn tools(&mut self, programs: &[PathBuf]) {
-        self.relative(TOOLS, Show::Read);
-        self.relative(PLATFORM_TOOLS, Show::Read);
-        for program in programs.iter().filter(|program| program.is_absolute()) {
-            if !self.holds_home(program) {
-                self.show(program, Show::Read);
+        for path in self.tool_paths(programs) {
+            if !self.holds_home(&path) {
+                self.show(&path, Show::Read);
             }
         }
         self.cover_relative(CACHES, Show::Cache);
         self.cover_relative(PLATFORM_CACHES, Show::Cache);
+    }
+
+    /// The tool directories under the home directory, there or not, and the
+    /// `PATH` entries in `programs`.
+    fn tool_paths(&self, programs: &[PathBuf]) -> Vec<PathBuf> {
+        TOOLS
+            .iter()
+            .chain(PLATFORM_TOOLS)
+            .map(|relative| self.home.join(relative))
+            .chain(programs.iter().filter(|path| path.is_absolute()).cloned())
+            .collect()
+    }
+
+    /// Takes back what a link at `~/.config`, a tool directory or a `PATH`
+    /// entry in `programs` led to inside something hidden on purpose. A Task
+    /// can plant a link where one of them is missing, and its rule, the deeper
+    /// one, would open a secret. Call it once everything hidden is.
+    fn keep_linked_tools_hidden(&mut self, programs: &[PathBuf]) {
+        let mut paths = self.tool_paths(programs);
+        paths.push(self.home.join(".config"));
+        for path in paths {
+            let Ok(real) = fs::canonicalize(&path) else {
+                continue;
+            };
+            let hidden = real.parent().is_some_and(|around| self.hides(around, true));
+            if real != path && hidden {
+                self.shown.remove(&real);
+            }
+        }
     }
 
     /// Whether `path` is the home directory or holds it, links resolved.

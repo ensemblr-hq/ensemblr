@@ -795,5 +795,6 @@ mod memory;
 mod moved;
 mod npm;
 mod pi;
+mod planted;
 mod private;
 mod read_only;
