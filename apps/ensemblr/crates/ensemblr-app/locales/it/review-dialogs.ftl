@@ -146,11 +146,29 @@ review-dialogs-closing-ambiguous = Presenti in più di un account collegato, qui
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = Non trovate in un account collegato: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = Impossibile controllarle, quindi restano aperte: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Impossibile controllarle, quindi restano aperte: { $names }. { $reason ->
+    [not-connected] Qui non c'è un account collegato per queste.
+    [sign-in] Accedi di nuovo all'account del tracker.
+    [refused] Il tracker ha negato l'accesso.
+    [rate-limited] Il tracker sta limitando le richieste.
+    [unreachable] Impossibile raggiungere il tracker.
+    [rejected] Il tracker non ha accettato la modifica.
+    [timed-out] Il tempo è scaduto.
+   *[other] Il log di Ensemblr riporta il motivo.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = Impossibile chiudere: { $names }. Il log di Ensemblr riporta il motivo.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Impossibile chiudere: { $names }. { $reason ->
+    [not-connected] Qui non c'è un account collegato per queste.
+    [sign-in] Accedi di nuovo all'account del tracker.
+    [refused] Il tracker ha negato l'accesso.
+    [rate-limited] Il tracker sta limitando le richieste.
+    [unreachable] Impossibile raggiungere il tracker.
+    [rejected] Il tracker non ha accettato la modifica.
+    [timed-out] Il tempo è scaduto.
+   *[other] Il log di Ensemblr riporta il motivo.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

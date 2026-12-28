@@ -147,11 +147,29 @@ review-dialogs-closing-ambiguous = In mehr als einem verbundenen Konto vorhanden
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = In keinem verbundenen Konto gefunden: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = Ließ sich nicht prüfen, daher offen gelassen: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Ließ sich nicht prüfen, daher offen gelassen: { $names }. { $reason ->
+    [not-connected] Hier ist kein Konto dafür verbunden.
+    [sign-in] Melden Sie sich beim Konto des Trackers erneut an.
+    [refused] Der Issue-Tracker hat den Zugriff verweigert.
+    [rate-limited] Der Issue-Tracker begrenzt Anfragen.
+    [unreachable] Der Issue-Tracker war nicht erreichbar.
+    [rejected] Der Issue-Tracker hat die Änderung nicht angenommen.
+    [timed-out] Die Zeit dafür war abgelaufen.
+   *[other] Das Log von Ensemblr nennt den Grund.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = Ließ sich nicht schließen: { $names }. Das Log von Ensemblr nennt den Grund.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Ließ sich nicht schließen: { $names }. { $reason ->
+    [not-connected] Hier ist kein Konto dafür verbunden.
+    [sign-in] Melden Sie sich beim Konto des Trackers erneut an.
+    [refused] Der Issue-Tracker hat den Zugriff verweigert.
+    [rate-limited] Der Issue-Tracker begrenzt Anfragen.
+    [unreachable] Der Issue-Tracker war nicht erreichbar.
+    [rejected] Der Issue-Tracker hat die Änderung nicht angenommen.
+    [timed-out] Die Zeit dafür war abgelaufen.
+   *[other] Das Log von Ensemblr nennt den Grund.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

@@ -103,6 +103,22 @@ pub(in crate::review) async fn refresh_in(
     outcome
 }
 
+/// Returns pull request `number` of `repo` in the user's lane, read from the
+/// checkout of `facts` and left out of the Workspace's Checks: its branch may
+/// show a newer one.
+///
+/// # Errors
+///
+/// The forge CLI's failure.
+pub(in crate::review) async fn by_number(
+    shared: &Shared,
+    (facts, repo): (&Facts, &Repo),
+    number: u64,
+) -> Result<Option<PrSnapshot>, Failure> {
+    let read = fetch::pr_by_number(&shared.config, &facts.worktree, repo, number);
+    held(shared, repo, Lane::Interactive, read).await
+}
+
 /// Reads `workspace`'s stored row the first time it is needed.
 pub(in crate::review) fn load(shared: &Shared, workspace: WorkspaceId) {
     let inner = &shared.review.forge.inner;

@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use crate::integrations::closing::Scope;
 use ensemblr_core::review::CommitId;
-use ensemblr_core::review::closing::ClosingIssues;
+use ensemblr_core::review::closing::{ClosingIssues, ClosingReason};
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, LocalBaseSync, MergeMethod, MergeOrigin,
@@ -66,6 +66,11 @@ type Ports = (Arc<dyn LinkedIssueCloser>, Arc<dyn LinkedIssueCloser>);
 pub(crate) type Closing<'a> =
     Pin<Box<dyn Future<Output = Result<IssueCloseOut, UnconnectedTracker>> + Send + 'a>>;
 
+/// What completing an issue a closing line names comes to: what became of it,
+/// or why it stays open.
+pub(crate) type Further<'a> =
+    Pin<Box<dyn Future<Output = Result<IssueCloseOut, ClosingReason>> + Send + 'a>>;
+
 /// The port the close-out completes a linked issue through: GitHub's here,
 /// Linear's from phase 14, a counting double in tests.
 pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
@@ -73,6 +78,26 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
     /// already (left alone), `Deferred`, or `Failed`. A tracker with no
     /// account to reach it is the error.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
+
+    /// Completes `issue`, which a closing line names and a plan just found
+    /// open, in `shared`. By default as [`Self::complete`] does.
+    ///
+    /// # Errors
+    ///
+    /// Why it stays open.
+    fn complete_further<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+    ) -> Further<'a> {
+        Box::pin(async move {
+            match self.complete(shared, issue).await {
+                Ok(IssueCloseOut::Failed) => Err(ClosingReason::Rejected),
+                Ok(outcome) => Ok(outcome),
+                Err(_) => Err(ClosingReason::NotConnected),
+            }
+        })
+    }
 }
 
 /// `gh issue close <url> --reason completed`, unless `gh issue view` says
@@ -306,17 +331,36 @@ async fn run_merge(
         });
     }
     if gitlab_said_merged(repo, &ran.stdout) {
-        let read = forge::refresh(shared, workspace, false)
+        let read = read_back(shared, (facts, repo), snapshot)
             .await
             .inspect_err(|failure| {
-                tracing::debug!(%failure, "the refresh after the GitLab merge failed");
+                tracing::debug!(%failure, "the read after the GitLab merge failed");
             })
             .ok()
             .flatten();
         let description = read.map_or_else(|| snapshot.body.clone(), |read| read.body);
         return Ok(merged(shared, workspace, number, description, origin).await);
     }
-    settled(shared, workspace, number, origin).await
+    settled(shared, (facts, repo), snapshot, origin).await
+}
+
+/// Returns `snapshot`'s own request as the forge shows it now: the one of the
+/// Workspace's branch, or the one of that number when the branch shows a newer
+/// request or none. `None` when the forge knows neither.
+///
+/// # Errors
+///
+/// A failed read.
+async fn read_back(
+    shared: &Arc<Shared>,
+    (facts, repo): (&facts::Facts, &forge::store::Repo),
+    snapshot: &PrSnapshot,
+) -> Result<Option<PrSnapshot>, Failure> {
+    let of_branch = forge::refresh(shared, facts.workspace, false).await?;
+    match of_branch.filter(|now| now.pr.url.eq_ignore_ascii_case(&snapshot.pr.url)) {
+        Some(now) => Ok(Some(now)),
+        None => forge::by_number(shared, (facts, repo), snapshot.pr.number).await,
+    }
 }
 
 /// Returns whether `repo` is a GitLab project whose merge answered `said`
@@ -327,24 +371,25 @@ fn gitlab_said_merged(repo: &forge::store::Repo, said: &[u8]) -> bool {
             .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "merged"))
 }
 
-/// Reads pull request `number` of `workspace` again after its merge command,
-/// until the forge shows it merged, as `origin`. Returns the merged close-out,
-/// or Queued when it is still open.
+/// Reads `snapshot`'s request in `repo` again after its merge command, until
+/// the forge shows it merged, and closes it out as `origin`. Returns the merged
+/// close-out, or Queued when it is still open.
 ///
 /// # Errors
 ///
 /// A failed read, or a pull request closed without a merge.
 async fn settled(
     shared: &Arc<Shared>,
-    workspace: WorkspaceId,
-    number: u64,
+    (facts, repo): (&facts::Facts, &forge::store::Repo),
+    snapshot: &PrSnapshot,
     origin: MergeOrigin,
 ) -> Result<MergeOutcome, Failure> {
+    let (workspace, number) = (facts.workspace, snapshot.pr.number);
     for attempt in 0..2 {
         if attempt > 0 {
             tokio::time::sleep(SETTLE).await;
         }
-        match forge::refresh(shared, workspace, false).await? {
+        match read_back(shared, (facts, repo), snapshot).await? {
             Some(now) if matches!(now.state, PrState::Merged { .. }) => {
                 return Ok(merged(shared, workspace, number, now.body, origin).await);
             }
@@ -413,6 +458,7 @@ fn closing_scope(facts: &facts::Facts) -> Scope {
         project: facts.project,
         root: facts.root.clone(),
         linked: linked_issue(&facts.source),
+        reads: Arc::default(),
     }
 }
 
@@ -453,6 +499,9 @@ async fn merged(
 /// once, whoever asks; a second caller awaits the first's. `description` is
 /// the pull request's, from the forge read that saw the merge; the first
 /// caller's counts. Returns what it did, as recorded.
+///
+/// A refresh that sees the merge first closes it out as whoever is merging,
+/// so that an agent's merge never archives.
 pub(crate) async fn close_out(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -475,8 +524,6 @@ pub(crate) async fn close_out(
         } else {
             let (sender, receiver) = watch::channel(None);
             closing.insert((workspace, number), receiver.clone());
-            // A refresh that saw the merge first closes it out as whoever
-            // is merging: an agent's merge never archives.
             let origin = match origin {
                 MergeOrigin::Observed => lock(&merges.merging)
                     .get(&workspace)

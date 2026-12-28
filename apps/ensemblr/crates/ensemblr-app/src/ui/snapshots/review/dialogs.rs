@@ -26,7 +26,11 @@ pub(super) fn merge(
     merge_changed(chrome, w, cx, blockers, |_| {})
 }
 
-/// [`merge`] with what `change` makes of the preview.
+/// Returns the scene of [`merge`] with `blockers`, in `chrome` and `w` through
+/// `cx`, with what `change` makes of the preview.
+///
+/// The dialog counts the checks the panel behind it lists, and opens as the
+/// app opens it, once the window's root exists to hold it.
 pub(super) fn merge_changed(
     chrome: Chrome,
     w: &mut Window,
@@ -42,15 +46,12 @@ pub(super) fn merge_changed(
     };
     let checks = data::checks(pill);
     let mut preview = crate::model::review::merge::testing::preview(blockers);
-    // The dialog counts the checks the panel behind it lists.
     if let Some(pr) = &checks.pr {
         preview.checks.clone_from(&pr.checks);
     }
     change(&mut preview);
     review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
-    // After the window's root exists: a dialog lives on it. It opens as the
-    // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
         crate::ui::review::dialogs::show_merge(&dialog, window, cx);
     });

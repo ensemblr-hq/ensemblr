@@ -285,7 +285,7 @@ mod tests {
         IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
     };
 
-    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
+    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues, ClosingReason};
 
     use super::{discard_body, merged_on};
 
@@ -311,6 +311,11 @@ mod tests {
             name: name.to_owned(),
             url: None,
             fate,
+            reason: None,
+        };
+        let refused = |name: &str| ClosingIssue {
+            reason: Some(ClosingReason::Refused),
+            ..issue(name, ClosingFate::Failed)
         };
         let further = ClosingIssues {
             issues: vec![
@@ -322,6 +327,8 @@ mod tests {
                 issue("PS-7", ClosingFate::OverLimit),
                 issue("PS-8", ClosingFate::Ambiguous),
                 issue("PS-9", ClosingFate::NotFound),
+                refused("PS-10"),
+                refused("PS-11"),
             ],
             unnamed: 2,
         };
@@ -345,6 +352,7 @@ mod tests {
             "In more than one connected account, so left open: PS-8.",
             "Not found in a connected account: PS-9.",
             "Couldn't be closed: PS-3. Ensemblr's log says why.",
+            "Couldn't be closed: PS-10, PS-11. The tracker refused access.",
             "2 more issues stay open.",
         ] {
             assert!(said.contains(sentence), "{sentence}: {said}");

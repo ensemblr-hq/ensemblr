@@ -3,6 +3,7 @@
 //! follows the merge.
 
 use std::sync::Arc;
+use tokio::time::Instant;
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::merge::{AfterMerge, MergeMethod, MergePreview, blockers, linked_issue};
@@ -62,7 +63,9 @@ pub(crate) async fn preview(
             .filter(|thread| !thread.resolved)
             .count();
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let further = closing::plan(shared, &super::closing_scope(&facts), &snapshot.body)
+    let deadline = Instant::now() + closing::PLAN_PATIENCE;
+    let scope = super::closing_scope(&facts);
+    let further = closing::plan(shared, &scope, &snapshot.body, deadline)
         .await
         .issues;
     let after = AfterMerge {

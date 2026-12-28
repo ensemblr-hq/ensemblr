@@ -153,11 +153,29 @@ review-dialogs-closing-ambiguous = Есть в нескольких подклю
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = Не найдены в подключённых аккаунтах: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = Не удалось проверить, поэтому остаются открытыми: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Не удалось проверить, поэтому остаются открытыми: { $names }. { $reason ->
+    [not-connected] Здесь не подключена учётная запись для них.
+    [sign-in] Войдите в учётную запись трекера снова.
+    [refused] Трекер отказал в доступе.
+    [rate-limited] Трекер ограничивает запросы.
+    [unreachable] Не удалось связаться с трекером.
+    [rejected] Трекер не принял изменение.
+    [timed-out] Время вышло.
+   *[other] Причина в логе Ensemblr.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = Не удалось закрыть: { $names }. Причина в логе Ensemblr.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Не удалось закрыть: { $names }. { $reason ->
+    [not-connected] Здесь не подключена учётная запись для них.
+    [sign-in] Войдите в учётную запись трекера снова.
+    [refused] Трекер отказал в доступе.
+    [rate-limited] Трекер ограничивает запросы.
+    [unreachable] Не удалось связаться с трекером.
+    [rejected] Трекер не принял изменение.
+    [timed-out] Время вышло.
+   *[other] Причина в логе Ensemblr.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

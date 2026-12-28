@@ -128,11 +128,29 @@ review-dialogs-closing-ambiguous = 연결된 계정 두 곳 이상에 있어 열
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = 연결된 계정에서 찾지 못했어요: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = 확인하지 못해 열린 상태로 둬요: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = 확인하지 못해 열린 상태로 둬요: { $names }. { $reason ->
+    [not-connected] 여기에는 해당 계정이 연결되어 있지 않아요.
+    [sign-in] 트래커 계정에 다시 로그인하세요.
+    [refused] 트래커가 접근을 거부했어요.
+    [rate-limited] 트래커가 요청을 제한하고 있어요.
+    [unreachable] 트래커에 연결할 수 없었어요.
+    [rejected] 트래커가 변경을 받아들이지 않았어요.
+    [timed-out] 시간이 초과됐어요.
+   *[other] Ensemblr 로그에서 원인을 확인하세요.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = 닫지 못한 이슈: { $names }. Ensemblr 로그에서 원인을 확인하세요.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = 닫지 못한 이슈: { $names }. { $reason ->
+    [not-connected] 여기에는 해당 계정이 연결되어 있지 않아요.
+    [sign-in] 트래커 계정에 다시 로그인하세요.
+    [refused] 트래커가 접근을 거부했어요.
+    [rate-limited] 트래커가 요청을 제한하고 있어요.
+    [unreachable] 트래커에 연결할 수 없었어요.
+    [rejected] 트래커가 변경을 받아들이지 않았어요.
+    [timed-out] 시간이 초과됐어요.
+   *[other] Ensemblr 로그에서 원인을 확인하세요.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

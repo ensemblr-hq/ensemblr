@@ -10,7 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use ensemblr_client::{ChecksView, ChecksWant, Client, NewComment, ReviewView};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::anchor::{Placement, Side};
-use ensemblr_core::review::closing::{ClosingFate, ClosingIssues, MAX_CLOSING};
+use ensemblr_core::review::closing::{ClosingFate, ClosingIssues, ClosingReason, MAX_CLOSING};
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::patch::file_patch;
@@ -534,14 +534,17 @@ fn further_lines(further: &ClosingIssues, closes: &str) -> String {
         ),
         (ClosingFate::Ambiguous, stays("in more than one account")),
         (ClosingFate::NotFound, stays("not found")),
-        (
-            ClosingFate::Failed,
-            stays("couldn't be read or closed; see the daemon's log"),
-        ),
     ];
+    let failed = further.failures().into_iter().map(|(reason, names)| {
+        let said = stays(&format!("couldn't be read or closed{}", why(reason)));
+        (said, names)
+    });
+    let lines = fates
+        .into_iter()
+        .map(|(fate, said)| (said, further.names(fate)))
+        .chain(failed);
     let mut text = String::new();
-    for (fate, said) in fates {
-        let names = further.names(fate);
+    for (said, names) in lines {
         if !names.is_empty() {
             let names: Vec<String> = names.into_iter().map(visible).collect();
             let _infallible = writeln!(text, "{said}: {}", names.join(", "));
@@ -551,6 +554,20 @@ fn further_lines(further: &ClosingIssues, closes: &str) -> String {
         let _infallible = writeln!(text, "stays open: {} more not named", further.unnamed);
     }
     text
+}
+
+/// Returns what follows "couldn't be read or closed" for `reason`.
+fn why(reason: Option<ClosingReason>) -> &'static str {
+    match reason {
+        Some(ClosingReason::NotConnected) => ": no account is connected for it",
+        Some(ClosingReason::SignInAgain) => ": the account has to sign in again",
+        Some(ClosingReason::Refused) => ": the tracker refused access",
+        Some(ClosingReason::RateLimited) => ": the tracker is limiting requests",
+        Some(ClosingReason::Unreachable) => ": the tracker couldn't be reached",
+        Some(ClosingReason::Rejected) => ": the tracker didn't take the change",
+        Some(ClosingReason::TimedOut) => ": the merge ran out of time for it",
+        Some(ClosingReason::Unknown) | None => "; see the daemon's log",
+    }
 }
 
 /// Returns what `ensemblr merge` prints of `preview` before it asks for
@@ -606,7 +623,7 @@ mod tests {
     use super::{at_line, comment_lines, further_lines, merge_said};
     use ensemblr_client::ReviewView;
     use ensemblr_core::review::TodoId;
-    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
+    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues, ClosingReason};
     use ensemblr_core::review::merge::{
         IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
     };
@@ -650,6 +667,7 @@ mod tests {
                     2 => ClosingFate::Failed,
                     _ => ClosingFate::Completes,
                 },
+                reason: None,
             })
             .collect();
         let further = ClosingIssues { issues, unnamed: 1 };
@@ -672,6 +690,31 @@ mod tests {
         );
         assert!(said.contains("stays open: 1 more not named\n"));
         assert!(planned.starts_with("also closes: PS-3, "));
+    }
+
+    #[test]
+    fn a_failed_further_issue_is_named_with_its_reason() {
+        let issues = [
+            ("PS-1", ClosingReason::Refused),
+            ("PS-2", ClosingReason::TimedOut),
+            ("PS-3", ClosingReason::Refused),
+        ]
+        .map(|(name, reason)| ClosingIssue {
+            name: name.to_owned(),
+            url: None,
+            fate: ClosingFate::Failed,
+            reason: Some(reason),
+        });
+        let further = ClosingIssues {
+            issues: issues.into(),
+            unnamed: 0,
+        };
+
+        assert_eq!(
+            further_lines(&further, "also closes"),
+            "stays open (couldn't be read or closed: the tracker refused access): PS-1, PS-3\n\
+             stays open (couldn't be read or closed: the merge ran out of time for it): PS-2\n"
+        );
     }
 
     #[test]

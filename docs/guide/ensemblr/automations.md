@@ -276,7 +276,7 @@ Three commands ship with Ensemblr and work on Claude Code, Codex and Pi. Only yo
 
 ### `/factory:adopt`
 
-Prepares an existing repository as one pull request and changes no app code. It asks once about the pack, the trackers and their scope, the two ready markers (it proposes `Needs triage` and `Ready for agent`) and the gates. It writes `AGENTS.md`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`, including the pickups `explore` and `implement`, and creates missing GitHub and GitLab labels. If the repository has no CI file and you agree, it writes one for the app too. Missing Linear or Kaneo statuses you create yourself. It needs a clean `git status`, an `origin` and a signed-in `gh` or `glab`. Afterwards: create any missing statuses, merge, choose the Machine and turn on `explore` and `implement`. On Linear, also turn on "Sub-issue auto-close".
+Prepares an existing repository as one pull request and changes no app code. It asks once about the pack, the trackers and their scope, the two ready markers (it proposes `Needs triage` and `Ready for agent`) and the gates. It writes `AGENTS.md`, `.ensemblr-factory/verify.md` and `.ensemblr/settings.toml`, including the pickups `explore` and `implement`, and creates missing GitHub and GitLab labels. If the repository has no CI file and you agree, it writes one for the app too. Missing Linear or Kaneo statuses you create yourself. It needs a clean `git status`, an `origin` and a signed-in `gh` or `glab`. Afterwards: create any missing statuses, merge, choose the Machine and turn on `explore` and `implement`.
 
 Anyone who can set a marker can start an agent on your Machine, so think about that in a public repository.
 

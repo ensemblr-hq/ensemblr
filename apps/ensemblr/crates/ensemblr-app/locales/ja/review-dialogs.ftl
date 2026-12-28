@@ -130,11 +130,29 @@ review-dialogs-closing-ambiguous = 接続中の複数のアカウントにある
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = 接続中のアカウントに見つかりません：{ $names }。
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = 確認できないため、オープンのままです：{ $names }。
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = 確認できないため、オープンのままです：{ $names }。{ $reason ->
+    [not-connected] ここにはそれらに対応するアカウントが接続されていません。
+    [sign-in] トラッカーのアカウントで再サインインしてください。
+    [refused] トラッカーがアクセスを拒否しました。
+    [rate-limited] トラッカーがリクエストを制限しています。
+    [unreachable] トラッカーに接続できませんでした。
+    [rejected] トラッカーが変更を受け付けませんでした。
+    [timed-out] 時間切れになりました。
+   *[other] 理由は Ensemblr のログにあります。
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = クローズできませんでした：{ $names }。理由は Ensemblr のログにあります。
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = クローズできませんでした：{ $names }。{ $reason ->
+    [not-connected] ここにはそれらに対応するアカウントが接続されていません。
+    [sign-in] トラッカーのアカウントで再サインインしてください。
+    [refused] トラッカーがアクセスを拒否しました。
+    [rate-limited] トラッカーがリクエストを制限しています。
+    [unreachable] トラッカーに接続できませんでした。
+    [rejected] トラッカーが変更を受け付けませんでした。
+    [timed-out] 時間切れになりました。
+   *[other] 理由は Ensemblr のログにあります。
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

@@ -12,11 +12,11 @@ use ensemblr_core::integrations::{
 use ensemblr_core::kaneo_links;
 use ensemblr_core::review::closing::Reference;
 use ensemblr_core::review::merge::LinkedIssue;
-use ensemblr_kaneo::model::Task;
+use ensemblr_kaneo::model::{KaneoProject, Task};
 use ensemblr_protocol::{Failure, KaneoAccountInfo, TrackerProblem};
 
 use super::implementation::usable;
-use super::{accounts, cache, claimed, close_out, control, problem, reads, relations, sync};
+use super::{accounts, cache, call, claimed, close_out, control, problem, reads, relations, sync};
 use crate::integrations::closing::{Named, Scope};
 use crate::integrations::links;
 use crate::shared::Shared;
@@ -42,7 +42,7 @@ pub(super) async fn named(
     let mut hits = Vec::new();
     for account in rows.into_iter().filter(|account| usable(&account.state)) {
         let tasks = match reference {
-            Reference::Key(key) => by_key(shared, &account, key).await?,
+            Reference::Key(key) => by_key(shared, &account, key, scope).await?,
             Reference::Page(page) => by_page(shared, &account, page).await?,
         };
         for task in tasks {
@@ -66,7 +66,8 @@ fn or_missing<T>(answer: Result<T, Failure>) -> Result<Option<T>, Failure> {
 }
 
 /// Returns the tasks `key` names in `account`: those of the cached projects
-/// whose slug it starts with, which spares Kaneo's request window.
+/// whose slug it starts with, which spares Kaneo's request window. When no
+/// cached project has that slug, `scope`'s plan looks for new ones first.
 ///
 /// # Errors
 ///
@@ -75,6 +76,7 @@ async fn by_key(
     shared: &Arc<Shared>,
     account: &KaneoAccountInfo,
     key: &str,
+    scope: &Scope,
 ) -> Result<Vec<Task>, Failure> {
     let Some((prefix, _)) = key.rsplit_once('-') else {
         return Ok(Vec::new());
@@ -82,6 +84,11 @@ async fn by_key(
     let mut tables = cache::tables(shared, account.id)?;
     if tables.projects.is_empty() {
         sync::refresh(shared, account.id, true).await?;
+        tables = cache::tables(shared, account.id)?;
+    }
+    let cached = |project: &KaneoProject| project.slug.eq_ignore_ascii_case(prefix);
+    if !tables.projects.iter().any(cached) {
+        sync_new_projects(shared, account, scope).await?;
         tables = cache::tables(shared, account.id)?;
     }
     let mut found: Vec<Task> = Vec::new();
@@ -100,6 +107,38 @@ async fn by_key(
         found.extend(task.filter(|task| !found.iter().any(|known| known.id == task.id)));
     }
     Ok(found)
+}
+
+/// Syncs `account` when Kaneo lists a project the cache doesn't have, so that
+/// a new project can't hide its issues. It lists them once for `scope`'s plan.
+///
+/// # Errors
+///
+/// The list or the sync failed, so a second match can't be ruled out.
+async fn sync_new_projects(
+    shared: &Arc<Shared>,
+    account: &KaneoAccountInfo,
+    scope: &Scope,
+) -> Result<(), Failure> {
+    let mut reads = scope.reads.lock().await;
+    if reads.listed.contains(&account.id) {
+        return Ok(());
+    }
+    let tables = cache::tables(shared, account.id)?;
+    for organization in &account.organizations {
+        let path = format!("/project?workspaceId={}", call::segment(&organization.id));
+        let listed: Vec<KaneoProject> =
+            call::request(shared, account.id, "GET", &path, None).await?;
+        if listed
+            .iter()
+            .any(|new| !tables.projects.iter().any(|old| old.id == new.id))
+        {
+            sync::refresh(shared, account.id, true).await?;
+            break;
+        }
+    }
+    reads.listed.insert(account.id);
+    Ok(())
 }
 
 /// Returns the task the page `url` shows, when it is one of `account`'s
@@ -191,8 +230,15 @@ async fn sub_task(
             Tracker::Kaneo(issue) if issue.organization == *organization => Some(&issue.issue),
             _ => None,
         });
-    match parent {
-        Some(parent) => relations::is_child(shared, account.id, &task.id, parent.as_str()).await,
-        None => Ok(false),
+    let Some(parent) = parent else {
+        return Ok(false);
+    };
+    let mut reads = scope.reads.lock().await;
+    if let Some(children) = reads.children.get(&account.id) {
+        return Ok(children.contains(&task.id));
     }
+    let children = relations::children(shared, account.id, parent.as_str()).await?;
+    let found = children.contains(&task.id);
+    reads.children.insert(account.id, children);
+    Ok(found)
 }

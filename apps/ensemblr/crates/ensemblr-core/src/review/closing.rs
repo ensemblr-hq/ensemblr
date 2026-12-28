@@ -29,6 +29,10 @@ const MAX_READ: usize = 65_536;
 /// contributor writes the description.
 const MAX_NESTING: usize = 32;
 
+/// The most `*`, `_` and `~` that are read. The parser nests one level for two
+/// of them at most, and a tree some 16,000 deep overflows a thread's stack.
+const MAX_EMPHASIS: usize = 10_000;
+
 /// A tracker issue a closing line points at.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Reference {
@@ -41,12 +45,17 @@ pub enum Reference {
 /// Returns the references on the closing lines of `description`, in order,
 /// each once and with no limit applied.
 ///
-/// Nothing is read past the first 64 KiB, or from a line nested more than 32
-/// deep on.
+/// Nothing is read past the first 64 KiB, or from a line on that is nested more
+/// than 32 deep or brings the emphasis marks past 10,000. A line ends where it
+/// ends in the source: a character reference for a line ending is left as
+/// written.
 #[must_use]
 pub fn references(description: &str) -> Vec<Reference> {
     let options = markdown::ParseOptions::gfm();
-    let Ok(tree) = markdown::to_mdast(readable(description), &options) else {
+    let text = readable(description)
+        .replace("&#", "&amp;#")
+        .replace("&NewLine;", "&amp;NewLine;");
+    let Ok(tree) = markdown::to_mdast(&text, &options) else {
         return Vec::new();
     };
     let mut seen = HashSet::new();
@@ -61,9 +70,10 @@ pub fn references(description: &str) -> Vec<Reference> {
 
 /// Returns the start of `description` that is safe to parse, whole lines only.
 fn readable(description: &str) -> &str {
-    let mut end = 0;
+    let (mut end, mut marks) = (0, 0);
     for line in description.split_inclusive(['\n', '\r']) {
-        if end + line.len() > MAX_READ || nesting(line) > MAX_NESTING {
+        marks += line.matches(['*', '_', '~']).count();
+        if end + line.len() > MAX_READ || nesting(line) > MAX_NESTING || marks > MAX_EMPHASIS {
             break;
         }
         end += line.len();
@@ -327,8 +337,32 @@ pub enum ClosingFate {
     Ambiguous,
     /// No connected account knows it.
     NotFound,
-    /// It couldn't be read or completed; the daemon's log says why.
+    /// It couldn't be read or completed; [`ClosingIssue::reason`] says why.
     Failed,
+}
+
+/// Why an issue couldn't be read or completed. A build that meets a later
+/// value reads it as [`ClosingReason::Unknown`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClosingReason {
+    /// No account, or more than one, is connected for its organization.
+    NotConnected,
+    /// The account has to sign in again.
+    SignInAgain,
+    /// The tracker refused access.
+    Refused,
+    /// The tracker is limiting requests.
+    RateLimited,
+    /// The tracker couldn't be reached, or didn't answer as it should.
+    Unreachable,
+    /// The tracker didn't take the change.
+    Rejected,
+    /// The time a merge gives its issues ran out.
+    TimedOut,
+    /// Anything else; the daemon's log says what.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One issue a closing line names.
@@ -340,6 +374,10 @@ pub struct ClosingIssue {
     pub url: Option<String>,
     /// What becomes of it.
     pub fate: ClosingFate,
+    /// Why it failed; `None` for any other fate, and in a record written
+    /// before reasons were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ClosingReason>,
 }
 
 /// The issues a description's closing lines name besides the linked one.
@@ -366,6 +404,23 @@ impl ClosingIssues {
             .filter(|issue| issue.fate == fate)
             .map(|issue| issue.name.as_str())
             .collect()
+    }
+
+    /// Returns the names of the failed issues under each reason, in the order
+    /// the reasons are first met.
+    #[must_use]
+    pub fn failures(&self) -> Vec<(Option<ClosingReason>, Vec<&str>)> {
+        let mut found: Vec<(Option<ClosingReason>, Vec<&str>)> = Vec::new();
+        for issue in &self.issues {
+            if issue.fate != ClosingFate::Failed {
+                continue;
+            }
+            match found.iter_mut().find(|(reason, _)| *reason == issue.reason) {
+                Some((_, names)) => names.push(&issue.name),
+                None => found.push((issue.reason, vec![&issue.name])),
+            }
+        }
+        found
     }
 }
 

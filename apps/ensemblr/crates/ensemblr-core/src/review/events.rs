@@ -525,6 +525,7 @@ mod tests {
                 name: "PS-2".to_owned(),
                 url: None,
                 fate: ClosingFate::NotFound,
+                reason: None,
             }],
             unnamed: 3,
         };

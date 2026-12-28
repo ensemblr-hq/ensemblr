@@ -409,6 +409,14 @@ impl TrackerAccounts for Implementation {
     ) -> crate::review::merge::Closing<'a> {
         Box::pin(close_out::complete(shared, issue))
     }
+    /// Completes the further `issue` in `shared` with what the plan read.
+    fn finish<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+    ) -> crate::review::merge::Further<'a> {
+        Box::pin(close_out::finish(shared, issue))
+    }
     /// Appends linked-issue guidance for `session` in `shared` according to `facts`.
     fn directive(
         &self,

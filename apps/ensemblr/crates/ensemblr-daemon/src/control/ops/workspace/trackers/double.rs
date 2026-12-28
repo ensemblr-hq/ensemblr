@@ -425,6 +425,16 @@ impl TrackerAccounts for Double {
             ensemblr_core::review::merge::IssueCloseOut::NoLinkedIssue,
         )))
     }
+    /// The double completes no further issue.
+    fn finish<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _issue: &'a ensemblr_core::review::merge::LinkedIssue,
+    ) -> crate::review::merge::Further<'a> {
+        Box::pin(ready(Ok(
+            ensemblr_core::review::merge::IssueCloseOut::NoLinkedIssue,
+        )))
+    }
     /// Preserves `preamble` for `_session` and `_facts` in `_shared`.
     fn directive(
         &self,

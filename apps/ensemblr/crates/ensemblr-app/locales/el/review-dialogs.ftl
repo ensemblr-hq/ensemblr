@@ -152,11 +152,29 @@ review-dialogs-closing-ambiguous = Υπάρχουν σε περισσότερο�
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = Δεν βρέθηκαν σε συνδεδεμένο λογαριασμό: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = Δεν μπόρεσαν να ελεγχθούν, οπότε μένουν ανοιχτά: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Δεν μπόρεσαν να ελεγχθούν, οπότε μένουν ανοιχτά: { $names }. { $reason ->
+    [not-connected] Δεν υπάρχει εδώ συνδεδεμένος λογαριασμός γι' αυτά.
+    [sign-in] Συνδεθείτε ξανά στον λογαριασμό του συστήματος παρακολούθησης.
+    [refused] Το σύστημα παρακολούθησης ζητημάτων αρνήθηκε την πρόσβαση.
+    [rate-limited] Το σύστημα παρακολούθησης ζητημάτων περιορίζει τα αιτήματα.
+    [unreachable] Δεν ήταν δυνατή η πρόσβαση στο σύστημα παρακολούθησης ζητημάτων.
+    [rejected] Το σύστημα παρακολούθησης ζητημάτων δεν δέχτηκε την αλλαγή.
+    [timed-out] Ο χρόνος εξαντλήθηκε.
+   *[other] Το αρχείο καταγραφής του Ensemblr λέει γιατί.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = Δεν μπόρεσαν να κλείσουν: { $names }. Το αρχείο καταγραφής του Ensemblr λέει γιατί.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Δεν μπόρεσαν να κλείσουν: { $names }. { $reason ->
+    [not-connected] Δεν υπάρχει εδώ συνδεδεμένος λογαριασμός γι' αυτά.
+    [sign-in] Συνδεθείτε ξανά στον λογαριασμό του συστήματος παρακολούθησης.
+    [refused] Το σύστημα παρακολούθησης ζητημάτων αρνήθηκε την πρόσβαση.
+    [rate-limited] Το σύστημα παρακολούθησης ζητημάτων περιορίζει τα αιτήματα.
+    [unreachable] Δεν ήταν δυνατή η πρόσβαση στο σύστημα παρακολούθησης ζητημάτων.
+    [rejected] Το σύστημα παρακολούθησης ζητημάτων δεν δέχτηκε την αλλαγή.
+    [timed-out] Ο χρόνος εξαντλήθηκε.
+   *[other] Το αρχείο καταγραφής του Ensemblr λέει γιατί.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

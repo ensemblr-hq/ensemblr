@@ -147,11 +147,29 @@ review-dialogs-closing-ambiguous = In more than one connected account, so left o
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = Not found in a connected account: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = Couldn't be checked, so left open: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Couldn't be checked, so left open: { $names }. { $reason ->
+    [not-connected] No account here is connected for them.
+    [sign-in] The tracker account has to sign in again.
+    [refused] The tracker refused access.
+    [rate-limited] The tracker is limiting requests.
+    [unreachable] The tracker couldn't be reached.
+    [rejected] The tracker didn't accept the change.
+    [timed-out] Time ran out.
+   *[other] Ensemblr's log says why.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = Couldn't be closed: { $names }. Ensemblr's log says why.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Couldn't be closed: { $names }. { $reason ->
+    [not-connected] No account here is connected for them.
+    [sign-in] The tracker account has to sign in again.
+    [refused] The tracker refused access.
+    [rate-limited] The tracker is limiting requests.
+    [unreachable] The tracker couldn't be reached.
+    [rejected] The tracker didn't accept the change.
+    [timed-out] Time ran out.
+   *[other] Ensemblr's log says why.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

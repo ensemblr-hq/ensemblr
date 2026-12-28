@@ -150,7 +150,8 @@ pub(crate) mod testing {
 
     use crate::model::review::checks::testing::{check, view};
 
-    /// The preview of PR #482 with `blockers`.
+    /// Returns the preview of PR #482 with `blockers`, its unresolved
+    /// comments as many as the Checks fixture beside it shows.
     pub(crate) fn preview(blockers: Vec<Blocker>) -> MergePreview {
         let snapshot = view(
             PrState::Open,
@@ -181,7 +182,6 @@ pub(crate) mod testing {
             head: CommitId::from_bytes([7; 20]),
             checks,
             pending: 0,
-            // As many as the Checks fixture beside it shows.
             unresolved_comments: 4,
             open_todos: 2,
             conflicts: blockers

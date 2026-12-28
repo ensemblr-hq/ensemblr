@@ -2,7 +2,7 @@
 //! further issues (ADR 0300).
 
 use ensemblr_core::Tracker;
-use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
+use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues, ClosingReason};
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue, LocalBaseSync, MergeOutcome};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -12,7 +12,8 @@ use super::dialogs::merge_changed;
 use super::{data, window};
 use crate::model::review::PanelTab;
 
-/// Returns the issues `PS-n` with the fate each of `numbered` gives them.
+/// Returns the issues `PS-n` with the fate each of `numbered` gives them, a
+/// failed one because the tracker refused access.
 fn issues<'a>(
     prefix: &str,
     numbered: impl IntoIterator<Item = (u32, &'a ClosingFate)>,
@@ -24,6 +25,7 @@ fn issues<'a>(
                 name: format!("{prefix}-{number}"),
                 url: None,
                 fate: *fate,
+                reason: (*fate == ClosingFate::Failed).then_some(ClosingReason::Refused),
             })
             .collect(),
         unnamed: 0,

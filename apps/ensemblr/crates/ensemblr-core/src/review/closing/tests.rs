@@ -206,6 +206,24 @@ fn emphasis_nested_thousands_deep_does_not_overflow() {
 }
 
 #[test]
+fn long_runs_of_emphasis_marks_do_not_overflow() {
+    for mark in ["*", "_", "~"] {
+        let run = mark.repeat(32_700);
+        let text = format!("Closes PS-1\n\n{run}a{run}\n\nCloses PS-2");
+        assert_eq!(found(&text), ["PS-1"], "{mark}");
+    }
+}
+
+#[test]
+fn a_line_ending_written_as_a_character_reference_splits_no_line() {
+    for reference in ["&#10;", "&#x0A;", "&#13;", "&NewLine;"] {
+        let text = format!("Example{reference}Closes PS-1");
+        assert!(found(&text).is_empty(), "{text:?}");
+    }
+    assert_eq!(found("Closes PS-1\n\nA &amp; B &#10; C"), ["PS-1"]);
+}
+
+#[test]
 fn nothing_past_the_first_64_kib_is_read() {
     let filler = "word\n\n".repeat(12_000);
     assert_eq!(
@@ -222,4 +240,41 @@ fn an_empty_list_of_issues_is_empty() {
         unnamed: 1,
     };
     assert!(!issues.is_empty());
+}
+
+#[test]
+fn a_failed_issue_keeps_its_reason_and_an_older_record_still_reads() {
+    let read = |json: &str| serde_json::from_str::<ClosingIssue>(json).unwrap();
+    let older = r#"{"name":"PS-1","url":null,"fate":"failed"}"#;
+    assert_eq!(read(older).reason, None);
+    assert_eq!(serde_json::to_string(&read(older)).unwrap(), older);
+    let newer = r#"{"name":"PS-1","url":null,"fate":"failed","reason":"rate_limited"}"#;
+    assert_eq!(read(newer).reason, Some(ClosingReason::RateLimited));
+    let later = r#"{"name":"PS-1","url":null,"fate":"failed","reason":"moved_away"}"#;
+    assert_eq!(read(later).reason, Some(ClosingReason::Unknown));
+}
+
+#[test]
+fn failed_issues_are_grouped_by_their_reason() {
+    let issue = |name: &str, fate, reason| ClosingIssue {
+        name: name.to_owned(),
+        url: None,
+        fate,
+        reason,
+    };
+    let refused = Some(ClosingReason::Refused);
+    let issues = ClosingIssues {
+        issues: vec![
+            issue("PS-1", ClosingFate::Failed, refused),
+            issue("PS-2", ClosingFate::Completes, None),
+            issue("PS-3", ClosingFate::Failed, None),
+            issue("PS-4", ClosingFate::Failed, refused),
+        ],
+        unnamed: 0,
+    };
+
+    assert_eq!(
+        issues.failures(),
+        [(refused, vec!["PS-1", "PS-4"]), (None, vec!["PS-3"])]
+    );
 }

@@ -145,11 +145,29 @@ review-dialogs-closing-ambiguous = Están en más de una cuenta conectada, así 
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = No se encontraron en ninguna cuenta conectada: { $names }.
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = No se pudieron comprobar, así que siguen abiertas: { $names }.
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = No se pudieron comprobar, así que siguen abiertas: { $names }. { $reason ->
+    [not-connected] Aquí no hay ninguna cuenta conectada para ellas.
+    [sign-in] Vuelve a iniciar sesión en la cuenta del gestor de incidencias.
+    [refused] El gestor de incidencias rechazó el acceso.
+    [rate-limited] El gestor de incidencias está limitando las solicitudes.
+    [unreachable] No se pudo conectar con el gestor de incidencias.
+    [rejected] El gestor de incidencias no aceptó el cambio.
+    [timed-out] Se agotó el tiempo.
+   *[other] Consulta el registro de Ensemblr.
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = No se pudieron cerrar: { $names }. Consulta el registro de Ensemblr.
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = No se pudieron cerrar: { $names }. { $reason ->
+    [not-connected] Aquí no hay ninguna cuenta conectada para ellas.
+    [sign-in] Vuelve a iniciar sesión en la cuenta del gestor de incidencias.
+    [refused] El gestor de incidencias rechazó el acceso.
+    [rate-limited] El gestor de incidencias está limitando las solicitudes.
+    [unreachable] No se pudo conectar con el gestor de incidencias.
+    [rejected] El gestor de incidencias no aceptó el cambio.
+    [timed-out] Se agotó el tiempo.
+   *[other] Consulta el registro de Ensemblr.
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

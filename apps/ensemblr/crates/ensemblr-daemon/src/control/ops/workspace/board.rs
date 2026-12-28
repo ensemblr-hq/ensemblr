@@ -535,6 +535,7 @@ mod tests {
                     name: "ENG-2".to_owned(),
                     url: Some("https://linear.app/acme/issue/ENG-2".to_owned()),
                     fate: ClosingFate::OutOfScope,
+                    reason: None,
                 }],
                 unnamed: 3,
             },

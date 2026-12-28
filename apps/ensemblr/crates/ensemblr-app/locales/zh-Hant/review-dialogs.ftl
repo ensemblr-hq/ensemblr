@@ -140,11 +140,29 @@ review-dialogs-closing-ambiguous = 多個已連線帳號中都有，維持開啟
 # The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
 review-dialogs-closing-not-found = 在已連線帳號中找不到：{ $names }。
 
-# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
-review-dialogs-closing-unread = 無法查核，維持開啟：{ $names }。
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = 無法查核，維持開啟：{ $names }。{ $reason ->
+    [not-connected] 此處沒有為它們連接帳戶。
+    [sign-in] 請重新登入追蹤工具帳戶。
+    [refused] 追蹤工具拒絕存取。
+    [rate-limited] 追蹤工具正在限制要求。
+    [unreachable] 無法連線至追蹤工具。
+    [rejected] 追蹤工具未接受變更。
+    [timed-out] 已逾時。
+   *[other] 請查看 Ensemblr 的記錄。
+}
 
-# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
-review-dialogs-closing-failed = 無法關閉：{ $names }。請查看 Ensemblr 的記錄。
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = 無法關閉：{ $names }。{ $reason ->
+    [not-connected] 此處沒有為它們連接帳戶。
+    [sign-in] 請重新登入追蹤工具帳戶。
+    [refused] 追蹤工具拒絕存取。
+    [rate-limited] 追蹤工具正在限制要求。
+    [unreachable] 無法連線至追蹤工具。
+    [rejected] 追蹤工具未接受變更。
+    [timed-out] 已逾時。
+   *[other] 請查看 Ensemblr 的記錄。
+}
 
 # The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
 review-dialogs-closing-unnamed = { $count ->

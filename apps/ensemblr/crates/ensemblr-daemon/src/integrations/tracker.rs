@@ -1,5 +1,6 @@
 //! Tracker accounts and the registry that selects their implementation.
 
+use ensemblr_core::review::closing::ClosingReason;
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use ensemblr_core::integrations::{IssueCapabilities, TrackerAccountRef};
@@ -13,7 +14,7 @@ use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, Trac
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
 use crate::integrations::closing::{Named, Scope};
 use crate::integrations::trackers::ready::{Ask, Ready};
-use crate::review::merge::Closing;
+use crate::review::merge::{Closing, Further};
 use crate::shared::Shared;
 
 /// A local Tracker account.
@@ -189,6 +190,9 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     ) -> Answer<'a, Result<Issue, Trouble>>;
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
+    /// Completes `issue`, which a closing line names and a plan just found
+    /// open, in `shared`, saying why one stays open.
+    fn finish<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Further<'a>;
     /// Returns what `reference` names in the accounts of `shared`, each with
     /// whether `scope` takes it, or the failure of an account that couldn't
     /// answer: a second match can't be ruled out then.
@@ -253,6 +257,15 @@ impl crate::review::merge::LinkedIssueCloser for AccountCloser {
     /// Completes `issue` using `shared`; unregistered trackers preserve the former failure outcome without I/O.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
         TrackerRegistry.close_out(shared, issue)
+    }
+
+    /// Completes the further `issue` using `shared`, through its tracker.
+    fn complete_further<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+    ) -> Further<'a> {
+        TrackerRegistry.finish(shared, issue)
     }
 }
 
@@ -562,6 +575,13 @@ impl TrackerAccounts for TrackerRegistry {
         match Self::tracker(&issue.tracker) {
             Some(implementation) => implementation.close_out(shared, issue),
             None => Box::pin(async { Ok(ensemblr_core::review::merge::IssueCloseOut::Failed) }),
+        }
+    }
+    /// Completes a further `issue` in `shared` through its tracker.
+    fn finish<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Further<'a> {
+        match Self::tracker(&issue.tracker) {
+            Some(implementation) => implementation.finish(shared, issue),
+            None => Box::pin(async { Err(ClosingReason::Unknown) }),
         }
     }
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.

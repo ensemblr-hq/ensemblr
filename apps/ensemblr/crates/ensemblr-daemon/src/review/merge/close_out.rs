@@ -14,6 +14,7 @@ use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{IssueCloseOut, MergeOrigin, UnconnectedTracker, linked_issue};
 use ensemblr_core::review::settings;
+use tokio::time::Instant;
 
 use super::{base_sync, closing_scope};
 use crate::integrations::closing;
@@ -80,8 +81,9 @@ async fn close_further(
     facts: &facts::Facts,
     description: &str,
 ) -> ClosingIssues {
-    let plan = closing::plan(shared, &closing_scope(facts), description).await;
-    closing::close(shared, plan).await
+    let deadline = Instant::now() + closing::CLOSE_PATIENCE;
+    let plan = closing::plan(shared, &closing_scope(facts), description, deadline).await;
+    closing::close(shared, plan, deadline).await
 }
 
 /// Archives the Workspace of `facts` when `archive_after_merge` says so and

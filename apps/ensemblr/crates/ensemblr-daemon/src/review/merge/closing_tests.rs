@@ -49,16 +49,6 @@ fn made_from(fixture: &Fixture, url: &str, tracker: Tracker) {
     };
 }
 
-/// Writes `text` as the settings of the checkout of `fixture`'s Project.
-fn settings(fixture: &Fixture, text: &str) {
-    let shared = &fixture.shared;
-    let records = shared.state.records();
-    let project = records.workspaces[&fixture.workspace].workspace.project;
-    let root = records.projects[&project].place.path.clone();
-    std::fs::create_dir_all(root.join(".ensemblr")).unwrap();
-    std::fs::write(root.join(".ensemblr/settings.toml"), text).unwrap();
-}
-
 /// Closes out pull request `number` of `fixture`'s Workspace, `description`
 /// being its own.
 async fn closed(
@@ -79,7 +69,8 @@ async fn closed(
 }
 
 /// A daemon signed in to Acme, its Workspace made from `ENG-1`, with four
-/// open sub-issues, `ENG-2` to `ENG-5`, and `ENG-6` canceled.
+/// open sub-issues, `ENG-2` to `ENG-5`, and a canceled one, `ENG-6`. No Issue
+/// links, so only the sub-issue rule reaches them.
 async fn linear_master() -> (FakeLinear, Fixture) {
     let fake = FakeLinear::start().await.unwrap();
     let issues = (1..=6)
@@ -97,7 +88,9 @@ async fn linear_master() -> (FakeLinear, Fixture) {
     let endpoints = fake.endpoints();
     let fixture = Fixture::with_config(|config| config.integrations.linear = Some(endpoints)).await;
     sign_in(&fixture.shared, &fake, "org-a").await;
-    settings(&fixture, "[linear]\nteams = ['team-a']\n");
+    for n in 2..=6 {
+        fake.make_sub_issue(&format!("a-{n}"), "a-1");
+    }
     let tracker = Tracker::Linear(Box::new(LinearIssueRef {
         organization: LinearOrganizationId::new("org-a"),
         issue: LinearIssueId::new("a-1"),
@@ -184,12 +177,17 @@ async fn one_issue_that_fails_does_not_stop_the_others() {
             ("ENG-6", AlreadyDone),
         ]
     );
+    assert_eq!(
+        done.further.issues[1].reason,
+        Some(ensemblr_core::review::closing::ClosingReason::Rejected)
+    );
     assert_eq!(fake.state_of("a-3").as_deref(), Some("started"));
     assert_eq!(fake.state_of("a-5").as_deref(), Some("completed"));
 }
 
 /// A daemon connected to Kaneo, its Workspace made from the open `KAN-1`,
-/// with `KAN-2` to `KAN-5` open in the project its Issue links name.
+/// with `KAN-2` to `KAN-5` its open sub-tasks. No Issue links, so only the
+/// sub-task rule reaches them.
 async fn kaneo_master() -> (FakeKaneo, Fixture) {
     let fake = kaneo_fake().await;
     for (id, number) in [("issue", 1), ("t2", 2), ("t3", 3), ("t4", 4), ("t5", 5)] {
@@ -200,9 +198,13 @@ async fn kaneo_master() -> (FakeKaneo, Fixture) {
                    "ticketId":format!("KAN-{number}"),"workspaceSlug":"org"}),
         );
     }
+    let relations = ["t2", "t3", "t4", "t5"].map(|child| {
+        json!({"id":format!("r-{child}"),"sourceTaskId":"issue","targetTaskId":child,
+               "relationType":"subtask","createdAt":"2026-01-01"})
+    });
+    fake.set("/task-relation", json!(relations));
     let fixture = Fixture::with_config(|_| {}).await;
     connect(&fixture.shared, &fake).await;
-    settings(&fixture, "[kaneo]\nprojects = ['kan']\n");
     let tracker = Tracker::Kaneo(Box::new(KaneoIssueRef {
         organization: KaneoOrganizationId::new("org"),
         issue: KaneoIssueId::new("issue"),
@@ -305,6 +307,23 @@ async fn the_description_read_at_the_merge_counts_not_an_earlier_one() {
         .unwrap();
 
     world.describe("Closes ENG-9");
+
+    assert_eq!(fates(&merged(&world).await), [("ENG-9", NotFound)]);
+}
+
+#[tokio::test]
+async fn a_newer_request_on_the_branch_does_not_name_the_issues_of_the_merged_one() {
+    let world = World::new().await;
+    world.describe("Closes ENG-9");
+    let file = |name: String| world.gh.join(name);
+    let branch = &world.branch;
+    let merged_text = std::fs::read_to_string(file(format!("pr-{branch}.merged.json"))).unwrap();
+    std::fs::write(file("pr-7.json".to_owned()), &merged_text).unwrap();
+    let mut newer: serde_json::Value = serde_json::from_str(&merged_text).unwrap();
+    newer["number"] = 8.into();
+    newer["url"] = "https://github.com/octocat/demo/pull/8".into();
+    newer["body"] = "Closes ENG-8".into();
+    world.write(&format!("pr-{branch}.merged.json"), &newer.to_string());
 
     assert_eq!(fates(&merged(&world).await), [("ENG-9", NotFound)]);
 }
