@@ -22,3 +22,9 @@ In a Codex or Pi Task below Full access on macOS, whatever keeps a secret in the
 - Git's keychain helper and a `gh` token kept in the keychain don't work.
 
 Full access still reaches all of them. Ensemblr doesn't sandbox its Harnesses, so nothing changes there.
+
+## Observed write limitation
+
+On macOS, granting writes to the login keychain file is not enough to save a refreshed sign-in. A throwaway login keychain under a temporary home accepts an item, its update through `security -i`, and a read outside the sandbox. Inside a Claude Code profile, adding the item fails with “Unable to obtain authorization for this operation” (`-60008`). The same failure occurs with the earlier profile. macOS logs `com.apple.Authorization: Server not available` for the sandboxed `security` process; its authorization connection cannot be established.
+
+With only the `com.apple.authd` lookup added, `authd` refuses `system.keychain.create.loginkc`. That right includes `loginKC:showPasswordUI` and is not granted. With the throwaway keychain named by its absolute path and reachable, add and update instead fail with `Operation not permitted`, including with that lookup. A narrow repair has not been established. Neither authorization rights nor new service lookups are added. Until this is resolved, saving a refreshed Claude Code sign-in needs Full access. Codex and Pi remain unable to reach the login keychain below Full access.

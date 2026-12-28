@@ -28,8 +28,9 @@
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
 //! reads and writes it where it lies, in `~/.claude`. So here a Claude Code
 //! Task's sandbox reaches the keychain's services and the login keychain's
-//! file, which it must also write when Claude Code refreshes its login; the
-//! rest of `~/Library/Keychains` stays out of reach. What the keychain's own
+//! file. The file rule permits writes, but `security` still cannot add or
+//! update items below Full access (ADR 0296). The rest of
+//! `~/Library/Keychains` stays out of reach. What the keychain's own
 //! access rules let the `security` command read, that sandbox can read
 //! (ADR 0055). Codex and Pi keep their sign-in in files, so their sandboxes
 //! don't open the keychain's file at all (ADR 0296).
@@ -407,9 +408,8 @@ pub(crate) fn profile(
     Ok(profile)
 }
 
-/// The rules that let the `security` command read and update the login
-/// keychain under `home`: its file, the copies `security` writes beside it
-/// and the lock files there. Only a Claude Code Task's profile gets them,
+/// File permissions for the login keychain under `home`: its file and
+/// the copies `security` writes beside it and the lock files there. Only a Claude Code Task's profile gets them,
 /// since only Claude Code keeps its sign-in there (ADR 0296). Returns the
 /// file's path.
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {

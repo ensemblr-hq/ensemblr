@@ -107,7 +107,7 @@ The two platforms use different sandboxes and differ in a few details.
 | Caches | Readable. Writes go to a layer that disappears when the sandbox stops. Where `bwrap` can't make that layer, caches start empty. | Read-only |
 | `/tmp` | The sandbox's own empty directory | A temporary directory inside the sandbox's session directory |
 | New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, or at the top of the Project directory, is gone when the agent stops. Files in the Scratch or a Folder stay. | Kept |
-| Keychain | Not applicable | Only a Claude Code Task can reach the login keychain, where Claude Code keeps its sign-in, and can read and change it. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
+| Keychain | Not applicable | Only a Claude Code Task can reach the login keychain, where Claude Code keeps its sign-in. Reading works, but saving a refreshed sign-in currently fails below Full access. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. A Codex or Pi sign-in kept there works at Full access only. The other keychains stay out of reach. |
 
 On macOS the secrets list also covers the other keychains and the profiles of apps in `~/Library`.
 
