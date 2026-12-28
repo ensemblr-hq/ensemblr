@@ -76,6 +76,7 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
+    /// While a Clear has the Session, what would start or steer a turn queues.
     /// A message that reaches the actor while a plan waits queues behind the
     /// review, whatever `how` says: an idle Session's sends are refused before
     /// it, so this one passed while a turn ran or before the plan came.
@@ -99,6 +100,7 @@ impl Actor {
             _ if self.stop_hold.winding_down() => {
                 return self.send_after_run(&message, prompt_id, continued_by);
             }
+            Disposition::Start | Disposition::Steer if self.clear_holds() => Disposition::Queue,
             disposition => disposition,
         };
         match disposition {
@@ -160,7 +162,7 @@ impl Actor {
             return Err(refusal);
         }
         self.out.disarm_reset();
-        if self.stop_hold.winding_down() {
+        if self.stop_hold.winding_down() || self.clear_holds() {
             self.send_queued_after_run(prompt_id, continued_by);
             return Ok(Disposition::Queue);
         }
@@ -380,6 +382,7 @@ impl Actor {
             .await?;
         self.out.turn = turn_number;
         self.out.turn_open = true;
+        self.activity.clear_turn = slash == Some(true);
         conversation::turn(&shared, id, true);
         self.out.disarm_reset();
         let preamble = if slash.is_some() {

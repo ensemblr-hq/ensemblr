@@ -8,6 +8,8 @@
 mod codex_mcp;
 mod stop_holds;
 
+mod clear;
+
 use crate::support::PATIENCE;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -79,6 +81,12 @@ esac
 here=$(dirname "$0")
 initialized=0
 result='{"type":"result","subtype":"success","is_error":false,"local_command":"goal","result":"","duration_ms":1,"num_turns":1,"usage":{}}'
+failed='{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","duration_ms":1,"num_turns":1,"usage":{}}'
+clear_ends() {
+    end=$result
+    if [ -f "$here/fail-clear" ]; then end=$failed; fi
+    printf '%s\n%s\n' "$end" '{"type":"system","subtype":"local_command_output","content":"Goal cleared"}'
+}
 while IFS= read -r line; do
     refresh=0
     case "$line" in
@@ -119,7 +127,14 @@ while IFS= read -r line; do
         *'"/goal clear"'*)
             echo clear >>"$here/clears"
             touch "$here/cleared"
-            printf '%s\n' "$result"
+            if [ -f "$here/hold-clear" ]; then
+                (
+                    while [ ! -f "$here/release-clear" ]; do sleep 0.02; done
+                    clear_ends
+                ) &
+            else
+                clear_ends
+            fi
             continue ;;
         *'"request_id":"fixture-plan"'*)
             if [ ! -f "$here/hold-planning-turn" ]; then printf '%s\n' "$result"; fi
@@ -140,6 +155,7 @@ while IFS= read -r line; do
                     done <"$here/activity-events"
                 ) &
             fi
+            if [ -f "$here/end-turns" ]; then printf '%s\n' "$result"; fi
             continue ;;
         *) reply='{}' ;;
     esac
@@ -273,6 +289,21 @@ async fn shell_run(daemon: &InProcess, session: SessionId, description: &str) ->
     })
     .await
     .unwrap()
+}
+
+/// Waits for the output the fixture writes right behind a Clear's result, so
+/// the Clear's turn is over for `session` when this returns.
+async fn clear_over(daemon: &InProcess, session: SessionId) {
+    tokio::time::timeout(PATIENCE, async {
+        while !entries(daemon, session).await.iter().any(|entry| {
+            matches!(&entry.kind,
+                EntryKind::CommandOutput { markdown, .. } if markdown == "Goal cleared")
+        }) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// A new Codex Session with a local-only first command reaches Idle without a turn.
@@ -475,22 +506,7 @@ async fn claude_clear_sent_again_under_its_id_runs_once() {
         disposition: Disposition::Start,
     });
     assert_eq!(clear().await, started);
-    marked(&bin.join("cleared")).await;
-    tokio::time::timeout(PATIENCE, async {
-        loop {
-            let state = daemon
-                .request(Request::ReopenSession { session })
-                .await
-                .unwrap();
-            if matches!(state, Response::Session { summary } if summary.state != SessionState::Running)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    clear_over(&daemon, session).await;
     let next = PromptId::from_uuid(uuid::Uuid::now_v7());
     let more = send_as(&daemon, session, ("more work", SendHow::Auto), next).await;
     assert_eq!(more, started);
@@ -821,10 +837,31 @@ async fn background_history_starts_when_work_joins_background_membership() {
     daemon.close();
 }
 
-/// An acknowledged interrupt without a Result eventually fails all waiting Clears.
+/// Waits until the turn `session` was told to stop has ended.
+async fn turn_stopped(daemon: &InProcess, session: SessionId) {
+    tokio::time::timeout(PATIENCE, async {
+        while !entries(daemon, session)
+            .await
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::Failure { .. }))
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// An acknowledged interrupt without a Result eventually fails all waiting
+/// Clears, and what was queued stays queued when the turn ends at last.
 #[tokio::test]
 async fn claude_clear_expires_without_a_result() {
     let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let later = PromptId::from_uuid(uuid::Uuid::now_v7());
+    send_as(&daemon, session, ("later", SendHow::Queue), later)
+        .await
+        .unwrap();
     let started = tokio::time::Instant::now();
     let waiters =
         async { tokio::join!(clear_goal(&daemon, session), clear_goal(&daemon, session)) };
@@ -836,5 +873,11 @@ async fn claude_clear_expires_without_a_result() {
     assert_eq!(first, second);
     assert!(!bin.join("clears").exists());
     fs::write(bin.join("release-interrupt"), "").unwrap();
+    turn_stopped(&daemon, session).await;
+    let reopened = daemon.request(Request::ReopenSession { session }).await;
+    assert!(
+        matches!(&reopened, Ok(Response::Session { summary }) if summary.queued == 1),
+        "{reopened:?}"
+    );
     daemon.close();
 }

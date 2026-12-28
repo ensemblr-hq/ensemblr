@@ -357,6 +357,13 @@ impl Actor {
         self.session.capabilities().goal == GoalCapability::SlashCommand && self.turn_running()
     }
 
+    /// Whether a Clear has the Session: it waits for the turn before it to
+    /// stop, or its own turn is open. Nothing joins either turn, so a message
+    /// waits and starts its own.
+    pub(in crate::sessions::actor) fn clear_holds(&self) -> bool {
+        !self.activity.clear_pending.is_empty() || (self.out.turn_open && self.activity.clear_turn)
+    }
+
     /// Holds a Clear's reply until dispatch, interrupting only for the first request.
     pub(in crate::sessions::actor) async fn defer_clear(&mut self, reply: ClearReply) {
         if self.activity.clear_pending.is_empty() {
@@ -370,7 +377,8 @@ impl Actor {
     }
 
     /// Dispatches one Clear ahead of the queue and settles every waiting request.
-    /// Returns whether the Clear started successfully.
+    /// Returns whether the Clear started successfully. One that didn't holds the
+    /// queue, as a failed turn does.
     pub(in crate::sessions) async fn start_pending_clear(&mut self) -> bool {
         if self
             .activity
@@ -410,6 +418,9 @@ impl Actor {
             };
             reply.finish(outcome);
         }
+        if result.is_err() {
+            self.out.park();
+        }
         result.is_ok()
     }
 
@@ -420,9 +431,11 @@ impl Actor {
         });
     }
 
-    /// Fails Clears when the interrupted Harness never settles its turn.
+    /// Fails Clears when the interrupted Harness never settles its turn, and
+    /// holds the queue, so that what waited behind them isn't sent by itself.
     pub(in crate::sessions::actor) fn expire_pending_clear(&mut self) {
         self.finish_pending_clear(&Failure::GoalClearTimedOut);
+        self.out.park();
     }
 
     /// Settles every pending Clear with the supplied `failure` and disarms the deadline.

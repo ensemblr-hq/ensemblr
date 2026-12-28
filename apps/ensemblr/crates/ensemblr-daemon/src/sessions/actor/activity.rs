@@ -39,6 +39,8 @@ pub(super) struct Activity {
     pub(super) output: OutputReads,
     /// A sent Claude clear can be confirmed by a null goal.
     pub(super) clear_sent: bool,
+    /// The turn that runs, if one does, is a Clear's own.
+    pub(super) clear_turn: bool,
 }
 
 /// Retains identity and details for late lifecycle frames and the final output read.
@@ -71,6 +73,7 @@ impl Activity {
             clear_deadline: None,
             output: OutputReads::default(),
             clear_sent: false,
+            clear_turn: false,
         }
     }
 
