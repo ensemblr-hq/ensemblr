@@ -273,6 +273,42 @@ async fn a_probe_that_runs_out_of_time_ends_what_its_shell_started() {
 }
 
 #[tokio::test]
+async fn a_probe_that_is_dropped_ends_what_its_shell_started() {
+    let directory = tempfile::tempdir().unwrap();
+    let child = directory.path().join("child");
+    let mut relay = open();
+    let mut shell = Command::new("/bin/sh");
+    let script = format!("sleep 600 & echo $! > '{}'; wait", child.display());
+    shell.args(["-c", &script, "sh"]);
+    let started = async {
+        loop {
+            let written = std::fs::read_to_string(&child).unwrap_or_default();
+            let pid = written.strip_suffix('\n').and_then(|pid| pid.parse().ok());
+            if let Some(pid) = pid.and_then(rustix::process::Pid::from_raw) {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+
+    let pid = {
+        let probe = probe::run(&mut relay, shell, "-c", Duration::from_mins(1));
+        tokio::select! {
+            ran = probe => panic!("the probe ended by itself: {ran:?}"),
+            pid = timeout(WAIT, started) => pid.unwrap(),
+        }
+    };
+
+    let ended = timeout(WAIT, async {
+        while rustix::process::test_kill_process(pid).is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the probe's child {pid:?} still runs");
+}
+
+#[tokio::test]
 async fn the_probe_fails_a_shell_that_cannot_start() {
     let mut relay = open();
     let shell = Command::new("/nonexistent/shell");

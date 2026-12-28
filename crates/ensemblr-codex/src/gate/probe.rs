@@ -57,10 +57,12 @@ pub(crate) async fn run(
     {
         tracing::debug!(%error, "the probe's hook ended before reading its input");
     }
-    let group = child
-        .id()
-        .and_then(|pid| i32::try_from(pid).ok())
-        .and_then(Pid::from_raw);
+    let mut started = Started(
+        child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .and_then(Pid::from_raw),
+    );
     let output = child.wait_with_output();
     tokio::pin!(output);
     let ran = async {
@@ -75,22 +77,29 @@ pub(crate) async fn run(
         }
     };
     match time::timeout(wait, ran).await {
-        Err(_) => {
-            end(group);
-            Err(failed("it didn't answer in time"))
-        }
+        Err(_) => Err(failed("it didn't answer in time")),
         Ok((Err(error), _)) => Err(failed(&format!("it couldn't be waited for: {error}"))),
-        Ok((Ok(output), reached)) => judge(&output, reached),
+        Ok((Ok(output), reached)) => {
+            started.0 = None;
+            judge(&output, reached)
+        }
     }
 }
 
-/// Ends what the probe's shell started: its process `group`, since killing
-/// the shell alone would leave its children running.
-fn end(group: Option<Pid>) {
-    if let Some(group) = group
-        && let Err(error) = kill_process_group(group, Signal::KILL)
-    {
-        tracing::debug!(%error, "couldn't end the probe's processes");
+/// The process group of the probe's shell, while the shell may still run.
+/// Dropped then, it ends the group, since killing the shell alone would leave
+/// its children running: on the probe's own time limit, and when a caller
+/// with a shorter one drops the probe.
+struct Started(Option<Pid>);
+
+impl Drop for Started {
+    /// Ends the group's processes, unless the shell already ended.
+    fn drop(&mut self) {
+        if let Some(group) = self.0
+            && let Err(error) = kill_process_group(group, Signal::KILL)
+        {
+            tracing::debug!(%error, "couldn't end the probe's processes");
+        }
     }
 }
 
