@@ -30,7 +30,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::codex::Codex;
-use crate::gate::{self, Relay};
+use crate::gate::{self, FAILURE_POLICY_SINCE, Relay, probe};
 use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
@@ -309,6 +309,10 @@ async fn start_session(
         Ok(()) => check_gate(&mut session).await,
         Err(step) => Err(step),
     };
+    let started = match started {
+        Ok(()) => probe_gate(&mut session, codex, settings).await,
+        Err(step) => Err(step),
+    };
     match started {
         Ok(()) => {
             session.open_activity(opening.reopens()).await;
@@ -365,7 +369,13 @@ async fn spawn(
     apply_environment(&mut command, &settings.environment);
     // Before the process, so a gate that can't open fails the start.
     let gate = if settings.gate_tool_calls {
-        Some(Relay::open().map_err(spawn_error)?)
+        let blocks = settings.gate_fails_closed
+            && codex
+                .version()
+                .await
+                .is_ok_and(|version| version >= FAILURE_POLICY_SINCE);
+        let parent = settings.state_directory.as_deref();
+        Some(Relay::open(parent, blocks).map_err(spawn_error)?)
     } else {
         None
     };
@@ -561,6 +571,27 @@ async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     Err(Step::Failed(StartError::Handshake(SessionError::Refused(
         gate::untrusted(),
     ))))
+}
+
+/// Runs the hook of a `session` that has to fail closed once, through the
+/// shell and the wrapper Codex will run it with, before any message.
+///
+/// # Errors
+///
+/// A startup error saying why the hook can't be relied on.
+async fn probe_gate(
+    session: &mut CodexSession,
+    codex: &Codex,
+    settings: &SpawnSettings,
+) -> Result<(), Step> {
+    let Some(relay) = session.gate.as_mut().filter(|_| settings.gate_fails_closed) else {
+        return Ok(());
+    };
+    let mut shell = codex.hook_shell(settings.wrapper.as_ref(), &settings.environment);
+    shell.current_dir(&settings.working_directory);
+    probe::run(relay, shell, probe::SHELL_FLAG, probe::PROBE_WAIT)
+        .await
+        .map_err(|why| Step::Failed(StartError::Handshake(SessionError::Refused(why))))
 }
 
 /// How a refused `thread/start`, `thread/resume` or `thread/fork` fails

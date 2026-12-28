@@ -8,13 +8,19 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-use super::{HOOK_KEY, MAX_REQUEST, REQUEST, Relay, is_trusted, read_request, trust_hash};
+use super::dir::ANSWER;
+use super::{HOOK_KEY, Relay, is_trusted, probe, trust_hash};
 
-const WAIT: Duration = Duration::from_secs(10);
+/// A relay in the temporary directory, as Ensemblr opens one.
+fn open() -> Relay {
+    Relay::open(None, false).unwrap()
+}
+
+pub(super) const WAIT: Duration = Duration::from_secs(10);
 
 /// Runs the hook as Codex does: its command line through a login shell's
 /// `-c`, the hook's input on stdin.
-async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child {
+pub(super) async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child {
     run_command(&relay.command(), input).await
 }
 
@@ -34,7 +40,7 @@ async fn run_command(command: &str, input: &serde_json::Value) -> Child {
     child
 }
 
-fn bash_call(command: &str) -> serde_json::Value {
+pub(super) fn bash_call(command: &str) -> serde_json::Value {
     json!({
         "session_id": "thr_1",
         "hook_event_name": "PreToolUse",
@@ -44,7 +50,7 @@ fn bash_call(command: &str) -> serde_json::Value {
     })
 }
 
-async fn next_request(relay: &mut Relay) -> ensemblr_harness::PermissionRequest {
+pub(super) async fn next_request(relay: &mut Relay) -> ensemblr_harness::PermissionRequest {
     match timeout(WAIT, relay.next_event()).await.unwrap() {
         Event::ToolGate(request) => request,
         other => panic!("not a gate call: {other:?}"),
@@ -53,7 +59,7 @@ async fn next_request(relay: &mut Relay) -> ensemblr_harness::PermissionRequest 
 
 #[tokio::test]
 async fn a_hook_call_arrives_as_a_tool_gate_and_an_allow_lets_it_run() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let hook = run_hook(&relay, &bash_call("git push --force")).await;
     let request = next_request(&mut relay).await;
     assert_eq!(request.tool_name, "Bash");
@@ -82,7 +88,7 @@ fn mcp_call(name: &str) -> serde_json::Value {
 
 #[tokio::test]
 async fn an_mcp_hook_passes_the_name_only_for_display() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     for name in [
         "mcp__codex_apps__github__get_issue",
         "mcp__short_a6b5c4d3e2f1",
@@ -105,7 +111,7 @@ async fn an_mcp_hook_passes_the_name_only_for_display() {
 
 #[tokio::test]
 async fn a_possible_control_server_call_leaves_no_gate_request() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     for name in [
         "mcp__ensemblr__ensemblr_get_workspace",
         "mcp__ensemblr_a6b5c4d3e2f1__ensemblr_get_workspace",
@@ -122,7 +128,7 @@ async fn a_possible_control_server_call_leaves_no_gate_request() {
 
 #[tokio::test]
 async fn a_server_or_tool_that_only_starts_like_the_control_server_reaches_the_gate() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     for name in [
         "mcp__ensemblr__evil__write",
         "mcp__ensemblr__ensemblr_evil__write",
@@ -156,7 +162,7 @@ async fn denied(relay: &mut Relay, command: &str, message: &str) -> std::process
 
 #[tokio::test]
 async fn a_denied_hook_call_is_blocked_with_the_message() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let command = relay.command();
     let output = denied(&mut relay, &command, "Read only: it's a 'write'.\nNo.").await;
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -169,7 +175,7 @@ async fn a_denied_hook_call_is_blocked_with_the_message() {
 
 #[tokio::test]
 async fn a_shell_profile_that_prints_cannot_turn_a_deny_into_an_allow() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let command = format!("echo Welcome; {}", relay.command());
     let output = denied(&mut relay, &command, "No.").await;
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -178,7 +184,7 @@ async fn a_shell_profile_that_prints_cannot_turn_a_deny_into_an_allow() {
 
 #[tokio::test]
 async fn a_deny_without_a_reason_still_blocks_with_one() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let command = relay.command();
     let output = denied(&mut relay, &command, " ").await;
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -186,12 +192,66 @@ async fn a_deny_without_a_reason_still_blocks_with_one() {
 }
 
 #[tokio::test]
+async fn a_hook_is_asked_to_block_on_failure_only_when_the_relay_is() {
+    for (blocks, expected) in [(true, json!("block")), (false, serde_json::Value::Null)] {
+        let relay = Relay::open(None, blocks).unwrap();
+        let config = relay.thread_config();
+        let handler = &config["PreToolUse"][0]["hooks"][0];
+        assert_eq!(handler["onFailure"], expected);
+        assert_eq!(
+            config["state"][HOOK_KEY]["trusted_hash"],
+            trust_hash(handler)
+        );
+    }
+}
+
+/// A probe of a fresh relay through `/bin/sh`, which runs `script` with the
+/// probe's flag and command as `$1` and `$2`.
+async fn probed(script: &str) -> Result<(), String> {
+    let mut relay = open();
+    let mut shell = Command::new("/bin/sh");
+    shell.args(["-c", script, "sh"]);
+    probe::run(&mut relay, shell, "-c", WAIT).await
+}
+
+#[tokio::test]
+async fn the_probe_passes_a_shell_that_runs_the_hook() {
+    for script in [r#"eval "$2""#, r#"echo Welcome; eval "$2""#] {
+        assert_eq!(probed(script).await, Ok(()), "{script}");
+    }
+}
+
+#[tokio::test]
+async fn the_probe_fails_a_hook_that_codex_would_not_hear_from() {
+    for (script, why) in [
+        ("exit 127", "exit status: 127"),
+        ("exit 0", "exit status: 0"),
+        (
+            r#"echo "[profile] ready"; eval "$2""#,
+            "your shell profile prints output",
+        ),
+    ] {
+        let failure = probed(script).await.unwrap_err();
+        assert!(failure.contains(why), "{script}: {failure}");
+        assert!(failure.starts_with("Codex can't run the tool approval hook here"));
+    }
+}
+
+#[tokio::test]
+async fn the_probe_fails_a_shell_that_cannot_start() {
+    let mut relay = open();
+    let shell = Command::new("/nonexistent/shell");
+    let failure = probe::run(&mut relay, shell, "-c", WAIT).await.unwrap_err();
+    assert!(failure.contains("its shell couldn't start"), "{failure}");
+}
+
+#[tokio::test]
 async fn an_allow_without_the_calls_token_blocks_it() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let hook = run_hook(&relay, &bash_call("git push --force")).await;
     let request = next_request(&mut relay).await;
     // Another process of the same user writes to the call's FIFO first.
-    let fifo = relay.open[&request.id].directory.join("a");
+    let fifo = relay.open[&request.id].directory.path().join("a");
     tokio::task::spawn_blocking(move || std::fs::write(fifo, "allow\n"))
         .await
         .unwrap()
@@ -205,7 +265,7 @@ async fn an_allow_without_the_calls_token_blocks_it() {
 
 #[tokio::test]
 async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let command = relay.command_with(Duration::from_secs(1));
     let hook = run_command(&command, &bash_call("touch x")).await;
     let _unanswered = next_request(&mut relay).await;
@@ -218,7 +278,7 @@ async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
 
 #[tokio::test]
 async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadline() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let command = relay.command_with(Duration::from_secs(1));
     let hook = run_command(&command, &bash_call("touch x")).await;
     let _unanswered = next_request(&mut relay).await;
@@ -228,7 +288,8 @@ async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadli
         .next()
         .unwrap()
         .directory
-        .join(super::ANSWER);
+        .path()
+        .join(ANSWER);
     // A writer's nonblocking open succeeds only once the script's `cat`
     // has the FIFO open, and held, it leaves that `cat` blocked in its read.
     let writer = timeout(WAIT, async {
@@ -257,7 +318,7 @@ async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadli
 
 #[tokio::test]
 async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
-    let relay = Relay::open().unwrap();
+    let relay = open();
     let command = relay.command();
     drop(relay);
     let output = timeout(
@@ -273,13 +334,14 @@ async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
     .unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("Ensemblr could not judge this call.")
+        String::from_utf8_lossy(&output.stderr)
+            .contains("This call could not be checked, so it did not run.")
     );
 }
 
 #[tokio::test]
 async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let mut child = Command::new("/bin/sh")
         .arg("-c")
         .arg(relay.command())
@@ -299,7 +361,7 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).trim(),
-        "Ensemblr couldn't read this call."
+        "The hook's input couldn't be read."
     );
     assert!(
         timeout(Duration::from_millis(200), relay.next_event())
@@ -309,24 +371,15 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
 }
 
 #[tokio::test]
-async fn a_hook_input_over_the_limit_is_refused() {
-    let call = tempfile::tempdir().unwrap();
-    let size = usize::try_from(MAX_REQUEST).unwrap() + 1;
-    std::fs::write(call.path().join(REQUEST), vec![b' '; size]).unwrap();
-    let error = read_request(call.path()).await.unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-}
-
-#[tokio::test]
 async fn only_the_hooks_own_calls_are_answered_by_it() {
-    let mut relay = Relay::open().unwrap();
+    let mut relay = open();
     let theirs = PermissionRequestId::new("7".to_owned());
     assert!(!relay.answer(&theirs, &PermissionDecision::allow()));
 }
 
 #[tokio::test]
 async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
-    let relay = Relay::open().unwrap();
+    let relay = open();
     let config = relay.thread_config();
     let handler = &config["PreToolUse"][0]["hooks"][0];
     assert_eq!(handler["timeout"], 86_400);

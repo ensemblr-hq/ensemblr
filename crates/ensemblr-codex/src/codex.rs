@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, RunOptions,
-    Wrapper, ask, wrapped_command,
+    Wrapper, apply_environment, ask, wrapped_command,
 };
 use tokio::process::Command;
 
@@ -100,6 +100,40 @@ impl Codex {
     /// go to `codex`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
         wrapped_command(&self.program, &self.environment, wrapper, &[])
+    }
+
+    /// The shell Codex runs a hook with, as a command through `wrapper` with
+    /// the environment Codex's own process gets, `overrides` included:
+    /// `SHELL` of that environment, or `/bin/sh`.
+    pub(crate) fn hook_shell(
+        &self,
+        wrapper: Option<&Wrapper>,
+        overrides: &[(OsString, Option<OsString>)],
+    ) -> Command {
+        let named = |pairs: &[(OsString, OsString)]| {
+            pairs
+                .iter()
+                .rev()
+                .find(|(name, _)| name == "SHELL")
+                .map(|(_, value)| value.clone())
+        };
+        let shell = overrides
+            .iter()
+            .rev()
+            .find(|(name, _)| name == "SHELL")
+            .map_or_else(
+                || {
+                    wrapper
+                        .and_then(|wrapper| named(&wrapper.environment))
+                        .or_else(|| named(&self.environment))
+                        .or_else(|| std::env::var_os("SHELL"))
+                },
+                |(_, value)| value.clone(),
+            )
+            .unwrap_or_else(|| OsString::from("/bin/sh"));
+        let mut command = wrapped_command(Path::new(&shell), &self.environment, wrapper, &[]);
+        apply_environment(&mut command, overrides);
+        command
     }
 
     /// The version `codex --version` reports, such as `codex-cli 0.163.0`.
