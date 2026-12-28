@@ -6,7 +6,8 @@
 //! tools and settings, and writes caches, the Task's harness's own state
 //! (Claude Code's, or Codex's home, ADR 0087; Pi's login and session,
 //! ADR 0089), the Scratch and the Project directory. Folder access adds the Task's
-//! Folders, Home access the whole home directory. No level sees secrets,
+//! Folders, Home access the whole home directory. A program installed with npm
+//! also reads the `node_modules` around it (ADR 0298). No level sees secrets,
 //! the daemon's own files, other Tasks' Scratch or other sessions'
 //! transcripts, and no level can change what runs outside the sandbox
 //! later: Claude Code's settings, hooks and plugins, the Project
@@ -41,6 +42,7 @@ use crate::tree::{self, Entry, Rules};
 
 mod harnesses;
 mod hosts;
+mod packages;
 mod read_only;
 
 use hosts::network;
@@ -211,6 +213,7 @@ impl Reach {
             _ => {}
         }
         builder.knowledge(places);
+        builder.packages(&places.programs);
         builder.workspace(level, places);
         builder.exceptions(config);
         builder.read_only(level, places);
@@ -521,13 +524,14 @@ impl Builder {
     /// Whether a rule keeps `path` out. A private system directory counts as
     /// open only while its rule is still [`Show::Empty`]: a later one hid it on
     /// purpose. One that holds the home directory hides nothing of the user's.
-    /// For one of the home's caches (`cache`) none does: a cache the user keeps
-    /// below one is theirs, while what a cloned repository links there isn't.
-    fn hides(&self, path: &Path, cache: bool) -> bool {
+    /// For what is the user's own (`own`), one of the home's caches or a
+    /// program's packages, none does: what the user keeps below one is theirs,
+    /// while what a cloned repository links there isn't.
+    fn hides(&self, path: &Path, own: bool) -> bool {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         self.shown.rule_over(path).is_some_and(|(rule, show)| {
             let open =
-                show == Show::Empty && private_system(rule) && (cache || home.starts_with(rule));
+                show == Show::Empty && private_system(rule) && (own || home.starts_with(rule));
             matches!(show, Show::Omit | Show::Empty) && !open
         })
     }

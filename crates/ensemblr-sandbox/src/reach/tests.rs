@@ -792,6 +792,7 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
 
 mod memory;
 mod moved;
+mod npm;
 mod pi;
 mod private;
 mod read_only;

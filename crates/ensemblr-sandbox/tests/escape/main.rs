@@ -19,7 +19,7 @@ use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::exit;
+use std::process::{Command, exit};
 use std::time::Duration;
 
 use ensemblr_base::AccessLevel;
@@ -81,6 +81,9 @@ fn probe() {
         "pair" => pair(),
         "signal" => signal(target),
         "unix" => UnixStream::connect(target).is_ok(),
+        "start" => Command::new(target)
+            .status()
+            .is_ok_and(|status| status.success()),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
         }
@@ -121,6 +124,7 @@ macro_rules! world {
 mod keychain;
 mod moved;
 mod network;
+mod npm;
 mod pi;
 mod read_only;
 
