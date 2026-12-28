@@ -174,6 +174,27 @@ fn the_menu_of_a_workspace_not_selected_draws_and_escape_closes_it(cx: &mut Test
 }
 
 #[gpui::test]
+fn escape_gives_the_keyboard_back_after_a_menu_the_title_band_did_not_open(
+    cx: &mut TestAppContext,
+) {
+    let (app, _, open_in, cx) = window_with_targets(cx);
+    let resting = cx.update(|window, cx| window.focused(cx));
+    cx.update(Window::focus_next);
+    cx.run_until_parked();
+    let held = cx.update(|window, cx| window.focused(cx));
+    assert!(
+        held.is_some() && held != resting,
+        "no control took the keyboard"
+    );
+    cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| assert_ne!(window.focused(cx), held));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.update(|window, cx| assert_eq!(window.focused(cx), held));
+}
+
+#[gpui::test]
 fn a_board_cards_menu_opens_open_in_for_that_card(cx: &mut TestAppContext) {
     let (app, _, open_in, cx) = window_with_targets(cx);
     app.update(cx, |app, cx| {
