@@ -195,31 +195,45 @@ async fn afk_approves_a_control_write_and_refuses_a_peer() {
     );
 }
 
+/// Asks the confirmation itself whether `origin` may change the settings as
+/// `arguments` say, and returns what it answered.
+///
+/// `update_app_settings` is the Concierge's alone, so a Session's call is
+/// refused by `dispatch` as out of its reach before it gets this far. Asking
+/// directly shows that the confirmation would refuse it too.
+async fn confirmation_asked_directly(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    arguments: Value,
+) -> Reply {
+    let args = parsed(Op::UpdateAppSettings, arguments);
+    let seen = look(shared, origin, &args).unwrap();
+    let asked = confirm(shared, origin, &seen, ConfirmKind::AppSettings, &args);
+    tokio::time::timeout(crate::PATIENCE, asked)
+        .await
+        .expect("refused without waiting for an answer")
+        .map(|()| Value::Null)
+}
+
 #[tokio::test]
 async fn a_sessions_settings_change_is_refused_and_raises_no_card() {
     let fixture = Fixture::new().await;
     for modes in [SessionModes::OFF, AFK] {
         let origin = fixture.root(modes);
-        // `update_app_settings` is the Concierge's alone, so a Session's call
-        // never reaches the confirmation through `dispatch`: ask it directly.
-        let args = parsed(
-            Op::UpdateAppSettings,
-            json!({"git": {"setUpstreamOnPush": false}}),
-        );
-        let seen = look(&fixture.shared, &origin, &args).unwrap();
-        let asked = confirm(
+        let arguments = json!({"git": {"setUpstreamOnPush": false}});
+
+        let sent = call(
             &fixture.shared,
             &origin,
-            &seen,
-            ConfirmKind::AppSettings,
-            &args,
-        );
-        let reply = tokio::time::timeout(crate::PATIENCE, asked)
-            .await
-            .expect("refused without waiting for an answer")
-            .map(|()| Value::Null);
+            Op::UpdateAppSettings,
+            arguments.clone(),
+        )
+        .await
+        .unwrap();
+        let asked = confirmation_asked_directly(&fixture.shared, &origin, arguments).await;
 
-        assert_eq!(code(&reply), Some(Code::DeniedPermission));
+        assert_eq!(code(&sent), Some(Code::DeniedScope));
+        assert_eq!(code(&asked), Some(Code::DeniedPermission));
         assert_eq!(
             feed::pending(&fixture.shared),
             Vec::<PendingConfirmation>::new(),
@@ -247,6 +261,9 @@ async fn a_settings_change_concierge_approved_applies_once() {
         )
     };
     let denied = Some(Code::DeniedPermission);
+    let upstream = || fixture.shared.state.user_config().git.set_upstream_on_push;
+    let before = fixture.shared.state.user_config();
+    assert!(upstream(), "the default");
 
     assert_eq!(
         code(&change(&approved).await.unwrap()),
@@ -260,9 +277,13 @@ async fn a_settings_change_concierge_approved_applies_once() {
     };
     assert!(registry.permit_concierge_settings(&token.hex(), *input));
     assert_eq!(code(&change(&other).await.unwrap()), denied, "different");
+    assert!(upstream(), "a refused call changes nothing");
     let applied = change(&approved).await.unwrap();
     assert!(applied.is_ok(), "{applied:?}");
+    assert!(!upstream(), "the approved call changes it");
+    fixture.shared.state.set_user_config(before);
     assert_eq!(code(&change(&approved).await.unwrap()), denied, "used");
+    assert!(upstream(), "the replay changes nothing");
     assert_eq!(
         feed::pending(&fixture.shared),
         Vec::<PendingConfirmation>::new(),
