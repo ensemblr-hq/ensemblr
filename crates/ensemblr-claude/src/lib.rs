@@ -34,7 +34,6 @@ mod cli;
 mod command;
 mod compact_window;
 mod control;
-mod discovery;
 mod incoming;
 mod install;
 mod mcp_status;
@@ -47,7 +46,6 @@ mod version;
 
 pub use auth::{Account, AuthMethod, AuthStatus};
 pub use cli::{Build, Cli};
-pub use discovery::{Transcript, transcripts_by_cwd};
 pub use install::{INSTALL_PLAN, install};
 pub use session::{CliBackend, CliSession, session_not_found};
 pub use sign_in::{SignIn, SignInEnd, SignInMethod, sign_in_end};

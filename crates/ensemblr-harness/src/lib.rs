@@ -44,7 +44,6 @@ pub mod build;
 mod child_run;
 mod context_window;
 mod deadline;
-mod discovery;
 mod error;
 mod event;
 mod factory;
@@ -59,6 +58,7 @@ mod plain_text;
 mod probe;
 mod process;
 mod question;
+mod record;
 mod settings;
 mod stop_hold;
 mod translate;
@@ -72,11 +72,6 @@ pub use brew::{BREW_DIRECTORIES, find_brew, find_brew_in};
 pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, RunOptions};
 pub use context_window::{Compaction, context_window};
 pub use deadline::wait_until;
-pub use discovery::{
-    DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
-    bounded_directories, directory_entries, discover_for_cwd, first_json_record, index_directory,
-    sort_newest_first,
-};
 pub use error::{CliError, LocateError, SessionError, StartError, exit_summary};
 pub use event::{
     AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
@@ -111,6 +106,7 @@ pub use process::{Forget, HarnessProcess, Lines, await_reply, lock, register_gro
 pub use question::{
     Answers, DECLINED, QUESTION_TOOL, Question, QuestionOption, QuestionRequest, Reply, ReplyError,
 };
+pub use record::first_json_record;
 pub use settings::{
     PermissionMode, SKILLS_DIRECTORY, SessionStart, SettingSource, SpawnSettings, Wrapper,
     apply_environment, wrapped_command,
