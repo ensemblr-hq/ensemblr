@@ -84,14 +84,20 @@ impl Registry {
             mode,
         })
         .await?;
-        self.project_folder_mode_changed(project, &folder, current.folder_mode(&folder), mode)
-            .await;
+        self.project_folder_mode_changed(
+            project,
+            &folder,
+            current.folder_mode(&folder),
+            Some(mode),
+        )
+        .await;
         self.shared.publish_projects();
         Ok(self.info(&current.with_folder_mode(folder, mode)).await)
     }
 
     /// Detaches the Folder at `path` from `project`. Returns the Project as
-    /// it then is.
+    /// it then is. A Task in it that has the Folder no other way stops Claude
+    /// at once (ADR 0297).
     ///
     /// # Errors
     ///
@@ -112,6 +118,8 @@ impl Registry {
         })
         .await?;
         self.project_changed(project).await;
+        self.project_folder_mode_changed(project, &folder, current.folder_mode(&folder), None)
+            .await;
         Ok(self.info(&current.without_folder(&folder)).await)
     }
 

@@ -208,11 +208,11 @@ projects-detach-losing-one = プロジェクトのタスクは、これにアク
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = プロジェクトの{ $count }件のタスクは、これにアクセスできなくなります。
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 作業中のため、次のメッセージまではフォルダを使い続けます。
+projects-detach-busy-only = 作業中のため、すぐに停止します。
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = 1 件が作業中で、次のメッセージまでは使い続けます。
+projects-detach-busy-one = 1 件が作業中で、すぐに停止します。
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy }件が作業中で、次のメッセージまでは使い続けます。
+projects-detach-busy-many = { $busy }件が作業中で、すぐに停止します。
 # What happens to the files.
 projects-detach-nothing-deleted = 何も削除されません。フォルダとファイルはそのまま残ります。
 

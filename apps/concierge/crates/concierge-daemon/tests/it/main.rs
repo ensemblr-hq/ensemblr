@@ -19,6 +19,7 @@ mod context_window;
 mod cut_off;
 mod daemon;
 mod defaults;
+mod detached_folders;
 mod diagnostics;
 mod encryption;
 mod ensemblr;

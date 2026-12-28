@@ -20,6 +20,18 @@ The row under the Composer shows the Task's Access level and Approval mode, then
 
 ![The menu over the Composer with Access Level, Approval Mode and Grants](images/tasks-reach-menu.png)
 
+Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one. Detaching a Folder from a working Task stops the agent at once, and the history offers **Continue**.
+
+![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
+
+A Folder can be Read and write or Read only; Claude can read a Read only Folder and never change it, apart from the Task's own working files that sit inside it (see [Access](access.md)). A dropped directory isn't attached to a message. The Composer tells you to use the Folder buttons instead.
+
+When you open a Task on a Machine that hasn't mapped one of its Folders, a strip above the Composer names it, for example **Receipts isn't on this Machine.** Choose **Map…** to point it at a directory on this Machine, or **Send without it** to send the message anyway. See [Access and the sandbox](access.md) for what each Access level reaches.
+
+![A strip above the Composer saying Receipts isn't on this Machine, with Map and Send without it](images/tasks-unmapped-folder.png)
+
+![The menu over the Composer with Access Level, Approval Mode and Grants](images/tasks-reach-menu.png)
+
 Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one.
 
 ![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)

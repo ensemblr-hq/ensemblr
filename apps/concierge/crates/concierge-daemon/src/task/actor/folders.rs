@@ -9,7 +9,9 @@
 //! A Folder that becomes read only narrows what the Task can do, so it
 //! stops Claude at once; one that becomes read and write again waits for
 //! the turn (ADR 0083, 0093). What counts is the Task's mode for the
-//! Folder, the stricter of its Project's and its own.
+//! Folder, the stricter of its Project's and its own. Detaching a Folder,
+//! the Task's own or its Project's, stops Claude at once too, unless the
+//! Task still has it another way (ADR 0297).
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -182,8 +184,9 @@ impl Actor {
     }
 
     /// A [`Command::ProjectFolderModeChanged`]: `project`'s `folder` went
-    /// from `before` to `after`. For a Task in it that doesn't keep the
-    /// Folder read only itself, that narrows or widens what it can do.
+    /// from `before` to `after`, or was detached with no `after`. For a Task
+    /// in it that doesn't keep the Folder read only itself, a mode change
+    /// narrows or widens what it can do.
     pub(super) async fn project_mode(&mut self, command: Command) {
         let (project, folder, before, after) = match command {
             Command::ProjectFolderModeChanged {
@@ -198,9 +201,15 @@ impl Actor {
             }
         };
         let folder = &folder;
+        if self.task.project() != Some(project) {
+            return;
+        }
+        let Some(after) = after else {
+            self.project_folder_detached(folder, before).await;
+            return;
+        };
         // A Folder the Task keeps read only itself stays read only.
-        if self.task.project() != Some(project) || self.task.own_folder_mode(folder).is_read_only()
-        {
+        if self.task.own_folder_mode(folder).is_read_only() {
             return;
         }
         let stopped = after > before && self.stop_for_narrowing().await;
@@ -208,9 +217,22 @@ impl Actor {
             .await;
     }
 
-    /// Another Machine made a Folder read only, lowered the Access level,
-    /// switched a Grant off, moved the Task out of its Project, changed its
-    /// Connectors or removed an Ensemblr link in `recorded` (or a rebuild).
+    /// The Task's Project detached `folder`, which it had as `shared`: Claude
+    /// stops at once if that takes anything from the Task. A Project that
+    /// can't be read holds nothing for it here.
+    async fn project_folder_detached(&mut self, folder: &Folder, shared: FolderMode) {
+        let project = self.project().await.ok().flatten();
+        let before = shared.stricter(self.task.own_folder_mode(folder));
+        if takes_away(folder, before, &self.task, project.as_ref()) {
+            let stopped = self.stop_for_narrowing().await;
+            self.narrowed(stopped, &detached_reason(folder)).await;
+        }
+    }
+
+    /// Another Machine made a Folder read only or detached it, lowered the
+    /// Access level, switched a Grant off, moved the Task out of its Project,
+    /// changed its Connectors or removed an Ensemblr link in `recorded` (or a
+    /// rebuild).
     /// That narrows what Claude can do, so it can't wait for the turn: Claude stops at once and the Task is
     /// read again now, as for a change made here (ADR 0083, 0093). Returns
     /// whether it was. One that widens waits for the turn like any other
@@ -225,7 +247,8 @@ impl Actor {
             .filter_map(|recorded| match &recorded.event {
                 Event::Task(
                     TaskEvent::FolderModeChanged { folder, .. }
-                    | TaskEvent::FolderAttached { folder, .. },
+                    | TaskEvent::FolderAttached { folder, .. }
+                    | TaskEvent::FolderDetached { folder, .. },
                 ) => Some(folder),
                 _ => None,
             })
@@ -385,7 +408,8 @@ impl Actor {
     }
 
     /// Detaches the Task's own Folder attached under one of `candidates`,
-    /// which only its owner may do, and tells the Task's clients.
+    /// which only its owner may do, and tells the Task's clients. Claude
+    /// stops at once if the Task has the Folder no other way.
     ///
     /// # Errors
     ///
@@ -394,17 +418,23 @@ impl Actor {
     pub(super) async fn detach_folder(&mut self, candidates: &[PathBuf]) -> Result<(), Failure> {
         self.refuse_not_owner(CHANGE_FOLDERS)?;
         let folder = self.own_folder(candidates, "detached from")?;
+        let project = self.project().await?;
         let task = self.task.id();
-        self.record(vec![
-            TaskEvent::FolderDetached {
-                task,
-                folder: folder.clone(),
-            }
-            .into(),
-        ])
-        .await?;
-        self.task = self.task.clone().without_folder(&folder);
+        let event = TaskEvent::FolderDetached {
+            task,
+            folder: folder.clone(),
+        };
+        let detached = self.task.clone().without_folder(&folder);
+        let before = self.task.folder_mode(&folder, project.as_ref());
+        let lost = takes_away(&folder, before, &detached, project.as_ref());
+        // Claude stops first, as for a Folder made read only.
+        let stopped = lost && self.stop_for_narrowing().await;
+        self.record(vec![event.into()]).await?;
+        self.task = detached;
         self.folders_changed();
+        if lost {
+            self.narrowed(stopped, &detached_reason(&folder)).await;
+        }
         Ok(())
     }
 
@@ -451,11 +481,32 @@ impl Actor {
     }
 }
 
+/// Why the history says Claude stopped once `folder` is detached.
+fn detached_reason(folder: &Folder) -> String {
+    format!("{} was detached", folder.path().display())
+}
+
+/// Whether detaching `folder`, which the Task reached as `before`, takes
+/// anything from it as it is `now`: its level reaches Folders, and no Folder
+/// it still has, its own or `project`'s, holds `folder` with as much. The
+/// deepest of those that hold it decides, as in the sandbox.
+fn takes_away(folder: &Folder, before: FolderMode, now: &Task, project: Option<&Project>) -> bool {
+    now.access().level().reaches_folders()
+        && now
+            .own_folders()
+            .iter()
+            .chain(project.map_or(&[][..], Project::folders))
+            .filter(|held| folder.path().starts_with(held.path()))
+            .max_by_key(|held| held.path().components().count())
+            .is_none_or(|held| now.folder_mode(held, project) > before)
+}
+
 /// What narrowed from `was`, the Task the actor holds, to `now`, the Task
 /// the store holds now. Every change since `was` counts, the batch's own
 /// and any still queued behind it, so a widening taken early can't hide a
 /// later narrowing (ADR 0083). `folders` are the batch's Folders; the
-/// read-only marks of `now` are checked too.
+/// read-only marks of `now` are checked too, and the Folders `was` had that
+/// `now` doesn't.
 fn narrowing(
     was: &Task,
     now: &Task,
@@ -480,6 +531,13 @@ fn narrowing(
         .chain(now.read_only_marks())
         .find(|folder| now.folder_mode(folder, project) > was.folder_mode(folder, project))
         .map(|folder| format!("{} became read only", folder.path().display()))
+        .or_else(|| {
+            was.own_folders()
+                .iter()
+                .filter(|folder| !now.own_folders().contains(folder))
+                .find(|folder| takes_away(folder, was.folder_mode(folder, project), now, project))
+                .map(detached_reason)
+        })
 }
 
 /// What another Machine's change from `was` to `now` widened, given that it
@@ -554,12 +612,12 @@ fn refuse_writing(
 mod tests {
     use concierge_core::{
         Access, AccessLevel, AccessLevelChange, ApprovalMode, EnsemblrProject, Folder, FolderMode,
-        Grant, ProjectId, SessionId, Task, TaskId,
+        Grant, Name, Project, ProjectId, SessionId, Task, TaskId,
     };
     use concierge_protocol::WaitingChange;
     use uuid::Uuid;
 
-    use super::{narrowing, widenings};
+    use super::{narrowing, takes_away, widenings};
 
     fn task(level: AccessLevel) -> Task {
         Task::new(
@@ -623,6 +681,53 @@ mod tests {
         );
         assert_eq!(narrowing(&was, &now, &[], None), None);
         assert_eq!(widenings(&was, &was, None), Vec::new());
+    }
+
+    #[test]
+    fn a_detach_takes_away_what_no_folder_left_holds_with_as_much() {
+        let folder = |path| Folder::new(path).unwrap();
+        let (shop, stock) = (folder("/home/ada/shop"), folder("/home/ada/shop/stock"));
+        let rw = FolderMode::ReadAndWrite;
+        let project = Project::new(
+            ProjectId::from_uuid(Uuid::now_v7()),
+            Name::new("Shop").unwrap(),
+        )
+        .with_folder(shop.clone());
+        let was = task(AccessLevel::HomeAccess);
+
+        assert!(takes_away(&stock, rw, &was, None));
+        assert!(!takes_away(
+            &shop,
+            rw,
+            &was.clone().with_folder(shop.clone()),
+            None
+        ));
+        assert!(!takes_away(&shop, rw, &was, Some(&project)));
+        assert!(!takes_away(&stock, rw, &was, Some(&project)));
+        // The one left is read only, so writing goes.
+        let marked = was
+            .clone()
+            .with_folder_mode(shop.clone(), FolderMode::ReadOnly);
+        assert!(takes_away(&stock, rw, &marked, Some(&project)));
+        assert!(!takes_away(
+            &stock,
+            FolderMode::ReadOnly,
+            &marked,
+            Some(&project)
+        ));
+        assert!(!takes_away(&stock, rw, &task(AccessLevel::Sandboxed), None));
+    }
+
+    #[test]
+    fn a_folder_detached_elsewhere_stops_the_turn() {
+        let shop = Folder::new("/home/ada/shop").unwrap();
+        let was = task(AccessLevel::HomeAccess).with_folder(shop.clone());
+        let now = was.clone().without_folder(&shop);
+
+        assert_eq!(
+            narrowing(&was, &now, &[&shop], None).as_deref(),
+            Some("/home/ada/shop was detached")
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::support::server::{Server, open};
 use crate::support::{
     Fake, HANDSHAKE, Harness, PATIENCE, UNTIL_INTERRUPTED, directory, linked, listed_with,
-    turn_finished, updates_until,
+    turn_finished, until, updates_until,
 };
 use concierge_client::{Client, EntryKind, FolderTarget, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode, FolderMode, TaskId};
@@ -137,6 +137,82 @@ async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
 enum Narrowing {
     MoveOutOfProject,
     ConnectorOff,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_another_machine_detaches_from_a_task_stops_its_turn_here_at_once() {
+    detached_elsewhere(Attached::ToTheTask).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_another_machine_detaches_from_a_project_stops_its_tasks_turn_here_at_once() {
+    detached_elsewhere(Attached::ToItsProject).await;
+}
+
+/// Where the Folder that another Machine detaches is attached.
+#[derive(Clone, Copy)]
+enum Attached {
+    ToTheTask,
+    ToItsProject,
+}
+
+/// Detaches a Folder on Machine B while Machine A works on a Task that has
+/// it through `attached`, and checks that A's turn stops.
+async fn detached_elsewhere(attached: Attached) {
+    let (_server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let photos = directory(&a, "Photos");
+    let project = match attached {
+        Attached::ToTheTask => None,
+        Attached::ToItsProject => Some(
+            ac.create_project("Album", vec![photos.clone()])
+                .await
+                .unwrap()
+                .id,
+        ),
+    };
+    let own = match attached {
+        Attached::ToTheTask => vec![photos.clone()],
+        Attached::ToItsProject => Vec::new(),
+    };
+    let task = ac
+        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Auto, project, own)
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    match project {
+        None => {
+            listed_with(&bc, task, |info| info.folders.contains(&photos)).await;
+            bc.detach_folder(task, &photos).await.unwrap();
+        }
+        Some(project) => {
+            listed_with(&bc, task, |info| info.project == Some(project)).await;
+            until("the Project's Folder", || async {
+                let projects = bc.list_projects().await.unwrap();
+                projects
+                    .iter()
+                    .any(|info| info.id == project && info.folders.contains(&photos))
+                    .then_some(())
+            })
+            .await;
+            bc.detach_project_folder(project, &photos).await.unwrap();
+        }
+    }
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    let notice = format!("Claude stopped because {} was detached.", photos.display());
+    until_noticed(&ac, task, &notice).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

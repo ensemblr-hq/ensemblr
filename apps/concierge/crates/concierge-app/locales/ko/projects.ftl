@@ -205,11 +205,11 @@ projects-detach-losing-one = 프로젝트의 작업 1개가 이 폴더에 접근
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = 프로젝트의 작업 { $count }개가 이 폴더에 접근할 수 없게 돼요.
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 작업이 실행 중이라 다음 메시지까지 폴더에 접근할 수 있어요.
+projects-detach-busy-only = 작업이 실행 중이라 바로 중지돼요.
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = 이 중 작업 1개가 실행 중이라 다음 메시지까지 폴더에 접근할 수 있어요.
+projects-detach-busy-one = 이 중 작업 1개가 실행 중이라 바로 중지돼요.
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = 이 중 작업 { $busy }개가 실행 중이라 각각 다음 메시지까지 폴더에 접근할 수 있어요.
+projects-detach-busy-many = 이 중 작업 { $busy }개가 실행 중이라 바로 중지돼요.
 # What happens to the files.
 projects-detach-nothing-deleted = 폴더와 파일은 원래 위치에 그대로 남아요.
 

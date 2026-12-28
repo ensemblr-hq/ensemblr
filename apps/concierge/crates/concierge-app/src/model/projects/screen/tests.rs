@@ -185,8 +185,8 @@ fn detaching_says_who_loses_the_folder_and_that_its_files_stay() {
     let two = detaching("Taxes", folder, &[&idle, &busy]);
     assert_eq!(
         two.description,
-        "The Project's 2 Tasks lose access to it. One of them is working now and keeps it until \
-         its next message. Nothing is deleted: the folder and its files stay where they are."
+        "The Project's 2 Tasks lose access to it. One of them is working now and stops at \
+         once. Nothing is deleted: the folder and its files stay where they are."
     );
 
     let one = detaching("Taxes", folder, &[&busy]);

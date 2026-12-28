@@ -196,11 +196,11 @@ projects-detach-losing-one = 此專案的任務將失去資料夾的存取權。
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = 此專案的 { $count } 個任務將失去資料夾的存取權。
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 任務正在進行，可繼續存取資料夾，直到收到下一則訊息。
+projects-detach-busy-only = 任務正在進行，將立即停止。
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = 其中一個任務正在進行，可繼續存取資料夾，直到收到下一則訊息。
+projects-detach-busy-one = 其中一個任務正在進行，將立即停止。
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = 其中 { $busy } 個任務正在進行，可繼續存取資料夾，直到收到各自的下一則訊息。
+projects-detach-busy-many = 其中 { $busy } 個任務正在進行，將立即停止。
 # What happens to the files.
 projects-detach-nothing-deleted = 資料夾和檔案都會保留在原處。
 

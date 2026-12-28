@@ -205,11 +205,11 @@ projects-detach-losing-one = 此项目中的任务将无法访问它。
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = 此项目中的 { $count } 个任务将无法访问它。
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 该任务正在运行，会保留对此文件夹的访问权限，直至收到下一条消息。
+projects-detach-busy-only = 该任务正在运行，将立即停止。
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = 其中一个任务正在运行，会保留对此文件夹的访问权限，直至收到下一条消息。
+projects-detach-busy-one = 其中一个任务正在运行，将立即停止。
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = 其中 { $busy } 个任务正在运行，会各自保留对此文件夹的访问权限，直至收到下一条消息。
+projects-detach-busy-many = 其中 { $busy } 个任务正在运行，将立即停止。
 # What happens to the files.
 projects-detach-nothing-deleted = 不会删除任何内容：文件夹及其中的文件均保留在原处。
 

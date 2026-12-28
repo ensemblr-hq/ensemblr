@@ -210,11 +210,11 @@ projects-detach-losing-one = The Project's Task loses access to it.
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = The Project's { $count } Tasks lose access to it.
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = It's working now and keeps the Folder until its next message.
+projects-detach-busy-only = It's working now and stops at once.
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = One of them is working now and keeps it until its next message.
+projects-detach-busy-one = One of them is working now and stops at once.
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy } of them are working now and keep it until their next message.
+projects-detach-busy-many = { $busy } of them are working now and stop at once.
 # What happens to the files.
 projects-detach-nothing-deleted = Nothing is deleted: the folder and its files stay where they are.
 

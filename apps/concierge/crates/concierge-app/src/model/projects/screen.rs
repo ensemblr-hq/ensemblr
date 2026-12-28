@@ -197,7 +197,7 @@ pub(crate) struct Detaching {
 
 /// The question before detaching `folder` from the Project called `name`,
 /// whose Tasks are `in_project`: how many lose the Folder, and whether any
-/// of them is on a turn, which keeps it until its next message.
+/// of them is on a turn, which stops at once.
 pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> Detaching {
     let shown = folder.file_name().map_or_else(
         || folder.display().to_string(),
@@ -212,7 +212,7 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
         1 => tr("projects-detach-losing-one").to_owned(),
         count => tr_with("projects-detach-losing-many", &[("count", count.into())]),
     };
-    let keeping = match (in_project.len(), busy) {
+    let stopping = match (in_project.len(), busy) {
         (_, 0) => None,
         (1, _) => Some(tr("projects-detach-busy-only").to_owned()),
         (_, 1) => Some(tr("projects-detach-busy-one").to_owned()),
@@ -223,7 +223,7 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
     };
     let description = [
         Some(losing),
-        keeping,
+        stopping,
         Some(tr("projects-detach-nothing-deleted").to_owned()),
     ]
     .into_iter()

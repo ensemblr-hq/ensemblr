@@ -95,7 +95,8 @@ struct Sorted {
     touched: BTreeMap<TaskId, Touch>,
     /// The Projects it changed.
     projects: BTreeSet<ProjectId>,
-    /// The Project Folders whose mode it may have changed, each once.
+    /// The Project Folders whose mode it may have changed, or that it may
+    /// have detached, each once.
     moded: Vec<(ProjectId, Folder)>,
 }
 
@@ -138,7 +139,8 @@ impl Sorted {
         }
         | ProjectEvent::FolderAttached {
             project, folder, ..
-        } = event
+        }
+        | ProjectEvent::FolderDetached { project, folder } = event
         {
             let touched = (*project, folder.clone());
             if !self.moded.contains(&touched) {
@@ -148,8 +150,8 @@ impl Sorted {
     }
 }
 
-/// Another Machine made a Project's Folder read only, or read and write
-/// again: its Tasks here stop or wait as for a change here. Only where the
+/// Another Machine made a Project's Folder read only or read and write
+/// again, or detached it: its Tasks here stop or wait as for a change here. Only where the
 /// batch leaves each of `moded` counts, against where it was `before`.
 async fn modes_changed(
     registry: &Registry,
@@ -184,14 +186,14 @@ pub(super) async fn projects_now(registry: &Registry) -> Option<Vec<Project>> {
     }
 }
 
-/// A Project's Folder whose mode a batch changed: the Project, the Folder,
+/// A Project's Folder a batch changed: the Project, the Folder,
 /// its mode before and its mode after.
-type ModeChange = (ProjectId, Folder, FolderMode, FolderMode);
+type ModeChange = (ProjectId, Folder, FolderMode, Option<FolderMode>);
 
 /// The Folders among `touched` whose mode differs between `before` and
-/// `after`, the Projects before and after a batch. A Folder its Project
-/// didn't have on both sides was attached or detached, which isn't a change
-/// of mode. Without `before`, a Folder counts as having been read and
+/// `after`, the Projects before and after a batch. One its Project didn't
+/// have `before` was attached, which changes nothing; one it no longer has
+/// `after` was detached, and gets no mode there. Without `before`, a Folder counts as having been read and
 /// write, so a read-only one still stops a turn. An unreadable `after`
 /// narrows every touched Folder to read only.
 fn mode_changes(
@@ -210,10 +212,10 @@ fn mode_changes(
                 None => FolderMode::ReadAndWrite,
             };
             let is = match after {
-                Some(after) => mode_in(after, project, &folder)?,
-                None => FolderMode::ReadOnly,
+                Some(after) => mode_in(after, project, &folder),
+                None => Some(FolderMode::ReadOnly),
             };
-            (was != is).then_some((project, folder, was, is))
+            (is != Some(was)).then_some((project, folder, was, is))
         })
         .collect()
 }
@@ -391,9 +393,27 @@ mod tests {
 
         assert_eq!(
             changes,
-            [(id, notes, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+            [(
+                id,
+                notes,
+                FolderMode::ReadAndWrite,
+                Some(FolderMode::ReadOnly)
+            )]
         );
         assert_eq!(unknown.len(), 2, "{unknown:?}");
+    }
+
+    #[test]
+    fn a_folder_a_project_no_longer_has_was_detached() {
+        let photos = Folder::new("/home/me/Photos").unwrap();
+        let before = [album(&[(&photos, FolderMode::ReadOnly)])];
+        let after = [album(&[])];
+        let id = before[0].id();
+
+        assert_eq!(
+            mode_changes(Some(&before), Some(&after), vec![(id, photos.clone())]),
+            [(id, photos, FolderMode::ReadOnly, None)]
+        );
     }
 
     #[test]
@@ -403,7 +423,12 @@ mod tests {
         let id = project.id();
         assert_eq!(
             mode_changes(Some(&[project]), None, vec![(id, folder.clone())]),
-            [(id, folder, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+            [(
+                id,
+                folder,
+                FolderMode::ReadAndWrite,
+                Some(FolderMode::ReadOnly)
+            )]
         );
     }
 

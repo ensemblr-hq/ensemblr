@@ -200,11 +200,11 @@ projects-detach-losing-one = Единственная задача проект�
 # What detaching does to the Project's Tasks. $count is how many Tasks.
 projects-detach-losing-many = Задачи проекта ({ $count }) потеряют к ней доступ.
 # What happens to the Project's only Task when it is working.
-projects-detach-busy-only = Сейчас она работает и сохранит папку до следующего сообщения.
+projects-detach-busy-only = Сейчас она работает и сразу остановится.
 # What happens when one of several Tasks is working.
-projects-detach-busy-one = Одна из них сейчас работает и сохранит папку до следующего сообщения.
+projects-detach-busy-one = Одна из них сейчас работает и сразу остановится.
 # What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = Работающих сейчас: { $busy }. Они сохранят папку до следующего сообщения.
+projects-detach-busy-many = Работающих сейчас: { $busy }. Они сразу остановятся.
 # What happens to the files.
 projects-detach-nothing-deleted = Ничего не удаляется: папка и её файлы остаются на месте.
 
