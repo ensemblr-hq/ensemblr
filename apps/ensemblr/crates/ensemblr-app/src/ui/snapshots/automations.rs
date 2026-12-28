@@ -45,7 +45,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
         d.move_onto("automation-run-0");
         d.wait(REST);
     });
-    let scenes: [(&str, Build, Option<Act>); 7] = [
+    let scenes: [(&str, Build, Option<Act>); 11] = [
         ("automations-empty", empty, scrolled),
         ("automations-loading", loading, scrolled),
         ("automations-list", list, scrolled),
@@ -53,6 +53,10 @@ pub(super) fn surfaces() -> Vec<Surface> {
         ("automations-failing", failing, failing_act),
         ("automations-run-now-busy", busy, busy_act),
         ("automations-log-truncated", log_truncated, scrolled),
+        ("automations-log-loading", log_loading, scrolled),
+        ("automations-log-empty", log_empty, scrolled),
+        ("automations-log-failed", log_failed, scrolled),
+        ("automations-log-long-name", log_long_name, scrolled),
     ];
     scenes
         .into_iter()
@@ -279,20 +283,6 @@ fn busy(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 /// The log of a failed run, cut to its end, with a long line among its
 /// short ones.
 fn log_truncated(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let failed = on(
-        "test-sweep",
-        "nix develop -c cargo nextest run --workspace --no-fail-fast",
-        "15m",
-        11 * 60_000,
-        run(
-            3,
-            "test-sweep",
-            RunOutcome::Failed,
-            Some(101),
-            None,
-            4 * 60_000,
-        ),
-    );
     let mut lines: Vec<String> = (18..=34)
         .map(|n| {
             format!(
@@ -305,13 +295,75 @@ fn log_truncated(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             .to_owned(),
     );
     lines.push("error: test run failed".to_owned());
+    let state = LogState::Shown {
+        text: lines.join("\n"),
+        truncated: true,
+    };
+    log_of("test-sweep", state, chrome, window, cx)
+}
+
+/// The Scripts page with the log panel of the automation `name`, whose latest
+/// run failed, in `state`. In `chrome` and `window`, through `cx`.
+fn log_of(
+    name: &str,
+    state: LogState,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let failed = on(
+        name,
+        "nix develop -c cargo nextest run --workspace --no-fail-fast",
+        "15m",
+        11 * 60_000,
+        run(3, name, RunOutcome::Failed, Some(101), None, 4 * 60_000),
+    );
     let open = OpenLog {
-        automation: named("test-sweep"),
-        state: LogState::Shown {
-            text: lines.join("\n"),
-            truncated: true,
-        },
+        automation: named(name),
+        state,
     };
     let shown = project_list(vec![failed], false, None);
     scripts(shown, Some(open), chrome, window, cx)
+}
+
+/// The log panel before the daemon has answered with the log.
+fn log_loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    log_of("test-sweep", LogState::Loading, chrome, window, cx)
+}
+
+/// The log of a run that wrote nothing.
+fn log_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let state = LogState::Shown {
+        text: String::new(),
+        truncated: false,
+    };
+    log_of("test-sweep", state, chrome, window, cx)
+}
+
+/// The log panel when the daemon couldn't read the log, with its reason.
+fn log_failed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let reason = "Couldn't read the run's log: permission denied (os error 13).";
+    log_of(
+        "test-sweep",
+        LogState::Failed(reason.to_owned()),
+        chrome,
+        window,
+        cx,
+    )
+}
+
+/// The log panel of an automation with a name as long as one may be, which
+/// leaves Close in view.
+fn log_long_name(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let state = LogState::Shown {
+        text: "error: test run failed".to_owned(),
+        truncated: false,
+    };
+    log_of(
+        "nightlyregressionsweepoverthewholeworkspaceandallitsfeatureflags",
+        state,
+        chrome,
+        window,
+        cx,
+    )
 }
