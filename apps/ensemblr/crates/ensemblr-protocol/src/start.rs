@@ -11,8 +11,7 @@ use std::time::SystemTime;
 /// A reason the daemon stops as it starts, one exit status each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartRefusal {
-    /// One of its places is another channel's, Ensemblr 0.2's or
-    /// Concierge's.
+    /// One of its places belongs to another app, such as Concierge.
     ForbiddenPlace,
     /// Something that isn't a socket is where its socket goes.
     SocketOccupied,
