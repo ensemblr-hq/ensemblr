@@ -337,8 +337,13 @@ impl AutomationsSection {
             .child(
                 h_flex()
                     .justify_between()
+                    .items_center()
+                    .gap_2()
+                    .px(gpui::px(ensemblr_ui::space::CARD))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_body()
                             .child(words::log_title(open.automation.as_str())),
                     )
