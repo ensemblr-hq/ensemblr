@@ -61,7 +61,7 @@ The agent needs its own sign-in and session files, so its sandbox shows them at 
 
 For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
 
-The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. If you moved Codex's with `CODEX_HOME`, or Claude Code's with `CLAUDE_CONFIG_DIR`, to a place inside your home directory, a Task on another Harness can reach it at Home access. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
+The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. A home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden too. On macOS, Claude Code's sign-in is in the login keychain, which only a Claude Code Task's sandbox reaches.
 
 ### What runs later
 
