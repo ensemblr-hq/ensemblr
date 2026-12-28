@@ -71,6 +71,9 @@ pub(crate) struct Sandboxed {
 /// `servers` goes in a private file the sandbox reads, named by
 /// `--mcp-config`. The sandbox lives as long as what this returns. The
 /// error is a message for the user.
+/// It makes Claude Code's directory for the conversation, which Claude
+/// Code would make on its first write, as the sandbox shows it writable only
+/// if it is already there.
 pub(crate) async fn enter(
     shared: &Shared,
     level: AccessLevel,
@@ -90,8 +93,6 @@ pub(crate) async fn enter(
         })?,
         None => Config::default(),
     };
-    // Claude Code would make it on its first write; the sandbox only shows
-    // it writable if it's already there.
     let transcripts = claude_projects_entry(&places.home, &places.working_directory);
     if places.harness == Harness::ClaudeCode && level != AccessLevel::FullAccess {
         crate::layout::refuse_link(&transcripts).map_err(|error| {

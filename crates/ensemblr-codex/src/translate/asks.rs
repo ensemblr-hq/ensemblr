@@ -59,6 +59,13 @@ enum Kind {
 }
 
 impl Translator {
+    /// Turns Codex's request `id` for `method`, with `params`, into what the
+    /// daemon is asked, pushed to `out`.
+    ///
+    /// A file change asked about before Codex said what it changes could
+    /// delete anything under its root, so it is asked as a delete, which the
+    /// daemon never lets through unasked. Holding it for the item could wait
+    /// forever: a request for a root may have no item.
     pub(super) fn server_request(
         &mut self,
         id: &Value,
@@ -90,11 +97,6 @@ impl Translator {
                         asked
                     })
                     .collect();
-                // Asked before Codex said what it changes, so it could
-                // delete anything under its root: asked as a delete, which
-                // the daemon never lets through unasked. Holding it for the
-                // item could wait forever: a request for a root may have
-                // no item.
                 let asked = if asked.is_empty() {
                     let root = params
                         .get("grantRoot")

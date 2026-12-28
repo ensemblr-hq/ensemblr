@@ -465,7 +465,6 @@ mod tests {
         }
         fs::write(from.join("local.env"), "secret").unwrap();
         fs::write(outside.join("precious"), "kept").unwrap();
-        // A branch that commits `config` and `.context` as links out of the worktree.
         std::os::unix::fs::symlink(&outside, root.join("config")).unwrap();
         std::os::unix::fs::symlink(&outside, root.join(".context")).unwrap();
         std::os::unix::fs::symlink(outside.join("precious"), root.join("precious")).unwrap();

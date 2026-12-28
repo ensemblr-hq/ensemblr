@@ -113,6 +113,8 @@ pub struct SpawnSettings {
 }
 
 impl fmt::Debug for SpawnSettings {
+    /// Writes the settings to `formatter` with the system prompt and the
+    /// settings JSON redacted, as they may hold what a log mustn't.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let append_system_prompt = self.append_system_prompt.as_ref().map(|_| "<redacted>");
         let settings = self.settings.as_ref().map(|_| "<redacted>");
