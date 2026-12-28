@@ -160,12 +160,7 @@ impl ComposerState {
     fn refuse(&self, typed: Message, why: String, cx: &mut Context<'_, Self>) {
         let tab = self.tab;
         self.app.update(cx, |app, cx| {
-            let given = &mut app.chat_mut().given_back;
-            let message = match given.remove(&tab) {
-                Some((earlier, _)) => crate::model::chat::composer::appended(earlier, typed),
-                None => typed,
-            };
-            given.insert(tab, (message, why));
+            app.chat_mut().give_back(tab, typed, why);
             cx.notify();
         });
     }

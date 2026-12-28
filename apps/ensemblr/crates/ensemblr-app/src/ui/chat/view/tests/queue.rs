@@ -3,9 +3,13 @@
 //! message dropped on another row takes its place, the edit naming the
 //! queue it read.
 
-use ensemblr_client::{QueuedMessage, SessionDetail, SessionState};
+use ensemblr_client::{QueuedMessage, SessionDetail, SessionState, SessionView};
+use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt as _;
+use gpui_component::input::InputContent;
 use serde_json::{Value, json};
 
 use super::{
@@ -16,8 +20,9 @@ use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::Recovery;
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
-use crate::state::chat::timeline::SessionTimeline;
+use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
 use crate::state::fake_daemon::FakeDaemon;
+use crate::strings::chat::composer as words;
 
 /// Prompt id `n`.
 fn prompt_id(n: u128) -> PromptId {
@@ -40,6 +45,15 @@ fn composer_with(
     chat: &Entity<ChatTabsView>,
     cx: &mut VisualTestContext,
 ) -> Entity<ComposerState> {
+    shown_with(queue, chat, cx).0
+}
+
+/// [`composer_with`], with the timeline it shows too.
+fn shown_with(
+    queue: Vec<QueuedMessage>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> (Entity<ComposerState>, Entity<SessionTimeline>) {
     let tabs = tabs(chat, cx);
     let detail = SessionDetail {
         queue,
@@ -47,10 +61,13 @@ fn composer_with(
     };
     let timeline =
         cx.new(|_| SessionTimeline::with_rows(session_id(5), Vec::new(), Vec::new(), Some(detail)));
-    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx)));
+    let shown = timeline.clone();
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(shown, cx)));
     cx.run_until_parked();
-    cx.update(|_, cx| tabs.read(cx).composer().cloned())
-        .unwrap()
+    let composer = cx
+        .update(|_, cx| tabs.read(cx).composer().cloned())
+        .unwrap();
+    (composer, timeline)
 }
 
 /// The texts of the queue an `edit_queue` request asks for.
@@ -253,4 +270,286 @@ fn update_admission_refusal_keeps_the_prompt_for_retry(cx: &mut TestAppContext) 
     settle(cx, |_| fake.requests("send_message").len() == 2);
     let sends = fake.requests("send_message");
     assert_eq!(sends[0], sends[1]);
+}
+
+/// Shows `queue` as Session 5's queue, as the daemon publishes it.
+fn publish(
+    timeline: &Entity<SessionTimeline>,
+    queue: Vec<QueuedMessage>,
+    cx: &mut VisualTestContext,
+) {
+    let detail = SessionDetail {
+        queue,
+        ..SessionDetail::default()
+    };
+    cx.update(|_, cx| timeline.update(cx, |timeline, cx| timeline.set_detail(detail, cx)));
+    cx.run_until_parked();
+}
+
+/// The daemon's view of Session 5 after a reconnect: `queue`, and
+/// `entries` as its newest.
+fn reconnect(
+    timeline: &Entity<SessionTimeline>,
+    queue: Vec<QueuedMessage>,
+    entries: Vec<TimelineEntry>,
+    cx: &mut VisualTestContext,
+) {
+    let view = SessionView {
+        summary: session(5, SessionState::Idle, 0),
+        detail: SessionDetail {
+            queue,
+            ..SessionDetail::default()
+        },
+        entries,
+        live: Vec::new(),
+        earlier: false,
+    };
+    cx.update(|_, cx| {
+        timeline.update(cx, |timeline, cx| {
+            timeline.receive(TimelineFeed::View(Box::new(view)), cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// The recorded prompt sent as prompt id `n`.
+fn recorded(n: u128) -> TimelineEntry {
+    TimelineEntry {
+        seq: TimelineSeq(1),
+        turn: 1,
+        at: 0,
+        parent_call: None,
+        kind: EntryKind::UserPrompt {
+            text: "first".to_owned(),
+            tokens: Vec::new(),
+            tray: Vec::new(),
+            steered: false,
+            linked: Vec::new(),
+            checkpoint: None,
+            prompt_id: Some(prompt_id(n)),
+            continued_by: None,
+        },
+    }
+}
+
+/// `queued`, held.
+fn held(text: &str, n: u128) -> QueuedMessage {
+    QueuedMessage {
+        parked: true,
+        ..queued(text, n)
+    }
+}
+
+/// A daemon that refuses every message for its disconnected plan tool.
+fn refuses_planning() -> FakeDaemon {
+    fake(vec![session(5, SessionState::Idle, 0)], |request| {
+        (request["type"] == "send_message").then(|| {
+            json!({"err": {
+                "code": "agent",
+                "problem": "plan_tool_disconnected",
+                "session": session_id(5),
+            }})
+        })
+    })
+}
+
+/// Sends `text` from the composer and waits for the daemon's answer.
+fn send(state: &Entity<ComposerState>, text: &str, cx: &mut VisualTestContext) {
+    let content = InputContent::new(text.to_owned());
+    cx.update(|_, cx| state.update(cx, |state, cx| state.send(SendHow::Auto, &content, cx)));
+    settle(cx, |cx| cx.update(|_, cx| !state.read(cx).is_sending()));
+}
+
+/// The prompt id the daemon was asked to send the first message under.
+fn sent_as(fake: &FakeDaemon) -> PromptId {
+    serde_json::from_value(fake.requests("send_message")[0]["prompt_id"].clone()).unwrap()
+}
+
+/// The toasts up in the window.
+fn toasts(cx: &mut VisualTestContext) -> usize {
+    cx.update(|window, cx| window.notifications(cx).len())
+}
+
+/// The field's text, as the draft keeps it.
+fn draft(state: &Entity<ComposerState>, cx: &mut VisualTestContext) -> String {
+    cx.update(|_, cx| state.read(cx).draft(cx).message.text)
+}
+
+/// What the composer's strip says.
+fn problem(state: &Entity<ComposerState>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| state.read(cx).problem().map(ToString::to_string))
+}
+
+/// Clicks Edit on the row drawn for prompt id `n`.
+fn edit(state: &Entity<ComposerState>, n: u128, cx: &mut VisualTestContext) {
+    let row = (0, Some(prompt_id(n)));
+    cx.update(|_, cx| state.update(cx, |state, cx| state.edit_queued(row, cx)));
+}
+
+/// The refusal's answer comes first, the queue's row after it.
+#[gpui::test]
+fn a_refused_message_the_daemon_holds_is_the_rows_alone(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = refuses_planning();
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let (state, timeline) = shown_with(Vec::new(), &chat, cx);
+
+    send(&state, "plan this", cx);
+    assert_eq!(echo_states(&app, cx).len(), 1);
+    let row = QueuedMessage {
+        message: Message::text("plan this"),
+        prompt_id: Some(sent_as(&fake)),
+        parked: true,
+    };
+    publish(&timeline, vec![row], cx);
+
+    assert_eq!(echo_states(&app, cx), []);
+    assert_eq!(toasts(cx), 1, "why it waits is said once");
+    // Another window takes the row: nothing is left here to send again.
+    publish(&timeline, Vec::new(), cx);
+    assert_eq!(echo_states(&app, cx), []);
+}
+
+/// The queue's row arrives before the refusal's answer.
+#[gpui::test]
+fn a_refusal_that_follows_its_row_leaves_no_echo(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = refuses_planning();
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let (state, timeline) = shown_with(Vec::new(), &chat, cx);
+
+    let content = InputContent::new("plan this".to_owned());
+    cx.update(|_, cx| state.update(cx, |state, cx| state.send(SendHow::Auto, &content, cx)));
+    let id = cx.update(|_, cx| app.read(cx).chat().echoes_of(key())[0].prompt_id);
+    let row = QueuedMessage {
+        message: Message::text("plan this"),
+        prompt_id: Some(id),
+        parked: true,
+    };
+    publish(&timeline, vec![row], cx);
+    settle(cx, |cx| cx.update(|_, cx| !state.read(cx).is_sending()));
+    cx.run_until_parked();
+
+    assert_eq!(echo_states(&app, cx), []);
+    assert_eq!(toasts(cx), 1);
+}
+
+#[gpui::test]
+fn edit_takes_the_message_the_daemon_hands_back(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |request| {
+        (request["type"] == "take_queued")
+            .then(|| json!({"ok": {"type": "taken_queued", "message": Message::text("first")}}))
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let state = composer_with(vec![held("first", 1)], &chat, cx);
+
+    edit(&state, 1, cx);
+    settle(cx, |cx| draft(&state, cx) == "first");
+
+    assert_eq!(fake.requests("take_queued").len(), 1);
+    assert_eq!(fake.requests("send_message").len(), 0);
+    assert_eq!(echo_states(&app, cx), []);
+}
+
+#[gpui::test]
+fn edit_of_a_message_already_sent_keeps_the_draft_and_says_so(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |request| {
+        (request["type"] == "take_queued")
+            .then(|| json!({"ok": {"type": "taken_queued", "message": null}}))
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let state = composer_with(vec![held("first", 1)], &chat, cx);
+
+    edit(&state, 1, cx);
+    settle(cx, |cx| problem(&state, cx).is_some());
+
+    assert_eq!(problem(&state, cx).unwrap(), words::QUEUED_GONE.to_string());
+    assert_eq!(draft(&state, cx), "");
+}
+
+#[gpui::test]
+fn edit_of_a_row_that_just_left_says_so_and_asks_nothing(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let state = composer_with(Vec::new(), &chat, cx);
+
+    edit(&state, 1, cx);
+    cx.run_until_parked();
+
+    assert_eq!(problem(&state, cx).unwrap(), words::QUEUED_GONE.to_string());
+    assert_eq!(fake.requests("take_queued").len(), 0);
+}
+
+#[gpui::test]
+fn a_message_taken_after_its_composer_closed_waits_for_the_tab(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], |request| {
+        (request["type"] == "take_queued")
+            .then(|| json!({"ok": {"type": "taken_queued", "message": Message::text("first")}}))
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let state = composer_with(vec![held("first", 1)], &chat, cx);
+
+    edit(&state, 1, cx);
+    // Another composer takes its place before the daemon answers.
+    drop(state);
+    let next = composer_with(Vec::new(), &chat, cx);
+    settle(cx, |cx| draft(&next, cx) == "first");
+}
+
+/// A daemon whose answer to `take_queued` never says what it did.
+fn loses_the_take() -> FakeDaemon {
+    fake(vec![session(5, SessionState::Idle, 0)], |_| None)
+}
+
+/// Clicks Edit on "first", its answer lost, then reconnects with `queue`
+/// and `entries`; returns the field's text.
+fn after_a_lost_take(
+    queue: Vec<QueuedMessage>,
+    entries: Vec<TimelineEntry>,
+    cx: &mut TestAppContext,
+) -> String {
+    FakeDaemon::allow(cx);
+    let fake = loses_the_take();
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let (state, timeline) = shown_with(vec![held("first", 1)], &chat, cx);
+
+    edit(&state, 1, cx);
+    settle(cx, |cx| problem(&state, cx).is_some());
+    assert_eq!(draft(&state, cx), "", "nothing until the daemon says");
+    // The queue's word before the reconnect settles nothing.
+    publish(&timeline, Vec::new(), cx);
+    assert_eq!(draft(&state, cx), "");
+
+    reconnect(&timeline, queue, entries, cx);
+    assert_eq!(echo_states(&app, cx), [], "the copy is let go either way");
+    draft(&state, cx)
+}
+
+#[gpui::test]
+fn a_take_whose_answer_was_lost_gives_the_message_back(cx: &mut TestAppContext) {
+    assert_eq!(after_a_lost_take(Vec::new(), Vec::new(), cx), "first");
+}
+
+#[gpui::test]
+fn a_take_that_never_happened_leaves_the_message_in_its_row(cx: &mut TestAppContext) {
+    assert_eq!(
+        after_a_lost_take(vec![held("first", 1)], Vec::new(), cx),
+        ""
+    );
+}
+
+#[gpui::test]
+fn a_message_that_was_sent_while_the_answer_was_lost_is_not_given_back(cx: &mut TestAppContext) {
+    assert_eq!(after_a_lost_take(Vec::new(), vec![recorded(1)], cx), "");
 }

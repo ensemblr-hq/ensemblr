@@ -371,14 +371,70 @@ async fn pi_planning_requires_both_launch_files() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let caller = caller(HarnessId::Pi, Lineage::ROOT);
-    let settings = decorate(
-        &shared,
-        workspace(),
-        Some(caller),
-        SpawnSettings::new(top.path()),
-    );
+    let launch = || {
+        let settings = SpawnSettings::new(top.path());
+        decorate(&shared, workspace(), Some(caller), settings)
+    };
+    let settings = launch();
+    assert!(super::stage::pi_ready(&shared, caller.session));
+    let tools = variable(&settings.environment, TOOLS_FILE).unwrap();
+    std::fs::remove_file(tools).unwrap();
+    assert!(!super::stage::pi_ready(&shared, caller.session));
+    let settings = launch();
     assert!(super::stage::pi_ready(&shared, caller.session));
     std::fs::remove_file(&settings.extensions[0]).unwrap();
+    assert!(!super::stage::pi_ready(&shared, caller.session));
+    shared.close();
+}
+
+/// A sub-agent may not submit a plan and writes it in its final message
+/// (ADR 0223), so its planning turn is let through on every Harness.
+#[tokio::test]
+async fn a_planning_sub_agent_is_let_through_on_every_harness() {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let backend = FakeBackend::new(FakeConfig::new(std::collections::BTreeMap::from([(
+        "hello".to_owned(),
+        ensemblr_fake_harness::Script::parse(
+            std::path::Path::new("hello.jsonl"),
+            r#"{"step":"text","literal":"Hello"}"#,
+        )
+        .unwrap(),
+    )])));
+    let mut settings = SpawnSettings::new(top.path());
+    settings.model = Some("hello".to_owned());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        for depth in [1, 2] {
+            let mut sub = caller(harness, Lineage::ROOT);
+            sub.lineage.depth = depth;
+            let settings = SpawnSettings::new(top.path());
+            let _wired = decorate(&shared, workspace(), Some(sub), settings);
+            let checked = super::check_plan_tool(&shared, sub.session, harness, &mut session).await;
+            assert!(checked.is_ok(), "{harness:?} at depth {depth}: {checked:?}");
+        }
+    }
+    shared.close();
+}
+
+/// A launch that couldn't be wired isn't ready on the files an earlier one
+/// left behind.
+#[tokio::test]
+async fn pi_files_left_by_an_earlier_launch_do_not_count() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let caller = caller(HarnessId::Pi, Lineage::ROOT);
+    let settings = || SpawnSettings::new(top.path());
+    let _wired = decorate(&shared, workspace(), Some(caller), settings());
+    assert!(super::stage::pi_ready(&shared, caller.session));
+    let failed =
+        super::decorate_with_token(&shared, workspace(), Some(caller), settings(), |_| None);
+    assert_eq!(failed.extensions, [] as [std::path::PathBuf; 0]);
     assert!(!super::stage::pi_ready(&shared, caller.session));
     shared.close();
 }
@@ -427,7 +483,33 @@ async fn planning_waits_through_pending_reports_until_connected() {
     shared.close();
 }
 
-/// A definitive failure, absent server or missing status request is refused without polling.
+/// A server the Harness doesn't list yet is asked for again, until the deadline.
+#[tokio::test(start_paused = true)]
+async fn a_server_missing_from_a_report_is_asked_for_again() {
+    let mut asked = 0;
+    let connected = connected_within(
+        || {
+            asked += 1;
+            let servers = if asked < 3 {
+                Vec::new()
+            } else {
+                vec![status(super::SERVER, McpServerState::Connected)]
+            };
+            Some(Box::pin(std::future::ready(Ok(servers))) as PendingMcpStatus)
+        },
+        super::READY_WAIT,
+    )
+    .await;
+    assert!(connected);
+    assert_eq!(asked, 3);
+
+    let before = tokio::time::Instant::now();
+    let never_listed = || Some(Box::pin(std::future::ready(Ok(Vec::new()))) as PendingMcpStatus);
+    assert!(!connected_within(never_listed, super::READY_WAIT).await);
+    assert_eq!(before.elapsed(), super::READY_WAIT);
+}
+
+/// A definitive failure or a status that can't be asked for is refused without polling.
 #[tokio::test(start_paused = true)]
 async fn terminal_plan_connection_reports_are_refused_immediately() {
     for state in [
@@ -454,13 +536,6 @@ async fn terminal_plan_connection_reports_are_refused_immediately() {
         assert_eq!(before.elapsed(), Duration::ZERO);
     }
     assert!(!connected_within(|| None, super::READY_WAIT).await);
-    assert!(
-        !connected_within(
-            || Some(Box::pin(std::future::ready(Ok(Vec::new())))),
-            super::READY_WAIT
-        )
-        .await
-    );
 }
 
 /// An unanswered status request is bounded by the same readiness timeout.

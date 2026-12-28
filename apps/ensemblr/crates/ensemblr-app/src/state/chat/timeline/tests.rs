@@ -15,7 +15,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
+use super::{Asked, SessionTimeline, Settled, TimelineFeed};
 use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::window::CAP;
@@ -239,13 +239,13 @@ fn stored_prompt(seq: u64, words: &str, id: Option<u128>) -> SessionChange {
     }
 }
 
-/// `timeline`, its `Recorded` ids gathered as it emits them.
+/// The ids of the echoes `timeline` let go of, gathered as it says so.
 fn heard(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<u64>>> {
     let recorded: Rc<RefCell<Vec<u64>>> = Rc::default();
     let kept = Rc::clone(&recorded);
     cx.update(|cx| {
-        cx.subscribe(timeline, move |_, Recorded(ids), _| {
-            kept.borrow_mut().extend(ids);
+        cx.subscribe(timeline, move |_, settled: &Settled, _| {
+            kept.borrow_mut().extend(&settled.gone);
         })
         .detach();
     });
