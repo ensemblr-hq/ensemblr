@@ -72,14 +72,13 @@ pub(crate) struct ChecksTab {
 }
 
 impl ChecksTab {
-    /// The tab for `review`.
+    /// The tab for `review`. Its list holds its own state while it calls the
+    /// scroll handler, so the handler reads the offset once it lets go.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let below = Rc::new(Cell::new(false));
         let (tab, watched, seen_below) = (cx.entity().downgrade(), list.clone(), below.clone());
         list.set_scroll_handler(move |_, _, cx| {
-            // The list holds its own state while it calls this, so its
-            // offset is read once it lets go.
             let (tab, watched, seen_below) = (tab.clone(), watched.clone(), seen_below.clone());
             cx.defer(move |cx| {
                 let under = more_below(&watched);

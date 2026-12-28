@@ -2,7 +2,7 @@
 //! and a refresh that failed, each a banner, and with no forge or before
 //! it answered, one quiet line saying so. The pull request's band itself
 //! sits in the title band (`ui::review::pr_band`, ADR 0155). The Checks
-//! tab's strip tool is Refresh.
+//! tab's one tool is Refresh.
 
 use ensemblr_client::{ChecksView, RefreshProblem};
 use ensemblr_ui::parts::Dense as _;

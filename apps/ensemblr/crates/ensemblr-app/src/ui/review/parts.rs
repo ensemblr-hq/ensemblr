@@ -13,6 +13,7 @@ use ensemblr_ui::parts::DENSE_CONTROL;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::status_mark::{Shape, Tone as MarkTone};
+use ensemblr_ui::tab_strip::STRIP_HEIGHT;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{scrollbars, space};
 use gpui::prelude::FluentBuilder as _;
@@ -313,8 +314,9 @@ pub(crate) fn failed_banner(body: impl IntoElement, cx: &App) -> Div {
         .child(div().flex_1().min_w_0().child(body))
 }
 
-/// The room round the tools inside their floating surface.
-const FLOAT_PAD: f32 = 2.;
+/// The room round the tools inside their floating surface: a control's focus
+/// ring, 3 px outside it, just fits, its corner the surface's own.
+const FLOAT_PAD: f32 = 3.;
 
 /// The floating tools' surface: a dense control, the room round it and the
 /// surface's edges.
@@ -341,6 +343,17 @@ pub(crate) fn tool_edge(tool: Button, floating: bool) -> Button {
     } else {
         tool.outline()
     }
+}
+
+/// A tab's `tools` after the tab strip, on a line with it.
+pub(crate) fn strip_tools(tools: AnyElement, cx: &App) -> Div {
+    h_flex()
+        .flex_none()
+        .h(px(STRIP_HEIGHT))
+        .pr_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(tools)
 }
 
 /// A tab's `tools` floating over the top of its content (ADR 0291), at the

@@ -780,6 +780,7 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
 struct FilesTools(Entity<super::files::FilesTab>);
 
 impl gpui::Render for FilesTools {
+    /// All files' tools as the strip holds them.
     fn render(
         &mut self,
         _: &mut gpui::Window,

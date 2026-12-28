@@ -473,11 +473,11 @@ impl AgentsTab {
 }
 
 impl Render for AgentsTab {
-    /// The tab: its rows, or why it has none. While the tools float, the
-    /// rows start below them and scroll under them.
+    /// The tab: its rows, or why it has none, worked out again only if a
+    /// change came since (so a view drawn before its observer ran still shows
+    /// the latest). While the tools float, the rows start below them and
+    /// scroll under them.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        // A no-op unless a change came since the rows were worked out: a
-        // view drawn before its observer ran still shows the latest.
         self.relayout(cx);
         let room = parts::tools_room(self.review.read(cx));
         let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {

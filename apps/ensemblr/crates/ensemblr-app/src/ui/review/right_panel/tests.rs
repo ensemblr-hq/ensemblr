@@ -2,21 +2,24 @@
 //! (ADR 0291): what they cover, what a click and the keyboard reach, and
 //! what a new width moves.
 
-use ensemblr_core::review::ChangeStatus;
+use ensemblr_client::WorkspacesEvent;
+use ensemblr_core::review::{ChangeStatus, DiffSource};
+use ensemblr_core::{WorktreeId, WorktreeState};
 use ensemblr_ui::focus::TabStops as _;
 use ensemblr_ui::probe;
 use ensemblr_ui::tab_strip::STRIP_HEIGHT;
 use ensemblr_ui::test_support::draw;
 use gpui::{
-    AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext, VisualTestContext,
-    Window, div, point, px,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 
 use super::RightPanel;
 use crate::model::review::PanelTab;
 use crate::model::review::changes::{Grouping, testing};
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{child_worktree, workspace, workspace_id};
+use crate::state::app::Feed;
 use crate::state::review::ReviewState;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::review::fixtures;
@@ -122,13 +125,18 @@ fn scroll(at: Point<Pixels>, dy: f32, cx: &mut VisualTestContext) {
     redraw(cx);
 }
 
-/// Gives the panel `width`, as a drag of its edge does, and draws.
-fn resize(host: &Entity<Host>, width: f32, cx: &mut VisualTestContext) {
+/// Gives the panel `width`, as a drag of its edge does.
+fn give(host: &Entity<Host>, width: f32, cx: &mut App) {
     host.update(cx, |host, cx| {
         host.width = width;
         host.panel.update(cx, |panel, cx| panel.resized(width, cx));
         cx.notify();
     });
+}
+
+/// Gives the panel `width` and draws every element where it is then.
+fn resize(host: &Entity<Host>, width: f32, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| give(host, width, cx));
     redraw(cx);
 }
 
@@ -244,6 +252,7 @@ fn tab_goes_from_the_tabs_to_the_floating_tools_to_the_rows(cx: &mut TestAppCont
 fn a_wide_panel_takes_the_tools_back_and_keeps_the_scroll(cx: &mut TestAppContext) {
     let (host, _, _, cx) = shown(PanelTab::Changes, cx);
     assert!(clear_of_tools("change-f00.rs"));
+    let narrow = row("change-f00.rs").top();
     assert!(row(TOOLS).top() >= px(STRIP_HEIGHT));
 
     resize(&host, WIDE, cx);
@@ -251,11 +260,14 @@ fn a_wide_panel_takes_the_tools_back_and_keeps_the_scroll(cx: &mut TestAppContex
     assert!(row("changes-grouping").bottom() <= px(STRIP_HEIGHT));
     let room = row("change-f00.rs").top() - px(STRIP_HEIGHT);
     assert!(room < px(8.), "{room:?} is left over the first row");
+    let shift = narrow - row("change-f00.rs").top();
 
     scroll(point(px(40.), px(200.)), -140., cx);
     let there = row("change-f08.rs").top();
     resize(&host, NARROW, cx);
     assert!(probe::bounds(TOOLS).is_some());
+    let moved = row("change-f08.rs").top() - there;
+    assert_eq!(moved, shift, "the rows moved by the tools' room alone");
     resize(&host, WIDE, cx);
     assert_eq!(
         row("change-f08.rs").top(),
@@ -265,17 +277,82 @@ fn a_wide_panel_takes_the_tools_back_and_keeps_the_scroll(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn the_tools_stay_inside_the_narrowest_panel(cx: &mut TestAppContext) {
+fn the_first_frame_at_a_new_width_has_the_tools_and_the_rows_in_place(cx: &mut TestAppContext) {
+    let (host, _, _, cx) = shown(PanelTab::Changes, cx);
+    for width in [WIDE, NARROW, WIDE, NARROW] {
+        probe::clear();
+        let (tools, first) = cx.update(|window, cx| {
+            give(&host, width, cx);
+            let _drawn = window.draw(cx);
+            (probe::bounds(TOOLS), probe::bounds("change-f00.rs"))
+        });
+        let first = first.expect("the first row drew in that frame").top();
+        if let Some(tools) = tools {
+            assert!(width <= NARROW, "the tools float at {width}");
+            assert!(first >= tools.bottom(), "{first:?} is under {tools:?}");
+        } else {
+            assert!(width >= WIDE, "no tools float at {width}");
+            assert!(first < px(STRIP_HEIGHT + 8.), "{first:?} keeps room");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_tool_keeps_the_keyboard_as_it_moves_between_the_strip_and_the_content(
+    cx: &mut TestAppContext,
+) {
+    let (host, review, _, cx) = shown(PanelTab::Changes, cx);
+    let grouping =
+        |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.view().grouping);
+    click("change-f00.rs", cx);
+    press("shift-tab shift-tab", cx);
+
+    resize(&host, WIDE, cx);
+    enter(cx);
+    assert_eq!(grouping(cx), Grouping::Folders, "in the strip");
+    resize(&host, NARROW, cx);
+    enter(cx);
+    assert_eq!(grouping(cx), Grouping::Flat, "floating again");
+}
+
+#[gpui::test]
+fn a_long_worktree_name_is_cut_so_the_tools_stay_inside_the_narrowest_panel(
+    cx: &mut TestAppContext,
+) {
     let (_, review, _, cx) = shown(PanelTab::Changes, cx);
-    let commit = fixtures::commits().remove(0).id;
+    let (app, commit) = review.read_with(cx, |review, _| {
+        (review.app().clone(), fixtures::commits().remove(0).id)
+    });
+    let child = WorktreeId::from_uuid(uuid::Uuid::from_u128(
+        0x0194_0000_0000_7000_8000_0000_0000_0c01,
+    ));
+    let mut summary = workspace(1, 1, "Review the diff");
+    summary.children = vec![child_worktree(
+        child,
+        &"long-name-".repeat(6),
+        WorktreeState::Live,
+    )];
+    app.update(cx, |app, cx| {
+        app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)), cx);
+    });
     review.update(cx, |review, cx| {
-        let source = ensemblr_core::review::DiffSource::Commit { commit };
+        let source = DiffSource::Commit { commit };
+        review.pick_worktree(workspace_id(1), Some(child), cx);
         review.update_view(workspace_id(1), |view| view.source = source, cx);
     });
     redraw(cx);
-    let (tools, chip) = (row(TOOLS), row("changes-source-commit"));
+    let tools = row(TOOLS);
     assert!(tools.left() >= px(0.) && tools.right() <= px(NARROW));
-    assert!(chip.right() <= tools.right());
+    let names = [
+        "changes-worktree",
+        "changes-grouping",
+        "changes-source-commit",
+    ];
+    for pair in names.windows(2) {
+        assert!(row(pair[0]).right() <= row(pair[1]).left(), "{pair:?}");
+    }
+    assert!(row(names[0]).left() >= tools.left());
+    assert!(row(names[2]).right() <= tools.right());
 }
 
 #[gpui::test]

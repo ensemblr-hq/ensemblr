@@ -67,8 +67,41 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// The scenes a person's input makes.
+/// Opens the worktree picker's menu, whose button is among the tools.
+fn open_picker(driver: &mut Driver<'_>) {
+    driver.click("changes-worktree");
+}
+
+/// The scenes with the tools in the bar of the widest panel: one under the
+/// pointer, one with the keyboard on it and one with its menu open.
+fn in_bar() -> Vec<Surface> {
+    let scene = |name, act| Surface {
+        name,
+        sizes: WIDEST,
+        chromes: Chromes::Both,
+        build: |c, w, cx| changes(RIGHT_MAX, true, c, w, cx),
+        act: Some(act),
+    };
+    vec![
+        scene("panel-960-hover", |d| d.hover("changes-grouping")),
+        scene("panel-960-focus", |d| {
+            d.tab_to("change-merge.rs");
+            d.keys("shift-tab");
+            d.keys("shift-tab");
+        }),
+        scene("panel-960-menu", open_picker),
+    ]
+}
+
+/// The scenes a person's input makes. Shift+Tab reaches the tools from the
+/// first row, as Tab goes from them to it.
 pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
+    floating().into_iter().chain(in_bar()).collect()
+}
+
+/// The scenes with the tools floating in the narrowest panel, over rows
+/// scrolled under them but for the keyboard's and the menu's.
+fn floating() -> Vec<Surface> {
     vec![
         Surface::both("panel-320-scrolled", long_list, Some(scroll)),
         Surface::both(
@@ -81,6 +114,11 @@ pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
             Some(scroll),
         ),
         Surface::both(
+            "panel-320-menu",
+            |c, w, cx| changes(RIGHT_MIN, true, c, w, cx),
+            Some(open_picker),
+        ),
+        Surface::both(
             "panel-320-hover",
             long_list,
             Some(|d| {
@@ -91,7 +129,6 @@ pub(in crate::ui::snapshots) fn surfaces() -> Vec<Surface> {
         Surface::both(
             "panel-320-focus",
             long_list,
-            // The tools come right before the first row for Tab.
             Some(|d| {
                 d.tab_to("change-part_00.rs");
                 d.keys("shift-tab");

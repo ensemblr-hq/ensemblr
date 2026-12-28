@@ -28,7 +28,7 @@ The strip held four tabs and the shown tab's tools in one row. In a narrow panel
 
 ## Consequences
 
-- In a panel that floats its tools, the first row starts 42 px below the strip instead of 4 px.
+- In a panel that floats its tools, the first row starts 44 px below the strip instead of 4 px.
 - When a drag crosses a switch point, the content moves by that difference and its scroll offset stays the same.
 - In Spanish and French, two-digit counts and a pull request's mark take the four labels past 560 px. The tabs behind then still give up their label at that width.
 - ADR 0248 says the strip reserves room for the worktree picker. It now does so only when the tools are in the strip.

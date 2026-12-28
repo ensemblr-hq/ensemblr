@@ -263,31 +263,39 @@ mod tests {
         }
     }
 
+    /// A wide panel's strip with every label and the tools in it.
+    const JOINED: StripLayout = StripLayout {
+        stretched: false,
+        labelled: true,
+        floating: false,
+    };
+
     #[test]
-    fn past_the_stretch_width_the_tools_join_the_tabs_once_all_of_it_fits() {
+    fn past_the_stretch_width_a_commits_chip_floats_until_all_of_it_fits() {
         let chip = tools_room(PanelTab::Changes, true);
         let needs = labels() + chip;
         assert!(needs > STRETCH_MOST + 1., "a commit chip needs {needs} px");
         let past = StripLayout {
-            stretched: false,
-            labelled: true,
             floating: true,
+            ..JOINED
         };
         assert_eq!(layout(STRETCH_MOST + 1., chip, &facts()), past);
         assert_eq!(layout(needs - 1., chip, &facts()), past);
-        let joined = StripLayout {
-            floating: false,
-            ..past
-        };
-        assert_eq!(layout(needs, chip, &facts()), joined);
-        assert_eq!(layout(needs + 1., chip, &facts()), joined);
-        // The other tools are narrower: they join right past the stretch.
+        assert_eq!(layout(needs, chip, &facts()), JOINED);
+        assert_eq!(layout(needs + 1., chip, &facts()), JOINED);
+    }
+
+    #[test]
+    fn one_narrow_tool_joins_the_tabs_right_past_the_stretch_width() {
         let refresh = tools_room(PanelTab::Checks, false);
-        assert_eq!(layout(STRETCH_MOST + 1., refresh, &facts()), joined);
-        // The longest chip and picker still find room before the widest.
-        let most = tools_room(PanelTab::Changes, true)
-            + tools_extra(Some(&"x".repeat(80)), Some(&"x".repeat(80)));
-        assert_eq!(layout(RIGHT_MAX, most, &facts()), joined);
+        assert_eq!(layout(STRETCH_MOST + 1., refresh, &facts()), JOINED);
+    }
+
+    #[test]
+    fn the_widest_panel_holds_the_longest_chip_and_picker() {
+        let long = "x".repeat(80);
+        let most = tools_room(PanelTab::Changes, true) + tools_extra(Some(&long), Some(&long));
+        assert_eq!(layout(RIGHT_MAX, most, &facts()), JOINED);
     }
 
     #[test]

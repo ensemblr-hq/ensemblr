@@ -274,7 +274,9 @@ impl Render for RightPanel {
     /// Draws the tab strip and the shown tab in `window`, the tab's tools at
     /// the strip's end or floating over the content. Floating, they paint
     /// after the content but come before it for Tab: the content is a tab
-    /// group, whose stops follow those outside one.
+    /// group, whose stops follow those outside one. In both places nothing
+    /// with an id is around them, so a tool's focus follows it from one to the
+    /// other.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.review.read(cx);
         if state.shown().workspace.is_none() {
@@ -326,11 +328,16 @@ impl Render for RightPanel {
         v_flex()
             .size_full()
             .child(
-                tab_strip::strip("right-panel-tabs", cx)
-                    .children(tabs)
-                    .children(
-                        in_strip.map(|tools| h_flex().flex_none().ml_auto().pr_2().child(tools)),
-                    ),
+                h_flex()
+                    .flex_none()
+                    .w_full()
+                    .child(
+                        tab_strip::strip("right-panel-tabs", cx)
+                            .flex_1()
+                            .min_w_0()
+                            .children(tabs),
+                    )
+                    .children(in_strip.map(|tools| parts::strip_tools(tools, cx))),
             )
             .child(
                 div()

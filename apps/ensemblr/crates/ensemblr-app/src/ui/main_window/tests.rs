@@ -351,7 +351,6 @@ fn a_dragged_right_panel_floats_its_tools_or_takes_them_into_the_strip(cx: &mut 
         layout.update(cx, |layout, cx| {
             layout.update(|saved| saved.right_panel_width = Some(width), cx);
         });
-        cx.update(|window, _| window.refresh());
         ensemblr_ui::test_support::draw(cx);
         assert_eq!(
             probe::bounds("panel-tools-floating").is_some(),

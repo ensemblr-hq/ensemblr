@@ -1322,7 +1322,7 @@ closes, after the item ran, and the deferred focus lands after that too.
 Tab visits stops in the order they were painted, so controls painted last to
 lie on top of something come after it. `tab_index` can't move them, as its
 numbers count for the whole window. A `tab_group()` can: its stops come after
-every stop outside a group, in the group's `tab_index` order. Ensemblr's
+every ungrouped stop whose `tab_index` is the group's own or lower. Ensemblr's
 right panel makes its content a group, so the tools floating over it come
 first, and the dock a second one, so it still comes after the content
 (ADR 0291).
