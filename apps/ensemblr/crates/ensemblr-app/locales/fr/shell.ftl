@@ -114,7 +114,7 @@ shell-down-stopped = Le daemon Ensemblr s'est arrêté dès son démarrage.
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr n'a pas pu l'exécuter. Vérifiez qu'il est installé, puis réessayez.
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = Le daemon refuse d'utiliser ce dossier. Il appartient à un autre canal d'Ensemblr, à Ensemblr 0.2 ou à Concierge.
+shell-down-forbidden-place = Le daemon refuse d'utiliser ce dossier. Il appartient à une autre app, comme Concierge.
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = Un autre élément occupe l'emplacement prévu pour le socket du daemon.
 # What to do when something else sits where the daemon's socket goes.

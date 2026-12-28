@@ -71,11 +71,10 @@ The file's scope is the team's default: a pick in Settings, Repository, Issues c
 3. Follow [delivery](../../references/delivery.md), without its tracker step: there is no issue.
 4. The pull request body has a section "Do this by hand", with the lines that apply:
    1. Create each missing status by name, in this Linear team or Kaneo project. On Linear, put the markers in the Unstarted group, so that "Backlog" stays free for issues that wait for a person.
-   2. On Linear, turn on "Sub-issue auto-close" in the team's settings, Issues, Rules. Merging through Ensemblr completes a master issue alone; this rule completes its sub-issues with it. On Kaneo, close the sub-issues by hand.
-   3. Merge this pull request: Ensemblr reads automations from the base branch.
-   4. Choose the Machine in Settings, Environments, then turn on `explore` and `implement` there. You approve the marker, the prompt, the repository and the Issue links. The `ensemblr` skill's settings reference has the rest.
-   5. Link the Infisical project in the repository's Secrets pane, when the app needs secrets.
-   6. Anyone who can set a marker can start an agent on that Machine: say who can, when the repo is public.
+   2. Merge this pull request: Ensemblr reads automations from the base branch.
+   3. Choose the Machine in Settings, Environments, then turn on `explore` and `implement` there. You approve the marker, the prompt, the repository and the Issue links. The `ensemblr` skill's settings reference has the rest.
+   4. Link the Infisical project in the repository's Secrets pane, when the app needs secrets.
+   5. Anyone who can set a marker can start an agent on that Machine: say who can, when the repo is public.
 
 Done when the pull request is open and its URL is in your report, or the report names the delivery step that failed. The report also lists the assumptions, the conflicts, the labels you created and the steps by hand.
 

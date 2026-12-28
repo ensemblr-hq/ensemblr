@@ -660,7 +660,9 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    /// `$'…'`, the cursor on its `$`.
+    /// `$'…'`, the cursor on its `$`. An escape that names a control
+    /// character is read as it; a code (`\x41`, `\101`, `\u0041`) stays as
+    /// its letters, since Strict mode refuses the quoting whole.
     fn ansi_c(&mut self, word: &mut Build) -> Result<(), Violation> {
         self.refuse(ANSI_C)?;
         self.pos += 2;
@@ -671,7 +673,7 @@ impl Lexer<'_> {
                 b'\'' => break,
                 b'\\' => {
                     if let Some(escaped) = self.peek() {
-                        word.quoted(escaped);
+                        word.quoted(unescaped(escaped));
                         self.pos += 1;
                     }
                 }
@@ -820,6 +822,22 @@ impl Lexer<'_> {
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
         Ok(())
+    }
+}
+
+/// The byte that `$'…'` reads `\` and `escaped` as: the control character for a
+/// letter that names one, and otherwise `escaped` itself.
+const fn unescaped(escaped: u8) -> u8 {
+    match escaped {
+        b'a' => 0x07,
+        b'b' => 0x08,
+        b'e' | b'E' => 0x1b,
+        b'f' => 0x0c,
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b't' => b'\t',
+        b'v' => 0x0b,
+        other => other,
     }
 }
 

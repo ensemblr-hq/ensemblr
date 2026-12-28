@@ -41,7 +41,7 @@ Three things reach past the sandbox:
 
 Every level reads the system's programs and configuration, your tools, and your settings in `~/.config`. It writes to the agent's own session files, the Task's Scratch, the Project directory and the Project's Memory. Folder access adds the Task's Folders. Home access adds your home directory.
 
-A program installed with npm needs more than the folder on your `PATH`: its `package.json` and its dependencies are above it. So every level below Full access also reads the outermost `node_modules` folder around such a program, and nothing else of the folder npm installed into. For a global install that is every package installed there. For pnpm 11's global installs it reads the `global` and `store` folders beside pnpm's `bin`. A Task can't change any of them, unless you attach that `node_modules` folder, or a folder inside it, as a Folder.
+An agent installed with npm needs more than the folder on your `PATH`: its `package.json` and its dependencies are above it. So below Full access, a Task also reads the outermost `node_modules` folder around the program of the agent it runs, and nothing else of the folder npm installed into. For a global install that is every package installed there. For an agent installed globally with pnpm 11 it reads pnpm's `global/v11` and `store/v11/links` folders, unless one of them is a link. The Task can't change what it reads this way, unless you attach that `node_modules` folder, or a folder inside it, as a Folder. Other programs on your `PATH`, and other agents you have installed, add nothing.
 
 Concierge keeps these out of every level below Full access:
 

@@ -3,7 +3,7 @@
 //! file, and the directory is synced so the rename reaches the disk too
 //! (fsync(2): syncing a file doesn't sync its directory entry).
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
@@ -34,6 +34,35 @@ pub fn write_replacing_from(
     bytes: &[u8],
     mode: u32,
 ) -> io::Result<()> {
+    replace(staging, path, mode, |file| file.write_all(bytes))
+}
+
+/// [`write_replacing`] of everything `source` reads to `path`, which gets
+/// `permissions` as they are, whatever the umask. A copy that stops midway
+/// leaves `path` as it was.
+///
+/// # Errors
+///
+/// As [`write_replacing`], and what reading `source` failed with.
+pub fn copy_replacing(
+    source: &mut impl io::Read,
+    path: &Path,
+    permissions: Permissions,
+) -> io::Result<()> {
+    replace(directory_of(path), path, 0o600, |file| {
+        io::copy(source, file)?;
+        file.set_permissions(permissions)
+    })
+}
+
+/// Stages a new file with `mode` in `staging`, lets `contents` write it, syncs it,
+/// renames it over `path` and syncs the directories.
+fn replace(
+    staging: &Path,
+    path: &Path,
+    mode: u32,
+    contents: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
     let temporary = staging.join(format!(".replacing.{}", uuid::Uuid::new_v4().simple()));
     let written = (|| {
         let mut file = OpenOptions::new()
@@ -41,7 +70,7 @@ pub fn write_replacing_from(
             .create_new(true)
             .mode(mode)
             .open(&temporary)?;
-        file.write_all(bytes)?;
+        contents(&mut file)?;
         file.sync_all()?;
         fs::rename(&temporary, path)
     })();
@@ -87,7 +116,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("record.json");
         fs::write(&path, "old").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
 
         write_replacing(&path, b"new", 0o600).unwrap();
 

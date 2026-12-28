@@ -11,6 +11,7 @@ use ensemblr_core::review::settings;
 use ensemblr_protocol::{Failure, ReviewFailure};
 
 use super::base_sync;
+use crate::integrations::closing;
 use crate::review::changes;
 use crate::review::forge::{self, facts};
 use crate::shared::Shared;
@@ -61,9 +62,13 @@ pub(crate) async fn preview(
             .filter(|thread| !thread.resolved)
             .count();
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let further = closing::plan(shared, &super::closing_scope(&facts), &snapshot.body)
+        .await
+        .issues;
     let after = AfterMerge {
         card_done: true,
         issue: linked_issue(&facts.source),
+        further,
         base: facts.base.clone(),
         base_sync: base_sync::predict(shared, &facts).await,
         archive: settings::archive_after_merge(&facts.layers.layers()),

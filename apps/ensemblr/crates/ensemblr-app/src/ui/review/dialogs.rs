@@ -30,7 +30,9 @@ use crate::state::toast::push as toast;
 use ensemblr_ui::dialog::{self as dialog_kit, Dialog, Size};
 
 use crate::strings::failures;
-use crate::strings::review::{checks as checks_words, dialogs as words, surface};
+use crate::strings::review::{
+    checks as checks_words, closing as closing_words, dialogs as words, surface,
+};
 
 mod comment;
 mod discard;
@@ -295,6 +297,7 @@ impl MergeDialog {
                     .as_ref()
                     .map(|issue| words::closes(&issue.url)),
             )
+            .children(closing_words::planned(&preview.after.further))
             .child(words::base_sync(preview.after.base_sync, base))
             .child(words::archive(preview.after.archive));
         v_flex()

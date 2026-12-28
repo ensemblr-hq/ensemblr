@@ -263,7 +263,7 @@ On GitLab the checks are the pipeline's jobs under their stages.
 - **Branch**: `#number · head → base`.
 - **Checks**, **Comments** (unresolved) and **Todos** (open).
 - **Method**: **Squash**, **Merge commit** or **Rebase**, limited to the methods the repository allows, with squash first when allowed. A GitLab project fixes its method, and the dialog offers a **Squash commits** box instead (see [GitLab](gitlab.md#merge)).
-- **After merging**: what the close-out will do (below), and a warning if Child worktrees haven't merged back.
+- **After merging**: what the close-out will do (below), including the issues that [closing lines](#closing-lines) will close and the ones that stay open, and a warning if Child worktrees haven't merged back.
 - What blocks the merge, if anything: a draft, failing checks (by name), running checks, conflicts, or a pull request that isn't open.
 
 Then you choose **Merge**.
@@ -288,8 +288,25 @@ After a merge, the close-out runs once, whoever merged:
 
 1. The Workspace's card moves to **Done** on the Board.
 2. The linked issue is completed: a GitHub or GitLab issue is closed, and a Linear or Kaneo issue moves to its completed state. If it was already done, it is left alone. If the issue's Linear organization isn't connected on this Machine, or no single connected Kaneo account matches the issue, it stays open and the message after the merge says so. It isn't closed later.
-3. The local Base branch is fast-forwarded when the **Update the base branch** setting is on (the default). It is left alone when it has commits of its own, is checked out in another worktree, or has no upstream.
-4. The Workspace is archived when **Archive after merge** is on. It is off by default. Archiving deletes the files git ignores, except `.context/` and those that **Files to copy** covers.
+3. The issues that the description's [closing lines](#closing-lines) name are completed too.
+4. The local Base branch is fast-forwarded when the **Update the base branch** setting is on (the default). It is left alone when it has commits of its own, is checked out in another worktree, or has no upstream.
+5. The Workspace is archived when **Archive after merge** is on. It is off by default. Archiving deletes the files git ignores, except `.context/` and those that **Files to copy** covers.
+
+### Closing lines
+
+A closing line holds a closing keyword and one or more Linear or Kaneo issues, and nothing else:
+
+```
+Closes ENG-12
+Fixes ENG-13, ENG-14 and ENG-15
+Resolves [ENG-16](https://linear.app/acme/issue/ENG-16)
+```
+
+The keywords are `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves` and `resolved`, in any case. A reference is an issue key, an issue's page or a link to it. A list item counts as a line. A line with other words, such as `This closes ENG-12`, doesn't count, and neither does anything in a code span, a code block, a quote, an HTML comment, a heading or a table. GitHub and GitLab close their own `#12` references.
+
+Ensemblr completes an issue when the repository's [Issue links](integrations.md#which-issues-belong-to-which-repository) name its team or project, or when it is a sub-issue of the Workspace's linked issue. A repository with no Issue links closes sub-issues only. At most 25 issues count. A key that two connected accounts know stays open, so write the issue's page instead. A completed or canceled issue is left alone.
+
+The merge dialog, the message after the merge, `ensemblr merge` and an agent's merge each name every issue and say why one stays open. Ensemblr reads the description as it is when it sees the merge, up to its first 64 KiB, and stops at a line nested more than 32 quotes or lists deep. It doesn't try again later.
 
 A merge that an agent starts through the control layer never archives the Workspace. A pull request merged on GitHub or GitLab itself is closed out the same way the next time Ensemblr sees it merged, though a pull request first seen already merged, such as old work on a fresh install, closes nothing out.
 

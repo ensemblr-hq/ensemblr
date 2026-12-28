@@ -43,6 +43,7 @@ fn places(home: &Path) -> Places {
         mandatory_read_only: Vec::new(),
         private: Vec::new(),
         programs: Vec::new(),
+        harness_program: None,
         working_directory: home.join("work"),
         session: None,
         earlier: Vec::new(),

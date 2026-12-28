@@ -112,7 +112,7 @@ settings-root-unmanaged-content = { $entries ->
     [one] Ce dossier contient déjà { $entries } autre élément. Choisissez un dossier vide, ou un dossier qu'Ensemblr a déjà utilisé.
    *[other] Ce dossier contient déjà { $entries } autres éléments. Choisissez un dossier vide, ou un dossier qu'Ensemblr a déjà utilisé.
 }
-settings-root-forbidden = Ce dossier appartient à Ensemblr 0.2 ou à Concierge. Choisissez-en un autre.
+settings-root-forbidden = Ce dossier appartient à une autre app, comme Concierge. Choisissez-en un autre.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Le projet reste sur cet ordinateur pour l'instant : gh n'est pas installé.

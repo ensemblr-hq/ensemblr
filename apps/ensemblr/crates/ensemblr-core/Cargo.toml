@@ -27,6 +27,8 @@ thiserror.workspace = true
 # settings.toml: read it, and rewrite `[scripts]` or `[infisical]` keeping
 # every other byte.
 toml_edit.workspace = true
+# A pull request's closing lines are read from its Markdown (ADR 0300).
+markdown.workspace = true
 # A Workspace's branch slug folds the accents of its name away (ADR 0233).
 unicode-normalization.workspace = true
 

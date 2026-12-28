@@ -111,7 +111,7 @@ shell-down-stopped = Ensemblr 守护进程刚启动就停止了。
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr 无法运行守护进程。请确认已安装后重试。
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = 守护进程无法使用此文件夹。该文件夹属于其他 Ensemblr 渠道、Ensemblr 0.2 或 Concierge。
+shell-down-forbidden-place = 守护进程无法使用此文件夹。该文件夹属于其他应用，例如 Concierge。
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = 守护进程的套接字路径被其他文件占用。
 # What to do when something else sits where the daemon's socket goes.

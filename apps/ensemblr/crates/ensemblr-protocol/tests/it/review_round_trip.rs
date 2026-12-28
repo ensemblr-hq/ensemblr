@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::{Anchor, Placement, Side};
+use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, Document};
 use ensemblr_core::review::hunks::HunkSpan;
 use ensemblr_core::review::merge::{
@@ -285,6 +286,18 @@ const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
         ReviewRequest::MarkReady { .. } => "mark_ready",
         ReviewRequest::PreviewMerge { .. } => "preview_merge",
         ReviewRequest::MergePullRequest { .. } => "merge_pull_request",
+    }
+}
+
+/// Returns one named further issue, of each shape a message carries.
+fn further() -> ClosingIssues {
+    ClosingIssues {
+        issues: vec![ClosingIssue {
+            name: "ENG-2".to_owned(),
+            url: Some("https://linear.app/acme/issue/ENG-2".to_owned()),
+            fate: ClosingFate::OutOfScope,
+        }],
+        unnamed: 1,
     }
 }
 
@@ -660,6 +673,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
         after: AfterMerge {
             card_done: true,
             issue: None,
+            further: further(),
             base: None,
             base_sync: BaseSyncPlan::FastForward,
             archive: false,
@@ -733,6 +747,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
                     number: 7,
                     issue: IssueCloseOut::Deferred,
                     unconnected: None,
+                    further: further(),
                     base: LocalBaseSync::Blocked {
                         detail: Some("error: Your local changes would be overwritten".to_owned()),
                     },

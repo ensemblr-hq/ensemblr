@@ -16,6 +16,7 @@
 
 pub mod anchor;
 pub mod base_sync;
+pub mod closing;
 pub mod comment;
 pub mod events;
 pub(crate) mod hash;

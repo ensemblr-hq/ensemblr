@@ -340,6 +340,19 @@ impl FakeLinear {
         }
     }
 
+    /// Makes the seeded issue `id` a sub-issue of the issue `parent`, both
+    /// by their ids.
+    pub fn make_sub_issue(&self, id: &str, parent: &str) {
+        if let Some(held) = lock(&self.world)
+            .orgs
+            .iter_mut()
+            .flat_map(|org| org.issues.iter_mut())
+            .find(|held| held.data.id == id)
+        {
+            held.parent = Some(parent.to_owned());
+        }
+    }
+
     /// Makes `organization`'s requests fail as `failure`.
     pub fn fail(&self, organization: &str, failure: Failure) {
         lock(&self.world)

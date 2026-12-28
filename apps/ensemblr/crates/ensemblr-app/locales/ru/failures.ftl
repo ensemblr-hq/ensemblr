@@ -76,7 +76,7 @@ failures-not-a-repository = { $path } не является репозитори
 failures-not-repository-root = Откройте вместо этого корень репозитория: { $root }.
 failures-path-exists = { $path } уже существует.
 failures-settings-unparseable = { $path } не удаётся разобрать.
-failures-forbidden-place = { $path } принадлежит Ensemblr 0.2 или Concierge.
+failures-forbidden-place = { $path } принадлежит другому приложению, например Concierge.
 
 # Toast: git, GitHub, branches and names.
 # $forge is the forge whose CLI failed: github, gitlab or other.

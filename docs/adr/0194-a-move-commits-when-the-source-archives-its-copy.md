@@ -1,5 +1,7 @@
 # A Move commits when the source archives its copy
 
+Amended 2026-12-28: a Move back puts the kept files back. See [A Move back](#a-move-back).
+
 Builds on ADR 0189 and ADR 0193.
 
 ADR 0189 says a Workspace lives on one Environment, and that a Move sends it to another: its Workspace bundle and its Sessions, with the copy left behind archived. Daemons never talk to each other, so the app holds a client for each side and drives the Move. Between "the target has the files" and "the source has let go" there is a step where either side can fail, or the app can lose a connection. A Move must never lose a Workspace, and it must never leave two live copies that the user would work on both of.
@@ -22,7 +24,7 @@ ADR 0189 says a Workspace lives on one Environment, and that a Move sends it to 
 
 **Events and rows travel with the Workspace.** The source exports every event of the Workspace's Subject unchanged. The target takes them in with `Continuity::Gaps` and appends its own `Arrived { project, from, mv }`, which comes last, so the fold takes the target's Project from there. The source writes `MovedAway { to, machine, mv }` in the same transaction as its ledger entry. `Restored` and `Arrived` clear `Workspace.moved_to`. The rows of `timeline`, `branch_points`, `session_allowances`, `session_connectors`, parked `queued_messages` and `comment_positions` go in with the events in one transaction at `Commit`. Places, setup marks, terminals, archives, Session links, pull request caches and the control layer's ledger stay behind.
 
-**A moved-away copy can be restored.** The target may be gone for good, so Restore is allowed after a question. It appends `Restored` and marks the Move `Reclaimed` in the same transaction, so a later `finish_pending` discards the target's staged arrival instead of making a second live copy. A move back replaces the archived copy's local leftovers; its events stay in the log.
+**A moved-away copy can be restored.** The target may be gone for good, so Restore is allowed after a question. It appends `Restored` and marks the Move `Reclaimed` in the same transaction, so a later `finish_pending` discards the target's staged arrival instead of making a second live copy. A move back puts the files the archived copy kept into the Workspace again, then removes that copy's local leftovers; its events stay in the log. See [A Move back](#a-move-back).
 
 **Both ledgers survive a restart.** `moves_out` and `moves_in` keep each Move's state, so `Status` still answers. A target that restarts discards an arrival it was applying, using the list of what Apply made, and sweeps one still receiving after an hour. An applied arrival waits for an app however long it takes.
 
@@ -45,3 +47,11 @@ ADR 0189 says a Workspace lives on one Environment, and that a Move sends it to 
 - A Workspace that depends on a gitignored file, an `.env` for one, needs it on the target or through Infisical. The dialog says what doesn't move.
 - Claude Code's `file-history` and `todos` stay behind. Ensemblr's own checkpoints are git refs, which the bundle carries.
 - The target runs the setup script and copies files after `Commit`, as it does for a new Workspace.
+
+## A Move back
+
+A Move to an Environment that still holds the Workspace's archived copy used to delete that copy, ignored files included, and give the Workspace the ones in the Project's checkout. An `.env` edited in the Workspace before it left was lost on both computers.
+
+`Commit` now puts the archive's kept files into the applied worktree the way a Restore does, before it records the arrival and before it removes the archive. A file the Move brought at the same path with other bytes stays, and the kept one goes to `.context/kept-at-archive/`. Nothing under `.context/` comes from the archive, because `.context/` travels with the Move. The Project's checkout is copied in afterwards and leaves existing files alone, so a kept file wins over the checkout's.
+
+If a kept file can't be placed, `Commit` fails, the arrival stays applied and the archive stays whole. Putting the files back records nothing and repeating it changes nothing, so a `Commit` retried after a stop at any point ends the same way.

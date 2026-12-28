@@ -280,23 +280,48 @@ async fn copy_back(path: &Path, archive: &ArchiveRow) -> Result<(), Failure> {
     );
     let copied = tokio::task::spawn_blocking(move || {
         files::copy_tree(&directory.join(".context"), &path, Path::new(".context"))?;
-        match files_dir {
-            Some(files_dir)
-                if !copy_files::copy_back_all(
-                    &files_dir,
-                    &path,
-                    &files::files_under(&files_dir)?,
-                ) =>
-            {
-                Err(std::io::Error::other("a kept file wasn't copied back"))
-            }
-            _ => Ok(()),
-        }
+        files_dir.map_or(Ok(()), |files_dir| put_kept(&files_dir, &path, |_| true))
     })
     .await
     .map_err(|error| blocking_failed(&error))?;
     copied.map_err(|error| {
         tracing::warn!(%error, "couldn't put everything the archive kept back");
+        Failure::Internal
+    })
+}
+
+/// Copies the files an archive kept in `files_dir` that `wanted` takes back
+/// into the worktree at `path`, as [`copy_files::copy_back_all`] places them.
+///
+/// # Errors
+///
+/// `files_dir` can't be listed, or a file of it found no place.
+fn put_kept(files_dir: &Path, path: &Path, wanted: fn(&Path) -> bool) -> std::io::Result<()> {
+    let mut kept = files::files_under(files_dir)?;
+    kept.retain(|file| wanted(file));
+    if copy_files::copy_back_all(files_dir, path, &kept) {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("a kept file wasn't copied back"))
+    }
+}
+
+/// Puts the files an earlier copy of a Workspace kept in `files_dir` into the
+/// worktree at `path`, where a Move has just brought it back. Nothing under
+/// `.context/`: that travels with the Move. Repeating it changes nothing.
+///
+/// # Errors
+///
+/// `Internal` when a kept file can't be placed; `files_dir` stays as it was.
+pub(crate) async fn put_back_kept(path: &Path, files_dir: &Path) -> Result<(), Failure> {
+    let (path, files_dir) = (path.to_owned(), files_dir.to_owned());
+    tokio::task::spawn_blocking(move || {
+        put_kept(&files_dir, &path, |file| !file.starts_with(".context"))
+    })
+    .await
+    .map_err(|error| blocking_failed(&error))?
+    .map_err(|error| {
+        tracing::warn!(%error, "couldn't put the kept files back");
         Failure::Internal
     })
 }

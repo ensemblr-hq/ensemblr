@@ -449,14 +449,14 @@ pub(crate) fn unreachable() -> AppState {
     app
 }
 
-/// No Project, and the daemon refused to start: its folder is the Release
-/// channel's, as with `ENSEMBLR_DIRS=~/ensemblr`.
+/// No Project, and the daemon refused to start: its folder is one of
+/// Concierge's, as with `ENSEMBLR_DIRS=~/.local/share/concierge`.
 pub(crate) fn refused() -> AppState {
     let mut app = AppState::offline();
     app.fold(Feed::Failed(ClientError::DaemonRefused {
         refusal: ensemblr_client::StartRefusal::ForbiddenPlace,
-        place: Some(PathBuf::from("/home/me/ensemblr/root")),
-        log: PathBuf::from("/home/me/ensemblr/data/daemon.log"),
+        place: Some(PathBuf::from("/home/me/.local/share/concierge/root")),
+        log: PathBuf::from("/home/me/.local/share/concierge/data/daemon.log"),
     }));
     app
 }

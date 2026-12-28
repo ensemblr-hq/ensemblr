@@ -132,6 +132,41 @@ review-dialogs-blocker-not-open = Он не открыт.
 # A line in the merge summary: the issue the pull request closes. $url is the issue's address.
 review-dialogs-closes = Закрывает { $url }.
 
+# A line in the merge summary: further issues the merge also closes. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closes = Также закрывает { $names }.
+
+# A sentence in the post-merge toast: the further issues that were closed. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closed = Также закрыты: { $names }.
+
+# The merge summary and toast: further issues that were completed or canceled already. $names is a comma-separated list.
+review-dialogs-closing-already-done = Уже выполнены: { $names }.
+
+# The merge summary and toast: further issues left open because the repository's Issue links don't take them. $names is a comma-separated list.
+review-dialogs-closing-out-of-scope = Не входят в выбранное в разделе «{ settings-pane-issues }» для этого репозитория и остаются открытыми: { $names }.
+
+# The merge summary and toast: further issues past the limit. $limit is the limit, $names a comma-separated list.
+review-dialogs-closing-over-limit = Сверх лимита задач ({ $limit }), поэтому остаются открытыми: { $names }.
+
+# The merge summary and toast: keys more than one connected account knows. $names is a comma-separated list.
+review-dialogs-closing-ambiguous = Есть в нескольких подключённых аккаунтах и остаются открытыми: { $names }.
+
+# The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
+review-dialogs-closing-not-found = Не найдены в подключённых аккаунтах: { $names }.
+
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
+review-dialogs-closing-unread = Не удалось проверить, поэтому остаются открытыми: { $names }.
+
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
+review-dialogs-closing-failed = Не удалось закрыть: { $names }. Причина в логе Ensemblr.
+
+# The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
+review-dialogs-closing-unnamed = { $count ->
+    [one] Ещё { $count } задача остаётся открытой.
+    [few] Ещё { $count } задачи остаются открытыми.
+    [many] Ещё { $count } задач остаются открытыми.
+   *[other] Ещё { $count } задачи остаются открытыми.
+}
+
 # The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
 review-dialogs-base-fast-forward = Локальная { $base } будет перемотана вперёд (fast-forward).
 

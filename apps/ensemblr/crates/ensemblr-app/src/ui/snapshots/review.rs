@@ -25,6 +25,7 @@ use gpui::{App, AppContext as _, Entity, Window};
 
 pub(super) mod activity;
 pub(super) mod agents;
+mod closing;
 mod code;
 mod dialogs;
 pub(super) mod guide_menus;
@@ -35,6 +36,7 @@ use self::agents::{
     agent_id, agents, agents_closed, agents_empty, agents_worktree_one, agents_worktrees,
     agents_worktrees_app, agents_worktrees_window, changes_worktree_picker, files_worktree_picker,
 };
+use self::closing::{merge_closing, merge_closing_long, merge_closing_toast};
 pub(super) use self::code::conflict;
 use self::code::{diff_split, diff_toggles, diff_unified, diff_whole, markdown, picture};
 use self::dialogs::{
@@ -185,6 +187,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-merge-preparing", merge_preparing),
         scene("review-merge-issue-linear", merge_unconnected_linear),
         scene("review-merge-issue-kaneo", merge_unconnected_kaneo),
+        scene("review-merge-closing", merge_closing),
+        scene("review-merge-closing-long", merge_closing_long),
+        scene("review-merge-closing-toast", merge_closing_toast),
         scene("review-merge-blocked", |c, w, cx| {
             merge(
                 c,

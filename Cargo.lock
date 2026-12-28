@@ -2752,6 +2752,7 @@ dependencies = [
  "chrono",
  "ensemblr-base",
  "ensemblr-event",
+ "markdown",
  "rustix",
  "serde",
  "serde_json",

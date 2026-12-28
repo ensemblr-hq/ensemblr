@@ -8,6 +8,7 @@ use ensemblr_core::review::merge::{
 use ensemblr_lang::Msg;
 
 use crate::strings::forge::forge_arg;
+use crate::strings::review::closing;
 use crate::strings::{msg, tr, tr_with};
 
 /// The merge dialog's title.
@@ -158,6 +159,7 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
             number,
             issue,
             unconnected,
+            further,
             base,
             archived,
         } => {
@@ -166,6 +168,7 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
                 &[forge_arg(forge), ("number", (*number).into())],
             )];
             said.extend(issue_said(*issue, *unconnected).map(str::to_owned));
+            said.extend(closing::done(further));
             said.extend(base_said(base));
             if *archived {
                 said.push(tr("review-dialogs-archive-yes").to_owned());
@@ -282,6 +285,8 @@ mod tests {
         IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
     };
 
+    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
+
     use super::{discard_body, merged_on};
 
     #[test]
@@ -290,6 +295,7 @@ mod tests {
             number: 482,
             issue: IssueCloseOut::Closed,
             unconnected: None,
+            further: ClosingIssues::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         };
@@ -297,6 +303,52 @@ mod tests {
             merged_on(&outcome, None),
             "Merged #482. Its issue is closed. The local base is fast-forwarded."
         );
+    }
+
+    #[test]
+    fn a_merge_says_what_became_of_each_further_issue() {
+        let issue = |name: &str, fate| ClosingIssue {
+            name: name.to_owned(),
+            url: None,
+            fate,
+        };
+        let further = ClosingIssues {
+            issues: vec![
+                issue("PS-2", ClosingFate::Completes),
+                issue("PS-3", ClosingFate::Failed),
+                issue("PS-4", ClosingFate::Completes),
+                issue("PS-5", ClosingFate::AlreadyDone),
+                issue("PS-6", ClosingFate::OutOfScope),
+                issue("PS-7", ClosingFate::OverLimit),
+                issue("PS-8", ClosingFate::Ambiguous),
+                issue("PS-9", ClosingFate::NotFound),
+            ],
+            unnamed: 2,
+        };
+        let said = merged_on(
+            &MergeOutcome::Merged {
+                number: 7,
+                issue: IssueCloseOut::Closed,
+                unconnected: None,
+                further,
+                base: LocalBaseSync::UpToDate,
+                archived: false,
+            },
+            None,
+        );
+
+        for sentence in [
+            "Also closed: PS-2, PS-4.",
+            "Already done: PS-5.",
+            "Not in this repository's Issue links, so left open: PS-6.",
+            "Over the limit of 25 issues, so left open: PS-7.",
+            "In more than one connected account, so left open: PS-8.",
+            "Not found in a connected account: PS-9.",
+            "Couldn't be closed: PS-3. Ensemblr's log says why.",
+            "2 more issues stay open.",
+        ] {
+            assert!(said.contains(sentence), "{sentence}: {said}");
+        }
     }
 
     #[test]
@@ -316,6 +368,7 @@ mod tests {
                     number: 7,
                     issue,
                     unconnected,
+                    further: ClosingIssues::default(),
                     base: LocalBaseSync::UpToDate,
                     archived: false,
                 },

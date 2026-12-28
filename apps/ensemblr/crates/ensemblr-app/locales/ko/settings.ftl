@@ -101,7 +101,7 @@ settings-root-not-a-directory = 선택한 경로는 파일이에요. 폴더를 �
 settings-root-not-writable = Ensemblr가 해당 폴더에 쓸 수 없어요.
 # $entries is the number of other items in the folder.
 settings-root-unmanaged-content = 폴더에 다른 항목이 이미 { $entries }개 있어요. 빈 폴더나 Ensemblr에서 이전에 사용한 폴더를 선택하세요.
-settings-root-forbidden = Ensemblr 0.2 또는 Concierge에서 사용하는 폴더예요. 다른 폴더를 선택하세요.
+settings-root-forbidden = Concierge 같은 다른 앱에서 사용하는 폴더예요. 다른 폴더를 선택하세요.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = gh가 설치되지 않아 지금은 프로젝트가 이 기기에만 있어요.

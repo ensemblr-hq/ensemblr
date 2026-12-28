@@ -409,7 +409,7 @@ pub enum Failure {
         path: PathBuf,
     },
     /// The path is one Ensemblr never touches (ADR 0106).
-    #[error("{} belongs to Ensemblr 0.2 or Concierge", path.display())]
+    #[error("{} belongs to another app, such as Concierge", path.display())]
     ForbiddenPlace {
         /// The path.
         path: PathBuf,

@@ -107,7 +107,7 @@ settings-root-unmanaged-content = { $entries ->
         [one] Questa cartella contiene già { $entries } altro elemento. Scegli una cartella vuota o una che Ensemblr ha già usato.
        *[other] Questa cartella contiene già { $entries } altri elementi. Scegli una cartella vuota o una che Ensemblr ha già usato.
     }
-settings-root-forbidden = Questa cartella appartiene a Ensemblr 0.2 o a Concierge. Scegline un’altra.
+settings-root-forbidden = Questa cartella appartiene a un’altra app, come Concierge. Scegline una diversa.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Per ora il progetto resta su questo computer: gh non è installato.

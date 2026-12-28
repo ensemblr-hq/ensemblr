@@ -1,5 +1,6 @@
 //! Starting the daemon: the systemd unit, refusals and the AppImage's folders.
 
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::start::{StartRefusal, write_refusal};
 
-use super::{extract_base, matches_launchd_defaults, new_unpack_dir, stopped};
+use super::{daemon_program, extract_base, matches_launchd_defaults, new_unpack_dir, stopped};
 use crate::ClientError;
 
 /// Guards against a hang only.
@@ -385,4 +386,44 @@ fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
         Path::new("/tmp/custom-home"),
         false
     ));
+}
+
+/// Set on the run of this test binary that only prints the daemon it finds.
+const PRINT_DAEMON: &str = "ENSEMBLR_TEST_PRINT_DAEMON";
+
+#[test]
+fn a_program_started_through_a_link_finds_the_daemon_beside_its_file() {
+    if std::env::var_os(PRINT_DAEMON).is_some() {
+        println!("daemon={}", daemon_program().display());
+        return;
+    }
+    let real = std::env::current_exe().unwrap().canonicalize().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let link = directory.path().join("ensemblr");
+    symlink(&real, &link).unwrap();
+    std::fs::create_dir(directory.path().join("bin")).unwrap();
+    let link_to_link = directory.path().join("bin/ensemblr");
+    symlink("../ensemblr", &link_to_link).unwrap();
+    let beside = format!(
+        "daemon={}",
+        real.with_file_name("ensemblr-daemon").display()
+    );
+
+    for program in [link, link_to_link] {
+        let output = std::process::Command::new(&program)
+            .args([
+                "--exact",
+                "start::tests::a_program_started_through_a_link_finds_the_daemon_beside_its_file",
+                "--nocapture",
+            ])
+            .env(PRINT_DAEMON, "1")
+            .output()
+            .unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            printed.lines().any(|line| line.ends_with(&beside)),
+            "{}: {printed}",
+            program.display()
+        );
+    }
 }

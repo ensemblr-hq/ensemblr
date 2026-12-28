@@ -168,10 +168,13 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
 }
 
 /// Copies the file or symlink at `from` to `relative` under `root`, keeping
-/// its mode; a symlink is copied as a symlink. `relative`'s directories are
-/// made one at a time and the file is opened without following a link: a
-/// worktree's branch can commit a link where a folder or the file goes, and
-/// writing through it would land outside `root` (`InvalidInput`, `ELOOP`).
+/// its mode; a symlink is copied as a symlink, and one already there with the
+/// same target counts as copied. `relative`'s directories are made one at a
+/// time and no link is followed: a worktree's branch can commit a link where a
+/// folder or the file goes, and writing through it would land outside `root`
+/// (`InvalidInput`, `ELOOP`). `from` is opened before any directory is made, so
+/// a source that can't be read leaves nothing behind. A pipe or a device is
+/// refused rather than waited on.
 pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::new(
@@ -179,16 +182,36 @@ pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result
             format!("{} names no file", relative.display()),
         ));
     };
-    let to = crate::context_files::dir_inside(root, parent, 0o777)?.join(name);
+    let to = || crate::context_files::dir_inside(root, parent, 0o777).map(|dir| dir.join(name));
     let metadata = fs::symlink_metadata(from)?;
     if metadata.file_type().is_symlink() {
-        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+        let target = fs::read_link(from)?;
+        let to = to()?;
+        if fs::read_link(&to).is_ok_and(|there| there == target) {
+            return Ok(());
+        }
+        return std::os::unix::fs::symlink(target, to);
     }
-    // `open_plain` refuses a pipe or a device rather than waiting on it.
     let mut source = crate::context_files::open_plain(from)?;
-    let mut out = crate::context_files::create_nofollow(&to)?;
-    io::copy(&mut source, &mut out)?;
-    out.set_permissions(metadata.permissions())
+    publish(&mut source, &to()?, metadata.permissions())
+}
+
+/// Puts everything `source` reads at `to` with `permissions`, whole or not at
+/// all: written beside `to` and renamed over it, so a copy that stops midway
+/// leaves no cut-off file for a retry to take for another one. Anything at
+/// `to` but a regular file is refused.
+pub(crate) fn publish(
+    source: &mut impl io::Read,
+    to: &Path,
+    permissions: fs::Permissions,
+) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok_and(|there| !there.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is no regular file", to.display()),
+        ));
+    }
+    ensemblr_host::replace::copy_replacing(source, to, permissions)
 }
 
 /// Copies the tree at `from` into `relative` under `root`, which it makes,
@@ -330,6 +353,23 @@ mod tests {
             [std::path::PathBuf::from("note.md")]
         );
         assert!(copy_file(&from.join("pipe"), temp.path(), std::path::Path::new("p")).is_err());
+    }
+
+    #[test]
+    fn a_tree_with_a_link_copies_again_over_itself() {
+        let temp = tempfile::tempdir().unwrap();
+        let (from, root) = (temp.path().join("from"), temp.path().join("root"));
+        for dir in [&from, &root] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink("elsewhere", from.join("link")).unwrap();
+
+        for _ in 0..2 {
+            copy_tree(&from, &root, std::path::Path::new(".context")).unwrap();
+        }
+
+        let copied = fs::read_link(root.join(".context/link")).unwrap();
+        assert_eq!(copied, std::path::Path::new("elsewhere"));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! source has archived its copy, so this only rolls forward: it is idempotent
 //! and retried until it answers.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::events::{self, WorkspaceEvent};
@@ -20,7 +20,8 @@ use crate::store::{self, ArchiveRow, WorkspacePlace};
 use crate::{sessions, settings, workspaces};
 
 /// What this Machine kept of an earlier copy of the Workspace: a Move back
-/// finds its archived leftovers here, to remove once the new copy is live.
+/// finds its archived leftovers here, to put the kept files back from and to
+/// remove once the new copy is live.
 struct OldCopy {
     root: PathBuf,
     archive: Option<ArchiveRow>,
@@ -30,10 +31,14 @@ struct OldCopy {
 /// second `Commit` answers the summary again. Commits the arrival `mv` in
 /// `shared`, refreshes the Backlog and returns the Workspace's summary.
 ///
+/// A Move back puts the files the earlier copy kept into the Workspace before
+/// the arrival is recorded, so a stop on the way loses nothing.
+///
 /// # Errors
 ///
-/// `Unknown`, and `Failed` for an arrival that isn't applied or a store that
-/// refuses; the arrival stays applied, so the app asks again.
+/// `Unknown`, and `Failed` for an arrival that isn't applied, a kept file that
+/// can't be put back or a store that refuses; the arrival stays applied, so
+/// the app asks again.
 pub(crate) async fn commit(
     shared: &Arc<Shared>,
     mv: MoveId,
@@ -66,6 +71,7 @@ pub(crate) async fn commit(
         mv,
     };
     let old = old_copy(shared, workspace);
+    put_back(old.as_ref(), &chosen.path).await?;
     record(shared, mv, workspace, &moved, chosen, &arrived)?;
     if let Some(old) = old {
         clear_old_copy(shared, workspace, &old).await;
@@ -180,6 +186,22 @@ fn live(
     workspaces::publish(shared, workspace);
     sessions::imported(shared, workspace);
     Ok(())
+}
+
+/// Puts the gitignored files `old` kept into the worktree at `path`, which
+/// Apply made. Nothing to do without an earlier copy that kept any.
+///
+/// # Errors
+///
+/// `Failed` when one can't be placed; the archive is left whole.
+async fn put_back(old: Option<&OldCopy>, path: &Path) -> Result<(), MoveFailure> {
+    let kept = old.and_then(|old| old.archive.as_ref()?.files_dir.as_deref());
+    let Some(files_dir) = kept else {
+        return Ok(());
+    };
+    workspaces::put_back_kept(path, files_dir)
+        .await
+        .map_err(|_| failed("couldn't put back the files this computer had kept"))
 }
 
 /// Removes what the archived copy of a move back left: its archive folder,

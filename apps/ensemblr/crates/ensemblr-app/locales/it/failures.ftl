@@ -74,7 +74,7 @@ failures-not-a-repository = { $path } non è un repository Git.
 failures-not-repository-root = Apri la directory principale del checkout: { $root }.
 failures-path-exists = { $path } esiste già.
 failures-settings-unparseable = { $path } non è valido.
-failures-forbidden-place = { $path } appartiene a Ensemblr 0.2 o a Concierge.
+failures-forbidden-place = { $path } appartiene a un’altra app, come Concierge.
 failures-forge-cli-unavailable = { $forge ->
     [gitlab] La CLI di GitLab (glab) non è installata o richiede l’accesso.
    *[other] La CLI di GitHub (gh) non è installata o richiede l’accesso.

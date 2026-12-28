@@ -119,6 +119,38 @@ review-dialogs-blocker-not-open = 拉取请求未处于打开状态。
 # A line in the merge summary: the issue the pull request closes. $url is the issue's address.
 review-dialogs-closes = 将关闭 { $url }。
 
+# A line in the merge summary: further issues the merge also closes. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closes = 还将关闭 { $names }。
+
+# A sentence in the post-merge toast: the further issues that were closed. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closed = 同时关闭了 { $names }。
+
+# The merge summary and toast: further issues that were completed or canceled already. $names is a comma-separated list.
+review-dialogs-closing-already-done = 此前已完成：{ $names }。
+
+# The merge summary and toast: further issues left open because the repository's Issue links don't take them. $names is a comma-separated list.
+review-dialogs-closing-out-of-scope = 不在此仓库在“{ settings-pane-issues }”中选定的范围内，保持打开：{ $names }。
+
+# The merge summary and toast: further issues past the limit. $limit is the limit, $names a comma-separated list.
+review-dialogs-closing-over-limit = 超出 { $limit } 个事项的上限，保持打开：{ $names }。
+
+# The merge summary and toast: keys more than one connected account knows. $names is a comma-separated list.
+review-dialogs-closing-ambiguous = 多个已连接账户中都有，保持打开：{ $names }。
+
+# The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
+review-dialogs-closing-not-found = 在已连接账户中找不到：{ $names }。
+
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
+review-dialogs-closing-unread = 无法核查，保持打开：{ $names }。
+
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
+review-dialogs-closing-failed = 无法关闭：{ $names }。详情见 Ensemblr 日志。
+
+# The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
+review-dialogs-closing-unnamed = { $count ->
+   *[other] 另有 { $count } 个事项保持打开。
+}
+
 # The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
 review-dialogs-base-fast-forward = 本地 { $base } 将快进。
 

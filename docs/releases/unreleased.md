@@ -24,7 +24,8 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - On a Mac with Nix, a Task below Full access can start programs from `/run/current-system`, your shell among them.
 - A Codex or Claude Code home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden from the other Harnesses' Tasks.
 - A Sandboxed Codex or Pi Task no longer skips a command you ask it to run. It was told that it has no shell, although it can ask you about each command.
-- Pi and Codex installed with npm under a prefix of your own start in a sandboxed Task. Every level below Full access reads the `node_modules` folder around them and can't change it, also at Home access, where a Task could write most of an installed package.
+- Pi and Codex installed with npm under a prefix of your own start in a sandboxed Task. Below Full access, a Task on one of them reads the `node_modules` folder around it and can't change it, even at Home access, where such a Task could write most of the installed package.
+- A sandboxed Task can't open your secrets through a link left where a tool folder or a `PATH` folder was missing. A Task at Home access could make such a link.
 - Pi and Codex installed globally with pnpm 11 start in a sandboxed Task too, on a Mac and under a `PNPM_HOME` of your own.
 - The Access level list no longer says that a Sandboxed Task has no shell and only its Scratch. It says the Task reaches files only in its Scratch and its Project's own directory and Memory.
 - **Settings → Defaults** names the Grants a lower Access level switches off in your language, not in English.
@@ -32,6 +33,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 ## Changes in Ensemblr
 
+- Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr merge` name them first and say why any stays open.
 - **Move from Ensemblr 0.2…** and `ensemblr cutover` are gone. A root folder that already came over from 0.2 still works as before.
 - On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Replace your own symlinks with an alias in your shell's startup file: `alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
 - Picking a file in the command palette opens it, and the palette no longer lists folders under **Files**.
@@ -44,6 +46,8 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 - Flinging through a long conversation redraws fewer messages.
 - A Codex command that Ensemblr refuses stays blocked when your shell's startup file prints something.
+- Moving a Workspace back to a computer it left puts the ignored files that computer had kept, such as an edited `.env`, into the Workspace again. They used to be deleted.
+- A message you send right after `/goal clear` in a Claude Code Session, or with **Send Now** while it runs, waits for it to finish and starts a turn of its own. It could be steered into the Clear. If the Clear fails or times out, the message stays in the queue.
 - **Restart** asks before it stops a Shell when you typed a line while a command was running, also right after that command ended.
 - If the reply to a Steer is lost, the message stays in the timeline, marked as failed, and isn't sent twice. Retrying a message whose reply was lost doesn't send it twice either.
 - Editing a queued message puts it back in your draft with its attachments and links, even if the connection drops while you do it. If the message was already sent, your draft doesn't change.
@@ -52,6 +56,9 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - GitLab's sign-in works when your Projects name no host, shows hosts without quotes, and lets `glab` ask how you want to sign in.
 - Setup no longer counts a Linear you never connected. Kaneo without an account reads **Not connected**, and the setup wizard offers to connect it.
 - A Setup or Archive script you set is labelled `settings.toml` instead of **Your override**, the automation log's heading lines up with its section, and **Developer mode** promises only the protocol version.
+- AFK refuses more `gh api` and `glab api` calls: the ones that close a pull request through its issue, review it or comment on its lines, queue or merge it, delete or rename its branch, or read a GraphQL query from a file. It also refuses `gh issue close` and `reopen` on a pull request's address.
+- On a Mac, the `ensemblr` command run through a symbolic link starts Ensemblr's daemon, and `ensemblr linear open` opens the app. Before, it could find neither.
+- When Ensemblr refuses a folder, the message says it belongs to another app, such as Concierge. It no longer names Ensemblr 0.2.
 - When Ensemblr refuses an MCP call from Codex, the timeline names the tool Codex reported instead of "Codex MCP tool".
 
 ## Both apps

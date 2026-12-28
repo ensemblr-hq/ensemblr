@@ -3,6 +3,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use ensemblr_core::integrations::{IssueCapabilities, TrackerAccountRef};
+use ensemblr_core::review::closing::Reference;
 use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::setup::CheckProblem;
 use ensemblr_core::{SessionId, Tracker};
@@ -10,6 +11,7 @@ use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::closing::{Named, Scope};
 use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::review::merge::Closing;
 use crate::shared::Shared;
@@ -187,6 +189,15 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     ) -> Answer<'a, Result<Issue, Trouble>>;
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
+    /// Returns what `reference` names in the accounts of `shared`, each with
+    /// whether `scope` takes it, or the failure of an account that couldn't
+    /// answer: a second match can't be ruled out then.
+    fn named<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        reference: &'a Reference,
+        scope: &'a Scope,
+    ) -> Answer<'a, Result<Vec<Named>, Failure>>;
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
     fn directive(
         &self,
@@ -530,6 +541,21 @@ impl TrackerAccounts for TrackerRegistry {
         change: &'a Change,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Self::account(account).update(shared, account, id, change)
+    }
+    /// Returns what `reference` names across every Tracker.
+    fn named<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        reference: &'a Reference,
+        scope: &'a Scope,
+    ) -> Answer<'a, Result<Vec<Named>, Failure>> {
+        Box::pin(async move {
+            let mut named = Vec::new();
+            for implementation in Self::implementations() {
+                named.extend(implementation.named(shared, reference, scope).await?);
+            }
+            Ok(named)
+        })
     }
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {

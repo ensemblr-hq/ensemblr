@@ -708,8 +708,7 @@ impl Actor {
             return;
         }
         if matches!(self.out.state, SessionState::Failed { .. }) {
-            self.after_stop.clear();
-            self.out.park();
+            self.hold_queue();
         } else {
             self.send_deferred().await;
             if !self.stop_hold.holds() {

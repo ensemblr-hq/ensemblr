@@ -128,17 +128,26 @@ impl Org {
         })
     }
 
-    /// Returns `held` as an issue's detail, its row with what only a detail has.
-    fn detail(&self, held: &Held) -> Value {
+    /// Returns the row of `held` with the issue it is a sub-issue of, as
+    /// `IssueLookup` asks for it.
+    fn row_with_parent(&self, held: &Held) -> Value {
+        let parent = held.parent.as_ref().and_then(|id| {
+            self.issues
+                .iter()
+                .find(|other| other.data.id == *id)
+                .map(|other| json!({"id": other.data.id, "identifier": other.data.identifier}))
+        });
         let mut row = self.row(held);
         if let Some(fields) = row.as_object_mut() {
-            let parent = held.parent.as_ref().and_then(|id| {
-                self.issues
-                    .iter()
-                    .find(|other| other.data.id == *id)
-                    .map(|other| json!({"id": other.data.id, "identifier": other.data.identifier}))
-            });
             fields.insert("parent".to_owned(), json!(parent));
+        }
+        row
+    }
+
+    /// Returns `held` as an issue's detail, its row with what only a detail has.
+    fn detail(&self, held: &Held) -> Value {
+        let mut row = self.row_with_parent(held);
+        if let Some(fields) = row.as_object_mut() {
             fields.insert("description".to_owned(), json!(held.description));
             fields.insert("cycle".to_owned(), Value::Null);
             fields.insert(
@@ -328,7 +337,9 @@ fn one_issue(org: &Org, operation: &str, variables: &Value) -> Response {
         .and_then(|id| org.find(id))
         .and_then(|at| org.issues.get(at))
     {
-        Some(held) if operation == "IssueLookup" => data(&json!({"issue": org.row(held)})),
+        Some(held) if operation == "IssueLookup" => {
+            data(&json!({"issue": org.row_with_parent(held)}))
+        }
         Some(held) => data(&json!({"issue": org.detail(held)})),
         None => status(
             StatusCode::OK,

@@ -11,6 +11,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+mod kept_files;
 mod world;
 
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -4,6 +4,7 @@ mod assets;
 mod cache;
 pub(crate) mod call;
 mod close_out;
+mod closing;
 mod comments;
 pub(crate) mod connect;
 pub(crate) mod control;

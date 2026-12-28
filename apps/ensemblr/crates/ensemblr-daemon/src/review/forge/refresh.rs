@@ -516,7 +516,7 @@ async fn apply(
 }
 
 /// Records `snapshot` for `workspace` in `shared` and closes out a merge that
-/// the log recorded open.
+/// the log recorded open, with the description this read shows.
 fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     let (linked, mut recorded) = shared.review.records.read(workspace, |state| {
         state.pr.as_ref().map_or((false, None), |record| {
@@ -548,8 +548,16 @@ fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     });
     if due {
         let shared = Arc::clone(shared);
+        let description = snapshot.body.clone();
         shared.tasks.clone().spawn(async move {
-            merge::close_out(&shared, workspace, number, MergeOrigin::Observed).await;
+            merge::close_out(
+                &shared,
+                workspace,
+                number,
+                description,
+                MergeOrigin::Observed,
+            )
+            .await;
         });
     }
 }

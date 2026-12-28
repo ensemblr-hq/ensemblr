@@ -113,7 +113,7 @@ shell-down-stopped = El servicio en segundo plano de Ensemblr se detuvo al inici
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr no pudo ejecutarlo. Comprueba que esté instalado y vuelve a intentarlo.
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = El servicio en segundo plano no usará esta carpeta. Pertenece a otro canal de Ensemblr, a Ensemblr 0.2 o a Concierge.
+shell-down-forbidden-place = El servicio en segundo plano no usará esta carpeta. Pertenece a otra aplicación, como Concierge.
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = Otro archivo ocupa la ruta del socket del servicio en segundo plano.
 # What to do when something else sits where the daemon's socket goes.
