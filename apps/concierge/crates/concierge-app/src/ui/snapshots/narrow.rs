@@ -13,7 +13,7 @@ use ensemblr_lang::Language;
 
 use concierge_client::{Author, EntryKind, TaskInfo, TaskListEvent, TaskStatus, Update};
 use concierge_core::{ConnectorSetting, Harness};
-use gpui::{px, size};
+use gpui::{Entity, HeadlessAppContext, px, size};
 use gpui_component::ThemeMode;
 
 use super::automation_fixtures::runs;
@@ -25,6 +25,7 @@ use super::{
 use crate::model::automations::tabs::AutomationTab;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::TaskFeed;
+use crate::ui::main_window::MainWindow;
 
 /// The main window's least width, as `app.rs` opens it.
 const LEAST_WIDTH: f32 = crate::app::MIN_SIZE.0;
@@ -48,6 +49,8 @@ struct Scene {
     /// The notice for an AppImage that couldn't install itself, its reason
     /// long.
     install_failed: bool,
+    /// A Folder was dropped on the composer, which says why it can't go.
+    folder_refused: bool,
 }
 
 impl Scene {
@@ -60,6 +63,7 @@ impl Scene {
             long: false,
             open_sidebar: false,
             install_failed: false,
+            folder_refused: false,
         }
     }
 }
@@ -99,6 +103,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     let (main, window) = open_main_window(&mut cx, &app, size(px(scene.width), px(640.)), mode);
     show_the_open_task(&main, &mut cx);
+    if scene.folder_refused {
+        refuse_a_folder(&main, &mut cx);
+    }
     if scene.open_sidebar {
         cx.update(|cx| app.update(cx, AppState::toggle_sidebar));
     }
@@ -152,6 +159,18 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.run_until_parked();
     let image = cx.capture_screenshot(window).unwrap();
     super::save(&image, path);
+}
+
+/// Drops a folder on the composer of `main`'s Task through `cx`, so that the
+/// composer says why it can't go with a message.
+fn refuse_a_folder(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
+    let folder = super::fixture_dir("Invoices/2026-03");
+    cx.update(|cx| {
+        let task = main.read(cx).task_view().unwrap().read(cx);
+        let state = task.composer().read(cx).state().clone();
+        state.update(cx, |state, cx| state.add_attachments(vec![folder], cx));
+    });
+    cx.run_until_parked();
 }
 
 /// Writes the Run history of the first fixture Automation, with a Run in
@@ -233,6 +252,13 @@ pub(super) fn render_the_task_in_narrow_windows() {
                     ..Scene::at(960.)
                 },
                 "narrow-install-failed",
+            ),
+            (
+                Scene {
+                    folder_refused: true,
+                    ..Scene::at(LEAST_WIDTH)
+                },
+                "narrowest-folder-refused",
             ),
         ],
         render,

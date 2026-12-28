@@ -51,7 +51,7 @@ fn composer(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Compos
 }
 
 #[gpui::test]
-fn a_problem_wraps_inside_the_narrowest_composer_in_every_language(cx: &mut TestAppContext) {
+fn a_problem_wraps_inside_a_narrow_composer_in_every_language(cx: &mut TestAppContext) {
     let _language = ensemblr_lang::serial();
     let (app, _dictation, _models, _runtime) = app(cx);
     let id = TASK.parse::<TaskId>().unwrap();
