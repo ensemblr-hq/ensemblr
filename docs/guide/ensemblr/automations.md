@@ -219,7 +219,7 @@ The block also has to be on and unchanged, on the Machine that runs automations.
 
 ![The Add an issue pickup dialog](images/automations-add-pickup.png)
 
-The dialog asks for a **Name** (only when adding), the **Ready status**, **Ready label** or **Ready status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **Take ready issues together**.
+The dialog asks for a **Name** (only when adding), the **Ready status**, **Ready label** or **Ready status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **Take ready issues together**. **Choose** lists only open statuses. When a tracker has none with the name you saved, a line under the field says so, as in **Linear has no open status with this name.**
 
 ![The Edit dialog of a pickup with Take ready issues together on](images/automations-edit-pickup.png)
 
