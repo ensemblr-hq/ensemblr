@@ -532,7 +532,7 @@ mod tests {
         let shared = share(&[file.display().to_string()], None);
         assert_eq!(shared.files(), [file]);
         assert_eq!(shared.text(), "");
-        assert!(shared.links().is_empty());
+        assert_eq!(shared.links(), [] as [String; 0]);
     }
 
     #[test]
