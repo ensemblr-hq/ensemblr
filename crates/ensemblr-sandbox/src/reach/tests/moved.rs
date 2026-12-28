@@ -76,6 +76,8 @@ fn a_moved_home_is_out_of_the_other_harnesses_reach() {
     }
 }
 
+/// An edit may be denied by a rule for a directory above the home: below
+/// Home access nothing there is writable.
 #[test]
 fn claude_codes_file_tools_are_denied_a_moved_codex_home() {
     let home = Fixture::new(&[".config/moved/auth.json"]);
@@ -86,8 +88,6 @@ fn claude_codes_file_tools_are_denied_a_moved_codex_home() {
         let settings = claude_settings(&reach(level, &places)).to_string();
 
         for tool in ["Read", "Edit"] {
-            // At Sandboxed and Folder access all of `.config` is read, so
-            // the rule names the home itself; an edit is denied higher up.
             let denied = moved
                 .ancestors()
                 .take_while(|path| path.starts_with(&home.home))
@@ -97,6 +97,8 @@ fn claude_codes_file_tools_are_denied_a_moved_codex_home() {
     }
 }
 
+/// A Claude Code Task reaches its own moved home as far as it did without
+/// the other Harness.
 #[test]
 fn a_task_keeps_its_home_when_another_harness_shares_it_or_is_around_it() {
     let home = Fixture::new(&["agents/auth.json", "agents/own/auth.json"]);
@@ -122,8 +124,6 @@ fn a_task_keeps_its_home_when_another_harness_shares_it_or_is_around_it() {
             );
             assert_eq!(home.shown(&reach(level, &pi), login), Show::Read);
         }
-        // A Claude Code Task reaches its own moved home as far as it did
-        // without the other Harness.
         for level in BELOW_FULL {
             let alone = home.moved_places(Harness::ClaudeCode, Some(own.clone()), None);
             let shared =
@@ -172,6 +172,7 @@ fn the_default_homes_stay_hidden_when_a_variable_points_elsewhere() {
     }
 }
 
+/// Only the other Harnesses' variables are set, never the Task's own.
 #[test]
 fn a_home_that_is_relative_missing_or_holds_the_home_directory_changes_nothing() {
     let home = Fixture::new(&[".codex/auth.json", ".claude/settings.json", "Documents/x"]);
@@ -193,7 +194,6 @@ fn a_home_that_is_relative_missing_or_holds_the_home_directory_changes_nothing()
             Path::new("/").to_owned(),
         ] {
             for level in BELOW_FULL {
-                // A Task's own home isn't the point here.
                 let claude = (harness != Harness::ClaudeCode).then(|| value.clone());
                 let codex = (harness != Harness::Codex).then(|| value.clone());
                 let moved = home.moved_places(harness, claude, codex);

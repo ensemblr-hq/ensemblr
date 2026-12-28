@@ -10,6 +10,7 @@ use crate::config::{Config, ServerException};
 use crate::places::Places;
 use crate::reach::Reach;
 
+/// A Claude Code Task's places under `home`, with one Folder.
 fn places(home: &Path) -> Places {
     Places {
         home: home.to_owned(),

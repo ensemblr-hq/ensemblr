@@ -140,6 +140,8 @@ impl World {
         })
     }
 
+    /// The places of a Claude Code Task in this world, with the Folders
+    /// `Taxes` and `Worktree`.
     pub(crate) fn places(&self) -> Places {
         let tests = env::current_exe().unwrap().parent().unwrap().to_owned();
         Places {

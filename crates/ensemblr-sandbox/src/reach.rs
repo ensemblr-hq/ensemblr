@@ -174,6 +174,9 @@ impl Reach {
         matches!(self.shown.get(path), Show::Read | Show::Write | Show::Cache)
     }
 
+    /// The reach of a sandbox for a Task in `places` at `level`, with the
+    /// MCP servers' exceptions of `config`. Its rules go on in an order
+    /// where a later one for the same path wins.
     fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
         let mut builder = Builder::new(&places.home);
         builder.system();

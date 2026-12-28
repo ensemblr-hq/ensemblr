@@ -23,6 +23,7 @@ fn world() -> (tempfile::TempDir, PathBuf) {
     (root, home)
 }
 
+/// A Claude Code Task's places under `home`, with one Folder.
 fn places(home: &Path) -> Places {
     Places {
         home: home.to_owned(),

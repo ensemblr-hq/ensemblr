@@ -52,6 +52,8 @@ impl Fixture {
         Reach::new(level, &self.places(session, folders), &Config::default()).unwrap()
     }
 
+    /// A Claude Code Task's places in the fixture, resuming `session`, with
+    /// `folders`.
     fn places(&self, session: Option<&str>, folders: Vec<PathBuf>) -> Places {
         Places {
             home: self.home.clone(),
