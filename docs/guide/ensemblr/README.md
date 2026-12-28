@@ -77,13 +77,13 @@ To install with Homebrew instead:
 brew install --cask ensemblr-hq/tap/ensemblr
 ```
 
-The cask installs the app and the GitHub CLI, `gh`. The app updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version, which is how an Ensemblr 0.2 install reaches 0.3.0. `brew upgrade --cask ensemblr` is the command that moves a 0.2.6 install to 0.3.0. `--greedy` also checks auto-updating casks, but it won't upgrade a copy whose recorded version equals the tap's.
+The cask installs the app and the GitHub CLI, `gh`. The app updates itself, so the cask is marked `auto_updates true`: a plain `brew upgrade` skips a copy that is already current but still replaces one older than the tap's version. `--greedy` also checks auto-updating casks, but it won't upgrade a copy whose recorded version equals the tap's.
 
 The app starts its bundled daemon on demand. To update by hand, download a newer DMG and replace the app.
 
 ### From Ensemblr 0.2
 
-If you used Ensemblr 0.2, an installed copy can add its Projects, Workspaces and resumable Sessions on macOS and Linux. Quit 0.2 before applying the review. If you dismissed the first-launch offer, open **Move from Ensemblr 0.2…** from the app menu or command palette. See [Environments](environments.md).
+Ensemblr no longer moves anything over from 0.2. Install the current version and add your Projects by hand.
 
 ## Before you start
 
@@ -236,7 +236,7 @@ Closing the window leaves Ensemblr running in the tray, and the first time it do
 | [GitLab](gitlab.md) | Opening a GitLab project, signing in with `glab`, self-managed hosts and the `git.forge` setting, merge requests, merge methods and what is unknown on older servers. |
 | [Integrations](integrations.md) | GitHub, Linear, Infisical, other trackers and the Ensemblr Bridge with Concierge. |
 | [Settings](settings.md) | Every Settings section, appearance, languages, keyboard shortcuts, the command palette, setup checks and fixes, the tray. |
-| [Environments](environments.md) | Machines, Environments, the Fleet, Channels, workspace sync and the cutover from Ensemblr 0.2. |
+| [Environments](environments.md) | Machines, Environments, the Fleet, Channels and workspace sync. |
 | [Command-line client](cli.md) | The `ensemblr` command. |
 
 ## See also

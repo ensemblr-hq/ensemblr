@@ -93,7 +93,6 @@ Address: "Sie". Buttons and menu items: infinitive or noun ("Speichern", "Einste
 | Linked issue | Verknüpftes Issue | |
 | Secrets link | Secrets-Verknüpfung | |
 | Control layer | Steuerungsebene | |
-| Cutover plan | Umstiegsplan | |
 | Close-out | Abschluss | |
 | Restart | Neustart | |
 | Failure detail | Fehlerdetails | |

@@ -75,7 +75,6 @@
 | Channel | 發佈管道 | Ensemblr release channel |
 | Environment | 環境 | |
 | Fleet | 裝置群組 | |
-| Cutover plan | 切換計畫 | |
 | Workspace | 工作區 | |
 | Root worktree | 根工作樹 | |
 | Child worktree | 子工作樹 | |
