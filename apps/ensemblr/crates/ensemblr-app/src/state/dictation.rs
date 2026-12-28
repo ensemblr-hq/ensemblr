@@ -13,11 +13,13 @@
 
 use std::time::Duration;
 
-use ensemblr_client::{Client, ClientError, DictationStatus, SpeechModel, SpeechModelId};
+use ensemblr_client::{ClientError, DictationStatus, SpeechModel, SpeechModelId};
 use ensemblr_dictation::{Capture, Dictation, DictationError};
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global, Task};
 use tokio::sync::oneshot;
+
+mod daemon;
 
 use crate::model::dictation::{Recovery, Trouble, recovery};
 use crate::runtime::Io;
@@ -25,9 +27,6 @@ use crate::state::app::AppState;
 
 /// How often a recording's level and time are read again.
 const TICK: Duration = Duration::from_millis(50);
-
-/// How often a running download's progress is asked again.
-const POLL: Duration = Duration::from_millis(250);
 
 /// The app's one dictation.
 struct DictationGlobal(Entity<DictationModel>);
@@ -59,6 +58,8 @@ pub(crate) fn dictation(cx: &App) -> Option<Entity<DictationModel>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Step {
     Download,
+    /// A download that first deletes the unreadable model.
+    Replace,
     Record,
 }
 
@@ -320,7 +321,7 @@ impl DictationModel {
     /// `owner`'s microphone button: starts a dictation, finishes the
     /// recording under way, or stops the microphone starting. A download
     /// whose composer closed becomes `owner`'s; a transcription whose
-    /// composer closed is nobody's, so its words aren't adopted. Does
+    /// composer closed stays nobody's: `owner` doesn't adopt its words. Does
     /// nothing while another composer's dictation is going on.
     pub(crate) fn toggle(&mut self, owner: EntityId, cx: &mut Context<'_, Self>) {
         if !self.answers_to(owner) {
@@ -339,7 +340,6 @@ impl DictationModel {
                     cx.notify();
                 }
             }
-            // The words belong to the composer that closed; nobody adopts them.
             Phase::Transcribing => {}
         }
     }
@@ -356,7 +356,8 @@ impl DictationModel {
     }
 
     /// Begins a dictation on the preferred model: records once it is on
-    /// disk, and asks to download it first.
+    /// disk, and asks to download it first. Where the daemon hasn't said yet,
+    /// asks it, then begins.
     fn begin(&mut self, cx: &mut Context<'_, Self>) {
         self.attempt += 1;
         self.model = self.app.read(cx).chat().preferences.speech_model;
@@ -376,7 +377,6 @@ impl DictationModel {
                 self.hold.phase = Phase::Confirming;
                 cx.notify();
             }
-            // The daemon hasn't said yet: ask it, then begin.
             None => {
                 let attempt = self.attempt;
                 self.ask(
@@ -398,19 +398,11 @@ impl DictationModel {
         self.await_download(false, cx);
     }
 
-    /// Downloads `model`, from Settings.
-    pub(crate) fn download_model(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
-        self.ask(
-            move |client| async move { client.download_speech_model(model).await },
-            |_, _, _| {},
-            cx,
-        );
-    }
-
     /// Has the dictation wait for its model's download, and asks the daemon
     /// for it, deleting the model first when `replace` is set. Once that is
     /// answered a status moves the dictation, the last one first; a failed
-    /// request says so, unless the model downloads anyway.
+    /// request says so, unless the model downloads anyway, and trying that
+    /// again replaces the model again.
     fn await_download(&mut self, replace: bool, cx: &mut Context<'_, Self>) {
         let (model, attempt) = (self.model, self.attempt);
         self.hold.phase = Phase::Downloading { answered: false };
@@ -432,7 +424,14 @@ impl DictationModel {
                 let downloads = matches!(this.model_state(), Some(SpeechModel::Downloading { .. }));
                 match this.status {
                     Some(status) if ok || downloads => this.received(status, cx),
-                    _ => this.fail(Trouble::Unreachable, Step::Download, cx),
+                    _ => {
+                        let step = if replace {
+                            Step::Replace
+                        } else {
+                            Step::Download
+                        };
+                        this.fail(Trouble::Unreachable, step, cx);
+                    }
                 }
             },
             cx,
@@ -445,75 +444,6 @@ impl DictationModel {
             self.go_idle(cx);
         }
         self.cancel_model(self.model, cx);
-    }
-
-    /// Stops `model`'s download; what arrived is kept for the next one.
-    pub(crate) fn cancel_model(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
-        self.ask(
-            move |client| async move { client.cancel_speech_model_download(model).await },
-            |_, _, _| {},
-            cx,
-        );
-    }
-
-    /// Deletes `model`, from Settings.
-    pub(crate) fn remove(&mut self, model: SpeechModelId, cx: &mut Context<'_, Self>) {
-        self.ask(
-            move |client| async move { client.remove_speech_model(model).await },
-            |_, _, _| {},
-            cx,
-        );
-    }
-
-    /// Asks the daemon where the models are, as Settings opens.
-    pub(crate) fn refresh(&mut self, cx: &mut Context<'_, Self>) {
-        self.ask(
-            |client| async move { client.dictation_status().await },
-            |_, _, _| {},
-            cx,
-        );
-    }
-
-    /// Runs `request` on the daemon once the request before it is answered or
-    /// failed, so the daemon sees them, and the app takes the answers, in the
-    /// order they were asked. Keeps the status it answers, runs `then` with
-    /// whether it succeeded and follows any download; with no daemon to ask,
-    /// runs `then` at once.
-    fn ask<F>(
-        &mut self,
-        request: impl FnOnce(Client) -> F + 'static,
-        then: impl FnOnce(&mut Self, bool, &mut Context<'_, Self>) + 'static,
-        cx: &mut Context<'_, Self>,
-    ) where
-        F: Future<Output = Result<DictationStatus, ClientError>> + Send + 'static,
-    {
-        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
-        else {
-            then(self, false, cx);
-            return;
-        };
-        let before = self.last_request.take();
-        let (turn, next) = oneshot::channel();
-        self.last_request = Some(next);
-        cx.spawn(async move |this, cx| {
-            if let Some(before) = before {
-                // A dropped sender is how the one before says it is done.
-                let _done = before.await;
-            }
-            let answered = io.run(request(client)).await;
-            let _gone = this.update(cx, |this, cx| {
-                let ok = matches!(answered, Some(Ok(_)));
-                match answered {
-                    Some(Ok(status)) => this.received(status, cx),
-                    Some(Err(error)) => tracing::warn!(%error, "dictation's request failed"),
-                    None => {}
-                }
-                then(this, ok, cx);
-                this.watch(cx);
-            });
-            drop(turn);
-        })
-        .detach();
     }
 
     /// Takes the daemon's `status`, and moves on a dictation waiting on its
@@ -534,31 +464,6 @@ impl DictationModel {
         if changed {
             cx.notify();
         }
-    }
-
-    /// Asks the daemon again every [`POLL`] while a model downloads, so
-    /// the composer and Settings follow it.
-    fn watch(&mut self, cx: &mut Context<'_, Self>) {
-        let downloading = |status: &DictationStatus| {
-            status
-                .models
-                .iter()
-                .any(|model| matches!(model.state, SpeechModel::Downloading { .. }))
-        };
-        if !self.status.as_ref().is_some_and(downloading) {
-            self.polling = None;
-            return;
-        }
-        if self.polling.is_some() {
-            return;
-        }
-        self.polling = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(POLL).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.polling = None;
-                this.refresh(cx);
-            });
-        }));
     }
 
     /// Starts a new recording, named `Ensemblr`: enters the starting phase,
@@ -683,17 +588,17 @@ impl DictationModel {
             return;
         };
         match (recovery, step) {
-            (Recovery::Redownload, _) => self.await_download(true, cx),
+            (Recovery::Redownload, _) | (_, Step::Replace) => self.await_download(true, cx),
             (_, Step::Download) => self.download(cx),
             (_, Step::Record) => self.begin(cx),
         }
     }
 
     /// The dictation failed on `trouble` while doing `step`: shows what the
-    /// user can do about it.
+    /// user can do about it. With the composer that asked gone, there is no
+    /// one to ask about a download, so dictation goes idle.
     fn fail(&mut self, trouble: Trouble, step: Step, cx: &mut Context<'_, Self>) {
-        self.attempt += 1;
-        self.hold.ticking = None;
+        self.end_attempt();
         let recovery = recovery(trouble);
         self.hold.phase = match recovery {
             Recovery::Hide => {
@@ -708,7 +613,6 @@ impl DictationModel {
                 step,
             },
         };
-        // With the composer that asked gone, there is no one to ask.
         if self.hold.owner.is_none() && matches!(self.hold.phase, Phase::Confirming) {
             self.hold.phase = Phase::Idle;
         }
@@ -717,9 +621,15 @@ impl DictationModel {
 
     /// Ends what is going on.
     fn go_idle(&mut self, cx: &mut Context<'_, Self>) {
+        self.end_attempt();
+        cx.notify();
+    }
+
+    /// Makes what waits on the dictation so far stale, and leaves it idle
+    /// with its timer stopped.
+    fn end_attempt(&mut self) {
         self.attempt += 1;
         self.hold.go_idle();
-        cx.notify();
     }
 
     /// Reads the recording again every [`TICK`] while one runs, so the

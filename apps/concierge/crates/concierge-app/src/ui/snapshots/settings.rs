@@ -626,11 +626,8 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     };
     crate::open_at_login::scene::SHOWN.set(Some(login));
     let (mut cx, app, runtime) = headless_app();
-    let speech_models = std::env::temp_dir().join("concierge-snapshot-models");
     cx.update(|cx| {
-        if matches!(scene, Scene::GeneralDictation) {
-            crate::state::dictation::install(&speech_models, cx);
-        }
+        install_dictation(scene, cx);
         shortcuts::start(None, key_binding, cx);
         app.update(cx, |app, cx| {
             app.grants_checked(grants(), cx);
@@ -706,6 +703,15 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     });
     open_dialogs(scene, &mut cx, &app, &settings, window);
     super::surfaces::Opened::new(cx, app, main, window, runtime)
+}
+
+/// Sets dictation up in `cx` for `scene` where it shows the speech model's
+/// row.
+fn install_dictation(scene: Scene, cx: &mut gpui::App) {
+    if matches!(scene, Scene::GeneralDictation) {
+        let speech_models = std::env::temp_dir().join("concierge-snapshot-models");
+        crate::state::dictation::install(&speech_models, cx);
+    }
 }
 
 /// What the speech model row is doing in a shot.

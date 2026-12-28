@@ -523,7 +523,6 @@ fn downloading_again_after_a_new_pick_replaces_the_file_that_failed(cx: &mut Tes
     let progress = download(&dictation, cx).expect("downloads, rather than records");
     let cohere = Model::of(SpeechModelId::CohereTranscribe2Nano);
     assert_eq!(size(&dictation, cx), cohere.size);
-    // Cancelled before the old file is gone, so nothing reaches the network.
     dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
     assert!(progress.cancelled.load(Ordering::Relaxed));
     cx.run_until_parked();

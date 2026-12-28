@@ -506,7 +506,9 @@ impl DictationModel {
 
     /// Does again what failed: downloads again, or records again. An
     /// unreadable model is replaced even after another one was picked; every
-    /// other retry then starts over on the picked one. `cx` runs the work.
+    /// other retry then starts over on the picked one. A replacement shows its
+    /// download at once, so a second press finds no failure to retry while
+    /// the old model is removed. `cx` runs the work.
     pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
         let Phase::Failed { recovery, step, .. } = self.hold.phase else {
             return;
@@ -517,8 +519,6 @@ impl DictationModel {
         }
         match (recovery, step) {
             (Recovery::Redownload, _) => {
-                // The download shows at once, so a second press finds no
-                // failure to retry while the old model is removed.
                 let progress = self.downloading(cx);
                 let model = self.dictation.model_path().to_path_buf();
                 let removed = cx.background_spawn(async move { std::fs::remove_file(model) });

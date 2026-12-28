@@ -737,3 +737,86 @@ fn a_press_after_a_change_of_setting_uses_the_new_model_at_once(cx: &mut TestApp
     });
     drop(release);
 }
+
+#[gpui::test]
+fn trying_again_after_a_removal_failed_removes_the_model_again(cx: &mut TestAppContext) {
+    let removals = AtomicUsize::new(0);
+    let fake = daemon(move |request| {
+        if request["dictation"] == "remove" && removals.fetch_add(1, Ordering::SeqCst) == 0 {
+            json!({"err": {"code": "dictation", "problem": "storage"}})
+        } else {
+            answered(both(SpeechModel::Ready, SpeechModel::Missing))
+        }
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    wait_until(cx, |cx| held(&dictation, cx).is_some());
+    let (one, _) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        let ready = both(SpeechModel::Ready, SpeechModel::Missing);
+        d.stage(Phase::Transcribing, Some(one), Some(ready), cx);
+        let problem = DictationProblem::ModelUnreadable;
+        d.transcribed(
+            Some(Err(ClientError::Daemon(Failure::Dictation { problem }))),
+            cx,
+        );
+        d.retry(cx);
+    });
+    wait_until(cx, |cx| {
+        dictation.read_with(cx, |d, _| {
+            matches!(
+                d.phase(),
+                Phase::Failed {
+                    recovery: Recovery::Retry,
+                    ..
+                }
+            )
+        })
+    });
+
+    dictation.update(cx, DictationModel::retry);
+    wait_until(cx, |_| !sent(&fake, "download").is_empty());
+
+    assert_eq!(sent(&fake, "remove").len(), 2);
+}
+
+#[gpui::test]
+fn several_requests_asked_at_once_reach_the_daemon_one_at_a_time(cx: &mut TestAppContext) {
+    let (release, held_answer) = gate();
+    let open = AtomicUsize::new(0);
+    let entered = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let (count, highest) = (Arc::clone(&entered), Arc::clone(&most));
+    let fake = daemon(move |request| {
+        if request["dictation"] == "prepare" {
+            return done();
+        }
+        count.fetch_add(1, Ordering::SeqCst);
+        highest.fetch_max(open.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        held_answer();
+        open.fetch_sub(1, Ordering::SeqCst);
+        answered(both(SpeechModel::Ready, SpeechModel::Missing))
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    dictation.update(cx, |d, cx| {
+        d.refresh(cx);
+        d.download_model(WHISPER, cx);
+        d.cancel_model(WHISPER, cx);
+        d.remove(WHISPER, cx);
+    });
+    cx.run_until_parked();
+    dictation.update(cx, |d, cx| d.prepare(cx));
+    let asks = || {
+        let all = fake.requests("dictation").into_iter();
+        all.filter(|request| request["dictation"] != "prepare")
+            .count()
+    };
+    wait_until(cx, |_| {
+        !sent(&fake, "prepare").is_empty() && entered.load(Ordering::SeqCst) == asks()
+    });
+    assert_eq!(most.load(Ordering::SeqCst), 1);
+
+    drop(release);
+    wait_until(cx, |_| !sent(&fake, "remove").is_empty());
+
+    assert_eq!(most.load(Ordering::SeqCst), 1);
+}
