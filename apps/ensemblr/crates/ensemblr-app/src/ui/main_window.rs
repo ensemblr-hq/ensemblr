@@ -179,6 +179,7 @@ impl MainWindow {
         focus.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
+            crate::ui::control::ask::follow(window, cx),
             crate::ui::integrations::linear::script::ask_when_refused(&app, window, cx),
             cx.observe(&layout, |_, _, cx| cx.notify()),
             cx.observe(&review, {
@@ -610,7 +611,7 @@ impl Render for MainWindow {
         let root = integrations_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::updates::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
-        let root = crate::command::fixes::attach(root, &ctx);
+        let root = crate::command::fixes::attach(root, &ctx, &self.layout);
         let root =
             crate::command::worktrees::attach(root, &ctx, &self.app, &self.review, &self.chat);
         let root = handlers::on(

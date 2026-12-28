@@ -17,6 +17,7 @@ use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::{EnvironmentId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use crate::state::app::AppState;
 use crate::state::review::follow::retried;
@@ -45,7 +46,9 @@ pub(crate) struct Confirmations {
     /// the daemon says it no longer waits.
     answering: Option<ConfirmationId>,
     /// The last answer didn't reach the daemon.
-    failed: bool,
+    failed: Option<ConfirmationId>,
+    /// Told how the answer on its way ended.
+    waiter: Option<oneshot::Sender<bool>>,
     app: Option<Entity<AppState>>,
     /// The feed followed for each source.
     follows: BTreeMap<Source, Task<()>>,
@@ -67,7 +70,8 @@ impl Confirmations {
             pending: Vec::new(),
             by_source: BTreeMap::new(),
             answering: None,
-            failed: false,
+            failed: None,
+            waiter: None,
             app: None,
             follows: BTreeMap::new(),
             sending: None,
@@ -112,6 +116,18 @@ impl Confirmations {
         confirmations
     }
 
+    /// Leaves the answer to `confirmation` not to have reached the daemon: the
+    /// snapshots' way to show that on the card, with `cx` drawing it again.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn answer_failed(
+        &mut self,
+        confirmation: ConfirmationId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.failed = Some(confirmation);
+        cx.notify();
+    }
+
     /// Every confirmation waiting, oldest first.
     pub(crate) fn pending(&self) -> &[PendingConfirmation] {
         &self.pending
@@ -122,9 +138,14 @@ impl Confirmations {
         self.answering.is_some()
     }
 
-    /// Whether the last answer didn't reach the daemon.
-    pub(crate) const fn failed(&self) -> bool {
-        self.failed
+    /// Whether the answer to `confirmation` is the one on its way.
+    pub(crate) fn sending(&self, confirmation: ConfirmationId) -> bool {
+        self.answering == Some(confirmation)
+    }
+
+    /// Whether the last answer to `confirmation` didn't reach the daemon.
+    pub(crate) fn failed(&self, confirmation: ConfirmationId) -> bool {
+        self.failed == Some(confirmation)
     }
 
     /// Every answer given, for the tests.
@@ -237,7 +258,7 @@ impl Confirmations {
             .is_some_and(|id| !pending.iter().any(|held| held.id == id))
         {
             self.answering = None;
-            self.failed = false;
+            self.failed = None;
             cx.notify();
         }
         if pending != self.pending {
@@ -292,7 +313,7 @@ impl Confirmations {
             return;
         }
         self.answering = Some(confirmation);
-        self.failed = false;
+        self.failed = None;
         #[cfg(test)]
         self.sent.push((confirmation, approve));
         let io = self.app.as_ref().and_then(|app| app.read(cx).io().cloned());
@@ -309,16 +330,33 @@ impl Confirmations {
         cx.notify();
     }
 
+    /// How the answer on its way ends: `true` once the daemon has it. The
+    /// sender is dropped, which reads as `false`, if it ends another way.
+    pub(crate) fn settled(&mut self) -> oneshot::Receiver<bool> {
+        let (sender, receiver) = oneshot::channel();
+        self.waiter = Some(sender);
+        receiver
+    }
+
+    /// The answer on its way ends without reaching the daemon, as the tests
+    /// have no daemon to refuse it.
+    #[cfg(test)]
+    pub(crate) fn fail(&mut self, cx: &mut Context<'_, Self>) {
+        self.answered(Some(&Err(ClientError::Disconnected)), cx);
+    }
+
     /// The answer's outcome: on a failure the confirmation still waits, and
     /// the card offers it again.
     fn answered(&mut self, outcome: Option<&Result<(), ClientError>>, cx: &mut Context<'_, Self>) {
         self.sending = None;
+        if let Some(waiter) = self.waiter.take() {
+            let _nobody_waits = waiter.send(matches!(outcome, Some(Ok(()))));
+        }
         if !matches!(outcome, Some(Ok(()))) {
             if let Some(Err(error)) = outcome {
                 tracing::warn!(%error, "the daemon refused the confirmation's answer");
             }
-            self.answering = None;
-            self.failed = true;
+            self.failed = self.answering.take();
         }
         cx.notify();
     }
@@ -396,10 +434,11 @@ mod tests {
     use super::Confirmations;
     use crate::state::fake_daemon::{read_frame, serve_subscribe, write_frame};
 
+    /// Confirmation `n`, for a control write.
     fn pending(n: u128) -> PendingConfirmation {
         PendingConfirmation {
             id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(n)),
-            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(n)),
+            workspace: Some(WorkspaceId::from_uuid(uuid::Uuid::from_u128(n))),
             session: None,
             kind: ConfirmationKind::ControlWrite {
                 op: "setWorkspaceStatus".to_owned(),

@@ -29,7 +29,7 @@ use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
-use crate::ui::review::agents::dialogs::{Pick, confirm_discard};
+use crate::ui::review::agents::dialogs::{Choice, Pick, act, confirm_discard};
 
 /// Every scene of this part.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -45,6 +45,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("board-worktrees", board_worktrees),
         scene("timeline-worktree-cards", timeline_cards),
         scene("worktree-discard-confirm", discard_confirm),
+        scene("worktree-merge-confirm", merge_confirm),
     ]
 }
 
@@ -130,6 +131,26 @@ fn discard_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     };
     window.defer(cx, move |window, cx| {
         confirm_discard(review, workspace_id(SELECTED), &pick, window, cx);
+    });
+    main.into()
+}
+
+/// The question before a child worktree is merged back, over the crowded
+/// window, drawn with `chrome` in `window` and built with `cx`.
+fn merge_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded_with_children());
+    let layout = cx.new(|_| Layout::in_memory());
+    let state = app.clone();
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    let review = main.read(cx).review().clone();
+    let pick = Pick {
+        id: child(2, "Docs", 0).id,
+        name: "Docs".to_owned(),
+        branch: "you/fix-the-login-redirect--docs".to_owned(),
+    };
+    window.defer(cx, move |window, cx| {
+        let at = (&state, &review);
+        act(Choice::Merge, at, workspace_id(SELECTED), &pick, window, cx);
     });
     main.into()
 }

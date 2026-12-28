@@ -152,6 +152,12 @@ connectors-ensemblr-bridge-label = Сообщения из Ensemblr приход
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Сообщения агентов Ensemblr приходят в задачу, которая запустила или последней направляла дерево сессий агента. Задача Bridge получает только остальные, когда свободна, и начинает свой следующий ход.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = Коннектор Ensemblr выключен для этой задачи, поэтому она не получает сообщения. Пока вы его не включите, они становятся уведомлениями в Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr запрашивает подтверждение. Откройте Ensemblr, чтобы ответить.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Сообщения агентов Ensemblr приходят в задачу, которая запустила или последней направляла дерево сессий агента. Без задачи Bridge сообщение, которое никто не принял, сохраняется в Ensemblr как уведомление.
 
@@ -231,6 +237,9 @@ connectors-links-not-here = Нет на этом компьютере
 connectors-links-from-project = Связан проектом этой задачи. Измените это там.
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = Из проекта
+
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Задача и проект
 # Shown when nothing is linked.
 connectors-links-no-links = Свяжите проект Ensemblr, чтобы использовать его.
 # Shown when Ensemblr has no Projects.
@@ -254,6 +263,12 @@ connectors-links-no-match = Других подходящих проектов E
 connectors-links-unlink = Отвязать
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Отвязать { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Убрать ссылку задачи. Ссылка проекта останется.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Убрать ссылку этой задачи на { $name }
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->
     [one] Ещё { $count }. Начните вводить, чтобы найти.

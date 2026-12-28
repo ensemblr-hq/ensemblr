@@ -146,6 +146,12 @@ connectors-ensemblr-bridge-label = 将 Ensemblr 消息发送到
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Ensemblr 智能体的消息会发给启动过或最近操控过该智能体会话树的任务。Bridge 任务只接收其余的消息，在空闲时接收，并启动下一轮。
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = 此任务已关闭 Ensemblr 连接器，因此不会收到消息。在您开启之前，这些消息会成为 Ensemblr 中的通知。
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr 正在请求确认。请打开 Ensemblr 回应。
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Ensemblr 智能体的消息会发给启动过或最近操控过该智能体会话树的任务。没有 Bridge 任务时，无人接收的消息会作为通知保存在 Ensemblr 中。
 
@@ -240,6 +246,9 @@ connectors-links-from-project = 由此任务所属项目关联。请前往该项
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = 来自项目
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = 任务和项目
+
 # Shown when nothing is linked.
 connectors-links-no-links = 关联一个 Ensemblr 项目后即可使用。
 
@@ -272,6 +281,12 @@ connectors-links-unlink = 取消关联
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = 取消关联 { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = 移除任务的关联。项目的关联将保留。
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = 移除此任务与 { $name } 的关联
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = 还有 { $count } 项。输入名称查找。

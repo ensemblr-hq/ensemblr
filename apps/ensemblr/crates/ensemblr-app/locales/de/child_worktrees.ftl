@@ -50,6 +50,12 @@ child-worktrees-picker-tip = Worktree wählen, dessen Dateien und Änderungen an
 child-worktrees-picker-root = Haupt
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = { $name } verwerfen?
+
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = { $name } zurückführen?
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = Ensemblr entfernt nach dem Merge den Child-Worktree. Von Git ignorierte Dateien darin, etwa .env, werden gelöscht. .context bleibt im Workspace erhalten.
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = { $count } voraus
 # A mark's drift, one part: commits the child is behind the root.

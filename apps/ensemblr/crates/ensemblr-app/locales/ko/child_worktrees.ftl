@@ -76,6 +76,12 @@ child-worktrees-picker-root = 루트
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = { $name } 워크트리를 폐기할까요?
 
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = { $name } 워크트리를 루트에 병합할까요?
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = 병합한 뒤 Ensemblr가 하위 워크트리를 제거해요. 그 안에서 Git이 무시하는 파일(.env 등)은 삭제돼요. .context는 워크스페이스에 남아요.
+
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = 커밋 { $count }개 앞섬
 

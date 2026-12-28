@@ -148,6 +148,12 @@ connectors-ensemblr-bridge-label = Messages from Ensemblr go to
 # Under the picker while a Task takes the messages.
 connectors-ensemblr-bridge-hint = Messages from Ensemblr's agents go to the Task that started or last steered the agent's Session tree. The Bridge Task takes only the rest, when it is free, and starts its next turn.
 
+# Under the Bridge Task picker while that Task's Ensemblr Connector is Off.
+connectors-ensemblr-bridge-off = The Ensemblr Connector is Off for this Task, so it gets no messages. Until you turn it on, they become notifications in Ensemblr.
+
+# Above the Composer while Ensemblr waits for the user to confirm a write.
+connectors-ensemblr-confirming = Ensemblr is asking for confirmation. Open Ensemblr to answer.
+
 # Under the picker while no Task takes the messages.
 connectors-ensemblr-no-bridge-hint = Messages from Ensemblr's agents go to the Task that started or last steered the agent's Session tree. With no Bridge Task, a message nobody takes is saved in Ensemblr as a notification.
 
@@ -242,6 +248,9 @@ connectors-links-from-project = Linked by this Task's Project. Change it there.
 # Quiet tag on such a row. Keep it short.
 connectors-links-from-project-note = From the Project
 
+# What a Task's row both it and its Project link says after its name.
+connectors-links-both-note = Task and Project
+
 # Shown when nothing is linked.
 connectors-links-no-links = Link an Ensemblr Project to use it.
 
@@ -274,6 +283,12 @@ connectors-links-unlink = Unlink
 
 # Screen reader label of that button. $name is the Project's name.
 connectors-links-unlink-named = Unlink { $name }
+
+# The tip of the remove button on such a row.
+connectors-links-unlink-own = Remove the Task’s link. The Project’s link will stay.
+
+# The accessible name of that button.
+connectors-links-unlink-own-named = Remove this Task’s link to { $name }
 
 # Under the offered Projects when more match. $count is a number.
 connectors-links-more = { $count ->

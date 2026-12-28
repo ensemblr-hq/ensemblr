@@ -40,8 +40,8 @@ use self::closing::{merge_closing, merge_closing_long, merge_closing_toast};
 pub(super) use self::code::conflict;
 use self::code::{diff_split, diff_toggles, diff_unified, diff_whole, markdown, picture};
 use self::dialogs::{
-    discard, go_to_file, go_to_file_no_match, merge, merge_gitlab, merge_gitlab_queued,
-    merge_preparing, merge_unconnected_kaneo, merge_unconnected_linear,
+    discard, discard_pending, go_to_file, go_to_file_no_match, merge, merge_gitlab,
+    merge_gitlab_queued, merge_preparing, merge_unconnected_kaneo, merge_unconnected_linear,
 };
 use self::panels::{
     agents_working, changes, changes_empty, changes_folders, checks, files, files_empty,
@@ -201,6 +201,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             )
         }),
         scene("review-discard", discard),
+        scene("review-discard-pending", discard_pending),
         scene("review-go-to-file", go_to_file),
         scene("review-go-to-file-no-match", go_to_file_no_match),
     ];

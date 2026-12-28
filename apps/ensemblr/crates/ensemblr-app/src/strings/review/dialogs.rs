@@ -218,6 +218,9 @@ fn base_said(base: &LocalBaseSync) -> Option<String> {
     Some(said.to_owned())
 }
 
+/// The discard dialog's button while it asks what would go.
+pub(crate) const DISCARD: Msg = msg("review-dialogs-discard");
+
 /// The discard dialog's title once it couldn't ask: the daemon is gone.
 pub(crate) const DISCARD_FAILED: Msg = msg("review-dialogs-discard-failed");
 

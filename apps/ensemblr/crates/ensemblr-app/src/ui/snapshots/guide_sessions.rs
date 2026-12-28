@@ -226,7 +226,7 @@ fn confirm_merge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(
                 0x0197_0000_0000_7000_8000_0000_0000_0d01,
             )),
-            workspace: workspace_id(SELECTED),
+            workspace: Some(workspace_id(SELECTED)),
             session: Some(fixtures::session()),
             kind: ConfirmationKind::ControlWrite {
                 op: "mergePullRequest".to_owned(),

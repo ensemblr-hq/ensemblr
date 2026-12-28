@@ -50,9 +50,19 @@ pub(crate) fn missing_note(attached_on: Option<&str>) -> String {
     )
 }
 
-/// The place of `folder` among `places`.
+/// The place of `folder`, as attached, among `places` as the daemon lists them,
+/// Project before Task: the first that has a path on this Machine, else the
+/// first listed, or `None`. A Folder attached to both a Task and its Project is
+/// listed twice, and either copy may be the mapped one.
 pub(crate) fn place_of<'a>(places: &'a [FolderPlace], folder: &Path) -> Option<&'a FolderPlace> {
-    places.iter().find(|place| place.folder == folder)
+    let mut listed = places.iter().filter(|place| place.folder == folder);
+    let first = listed.next()?;
+    Some(
+        std::iter::once(first)
+            .chain(listed)
+            .find(|place| place.here.is_some())
+            .unwrap_or(first),
+    )
 }
 
 /// Whether the mapping of `place` can be forgotten: it is mapped here, and
@@ -60,6 +70,22 @@ pub(crate) fn place_of<'a>(places: &'a [FolderPlace], folder: &Path) -> Option<&
 /// their own choice rather than the Folder itself.
 pub(crate) fn can_forget(place: &FolderPlace) -> bool {
     place.here.is_some() && place.attached_on.is_some()
+}
+
+/// The place a Task reaches `place`'s Folder by, `everywhere` being the places
+/// of both its Project and it: `place` when it has a path here, else a copy of
+/// the same Folder that has one, else `place`.
+pub(crate) fn working_place<'a>(
+    place: &'a FolderPlace,
+    everywhere: &[&'a FolderPlace],
+) -> &'a FolderPlace {
+    if place.here.is_some() {
+        return place;
+    }
+    everywhere
+        .iter()
+        .find(|other| other.folder == place.folder && other.here.is_some())
+        .map_or(place, |other| other)
 }
 
 /// The paths of `folders` on this Machine, in order: where `places` map
@@ -94,22 +120,34 @@ impl Unmapped {
     }
 }
 
-/// The Folders with no path here, among the `places` of each `target`: the
-/// Project's first, then the Task's own, in the order the daemon lists them.
+/// The Folders with no path here, among `sources`, each owner with its places,
+/// Project first, in the order the daemon lists them. A Folder listed by both
+/// is left out when either copy has a path, and named once, against the first
+/// target, when neither has.
 pub(crate) fn unmapped(sources: &[(FolderTarget, &[FolderPlace])]) -> Vec<Unmapped> {
-    sources
+    let mapped: Vec<&Path> = sources
         .iter()
-        .flat_map(|(target, places)| {
-            places
-                .iter()
-                .filter(|place| place.here.is_none())
-                .map(|place| Unmapped {
-                    target: *target,
-                    folder: place.folder.clone(),
-                    attached_on: place.attached_on.clone(),
-                })
-        })
-        .collect()
+        .flat_map(|(_, places)| places.iter())
+        .filter(|place| place.here.is_some())
+        .map(|place| place.folder.as_path())
+        .collect();
+    let mut named = Vec::new();
+    let mut found = Vec::new();
+    for (target, places) in sources {
+        for place in places.iter().filter(|place| place.here.is_none()) {
+            let folder = place.folder.as_path();
+            if mapped.contains(&folder) || named.contains(&folder) {
+                continue;
+            }
+            named.push(folder);
+            found.push(Unmapped {
+                target: *target,
+                folder: place.folder.clone(),
+                attached_on: place.attached_on.clone(),
+            });
+        }
+    }
+    found
 }
 
 /// What the Composer's warning says about `unmapped`: "Receipts isn't on
@@ -140,7 +178,7 @@ mod tests {
 
     use super::{
         Mapping, NOT_HERE, can_forget, mapping, missing_note, place_of, reachable, unmapped,
-        warning,
+        warning, working_place,
     };
 
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
@@ -224,6 +262,37 @@ mod tests {
     }
 
     #[test]
+    fn a_mapped_duplicate_suppresses_the_composer_warning() {
+        let missing = [place("/home/ada/Receipts", None, Some("desktop"))];
+        let here = [place(
+            "/home/ada/Receipts",
+            Some("/Users/ada/Receipts"),
+            Some("desktop"),
+        )];
+
+        for (project_places, task_places) in [(&missing, &here), (&here, &missing)] {
+            let sources = [
+                (project(), project_places.as_slice()),
+                (task(), task_places.as_slice()),
+            ];
+            let both = [project_places.as_slice(), task_places.as_slice()].concat();
+
+            assert_eq!(unmapped(&sources), []);
+            assert_eq!(
+                reachable(&["/home/ada/Receipts".into()], &both),
+                [std::path::PathBuf::from("/Users/ada/Receipts")]
+            );
+        }
+
+        let found = unmapped(&[
+            (project(), missing.as_slice()),
+            (task(), missing.as_slice()),
+        ]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].target, project());
+    }
+
+    #[test]
     fn nothing_is_unmapped_when_every_folder_has_a_path_here() {
         let places = [place("/a", Some("/a"), None)];
 
@@ -269,5 +338,23 @@ mod tests {
         assert_eq!(warning(&three[..2]), "A and B aren't on this Machine.");
         assert_eq!(warning(&three), "A, B and C aren't on this Machine.");
         assert_eq!(warning(&[]), "");
+    }
+
+    #[test]
+    fn a_copy_with_no_path_is_reached_by_the_other_owners_copy() {
+        let place = |folder: &str, here: Option<&str>| FolderPlace {
+            folder: folder.into(),
+            here: here.map(Into::into),
+            attached_on: None,
+        };
+        let (bare, mapped, other) = (
+            place("/a", None),
+            place("/a", Some("/b")),
+            place("/c", Some("/c")),
+        );
+
+        assert_eq!(working_place(&bare, &[&bare, &other, &mapped]), &mapped);
+        assert_eq!(working_place(&bare, &[&bare, &other]), &bare);
+        assert_eq!(working_place(&mapped, &[&other]), &mapped);
     }
 }

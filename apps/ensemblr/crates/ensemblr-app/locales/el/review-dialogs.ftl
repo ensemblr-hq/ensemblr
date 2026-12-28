@@ -67,6 +67,9 @@ review-dialogs-preparing = Ρωτάμε { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = Δεν ήταν δυνατή η απόρριψη των αλλαγών
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = Απόρριψη
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = Δεν ήταν δυνατή η προετοιμασία του merge
 

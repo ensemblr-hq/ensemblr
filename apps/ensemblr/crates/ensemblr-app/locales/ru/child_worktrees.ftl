@@ -1,7 +1,7 @@
 ## Child worktrees' words (phase 21, ADR 0205, 0206, 0208): what the mark in.
 
 # A button's label: throws the child away, keeping a snapshot.
-child-worktrees-discard = Отменить изменения
+child-worktrees-discard = Удалить
 
 # A row menu's item: merges the row's worktree back into the root.
 child-worktrees-row-merge = Влить обратно
@@ -75,6 +75,12 @@ child-worktrees-picker-root = Корневой
 
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = Удалить { $name }?
+
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = Влить { $name } обратно?
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = После слияния Ensemblr удалит дочерний worktree. Файлы, которые git в нём игнорирует, например .env, будут удалены. .context останется в рабочем пространстве.
 
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = впереди на { $count }

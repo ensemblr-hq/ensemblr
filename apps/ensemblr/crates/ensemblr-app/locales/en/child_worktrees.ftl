@@ -76,6 +76,12 @@ child-worktrees-picker-root = Root
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = Discard { $name }?
 
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = Merge { $name } back?
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = Ensemblr removes the Child worktree after merging. Any files git ignores there, such as .env, are deleted. The Workspace keeps .context.
+
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = { $count } ahead
 

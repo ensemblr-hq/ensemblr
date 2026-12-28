@@ -4,21 +4,27 @@
 
 use std::time::Duration;
 
+use ensemblr_client::TerminalInfo;
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
     CheckId, CheckProblem, CheckState, FixKind, FixRun, Program, RunState, SetupReport, Way,
 };
-use gpui::{AppContext as _, Entity, TestAppContext};
+use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
+use gpui::base::Root;
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::WindowExt as _;
 use serde_json::json;
 
+use crate::model::dock::DockTab;
 use crate::model::onboarding::testing::none_ready;
 use crate::model::settings::{Pane, Route};
-use crate::model::setup::{GIT_POLL, RECHECK_LIMIT};
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::setup::{GIT_POLL, RECHECK_LIMIT, TERMINAL_POLL};
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::model::{Connection, View};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until, wait_until_window};
+use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::state::setup::Setup;
 
@@ -296,4 +302,142 @@ fn a_sign_in_is_not_run_in_another_environments_workspace(cx: &mut TestAppContex
     };
     assert_eq!(target(cx, workspace_id(2)), None);
     assert_eq!(target(cx, workspace_id(1)), Some(workspace_id(1)));
+}
+
+/// The Dock Shell the fake daemon starts for a sign-in.
+const SIGN_IN_SHELL: &str = "0198a3b0-0000-7000-8000-00000000000f";
+
+/// The app and its checks over Workspaces 1 and 2, the first selected, with
+/// `terminal` answering each terminal request, and a window to toast in.
+///
+/// `cx` is the test's app context. Returns the client's runtime, the daemon,
+/// the app, its checks and the window's context.
+fn with_two_workspaces(
+    cx: &mut TestAppContext,
+    terminal: impl Fn(&serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Setup>,
+    &mut VisualTestContext,
+) {
+    FakeDaemon::allow(cx);
+    let projects = json!([serde_json::to_value(project(1, "ensemblr")).expect("serialises")]);
+    let workspaces = json!([
+        serde_json::to_value(workspace(1, 1, "One")).expect("serialises"),
+        serde_json::to_value(workspace(2, 1, "Two")).expect("serialises"),
+    ]);
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&projects, &workspaces),
+        Some("terminal") => terminal(request),
+        _ => done(),
+    });
+    cx.update(gpui_component::init);
+    cx.update(ensemblr_ui::theme::init);
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| {
+        AppState::connect(
+            &io,
+            crate::state::app::tests::places_in("ensemblr-app-test-sign-in", fake.socket()),
+            cx,
+        )
+    });
+    cx.update(|cx| Prefs::start(&app, &io, cx));
+    let setup = cx.read(|cx| Prefs::get(cx).expect("the start made it").setup.clone());
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.store().workspace(workspace_id(2)).is_some()
+        })
+    });
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let body = cx.new(|_| gpui::Empty);
+        Root::new(body, window, cx)
+    });
+    (runtime, fake, app, setup, cx)
+}
+
+/// Runs `glab auth login` from the checks, as a click in `cx`'s window does.
+///
+/// `setup` is the checks and `layout` keeps the Dock's tabs.
+fn sign_in(setup: &Entity<Setup>, layout: &Entity<Layout>, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        let handle = window.window_handle();
+        setup.update(cx, |setup, cx| {
+            setup.run_in_terminal("glab auth login".to_owned(), handle, layout.clone(), cx);
+        });
+    });
+}
+
+/// How many toasts `cx`'s window holds.
+fn toasts(cx: &mut VisualTestContext) -> usize {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.notifications(cx).len())
+}
+
+#[gpui::test]
+fn terminal_sign_in_names_the_original_workspace_after_selection_changes(cx: &mut TestAppContext) {
+    let shell: TerminalId = SIGN_IN_SHELL.parse().expect("a terminal id");
+    let started = serde_json::to_value(TerminalInfo {
+        id: shell,
+        kind: TerminalKind::Shell { ordinal: 1 },
+        state: TerminalState::Running,
+        title: None,
+        prompt: None,
+        port: None,
+        restored: false,
+        command: None,
+        worktree: None,
+    })
+    .expect("serialises");
+    let (_runtime, fake, app, setup, cx) =
+        with_two_workspaces(cx, move |request| match request["request"].as_str() {
+            Some("start") => {
+                json!({"ok": {"type": "terminal", "answer": "started", "info": started}})
+            }
+            _ => json!({"ok": {"type": "terminal", "answer": "list", "terminals": []}}),
+        });
+    let layout = cx.new(|_| Layout::in_memory());
+
+    sign_in(&setup, &layout, cx);
+    app.update(cx, |app, cx| app.select(workspace_id(2), cx));
+    wait_until(cx, |cx| {
+        layout.read_with(cx, |layout, _| {
+            layout.saved().dock_tabs.contains_key(&workspace_id(1))
+        })
+    });
+
+    layout.read_with(cx, |layout, _| {
+        assert_eq!(
+            layout.saved().dock_tabs.get(&workspace_id(1)),
+            Some(&DockTab::Terminal { terminal: shell })
+        );
+        assert_eq!(layout.saved().dock_tabs.get(&workspace_id(2)), None);
+    });
+    assert_eq!(toasts(cx), 1);
+    cx.executor().advance_clock(TERMINAL_POLL);
+    wait_until(cx, |_| !fake.requests("recheck_setup").is_empty());
+    let starts: Vec<_> = fake
+        .requests("terminal")
+        .into_iter()
+        .filter(|request| request["request"] == "start")
+        .collect();
+    assert_eq!(starts.len(), 1, "one command");
+    assert_eq!(starts[0]["workspace"], json!(workspace_id(1)));
+}
+
+#[gpui::test]
+fn failed_sign_in_terminal_shows_only_the_refusal(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup, cx) = with_two_workspaces(cx, |_| done());
+    let layout = cx.new(|_| Layout::in_memory());
+
+    sign_in(&setup, &layout, cx);
+    wait_until_window(cx, |cx| toasts(cx) > 0);
+
+    assert_eq!(toasts(cx), 1, "the refusal and no where-it-is message");
+    layout.read_with(cx, |layout, _| {
+        assert!(layout.saved().dock_tabs.is_empty());
+    });
 }

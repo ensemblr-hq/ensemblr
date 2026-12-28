@@ -17,7 +17,6 @@ use gpui_component::{ActiveTheme as _, v_flex};
 use super::{parts, unavailable};
 use crate::state::review::ReviewState;
 use crate::state::toast::push as toast;
-use crate::strings::child_worktrees::DISCARD;
 use crate::strings::failures;
 use crate::strings::review::{dialogs as words, said, surface};
 
@@ -83,6 +82,19 @@ impl DiscardDialog {
             scope,
             preview: Some(Ok(preview)),
             title: SharedString::default(),
+        }
+    }
+
+    /// The dialog still asking `review` what a discard of `scope` would do:
+    /// the snapshots' way in.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn asking(review: Entity<ReviewState>, scope: DiscardScope) -> Self {
+        Self {
+            review,
+            workspace: None,
+            scope,
+            preview: None,
+            title: SharedString::new_static(""),
         }
     }
 
@@ -158,7 +170,7 @@ impl Dialog for DiscardDialog {
             Some(Err(_)) => surface::TRY_AGAIN.into(),
             _ if dialog_kit::working(cx.entity_id()) => words::DISCARDING.into(),
             Some(Ok(preview)) => words::discard(preview.tracked, preview.untracked).into(),
-            None => DISCARD.into(),
+            None => words::DISCARD.into(),
         })
     }
 

@@ -487,6 +487,14 @@ pub(crate) const OPEN_DIAGNOSTICS: Msg = msg("setup-open-diagnostics");
 /// Opens Settings.
 pub(crate) const SETTINGS: Msg = msg("setup-settings");
 
+/// The toast after a sign-in's terminal opened: whose Dock it is in.
+pub(crate) fn terminal_started(workspace: &str) -> String {
+    tr_with(
+        "setup-fix-terminal-started",
+        &[("workspace", workspace.into())],
+    )
+}
+
 /// The toast after the diagnostics bundle was copied.
 pub(crate) fn bundle_copied(saved: &std::path::Path) -> String {
     tr_with(

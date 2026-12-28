@@ -63,6 +63,9 @@ review-dialogs-preparing = Merge-Vorschau wird { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = Änderungen ließen sich nicht verwerfen
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = Verwerfen
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = Merge ließ sich nicht vorbereiten
 

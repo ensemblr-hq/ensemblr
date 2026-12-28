@@ -65,6 +65,12 @@ child-worktrees-picker-tip = ファイルと変更を表示するワークツリ
 child-worktrees-picker-root = ルート
 # The confirm before a discard: its title. $name is the Child worktree's name.
 child-worktrees-discard-title = { $name } を破棄しますか？
+
+# The confirm before a Merge Back: its title. $name is the Child worktree's name.
+child-worktrees-merge-confirm-title = { $name } をマージバックしますか？
+
+# The confirm before a Merge Back: what is deleted and what stays.
+child-worktrees-merge-confirm-body = マージ後、Ensemblr は子ワークツリーを削除します。そこにある git が無視するファイル（.env など）は削除されます。.context はワークスペースに残ります。
 # A mark's drift, one part: commits the child is ahead of the root. Parts are joined with ' · '.
 child-worktrees-drift-ahead = { $count }件先行
 # A mark's drift, one part: commits the child is behind the root.

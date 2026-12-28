@@ -26,7 +26,9 @@ pub(crate) fn shown(
     workspace: WorkspaceId,
     front: Option<SessionId>,
 ) -> Option<Shown<'_>> {
-    let mut here = pending.iter().filter(|held| held.workspace == workspace);
+    let mut here = pending
+        .iter()
+        .filter(|held| held.workspace == Some(workspace));
     let of = here.clone().count();
     let own = here
         .clone()
@@ -39,13 +41,19 @@ pub(crate) fn shown(
     })
 }
 
+/// The oldest confirmation of `pending` that names no Workspace, a Concierge
+/// Task's creating one. It shows whichever Workspace is open, and when none is.
+pub(crate) fn global(pending: &[PendingConfirmation]) -> Option<&PendingConfirmation> {
+    pending.iter().find(|held| held.workspace.is_none())
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_client::{ConfirmationKind, PendingConfirmation};
     use ensemblr_core::control::ConfirmationId;
     use ensemblr_core::{SessionId, WorkspaceId};
 
-    use super::shown;
+    use super::{global, shown};
 
     fn uuid(n: u128) -> uuid::Uuid {
         uuid::Uuid::from_u128(0x0197_0000_0000_7000_8000_0000_0000_0000 + n)
@@ -63,10 +71,12 @@ mod tests {
         SessionId::from_uuid(uuid(n))
     }
 
+    /// Confirmation `n` in Workspace `workspace_n`, asked by the tab
+    /// `session_n`, or by a terminal when `None`.
     fn pending(n: u128, workspace_n: u128, session_n: Option<u128>) -> PendingConfirmation {
         PendingConfirmation {
             id: confirmation(n),
-            workspace: workspace(workspace_n),
+            workspace: Some(workspace(workspace_n)),
             session: session_n.map(session),
             kind: ConfirmationKind::ControlWrite {
                 op: "setWorkspaceStatus".to_owned(),
@@ -96,5 +106,22 @@ mod tests {
         let terminal = shown(&all[2..3], workspace(1), None).map(|shown| shown.elsewhere);
         assert_eq!(terminal, Some(false), "a terminal's is the Workspace's own");
         assert_eq!(shown(&all, workspace(3), None), None);
+    }
+
+    #[test]
+    fn a_card_without_a_workspace_is_global_and_the_oldest_shows() {
+        let creating = |n| PendingConfirmation {
+            workspace: None,
+            session: None,
+            ..pending(n, 1, None)
+        };
+        let all = [pending(1, 1, None), creating(2), creating(3)];
+        assert_eq!(global(&all).map(|held| held.id), Some(confirmation(2)));
+        assert_eq!(global(&all[..1]), None);
+        assert_eq!(
+            shown(&all, workspace(1), None).map(|shown| shown.of),
+            Some(1),
+            "a global card is in no Workspace's count"
+        );
     }
 }

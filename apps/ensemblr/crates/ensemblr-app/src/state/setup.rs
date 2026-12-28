@@ -18,20 +18,25 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-use ensemblr_client::StartTerminal;
 use ensemblr_client::settings::Followed;
+use ensemblr_client::{ClientError, StartTerminal};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::setup::{CheckId, CheckState, FixKind, Program, SetupReport, Way};
-use gpui::{App, Context, Entity, Subscription, Task};
+use ensemblr_core::terminal::TerminalId;
+use gpui::{AnyWindowHandle, App, AsyncApp, Context, Entity, Subscription, Task, WeakEntity};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
+use crate::model::dock::Shown;
 use crate::model::setup::{
     GIT_POLL, RECHECK_LIMIT, TERMINAL_LOOKS, TERMINAL_POLL, git_poll_wanted, terminal_ended,
 };
 use crate::runtime::Io;
 use crate::state::app::AppState;
+use crate::state::layout::Layout;
+use crate::state::{dock, toast};
+use crate::strings::setup as words;
 
 /// A recheck the app asked for and the daemon hasn't answered yet.
 #[derive(Debug, Clone, Copy)]
@@ -161,12 +166,33 @@ impl Setup {
     /// asks the user for the browser, a code or a token, so Ensemblr never
     /// sees one. Nothing happens without a [`Self::terminal_workspace`].
     ///
-    /// `command` is the line to run; `cx` is the checks' context.
-    pub(crate) fn run_in_terminal(&self, command: String, cx: &mut Context<'_, Self>) {
+    /// The terminal opens behind Settings or the wizard, so `window` says in a
+    /// toast which Workspace's Dock it is in, and `layout` keeps the new tab
+    /// in front there. A refusal is the toast instead.
+    ///
+    /// `command` is the line to run, `window` the window the click was in,
+    /// `layout` the Dock's saved tabs and `cx` the checks' context.
+    pub(crate) fn run_in_terminal(
+        &self,
+        command: String,
+        window: AnyWindowHandle,
+        layout: Entity<Layout>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(workspace) = self.terminal_workspace(cx) else {
             return;
         };
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), self.io.clone())
+        else {
+            toast::push(window, toast::refusal(&ClientError::Disconnected), cx);
+            return;
+        };
+        let Some(name) = self
+            .app
+            .read(cx)
+            .store()
+            .workspace(workspace)
+            .map(|summary| summary.name.to_string())
         else {
             return;
         };
@@ -176,29 +202,56 @@ impl Setup {
                 let client = client.clone();
                 async move { client.start_terminal(workspace, line).await }
             });
-            let Some(Ok(info)) = started.await else {
-                tracing::warn!("couldn't open a terminal for a sign-in");
-                return;
-            };
-            for _ in 0..TERMINAL_LOOKS {
-                cx.background_executor().timer(TERMINAL_POLL).await;
-                let listed = io.run({
-                    let client = client.clone();
-                    async move { client.list_terminals(workspace).await }
-                });
-                let ended = match listed.await {
-                    Some(Ok(terminals)) => terminal_ended(&terminals, info.id),
-                    _ => false,
-                };
-                if ended {
-                    let _gone = this.update(cx, |this, cx| {
-                        this.recheck(Some(vec![CheckId::GlabSignedIn]), cx);
-                    });
+            let info = match started.await {
+                Some(Ok(info)) => info,
+                failed => {
+                    let error = failed
+                        .and_then(Result::err)
+                        .unwrap_or(ClientError::Disconnected);
+                    tracing::warn!(%error, "couldn't open a terminal for a sign-in");
+                    cx.update(|cx| toast::push(window, toast::refusal(&error), cx));
                     return;
                 }
-            }
+            };
+            cx.update(|cx| {
+                dock::select(&layout, workspace, Shown::Terminal(info.id), cx);
+                toast::info(window, words::terminal_started(&name), cx);
+            });
+            Self::recheck_after(this, client, &io, workspace, info.id, cx).await;
         })
         .detach();
+    }
+
+    /// Looks at `workspace`'s terminals until `terminal` ends, then asks for
+    /// the GitLab sign-in check again; gives up after [`TERMINAL_LOOKS`].
+    ///
+    /// `this` is the checks, `client` and `io` ask the daemon, and `cx` is the
+    /// spawned task's context.
+    async fn recheck_after(
+        this: WeakEntity<Self>,
+        client: ensemblr_client::Client,
+        io: &Io,
+        workspace: WorkspaceId,
+        terminal: TerminalId,
+        cx: &mut AsyncApp,
+    ) {
+        for _ in 0..TERMINAL_LOOKS {
+            cx.background_executor().timer(TERMINAL_POLL).await;
+            let listed = io.run({
+                let client = client.clone();
+                async move { client.list_terminals(workspace).await }
+            });
+            let ended = match listed.await {
+                Some(Ok(terminals)) => terminal_ended(&terminals, terminal),
+                _ => false,
+            };
+            if ended {
+                let _gone = this.update(cx, |this, cx| {
+                    this.recheck(Some(vec![CheckId::GlabSignedIn]), cx);
+                });
+                return;
+            }
+        }
     }
 
     /// Ends `program`'s run, or clears it once it failed.
@@ -236,7 +289,7 @@ impl Setup {
     fn ask<F, Fut>(&self, what: &'static str, cx: &mut Context<'_, Self>, request: F)
     where
         F: FnOnce(ensemblr_client::Client) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), ensemblr_client::ClientError>> + Send + 'static,
+        Fut: Future<Output = Result<(), ClientError>> + Send + 'static,
     {
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
             return;

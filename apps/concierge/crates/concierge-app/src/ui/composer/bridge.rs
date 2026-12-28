@@ -8,7 +8,10 @@
 
 use concierge_core::{ConnectorSetting, TaskId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
+use ensemblr_ui::timeline::NEEDS_YOU_EDGE;
 use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -34,7 +37,7 @@ use crate::words::tr;
 
 /// How wide the menu is: room for a few chips on a line, and narrower than
 /// the Connectors panel, as a menu of names needs less.
-const WIDTH: f32 = 380.;
+const WIDTH: f32 = 420.;
 
 /// The button and its menu for one Task.
 pub(crate) struct BridgeButton {
@@ -73,6 +76,13 @@ impl BridgeButton {
     /// Whether the button shows: Ensemblr has been run on this computer.
     pub(crate) fn is_shown(&self, cx: &App) -> bool {
         !self.links.read(cx).is_hidden(cx)
+    }
+
+    /// Whether the line above the Composer shows: Ensemblr waits for the user to
+    /// confirm a write of this Task's, the menu open or not. Reads the links in
+    /// `cx`.
+    pub(crate) fn is_confirming(&self, cx: &App) -> bool {
+        self.links.read(cx).is_confirming(cx)
     }
 
     /// The Task's links, for the snapshots.
@@ -165,9 +175,10 @@ impl BridgeButton {
             .into_any_element()
     }
 
-    /// The title and how Ensemblr is, as `links` says, Settings' section for
-    /// every Task's default at the end, which `app` opens, and what the
-    /// Bridge does under them.
+    /// The heading: the title and how Ensemblr is, by `links`, Settings' section for
+    /// every Task's default at the end, which `app` opens, and what the Bridge does
+    /// under them, in `cx`'s theme. How Ensemblr is goes under the title when the
+    /// line has no room for both.
     fn heading(
         links: &Entity<EnsemblrLinksModel>,
         app: Entity<AppState>,
@@ -192,8 +203,10 @@ impl BridgeButton {
                     .gap_3()
                     .child(
                         h_flex()
+                            .flex_1()
                             .min_w_0()
-                            .gap_3()
+                            .flex_wrap()
+                            .gap_x_3()
                             .child(
                                 div()
                                     .flex_none()
@@ -214,8 +227,10 @@ impl BridgeButton {
             .child(note(ABOUT, cx))
     }
 
-    /// "For this Task" and its picker, the warning while it isn't Off, and
-    /// what still stands between the Task and its links.
+    /// "For this Task" and its picker, on two lines when the words are long, the
+    /// warning while the Connector isn't Off, and what still stands between the
+    /// Task and its links. `connectors` has the Task's report, `linked_count` is how
+    /// many Ensemblr Projects it reaches and `cx` reads the theme.
     fn setting(connectors: &Entity<ConnectorsModel>, linked_count: usize, cx: &App) -> AnyElement {
         let model = connectors.read(cx);
         let Some(report) = model.shown() else {
@@ -237,8 +252,10 @@ impl BridgeButton {
             .children(alerts(connectors, cx))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .justify_between()
-                    .gap_3()
+                    .gap_x_3()
+                    .gap_y_1()
                     .child(
                         div()
                             .text_color(cx.theme().foreground)
@@ -253,6 +270,41 @@ impl BridgeButton {
             .children(reach_line(linked_count, effective).map(|line| note(line, cx)))
             .into_any_element()
     }
+}
+
+/// The line above the Composer field while Ensemblr waits for the user's answer,
+/// with the bell and the attention colour that mark what needs the user, in
+/// `cx`'s theme. It says where to answer and offers nothing here, as Concierge
+/// has no way to bring Ensemblr to the front.
+pub(super) fn confirming_line(cx: &App) -> AnyElement {
+    h_flex()
+        .id("ensemblr-confirming")
+        .debug_selector(|| "ensemblr-confirming".to_owned())
+        .w_full()
+        .mb_2()
+        .px_4()
+        .py_2()
+        .gap_2()
+        .items_start()
+        .rounded_lg()
+        .border_1()
+        .border_color(marks::tone_color(Tone::Needs, cx).opacity(NEEDS_YOU_EDGE))
+        .bg(cx.theme().popover)
+        .text_body()
+        .text_color(ensemblr_ui::theme::hues(cx).attention_text)
+        .child(
+            div()
+                .flex_none()
+                .pt(px(4.))
+                .child(marks::mark(Shape::NeedsYou, Tone::Needs, cx)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .child(tr("connectors-ensemblr-confirming")),
+        )
+        .into_any_element()
 }
 
 impl Render for BridgeButton {

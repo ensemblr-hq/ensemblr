@@ -24,7 +24,7 @@ use crate::state::control::Confirmations;
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 use crate::state::layout::Layout;
 use crate::ui::chat::view::ChatTabsView;
-use crate::ui::chat::view::tests::settle;
+use crate::ui::chat::view::tests::{field, settle};
 use crate::ui::main_window::MainWindow;
 
 #[gpui::test]
@@ -38,7 +38,7 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
     ));
     let pending = PendingConfirmation {
         id: confirmation,
-        workspace: workspace_id(1),
+        workspace: Some(workspace_id(1)),
         session: Some(session),
         kind: ConfirmationKind::ControlWrite {
             op: "setWorkspaceStatus".to_owned(),
@@ -244,4 +244,190 @@ fn a_focus_request_never_switches_the_user_to_another_workspace(cx: &mut TestApp
     // The Concierge Bridge's focus_workspace asks for the Workspace itself.
     request(cx, workspace_id(2), FocusTarget::Workspace);
     cx.update(|_, cx| assert_eq!(app.read(cx).selected(), Some(workspace_id(2))));
+}
+
+/// Confirmation `n`, of `workspace`, or of none: a Task's creating one.
+fn waiting(n: u128, workspace: Option<WorkspaceId>) -> PendingConfirmation {
+    PendingConfirmation {
+        id: ConfirmationId::from_uuid(uuid::Uuid::from_u128(
+            0x0196_0000_0000_7000_8000_0000_0000_0d00 + n,
+        )),
+        workspace,
+        session: None,
+        kind: match workspace {
+            Some(_) => ConfirmationKind::ControlWrite {
+                op: "setWorkspaceStatus".to_owned(),
+            },
+            None => ConfirmationKind::CreateWorkspace {
+                task: "Fix the flaky login test".to_owned(),
+                project: "ensemblr".to_owned(),
+                name: "Flaky login".to_owned(),
+            },
+        },
+    }
+}
+
+/// Hands the app `pending` as the daemon's feed does.
+fn receive(cx: &mut VisualTestContext, pending: Vec<PendingConfirmation>) {
+    cx.update(|_, cx| {
+        Confirmations::of(cx).update(cx, |confirmations, cx| {
+            confirmations.receive(ControlEvent::Confirmations(pending), cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// Enter, down and up, which is how the focused button is pressed.
+fn press_enter(cx: &mut VisualTestContext) {
+    let keystroke = gpui::Keystroke::parse("enter").expect("enter parses");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+/// The answers given so far.
+fn sent(cx: &mut VisualTestContext) -> Vec<(ConfirmationId, bool)> {
+    cx.update(|_, cx| Confirmations::of(cx).read(cx).sent().to_vec())
+}
+
+/// Whether the question's facts are on screen.
+fn asked(cx: &mut VisualTestContext) -> bool {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.debug_bounds("confirmation-task").is_some()
+}
+
+#[gpui::test]
+fn the_question_keeps_typing_keys_from_answering_and_escape_denies(cx: &mut TestAppContext) {
+    let (app, _layout, main, cx) = crowded_main(cx);
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    cx.run_until_parked();
+    let chat = main.read_with(cx, |main, _| main.chat().clone());
+    let composer = cx
+        .update(|_, cx| chat.read(cx).composer().cloned())
+        .expect("the selected Workspace has a composer");
+    cx.update(|window, cx| composer.update(cx, |composer, cx| composer.focus(window, cx)));
+    cx.simulate_input("half a thought");
+
+    receive(cx, vec![waiting(1, None)]);
+    assert!(asked(cx), "it opens over the Workspace");
+    press_enter(cx);
+    cx.simulate_keystrokes("space");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(sent(cx), [], "Enter and Space answer nothing");
+    assert!(asked(cx));
+
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(cx), [(waiting(1, None).id, false)], "Escape denies");
+    assert!(!asked(cx));
+    assert_eq!(field(&chat, cx), "half a thought");
+    cx.simulate_input(", finished");
+    assert_eq!(
+        field(&chat, cx),
+        "half a thought, finished",
+        "the composer has the keyboard back"
+    );
+}
+
+#[gpui::test]
+fn tab_reaches_deny_then_allow(cx: &mut TestAppContext) {
+    let (app, _layout, _main, cx) = crowded_main(cx);
+    app.update(cx, |app, cx| app.show(crate::model::View::Board, cx));
+    receive(cx, vec![waiting(1, None)]);
+    assert!(asked(cx), "it opens with no Workspace in front");
+
+    cx.simulate_keystrokes("tab tab");
+    press_enter(cx);
+    assert_eq!(sent(cx), [(waiting(1, None).id, true)]);
+}
+
+#[gpui::test]
+fn the_question_waits_for_another_dialog(cx: &mut TestAppContext) {
+    let (_app, _layout, _main, cx) = crowded_main(cx);
+    cx.update(|window, cx| {
+        let question = ensemblr_ui::dialog::Question {
+            title: "Another".into(),
+            description: "First in line.".into(),
+            ok: "Go".into(),
+            variant: gpui_component::button::ButtonVariant::Primary,
+        };
+        ensemblr_ui::dialog::confirm(question, |_| {}, window, cx);
+    });
+    receive(cx, vec![waiting(1, None)]);
+    assert!(!asked(cx), "the other dialog is in front");
+
+    cx.simulate_keystrokes("escape");
+    assert!(asked(cx), "and now it's this one");
+    assert_eq!(sent(cx), [], "Escape left the other dialog only");
+}
+
+#[gpui::test]
+fn a_withdrawn_question_closes_and_the_next_one_opens(cx: &mut TestAppContext) {
+    let (_app, _layout, _main, cx) = crowded_main(cx);
+    receive(cx, vec![waiting(1, None), waiting(3, None)]);
+    assert!(asked(cx));
+
+    receive(cx, vec![waiting(3, None)]);
+    assert!(asked(cx), "the second follows");
+    cx.simulate_keystrokes("tab tab");
+    press_enter(cx);
+    assert_eq!(sent(cx), [(waiting(3, None).id, true)]);
+
+    receive(cx, Vec::new());
+    assert!(!asked(cx), "withdrawn, so it closes");
+}
+
+#[gpui::test]
+fn a_scoped_card_keeps_its_place_under_the_question(cx: &mut TestAppContext) {
+    let (app, _layout, _main, cx) = crowded_main(cx);
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    receive(
+        cx,
+        vec![waiting(2, Some(workspace_id(1))), waiting(1, None)],
+    );
+    assert!(asked(cx));
+    assert!(cx.debug_bounds("confirmation").is_some(), "nothing moved");
+}
+
+#[gpui::test]
+fn a_failed_answer_stays_in_the_dialog_and_says_so(cx: &mut TestAppContext) {
+    let (_app, _layout, _main, cx) = crowded_main(cx);
+    receive(cx, vec![waiting(1, None)]);
+    assert!(asked(cx));
+    cx.simulate_keystrokes("tab tab");
+    press_enter(cx);
+    assert_eq!(sent(cx), [(waiting(1, None).id, true)]);
+
+    cx.update(|_, cx| {
+        Confirmations::of(cx).update(cx, Confirmations::fail);
+    });
+    assert!(asked(cx), "it stays open");
+    assert!(
+        cx.debug_bounds("confirmation-failed").is_some(),
+        "and says so"
+    );
+}
+
+#[gpui::test]
+fn the_question_waits_while_a_cards_answer_is_on_its_way(cx: &mut TestAppContext) {
+    let (app, _layout, _main, cx) = crowded_main(cx);
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    let card = waiting(2, Some(workspace_id(1)));
+    receive(cx, vec![card.clone()]);
+    cx.update(|_, cx| {
+        Confirmations::of(cx).update(cx, |held, cx| held.answer(card.id, true, cx));
+    });
+
+    receive(cx, vec![card.clone(), waiting(1, None)]);
+    assert!(!asked(cx), "its Deny couldn't be sent");
+
+    cx.update(|_, cx| Confirmations::of(cx).update(cx, Confirmations::fail));
+    assert!(asked(cx), "the answer has settled");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(sent(cx), [(card.id, true), (waiting(1, None).id, false)]);
 }

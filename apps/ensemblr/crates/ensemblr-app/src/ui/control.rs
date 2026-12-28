@@ -10,6 +10,7 @@
 //! Escape never takes a decision (DL §4.3). It waits with no timeout, and
 //! goes once the daemon says nothing waits.
 
+pub(crate) mod ask;
 mod focus;
 #[cfg(test)]
 mod tests;
@@ -62,7 +63,7 @@ pub(crate) fn waits(workspace: WorkspaceId, cx: &App) -> bool {
             .read(cx)
             .pending()
             .iter()
-            .any(|held| held.workspace == workspace)
+            .any(|held| held.workspace == Some(workspace))
     })
 }
 
@@ -118,7 +119,8 @@ fn draw(
 ) -> AnyElement {
     let confirmation = shown.confirmation;
     let held = confirmations.read(cx);
-    let (answering, failed) = (held.answering(), held.failed());
+    let (answering, failed) = (held.answering(), held.failed(confirmation.id));
+    let sending = held.sending(confirmation.id);
     let title = words::title(asker, &confirmation.kind);
     let theme = cx.theme();
     let element = ensemblr_ui::parts::attention_card(cx)
@@ -180,8 +182,20 @@ fn draw(
                         .text_color(theme.muted_foreground)
                         .children(from),
                 )
-                .child(button(confirmations, confirmation, false, answering))
-                .child(button(confirmations, confirmation, true, answering)),
+                .child(button(
+                    confirmations,
+                    confirmation,
+                    false,
+                    answering,
+                    sending,
+                ))
+                .child(button(
+                    confirmations,
+                    confirmation,
+                    true,
+                    answering,
+                    sending,
+                )),
         );
     Card(element).into_any_element()
 }
@@ -204,12 +218,14 @@ impl gpui::RenderOnce for Card {
     }
 }
 
-/// Allow (the primary) or Deny (outlined).
+/// Allow (the primary) or Deny (outlined), of `confirmation`: off while any
+/// answer is on its way (`answering`), and Allow spins for its own (`sending`).
 fn button(
     confirmations: &Entity<Confirmations>,
     confirmation: &PendingConfirmation,
     approve: bool,
     answering: bool,
+    sending: bool,
 ) -> impl IntoElement {
     let (label, name) = if approve {
         (words::approve(&confirmation.kind), "approve")
@@ -220,7 +236,7 @@ fn button(
     // The regular size: the card's answers are its point.
     let button = Button::new(SharedString::from(format!("confirmation-{name}-{id}"))).label(label);
     let button = if approve {
-        button.primary().loading(answering)
+        button.primary().loading(sending)
     } else {
         button.outline()
     };

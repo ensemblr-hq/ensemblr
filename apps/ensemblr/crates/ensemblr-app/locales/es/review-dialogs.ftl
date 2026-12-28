@@ -61,6 +61,9 @@ review-dialogs-preparing = Consultando a { $forge ->
 # The discard dialog's title once it couldn't ask: the daemon is gone.
 review-dialogs-discard-failed = No se pudieron descartar los cambios
 
+# The discard dialog's button while it asks for the counts; keep it short.
+review-dialogs-discard = Descartar
+
 # The merge dialog's title once its summary couldn't be made.
 review-dialogs-merge-failed = No se pudo preparar la fusión
 

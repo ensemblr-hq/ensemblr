@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use concierge_client::{
     Author, ClaudeOptions, Collaborator, CommandOption, ContextWindowUsage, Entry, EntryKind,
-    FileMatch, FolderPlace, HeldMessage, ModelOption, Place, Sharing, TaskInfo, TaskState,
-    TaskStatus,
+    FileMatch, FolderPlace, HeldMessage, ModelOption, Place, ProjectInfo, Sharing, TaskInfo,
+    TaskState, TaskStatus,
 };
 use concierge_core::{AccountId, Harness, ThinkingLevel};
 use gpui::{
@@ -23,14 +23,14 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, ThemeMode, ThemeStyled as _, h_flex};
 
-use super::{entry, headless_app, history, projects, task_id, tasks};
+use super::{entry, headless_app, history, project_id, projects, task_id, tasks};
 use crate::state::dictation::{DictationModel, Phase, Progress};
 use crate::state::task::TaskFeed;
 use crate::ui::composer::Composer;
 use crate::ui::composer::context_window_meter::panel;
 
 /// What the composer shows.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Scene {
     /// "/co" typed: the slash commands that match.
     Commands,
@@ -64,6 +64,9 @@ enum Scene {
     /// The Task has a Folder this Machine hasn't mapped: the strip above the
     /// Composer.
     Unmapped,
+    /// The Project's copy of the Folder has no path here and the Task's own
+    /// has one: no strip.
+    MappedDuplicate,
     /// A new Task on a Machine with two Accounts: the Account chip beside
     /// the model control, until the first message (ADR 0097).
     NewTaskAccount,
@@ -401,6 +404,11 @@ fn scene_task(scene: Scene) -> TaskInfo {
             info.account = super::accounts::work();
         }
         Scene::Reach => info.account = super::accounts::work(),
+        Scene::MappedDuplicate => {
+            info.project = Some(project_id(2));
+            info.folders = vec!["/home/ada/Receipts".into()];
+            info.places = vec![receipts(Some("/home/ada/Receipts"))];
+        }
         Scene::Unmapped => {
             info.folders = vec!["/home/ada/Receipts".into()];
             info.places = vec![FolderPlace {
@@ -541,6 +549,7 @@ fn stage(
         | Scene::Shared
         | Scene::NewTaskAccount
         | Scene::Unmapped
+        | Scene::MappedDuplicate
         | Scene::Picker(_) => {}
         Scene::Long => {
             cx.update_window(window, |_, window, cx| {
@@ -571,6 +580,32 @@ fn stage(
     }
 }
 
+/// The `Receipts` Folder attached on another Machine, at `here` on this one.
+///
+/// Returns the place the daemon would list.
+fn receipts(here: Option<&str>) -> FolderPlace {
+    FolderPlace {
+        folder: "/home/ada/Receipts".into(),
+        here: here.map(Into::into),
+        attached_on: Some("desktop".to_owned()),
+    }
+}
+
+/// The Projects `scene` is drawn with: the usual ones, `Home` also listing an
+/// unmapped Folder for [`Scene::MappedDuplicate`].
+///
+/// Returns the Projects to load.
+fn scene_projects(scene: Scene) -> Vec<ProjectInfo> {
+    let mut loaded = projects();
+    if scene == Scene::MappedDuplicate
+        && let Some(home) = loaded.iter_mut().find(|home| home.id == project_id(2))
+    {
+        home.folders = vec!["/home/ada/Receipts".into()];
+        home.places = vec![receipts(None)];
+    }
+    loaded
+}
+
 /// Writes `scene`'s window, `window_size` px, in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let (mut cx, app, _runtime) = headless_app();
@@ -578,7 +613,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let dictation = super::install_dictation(models.path(), &mut cx);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
-            app.projects_loaded(projects(), cx);
+            app.projects_loaded(scene_projects(scene), cx);
             if matches!(scene, Scene::NewTaskAccount | Scene::Reach) {
                 super::accounts::sign_in_to_both(app, cx);
                 app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
@@ -703,6 +738,7 @@ pub(super) fn render_the_composer() {
         (Scene::Elsewhere, "task-elsewhere"),
         (Scene::Shared, "task-shared"),
         (Scene::Unmapped, "composer-unmapped-folder"),
+        (Scene::MappedDuplicate, "composer-mapped-duplicate-folder"),
         (Scene::NewTaskAccount, "composer-account-chip"),
         (Scene::Reach, "composer-account-reach"),
         (Scene::Long, "composer-long"),

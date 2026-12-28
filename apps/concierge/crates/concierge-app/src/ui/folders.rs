@@ -25,7 +25,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex}
 
 use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::folder_mode::FolderModes;
-use crate::model::folders::{Mapping, can_forget, mapping, place_of, reachable};
+use crate::model::folders::{Mapping, can_forget, mapping, place_of, reachable, working_place};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
@@ -37,8 +37,9 @@ use ensemblr_lang::Msg;
 /// A chip's height: the dense control's, as its buttons are.
 const CHIP_HEIGHT: f32 = 28.;
 
-/// The widest a Folder's chip grows in the context line.
-const CHIP_MAX_WIDTH: f32 = 240.;
+/// The widest a Folder's name grows in the context line. The name alone is
+/// bounded, so a chip's buttons never take its room.
+const NAME_MAX_WIDTH: f32 = 200.;
 /// The least a chip shrinks to in a narrow line: its buttons and a few
 /// letters, so it truncates inside its own rounded edge.
 const CHIP_MIN_WIDTH: f32 = 96.;
@@ -178,8 +179,9 @@ impl Owner {
     }
 }
 
-/// The Task's Folders as chips, the Project's first, for its context line;
-/// none when it has no Folder.
+/// The Task's Folders as chips for its context line, the Project's first, none
+/// when there is no Folder. `model` is the Task's, `info` and `project` say
+/// which Folders there are and where, and `cx` reads the theme.
 pub(crate) fn folder_chips(
     model: &Entity<TaskModel>,
     info: &TaskInfo,
@@ -194,6 +196,11 @@ pub(crate) fn folder_chips(
         )
     });
     let marks = info.read_only.as_slice();
+    let everywhere: Vec<&FolderPlace> = project
+        .iter()
+        .flat_map(|project| &project.places)
+        .chain(&info.places)
+        .collect();
     let project_chips = project.into_iter().flat_map(|project| {
         let note = from_project.clone().unwrap_or_default();
         let target = FolderTarget::Project { id: project.id };
@@ -207,6 +214,7 @@ pub(crate) fn folder_chips(
                 folder,
                 note: note.clone(),
                 place: place_of(&project.places, folder),
+                working: None,
                 target,
                 detach: None,
                 modes: FolderModes::in_task(folder, marks, Some(project)),
@@ -218,12 +226,17 @@ pub(crate) fn folder_chips(
         folder,
         note: String::new(),
         place: place_of(&info.places, folder),
+        working: None,
         target: FolderTarget::Task { id: info.id },
         detach: Some(model),
         modes: FolderModes::in_task(folder, marks, project),
     });
     project_chips
         .chain(own_chips)
+        .map(|chip| Chip {
+            working: chip.place.map(|place| working_place(place, &everywhere)),
+            ..chip
+        })
         .map(|chip| chip.render(model, cx))
         .collect()
 }
@@ -237,6 +250,9 @@ struct Chip<'a> {
     note: String,
     /// Where the daemon says it is on this Machine, when it has said.
     place: Option<&'a FolderPlace>,
+    /// The place the Task reaches it by: this copy's, or, when this one has
+    /// none here, the other owner's copy of the same Folder.
+    working: Option<&'a FolderPlace>,
     target: FolderTarget,
     /// The Task's model, for a Folder the Task can detach.
     detach: Option<&'a Entity<TaskModel>>,
@@ -277,16 +293,17 @@ impl Chip<'_> {
         tooltip
     }
 
-    /// Its name and, when it is mapped, the path here in the tooltip before
-    /// `note`; when it isn't, a warning edge, the composer's warning mapping it. A
-    /// Folder attached elsewhere and mapped here has a button that forgets
-    /// the mapping. A Task's own Folder has the button that detaches it,
-    /// disabled while the daemon is still at it.
+    /// The chip: its name and, when it is mapped, the path here in the tooltip before
+    /// `note`; when neither copy of it is here, a warning edge, the composer's
+    /// warning mapping it. A Folder attached elsewhere and mapped here has a button
+    /// that forgets the mapping. A Task's own Folder has the button that detaches
+    /// it, disabled while the daemon is still at it. `model` is the Task's and `cx`
+    /// reads the theme.
     fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
         let [pill, forget, detach_id, mode_id] = self.owner.ids();
         let id = (pill, self.index);
         let folder = self.folder;
-        let mapping = self.place.map(mapping);
+        let mapping = self.working.map(mapping);
         // Where it is here, or where it was attached.
         let shown = match &mapping {
             Some(Mapping::Here(here)) => *here,
@@ -303,7 +320,6 @@ impl Chip<'_> {
         h_flex()
             .id(id)
             .h(px(CHIP_HEIGHT))
-            .max_w(px(CHIP_MAX_WIDTH))
             .min_w(px(CHIP_MIN_WIDTH))
             .flex_shrink(1.)
             // The mode button's own padding spaces its glyph from the name.
@@ -325,7 +341,13 @@ impl Chip<'_> {
             .text_color(cx.theme().muted_foreground)
             .tip(tooltip.clone())
             .child(self.mode_button(mode_id, removable && !missing, model, cx))
-            .child(div().min_w_0().truncate().child(file_name(shown)))
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(NAME_MAX_WIDTH))
+                    .truncate()
+                    .child(file_name(shown)),
+            )
             .children(forgettable.then(|| {
                 quiet(Button::new((forget, self.index)), cx)
                     .dense()
