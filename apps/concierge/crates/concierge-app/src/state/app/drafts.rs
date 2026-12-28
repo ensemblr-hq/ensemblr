@@ -109,10 +109,16 @@ impl AppState {
         self.composer_drafts.save(owner, draft);
     }
 
-    /// Every file a composer's draft holds, so a pasted picture one still
-    /// holds isn't cleared away.
+    /// Every file a composer's draft holds, or a Share on its way to one, so
+    /// a kept picture somebody still needs isn't cleared away.
     pub(crate) fn draft_files(&self) -> Vec<PathBuf> {
-        self.composer_drafts.files().cloned().collect()
+        let new_task = self.waiting_new_task.iter().map(|(_, share)| share);
+        let waiting = self.shares.values().chain(new_task);
+        self.composer_drafts
+            .files()
+            .chain(waiting.flat_map(Share::files))
+            .cloned()
+            .collect()
     }
 
     /// Puts the message `task` couldn't send back into its draft, whether
@@ -189,6 +195,7 @@ fn no_such_task(task: TaskId) -> String {
 mod tests {
     use crate::state::app::tests::app;
     use std::cell::RefCell;
+    use std::path::PathBuf;
     use std::rc::Rc;
 
     use concierge_client::{TaskInfo, TaskListEvent};
@@ -327,6 +334,22 @@ mod tests {
         app.update(cx, |app, _| {
             assert_eq!(app.take_draft(known).unwrap().text(), "kept");
         });
+    }
+
+    #[gpui::test]
+    fn the_files_of_a_share_that_waits_count_as_held(cx: &mut TestAppContext) {
+        let (app, _runtime) = app(cx);
+        let file = |name: &str| Share::new().with_file(format!("/tmp/{name}"));
+
+        app.update(cx, |app, cx| {
+            app.share_to_task(task(1).id, file("task.png"), cx);
+            app.share_to_new_task(None, file("new.png"), cx);
+        });
+
+        assert_eq!(
+            app.read_with(cx, |app, _| app.draft_files()),
+            ["/tmp/task.png", "/tmp/new.png"].map(PathBuf::from)
+        );
     }
 
     #[gpui::test]

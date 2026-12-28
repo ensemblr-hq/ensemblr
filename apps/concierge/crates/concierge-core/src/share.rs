@@ -288,6 +288,21 @@ impl Share {
     }
 }
 
+/// The `concierge://share` link that carries `text`, `links` and `title`, the
+/// one [`Share::from_link`] reads. Nothing is checked or cut here: whoever
+/// opens the link does that, and says what it left out.
+#[must_use]
+pub fn share_link(text: &str, links: &[String], title: Option<&str>) -> String {
+    let link = format!("{SCHEME}://{SHARE_HOST}?");
+    let query_start = link.len();
+    let text = (!text.is_empty()).then_some(("text", text));
+    form_urlencoded::Serializer::for_suffix(link, query_start)
+        .extend_pairs(text)
+        .extend_pairs(links.iter().map(|link| ("url", link)))
+        .extend_pairs(title.map(|title| ("title", title)))
+        .finish()
+}
+
 /// Whether `text` holds `line` as words of its own, not as part of a longer
 /// word or address: nothing but a space or an opening mark before it, and
 /// after it only closing marks up to a space or the end. A bracket that
@@ -441,7 +456,7 @@ mod tests {
 
     use super::{
         LeftOut, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT, MAX_TITLE_LENGTH, Share,
-        ShareArgumentError,
+        ShareArgumentError, share_link,
     };
 
     fn argument(text: &str) -> Result<Share, ShareArgumentError> {
@@ -508,6 +523,34 @@ mod tests {
         assert_eq!(share.text(), "Hello, world");
         assert_eq!(share.links(), ["https://example.com"]);
         assert_eq!(share.title(), Some("Ex ample"));
+    }
+
+    #[test]
+    fn a_written_share_link_reads_back_as_it_was() {
+        let text = "a+b & c=d #1\n100% «wörld» 👋";
+        let links = [
+            "https://example.com/a?b=c%20d&e=f#g".to_owned(),
+            "https://x.example/+".to_owned(),
+        ];
+
+        let share = Share::from_link(&share_link(text, &links, Some("Q&A + more"))).unwrap();
+
+        assert_eq!(share.text(), text);
+        assert_eq!(share.links(), links);
+        assert_eq!(share.title(), Some("Q&A + more"));
+        assert_eq!(share_link("", &[], None), "concierge://share?");
+    }
+
+    #[test]
+    fn the_longest_text_arrives_whole_through_a_link_and_longer_text_says_it_was_cut() {
+        let longest = "é".repeat(MAX_SHARED_TEXT / 2);
+        let whole = Share::from_link(&share_link(&longest, &[], None)).unwrap();
+        let cut = Share::from_link(&share_link(&format!("{longest}é"), &[], None)).unwrap();
+
+        assert_eq!(whole.text(), longest);
+        assert!(!whole.left_out().any());
+        assert_eq!(cut.text(), longest);
+        assert!(cut.left_out().text_cut);
     }
 
     #[test]

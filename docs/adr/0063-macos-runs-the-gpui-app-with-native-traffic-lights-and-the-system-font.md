@@ -91,3 +91,5 @@ GPUI dispatches a menu item's action through the window the user is in and holds
 - ADR 0003's client is linked directly by both platforms, so nothing exposes the client to Swift any more.
 - The switch between a Dock icon and none needs the same person at the Mac: tests can't run GPUI's Mac platform, so only the rule that decides it is tested.
 - The menus need that person too. Tests on GPUI's test platform check only that every item has something to do, that a shortcut the user moved onto a menu key keeps it, and that About shows Settings in the Main window already open.
+
+Update (ADR 0292): The Share extension is built, in Rust like the rest.
