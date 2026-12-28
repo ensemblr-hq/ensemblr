@@ -311,7 +311,13 @@ impl GitPane {
         key_row(
             label,
             description,
-            layered_control(&shown, self.control(&shown, pending, cx), FIELD_WIDTH, cx),
+            layered_control(
+                &shown,
+                words::YOUR_OVERRIDE,
+                self.control(&shown, pending, cx),
+                FIELD_WIDTH,
+                cx,
+            ),
             &summarised_state(pending),
             below(&shown, open, toggle, cx),
             cx,

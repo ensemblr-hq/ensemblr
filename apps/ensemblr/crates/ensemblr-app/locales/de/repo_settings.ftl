@@ -32,6 +32,8 @@ repo-settings-in-effect = Wirksam: { $value } · { $from }
 
 # The small label over the user's own field on a layered row.
 repo-settings-your-override = Ihre Überschreibung
+# Over a Setup or Archive field: it edits the file the repository shares.
+repo-settings-script-shared = Geteilt in settings.toml
 # The disclosure that hides the list of layers of a key.
 repo-settings-layers-hide = Herkunft ausblenden
 # The disclosure that lists every layer of a key. $count is the number of layers.

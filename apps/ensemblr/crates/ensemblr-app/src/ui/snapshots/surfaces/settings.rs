@@ -73,6 +73,11 @@ pub(super) fn scenes() -> Vec<Surface> {
                 dialog(d, |d| d.click("scripts-remove-0"));
             },
         ),
+        // Setup and Archive with a script each, under the fold at the smaller
+        // sizes.
+        surface("surface-settings-lifecycle", on("repo-scripts"), |d| {
+            d.scroll_down("scripts-writes-to", 500.);
+        }),
         surface("surface-settings-script-icon", on("repo-scripts"), |d| {
             d.scroll_down("scripts-writes-to", 600.);
             d.click("scripts-icon-0");

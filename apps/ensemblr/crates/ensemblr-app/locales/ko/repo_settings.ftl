@@ -32,6 +32,8 @@ repo-settings-in-effect = 적용된 값: { $value } · { $from }
 
 # The small label over the user's own field on a layered row.
 repo-settings-your-override = 개인 재정의 값
+# Over a Setup or Archive field: it edits the file the repository shares.
+repo-settings-script-shared = settings.toml에 공유됨
 # The disclosure that hides the list of layers of a key.
 repo-settings-layers-hide = 출처 숨기기
 # The disclosure that lists every layer of a key. $count is the number of layers.
