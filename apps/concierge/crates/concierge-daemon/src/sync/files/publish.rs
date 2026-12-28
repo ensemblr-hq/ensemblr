@@ -10,9 +10,8 @@
 //! sends the ciphertext from a private file in the staging directory, never
 //! the path in the Scratch again.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read as _, Write as _};
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use concierge_event::BlobHash;
@@ -20,7 +19,6 @@ use concierge_published::Preview;
 use ensemblr_crypto::PublishedKey;
 use ensemblr_sync::client::SyncError;
 use ensemblr_sync::wire::{ErrorKind, PublishedFile};
-use rustix::fs::{Mode, OFlags};
 
 use super::disk;
 use crate::registry::Shared;
@@ -201,7 +199,7 @@ fn local(error: impl std::fmt::Display) -> SyncError {
 /// The file `path` below `root`, or `None` when it is gone, a link, or no
 /// file. Its bytes are read unless it holds more than `limit`.
 fn read_one(root: &Path, path: String, limit: Option<u64>) -> Option<Read> {
-    let file = left_out(&path, open_below(root, &path))?;
+    let file = left_out(&path, disk::open_below(root, Path::new(&path)))?;
     let metadata = left_out(&path, file.metadata())?;
     if !metadata.is_file() {
         tracing::debug!(%path, "a Published copy leaves out a Scratch file that is no file");
@@ -249,39 +247,6 @@ fn expected(error: &io::Error) -> bool {
         || code == Some(rustix::io::Errno::LOOP.raw_os_error())
         || code == Some(rustix::io::Errno::NOTDIR.raw_os_error())
         || error.kind() == io::ErrorKind::InvalidInput
-}
-
-/// The file `path` below `root`, opened by walking down one name at a time
-/// from a handle on `root`. No name may be a link, so a directory swapped
-/// for one after this started leads nowhere. The file is opened without
-/// blocking, since a pipe in its place would otherwise hold this up.
-fn open_below(root: &Path, path: &str) -> io::Result<File> {
-    let mut directory: OwnedFd = rustix::fs::open(
-        root,
-        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let mut parts = path.split('/').peekable();
-    while let Some(part) = parts.next() {
-        if part.is_empty() || part == "." || part == ".." {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not a plain path",
-            ));
-        }
-        let last = parts.peek().is_none();
-        let flags = if last {
-            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC
-        } else {
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
-        };
-        let opened = rustix::fs::openat(&directory, part, flags, Mode::empty())?;
-        if last {
-            return Ok(File::from(opened));
-        }
-        directory = opened;
-    }
-    Err(io::Error::new(io::ErrorKind::InvalidInput, "no path"))
 }
 
 #[cfg(test)]

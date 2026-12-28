@@ -301,7 +301,8 @@ async fn send_parts(
         let outgoing = Outgoing {
             hash,
             size,
-            path: copy,
+            relative: copy.strip_prefix(&directory).unwrap_or(&copy).to_owned(),
+            root: directory.clone(),
         };
         match blobs::send_sealed_one(server, limit, shared.layout.data(), outgoing).await? {
             Sealed::Stored(seal) => sent.push(BlobRef {

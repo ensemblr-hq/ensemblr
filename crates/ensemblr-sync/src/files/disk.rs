@@ -77,10 +77,18 @@ pub fn read_chunk(file: &mut File, limit: u64, chunk: &mut Vec<u8>) -> io::Resul
 ///
 /// What opening or reading it failed with; a link isn't followed.
 pub fn hash_file(path: &Path) -> io::Result<BlobHash> {
-    let mut file = open_nofollow(path)?;
+    hash_open(&mut open_nofollow(path)?)
+}
+
+/// The hash of what is left to read of `file`, read in pieces.
+///
+/// # Errors
+///
+/// What reading it failed with.
+pub fn hash_open(file: &mut File) -> io::Result<BlobHash> {
     let mut hasher = BlobHasher::new();
     let mut chunk = Vec::with_capacity(CHUNK);
-    while read_chunk(&mut file, CHUNK as u64, &mut chunk)? > 0 {
+    while read_chunk(file, CHUNK as u64, &mut chunk)? > 0 {
         hasher.update(&chunk);
     }
     Ok(hasher.finish())
