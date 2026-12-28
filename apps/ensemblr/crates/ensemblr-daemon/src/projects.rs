@@ -124,35 +124,13 @@ pub(crate) fn forbidden(path: &Path, isolation: &Isolation) -> Option<PathBuf> {
     crate::daemon::forbidden_places(&places, &home, isolation)
 }
 
-/// `AddProject`: the checkout at `path`, in place.
-pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response, Failure> {
-    add_inner(shared, path, None).await
-}
-
-/// Registers the reviewed Project using cutover's bounded Git queries.
-pub(crate) async fn add_cutover(
-    shared: &Arc<Shared>,
-    project: &ensemblr_core::cutover::CutoverProject,
-) -> Result<Response, Failure> {
-    add_inner(
-        shared,
-        PathBuf::from(project.source.as_str()),
-        Some(project),
-    )
-    .await
-}
-
-/// Finds the checkout at `path` using `reviewed` discovery if supplied.
-/// Returns the existing Project or registers it in the daemon's `shared` state.
+/// `AddProject`: finds the checkout at `path` and returns the existing Project
+/// or registers it in the daemon's `shared` state.
 ///
 /// # Errors
 ///
 /// Refuses invalid or forbidden paths and propagates discovery and registration failures.
-async fn add_inner(
-    shared: &Arc<Shared>,
-    path: PathBuf,
-    reviewed: Option<&ensemblr_core::cutover::CutoverProject>,
-) -> Result<Response, Failure> {
+pub(crate) async fn add(shared: &Arc<Shared>, path: PathBuf) -> Result<Response, Failure> {
     if !path.is_absolute() {
         return Err(Failure::InvalidRequest {
             field: "path".to_owned(),
@@ -163,21 +141,7 @@ async fn add_inner(
     if let Some(path) = forbidden(&real, &shared.config.isolation) {
         return Err(Failure::ForbiddenPlace { path });
     }
-    let (found, remote) = if let Some(project) = reviewed {
-        let scanning = Arc::clone(shared);
-        let project = project.clone();
-        let (found, remote) = tokio::task::spawn_blocking(move || {
-            crate::cutover::discover_project(&scanning.config, &project)
-        })
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "cutover Project discovery task failed");
-            Failure::Internal
-        })??;
-        (Some(found), remote)
-    } else {
-        (cli::discover(&shared.config, &real).await?, None)
-    };
+    let found = cli::discover(&shared.config, &real).await?;
     let found = found.ok_or_else(|| Failure::NotARepository { path: path.clone() })?;
     if let Some(path) = forbidden(&found.common_dir, &shared.config.isolation) {
         return Err(Failure::ForbiddenPlace { path });
@@ -209,14 +173,10 @@ async fn add_inner(
             project: info(shared, &existing),
         });
     }
-    let remote = if reviewed.is_some() {
-        remote
-    } else {
-        cli::remote_url(&shared.config, &real, ensemblr_core::layers::DEFAULT_REMOTE)
-            .await?
-            .as_deref()
-            .and_then(github_repository)
-    };
+    let remote = cli::remote_url(&shared.config, &real, ensemblr_core::layers::DEFAULT_REMOTE)
+        .await?
+        .as_deref()
+        .and_then(github_repository);
     register(shared, real, false, remote)
 }
 

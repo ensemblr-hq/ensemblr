@@ -4,7 +4,7 @@
 
 use std::ffi::OsStr;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ use ensemblr_core::integrations::IssueLink;
 use ensemblr_core::root::{RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
 use ensemblr_core::worktree::supports_merge_tree;
+use ensemblr_protocol::places::physical;
 use ensemblr_protocol::{
     HarnessInfo, Readiness, Request, RequestId, Response, ServerFrame, Update,
 };
@@ -248,26 +249,38 @@ fn store(database: &Path) -> Outcome {
     }
 }
 
+/// The file in the data directory that names a root adopted from Ensemblr
+/// 0.2, written by the 0.3 releases that could still adopt one (ADR 0292).
+const ADOPTED_ROOT: &str = "cutover-applied";
+
+/// Whether `data_dir` records `root` as adopted from Ensemblr 0.2, so that it
+/// may hold content of its own. A missing or unreadable record reads as not
+/// adopted.
+fn adopted(data_dir: &Path, root: &Path) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        root: PathBuf,
+    }
+    crate::files::read_small_text(&data_dir.join(ADOPTED_ROOT), crate::files::SMALL_FILE_MAX)
+        .and_then(|text| serde_json::from_str::<Record>(&text).ok())
+        .is_some_and(|record| record.root == root.canonicalize().unwrap_or_else(|_| physical(root)))
+}
+
 /// The root in use, the one the user chose if they did, judged as a new one
 /// would be by `root::disk_verdict`. A root that holds Ensemblr's own
-/// Projects is in use, not shared. A cutover receipt permits extra content
-/// at its root. Until the disk check answers, the outcome stays pending.
+/// Projects is in use, not shared, and a root adopted from Ensemblr 0.2 may
+/// hold content of its own. Until the disk check answers, the outcome stays
+/// pending.
 async fn root(shared: &Arc<Shared>) -> Outcome {
     let path = crate::root::current(shared);
     let checking = Arc::clone(shared);
     let judged = path.clone();
     let verdict = tokio::task::spawn_blocking(move || {
-        let verdict = crate::root::disk_verdict(&judged, &checking.config.isolation);
-        if matches!(
-            verdict,
+        match crate::root::disk_verdict(&judged, &checking.config.isolation) {
             RootVerdict::Refused {
-                problem: RootProblem::UnmanagedContent { .. }
-            }
-        ) && crate::cutover::is_applied_root(&checking.config, &judged)
-        {
-            RootVerdict::Usable
-        } else {
-            verdict
+                problem: RootProblem::UnmanagedContent { .. },
+            } if adopted(&checking.config.places.data_dir, &judged) => RootVerdict::Usable,
+            verdict => verdict,
         }
     })
     .await;

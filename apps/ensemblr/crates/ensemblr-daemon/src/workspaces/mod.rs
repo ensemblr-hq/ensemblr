@@ -42,7 +42,6 @@ pub(crate) use archive::{
 pub(crate) use board::Move;
 pub(crate) use board::{plan, set_column};
 pub(crate) use copy_files::worktree_include;
-pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use head::checked_out_branch;
