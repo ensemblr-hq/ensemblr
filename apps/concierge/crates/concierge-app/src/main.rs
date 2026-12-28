@@ -66,6 +66,7 @@ mod mark;
 mod menus;
 mod model;
 mod open_at_login;
+mod opened;
 mod runtime;
 mod saved_file;
 mod service;

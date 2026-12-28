@@ -62,6 +62,9 @@ pub(crate) enum Source {
     SecondLaunch,
     /// This process's own command line.
     Launch,
+    /// Files or a link macOS asked the app to open, from the Share extension,
+    /// Finder or a web page (ADR 0292).
+    Opened,
     /// The menu bar's menus on macOS.
     #[cfg_attr(
         all(not(target_os = "macos"), not(test)),
@@ -85,6 +88,7 @@ impl Source {
             Self::Hotkey => "hotkey",
             Self::SecondLaunch => SECOND_LAUNCH,
             Self::Launch => "launch",
+            Self::Opened => "opened",
             Self::MenuBar => "menu",
         }
     }

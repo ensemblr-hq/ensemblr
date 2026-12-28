@@ -2,7 +2,8 @@
 //! message takes them. The daemon copies an Attachment into the Task's
 //! Scratch when the message goes, so the file here is only needed until
 //! then; ones older than [`KEPT_FOR`] go when the app starts and at each
-//! paste after, unless a draft holds one.
+//! paste after, unless a draft holds one. On macOS the Share extension puts
+//! what it was given without a lasting file here too (ADR 0292).
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write as _};

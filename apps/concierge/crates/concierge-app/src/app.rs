@@ -19,7 +19,9 @@
 //!
 //! What another app shares arrives the same way, as a launch or through the
 //! running one, and opens the Share picker, or goes straight to a Task's
-//! Composer when the launch named one (ADR 0039).
+//! Composer when the launch named one (ADR 0039). On macOS the Share
+//! extension, Finder and web pages have the system open files and links in
+//! the app instead, which starts it if need be (ADR 0292).
 
 #[cfg(any(target_os = "macos", test))]
 mod menu_bar;
@@ -51,6 +53,7 @@ use crate::launch::{self, Launch};
 use crate::layout::LayoutFile;
 use crate::model::selection::{SettingsSection, Switch};
 use crate::model::status::{Hotkey, Tray};
+use crate::opened::{self, Opened};
 use crate::runtime::{self, Io};
 use crate::service::Supervisor;
 use crate::shortcuts::ShortcutsFile;
@@ -196,15 +199,17 @@ pub(crate) fn run() -> ExitCode {
     #[cfg(target_os = "macos")]
     let application = application.with_windowing(gpui::WindowingRequest::Headless);
     application.on_reopen(show_main_window);
-    application.run(move |cx| start(&io, startup, commands, cx));
+    let (open, opened) = opened::channel();
+    application.on_open_urls(open);
+    application.run(move |cx| start(&io, startup, commands, opened, cx));
     drop(control);
     runtime.shutdown_background();
     ExitCode::SUCCESS
 }
 
 /// Starts the app in `cx`: its globals, menus, tray, windows and services. `io`
-/// runs the client, `startup` says what to open and `commands` brings what
-/// later launches ask for. macOS says a login item started the app only while
+/// runs the client, `startup` says what to open, `commands` brings what later
+/// launches ask for and `opened` what macOS has the app open. macOS says a login item started the app only while
 /// it handles the launch, so that is read first. The daemon's agent and the app
 /// start at login once the app from the bundle registered them. The menu bar's
 /// own keys go before the user's shortcuts, so a shortcut put on one of them
@@ -213,7 +218,13 @@ pub(crate) fn run() -> ExitCode {
 /// use refuses to start while no UI hosts its consent prompts and overlays, so
 /// the app hosts them for as long as it runs. A Share that couldn't go where it
 /// was sent comes back to the picker.
-fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>>, cx: &mut App) {
+fn start(
+    io: &Io,
+    mut startup: Startup,
+    commands: Option<UnboundedReceiver<Received>>,
+    opened: Opened,
+    cx: &mut App,
+) {
     #[cfg(target_os = "macos")]
     let at_login = ensemblr_desktop::login::main_app::launched_at_login();
     #[cfg(not(target_os = "macos"))]
@@ -250,7 +261,7 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
         app.keep_prompts_in(automation::prompts_directory());
         app.set_single_instance(single_instance, cx);
         app.set_hotkey_requests(hotkey_requests);
-        if let Some(problem) = startup.install_problem {
+        if let Some(problem) = startup.install_problem.take() {
             app.report(problem, cx);
         }
         app.supervise(Supervisor::system(), cx);
@@ -311,15 +322,28 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
 
     cx.on_window_closed(window_closed).detach();
 
-    if startup.main_window && !at_login {
+    startup.main_window &= !at_login;
+    open_first(startup, opened, cx);
+}
+
+/// Opens what `startup` asks for, and what macOS had the app open while it
+/// was starting; `opened` goes on bringing more. An app that was started to
+/// take a Share shows the Share picker alone, without the Main window.
+fn open_first(startup: Startup, mut opened: Opened, cx: &mut App) {
+    let waiting = opened.waiting();
+    if startup.main_window && waiting.is_empty() {
         show_main_window(cx);
     }
-    if let Some(received) = startup.quick_panel {
+    let asked = startup.quick_panel.into_iter().chain(startup.share);
+    for received in asked.chain(waiting) {
         on_command(received, cx);
     }
-    if let Some(received) = startup.share {
-        on_command(received, cx);
-    }
+    cx.spawn(async move |cx| {
+        while let Some(received) = opened.next().await {
+            cx.update(|cx| on_command(received, cx));
+        }
+    })
+    .detach();
 }
 
 /// Forgets the window that closed, and quits when it was the last one and

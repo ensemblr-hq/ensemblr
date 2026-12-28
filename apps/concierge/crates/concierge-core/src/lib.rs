@@ -93,7 +93,7 @@ pub use project::{Instructions, Project};
 pub use schedule::{InvalidSchedule, ParsedSchedule, ScheduleDays, ScheduleShape};
 pub use share::{
     LeftOut, MAX_LINK_LENGTH, MAX_SHARED_FILES, MAX_SHARED_LINKS, MAX_SHARED_TEXT,
-    MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError,
+    MAX_TITLE_LENGTH, SCHEME, Share, ShareArgumentError, share_link,
 };
 pub use skill::{
     InvalidSkill, InvalidSkillName, MAX_SKILL_DESCRIPTION, MAX_SKILL_NAME, MAX_SKILL_TEXT, Skill,

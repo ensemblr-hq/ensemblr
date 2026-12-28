@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- macOS runs an app extension only in the App Sandbox (ADR 0292). -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- The files the user shared. -->
+  <key>com.apple.security.files.user-selected.read-only</key>
+  <true/>
+  <!-- Where the app keeps pasted pictures, for a shared picture that has no
+       file of its own: `keep::KEPT_IN` in concierge-share. The first path,
+       without a slash at its end, is that folder's parent alone, so it can be
+       made. -->
+  <key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+  <array>
+    <string>/Library/Caches/concierge</string>
+    <string>/Library/Caches/concierge/pasted/</string>
+  </array>
+</dict>
+</plist>

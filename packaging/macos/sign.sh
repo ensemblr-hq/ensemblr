@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Signs target/macos/Concierge.app with the hardened runtime and no App
-# Sandbox (ADR 0010, 0067): the programs inside first, then the app.
+# Sandbox (ADR 0010, 0067): the programs inside first, then the app. The Share
+# extension is the one part that runs in the App Sandbox (ADR 0292).
 #
 # APPLE_SIGNING_IDENTITY names the certificate, "Developer ID Application:
 # Name (TEAMID)" or its SHA-1 hash, and CONCIERGE_SIGN_KEYCHAIN the keychain
@@ -41,7 +42,8 @@ identifier() {
 # Signs the programs inside the app, then the app, whose signature covers
 # concierge-app and seals the rest. An ad hoc signature has no certificate to
 # timestamp. The daemon and the app may send Apple Events, so they take the
-# entitlements (ADR 0182). Exits 1 when signing or a check fails.
+# entitlements (ADR 0182); the Share extension takes its own, and its
+# CFBundleIdentifier. Exits 1 when signing or a check fails.
 main() {
     [ -d "$app" ] || fail "there is no $app; run packaging/macos/bundle.sh first"
     local options=(--force --options runtime --sign "$identity")
@@ -66,6 +68,8 @@ main() {
             codesign "${options[@]}" --identifier "$id" "$program"
         fi
     done
+    codesign "${options[@]}" --entitlements "$root/packaging/macos/share/share.entitlements" \
+        "$app/Contents/PlugIns/ConciergeShare.appex"
     codesign "${options[@]}" "${entitlements[@]}" "$app"
 
     codesign --verify --deep --strict --verbose=2 "$app"
