@@ -12,7 +12,7 @@ says, §3.7 and §6 say so and why.
 
 Sources: ADRs 0063, 0108, 0115, 0116; phase files 07, 08, 15 (09 for the mono font);
 `apps/ensemblr/GLOSSARY.md`; `docs/gpui.md`; the look both apps share in `crates/ensemblr-ui/src/`
-(`window_frame.rs`, `window_frame/stacked.rs`, `background_blur.rs`, `theme.rs`, `theme.json`,
+(`window_frame.rs`, `background_blur.rs`, `theme.rs`, `theme.json`,
 `parts.rs`; from phase 7 also `title_bar.rs` and `chrome.rs`); Concierge's
 `apps/concierge/crates/concierge-app/src/ui/main_window.rs`, `ui/main_window/title_bar.rs` and
 `ui/composer.rs`; 0.2's `ux-conventions.md` and `docs/guide/04-08, 11, 13` for behaviour only
