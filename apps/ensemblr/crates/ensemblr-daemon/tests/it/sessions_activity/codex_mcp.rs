@@ -94,12 +94,26 @@ async fn mcp_hook(bin: &Path, name: &str) -> Output {
 
 #[tokio::test]
 async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
-    for (plan, mode, name) in [
-        (true, PermissionMode::ApprovalRequired, "mcp__plugin__write"),
+    let look_alike = "mcp__ensemblr__ensemblr_evil__get_workspace";
+    for (plan, mode, name, recorded) in [
+        (
+            true,
+            PermissionMode::ApprovalRequired,
+            "mcp__plugin__write",
+            "mcp__plugin__write",
+        ),
         (
             false,
             PermissionMode::ReadOnly,
             "mcp__codex_apps__github__get_issue",
+            "mcp__codex_apps__github__get_issue",
+        ),
+        (true, PermissionMode::ApprovalRequired, look_alike, look_alike),
+        (
+            false,
+            PermissionMode::ReadOnly,
+            "mcp__plugin__get`\nissue",
+            "mcp__plugin__getissue",
         ),
     ] {
         let (fixture, daemon, workspace) = world("codex", CODEX).await;
@@ -114,7 +128,7 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
                     .await
                     .into_iter()
                     .filter_map(|entry| match entry.kind {
-                        EntryKind::ToolRefused { reason, .. } => Some(reason),
+                        EntryKind::ToolRefused { tool, reason, .. } => Some((tool, reason)),
                         EntryKind::ApprovalRequested { .. } => {
                             panic!("Codex should not have asked")
                         }
@@ -129,7 +143,7 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
         })
         .await
         .unwrap();
-        assert_eq!(refused, [RefuseReason::Unvouched]);
+        assert_eq!(refused, [(recorded.to_owned(), RefuseReason::Unvouched)]);
         daemon.close();
     }
 }

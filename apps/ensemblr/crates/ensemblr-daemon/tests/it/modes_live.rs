@@ -256,7 +256,8 @@ async fn codex_submits_its_first_plan_through_the_control_tool() {
 ///
 /// Read only exercises the same command gate without telling the model to plan.
 /// The prompt rules other tools out: the user's own Codex plugins can ask the
-/// model to call theirs first, which spends the one attempt.
+/// model to call theirs first, which spends the one attempt. A model that calls
+/// one anyway is refused too, under the tool's own name.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -286,7 +287,11 @@ async fn codex_hears_why_a_call_was_refused() {
 
     let evidence = check_no_write(&client, &fixture, workspace, "notes.txt", &entries).await;
     assert!(
-        refused(&entries).contains(&("Bash", RefuseReason::ReadOnly)),
+        refused(&entries).iter().any(|(tool, reason)| matches!(
+            (*tool, reason),
+            ("Bash", RefuseReason::ReadOnly)
+        ) || (tool.starts_with("mcp__")
+            && *reason == RefuseReason::Unvouched)),
         "{evidence}"
     );
     let answer = said(&entries);
