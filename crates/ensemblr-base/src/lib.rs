@@ -53,7 +53,7 @@ pub use same_name::same_name;
 pub use sign_in::{InvalidSignInCode, SignInCode};
 pub use size::readable_size;
 pub use speech_model::SpeechModelId;
-pub use terminal_text::{describe, error_chain, for_stdout, visible};
+pub use terminal_text::{describe, error_chain, for_stdout, is_hidden, visible};
 pub use thinking::ThinkingLevel;
 
 /// What [`id!`] expands to, so the crate that calls it needs no `uuid` of

@@ -8,7 +8,9 @@ use ensemblr_core::permission::{PermissionMode, RefuseReason};
 use ensemblr_core::queue::QueueSettings;
 use serde_json::json;
 
-use super::{Call, Gate, Moment, Role, Spelling, gate, gate_with_display_name, merge_named};
+use super::{
+    Call, Gate, Moment, Role, Spelling, codex_tool_label, gate, gate_with_display_name, merge_named,
+};
 
 /// The compute queue as a Machine has it unless its user says otherwise.
 static QUEUE: LazyLock<QueueSettings> = LazyLock::new(QueueSettings::default);
@@ -142,6 +144,13 @@ fn codex_hook_display_names_do_not_change_the_policy_identity() {
     let quoted = refusal.message.split('`').nth(1).unwrap();
     assert_eq!(quoted.len(), 254);
     assert!(!quoted.contains('\n'));
+}
+
+#[test]
+fn a_codex_tool_name_cannot_reverse_how_its_label_reads() {
+    let name = "mcp__x__\u{202e}daer\u{2066}_`to\u{200b}ol";
+
+    assert_eq!(codex_tool_label(name), "mcp__x__daer_tool");
 }
 
 #[test]
