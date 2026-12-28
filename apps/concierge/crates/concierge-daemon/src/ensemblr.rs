@@ -530,9 +530,8 @@ pub(crate) fn reported(shared: &Shared, report: &[McpServerStatus]) {
 }
 
 /// A Task token one Harness process holds. Dropping it, once that process
-/// has stopped, releases it, in the background; a token whose server the
-/// trusted control file no longer names is forgotten, since its Ensemblr may
-/// be gone.
+/// has stopped, releases it in the background; a token is forgotten only
+/// when the trusted control file names a different server.
 pub(crate) struct Attached {
     endpoint: Endpoint,
     token: String,
@@ -584,11 +583,17 @@ impl Attached {
 
 impl Drop for Attached {
     /// Ends the renewal and releases the token, unless the trusted control
-    /// file no longer names the server it was minted at. A missed health check
-    /// is no reason to keep it: a card waiting in Ensemblr lives as long as it.
+    /// file names a different server from the one it was minted at. A missed
+    /// health check is no reason to keep it: a card waiting in Ensemblr lives as long as it.
     fn drop(&mut self) {
         self.renewal.abort();
-        if self.link.borrow().named.as_ref() != Some(&self.endpoint) {
+        if self
+            .link
+            .borrow()
+            .named
+            .as_ref()
+            .is_some_and(|endpoint| endpoint != &self.endpoint)
+        {
             return;
         }
         release(self.endpoint.clone(), mem::take(&mut self.token));

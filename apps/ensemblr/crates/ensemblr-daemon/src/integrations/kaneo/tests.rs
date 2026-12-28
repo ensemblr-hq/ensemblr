@@ -962,7 +962,7 @@ async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
 }
 
 #[tokio::test]
-async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
+async fn terminal_column_choices_are_closed_even_without_a_final_flag() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
     let fake = fake().await;
@@ -974,7 +974,8 @@ async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
         "/column/project",
         json!([
             column("done", "Done", false),
-            column("shipped", "Shipped", true)
+            column("shipped", "Shipped", true),
+            column("canceled", "Canceled", false)
         ]),
     );
     fake.set(
@@ -997,7 +998,10 @@ async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
         .iter()
         .map(|state| (state.name.as_str(), state.closed))
         .collect();
-    assert_eq!(closed, [("Done", false), ("Shipped", true)]);
+    assert_eq!(
+        closed,
+        [("Done", true), ("Shipped", true), ("Canceled", true)]
+    );
 
     let links = crate::integrations::links::Links {
         kaneo: Some(vec![crate::integrations::links::tests::container(

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use ensemblr_core::events::{self, WorkspaceEvent};
 use ensemblr_core::{MoveId, WorkspaceId};
-use ensemblr_event::Subject;
 use ensemblr_protocol::{MoveFailure, Response, SetupState, WorkState, WorkspaceSummary};
 
 use super::created::Created;
@@ -136,32 +135,6 @@ fn old_copy(shared: &Shared, workspace: WorkspaceId) -> Option<(OldCopy, Option<
     Some((old, archive.files_dir.clone()))
 }
 
-/// `workspace`'s events in `shared`, an unreadable one logged and skipped.
-pub(super) fn events_of(
-    shared: &Shared,
-    workspace: WorkspaceId,
-) -> Result<Vec<WorkspaceEvent>, MoveFailure> {
-    let subject = Subject {
-        kind: events::WORKSPACE,
-        id: workspace.uuid(),
-    };
-    let recorded = shared
-        .state
-        .store()
-        .subject_events(subject)
-        .map_err(|error| store_failed(&error))?;
-    Ok(recorded
-        .iter()
-        .filter_map(|event| {
-            ensemblr_event::from_json(&event.payload)
-                .inspect_err(|error| {
-                    tracing::warn!(%error, "skipping an unreadable Workspace event");
-                })
-                .ok()
-        })
-        .collect())
-}
-
 /// Folds the Workspace's events again, now the log holds the arrival, and
 /// makes it the record: live, ready, its setup not run. Review events fold
 /// apart from the Workspace's record (`review::records`).
@@ -170,7 +143,11 @@ fn live(
     workspace: WorkspaceId,
     place: WorkspacePlace,
 ) -> Result<(), MoveFailure> {
-    let read = events_of(shared, workspace)?;
+    let read = shared
+        .state
+        .store()
+        .read(|sql| ledger::workspace_events(sql, workspace))
+        .map_err(|error| store_failed(&error))?;
     let folded = read.iter().fold(None, |state, event| {
         events::fold_workspace(state, workspace, event)
     });

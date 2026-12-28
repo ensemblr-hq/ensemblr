@@ -308,7 +308,7 @@ fn containers(
                     .into_iter()
                     .map(|c| StateChoice {
                         id: c.id.clone(),
-                        closed: c.is_final,
+                        closed: KaneoStates::state(&c.slug, c.is_final).is_terminal(),
                         name: c.name.clone(),
                         state: Some(KaneoStates::state(&c.slug, c.is_final)),
                     })

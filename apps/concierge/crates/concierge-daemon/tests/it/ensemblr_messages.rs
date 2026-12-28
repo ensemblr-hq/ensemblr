@@ -711,6 +711,36 @@ async fn a_stop_before_ensemblr_answers_again_still_releases_the_token() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_the_control_file_gone_releases_the_token() {
+    let ensemblr = FakeEnsemblr::start().await;
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}<\n{INIT}{FAILED_CALL}{OBEYS_THE_INTERRUPT}"),
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let mut list = client.subscribe_task_list().await.unwrap();
+    until_running(&client, &mut list, true).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    crate::ensemblr::connector_on(&client, task).await;
+    client
+        .set_task_ensemblr_projects(task, vec![crate::support::linked("p-1", "Shop")])
+        .await
+        .unwrap();
+    let mut updates = client.subscribe_task(task).await.unwrap();
+    client.send_message(task, "work", Vec::new()).await.unwrap();
+    crate::support::updates_until(&mut updates, |update| matches!(
+        update, Update::Entry { entry } if matches!(&entry.kind, EntryKind::ToolResult { failed: true, .. })
+    ))
+    .await;
+    let token = harness.ensemblr_tokens().last().unwrap().clone();
+    std::fs::remove_file(ensemblr.file()).unwrap();
+    until_running(&client, &mut list, false).await;
+    client.interrupt(task).await.unwrap();
+    timeout(PATIENCE, ensemblr.released(&token)).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_restart_nobody_noticed_says_nothing() {
     let ensemblr = FakeEnsemblr::start().await;
     let gate = Gate::new();

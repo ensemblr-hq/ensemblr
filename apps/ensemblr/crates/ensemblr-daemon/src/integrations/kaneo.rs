@@ -168,7 +168,7 @@ pub(crate) async fn update_user(
     ))
 }
 
-/// Returns cached Kaneo rows from `shared`, excluding archived tasks and actual final columns.
+/// Returns cached Kaneo rows from `shared`, excluding archived, completed and canceled tasks.
 pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::TrackerIssue> {
     accounts::all(shared)
         .into_iter()
@@ -177,14 +177,7 @@ pub(crate) fn backlog(shared: &Shared) -> Vec<ensemblr_core::integrations::Track
                 let (tables, tasks) = reads::reachable(shared, &account)?;
                 tasks
                     .iter()
-                    .filter(|task| {
-                        task.status != "archived"
-                            && !tables.columns.iter().any(|column| {
-                                column.project_id == task.project_id
-                                    && (column.id == task.status || column.slug == task.status)
-                                    && column.is_final
-                            })
-                    })
+                    .filter(|task| !close_out::finished(task, &tables.columns))
                     .map(|task| reads::row(&account, &tables, task))
                     .collect::<Result<Vec<_>, Failure>>()
             })();
