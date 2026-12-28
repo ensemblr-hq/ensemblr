@@ -271,6 +271,54 @@ async fn a_folder_another_machine_detaches_from_under_and_around_stops_the_turn_
     until_noticed(&ac, task, &notice).await;
 }
 
+/// Taking a Folder off this Machine waits for the next message, so another
+/// Machine's change that detaches nothing doesn't stop the turn for it
+/// (ADR 0297).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_elsewhere_that_detaches_nothing_leaves_a_mapped_away_folders_turn() {
+    use concierge_client::WaitingChange;
+    let (_server, a, b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let camera = directory(&a, "Camera");
+    let elsewhere = directory(&a, "Elsewhere");
+    let task = ac
+        .create_task_at(
+            AccessLevel::HomeAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![camera.clone()],
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    listed_with(&bc, task, |info| info.folders.contains(&camera)).await;
+    ac.map_folder(FolderTarget::Task { id: task }, &camera, Some(elsewhere))
+        .await
+        .unwrap();
+
+    bc.attach_folder(task, &directory(&b, "Receipts"))
+        .await
+        .unwrap();
+    bc.set_access_level(task, AccessLevel::FullAccess)
+        .await
+        .unwrap();
+
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::WaitingChanged { .. }) || turn_finished(update)
+    })
+    .await;
+    assert!(matches!(
+        updates.last(),
+        Some(Update::WaitingChanged { changes })
+            if changes == &[WaitingChange::AccessLevel { level: AccessLevel::FullAccess }]
+    ));
+}
+
 /// Where the Folder that another Machine detaches is attached.
 #[derive(Clone, Copy)]
 enum Attached {

@@ -336,10 +336,18 @@ async fn a_folder_covered_when_detached_is_lost_with_the_folder_around_it() {
     stopped_for(&client, task, &mut subscription, &raw).await;
 }
 
-/// Taking a Folder off this Machine waits for the next message, so a detach
-/// that takes nothing else from the agent doesn't stop its turn (ADR 0297).
+/// Takes off this Machine the Folder attached to `task` itself as `folder`.
+async fn unmap(client: &Client, task: TaskId, folder: &Path) {
+    client
+        .map_folder(FolderTarget::Task { id: task }, folder, None)
+        .await
+        .unwrap();
+}
+
+/// Taking a Folder off this Machine waits for the next message, but the next
+/// detach takes it along, which is the safe side (ADR 0297).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_detach_that_takes_nothing_leaves_the_turn_after_a_folder_was_mapped_away() {
+async fn a_detach_takes_along_a_folder_this_machine_has_mapped_away() {
     let gate = Gate::new();
     let harness = Harness::sandboxed("");
     let client = harness.client().await;
@@ -351,7 +359,70 @@ async fn a_detach_that_takes_nothing_leaves_the_turn_after_a_folder_was_mapped_a
 
     map(&client, task, &camera, &elsewhere).await;
     client.attach_folder(task, &photos).await.unwrap();
+    assert_eq!(notices(&client, task).await, []);
     client.detach_folder(task, &photos).await.unwrap();
 
-    ran_to_the_end(&client, task, &mut subscription, &gate).await;
+    stopped_for(&client, task, &mut subscription, &photos).await;
+}
+
+/// The Task's own copy of the Folder is still attached, but this Machine only
+/// has its Project's, so detaching the Project's takes the place away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_this_machine_only_has_through_the_project_is_lost_with_its_detach() {
+    let harness = Harness::sandboxed(&until_stopped());
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let project = client
+        .create_project("Album", vec![photos.clone()])
+        .await
+        .unwrap()
+        .id;
+    let task = task(
+        &client,
+        AccessLevel::FullAccess,
+        Some(project),
+        Some(&photos),
+    )
+    .await;
+    unmap(&client, task, &photos).await;
+    let mut subscription = start_turn(&client, task, "start").await;
+    assert!(was_given(&harness, &photos));
+
+    client
+        .detach_project_folder(project, &photos)
+        .await
+        .unwrap();
+
+    stopped_for(&client, task, &mut subscription, &photos).await;
+}
+
+/// The Project's Folder stays covered when it is detached and is lost with the
+/// Folder around it, though the Task's own copy of it, which this Machine
+/// doesn't have, stays attached.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_covered_project_folder_is_lost_while_an_unmapped_copy_stays() {
+    let gate = Gate::new();
+    let harness = Harness::sandboxed("");
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let raw = directory(&harness, "Photos/raw");
+    let project = client
+        .create_project("Album", vec![raw.clone()])
+        .await
+        .unwrap()
+        .id;
+    let task = task(&client, AccessLevel::FullAccess, Some(project), Some(&raw)).await;
+    unmap(&client, task, &raw).await;
+    let mut subscription = gated_turn(&harness, &client, task, &gate).await;
+
+    client.attach_folder(task, &photos).await.unwrap();
+    client.detach_project_folder(project, &raw).await.unwrap();
+    client
+        .set_approval_mode(task, ApprovalMode::Auto)
+        .await
+        .unwrap();
+    assert_eq!(notices(&client, task).await, []);
+    client.detach_folder(task, &photos).await.unwrap();
+
+    stopped_for(&client, task, &mut subscription, &photos).await;
 }
