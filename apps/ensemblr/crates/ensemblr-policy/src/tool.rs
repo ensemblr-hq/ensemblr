@@ -19,8 +19,10 @@ use serde_json::Value;
 pub enum ToolKind<'a> {
     /// Reads files or the agent's own state: `Read`, `Grep`, `Glob`, `LS`,
     /// `NotebookRead`, `LSP`, `ToolSearch`, `TaskOutput`, `BashOutput`,
-    /// MCP resources. Not `Skill`: a skill's `` !`command` `` lines run as it
-    /// loads, so it is unknown and needs the user's trust (ADR 0170).
+    /// MCP resources. Not `Skill`: what a skill tells the agent is a
+    /// repository's to write, so it is unknown and needs the user's trust
+    /// (ADR 0170). Its `` !`command` `` lines ask the gate by themselves on
+    /// Claude Code (ADR 0309).
     Read,
     /// Reads the web: `WebFetch`, `WebSearch`.
     Web,

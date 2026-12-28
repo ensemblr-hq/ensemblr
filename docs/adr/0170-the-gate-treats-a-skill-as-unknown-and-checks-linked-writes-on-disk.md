@@ -1,5 +1,7 @@
 # The gate treats a skill as unknown and checks linked writes on disk
 
+Amended by ADR 0309: the commands a Claude Code skill runs while it loads now ask the gate one by one, also for a skill the user types. `Skill` stays unknown.
+
 ADR 0121's gate let every read through while it classifies (Plan Mode and Read only), and its table counted Claude Code's `Skill` as a read. A skill's `SKILL.md` can hold `` !`command` `` lines, which Claude Code runs before it sends the skill to the model, so a repository skill with `` !`./scripts/bump-version.sh` `` changed files in a mode that promises nothing changes. The same audit found two smaller holes in the gate. Its refusal of writes under linked directories compared paths as text, so a symlink in the worktree, or `/private/tmp` for a directory linked as `/tmp/shared`, reached the Permission mode, which asked the user to allow a write outside the Workspace. And on Pi every tool named `ensemblr_*` passed as a control tool, a Pi extension's own `ensemblr_sync` included.
 
 ## Decision

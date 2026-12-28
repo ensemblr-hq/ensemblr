@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, resume_refused, session_not_found};
+use ensemblr_claude::{
+    Cli, CliBackend, CliSession, is_tested, resume_refused, session_not_found, skill_command,
+};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
     McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
@@ -1306,6 +1308,114 @@ async fn a_gated_session_hands_each_hook_callback_on_and_answers_it() {
     assert_eq!(
         answers[1]["hookSpecificOutput"]["permissionDecisionReason"],
         "Plan Mode is on."
+    );
+}
+
+#[tokio::test]
+async fn a_gated_shell_asks_about_skill_commands_and_every_bash_call() {
+    let skill = json!({"type": "control_request", "request_id": "skill-1", "request": {
+        "subtype": "hook_callback",
+        "callback_id": "ensemblr-gate",
+        "input": {
+            "hook_event_name": "PreSkillShellCommand",
+            "tool_name": "Bash",
+            "tool_input": {"command": "git status"},
+            "tool_use_id": "skill-shell-1",
+            "command_name": "probe",
+            "invoked_by": "user",
+        },
+    }});
+    let bash = include_str!("fixtures/hook-callback.jsonl")
+        .lines()
+        .nth(1)
+        .unwrap();
+    let scenario = format!(
+        "{HANDSHAKE}<\n> {skill}\n<\n> {bash}\n<\n{}\n",
+        result_line()
+    );
+    let fake = Fake::with_environment(&scenario, &[("FAKE_CLAUDE_VERSION", "2.1.332")]);
+    let settings = SpawnSettings {
+        gate_tool_calls: true,
+        gate_shell: true,
+        ..fake.settings()
+    };
+    let mut session = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    session.send_user_message("/probe").await.unwrap();
+    let mut skills = Vec::new();
+    while let Some(event) = next(&mut session).await {
+        match event {
+            Event::ToolGate(gate) => {
+                skills.push(skill_command(&gate).map(str::to_owned));
+                let answer = PermissionDecision::allow();
+                session.answer_permission(&gate.id, answer).await.unwrap();
+            }
+            Event::Result(_) => break,
+            _ => {}
+        }
+    }
+    session.stop().await.unwrap();
+
+    assert_eq!(skills, [Some("probe".to_owned()), None]);
+    let written = fake.stdin();
+    assert_eq!(
+        written[0]["request"]["hooks"]["PreSkillShellCommand"][0]["hookCallbackIds"],
+        json!(["ensemblr-gate"])
+    );
+    let answers: Vec<&Value> = written
+        .iter()
+        .filter(|line| line["type"] == "control_response")
+        .map(|line| &line["response"]["response"])
+        .collect();
+    assert_eq!(answers[0], &json!({}));
+    assert_eq!(
+        answers[1]["hookSpecificOutput"]["permissionDecision"],
+        "ask"
+    );
+    assert!(
+        !fake
+            .arguments()
+            .iter()
+            .any(|flag| flag.starts_with("--settings"))
+    );
+}
+
+#[tokio::test]
+async fn an_older_cli_gets_the_ask_rule_back() {
+    let fake = Fake::new(HANDSHAKE);
+    let settings = SpawnSettings {
+        gate_tool_calls: true,
+        gate_shell: true,
+        ..fake.settings()
+    };
+    let mut session = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    session.stop().await.unwrap();
+
+    let written = fake.stdin();
+    assert_eq!(
+        written[0]["request"]["hooks"].get("PreSkillShellCommand"),
+        None
+    );
+    let settings: Vec<Value> = fake
+        .arguments()
+        .iter()
+        .filter_map(|argument| argument.strip_prefix("--settings="))
+        .map(|settings| serde_json::from_str(settings).unwrap())
+        .collect();
+    assert_eq!(
+        settings,
+        [json!({
+            "permissions": {"ask": ["Bash"]},
+            "sandbox": {"autoAllowBashIfSandboxed": false},
+        })]
     );
 }
 

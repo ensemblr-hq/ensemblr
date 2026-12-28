@@ -7,13 +7,16 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use std::time::Duration;
+
 use crate::support;
 use crate::support::sessions::{Follow, World, fake};
 use ensemblr_client::{ClientError, Failure, SessionState};
 use ensemblr_core::SessionId;
 use ensemblr_core::modes::ModeChange;
-use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode};
+use ensemblr_core::permission::{ApprovalAnswer, AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
+use ensemblr_daemon::Config;
 
 /// What the daemon did with a Session's one tool call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,5 +327,119 @@ async fn config_json_sets_the_mode_a_workspace_without_its_own_runs_in() {
     assert_eq!(outcome, Outcome::Refused);
     let summaries = world.client.list_workspaces(None, false).await.unwrap();
     assert_eq!(summaries[0].permission_mode, PermissionMode::ReadOnly);
+    world.shutdown().await;
+}
+
+/// A `World` whose Workspace is in `mode`, its daemon's settings changed by
+/// `tweak`.
+async fn skill_world(mode: PermissionMode, tweak: fn(&mut Config)) -> World {
+    let world = World::tweaked(fake(50.0), None, tweak).await;
+    world
+        .client
+        .set_permission_mode(world.workspace, Some(mode))
+        .await
+        .unwrap();
+    world
+}
+
+/// Every block of text `follow`'s Session wrote: what its skill's text got.
+fn said(follow: &Follow) -> Vec<String> {
+    follow
+        .kinds()
+        .into_iter()
+        .filter_map(|kind| match kind {
+            EntryKind::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The reasons `follow`'s Session recorded for refused calls.
+fn refusals(follow: &Follow) -> Vec<RefuseReason> {
+    follow
+        .kinds()
+        .into_iter()
+        .filter_map(|kind| match kind {
+            EntryKind::ToolRefused { reason, .. } => Some(*reason),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skills_command_asks_in_approval_required_whoever_loaded_it() {
+    let world = skill_world(PermissionMode::ApprovalRequired, |_| {}).await;
+    let session = world.open("skill-command", "/probe").await.id;
+    let mut follow = world.follow(session).await;
+
+    follow.until(|view| !view.detail.approvals.is_empty()).await;
+    let card = follow.view.detail.approvals[0].clone();
+    assert_eq!(card.tool, "Bash");
+    assert_eq!(card.input["command"], "touch proof");
+    answer(&world, &mut follow, session, ApprovalAnswer::Allow).await;
+    world.client.send_message(session, "/probe").await.unwrap();
+    answer(&world, &mut follow, session, ApprovalAnswer::Deny).await;
+
+    let said = said(&follow);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert_eq!(said[0], "ran touch proof");
+    assert!(said[1].starts_with("not run:"), "{said:?}");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skills_command_runs_unasked_in_a_trusted_workspace() {
+    let world = skill_world(PermissionMode::WorkspaceTrusted, |_| {}).await;
+    let session = world.open("skill-command", "/probe").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until_idle().await;
+
+    assert_eq!(said(&follow), ["ran touch proof"]);
+    assert!(
+        !follow
+            .kinds()
+            .into_iter()
+            .any(|kind| matches!(kind, EntryKind::ApprovalRequested { .. }))
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skills_command_is_refused_in_read_only() {
+    let world = skill_world(PermissionMode::ReadOnly, |_| {}).await;
+    let session = world.open("skill-command", "/probe").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until_idle().await;
+
+    assert_eq!(refusals(&follow), [RefuseReason::ReadOnly]);
+    assert!(
+        said(&follow)
+            .iter()
+            .all(|text| text.starts_with("not run:")),
+        "{:?}",
+        said(&follow)
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unanswered_skill_command_is_refused_at_the_hooks_deadline() {
+    let world = skill_world(PermissionMode::ApprovalRequired, |config| {
+        config.tool_gate_hold = Duration::from_millis(300);
+    })
+    .await;
+    let session = world.open("skill-command", "/probe").await.id;
+    let mut follow = world.follow(session).await;
+    follow.until_idle().await;
+
+    assert!(follow.view.detail.approvals.is_empty(), "the card stayed");
+    assert_eq!(refusals(&follow), [RefuseReason::Unanswered]);
+    assert!(
+        said(&follow)
+            .iter()
+            .all(|text| text.starts_with("not run:")),
+        "{:?}",
+        said(&follow)
+    );
     world.shutdown().await;
 }

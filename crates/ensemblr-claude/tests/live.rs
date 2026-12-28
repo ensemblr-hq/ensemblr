@@ -21,6 +21,9 @@ use ensemblr_harness::{
 };
 use tokio::time::timeout;
 
+#[path = "live/shell.rs"]
+mod shell;
+
 /// How long one turn may take before the test gives up on it.
 const TURN_TIMEOUT: Duration = Duration::from_secs(300);
 

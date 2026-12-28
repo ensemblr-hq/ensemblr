@@ -97,6 +97,16 @@ pub struct SpawnSettings {
     /// The other Harnesses ignore it. `false`, the default, starts without
     /// either check.
     pub gate_fails_closed: bool,
+    /// The gate decides about the shell whole (ADR 0309): a `Bash`, `Monitor`
+    /// or `PowerShell` call it passes still asks, whatever the user's rules
+    /// allow, and a skill's
+    /// injected commands ask it too, as
+    /// [`Event::ToolGate`](crate::Event::ToolGate). Needs
+    /// [`SpawnSettings::gate_tool_calls`]; without it, or on a Claude Code
+    /// older than the skill hook, `Bash` goes under Claude Code's ask rules
+    /// instead. Only Claude Code reads it. `false`, the default, changes
+    /// nothing.
+    pub gate_shell: bool,
     /// Whether the Harness keeps its own sub-agents: Claude Code's `Agent`
     /// and `Task`, Codex's multi-agent feature. `true`, the default,
     /// changes nothing; `false` takes them away, so a Session delegates
@@ -140,6 +150,7 @@ impl fmt::Debug for SpawnSettings {
             .field("setting_sources", &self.setting_sources)
             .field("gate_tool_calls", &self.gate_tool_calls)
             .field("gate_fails_closed", &self.gate_fails_closed)
+            .field("gate_shell", &self.gate_shell)
             .field("native_subagents", &self.native_subagents)
             .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
@@ -222,6 +233,7 @@ impl SpawnSettings {
             setting_sources: None,
             gate_tool_calls: false,
             gate_fails_closed: false,
+            gate_shell: false,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),
@@ -367,6 +379,7 @@ mod tests {
         assert_eq!(settings.wrapper, None);
         assert_eq!(settings.mcp_configs, Vec::<String>::new());
         assert!(!settings.gate_tool_calls);
+        assert!(!settings.gate_shell);
     }
 
     #[test]

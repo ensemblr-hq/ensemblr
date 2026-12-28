@@ -367,6 +367,20 @@ impl Actor {
             }
             Verdict::AskFirst { .. } => return self.ask_first(request, parent_call, None).await,
         }
+        self.settle_mode(request, mode, parent_call, None).await;
+    }
+
+    /// What the Permission mode `mode` says about `request`, a call the gate
+    /// passed: allowed, refused, or held for the user under `parent_call`. One
+    /// held on a hook, a skill's injected command (ADR 0309), is refused at
+    /// `hook_deadline`.
+    pub(super) async fn settle_mode(
+        &mut self,
+        request: PermissionRequest,
+        mode: PermissionMode,
+        parent_call: Option<String>,
+        hook_deadline: Option<Instant>,
+    ) {
         if self.controls(&request.tool_name) {
             return self.answer(&request.id, PermissionDecision::allow()).await;
         }
@@ -420,7 +434,7 @@ impl Actor {
                 self.out.record(kind, parent_call).await;
             }
             Decision::Ask(reason) => {
-                self.ask_approval(request, reason, key, parent_call, None)
+                self.ask_approval(request, reason, key, parent_call, hook_deadline)
                     .await;
             }
         }
@@ -785,7 +799,8 @@ impl Actor {
     }
 
     /// The pending requests to the detail, and the state they put the
-    /// Session in.
+    /// Session in. A state that waits for the user is told to the Concierge
+    /// Task behind the Session (ADR 0306).
     pub(super) fn publish_gate(&self) {
         let mut approvals = Vec::new();
         let mut questions = Vec::new();
@@ -803,6 +818,12 @@ impl Actor {
         });
         let state = self.gate.state(self.out.state);
         self.out.feed.set_state(&self.out.shared.live.hub, state);
+        if matches!(
+            state,
+            SessionState::AwaitingApproval | SessionState::AwaitingAnswer
+        ) {
+            crate::control::bridge::waiting(&self.out.shared, self.out.workspace, self.out.id);
+        }
     }
 }
 

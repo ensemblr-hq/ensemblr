@@ -37,7 +37,7 @@ Concierge decided only about the calls a Harness passed on to it. A tool that th
 
 The Approval mode doesn't cover these:
 
-- Commands a Claude Code skill runs while it loads. Claude Code calls no hook for them.
+- Commands a Claude Code skill runs while it loads. `PreToolUse` isn't called for them. From 2.1.332 Claude Code has a hook that is, `PreSkillShellCommand`, which Ensemblr uses ([ADR 0309](0309-a-skills-injected-commands-ask-the-gate-through-a-hook-of-their-own.md)). Concierge doesn't register it yet.
 - Claude Code's tools other than shell, write and MCP. They follow Claude Code's own rules.
 - What Codex types into a shell it already started. Codex calls no hook for it, so in a running `bash` a later command, a delete included, isn't asked about.
 - Calls of Codex plugin servers and managed apps that send no approval request.

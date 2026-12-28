@@ -121,13 +121,18 @@ struct Asking {
     gate: Option<Gated>,
 }
 
-/// What follows a gate's allow.
+/// What a gate asked about.
 #[derive(Debug)]
-struct Gated {
-    /// The call's input, for the permission request.
-    input: Value,
-    /// The permission request the script asks for after it.
-    then: Option<PermissionWait>,
+enum Gated {
+    /// A tool call.
+    Call {
+        /// Its input, for the permission request.
+        input: Value,
+        /// The permission request the script asks for after an allow.
+        then: Option<PermissionWait>,
+    },
+    /// A command a skill runs while it loads.
+    SkillCommand,
 }
 
 /// The ids a session hands out, each counting from 1.
@@ -362,7 +367,10 @@ impl Player {
         };
         self.at = self.at.max(self.real(at));
         match (asking.gate, decision) {
-            (Some(Gated { input, then }), PermissionDecision::Allow { .. }) => match then {
+            (Some(Gated::SkillCommand), decision) => {
+                self.skill_command_answered(asking.call.command.as_deref(), decision);
+            }
+            (Some(Gated::Call { input, then }), PermissionDecision::Allow { .. }) => match then {
                 Some(wait) => self.ask(asking.call, &input, wait),
                 None => self.finish(asking.call, true),
             },
@@ -439,6 +447,7 @@ impl Player {
             Step::Text(words) => self.block(words, false, parent),
             Step::Tool(tool) => self.tool(tool, parent),
             Step::Tasks(todos) => self.tool(&tools::todo_write(todos), parent),
+            Step::SkillCommand { skill, command } => self.skill_command(skill, command),
             Step::Background(background) => self.push(Event::Background(background.clone())),
             Step::Goal(goal) => self.push(Event::Goal(goal.clone())),
             Step::Pause(pause) => self.at = self.at.saturating_add(nanos(*pause)),

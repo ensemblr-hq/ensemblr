@@ -3,7 +3,7 @@
 //! Only the writer touches stdin, so a line is never half written and the
 //! stdout reader never waits on stdin to keep reading.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ensemblr_harness::{Event, Lines, PermissionDecision, PermissionRequestId, lock};
@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::control::{ControlRequest, ControlResponse};
 use crate::incoming::{self, Incoming};
-use crate::outgoing::{self, AskedPermission};
+use crate::outgoing::{self, AskedPermission, Gated};
 
 /// The control request a hook answers through.
 const HOOK_CALLBACK: &str = "hook_callback";
@@ -30,8 +30,11 @@ pub(super) struct Pending {
     /// Permission requests until the user answers or Claude Code withdraws
     /// them.
     pub(super) permissions: HashMap<PermissionRequestId, AskedPermission>,
-    /// The gate's `hook_callback`s until they are answered.
-    pub(super) gates: HashSet<PermissionRequestId>,
+    /// The gate's `hook_callback`s until they are answered, and what each
+    /// asked about.
+    pub(super) gates: HashMap<PermissionRequestId, Gated>,
+    /// The hooks gate the shell, so a `Bash` call the gate passes must ask.
+    pub(super) gated_shell: bool,
     /// Whether stdout has ended, after which nothing gets answered.
     pub(super) closed: bool,
 }
@@ -117,7 +120,9 @@ fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
             lock(pending).permissions.insert(request.id.clone(), asked);
         }
         Event::ToolGate(request) => {
-            lock(pending).gates.insert(request.id.clone());
+            let mut pending = lock(pending);
+            let gated = Gated::of(request, pending.gated_shell);
+            pending.gates.insert(request.id.clone(), gated);
         }
         Event::PermissionCancelled(id) => {
             let mut pending = lock(pending);
@@ -145,7 +150,8 @@ fn deliver(pending: &Mutex<Pending>, response: ControlResponse) {
 fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest) -> Event {
     tracing::warn!(subtype = %request.subtype, "claude sent a control request Concierge doesn't support");
     let answer = if request.subtype == HOOK_CALLBACK {
-        outgoing::gate_answer(&request.request_id, PermissionDecision::deny(UNREADABLE))
+        let deny = PermissionDecision::deny(UNREADABLE);
+        outgoing::gate_answer(&request.request_id, deny, Gated::Call { asks: false })
     } else {
         let message = format!("Concierge doesn't support {}", request.subtype);
         outgoing::error_answer(&request.request_id, &message)
@@ -160,8 +166,8 @@ fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest)
 /// on, so the session that would have answered it is gone.
 fn refuse_undelivered(stdin: &mpsc::WeakUnboundedSender<String>, event: &Event) {
     if let Event::ToolGate(request) = event {
-        let answer =
-            outgoing::gate_answer(request.id.as_str(), PermissionDecision::deny(UNREADABLE));
+        let deny = PermissionDecision::deny(UNREADABLE);
+        let answer = outgoing::gate_answer(request.id.as_str(), deny, Gated::of(request, false));
         queue(stdin, answer);
     }
 }

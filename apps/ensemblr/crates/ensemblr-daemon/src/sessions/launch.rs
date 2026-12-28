@@ -1,7 +1,8 @@
 //! What a Session's Harness is started with (plan §3.3): the worktree as
 //! its cwd, Claude Code's own `default` permission mode so the daemon
 //! answers every request that matters (ADR 0109, as Concierge ADR 0084),
-//! fixed ask rules so a mode change needs no restart, the model and level,
+//! fixed ask rules and a gated shell so a mode change needs no restart, the
+//! model and level,
 //! and the environment: config.json's, the repository's, the Workspace's
 //! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106),
 //! with git told to open a bare repository only when one is named.
@@ -24,7 +25,11 @@ use crate::shared::Shared;
 /// Claude Code's ask rules: every tool that writes or runs something asks,
 /// even past a user's allow rule (deny > ask > allow), so the daemon
 /// decides each by the Workspace's mode. Codex and Pi ignore them.
-pub(crate) const ASK_RULES: &str = r#"{"permissions":{"ask":["Bash","Edit","Write","MultiEdit","NotebookEdit","Monitor","KillShell","EnterWorktree"]}}"#;
+///
+/// `Bash` isn't among them: a rule for it stops every skill that runs a
+/// command while it loads, so the gate's hooks make its calls ask instead
+/// (`SpawnSettings::gate_shell`, ADR 0309).
+pub(crate) const ASK_RULES: &str = r#"{"permissions":{"ask":["Edit","Write","MultiEdit","NotebookEdit","Monitor","KillShell","EnterWorktree"]}}"#;
 
 /// The reserved variables a Workspace's processes get.
 pub(crate) type Vars = Vec<(&'static str, OsString)>;
@@ -119,6 +124,7 @@ pub(crate) fn settings(
         additional_directories: launch.linked,
         gate_tool_calls: true,
         gate_fails_closed: true,
+        gate_shell: true,
         ..SpawnSettings::new(worktree)
     };
     Ok(crate::control::launch::decorate(
@@ -265,11 +271,11 @@ mod tests {
     use crate::settings::LayerData;
 
     #[test]
-    fn the_ask_rules_are_claude_code_settings_json() {
+    fn the_shell_is_gated_and_not_in_the_ask_rules() {
         let rules: serde_json::Value = serde_json::from_str(ASK_RULES).unwrap();
 
         let asked = rules["permissions"]["ask"].as_array().unwrap();
-        assert!(asked.iter().any(|tool| tool == "Bash"));
+        assert!(asked.iter().all(|tool| tool != "Bash"));
         assert!(asked.iter().any(|tool| tool == "Write"));
     }
 

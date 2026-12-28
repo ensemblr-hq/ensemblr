@@ -22,6 +22,7 @@
 
 use std::path::Path;
 
+use ensemblr_claude::skill_command;
 use ensemblr_core::HarnessId;
 use ensemblr_core::permission::{AskReason, PermissionMode, RefuseReason};
 use ensemblr_core::timeline::EntryKind;
@@ -40,7 +41,11 @@ const PLAN_TOO_LONG: &str = "The plan is longer than Ensemblr keeps (60,000 char
 const PLAN_NOT_SAVED: &str = "Ensemblr couldn't save the plan. Submit the whole plan again.";
 
 impl Actor {
-    /// A tool call about to run, from Claude Code's `PreToolUse` hook.
+    /// A tool call about to run, from Claude Code's `PreToolUse` hook, or a
+    /// command a skill runs while it loads, from its `PreSkillShellCommand`
+    /// hook (ADR 0309). No permission request follows the second, so the
+    /// Permission mode settles it here, whoever loaded the skill: Claude Code
+    /// calls a message an agent sent the user's own.
     ///
     /// It is judged in the mode as it is now: a switch to Read only mid-turn
     /// holds for a tool the user allowed in Claude Code, which never asks
@@ -50,7 +55,13 @@ impl Actor {
     /// hook's timeout, which would let it run.
     pub(super) async fn tool_gate(&mut self, request: PermissionRequest) {
         let parent_call = self.parent_call(&request);
-        match self.judge(&request, Some(self.out.mode())) {
+        let mode = self.out.mode();
+        match self.judge(&request, Some(mode)) {
+            Gate::Pass if skill_command(&request).is_some() => {
+                let deadline = Instant::now() + self.out.shared.config.tool_gate_hold;
+                self.settle_mode(request, mode, parent_call, Some(deadline))
+                    .await;
+            }
             Gate::Pass => {
                 self.answer_gate(&request.id, PermissionDecision::allow())
                     .await;
