@@ -290,3 +290,6 @@ app-theres-nothing-to-share = Δεν υπάρχει τίποτα για κοιν
 
 # What the Share picker says when the shortcut found no selected text and the clipboard is empty.
 app-no-text-is-selected-and-the-clipboard = Δεν έχει επιλεγεί κείμενο και το πρόχειρο δεν περιέχει κανένα.
+
+# Notice when the AppImage couldn't install itself as the app started. { $reason } is the system's own error, in English.
+app-couldnt-set-up-start-at-login = Το Concierge δεν μπόρεσε να ρυθμιστεί ώστε να ανοίγει κατά τη σύνδεση. Για να δοκιμάσετε ξανά, εκτελέστε το AppImage με --install σε τερματικό. ({ $reason })

@@ -40,6 +40,9 @@ struct Scene {
     long: bool,
     /// The sidebar a narrow window folds is opened over it.
     open_sidebar: bool,
+    /// The notice for an AppImage that couldn't install itself, its reason
+    /// long.
+    install_failed: bool,
 }
 
 impl Scene {
@@ -50,6 +53,7 @@ impl Scene {
             chips: false,
             long: false,
             open_sidebar: false,
+            install_failed: false,
         }
     }
 }
@@ -59,6 +63,10 @@ const LONG_PROMPT: &str = "Now make one combined list of every field both the Ma
     April invoice templates ask for, with types and options baked in, so I can hand it to an \
     agent to build the form in the app. We won't connect that form to the accounting system \
     yet, we just need to build it.";
+
+/// Why an install failed, long enough to wrap the notice at any width.
+const LONG_REASON: &str = "Couldn't write /home/ada/.config/systemd/user/\
+    concierge-daemon.service: Read-only file system (os error 30)";
 
 /// Writes `scene`'s window in `mode`'s theme to `path`. A Task outside a
 /// Project and before its first message, with no history and nothing waiting,
@@ -75,6 +83,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
             }
             app.select(Some(task_id(1)), cx);
+            if scene.install_failed {
+                app.report(crate::app::install_notice(LONG_REASON), cx);
+            }
             if scene.outputs_hidden {
                 app.toggle_outputs(task_id(1), cx);
             }
@@ -170,6 +181,20 @@ pub(super) fn render_the_task_in_narrow_windows() {
             (long(LEAST_WIDTH, false), "narrowest-long-prompt-no-sidebar"),
             (long(1280., false), "long-prompt-1280"),
             (long(2560., false), "long-prompt-2560"),
+            (
+                Scene {
+                    install_failed: true,
+                    ..Scene::at(LEAST_WIDTH)
+                },
+                "narrowest-install-failed",
+            ),
+            (
+                Scene {
+                    install_failed: true,
+                    ..Scene::at(960.)
+                },
+                "narrow-install-failed",
+            ),
         ],
         render,
     );

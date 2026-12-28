@@ -101,7 +101,8 @@ struct Startup {
     quick_panel: Option<Received>,
     /// What the launch shares, or `--share-selection`.
     share: Option<Received>,
-    /// Why the AppImage couldn't install itself, for the Main window.
+    /// Why the AppImage couldn't install itself, worded by
+    /// [`install_notice`] for the Main window.
     /// Always `None` on macOS.
     install_problem: Option<String>,
 }
@@ -208,6 +209,20 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The notice for an AppImage that couldn't install itself, in the language
+/// on screen, so call it once [`crate::language::start`] ran.
+///
+/// Args:
+///     reason: why the install failed.
+///
+/// Returns: the notice.
+pub(crate) fn install_notice(reason: &str) -> String {
+    crate::words::tr_with(
+        "app-couldnt-set-up-start-at-login",
+        &[("reason", reason.into())],
+    )
+}
+
 /// Starts the app in `cx`: its globals, menus, tray, windows and services.
 /// `io` runs the client, `startup` says what to open, `commands` brings what
 /// later launches ask for and `opened` what macOS has the app open. macOS says
@@ -263,8 +278,8 @@ fn start(
         app.keep_prompts_in(automation::prompts_directory());
         app.set_single_instance(single_instance, cx);
         app.set_hotkey_requests(hotkey_requests);
-        if let Some(problem) = startup.install_problem.take() {
-            app.report(problem, cx);
+        if let Some(reason) = startup.install_problem.take() {
+            app.report(install_notice(&reason), cx);
         }
         app.supervise(Supervisor::system(), cx);
         app.connect(cx);
@@ -961,7 +976,24 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
 mod tests {
     use std::io::{self, Read};
 
-    use super::{MAX_STDIN_SHARE, read_share_json};
+    use super::{MAX_STDIN_SHARE, install_notice, read_share_json};
+
+    #[test]
+    fn a_failed_install_is_told_in_the_language_on_screen() {
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+        let notice = install_notice("Read-only file system (os error 30)");
+        ensemblr_lang::set(ensemblr_lang::Language::English);
+
+        assert!(
+            notice.starts_with("Concierge konnte sich nicht"),
+            "{notice}"
+        );
+        assert!(notice.contains("--install"), "{notice}");
+        assert!(
+            notice.contains("Read-only file system (os error 30)"),
+            "{notice}"
+        );
+    }
 
     #[test]
     fn a_share_on_stdin_over_the_cap_is_called_too_large() {
