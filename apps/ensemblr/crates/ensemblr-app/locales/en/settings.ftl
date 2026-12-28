@@ -106,7 +106,7 @@ settings-root-unmanaged-content = { $entries ->
     [one] That folder already holds { $entries } other item. Choose an empty folder, or one Ensemblr used before.
    *[other] That folder already holds { $entries } other items. Choose an empty folder, or one Ensemblr used before.
 }
-settings-root-forbidden = That folder belongs to Ensemblr 0.2 or Concierge. Choose another one.
+settings-root-forbidden = That folder belongs to another app, such as Concierge. Choose a different one.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = The Project stays on this computer for now: gh isn't installed.

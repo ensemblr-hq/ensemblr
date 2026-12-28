@@ -71,7 +71,7 @@ failures-not-a-repository = { $path } 경로는 Git 저장소가 아니에요.
 failures-not-repository-root = 체크아웃의 루트인 { $root } 경로를 열어 주세요.
 failures-path-exists = { $path } 경로가 이미 있어요.
 failures-settings-unparseable = { $path } 파일을 해석할 수 없어요.
-failures-forbidden-place = { $path } 경로는 Ensemblr 0.2 또는 Concierge에서 사용하고 있어요.
+failures-forbidden-place = { $path } 경로는 Concierge 같은 다른 앱에서 사용하고 있어요.
 
 failures-git-failed = Git 명령이 실패했어요. 데몬 로그에서 출력을 볼 수 있어요.
 failures-branch-not-found = { $branch } 브랜치가 없어요.

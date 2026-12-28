@@ -111,7 +111,7 @@ shell-down-stopped = Ensemblr 的背景服務程式在啟動時停止。
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr 無法執行背景服務程式。請確認已安裝，再重試。
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = 背景服務程式無法使用此資料夾。此資料夾屬於其他 Ensemblr 發佈管道、Ensemblr 0.2 或 Concierge。
+shell-down-forbidden-place = 背景服務程式無法使用此資料夾。此資料夾屬於其他應用程式，例如 Concierge。
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = 背景服務程式的通訊端位置已被其他項目占用。
 # What to do when something else sits where the daemon's socket goes.

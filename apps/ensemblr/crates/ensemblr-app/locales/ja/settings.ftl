@@ -105,7 +105,7 @@ settings-root-not-writable = Ensemblr はそのフォルダに書き込めませ
 settings-root-unmanaged-content = { $entries ->
    *[other] そのフォルダには、すでに他の項目が { $entries }個あります。空のフォルダか、以前 Ensemblr が使ったフォルダを選んでください。
 }
-settings-root-forbidden = そのフォルダは Ensemblr 0.2 または Concierge のものです。別のフォルダを選んでください。
+settings-root-forbidden = そのフォルダは Concierge など、別のアプリのものです。別のフォルダを選んでください。
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = プロジェクトは今のところこのコンピューターに残ります。gh がインストールされていません。

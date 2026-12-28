@@ -111,7 +111,7 @@ settings-root-unmanaged-content = { $entries ->
     [one] Esa carpeta ya contiene { $entries } elemento. Elige una carpeta vacía o una que Ensemblr ya haya usado.
    *[other] Esa carpeta ya contiene { $entries } elementos. Elige una carpeta vacía o una que Ensemblr ya haya usado.
 }
-settings-root-forbidden = Esa carpeta pertenece a Ensemblr 0.2 o a Concierge. Elige otra.
+settings-root-forbidden = Esa carpeta pertenece a otra aplicación, como Concierge. Elige otra.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = El proyecto se queda en este equipo por ahora porque gh no está instalado.

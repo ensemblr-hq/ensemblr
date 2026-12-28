@@ -101,7 +101,7 @@ settings-root-not-a-directory = 请选择文件夹，当前路径指向文件。
 settings-root-not-writable = Ensemblr 无法写入该文件夹。
 # $entries is the number of other items in the folder.
 settings-root-unmanaged-content = 该文件夹中已有 { $entries } 个其他文件或文件夹。请选择空文件夹或 Ensemblr 曾使用过的文件夹。
-settings-root-forbidden = 该文件夹属于 Ensemblr 0.2 或 Concierge。请选择其他文件夹。
+settings-root-forbidden = 该文件夹属于其他应用，例如 Concierge。请选择其他文件夹。
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = 项目暂时保留在本机：尚未安装 gh。

@@ -74,7 +74,7 @@ failures-not-a-repository = Το { $path } δεν είναι αποθετήρι�
 failures-not-repository-root = Ανοίξτε αντί γι' αυτό τη ρίζα του checkout: { $root }.
 failures-path-exists = Το { $path } υπάρχει ήδη.
 failures-settings-unparseable = Το { $path } δεν αναλύεται.
-failures-forbidden-place = Το { $path } ανήκει στο Ensemblr 0.2 ή στο Concierge.
+failures-forbidden-place = Το { $path } ανήκει σε άλλη εφαρμογή, όπως το Concierge.
 
 # Toast: git, GitHub, branches and names.
 # $forge is the forge whose CLI failed: github, gitlab or other.
