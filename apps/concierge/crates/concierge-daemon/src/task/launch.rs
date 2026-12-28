@@ -119,7 +119,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .additional_directories
         .extend(crate::ensemblr::directories(&reads));
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
-    check_folders(&settings, level).await?;
+    check_folders(&settings, level, &scratch).await?;
     let read_only = own_read_only
         .into_iter()
         .chain(mandatory_read_only.iter().cloned())
@@ -386,9 +386,14 @@ async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String>
 /// Fails when a Folder `settings` attach isn't there, or, at a `level`
 /// below Full access, is a link now or leads through one. A Folder is kept
 /// at its path without links, so such a one was swapped after it was
-/// attached, and a sandbox would open wherever it leads. The error is a
-/// message for the user.
-async fn check_folders(settings: &SpawnSettings, level: AccessLevel) -> Result<(), String> {
+/// attached, and a sandbox would open wherever it leads. `scratch`, which is
+/// attached beside the Folders, is Concierge's own, so the error names what
+/// happened to it instead. The error is a message for the user.
+async fn check_folders(
+    settings: &SpawnSettings,
+    level: AccessLevel,
+    scratch: &Path,
+) -> Result<(), String> {
     for folder in &settings.additional_directories {
         let present = tokio::fs::metadata(folder)
             .await
@@ -404,6 +409,13 @@ async fn check_folders(settings: &SpawnSettings, level: AccessLevel) -> Result<(
             && tokio::fs::canonicalize(folder)
                 .await
                 .is_ok_and(|real| real != *folder);
+        if moved && folder == scratch {
+            return Err(format!(
+                "{} is in Concierge's data folder, and it is a link now or is inside one. Move \
+                 the folder back in place of the link, then send the message again.",
+                folder.display()
+            ));
+        }
         if moved {
             return Err(format!(
                 "The Folder {} is a link now, or is inside one. Detach it and attach it again, \

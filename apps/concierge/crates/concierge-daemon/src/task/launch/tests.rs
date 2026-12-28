@@ -11,7 +11,7 @@ use ensemblr_sandbox::Unavailable;
 use uuid::Uuid;
 
 use super::{
-    FolderMap, Places, Plan, Surroundings, fitted, is_plain_chat, layered_settings,
+    FolderMap, Places, Plan, Surroundings, check_folders, fitted, is_plain_chat, layered_settings,
     plain_chat_settings, private_directories, read_only_here, runs_sandboxed, settings,
     with_connectors,
 };
@@ -629,4 +629,28 @@ fn a_plain_chat_with_a_mark_left_from_a_detached_folder_is_still_plain() {
         read_only_here(&task, None, &FolderMap::default()).unwrap(),
         Vec::<PathBuf>::new()
     );
+}
+
+#[tokio::test]
+async fn a_scratch_behind_a_link_is_refused_as_concierges_own_folder_and_not_as_a_folder() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(directory.path()).unwrap();
+    let (moved, scratch) = (root.join("moved"), root.join("scratch"));
+    std::fs::create_dir(&moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &scratch).unwrap();
+    let attached = SpawnSettings {
+        additional_directories: vec![scratch.clone()],
+        ..SpawnSettings::default()
+    };
+
+    let own = check_folders(&attached, AccessLevel::FolderAccess, &scratch)
+        .await
+        .unwrap_err();
+    let folder = check_folders(&attached, AccessLevel::FolderAccess, &root)
+        .await
+        .unwrap_err();
+
+    assert!(own.contains("Concierge's data folder"), "{own}");
+    assert!(!own.contains("Detach"), "{own}");
+    assert!(folder.starts_with("The Folder "), "{folder}");
 }
