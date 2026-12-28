@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_core::review::CommitId;
+use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
@@ -386,6 +387,7 @@ async fn merged(
     let closed = closed.unwrap_or(CloseOut {
         issue: IssueCloseOut::Failed,
         unconnected: None,
+        further: ClosingIssues::default(),
         base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
         archived: false,
     });
@@ -393,6 +395,7 @@ async fn merged(
         number,
         issue: closed.issue,
         unconnected: closed.unconnected,
+        further: closed.further,
         base: closed.base,
         archived: closed.archived,
     }

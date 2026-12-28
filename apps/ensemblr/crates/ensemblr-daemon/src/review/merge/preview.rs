@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::merge::{AfterMerge, MergeMethod, MergePreview, blockers, linked_issue};
 use ensemblr_core::review::pr::{CheckState, Mergeable};
 use ensemblr_core::review::settings;
@@ -64,6 +65,7 @@ pub(crate) async fn preview(
     let after = AfterMerge {
         card_done: true,
         issue: linked_issue(&facts.source),
+        further: ClosingIssues::default(),
         base: facts.base.clone(),
         base_sync: base_sync::predict(shared, &facts).await,
         archive: settings::archive_after_merge(&facts.layers.layers()),

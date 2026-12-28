@@ -193,6 +193,7 @@ pub(crate) mod testing {
             after: AfterMerge {
                 card_done: true,
                 issue: None,
+                further: Default::default(),
                 base: BaseBranch::new("main").ok(),
                 base_sync: BaseSyncPlan::FastForward,
                 archive: false,

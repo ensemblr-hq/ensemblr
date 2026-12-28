@@ -121,6 +121,7 @@ fn merge_unconnected(
             number: 482,
             issue: IssueCloseOut::Failed,
             unconnected: Some(tracker),
+            further: Default::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         },

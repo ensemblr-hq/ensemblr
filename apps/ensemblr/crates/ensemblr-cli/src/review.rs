@@ -497,6 +497,7 @@ fn merge_said(outcome: &MergeOutcome) -> String {
             number,
             issue,
             unconnected,
+            further: _,
             base,
             archived,
         } => format!(
@@ -599,6 +600,7 @@ mod tests {
                 number: 7,
                 issue: IssueCloseOut::Failed,
                 unconnected,
+                further: Default::default(),
                 base: LocalBaseSync::UpToDate,
                 archived: false,
             })

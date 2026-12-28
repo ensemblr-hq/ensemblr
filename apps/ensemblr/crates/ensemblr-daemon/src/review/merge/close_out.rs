@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::review::ReviewEvent;
+use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{IssueCloseOut, MergeOrigin, linked_issue};
 use ensemblr_core::review::settings;
@@ -32,6 +33,7 @@ pub(super) async fn run(
             return CloseOut {
                 issue: IssueCloseOut::Failed,
                 unconnected: None,
+                further: ClosingIssues::default(),
                 base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
                 archived: false,
             };
@@ -50,6 +52,7 @@ pub(super) async fn run(
         }
         None => (IssueCloseOut::NoLinkedIssue, None),
     };
+    let further = ClosingIssues::default();
     let base = base_sync::run(shared, &facts).await;
     let archive = settings::archive_after_merge(&facts.layers.layers())
         && origin != MergeOrigin::Agent
@@ -65,6 +68,7 @@ pub(super) async fn run(
     let done = CloseOut {
         issue,
         unconnected,
+        further: further.clone(),
         base: base.clone(),
         archived,
     };
@@ -72,6 +76,7 @@ pub(super) async fn run(
         number,
         issue,
         unconnected,
+        further,
         base,
         archived,
     };

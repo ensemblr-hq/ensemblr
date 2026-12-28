@@ -158,6 +158,7 @@ pub(crate) fn merged_on(outcome: &MergeOutcome, forge: Option<Forge>) -> String 
             number,
             issue,
             unconnected,
+            further: _,
             base,
             archived,
         } => {
@@ -282,6 +283,8 @@ mod tests {
         IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
     };
 
+    use ensemblr_core::review::closing::ClosingIssues;
+
     use super::{discard_body, merged_on};
 
     #[test]
@@ -290,6 +293,7 @@ mod tests {
             number: 482,
             issue: IssueCloseOut::Closed,
             unconnected: None,
+            further: ClosingIssues::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         };
@@ -316,6 +320,7 @@ mod tests {
                     number: 7,
                     issue,
                     unconnected,
+                    further: ClosingIssues::default(),
                     base: LocalBaseSync::UpToDate,
                     archived: false,
                 },

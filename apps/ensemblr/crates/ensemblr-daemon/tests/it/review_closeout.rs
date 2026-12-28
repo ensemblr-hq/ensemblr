@@ -17,6 +17,7 @@ use crate::support::review::{
 };
 use crate::support::{Fixture, git, git_ok, git_out};
 use ensemblr_core::review::CommitId;
+use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome};
 use ensemblr_core::{BoardColumn, Lifecycle};
 use ensemblr_daemon::testing::InProcess;
@@ -87,6 +88,7 @@ async fn a_merge_closes_out_the_card_the_issue_and_the_base_once() {
                     number: NUMBER,
                     issue: IssueCloseOut::Closed,
                     unconnected: None,
+                    further: ClosingIssues::default(),
                     base: LocalBaseSync::FastForwarded,
                     archived: false,
                 }
@@ -247,6 +249,7 @@ async fn archive_on_merge_archives_and_keeps_an_adopted_branch() {
                 number: NUMBER,
                 issue: IssueCloseOut::NoLinkedIssue,
                 unconnected: None,
+                further: ClosingIssues::default(),
                 base: LocalBaseSync::Disabled,
                 archived: true,
             }

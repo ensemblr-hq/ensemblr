@@ -84,6 +84,7 @@ async fn the_close_out_runs_once_under_two_merges_and_a_monitor_observation() {
                     unconnected: None,
                     base: LocalBaseSync::FastForwarded,
                     archived: false,
+                    ..
                 }
             ),
             "{outcome:?}"

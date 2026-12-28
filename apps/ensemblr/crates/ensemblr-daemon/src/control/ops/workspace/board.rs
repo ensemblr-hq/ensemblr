@@ -525,6 +525,7 @@ mod tests {
                 number: 7,
                 issue: IssueCloseOut::Failed,
                 unconnected,
+                further: Default::default(),
                 base: LocalBaseSync::UpToDate,
                 archived: false,
             };
