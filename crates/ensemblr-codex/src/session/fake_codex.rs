@@ -1148,10 +1148,9 @@ async fn a_session_that_checks_every_command_fails_to_start_without_codexs_versi
     let failure = CodexBackend::new(fake_codex(directory.path()))
         .start(&settings, SessionStart::new_session())
         .await
-        .err()
-        .expect("the start to fail");
+        .map(drop);
 
-    let StartError::Handshake(SessionError::Refused(why)) = failure else {
+    let Err(StartError::Handshake(SessionError::Refused(why))) = failure else {
         panic!("not a refusal: {failure:?}");
     };
     assert!(why.contains("version"), "{why}");
