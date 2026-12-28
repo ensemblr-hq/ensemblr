@@ -129,6 +129,7 @@ fn places(root: &Path, id: &str) -> Places {
         mandatory_read_only: Vec::new(),
         private: vec![data],
         programs: env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect(),
+        harness_program: None,
         working_directory: scratch,
         session: None,
         earlier: Vec::new(),

@@ -13,9 +13,6 @@ settings-m-defaults-off-one = { $level } 수준에서는 허용되지 않아 { $
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = { $level } 수준에서는 허용되지 않아 { $names } 권한이 꺼졌어요.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } 및 { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = 모든 새 작업을 전체 접근으로 시작할까요?
 

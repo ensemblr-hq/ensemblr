@@ -83,8 +83,10 @@ pub(super) struct ApiCall<'a> {
     /// An `--input` file or a `--form` was given: a request body.
     pub body: bool,
     /// The call reads what it sends from a file the line doesn't show: an
-    /// `--input` file, a `--form`, or a field whose value is `@file`.
+    /// `--input` file, a `--form`, or an `-F/--field` whose value is `@file`.
     pub from_file: bool,
+    /// The `query` field is one of those: an `-F/--field` `query=@file`.
+    pub query_from_file: bool,
     /// The words that are no flag nor a flag's value, the endpoint first.
     pub operands: Vec<&'a str>,
 }
@@ -171,7 +173,8 @@ fn api_long<'a>(
     let value = attached.or_else(|| words.next()).unwrap_or_default();
     match flag {
         "--method" => call.methods.push(value),
-        "--field" | "--raw-field" => api_field(call, value),
+        "--field" => api_field(call, value, true),
+        "--raw-field" => api_field(call, value, false),
         "--input" | "--form" => {
             call.body = true;
             call.from_file = true;
@@ -180,12 +183,17 @@ fn api_long<'a>(
     }
 }
 
-/// Records the field `value` (`name=value`, or `name=@path` for one read
-/// from a file) in `call`.
-fn api_field<'a>(call: &mut ApiCall<'a>, value: &'a str) {
-    call.from_file |= value
-        .split_once('=')
-        .is_some_and(|(_, content)| content.starts_with('@'));
+/// Records the field `value` (`name=value`) in `call`. `typed` says it was
+/// given with `-F/--field`, the only flag that reads `name=@path` from the
+/// file; `-f/--raw-field` sends the text.
+fn api_field<'a>(call: &mut ApiCall<'a>, value: &'a str, typed: bool) {
+    if typed
+        && let Some((name, content)) = value.split_once('=')
+        && content.starts_with('@')
+    {
+        call.from_file = true;
+        call.query_from_file |= name == "query";
+    }
     call.fields.push(value);
 }
 
@@ -216,7 +224,8 @@ fn api_short<'a>(
         };
         match letter {
             'X' => call.methods.push(value),
-            'F' | 'f' => api_field(call, value),
+            'F' => api_field(call, value, true),
+            'f' => api_field(call, value, false),
             _ => {}
         }
         return;
@@ -236,8 +245,31 @@ pub(super) fn is_graphql(endpoint: &str) -> bool {
 /// `endpoint`'s path segments, its query and fragment cut off. A full URL's
 /// scheme and host come first.
 pub(super) fn segments(endpoint: &str) -> impl Iterator<Item = &str> {
-    let path = endpoint.split(['?', '#']).next().unwrap_or_default();
-    path.split('/').filter(|segment| !segment.is_empty())
+    let path = split_outside(endpoint, &['?', '#']);
+    split_outside(path.first().copied().unwrap_or_default(), &['/'])
+        .into_iter()
+        .filter(|segment| !segment.is_empty())
+}
+
+/// `text` split at each of `cuts` that stands outside every `${…}`, whose `#`,
+/// `?` and `/` belong to the expansion and not to the address around it.
+pub(super) fn split_outside<'a>(text: &'a str, cuts: &[char]) -> Vec<&'a str> {
+    let mut parts = Vec::new();
+    let (mut start, mut depth, mut dollar) = (0, 0_usize, false);
+    for (at, letter) in text.char_indices() {
+        match letter {
+            '{' if dollar || depth > 0 => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            _ if depth == 0 && cuts.contains(&letter) => {
+                parts.push(&text[start..at]);
+                start = at + letter.len_utf8();
+            }
+            _ => {}
+        }
+        dollar = letter == '$';
+    }
+    parts.push(&text[start..]);
+    parts
 }
 
 /// Whether `endpoint` is one that returns a secret: a CI/CD variable or a
@@ -306,7 +338,10 @@ mod tests {
         assert!(parse_api(&["--input", "b.json", "x"]).from_file);
         assert!(parse_api(&["-F", "query=@m.graphql", "graphql"]).from_file);
         assert!(parse_api(&["--field=a=@x", "x"]).from_file);
-        assert!(parse_api(&["-fa=@x", "x"]).from_file);
+        assert!(!parse_api(&["-fa=@x", "x"]).from_file);
+        assert!(!parse_api(&["--raw-field", "query=@x", "x"]).from_file);
+        assert!(parse_api(&["-Fquery=@x", "x"]).query_from_file);
+        assert!(!parse_api(&["-F", "a=@x", "x"]).query_from_file);
         assert!(!parse_api(&["-F", "state_event=close", "x"]).from_file);
         assert!(parse_api(&["--form", "file=@x", "x"]).from_file);
     }

@@ -162,6 +162,7 @@ impl World {
             mandatory_read_only: Vec::new(),
             private: vec![self.data.clone(), self.socket.parent().unwrap().to_owned()],
             programs: vec![tests],
+            harness_program: None,
             working_directory: self.scratch.clone(),
             session: Some(SESSION.to_owned()),
             earlier: Vec::new(),

@@ -423,3 +423,38 @@ allow	glab api -X POST projects/1/issues/7/links -F target_project_id=1 -F targe
 allow	glab api -X DELETE projects/1/issues/7/links/3	the factory: detaches a sub-issue
 allow	glab api user	the factory: who is signed in
 deny	glab api graphql -f query="$(cat m.graphql)"	a query read from a file by substitution
+deny	gh api -X PUT "repos/o/r/pulls/${URL##*/}/merge"	a # inside an expansion cuts no path
+deny	gh api "repos/o/r/pulls/${URL##*/}/reviews" -f event=APPROVE	a review through an expansion with a #
+deny	gh api -X PUT "repos/o/r/pulls/${N:?no number}/merge"	a ? inside an expansion starts no query
+deny	glab api -X PUT "projects/1/merge_requests/${URL##*/}/merge"	a # inside an expansion cuts no path
+deny	glab api -X POST "projects/1/merge_requests/${URL##*/}/approve"	approves through an expansion with a #
+deny	gh api graphql -f query=$'mutation {\nmergePullRequest(input: {}) { x } }'	a newline escape before the mutation
+deny	glab api graphql -f query=$'mutation {\tmergeRequestAccept(input: {}) { x } }'	a tab escape before the mutation
+deny	gh api graphql -f query="$Q"	a query that is only a variable
+deny	gh api graphql -f query="${QUERY}"	a query that is only a variable
+deny	glab api graphql -f query="$Q"	a query that is only a variable
+deny	gh issue reopen https://github.com/o/r/pull/7	reopens a pull request by its address
+deny	gh issue close https://github.com/o/r/pull/7/files	a longer address of the same pull request
+deny	gh issue close -c done https://github.com/o/r/pull/7	the target follows a comment
+deny	gh issue close "https://github.com/o/r/pull/$N"	the number is a variable
+allow	gh issue close https://github.com/o/pull/issues/7	a repository named pull
+allow	gh issue close 7 --comment "Fixed in https://github.com/o/r/pull/12"	the address is the comment
+allow	gh issue close 7 -c https://github.com/o/r/pull/12 -r completed	the address is the comment
+allow	gh issue close 7 --duplicate-of https://github.com/o/r/pull/12	the address is what it duplicates
+allow	gh issue reopen 7 --comment https://github.com/o/r/pull/12	the address is the comment
+allow	gh api graphql -f query='query($b: String) { viewer { login } }' -F b=@pr.md	only a variable is read from a file
+allow	gh api graphql -f query='mutation($b: String!) { createPullRequest(input: {body: $b}) { x } }' -F b=@pr.md	opens a pull request with its body from a file
+allow	glab api graphql -f query='query { currentUser { username } }' -F b=@x.md	only a variable is read from a file
+allow	gh api graphql -f query='query { search(query:"closePullRequest", type: ISSUE, first: 1) { issueCount } }'	a mutation name inside a string
+allow	glab api graphql -f query='query { issues(search: """mergeRequestAccept""") { count } }'	a mutation name inside a block string
+deny	gh api graphql -f query=$'# "\nmutation { mergePullRequest(input: {}) { x } }\'	a quote in a comment opens no string
+deny	gh api graphql -f query='{ search(query: "a\"b") { x } } mutation { mergePullRequest(input: {}) { x } }\'	an escaped quote ends no string
+allow	gh api graphql -f query='query($u: String!) { user(login: $u) { id } }' -f u=@octocat	-f sends @ as text
+allow	gh api graphql -f query='{ viewer { login } }' --raw-field b=@x	--raw-field sends @ as text
+allow	glab api graphql -f query='{ currentUser { username } }' -f u=@octocat	-f sends @ as text
+allow	gh api -X POST repos/o/r/git/refs --input ref.json	creates a ref
+allow	gh api repos/o/r/git/refs --input ref.json	creates a ref
+allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 --input ref.json	a tag is no branch
+allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true	a tag is no branch
+allow	gh issue close 7 --comment=https://github.com/o/r/pull/12	the address is the comment
+deny	gh api graphql -f query="{ x(a: ${A#b}) { y } } mutation { mergePullRequest(input: {}) { x } }"	a # inside an expansion opens no comment

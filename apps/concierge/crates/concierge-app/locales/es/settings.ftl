@@ -13,9 +13,6 @@ settings-m-defaults-off-one = Se desactivó { $name } porque { $level } no lo pe
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = Se desactivaron { $names } porque { $level } no los permite.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } y { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = ¿Iniciar todas las tareas nuevas con acceso completo?
 

@@ -6,7 +6,8 @@
 //! tools and settings, and writes caches, the Task's harness's own state
 //! (Claude Code's, or Codex's home, ADR 0087; Pi's login and session,
 //! ADR 0089), the Scratch and the Project directory. Folder access adds the Task's
-//! Folders, Home access the whole home directory. No level sees secrets,
+//! Folders, Home access the whole home directory. A Harness installed with npm
+//! also reads the `node_modules` around it (ADR 0298). No level sees secrets,
 //! the daemon's own files, other Tasks' Scratch or other sessions'
 //! transcripts, and no level can change what runs outside the sandbox
 //! later: Claude Code's settings, hooks and plugins, the Project
@@ -41,11 +42,15 @@ use crate::tree::{self, Entry, Rules};
 
 mod harnesses;
 mod hosts;
+mod packages;
 mod read_only;
+mod roots;
 
 use hosts::network;
 pub(crate) use hosts::{BROWSER_CONTROL_HOSTS, CLAUDE_TELEMETRY_HOSTS};
 pub use hosts::{CLAUDE_HOSTS, FOLDER_ACCESS_HOSTS};
+use roots::workspace_roots;
+pub use roots::{Root, RootKind};
 
 /// How the sandbox shows a path and everything under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,12 +210,14 @@ impl Reach {
             builder.show(private, Show::Omit);
         }
         builder.keep_hidden();
+        builder.keep_linked_tools_hidden(&places.programs);
         match (places.harness, &places.codex_state, &places.pi_extension) {
             (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
             _ => {}
         }
         builder.knowledge(places);
+        builder.packages(places.harness_program.as_deref());
         builder.workspace(level, places);
         builder.exceptions(config);
         builder.read_only(level, places);
@@ -373,37 +380,6 @@ fn forwarded_ports(config: &Config) -> Vec<u16> {
     ports.into_iter().collect()
 }
 
-/// A directory a Task reaches whole, and what it is to the Task.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Root {
-    /// What it is.
-    pub kind: RootKind,
-    /// Where it is, as the daemon knows it.
-    pub path: PathBuf,
-}
-
-impl Root {
-    fn new(kind: RootKind, path: &Path) -> Self {
-        Self {
-            kind,
-            path: path.to_owned(),
-        }
-    }
-}
-
-/// What a [`Root`] is to the Task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RootKind {
-    /// Its Scratch.
-    Scratch,
-    /// Its Project's directory.
-    Project,
-    /// One of its Folders, its Project's or its own.
-    Folder,
-    /// The home directory.
-    Home,
-}
-
 /// The entries at the top of a Project directory or a Scratch that
 /// configure the next run of any harness: Claude Code's, Codex's and Pi's.
 /// A Task protects all of them, so one on a harness can't plant what a
@@ -414,16 +390,6 @@ fn project_configuration() -> impl Iterator<Item = &'static str> {
         .chain(CODEX_PROJECT_CONFIGURATION)
         .chain(PI_PROJECT_CONFIGURATION)
         .copied()
-}
-
-/// The directories `level` writes whole: the Scratch, the Project directory
-/// and, from Folder access, the Folders. Home access writes the home
-/// directory too, which [`Builder::home`] shows on its own.
-fn workspace_roots(level: AccessLevel, places: &Places) -> impl Iterator<Item = PathBuf> {
-    Reach::roots(level, places)
-        .into_iter()
-        .filter(|root| root.kind != RootKind::Home)
-        .map(|root| root.path)
 }
 
 /// Builds a [`Reach`] rule by rule. A later rule for the same path wins.
@@ -521,13 +487,14 @@ impl Builder {
     /// Whether a rule keeps `path` out. A private system directory counts as
     /// open only while its rule is still [`Show::Empty`]: a later one hid it on
     /// purpose. One that holds the home directory hides nothing of the user's.
-    /// For one of the home's caches (`cache`) none does: a cache the user keeps
-    /// below one is theirs, while what a cloned repository links there isn't.
-    fn hides(&self, path: &Path, cache: bool) -> bool {
+    /// For what is the user's own (`own`), one of the home's caches or a
+    /// program's packages, none does: what the user keeps below one is theirs,
+    /// while what a cloned repository links there isn't.
+    fn hides(&self, path: &Path, own: bool) -> bool {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         self.shown.rule_over(path).is_some_and(|(rule, show)| {
             let open =
-                show == Show::Empty && private_system(rule) && (cache || home.starts_with(rule));
+                show == Show::Empty && private_system(rule) && (own || home.starts_with(rule));
             matches!(show, Show::Omit | Show::Empty) && !open
         })
     }
@@ -603,18 +570,46 @@ impl Builder {
     /// The user's tools are read-only. Their caches are shown under a layer
     /// of the sandbox's own, at Home access too, so nothing the sandbox
     /// writes there reaches a build outside it; a missing one can't be made.
-    /// A `PATH` entry that holds the home directory itself, such as `/` or
-    /// `~`, would show all of it, so it's left out.
+    /// A tool directory or `PATH` entry that holds the home directory itself,
+    /// such as `/`, `~` or a link to either, would show all of it, so it's
+    /// left out.
     fn tools(&mut self, programs: &[PathBuf]) {
-        self.relative(TOOLS, Show::Read);
-        self.relative(PLATFORM_TOOLS, Show::Read);
-        for program in programs.iter().filter(|program| program.is_absolute()) {
-            if !self.holds_home(program) {
-                self.show(program, Show::Read);
+        for path in self.tool_paths(programs) {
+            if !self.holds_home(&path) {
+                self.show(&path, Show::Read);
             }
         }
         self.cover_relative(CACHES, Show::Cache);
         self.cover_relative(PLATFORM_CACHES, Show::Cache);
+    }
+
+    /// The tool directories under the home directory, there or not, and the
+    /// `PATH` entries in `programs`.
+    fn tool_paths(&self, programs: &[PathBuf]) -> Vec<PathBuf> {
+        TOOLS
+            .iter()
+            .chain(PLATFORM_TOOLS)
+            .map(|relative| self.home.join(relative))
+            .chain(programs.iter().filter(|path| path.is_absolute()).cloned())
+            .collect()
+    }
+
+    /// Takes back what a link at `~/.config`, a tool directory or a `PATH`
+    /// entry in `programs` led to inside something hidden on purpose. A Task
+    /// can plant a link where one of them is missing, and its rule, the deeper
+    /// one, would open a secret. Call it once everything hidden is.
+    fn keep_linked_tools_hidden(&mut self, programs: &[PathBuf]) {
+        let mut paths = self.tool_paths(programs);
+        paths.push(self.home.join(".config"));
+        for path in paths {
+            let Ok(real) = fs::canonicalize(&path) else {
+                continue;
+            };
+            let hidden = real.parent().is_some_and(|around| self.hides(around, true));
+            if real != path && hidden {
+                self.shown.remove(&real);
+            }
+        }
     }
 
     /// Whether `path` is the home directory or holds it, links resolved.
@@ -711,10 +706,10 @@ impl Builder {
     /// The Task's own Project's Memory, writable, and Concierge Skills,
     /// read-only, whatever the Harness (ADR 0090). Both are in the daemon's
     /// data directory, which hides every other Project's Memory.
+    ///
+    /// Only the Memory directory itself is shown: a link a Task left in its
+    /// place would hand the next Task wherever it points.
     fn knowledge(&mut self, places: &Places) {
-        // Only the directory itself: a link a Task left in its place
-        // would hand the next Task wherever it points.
-        let unlinked = |path: &Path| fs::canonicalize(path).is_ok_and(|real| real == path);
         if let Some(memory) = places.memory.as_deref().filter(|memory| unlinked(memory)) {
             self.show(memory, Show::Write);
             self.editable.set(memory, true);
@@ -790,13 +785,17 @@ impl Builder {
     /// with no link on the way from its root, can be bound over; and only
     /// one that's otherwise writable needs it.
     fn protect_entry(&mut self, path: PathBuf) {
-        let unlinked = fs::canonicalize(&path).is_ok_and(|real| real == path);
         let writable = self.shown.get(&path) == Show::Write;
-        if unlinked && writable && !self.protected.contains(&path) {
+        if unlinked(&path) && writable && !self.protected.contains(&path) {
             self.editable.set(&path, false);
             self.protected.push(path);
         }
     }
+}
+
+/// Whether `path` is there, is no link and has none on its way.
+fn unlinked(path: &Path) -> bool {
+    fs::canonicalize(path).is_ok_and(|real| real == path)
 }
 
 /// Whether `path` is one of the [`PRIVATE_SYSTEM`] directories itself.

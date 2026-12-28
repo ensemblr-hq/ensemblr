@@ -82,6 +82,10 @@ here=$(dirname "$0")
 initialized=0
 result='{"type":"result","subtype":"success","is_error":false,"local_command":"goal","result":"","duration_ms":1,"num_turns":1,"usage":{}}'
 failed='{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","duration_ms":1,"num_turns":1,"usage":{}}'
+# Ends the Clear turn: prints its result, a failed one when $here/fail-clear is
+# there, then the output of the Clear.
+# Arguments: none. Reads $here, $result and $failed.
+# Exit code: that of printf.
 clear_ends() {
     end=$result
     if [ -f "$here/fail-clear" ]; then end=$failed; fi
@@ -106,6 +110,10 @@ while IFS= read -r line; do
         *'"subtype":"interrupt"'*)
             printf '%s\n' "$line" >>"$here/interrupts"
             reply='{}'
+            if [ -f "$here/forget-goal" ]; then
+                printf '%s\n' '{"type":"system","subtype":"init","session_id":"s","slash_commands":[]}' \
+                    '{"type":"system","subtype":"commands_changed","commands":[]}'
+            fi
             (
                 while [ ! -f "$here/release-interrupt" ]; do sleep 0.02; done
                 if [ ! -f "$here/exit-on-interrupt" ]; then printf '%s\n' "$result"; fi
@@ -853,7 +861,8 @@ async fn turn_stopped(daemon: &InProcess, session: SessionId) {
 }
 
 /// An acknowledged interrupt without a Result eventually fails all waiting
-/// Clears, and what was queued stays queued when the turn ends at last.
+/// Clears, and what was queued stays queued when the turn ends at last, a
+/// message sent with Send Now meanwhile too.
 #[tokio::test]
 async fn claude_clear_expires_without_a_result() {
     let (_fixture, daemon, bin, session) = running(CLAUDE, &[]).await;
@@ -863,17 +872,32 @@ async fn claude_clear_expires_without_a_result() {
         .await
         .unwrap();
     let started = tokio::time::Instant::now();
-    let waiters =
-        async { tokio::join!(clear_goal(&daemon, session), clear_goal(&daemon, session)) };
-    let (first, second) = tokio::time::timeout(PATIENCE, Box::pin(waiters))
+    let send_now = async {
+        marked(&bin.join("interrupts")).await;
+        let prompt_id = later;
+        daemon
+            .request(Request::SendQueued { session, prompt_id })
+            .await
+    };
+    let waiters = async {
+        tokio::join!(
+            clear_goal(&daemon, session),
+            clear_goal(&daemon, session),
+            send_now
+        )
+    };
+    let (first, second, now) = tokio::time::timeout(PATIENCE, Box::pin(waiters))
         .await
         .unwrap();
+    let disposition = Disposition::Queue;
+    assert_eq!(now, Ok(Response::Sent { disposition }));
     assert!(started.elapsed() >= Duration::from_secs(30));
     assert_eq!(first, Err(Failure::GoalClearTimedOut));
     assert_eq!(first, second);
     assert!(!bin.join("clears").exists());
     fs::write(bin.join("release-interrupt"), "").unwrap();
     turn_stopped(&daemon, session).await;
+    daemon.request(Request::MarkRead { session }).await.unwrap();
     let reopened = daemon.request(Request::ReopenSession { session }).await;
     assert!(
         matches!(&reopened, Ok(Response::Session { summary }) if summary.queued == 1),

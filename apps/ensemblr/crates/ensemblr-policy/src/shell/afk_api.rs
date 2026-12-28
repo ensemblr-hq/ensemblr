@@ -1,11 +1,12 @@
 //! AFK's rules for `gh api` and `glab api` (ADR 0242): a call is judged by
 //! whether it writes, and by what its endpoint or its GraphQL query names.
 //! A guard against the model's habits, not a boundary: an endpoint built
-//! from a variable alone, or a query built in an earlier command, passes.
+//! from a variable alone, or a mutation that a variable inside a query holds,
+//! passes.
 
 use super::glab_words::{
     ApiCall, GH_API_FLAGS, GLAB_API_FLAGS, is_graphql, merge_request_part, parse_api,
-    secret_endpoint, segments,
+    secret_endpoint, segments, split_outside,
 };
 
 pub(super) const GH_API_MERGE: &str = "This `gh api` call merges a pull request or a branch.";
@@ -19,9 +20,10 @@ pub(super) const GH_API_BRANCH: &str = "This `gh api` call deletes, renames or f
 pub(super) const GH_GRAPHQL: &str = "This `gh api` GraphQL mutation merges, queues, closes, \
                                      reopens, reviews or comments on a pull request, or deletes \
                                      or moves a branch.";
-pub(super) const GH_FILE_QUERY: &str = "This `gh api` call takes its GraphQL query from a file or \
-                                        a substitution, so it can't be checked for a merge, a \
-                                        close or an answer. Write the query on the line.";
+pub(super) const GH_FILE_QUERY: &str = "This `gh api` call takes its GraphQL query from a file, \
+                                        a variable or a substitution, so it can't be checked \
+                                        for a merge, a close or an answer. Write the query on \
+                                        the line.";
 pub(super) const GLAB_API: &str = "This `glab api` call merges, approves, answers, closes or \
                                    deletes a merge request, or changes a merge train.";
 pub(super) const GLAB_BRANCH: &str = "This `glab api` call deletes a branch, which can close its \
@@ -29,9 +31,10 @@ pub(super) const GLAB_BRANCH: &str = "This `glab api` call deletes a branch, whi
 pub(super) const GLAB_GRAPHQL: &str = "This `glab api` GraphQL mutation merges, updates, closes, \
                                        reviews or comments on a merge request, or deletes a \
                                        branch.";
-pub(super) const GLAB_FILE_BODY: &str = "This `glab api` call takes its body or its GraphQL query \
-                                         from a file or a substitution, so it can't be checked for \
-                                         a merge, a close or an answer.";
+pub(super) const GLAB_FILE_BODY: &str = "This `glab api` call takes its body from a file, or its \
+                                         GraphQL query from a file, a variable or a \
+                                         substitution, so it can't be checked for a merge, a \
+                                         close or an answer.";
 pub(super) const GLAB_SECRET: &str = "`glab variable`, a token key of `glab config get`, `glab \
                                       auth status --show-token`, `glab ci get --with-variables` \
                                       and `glab api` on variables or tokens print secrets.";
@@ -163,15 +166,18 @@ fn gh_pull(rest: &[&str], endpoint: &str, call: &ApiCall<'_>) -> Option<&'static
 /// string, or reads what it sends from a file.
 fn sets_state_or_hides(endpoint: &str, call: &ApiCall<'_>) -> bool {
     let is_state = |field: &str| field.starts_with("state=");
-    let query = endpoint.split_once('?').map_or("", |(_, query)| query);
     call.from_file
         || call.fields.iter().any(|field| is_state(field))
-        || query.split('&').any(is_state)
+        || split_outside(endpoint, &['?'])
+            .iter()
+            .skip(1)
+            .any(|query| query.split('&').any(is_state))
 }
 
 /// Whether a write to `path` deletes, renames or force-moves a branch: a
-/// `DELETE` of a ref other than a tag, a ref update that forces or comes
-/// from a file, or a branch rename.
+/// `DELETE` of a ref, an update of one that forces or comes from a file, or a
+/// branch rename. A tag is no branch, and a call whose path names no ref
+/// creates one.
 fn renames_or_moves_branch(path: &[&str], call: &ApiCall<'_>) -> bool {
     if path.contains(&"branches") && path.last() == Some(&"rename") {
         return true;
@@ -179,36 +185,84 @@ fn renames_or_moves_branch(path: &[&str], call: &ApiCall<'_>) -> bool {
     let Some(at) = path.windows(2).position(|pair| pair == ["git", "refs"]) else {
         return false;
     };
+    let reference = path.get(at + 2..).unwrap_or_default();
+    if reference.first() == Some(&"tags") {
+        return false;
+    }
     let forced = call
         .fields
         .iter()
         .any(|field| field.starts_with("force=") && *field != "force=false");
-    if call.deletes() {
-        return path.get(at + 2) != Some(&"tags");
-    }
-    forced || call.from_file
+    call.deletes() || forced || (call.from_file && !reference.is_empty())
 }
 
-/// Whether a `query` field of `call` names one of `mutations` as a whole
-/// word.
+/// Whether a `query` field of `call` names one of `mutations` as a whole word
+/// of its code.
 fn names_mutation(call: &ApiCall<'_>, mutations: &[&str]) -> bool {
     call.fields
         .iter()
         .filter_map(|field| field.strip_prefix("query="))
-        .flat_map(|query| query.split(|letter: char| !(letter.is_alphanumeric() || letter == '_')))
-        .any(|word| mutations.contains(&word))
+        .map(graphql_code)
+        .any(|code| {
+            code.split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
+                .any(|word| mutations.contains(&word))
+        })
 }
 
-/// Whether a GraphQL call hides its query from the line: read from a file, a
-/// request body, or a substitution, whose text the lexer doesn't keep.
+/// The GraphQL `query` with each of its strings and comments blanked: a
+/// mutation's name in one is no field. A comment is read as one before a quote
+/// in it could open a string. A shell's `${…}` is kept as it is: its `#` opens
+/// no comment.
+fn graphql_code(query: &str) -> String {
+    let mut code = String::with_capacity(query.len());
+    let mut rest = query;
+    while let Some(first) = rest.chars().next() {
+        let (read, blank) = match first {
+            '#' => (rest.find(['\n', '\r']).unwrap_or(rest.len()), true),
+            '"' => (string_length(rest), true),
+            '$' if rest.starts_with("${") => {
+                (rest.find('}').map_or(rest.len(), |at| at + 1), false)
+            }
+            _ => (first.len_utf8(), false),
+        };
+        code.push_str(if blank { " " } else { &rest[..read] });
+        rest = &rest[read..];
+    }
+    code
+}
+
+/// The length in bytes of the GraphQL string that opens `text`, its quotes
+/// included: a block string (`"""`) or a plain one, `\` escaping the next
+/// character. All of `text` when it never closes, which no server runs.
+fn string_length(text: &str) -> usize {
+    let quote = if text.starts_with(r#"""""#) {
+        r#"""""#
+    } else {
+        "\""
+    };
+    let mut letters = text.char_indices().skip(quote.len());
+    while let Some((at, letter)) = letters.next() {
+        if letter == '\\' {
+            letters.next();
+        } else if text[at..].starts_with(quote) {
+            return at + quote.len();
+        }
+    }
+    text.len()
+}
+
+/// Whether a GraphQL call hides its query from the line: a request body or the
+/// query itself read from a file, or a query that starts with a variable or a
+/// substitution, whose text the line doesn't hold. A variable of the query
+/// read from a file hides no query.
 fn hidden_query(call: &ApiCall<'_>) -> bool {
-    let substitutes = |field: &&str| {
+    let expands = |field: &&str| {
         field
             .strip_prefix("query=")
-            .is_some_and(|query| query.starts_with("$(") || query.starts_with('`'))
+            .is_some_and(|query| query.trim_start().starts_with(['$', '`']))
     };
     call.operands.iter().any(|operand| is_graphql(operand))
-        && (call.from_file || call.fields.iter().any(substitutes))
+        && (call.body || call.query_from_file || call.fields.iter().any(expands))
 }
 
 /// The rule `glab api` breaks with `args`, every word of the `glab` line but

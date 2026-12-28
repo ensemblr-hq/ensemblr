@@ -33,8 +33,8 @@ access-grant-browser = { $agent } работает в вашем обычном 
 # What the Computer use Grant does. $agent is the agent's name.
 access-grant-computer = { $agent } видит экран и управляет мышью и клавиатурой, если вы разрешаете это на каждом ходе.
 
-# What the Sandboxed Access level allows. "Scratch" is a glossary term.
-access-level-sandboxed = Без оболочки, файлы только в черновиках задачи.
+# What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
+access-level-sandboxed = Файлы только в черновиках задачи, а также в папке и памяти её проекта.
 
 # What the Folder access level allows.
 access-level-folder = Изолированная оболочка и прикреплённые папки.

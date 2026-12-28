@@ -35,7 +35,12 @@ const SECRET_MASK: &str = "••••••••••••••••";
 
 impl AutomationView {
     /// The kinds to choose from, as one segmented control, and the settings
-    /// of the chosen one.
+    /// of the chosen one of `draft`, off unless `editable`.
+    ///
+    /// The control wraps, since a language with long names would otherwise
+    /// run off the page. Each segment but the first then has a left edge of
+    /// its own, over its neighbour's right one, so the one that starts a row
+    /// is closed too.
     pub(super) fn trigger_section(
         &self,
         draft: &AutomationDraft,
@@ -53,16 +58,23 @@ impl AutomationView {
         let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
+            .flex_wrap()
             .disabled(!editable)
-            .children(TriggerKind::ALL.into_iter().map(|kind| {
-                Button::new(("trigger-kind", kind as usize))
-                    .icon(trigger_icon(kind))
-                    .label(kind.label())
-                    .selected(kind == draft.trigger)
-                    .when(kind == draft.trigger, |chosen| {
-                        chosen.bg(tint).text_color(ink)
-                    })
-            }))
+            .children(
+                TriggerKind::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, kind)| {
+                        Button::new(("trigger-kind", kind as usize))
+                            .when(index > 0, |segment| segment.border_l_1().ml(px(-1.)))
+                            .icon(trigger_icon(kind))
+                            .label(kind.label())
+                            .selected(kind == draft.trigger)
+                            .when(kind == draft.trigger, |chosen| {
+                                chosen.bg(tint).text_color(ink)
+                            })
+                    }),
+            )
             .on_click(move |chosen: &Vec<usize>, _, cx| {
                 let Some(kind) = chosen
                     .first()

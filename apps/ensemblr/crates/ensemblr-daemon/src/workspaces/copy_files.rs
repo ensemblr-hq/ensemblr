@@ -135,10 +135,14 @@ pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> boo
 const SET_ASIDE_TRIES: usize = 16;
 
 /// Copies the kept file `source` to the first place under `to` that is
-/// free or holds its bytes already: `path`, then
+/// free or holds it already: `path`, then
 /// `.context/kept-at-archive/<path>`, `.context/kept-at-archive-2/<path>`
 /// and on, so an earlier restore's set-aside is never written over. Where
 /// it landed.
+///
+/// What is there counts only inside the worktree, not behind a link where a
+/// folder of the place was, which the copy refuses too. A place is taken when
+/// it holds something else, or a folder of it is a file.
 fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
     let set_aside = (1..=SET_ASIDE_TRIES).map(|n| {
         let folder = match n {
@@ -151,17 +155,13 @@ fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
     for place in std::iter::once(path.to_owned()).chain(set_aside) {
         let there = to.join(&place);
         match there.symlink_metadata() {
-            // The same bytes count only inside the worktree, not behind a
-            // link where a folder of `place` was.
-            Ok(_) if folders_are_real(to, &place) && same_bytes(source, &there) => {
+            Ok(_) if folders_are_real(to, &place) && same_entry(source, &there) => {
                 return Ok(place);
             }
-            // Taken, or a folder of it is a file (`NotADirectory`).
             Ok(_) => continue,
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
             Err(_) => {}
         }
-        // A link where a folder of `place` was is refused here.
         match files::copy_file(source, to, &place) {
             Ok(()) => return Ok(place),
             Err(error) => last = error,
@@ -185,6 +185,16 @@ fn folders_are_real(to: &Path, place: &Path) -> bool {
                     .symlink_metadata()
                     .is_ok_and(|metadata| metadata.is_dir())
         })
+}
+
+/// Whether `one` and `two` are one kept entry twice: links to the same
+/// target, or regular files with the same bytes.
+fn same_entry(one: &Path, two: &Path) -> bool {
+    match (std::fs::read_link(one), std::fs::read_link(two)) {
+        (Ok(first), Ok(second)) => first == second,
+        (Err(_), Err(_)) => same_bytes(one, two),
+        _ => false,
+    }
 }
 
 /// Whether the regular files `one` and `two` hold the same bytes, read a
@@ -226,6 +236,67 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::copy_back_all;
+    use crate::files::publish;
+
+    #[test]
+    fn a_retry_after_a_copy_stopped_halfway_lands_the_file_at_its_own_path() {
+        /// Reads its bytes and then fails, as a full disk stops a copy.
+        struct Stops(&'static [u8]);
+        impl std::io::Read for Stops {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                match self.0.read(buffer)? {
+                    0 => Err(std::io::ErrorKind::StorageFull.into()),
+                    read => Ok(read),
+                }
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        for dir in [&kept, &worktree] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(kept.join(".env"), "SECRET=1").unwrap();
+        let permissions = fs::metadata(kept.join(".env")).unwrap().permissions();
+
+        let stopped = publish(&mut Stops(b"SEC"), &worktree.join(".env"), permissions);
+        assert!(stopped.is_err());
+        assert!(copy_back_all(&kept, &worktree, &[PathBuf::from(".env")]));
+
+        let names: Vec<_> = fs::read_dir(&worktree)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from(".env")]);
+        let landed = fs::read_to_string(worktree.join(".env")).unwrap();
+        assert_eq!(landed, "SECRET=1");
+    }
+
+    #[test]
+    fn a_kept_link_is_the_same_on_a_repeat() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        for dir in [&kept, &worktree] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        for name in ["taken", "same"] {
+            std::os::unix::fs::symlink("target", kept.join(name)).unwrap();
+        }
+        fs::write(worktree.join("taken"), "the branch's").unwrap();
+        std::os::unix::fs::symlink("target", worktree.join("same")).unwrap();
+        let names = ["taken", "same"].map(PathBuf::from);
+
+        for _ in 0..2 {
+            assert!(copy_back_all(&kept, &worktree, &names));
+        }
+
+        let aside = worktree.join(".context/kept-at-archive");
+        assert_eq!(
+            fs::read_link(aside.join("taken")).unwrap(),
+            Path::new("target")
+        );
+        assert!(!aside.join("same").is_symlink());
+        assert!(!worktree.join(".context/kept-at-archive-2").exists());
+    }
 
     #[test]
     fn a_kept_file_the_branch_now_tracks_is_set_aside_not_dropped() {

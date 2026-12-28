@@ -130,7 +130,7 @@ fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
             opened.click(477., 791.);
             opened.hover(477., 729.);
         }
-        Scene::AttachFolder => opened.click(835., 791.),
+        Scene::AttachFolder => opened.click_probed("task-attach-folder"),
         Scene::FolderChip => opened.click(580., 791.),
         _ => opened.click(580., 750.),
     }
@@ -164,6 +164,8 @@ fn open_new_automation(mode: ThemeMode) -> Opened {
     opened
 }
 
+/// Opens an Automation's view in `mode` with the menu or popup that `scene`
+/// names, and returns it for capture.
 fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     if matches!(scene, Scene::AutomationAccount) {
         let mut opened = open_new_automation(mode);
@@ -173,11 +175,11 @@ fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let tall = matches!(scene, Scene::AutomationApproval);
     let mut opened = open_automation(mode, if tall { 1500. } else { 820. });
     match scene {
-        Scene::AutomationProject => opened.click(915., 459.),
-        Scene::AutomationAddFolder => opened.click(917., 524.),
-        Scene::AutomationFolderChip => opened.click(410., 562.),
-        Scene::AutomationAccess => opened.click(910., 697.),
-        _ => opened.click(937., 771.),
+        Scene::AutomationProject => opened.click_probed("automation-project"),
+        Scene::AutomationAddFolder => opened.click_probed("automation-add-folder"),
+        Scene::AutomationFolderChip => opened.click_probed("folder-mode-0"),
+        Scene::AutomationAccess => opened.click_probed("automation-access"),
+        _ => opened.click_probed("automation-approval"),
     }
     opened
 }

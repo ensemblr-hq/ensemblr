@@ -13,9 +13,6 @@ settings-m-defaults-off-one = Το { $name } είναι πλέον ανενερ�
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = Τα { $names } είναι πλέον ανενεργά: το { $level } δεν τα επιτρέπει.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } και { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = Να ξεκινά κάθε νέα εργασία με Πλήρη πρόσβαση;
 
@@ -204,7 +201,6 @@ settings-m-storage-kind-scratch = Πρόχειρος χώρος
 
 # Storage item kind label: an Output the Task created.
 settings-m-storage-kind-created = Δημιουργήθηκε
-
 
 # Storage item kind label: an Output the Task changed.
 settings-m-storage-kind-changed = Άλλαξε

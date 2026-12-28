@@ -656,6 +656,7 @@ fn reachable(
             shared.ensemblr.private_directory(),
         ),
         programs: sandbox::programs(shared),
+        harness_program: shared.harness_program(task.harness()).map(Path::to_owned),
         working_directory: settings.working_directory.clone(),
         session: Some(task.session().to_string()),
         scratch,
