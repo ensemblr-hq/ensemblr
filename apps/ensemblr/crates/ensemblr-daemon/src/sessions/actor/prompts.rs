@@ -76,7 +76,8 @@ impl Actor {
 
     /// Sends `message` with its prompt id and reset provenance through
     /// the disposition selected by `how` and the configured follow-up behaviour.
-    /// While a Clear has the Session, what would start or steer a turn queues.
+    /// While a Clear has the Session, what would start or steer a turn queues;
+    /// behind an older message the queue holds, it waits for Resume with it.
     /// A message that reaches the actor while a plan waits queues behind the
     /// review, whatever `how` says: an idle Session's sends are refused before
     /// it, so this one passed while a turn ran or before the plan came.

@@ -419,7 +419,7 @@ impl Actor {
             reply.finish(outcome);
         }
         if result.is_err() {
-            self.out.park();
+            self.hold_queue();
         }
         result.is_ok()
     }
@@ -435,7 +435,7 @@ impl Actor {
     /// holds the queue, so that what waited behind them isn't sent by itself.
     pub(in crate::sessions::actor) fn expire_pending_clear(&mut self) {
         self.finish_pending_clear(&Failure::GoalClearTimedOut);
-        self.out.park();
+        self.hold_queue();
     }
 
     /// Settles every pending Clear with the supplied `failure` and disarms the deadline.

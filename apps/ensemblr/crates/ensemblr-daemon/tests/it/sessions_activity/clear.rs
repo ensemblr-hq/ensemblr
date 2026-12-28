@@ -10,9 +10,11 @@ use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_protocol::{Request, Response};
+use ensemblr_protocol::{Failure, Request, Response};
 
-use super::{CLAUDE, PATIENCE, clear_over, entries, marked, running, send_as, shell_run};
+use super::{
+    CLAUDE, PATIENCE, clear_over, entries, marked, running, send_as, shell_run, turn_stopped,
+};
 
 /// A prompt id of its own.
 fn fresh() -> PromptId {
@@ -155,5 +157,51 @@ async fn claude_a_message_sent_during_a_failed_clear_stays_queued() {
     };
     assert_eq!(summary.queued, 1);
     assert_eq!(prompts(&daemon, session).await.len(), 2);
+    daemon.close();
+}
+
+/// A message sent with Send Now during a Clear that then can't be sent stays
+/// queued with the rest, and is not sent once the interrupted turn ends.
+#[tokio::test]
+async fn claude_send_now_before_a_clear_that_cant_be_sent_stays_queued() {
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["forget-goal"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let id = fresh();
+    let queued = Ok(sent(Disposition::Queue));
+    assert_eq!(
+        send_as(&daemon, session, ("now", SendHow::Queue), id).await,
+        queued
+    );
+    let send = ("/goal clear", SendHow::Auto);
+    let mut clear = Box::pin(send_as(&daemon, session, send, fresh()));
+    let interrupts = bin.join("interrupts");
+    tokio::select! {
+        () = marked(&interrupts) => {},
+        result = &mut clear => panic!("the clear answered before its turn stopped: {result:?}"),
+    }
+    let send_now = daemon
+        .request(Request::SendQueued {
+            session,
+            prompt_id: id,
+        })
+        .await;
+    assert_eq!(send_now, queued);
+
+    fs::write(bin.join("release-interrupt"), "").unwrap();
+    assert_eq!(clear.await, Err(Failure::Unsupported));
+    turn_stopped(&daemon, session).await;
+    daemon.request(Request::MarkRead { session }).await.unwrap();
+
+    let reopened = daemon.request(Request::ReopenSession { session }).await;
+    let Ok(Response::Session { summary }) = reopened else {
+        panic!("{reopened:?}");
+    };
+    assert_eq!(summary.queued, 1);
+    assert!(
+        !prompts(&daemon, session)
+            .await
+            .iter()
+            .any(|(text, _)| text == "now")
+    );
     daemon.close();
 }
