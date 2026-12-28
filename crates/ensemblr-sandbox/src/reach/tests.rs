@@ -1,8 +1,8 @@
 //! What each Access level reaches, checked against a real file system.
 
-use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
 use tempfile::TempDir;
@@ -22,7 +22,13 @@ struct Fixture {
 
 impl Fixture {
     fn new(files: &[&str]) -> Self {
-        let root = tempfile::tempdir().unwrap();
+        Self::new_in(&env::temp_dir(), files)
+    }
+
+    /// A home, with a `project`, a `folder`, a `scratch` and empty `files`
+    /// in it, in a fresh directory under `parent`.
+    fn new_in(parent: &Path, files: &[&str]) -> Self {
+        let root = tempfile::tempdir_in(parent).unwrap();
         let home = fs::canonicalize(root.path()).unwrap().join("home");
         for file in files {
             let path = home.join(file);
@@ -787,4 +793,5 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
 mod memory;
 mod moved;
 mod pi;
+mod private;
 mod read_only;

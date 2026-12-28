@@ -473,12 +473,16 @@ impl Builder {
     /// A cover protects a path and never opens one. Where `path` is a link to
     /// what a rule hides, or to the home directory or above it, the target
     /// stays as it was. A rule that hides it later is
-    /// [`Builder::keep_hidden`]'s to see to.
+    /// [`Builder::keep_hidden`]'s to see to. A [`Show::Cache`] may lead into
+    /// a private system directory, but not to the whole of one.
     fn cover(&mut self, path: &Path, show: Show) {
         if let Some(real) = self.real(path) {
             if matches!(show, Show::Omit | Show::Empty) {
                 self.show(path, show);
-            } else if !self.hides(&real) && !self.holds_home(path) {
+            } else if !self.hides(&real, show == Show::Cache)
+                && !(show == Show::Cache && private_system(&real))
+                && !self.holds_home(path)
+            {
                 self.show(path, show);
                 self.covered.push(real);
             }
@@ -490,24 +494,33 @@ impl Builder {
 
     /// Takes back each [`Builder::cover`] whose target a later rule for a
     /// directory around it hid, since the cover's deeper rule would keep it
-    /// open. Call it once everything hidden on purpose is, and before the
-    /// Task's own directories are shown.
+    /// open. A path that a later rule hides itself keeps that rule. Call it
+    /// once everything hidden on purpose is, and before the Task's own
+    /// directories are shown.
     fn keep_hidden(&mut self) {
         for path in mem::take(&mut self.covered) {
-            if path.parent().is_some_and(|parent| self.hides(parent)) {
+            let show = self.shown.get(&path);
+            let hidden = matches!(show, Show::Omit | Show::Empty);
+            let cache = show == Show::Cache;
+            if !hidden
+                && path
+                    .parent()
+                    .is_some_and(|parent| self.hides(parent, cache))
+            {
                 self.shown.remove(&path);
             }
         }
     }
 
     /// Whether a rule keeps `path` out. A private system directory that holds
-    /// the home directory hides nothing of the user's.
-    fn hides(&self, path: &Path) -> bool {
+    /// the home directory hides nothing of the user's. For one of the home's
+    /// caches (`cache`) none does: a cache the user keeps below one is theirs,
+    /// while what a cloned repository links there isn't.
+    fn hides(&self, path: &Path, cache: bool) -> bool {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         self.shown.rule_over(path).is_some_and(|(rule, show)| {
-            let around_home =
-                home.starts_with(rule) && PRIVATE_SYSTEM.iter().any(|path| rule == Path::new(path));
-            matches!(show, Show::Omit | Show::Empty) && !around_home
+            let open = private_system(rule) && (cache || home.starts_with(rule));
+            matches!(show, Show::Omit | Show::Empty) && !open
         })
     }
 
@@ -776,6 +789,13 @@ impl Builder {
             self.protected.push(path);
         }
     }
+}
+
+/// Whether `path` is one of the [`PRIVATE_SYSTEM`] directories itself.
+fn private_system(path: &Path) -> bool {
+    PRIVATE_SYSTEM
+        .iter()
+        .any(|directory| path == Path::new(directory))
 }
 
 #[cfg(test)]
