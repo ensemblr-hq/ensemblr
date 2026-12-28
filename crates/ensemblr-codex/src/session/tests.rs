@@ -5,7 +5,8 @@ use std::path::Path;
 use ensemblr_base::{SessionId, ThinkingLevel};
 use ensemblr_harness::{SessionError, StartError, default_model};
 
-use super::{CodexBackend, Step, exited_with, state_arguments, thread_not_found, thread_refused};
+use super::ending::exited_with;
+use super::{CodexBackend, Step, state_arguments, thread_not_found, thread_refused};
 use crate::codex::Codex;
 
 fn id() -> SessionId {

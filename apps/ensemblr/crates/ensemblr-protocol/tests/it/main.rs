@@ -9,6 +9,7 @@ mod handshake_frozen;
 mod integrations;
 mod kaneo_wire;
 mod moves;
+mod review_gh_round_trip;
 mod review_round_trip;
 mod round_trip;
 mod settings_round_trip;
