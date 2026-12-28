@@ -281,3 +281,104 @@ async fn a_hook_without_a_call_id_is_refused() {
     assert_eq!(asked(&updates), Vec::<&PermissionPrompt>::new());
     assert_eq!(hooked(&harness, 1), "deny");
 }
+
+/// The hook's run for call `n`, `ls`, made by the Subagent `a1`.
+fn from_a1(n: usize) -> String {
+    let mut request = hook_request(n, "Bash", &bash("ls"));
+    request["request"]["input"]["agent_id"] = "a1".into();
+    format!("> {request}\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_that_ended_leaves_no_allowance_behind() {
+    let asks_again = json!({
+        "type": "control_request",
+        "request_id": "perm-1",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Bash",
+            "input": bash("ls"),
+            "tool_use_id": "call-1",
+            "agent_id": "a1",
+        },
+    });
+    let scenario = turn(&[
+        subagent_starts("toolu_a", "a1"),
+        subagent_launched("toolu_a", "a1"),
+        from_a1(1),
+        "<\n".to_owned(),
+        subagent_ended("toolu_a", "a1"),
+        format!("> {asks_again}\n<\n"),
+    ]);
+    let harness = Harness::start(HANDSHAKE);
+    let (client, task, mut subscription) = held(&harness, &scenario).await;
+
+    client
+        .answer_permission(task, "hook-1", PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    let (_, prompt) = until_asked(&mut subscription, "perm-1").await;
+
+    assert_eq!(prompt.tool, "Bash");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_of_a_subagent_that_comes_after_the_stop_ended_it_raises_no_card() {
+    let scenario = format!(
+        "<\n{INIT}\n{}{}{RESULT}\n{}<\n<\n{ACKNOWLEDGED}{}{}<\n",
+        subagent_starts("toolu_a", "a1"),
+        subagent_launched("toolu_a", "a1"),
+        from_a1(1),
+        subagent_ended("toolu_a", "a1"),
+        from_a1(2),
+    );
+    let harness = Harness::start(HANDSHAKE);
+    let (client, task, mut subscription) = held(&harness, &scenario).await;
+
+    client.interrupt(task).await.unwrap();
+    answered(&harness, "hook-2").await;
+
+    let updates = updates_until(&mut subscription, |update| {
+        ended(update, "hook-1", Resolution::Withdrawn)
+    })
+    .await;
+    assert_eq!(asked(&updates), Vec::<&PermissionPrompt>::new());
+    assert_eq!(hooked(&harness, 2), "deny");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_delete_offers_the_rest_of_the_task_only_while_the_mode_is_auto() {
+    let delete = bash("rm -rf /tmp/concierge-x");
+    let harness = Harness::start(HANDSHAKE);
+    let (client, task, mut subscription) = chat(
+        &harness,
+        AccessLevel::FullAccess,
+        ApprovalMode::Auto,
+        &turn(&[hook(1, "Bash", &delete)]),
+    )
+    .await;
+    let (_, in_auto) = until_asked(&mut subscription, "hook-1").await;
+    assert!(in_auto.allow_for_task.is_some());
+
+    client
+        .set_approval_mode(task, ApprovalMode::Ask)
+        .await
+        .unwrap();
+    let (_, in_ask) = until_asked(&mut subscription, "hook-1").await;
+
+    assert_eq!(in_ask.allow_for_task, None);
+    let refused = client
+        .answer_permission(task, "hook-1", PermissionAnswer::AllowForTask)
+        .await;
+    assert!(
+        matches!(&refused, Err(ClientError::Daemon(failure)) if failure.kind == FailureKind::InvalidRequest),
+        "{refused:?}"
+    );
+
+    client
+        .set_approval_mode(task, ApprovalMode::Auto)
+        .await
+        .unwrap();
+    let (_, back) = until_asked(&mut subscription, "hook-1").await;
+    assert!(back.allow_for_task.is_some());
+}

@@ -440,8 +440,9 @@ impl Timeline {
             Update::Entry { entry } => self.add(entry),
             Update::Text { delta } => self.partial.get_or_insert_default().push_str(&delta),
             Update::PermissionRequested { prompt } => {
-                if !self.prompts.iter().any(|p| p.request == prompt.request) {
-                    self.prompts.push(prompt);
+                match self.prompts.iter_mut().find(|p| p.request == prompt.request) {
+                    Some(waiting) => *waiting = prompt,
+                    None => self.prompts.push(prompt),
                 }
             }
             Update::PermissionResolved { request, .. } => {

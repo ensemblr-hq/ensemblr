@@ -1,12 +1,15 @@
 //! What `follow` prints for a Task's history and its status.
 
+use std::collections::VecDeque;
+
 use concierge_client::{
-    Answer, AnswerId, Author, Entry, EntryId, EntryKind, HeldMessage, TaskStatus,
+    Answer, AnswerId, Author, Entry, EntryId, EntryKind, HeldMessage, PermissionPrompt, TaskStatus,
 };
-use concierge_core::{AccessLevel, Grant, Harness, MachineId};
+use concierge_core::{AccessLevel, AskReason, Grant, Harness, MachineId};
 
 use super::{
-    Streamed, drop_typed, elsewhere_notes, entries_after, folder_line, next_line, setting_line,
+    Streamed, drop_typed, elsewhere_notes, entries_after, folder_line, next_line, queue,
+    setting_line,
 };
 
 /// An answer of Claude's saying `text`, the entry numbered `sequence` of
@@ -455,4 +458,29 @@ fn an_answer_cut_at_the_field_limit_is_not_printed_again() {
 
     streamed.push(kept);
     assert_eq!(streamed.finish(&entry), Some("\n[… 1 more bytes]"));
+}
+
+#[test]
+fn a_permission_request_sent_again_takes_the_place_of_the_one_that_waits() {
+    let asked = |request: &str, offered: Option<&str>| PermissionPrompt {
+        request: request.to_owned(),
+        tool: "Bash".to_owned(),
+        display_name: None,
+        description: None,
+        input: String::new(),
+        reason: None,
+        blocked_path: None,
+        why: AskReason::PermanentDelete,
+        trigger: None,
+        allow_for_task: offered.map(str::to_owned),
+    };
+    let mut waiting = VecDeque::from([asked("r1", Some("rm")), asked("r2", None)]);
+
+    assert!(!queue(&mut waiting, asked("r1", None)));
+    assert!(queue(&mut waiting, asked("r3", None)));
+
+    assert_eq!(
+        waiting,
+        [asked("r1", None), asked("r2", None), asked("r3", None)]
+    );
 }

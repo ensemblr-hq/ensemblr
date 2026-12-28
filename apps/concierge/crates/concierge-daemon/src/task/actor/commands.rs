@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use concierge_core::{AccessLevel, Grants};
+use concierge_core::{AccessLevel, ApprovalMode, Grants};
 use concierge_protocol::{
     Failure, FailureKind, PermissionAnswer, QuestionAnswer, QuestionResolution, Resolution,
     TurnOutcome,
@@ -190,14 +190,15 @@ impl Actor {
     }
 
     /// Fails unless the prompt `request` waits and offers "Allow for the
-    /// rest of this Task".
+    /// rest of this Task", which only the Approval mode Auto does.
     fn offers_allow_for_task(&self, request: &str) -> Result<(), Failure> {
         let waiting = self
             .prompts
             .iter()
             .find(|waiting| waiting.prompt.request == request);
+        let auto = self.task.approval_mode() == ApprovalMode::Auto;
         match waiting {
-            Some(waiting) if waiting.prompt.allow_for_task.is_none() => Err(Failure::new(
+            Some(waiting) if !auto || waiting.prompt.allow_for_task.is_none() => Err(Failure::new(
                 FailureKind::InvalidRequest,
                 format!(
                     "Permission request {request} doesn't offer to allow it for the rest of \

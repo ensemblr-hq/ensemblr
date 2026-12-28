@@ -23,7 +23,7 @@ use super::{Actor, Slot, Waiting, describe};
 use crate::task::approval;
 
 /// Why a held call is refused once the longest wait passed.
-const UNANSWERED: &str =
+pub(super) const UNANSWERED: &str =
     "Nobody answered the approval prompt in time, so Concierge refused this call.";
 
 /// Why a hook that names no call is refused: it couldn't be told apart from
@@ -54,7 +54,9 @@ pub(super) struct Allowance {
 impl Actor {
     /// Decides about the call the hook asks about. A call that changes and
     /// reaches nothing goes on; the others follow the Approval mode, the
-    /// Access level and the Connectors, as a permission request does.
+    /// Access level and the Connectors, as a permission request does. A
+    /// Subagent's hook is refused while the user's Stop holds, also one that
+    /// comes after the last Subagent ended.
     ///
     /// `request` is the hook's, answered through the session by its id.
     pub(super) async fn on_tool_gate(&mut self, request: PermissionRequest) {
@@ -62,7 +64,8 @@ impl Actor {
             self.allow(&request.id).await;
             return;
         }
-        let stopping = request.agent_id.is_some() && self.subagents.stop_by.is_some();
+        let stopping = request.agent_id.is_some()
+            && (self.subagents.stop_by.is_some() || self.stop_hold.holds());
         let unnamed = request.tool_use_id.as_deref().is_none_or(str::is_empty);
         let unread = request.tool_name == "Bash"
             && !request.input.get("command").is_some_and(Value::is_string);

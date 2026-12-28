@@ -39,6 +39,21 @@ pub(crate) enum Until {
     Detached,
 }
 
+/// Puts `prompt` in `waiting`, in the place of the one with its request id
+/// if one waits. Returns whether it is a new one.
+fn queue(waiting: &mut VecDeque<PermissionPrompt>, prompt: PermissionPrompt) -> bool {
+    match waiting.iter_mut().find(|each| each.request == prompt.request) {
+        Some(each) => {
+            *each = prompt;
+            false
+        }
+        None => {
+            waiting.push_back(prompt);
+            true
+        }
+    }
+}
+
 /// The entries of `history` after `seen`, or all of it without one.
 ///
 /// `chat` prints nothing from before its own message, so a history read again
@@ -513,8 +528,14 @@ impl<'a> Follow<'a> {
 
 /// Asking the user about permission requests and Claude's Questions.
 impl Follow<'_> {
+    /// Takes in `prompt`, a permission request that waits. A new one is
+    /// printed where nothing can be typed; one sent again, with what approval
+    /// says of its call now, replaces the one that waits.
     fn prompt_arrived(&mut self, prompt: PermissionPrompt) {
-        if self.terminal.is_none() {
+        let printed = self.terminal.is_none().then(|| prompt.clone());
+        if queue(&mut self.prompts, prompt)
+            && let Some(prompt) = printed
+        {
             self.end_line();
             eprintln!(
                 "{}\nWaiting for approval: answer it in Concierge, or with `concierge attach {}` in a terminal.",
@@ -522,7 +543,6 @@ impl Follow<'_> {
                 self.subscription.task()
             );
         }
-        self.prompts.push_back(prompt);
     }
 
     fn question_arrived(&mut self, prompt: QuestionPrompt) {

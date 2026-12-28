@@ -226,8 +226,10 @@ impl Actor {
     }
 
     /// Stops the running `claude` and nothing else: the turn, the messages
-    /// waiting and the status stay for the one that starts next.
+    /// waiting and the status stay for the one that starts next. The calls
+    /// its hook let go on end with it.
     pub(super) async fn stop_running(&mut self) {
+        self.allowances.clear();
         if let Slot::Running(mut session) = mem::replace(&mut self.session, Slot::Stopped)
             && let Err(error) = session.stop().await
         {
@@ -365,7 +367,8 @@ impl Actor {
     }
 
     /// Reads the ended Harness's remaining events for at most [`WIND_DOWN`]
-    /// before handling its exit.
+    /// before handling its exit. A hook among them has nobody left to answer,
+    /// so it raises no card.
     pub(super) async fn drain_exited(&mut self) {
         let deadline = Instant::now() + WIND_DOWN;
         loop {
@@ -373,6 +376,7 @@ impl Actor {
                 return;
             };
             match timeout_at(deadline, session.next_event()).await {
+                Ok(Some(ClaudeEvent::ToolGate(_))) => {}
                 Ok(Some(event)) => self.on_event(event).await,
                 Ok(None) => break,
                 Err(_) => {

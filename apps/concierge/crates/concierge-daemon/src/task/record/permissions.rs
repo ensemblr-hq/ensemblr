@@ -17,7 +17,7 @@ pub(crate) fn prompt(
     trigger: Option<&str>,
     allow_for_task: Option<String>,
 ) -> PermissionPrompt {
-    PermissionPrompt {
+    let prompt = PermissionPrompt {
         request: request.id.as_str().to_owned(),
         tool: request.tool_name.clone(),
         display_name: request.display_name.clone(),
@@ -26,8 +26,26 @@ pub(crate) fn prompt(
         reason: request.decision_reason.as_deref().map(plain_text),
         blocked_path: request.blocked_path.clone(),
         why,
+        trigger: None,
+        allow_for_task: None,
+    };
+    ruled(prompt, why, trigger, allow_for_task)
+}
+
+/// `prompt` saying what approval rules about its call: `why` it asks, the
+/// `trigger` to quote under that, and `allow_for_task` when it offers to
+/// allow that for the rest of the Task.
+pub(crate) fn ruled(
+    prompt: PermissionPrompt,
+    why: AskReason,
+    trigger: Option<&str>,
+    allow_for_task: Option<String>,
+) -> PermissionPrompt {
+    PermissionPrompt {
+        why,
         trigger: trigger.map(|trigger| capped(&plain_text(trigger))),
         allow_for_task,
+        ..prompt
     }
 }
 
