@@ -255,6 +255,8 @@ fn a_last_call_that_failed_says_why_on_the_work_line() {
     assert_eq!(built.rows[2], 3..3);
 }
 
+/// The short note folds; the long answer, the message the user sent while the
+/// agent worked and what it said last stay, in that order.
 #[test]
 fn a_long_answer_stays_in_view_when_the_agent_made_calls_and_spoke_again_after_it() {
     let steered = row(
@@ -289,13 +291,11 @@ fn a_long_answer_stays_in_view_when_the_agent_made_calls_and_spoke_again_after_i
             1,
             "I can reach Vercel and Neon.\n\nNext: send me the address.",
         ),
-        call(6, 1, "Bash", json!({"command": "clokkr log 1h"}), None),
+        call(6, 1, "Bash", json!({"command": "tally log 1h"}), None),
         steered,
         said(8, 1, "Logged the time."),
     ];
     let built = lines_of(&rows, None, &idle_detail(), &[]);
-    // The short note folds; the long answer, the message the user sent
-    // while the agent worked and what it said last stay, in that order.
     assert_eq!(
         kinds(&built),
         ["prompt", "work:2/0", "said", "prompt", "answer!"]

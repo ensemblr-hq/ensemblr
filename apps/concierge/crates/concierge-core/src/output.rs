@@ -126,11 +126,11 @@ mod tests {
         let at = |below: &str| is_work_file(&Path::new(SCRATCH).join(below), &roots);
 
         assert!(at(".work/page-1.yml"));
-        assert!(at("longlane-forms/.playwright-cli/console-2.log"));
+        assert!(at("contact-forms/.playwright-cli/console-2.log"));
         assert!(at("site/node_modules/left-pad/index.js"));
         assert!(at("tools/__pycache__/plot.cpython-312.pyc"));
         assert!(!at("field-gap-report.md"));
-        assert!(!at("longlane-forms/form.png"));
+        assert!(!at("contact-forms/form.png"));
     }
 
     #[test]

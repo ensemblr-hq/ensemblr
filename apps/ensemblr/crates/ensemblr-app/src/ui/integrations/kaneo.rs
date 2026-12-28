@@ -195,7 +195,8 @@ fn disconnect_button(
     cx: &App,
 ) -> Button {
     let app = app.clone();
-    let button = Button::new(SharedString::from(format!("kaneo-disconnect-{id}")));
+    let button =
+        Button::new(SharedString::from(format!("kaneo-disconnect-{id}"))).probe("kaneo-disconnect");
     crate::ui::destructive::quiet_ghost(button, cx)
         .dense()
         .label(words::DISCONNECT)

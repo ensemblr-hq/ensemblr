@@ -156,9 +156,9 @@ fn sweep() -> AutomationView {
     )
 }
 
-/// The Project's list with `automations`, idle or `busy`, and
+/// Returns the Project's list with `automations`, idle or `busy`, and
 /// `fetch_error`.
-fn project_list(
+pub(super) fn project_list(
     automations: Vec<AutomationView>,
     busy: bool,
     fetch_error: Option<&str>,

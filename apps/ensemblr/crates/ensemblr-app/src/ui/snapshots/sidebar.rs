@@ -218,7 +218,7 @@ fn fleet() -> AppState {
         )
         .with_environment_down(
             environment(5),
-            "BigTasty",
+            "Tower",
             Connection::Incompatible,
             None,
             Vec::new(),

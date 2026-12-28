@@ -37,7 +37,7 @@ fn report() -> Value {
     json!({
         "connectors": [
             connector("claude.ai Slack", "online_service", "allowed"),
-            connector("plugin:hm:mailspring", "app_on_this_computer", "allowed"),
+            connector("plugin:office:mailspring", "app_on_this_computer", "allowed"),
         ],
         "named": [],
     })
@@ -139,14 +139,14 @@ fn a_default_changed_in_settings_shows_at_once_and_goes_out_alone(cx: &mut TestA
 
     model.update(cx, |model, cx| {
         model.set(
-            Some("plugin:hm:mailspring".to_owned()),
+            Some("plugin:office:mailspring".to_owned()),
             Some(ConnectorSetting::AskFirst),
             cx,
         );
         assert!(model.is_saving());
     });
     assert_eq!(
-        effective(&model, "plugin:hm:mailspring", cx),
+        effective(&model, "plugin:office:mailspring", cx),
         ConnectorSetting::AskFirst
     );
     wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
@@ -159,12 +159,11 @@ fn a_default_changed_in_settings_shows_at_once_and_goes_out_alone(cx: &mut TestA
             "type": "set_connectors",
             "scope": {"kind": "defaults"},
             "replace": false,
-            "changes": [{"connector": "plugin:hm:mailspring", "setting": "ask"}],
+            "changes": [{"connector": "plugin:office:mailspring", "setting": "ask"}],
         })
     );
-    // The daemon's next report says so too.
     assert_eq!(
-        effective(&model, "plugin:hm:mailspring", cx),
+        effective(&model, "plugin:office:mailspring", cx),
         ConnectorSetting::AskFirst
     );
     assert_eq!(fake.requests("connectors").len(), 2);
@@ -242,7 +241,7 @@ fn set(
 }
 
 const SLACK: &str = "claude.ai Slack";
-const MAILSPRING: &str = "plugin:hm:mailspring";
+const MAILSPRING: &str = "plugin:office:mailspring";
 
 #[gpui::test]
 fn quick_changes_go_out_one_request_at_a_time_in_the_order_they_were_made(cx: &mut TestAppContext) {

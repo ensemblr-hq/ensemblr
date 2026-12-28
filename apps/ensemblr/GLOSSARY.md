@@ -13,15 +13,15 @@ The Channel and update ownership compiled into one Ensemblr build. The daemon re
 _Avoid_: Edition, Distribution
 
 **Channel**:
-One independently installable Ensemblr identity: Release, Canary or Dev. Each has its own app id, paths, variables, service and keyring name.
+The identity an Ensemblr build installs under: its app id, paths, variables, service and keyring name. There is one, Release. A checkout's own build keeps to scratch places and never updates itself (ADR 0218).
 _Avoid_: Environment, Update track
 
 **Machine**:
-One of the user's computers. It runs an Environment, the app, or both: a laptop both, a headless server only an Environment, a phone only the app. It is the computer the root glossary calls a Machine; what that entry says about Accounts is Concierge's.
+One of the user's computers. It runs an Environment, the app, or both: a laptop both, a headless server only an Environment. It is the computer the root glossary calls a Machine; what that entry says about Accounts is Concierge's.
 _Avoid_: Device, Node, Peer, Host
 
 **Environment**:
-One Ensemblr daemon and the Projects and Workspaces it holds. A Machine hosts one for each Channel installed on it, and none when it runs only the app.
+One Ensemblr daemon and the Projects and Workspaces it holds. A Machine with Ensemblr installed hosts one, and none when it runs only the app.
 _Avoid_: Server, Host, Node, Instance
 
 **Fleet**:
@@ -152,7 +152,7 @@ A private git ref recorded for each turn, under `refs/ensemblr/checkpoints/`, th
 _Avoid_: Snapshot, Save point
 
 **Attachment**:
-Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a GitHub or GitLab issue, or a Pull request, another Session of the Workspace, a sub-agent's included, or the Dock terminal a Shell command runs in. Attachments keep the order they were added in. All but links, Sessions and terminals are stored by content in `.context/attachments/`; a link is its page's address, and a Session or a terminal is its id, which the agent reads it by.
+Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a Kaneo issue, a GitHub or GitLab issue, or a Pull request, another Session of the Workspace, a sub-agent's included, or the Dock terminal a Shell command runs in. Attachments keep the order they were added in. All but links, Sessions and terminals are stored by content in `.context/attachments/`; a link is its page's address, and a Session or a terminal is its id, which the agent reads it by.
 _Avoid_: Chip, Upload
 
 **Linked directory**:
@@ -202,7 +202,7 @@ One run of an Automation, owned by its Project. A command's is a Compute queue j
 _Avoid_: Run, Job, Execution
 
 **Issue pickup**:
-An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275), or one of each for a whole Batch. Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none. Turning it on approves its Ready marker, its prompt and the picked Issue links. A change to the first two turns it off, and it runs only while the approved links are the ones picked. When one of its Sessions stops working without failing, the Project's pickups with another Ready marker run at once. A Workspace it made is archived once a run of its own finds none of its issues marked, if nothing in it works, would be lost or is the user's (ADR 0283).
+An Automation that creates a Workspace from each ready Tracker issue and starts an AFK root Orchestrator in it (ADR 0275), or one of each for a whole Batch. Its Linear and Kaneo issues are those the repository's Issue links take, and a repository with none gets none. Turning it on approves its Ready marker, its prompt, the picked Issue links and the repository its forge issues come from (ADR 0280). A change to the marker, the prompt or the repository turns it off, and it runs only while the approved links are the ones picked. When one of its Sessions stops working without failing, the Project's pickups with another Ready marker run at once. A Workspace it made is archived once a run of its own finds none of its issues marked, if nothing in it works, would be lost or is the user's (ADR 0283).
 _Avoid_: Dispatcher, Claim, Issue queue, Auto-assign
 
 **Batch**:
@@ -294,7 +294,7 @@ _Avoid_: Feature flag, Tier
 ### Setup
 
 **Setup wizard**:
-The steps a new user goes through at first launch: how to start, a Harness, GitHub and Linear. Any step can wait, and Settings shows the wizard again.
+The steps a new user goes through at first launch: how to start, a Harness, a Forge and a Tracker. Any step can wait, and Settings shows the wizard again.
 _Avoid_: Onboarding, First-run wizard, Welcome screen, Setup (alone, which is a Workspace's Setup script)
 
 **Setup check**:
@@ -374,11 +374,11 @@ _Avoid_: Env secret, Secret variable
 ### Control
 
 **Control layer**:
-The daemon's loopback server through which agents drive Ensemblr, with the same tools as 0.2 (ADR 0111).
+The daemon's loopback server through which agents drive Ensemblr with its control tools (ADR 0111, 0122).
 _Avoid_: API, Agent API
 
 **Origin**:
-Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, the Concierge, which is a Concierge Task whose token the Bridge token minted, or an `automation` Origin, one Automation run scoped to its Project (ADR 0251).
+Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, the Concierge, which is a Concierge Task whose token the Bridge token minted, the Bridge token itself, or an `automation` Origin, one Automation run scoped to its Project (ADR 0251).
 _Avoid_: Caller identity, Client
 
 **Ensemblr Bridge**:

@@ -291,13 +291,13 @@ fn the_status_carries_the_environments_own_facts() {
         environment: ID.parse::<EnvironmentId>().unwrap(),
         machine: "bach".to_owned(),
         home: "/home/bach".into(),
-        addresses: vec!["10.24.24.6".parse().unwrap(), "fd00::6".parse().unwrap()],
+        addresses: vec!["192.0.2.6".parse().unwrap(), "fd00::6".parse().unwrap()],
     };
 
     let json = round_trip(&status);
 
     assert_eq!(json["environment"], ID);
-    assert_eq!(json["addresses"], json!(["10.24.24.6", "fd00::6"]));
+    assert_eq!(json["addresses"], json!(["192.0.2.6", "fd00::6"]));
 }
 
 #[test]

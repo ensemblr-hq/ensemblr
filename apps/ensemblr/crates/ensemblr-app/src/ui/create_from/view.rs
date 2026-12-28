@@ -1,6 +1,7 @@
 //! The Create from view and its source list state.
 
 use super::*;
+use ensemblr_ui::probe::Probe as _;
 /// What the dialog draws: its bar, its list and its status line.
 impl CreateFrom {
     /// Builds the source tabs and destination Project picker in `cx`.
@@ -59,6 +60,7 @@ impl CreateFrom {
         let held = self.creating.is_some();
         pick_button(
             Button::new("create-from-project")
+                .probe("create-from-project")
                 .ghost()
                 .dense()
                 .font_weight(FontWeight::MEDIUM)

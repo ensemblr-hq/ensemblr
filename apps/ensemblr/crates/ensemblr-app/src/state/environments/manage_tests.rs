@@ -227,10 +227,10 @@ fn status_of(id: EnvironmentId) -> serde_json::Value {
 }
 
 /// Builds a saved entry for the given daemon id, SSH presence and Fleet revision.
-fn bigtasty(id: u128, ssh: bool, revision: u64) -> SavedEnvironment {
+fn tower(id: u128, ssh: bool, revision: u64) -> SavedEnvironment {
     let entry = saved(id, "localhost");
     SavedEnvironment {
-        name: "BigTasty".to_owned(),
+        name: "Tower".to_owned(),
         ssh: entry.ssh.filter(|_| ssh).map(|target| SshTarget {
             port: Some(0),
             ..target
@@ -238,7 +238,7 @@ fn bigtasty(id: u128, ssh: bool, revision: u64) -> SavedEnvironment {
         fleet: Some(ensemblr_client::FleetMember {
             key: ensemblr_core::fleet::MachineKey([2; 32]),
             environment: env(2),
-            name: "BigTasty".to_owned(),
+            name: "Tower".to_owned(),
             added_by: ensemblr_core::fleet::MachineKey([1; 32]),
             revision,
             addresses: Vec::new(),
@@ -283,12 +283,12 @@ fn start_with_list_file(cx: &mut TestAppContext, text: &str) -> (Vec<SavedEnviro
 }
 
 #[gpui::test]
-fn startup_keeps_bigtastys_ssh_entry_in_either_saved_order(cx: &mut TestAppContext) {
-    let ssh = bigtasty(3, true, 59);
-    let fleet_only = bigtasty(2, false, 59);
+fn startup_keeps_towers_ssh_entry_in_either_saved_order(cx: &mut TestAppContext) {
+    let ssh = tower(3, true, 59);
+    let fleet_only = tower(2, false, 59);
     let other = SavedEnvironment {
         fleet: None,
-        ..bigtasty(4, true, 59)
+        ..tower(4, true, 59)
     };
     for entries in [
         vec![ssh.clone(), other.clone(), fleet_only.clone()],
@@ -300,36 +300,33 @@ fn startup_keeps_bigtastys_ssh_entry_in_either_saved_order(cx: &mut TestAppConte
 
 #[gpui::test]
 fn startup_moves_a_newer_fleet_revision_to_the_ssh_survivor(cx: &mut TestAppContext) {
-    let ssh = bigtasty(3, true, 59);
-    let fleet_only = bigtasty(2, false, 60);
-    let expected = bigtasty(3, true, 60);
+    let ssh = tower(3, true, 59);
+    let fleet_only = tower(2, false, 60);
+    let expected = tower(3, true, 60);
     assert_eq!(starting_list(cx, &[ssh, fleet_only]), [expected]);
 }
 
 #[gpui::test]
 fn startup_keeps_both_ssh_entries_that_share_a_key(cx: &mut TestAppContext) {
-    let first = bigtasty(3, true, 59);
-    let second = bigtasty(4, true, 58);
-    let fleet_only = bigtasty(2, false, 60);
+    let first = tower(3, true, 59);
+    let second = tower(4, true, 58);
+    let fleet_only = tower(2, false, 60);
     assert_eq!(
         starting_list(cx, &[fleet_only, first, second.clone()]),
-        [bigtasty(3, true, 60), second]
+        [tower(3, true, 60), second]
     );
 }
 
 #[gpui::test]
 fn startup_keeps_the_first_fleet_only_entry_with_the_newest_revision(cx: &mut TestAppContext) {
-    let first = bigtasty(3, false, 59);
-    let second = bigtasty(2, false, 60);
-    assert_eq!(
-        starting_list(cx, &[first, second]),
-        [bigtasty(3, false, 60)]
-    );
+    let first = tower(3, false, 59);
+    let second = tower(2, false, 60);
+    assert_eq!(starting_list(cx, &[first, second]), [tower(3, false, 60)]);
 }
 
 #[gpui::test]
 fn startup_leaves_an_unchanged_list_byte_for_byte(cx: &mut TestAppContext) {
-    let entry = bigtasty(3, true, 59);
+    let entry = tower(3, true, 59);
     let text = format!(
         " {}\n",
         serde_json::to_string(std::slice::from_ref(&entry)).expect("serializes")
@@ -366,7 +363,7 @@ fn an_adopted_environment_id_reaches_the_saved_list(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let places = Places::under(dir.path());
     let file = super::saved::file(&places);
-    let entry = bigtasty(3, true, 59);
+    let entry = tower(3, true, 59);
     super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
     deliver_status(places, &entry, cx);
     let on_disk = super::saved::load(&file);
@@ -381,7 +378,7 @@ fn an_unchanged_environment_id_leaves_the_saved_file_untouched(cx: &mut TestAppC
     let dir = tempfile::tempdir().expect("a temporary directory");
     let places = Places::under(dir.path());
     let file = super::saved::file(&places);
-    let entry = bigtasty(2, true, 59);
+    let entry = tower(2, true, 59);
     super::saved::save(&file, std::slice::from_ref(&entry)).expect("saves");
     let original = format!(" {}\n", std::fs::read_to_string(&file).expect("reads"));
     std::fs::write(&file, &original).expect("writes");
@@ -420,17 +417,17 @@ fn a_workspace_on_a_fleet_member_with_no_login_opens_by_its_hostname(cx: &mut Te
     let member = ensemblr_core::fleet::FleetMember {
         key: ensemblr_core::fleet::MachineKey([2; 32]),
         environment: env(2),
-        name: "BigMac".to_owned(),
+        name: "Mini".to_owned(),
         added_by: ensemblr_core::fleet::MachineKey([3; 32]),
         revision: 1,
         addresses: vec!["192.168.1.5".parse().expect("an address")],
-        hostnames: vec!["bigmac.lan".to_owned()],
+        hostnames: vec!["mini.lan".to_owned()],
         port: 7733,
     };
     let app = cx.new(|_| {
         let mut remote = EnvironmentConn::saved(
             env(2),
-            "BigMac".to_owned(),
+            "Mini".to_owned(),
             Reach::Fleet {
                 member: Box::new(member),
                 ssh: None,
@@ -449,7 +446,7 @@ fn a_workspace_on_a_fleet_member_with_no_login_opens_by_its_hostname(cx: &mut Te
         let Remote::Ssh(ssh) = app.remote_of(workspace_id(50)) else {
             panic!("Open in is offered over ssh");
         };
-        assert_eq!((ssh.host.as_str(), ssh.user), ("bigmac.lan", None));
+        assert_eq!((ssh.host.as_str(), ssh.user), ("mini.lan", None));
     });
 }
 
@@ -694,7 +691,7 @@ fn port_remote_lookup_task_belongs_to_the_connection_that_started_it(cx: &mut Te
 
 /// Builds a saved SSH entry with `host` and a usable Fleet fallback.
 fn ssh_with_fleet(host: &str) -> SavedEnvironment {
-    let mut fleet = bigtasty(2, true, 1);
+    let mut fleet = tower(2, true, 1);
     fleet.ssh = Some(ssh_of(host));
     fleet.fleet.as_mut().unwrap().addresses = vec!["192.0.2.8".parse().unwrap()];
     fleet

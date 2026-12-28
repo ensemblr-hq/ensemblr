@@ -127,6 +127,18 @@ impl BasePicker {
         .detach();
     }
 
+    /// Takes `branches` as the daemon's answer, for fixtures that have no
+    /// client to ask.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn receive_branches(
+        &mut self,
+        branches: Vec<BranchInfo>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.branches = Loaded::Ready(branches);
+        self.refilter(true, cx);
+    }
+
     /// Works the rows out again; `reset` puts the selection on the current
     /// base, else the first row.
     fn refilter(&mut self, reset: bool, cx: &mut Context<'_, Self>) {

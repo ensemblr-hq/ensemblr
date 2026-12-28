@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_client::settings::{ForgeOwners, OpenTargets};
+use ensemblr_client::settings::{ForgeOwners, OpenTarget, OpenTargets};
+use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, SetupReport};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -80,7 +82,73 @@ fn icons() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// The crowded window with phase 15's state, its Open in targets found.
+/// A Mac's targets as the daemon names them, with the fixture icons under
+/// `icons`: three editors, two terminals and Finder. Returns them.
+fn mac_targets(icons: &Path) -> Vec<OpenTarget> {
+    [
+        (
+            "com.microsoft.VSCode",
+            "Visual Studio Code",
+            TargetKind::Editor,
+            "code",
+        ),
+        ("dev.zed.Zed", "Zed", TargetKind::Editor, "zed"),
+        ("com.apple.dt.Xcode", "Xcode", TargetKind::Editor, "kate"),
+        (
+            "com.apple.Terminal",
+            "Terminal",
+            TargetKind::Terminal,
+            "konsole",
+        ),
+        (
+            "com.mitchellh.ghostty",
+            "Ghostty",
+            TargetKind::Terminal,
+            "konsole",
+        ),
+        (
+            "com.apple.finder",
+            "Finder",
+            TargetKind::FileManager,
+            "dolphin",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name, kind, icon)| OpenTarget {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind,
+        icon: Some(icons.join(format!("{icon}.svg"))),
+        ssh: false,
+    })
+    .collect()
+}
+
+/// Returns the setup report of the platform `chrome` draws. The keyring check
+/// is Linux's alone, so on a Mac a Linear account to sign in to again is what
+/// wants a look instead.
+fn setup_of(chrome: Chrome) -> SetupReport {
+    let report = report();
+    if !matches!(chrome, Chrome::Mac { .. }) {
+        return report;
+    }
+    let checks = report
+        .checks
+        .into_iter()
+        .filter(|check| check.id != CheckId::Keyring)
+        .map(|check| match check.id {
+            CheckId::Linear => Check {
+                state: CheckState::Warning(CheckProblem::LinearReconnect { count: 1 }),
+                ..check
+            },
+            _ => check,
+        })
+        .collect();
+    SetupReport { checks, ..report }
+}
+
+/// The crowded window with phase 15's state, its Open in targets found: those
+/// of the platform `chrome` draws.
 fn window_with_targets(
     chrome: Chrome,
     window: &mut Window,
@@ -91,23 +159,28 @@ fn window_with_targets(
     Prefs::offline(&app, cx);
     let shown = Prefs::get(cx).map(|prefs| (prefs.open_in.clone(), prefs.setup.clone()));
     if let Some((open_in, setup)) = shown {
-        let found = targets(&icons())
-            .into_iter()
-            .map(|mut target| {
-                target.icon = target.icon.map(|icon| icon.with_extension("svg"));
-                target
-            })
-            .collect();
+        let (found, primary) = if matches!(chrome, Chrome::Mac { .. }) {
+            (mac_targets(&icons()), "com.microsoft.VSCode")
+        } else {
+            let found = targets(&icons())
+                .into_iter()
+                .map(|mut target| {
+                    target.icon = target.icon.map(|icon| icon.with_extension("svg"));
+                    target
+                })
+                .collect();
+            (found, "code.desktop")
+        };
         open_in.update(cx, |open_in, cx| {
             open_in.receive(
                 OpenTargets {
                     targets: found,
-                    primary: Some("code.desktop".to_owned()),
+                    primary: Some(primary.to_owned()),
                 },
                 cx,
             );
         });
-        setup.update(cx, |setup, cx| setup.receive(report(), cx));
+        setup.update(cx, |setup, cx| setup.receive(setup_of(chrome), cx));
     }
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
     (app, main)

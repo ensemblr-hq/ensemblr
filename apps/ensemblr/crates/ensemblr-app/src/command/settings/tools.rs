@@ -233,23 +233,26 @@ fn copy_bundle(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
             Ok(bundle) => {
                 let saved = bundle.saved;
                 cx.write_to_clipboard(ClipboardItem::new_string(bundle.text));
-                let said = words::bundle_copied(&saved);
-                window.push_notification(
-                    Notification::info(said).action(move |_, _, _| {
-                        let saved = saved.clone();
-                        Button::new("show-bundle")
-                            .ghost()
-                            .xsmall()
-                            .label(words::SHOW_IN_FOLDER)
-                            .on_click(move |_, _, cx| cx.reveal_path(&saved))
-                    }),
-                    cx,
-                );
+                window.push_notification(bundle_notification(saved), cx);
             }
             Err(error) => window.push_notification(Notification::error(failures::of(&error)), cx),
         });
     })
     .detach();
+}
+
+/// Returns the message that says the diagnostics bundle was copied and
+/// `saved` there, with a button that shows the file in its folder.
+pub(crate) fn bundle_notification(saved: std::path::PathBuf) -> Notification {
+    let said = words::bundle_copied(&saved);
+    Notification::info(said).action(move |_, _, _| {
+        let saved = saved.clone();
+        Button::new("show-bundle")
+            .ghost()
+            .xsmall()
+            .label(words::SHOW_IN_FOLDER)
+            .on_click(move |_, _, cx| cx.reveal_path(&saved))
+    })
 }
 
 /// Opens `config.json` in the system's editor: `app`'s daemon says where it

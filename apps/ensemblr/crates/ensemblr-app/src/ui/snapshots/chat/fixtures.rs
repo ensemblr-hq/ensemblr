@@ -456,7 +456,7 @@ fn answer_rows() -> Vec<Row> {
             14,
             1,
             EntryKind::Thinking {
-                text: "The Mac check runs on BigMac over SSH. It needs the branch pushed \
+                text: "The Mac check runs on Mini over SSH. It needs the branch pushed \
                        first, so ask before pushing."
                     .to_owned(),
                 incomplete: false,
@@ -883,7 +883,7 @@ pub(crate) fn approvals() -> (Vec<Row>, SessionDetail) {
             EntryKind::ApprovalRequested {
                 request: "perm-5".to_owned(),
                 tool: "Bash".to_owned(),
-                input: json!({"command": "git push --set-upstream origin psoldunov/the-new-ensemblr"}),
+                input: json!({"command": "git push --set-upstream origin you/the-new-ensemblr"}),
                 reason: AskReason::ApprovalRequired,
             },
         )),
@@ -892,7 +892,7 @@ pub(crate) fn approvals() -> (Vec<Row>, SessionDetail) {
         approvals: vec![
             request(
                 "perm-5",
-                "git push --set-upstream origin psoldunov/the-new-ensemblr",
+                "git push --set-upstream origin you/the-new-ensemblr",
             ),
             request("perm-6", "gh pr create --fill --base master"),
         ],

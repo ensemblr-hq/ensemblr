@@ -32,7 +32,7 @@ Version 0.3.5:
 | Ensemblr | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/Ensemblr-0.3.5-x86_64.AppImage) |
 | Concierge | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-arm64.dmg) | [DMG](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-x64.dmg) | [AppImage](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/EnsemblrConcierge-0.3.5-x86_64.AppImage) |
 
-The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
+The Mac apps need macOS 14 or later and are signed and notarized. The AppImages need glibc 2.39 or later, as on Ubuntu 24.04, Debian 13 or Fedora 40. They also need FUSE; [Installing on Linux](docs/linux-install.md#what-the-distribution-has-to-provide) says what to do without it. Check a download against [`SHA256SUMS`](https://github.com/ensemblr-hq/ensemblr/releases/download/v0.3.5/SHA256SUMS). For Homebrew and Nix, see [Install](#install).
 
 ![Ensemblr's Main window: the sidebar with Projects and Workspaces, a Session in a chat tab, the composer and the Dock](docs/guide/ensemblr/images/readme-main-window.png)
 
@@ -47,8 +47,11 @@ What Ensemblr does:
 - Puts Sessions in **Plan Mode**, **AFK** or a stricter **Permission mode**, and checks every tool call an agent makes against the mode it is in.
 - Lets one agent orchestrate others: an Orchestrator starts sub-agents in their own chat tabs, or in child worktrees it merges back when they finish.
 - Runs setup scripts, run scripts and terminals in a **Dock** under each Workspace, configured by a `.ensemblr/settings.toml` checked into your repository.
-- Reviews changes in a diff with comments and viewed marks, opens pull requests through the GitHub CLI, shows their checks and merges them.
-- Links Linear issues to Workspaces and loads secrets from Infisical.
+- Reviews changes in a diff with comments and viewed marks, opens pull requests on GitHub or merge requests on GitLab through `gh` or `glab`, shows their checks and merges them.
+- Creates Workspaces from Linear, Kaneo, GitHub and GitLab issues, and loads secrets from Infisical.
+- Runs **Automations** on an interval: a command, or an **Issue pickup** that creates a Workspace for each ready issue (or one for a batch of up to 20) and starts an agent in it with AFK on.
+- Has the factory built in: `/factory:adopt` prepares a repository, `/factory:maintain` triages issues or turns them into pull requests, and `/factory:build` turns a spec, an issue, a Figma file or a live site into an app.
+- Turns speech into text in the composer, on your own computer.
 - Works across your computers: add another computer's Ensemblr as an Environment over SSH or pair your computers in a Fleet, then Move a Workspace from one to another when you choose.
 
 ![The Board with Workspaces in its columns](docs/guide/ensemblr/images/workspaces-board.png)
@@ -64,7 +67,7 @@ What Concierge does:
 - Runs Tasks as Chats, with no Folder, or as Cowork tasks that read and write the files in the Folders you attach. Projects group Tasks that share Folders, Instructions and Memory, and Skills teach every Task how to do a kind of work.
 - Sets how far each agent reaches with its **Access level**. Below Full access the agent runs inside an OS sandbox; at Full access it acts as you. Concierge can also stop and ask before an agent acts.
 - Connects agents to online services, apps and programs on your computer through **Connectors**, with Browser control and Computer use for the jobs that need them.
-- Runs **Automations** on a schedule, when files land in a Folder, or when a webhook fires.
+- Runs **Automations** on a schedule, when something in a watched Folder changes, on a local webhook call, at login or wake, or from a terminal command.
 - Opens a **Quick panel** from a global shortcut, takes files, links and text shared from other apps, and puts an icon in the tray or menu bar.
 - Syncs Tasks and Projects across your Machines through a Sync server you can host yourself, with end-to-end encryption, Published copies and Collaborators.
 
@@ -92,14 +95,14 @@ brew install --cask ensemblr-hq/tap/concierge
 
 The install steps for each app and platform:
 
-- Ensemblr: [Install](docs/guide/ensemblr/README.md#install) in the Ensemblr guide.
-- Concierge: [Installing Concierge on Linux](docs/linux-install.md) and [Installing Concierge on macOS](docs/macos-install.md).
+- Ensemblr: [Install](docs/guide/ensemblr/README.md#install) in the Ensemblr guide, and [Installing on Linux](docs/linux-install.md#ensemblrs-appimage) for the AppImage and for servers.
+- Concierge: [Installing on Linux](docs/linux-install.md) and [Installing Concierge on macOS](docs/macos-install.md).
 
-Either app needs at least one of Claude Code, Codex or Pi installed and signed in. Ensemblr also needs git, and the GitHub CLI `gh`, signed in, to clone from GitHub and open pull requests. On first launch each app checks for them and helps you set one up. Depending on the app, the platform and the Harness, it runs the Harness's own installer, starts its sign-in, or links its setup guide.
+Either app needs at least one of Claude Code, Codex or Pi installed and signed in. Ensemblr also needs git, and `gh` for GitHub or `glab` for GitLab, signed in, to clone from a forge and open pull or merge requests. On first launch each app checks for the tools it needs and helps you set up a Harness. Depending on the app, the platform and the Harness, it runs the Harness's own installer, starts its sign-in, or links its setup guide.
 
 ## Build from source
 
-Everything builds inside the Nix dev shell, which pins the Rust toolchain and every native library. On macOS the shell uses Xcode's linker and SDK, so install Xcode 26 or later first.
+Everything builds inside the Nix dev shell, which pins the Rust toolchain and every native library. On macOS the shell needs Apple silicon and uses Xcode's linker and SDK, so install Xcode 26 or later first.
 
 ```sh
 git clone https://github.com/ensemblr-hq/ensemblr.git
@@ -118,15 +121,15 @@ Then, inside the shell:
 | `just daemon-start` | Builds Concierge's daemon and starts it as a user service: a systemd unit on Linux, a launchd agent on macOS. `just daemon-stop` stops it. |
 | `just app` | Builds and opens Concierge. |
 | `just concierge chat "hello"` | Runs the `concierge` CLI against Concierge's running daemon. |
-| `just check` | Runs every gate: formatting, Clippy, rust-doctor, cargo-deny, the crate boundaries and the tests. |
+| `just check` | Runs every gate: formatting, the flake's evaluation, the workflow lint, the crate boundaries, the packaging and release script tests, Clippy, rust-doctor, cargo-deny and the tests. |
 | `just` | Lists every recipe available on this platform. |
 
 ## Repository layout
 
 | Path | Holds |
 | --- | --- |
-| `apps/ensemblr/` | Ensemblr's own crates: its domain model, daemon, protocol, client, CLI and GPUI app, plus its terminals, policy gate, control layer, Fleet, Linear and Infisical clients. |
-| `apps/concierge/` | Concierge's own crates: its domain model, daemon, store, protocol, client, CLI and GPUI app, plus Computer use and Published copies. |
+| `apps/ensemblr/` | Ensemblr's own crates: its domain model, daemon, protocol, client, CLI and GPUI app, plus its terminals, policy gate, control layer, Fleet, Linear, Kaneo and Infisical clients. |
+| `apps/concierge/` | Concierge's own crates: its domain model, daemon, store, protocol, client, CLI and GPUI app, plus Computer use, Published copies and the macOS Share extension. |
 | `crates/` | What both apps share: the Harness drivers for Claude Code, Codex and Pi, the sandbox, the event log, the UI's look and dictation. Concierge's Sync server, its wire types and its encryption live here too, though only Concierge uses them. |
 | `docs/guide/` | The user guides for both apps. |
 | `docs/adr/` | Architecture decision records for both apps, numbered in one sequence. |

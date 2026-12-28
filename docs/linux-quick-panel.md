@@ -20,7 +20,7 @@ GNOME asks you to confirm the shortcut the first time Concierge starts. On older
 
 GNOME has no layer shell, so the panel is a normal borderless window there, and GNOME decides where it goes. The panel's background is nearly opaque because GNOME doesn't blur it. If another window covers the panel, pressing the shortcut brings the panel forward; pressing it again closes it.
 
-GNOME doesn't show tray icons without the AppIndicator extension. Without one, closing the Main window leaves Concierge running in the background; open the Main window again by starting Concierge from the app launcher, and quit with Ctrl+Q or the Quit button at the bottom of the sidebar.
+GNOME doesn't show tray icons without the AppIndicator extension. Without one, closing the Main window leaves Concierge running in the background; open the Main window again by starting Concierge from the app launcher, and quit with Ctrl+Q.
 
 ## Hyprland
 

@@ -173,7 +173,7 @@ impl SettingsView {
     }
 
     /// The Skills pane, once its section was shown.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn skills_pane(&self) -> Option<&Entity<SkillsPane>> {
         self.skills.as_ref().map(|(_, pane)| pane)
     }
@@ -182,6 +182,15 @@ impl SettingsView {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn network_model(&self) -> Option<&Entity<NetworkModel>> {
         self.network.as_ref().map(|(model, _)| model)
+    }
+
+    /// The *Load images from the web* model, once the Network pane was shown,
+    /// read through `cx`. Returns `None` before that.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn media_model(&self, cx: &App) -> Option<Entity<MediaSettingsModel>> {
+        self.network
+            .as_ref()
+            .map(|(_, pane)| pane.read(cx).media().clone())
     }
 
     /// The Storage model, once its pane was shown.

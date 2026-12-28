@@ -52,7 +52,7 @@ pub(crate) fn view(state: PrState, pill: PrPill, checks: Vec<Check>) -> ChecksVi
             pr: PrRef {
                 number: 482,
                 url: "https://github.com/ensemblr-hq/ensemblr/pull/482".to_owned(),
-                head: BranchName::new("phil/review-diff").unwrap(),
+                head: BranchName::new("ada/review-diff").unwrap(),
                 base: BranchName::new("main").unwrap(),
             },
             state,

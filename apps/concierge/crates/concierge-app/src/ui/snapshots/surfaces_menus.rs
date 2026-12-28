@@ -11,11 +11,11 @@
 
 use std::path::Path;
 
-use concierge_client::TaskInfo;
+use concierge_client::{TaskInfo, TaskStatus};
 use gpui_component::ThemeMode;
 
 use super::surfaces::{Opened, open_main, open_main_at};
-use super::{accounts, automation_id, projects, task_id, tasks};
+use super::{accounts, automation_id, history, projects, task_id, tasks};
 use crate::model::automations::tabs::AutomationTab;
 use crate::model::projects::screen::ProjectTab;
 
@@ -50,16 +50,17 @@ pub(super) fn sidebar(mode: ThemeMode) -> Opened {
     open_main(mode, |app, cx| {
         let mut listed = projects();
         listed[0].conflicts = vec![
-            "/home/me/Documents/Invoices/totals (conflict ada-desktop).csv".into(),
-            "/home/me/Documents/Invoices/summary (conflict ada-desktop).md".into(),
+            "/home/me/Documents/Invoices/totals.conflict-ada-desktop.md".into(),
+            "/home/me/Documents/Invoices/summary.conflict-ada-desktop.md".into(),
         ];
         app.projects_loaded(listed, cx);
     })
 }
 
-/// The March invoices Task open, its composer before the first message
-/// with two Accounts and every Harness to choose from.
-pub(super) fn open_task(mode: ThemeMode) -> Opened {
+/// The March invoices Task open in `mode`'s theme, with two Accounts and every
+/// Harness signed in. While `unsent` it has no message and no Project yet, so
+/// its composer offers both.
+fn open_task(mode: ThemeMode, unsent: bool) -> Opened {
     let mut opened = open_main(mode, |app, cx| {
         app.take_in_accounts(&accounts::entries(), cx);
         app.take_in_harnesses(
@@ -69,12 +70,20 @@ pub(super) fn open_task(mode: ThemeMode) -> Opened {
         );
         app.select(Some(task_id(1)), cx);
     });
-    opened.attach(TaskInfo {
-        can_change_harness: true,
-        can_change_account: true,
+    let started = tasks().remove(0);
+    let info = TaskInfo {
+        can_change_harness: unsent,
+        can_change_account: unsent,
         account: accounts::work(),
-        ..tasks().remove(0)
-    });
+        project: started.project.filter(|_| !unsent),
+        status: if unsent {
+            TaskStatus::Idle
+        } else {
+            started.status
+        },
+        ..started
+    };
+    opened.attach_with(info, if unsent { Vec::new() } else { history() });
     opened
 }
 
@@ -111,8 +120,10 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
     opened
 }
 
+/// The window of a `scene` whose menu opens around the composer, in `mode`'s
+/// theme.
 fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
-    let mut opened = open_task(mode);
+    let mut opened = open_task(mode, matches!(scene, Scene::Account));
     match scene {
         Scene::Reach => opened.click(477., 791.),
         Scene::ReachApproval => {

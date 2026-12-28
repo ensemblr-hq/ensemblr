@@ -81,8 +81,9 @@ block_scene!(resume_not_found, 5, true, false);
 block_scene!(resume_refused, 6, true, true);
 block_scene!(start_no_turns, 3, false, false);
 
-/// The composer after the Harness refused a model change: the strip names
-/// it, carries the Harness's words as a tooltip and offers the picker.
+/// The composer after Claude Code refused a model change: the strip names it,
+/// carries the Harness's words as a tooltip and offers the picker. Drawn with
+/// `chrome` in `window` and built with `cx`. Returns the view.
 fn change_refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = app_with(
         vec![session(1, "Fix the dock height", SessionState::Idle, 0)],
@@ -94,8 +95,8 @@ fn change_refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
             composer.read(cx).state().clone().update(cx, |state, cx| {
                 state.show_refusal(
                     (
-                        "Codex didn't take the model gpt-x.",
-                        Some("The model gpt-x isn't offered on this account."),
+                        "Claude Code didn't take the model opus-x.",
+                        Some("The model opus-x isn't offered on this account."),
                     ),
                     true,
                     cx,

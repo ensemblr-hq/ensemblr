@@ -903,6 +903,8 @@ fn reconnecting_keeps_the_same_tabs_and_the_open_one(cx: &mut TestAppContext) {
     assert_eq!(tab_state(&chat, cx), before);
 }
 
+/// A laptop that slept takes Mini's Sessions out of the Store while its
+/// connection comes back; the tabs stay as they were.
 #[gpui::test]
 fn a_remote_workspaces_tabs_wait_while_its_environment_reconnects(cx: &mut TestAppContext) {
     use crate::model::Connection;
@@ -913,10 +915,10 @@ fn a_remote_workspaces_tabs_wait_while_its_environment_reconnects(cx: &mut TestA
     let app = cx.new(|_| {
         let mut remote = EnvironmentConn::saved(
             ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)),
-            "BigMac".to_owned(),
+            "Mini".to_owned(),
             Reach::Ssh(
                 ensemblr_client::SshTarget {
-                    host: "bigmac".to_owned(),
+                    host: "mini".to_owned(),
                     user: None,
                     port: None,
                     identity: None,
@@ -948,7 +950,6 @@ fn a_remote_workspaces_tabs_wait_while_its_environment_reconnects(cx: &mut TestA
     let before = tab_state(&chat, cx);
     assert_eq!(before.1, Some(TabKey::Session(session_id(2))));
 
-    // The laptop slept: BigMac's Sessions leave the Store for a while.
     for connection in [Connection::Connecting, Connection::Unreachable] {
         cx.update(|_, cx| {
             app.update(cx, |app, cx| app.set_saved_connection(0, connection, cx));

@@ -66,7 +66,7 @@ fn unreadable_report() -> SetupReport {
         }),
         Vec::new(),
     );
-    with(
+    let merged = with(
         none_ready(),
         vec![
             ready(
@@ -77,7 +77,8 @@ fn unreadable_report() -> SetupReport {
             codex,
         ],
         Vec::new(),
-    )
+    );
+    ensemblr_core::setup::report(merged.checks, &[])
 }
 
 /// Diagnostics with Codex's row: its sentence and Retry.

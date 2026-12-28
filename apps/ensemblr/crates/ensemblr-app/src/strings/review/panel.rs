@@ -194,7 +194,7 @@ mod tests {
             id: CommitId::from_bytes([0xab; 20]),
             subject: "Lay out the diff rows in core so the daemon and the app share them"
                 .to_owned(),
-            author: "Philipp".to_owned(),
+            author: "Ada Moreau".to_owned(),
             at: 0,
         };
         assert_eq!(commit_id(info.id), "abababa");

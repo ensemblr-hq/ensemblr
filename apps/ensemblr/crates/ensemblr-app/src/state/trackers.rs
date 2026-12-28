@@ -485,7 +485,10 @@ pub(crate) fn dismiss(
 }
 
 /// The toast that says an issue left the Backlog, with its Undo.
-fn undo_toast(
+///
+/// `app` takes the Undo, `key` is the issue, and `window` shows the toast; a
+/// snapshot scene raises it too. Returns nothing.
+pub(crate) fn undo_toast(
     app: &Entity<AppState>,
     key: TrackerKey,
     window: Option<AnyWindowHandle>,

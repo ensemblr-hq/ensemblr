@@ -20,6 +20,8 @@ You sign in from **Settings**, in the **Account** section.
 
 ![The Account section with two Accounts, the Default Account row and the Add an Account button](images/machines-accounts.png)
 
+![The Account section while signed out, with the Sync server and Email fields under Sign in](images/machines-sign-in.png)
+
 To sign in the first time:
 
 1. Open **Settings** and choose **Account**.
@@ -37,7 +39,7 @@ Everything in an Account is encrypted with a key that only your Machines hold. T
 
 When you make a new Account, Concierge shows the **Recovery key** once, on a **Save your Recovery key** screen.
 
-![The Save your new Recovery key screen with the key, a Copy button, a warning and the confirmation checkbox](images/machines-recovery-key.png)
+![The Save your Recovery key screen with the key, a Copy button, a warning and the unticked confirmation checkbox](images/machines-recovery-key.png)
 
 1. Select **Copy** and store the key in a password manager, or write it down.
 2. Tick **I've stored it somewhere safe**. **Done** stays off until you do.
@@ -46,11 +48,21 @@ Nobody can recover the key, the Sync server's operator included. If you lose it 
 
 To add a Machine to an Account that exists already, sign in with the code as above and enter the Recovery key in the **Recovery key** field (32 letters and digits). Without the key, the Machine signs in but syncs nothing. An Account in that state shows a locked card with a **Recovery key** field and an **Unlock** button.
 
-To replace the key, open the Account's **Details** and select **Make a new Recovery key…**. The old key stops working. A new Machine can then read the Account only with the new key. Machines already signed in keep syncing.
+![The Enter the code form with the Code and Recovery key fields filled in](images/machines-code.png)
+
+![Two Account cards, one of them locked with a Recovery key field, an Unlock button and an error saying the key didn't match](images/machines-locked.png)
+
+To replace the key, go to the Account's card, opening its **Details** if you have several Accounts, and select **Make a new Recovery key…**. The old key stops working. A new Machine can then read the Account only with the new key. Machines already signed in keep syncing.
+
+![The Make a new Recovery key? question with Cancel and Make a new key buttons](images/machines-new-key-dialog.png)
+
+The new key is then shown once, on a **Save your new Recovery key** screen.
+
+![The Save your new Recovery key screen with the confirmation ticked and Done enabled](images/machines-new-recovery-key.png)
 
 ## Manage an Account
 
-Select **Details** on an Account's card to open its settings.
+An Account's card holds its settings. With two or more Accounts, select **Details** on a card to open them.
 
 ![An Account's details: Alias, this Machine and another Machine, Key fingerprint and Recovery key](images/machines-account-details.png)
 
@@ -66,6 +78,8 @@ The card lists every Machine signed in to the Account. A Machine's name is its c
 
 To sign another Machine out, select **Sign out** beside it and confirm. That Machine stops using the Account and needs a new code to sign in again. The Machine finds out the next time the server reaches it.
 
+![The question asking to sign the Machine ada-desktop out, with Cancel and Sign out buttons](images/machines-sign-machine-out.png)
+
 ### Key fingerprint
 
 **Key fingerprint** is a short form of your Account's key that **Collaborators** see for you. Select the copy icon beside it to copy it. See [Collaborators](#collaborators).
@@ -78,15 +92,25 @@ Select **Sign out…** on the card.
 2. Optionally tick **Move them first to** and pick another Account or **This Machine only**.
 3. Select **Sign out**.
 
+![The Sign out dialog with the count of what leaves this Machine, the last-Machine warning and the Move them first to picker open](images/machines-sign-out.png)
+
 The Sync server keeps what it holds. Signing in again with the Recovery key brings it back.
 
 If this is the Account's last Machine, the server keeps nothing: the button reads **Sign out and delete Account** and the dialog warns that this deletes the Account and everything in it from the Sync server, and can't be undone. If the server hasn't said which Machines it has, the dialog says the Machine may be the last.
 
 If the server can't be reached, the sign-out fails and the card offers **Try again** or **Sign out on this Machine only**. The second removes the Account's data from this Machine without telling the server. The server still lists this Machine and refuses its next sign-in until another Machine or the server's operator signs it out.
 
+![An Account card saying you're still signed in on this Machine, with Try again and Sign out on this Machine only](images/machines-sign-out-failed.png)
+
+![The question confirming Sign out on this Machine only](images/machines-sign-out-here.png)
+
 ### When another Machine signs you out
 
 If another Machine of the Account, or the server's operator, signs this Machine out, the card shows **Signed out elsewhere**. Its Tasks and Projects stay on this Machine but don't sync. Select **Sign in again** to resume, or **Remove from this Machine** to drop the Account. If the Machine holds changes the server never got, **Remove from this Machine** is refused and says what removing would lose. **Remove anyway…** then appears. It asks to confirm, and those changes are lost.
+
+![An Account card marked Signed out elsewhere, with unsent changes, Sign in again and Remove anyway](images/machines-signed-out-elsewhere.png)
+
+![The question confirming that the Account is removed from this Machine](images/machines-remove-here.png)
 
 ## Choose where things live
 
@@ -94,15 +118,35 @@ If another Machine of the Account, or the server's operator, signs this Machine 
 
 The **Default Account** row at the top of the Account section sets where new Chats and Tasks outside a Project start. It can be an Account or **This Machine only**.
 
+![The Default Account picker listing two Accounts and This Machine only](images/machines-default-account.png)
+
 ### Per Task, Project, Automation and Skill
 
-- A Task's Account chip in the Composer shows where it syncs. Set it before you send the first message.
-- In the sidebar, Projects group under their Account, with **This Machine only** as its own group.
+- With two or more Accounts, a new Task outside a Project has an Account chip in the Composer. Choose where the Task syncs before you send the first message; after that the chip is gone.
+
+  ![The Composer's Account menu with two Accounts and This Machine only](images/machines-account-menu.png)
+
+- With two or more Accounts, the sidebar groups Projects under their Account, with **This Machine only** as its own group.
 - A new Project's naming box has a line, **In** *Account*, that you click to move the new Project to the next Account.
-- To move something later, open its row menu and choose **Move to Account…**, then pick the destination and select **Move**. A Project takes its Tasks, Instructions, Memory and Automations with it; an Automation takes its Runs. The dialog says when the thing is removed from the old server for good.
+
+  ![The sidebar grouped by Account, with a new Project's naming box and the line saying which Account it goes in](images/machines-sidebar.png)
+
+- To move something later, open its row menu and choose **Move to Account…** (**Move to…** for a Project), then pick the destination and select **Move**. A Project takes its Tasks, Instructions, Memory and Automations with it; an Automation takes its Runs. The dialog says when the thing is removed from the old server for good.
+
+  ![A Task's row menu with Move to Account…](images/machines-row-move-menu.png)
+
+  ![The move dialog with the Move to picker open on another Account and This Machine only](images/machines-move-picker.png)
+
+  ![The move dialog after a refused move, with the Move to picker, the reason and Try again](images/machines-move.png)
+
+  A move that is refused says why, and **Try again** repeats it.
 - The Skills list has the same **Move to Account…** button, and the Automation editor has an Account row.
 
+  ![The Account picker of a new Skill, open in Settings under Skills](images/machines-skill-account.png)
+
 A message can take files from another Account's things, or from This Machine only, to the Task's server. A strip above the Composer says so before you send.
+
+![A Task with a strip above the Composer saying the message takes two files from one Account to another server](images/machines-carried-files.png)
 
 ### Remove a Task from the server
 
@@ -118,7 +162,7 @@ A Project with Conflict copies shows a warning badge in the sidebar. Select it f
 
 ![The Conflict copies menu under a Project's warning badge](images/machines-conflict-copies.png)
 
-The badge stays until you delete the copies. Merge what you want to keep into the main file, then delete the copy. The example above uses fixture file names; real copies are named as described here.
+The badge stays until you delete the copies. Merge what you want to keep into the main file, then delete the copy.
 
 ## Published copies
 
@@ -126,11 +170,13 @@ A **Published copy** is a read-only copy of a Task as it stood when you publishe
 
 To publish a Task:
 
-1. Select **Publish** in the Task's header. While no Account is signed in, the button is off and the panel offers **Open Account settings** instead.
+1. Select **Publish** in the Task's header. While no Account is signed in, the panel offers **Open Account settings** in place of its **Publish** button.
 2. In the **Published copies** panel, select **Publish**.
 3. Select **Copy address** to copy the address, or **Open** to open it in your browser.
 
 ![The Published copies panel with two copies, each with Copy address, Open and Unpublish](images/machines-publish.png)
+
+![The Published copies panel while signed out, with Open Account settings](images/machines-publish-signed-out.png)
 
 What to expect:
 
@@ -138,8 +184,21 @@ What to expect:
 - The address carries the key that decrypts the copy, after a `#`. The browser decrypts it, so the Sync server can't read it, and the page needs JavaScript. Share the whole address, key included.
 - **Publish again** makes a new copy at a new address. The old copy stays until you unpublish it. The header button shows **Published** with the number of copies.
 - **Unpublish** deletes the copy's files from the server and its address stops working.
+
+  ![The question confirming Unpublish](images/machines-unpublish.png)
+
 - Who can open a copy is the server's setting `open_to`: anyone with the address (the default), only people with an Account on that server, or nobody, which turns publishing off. With Accounts only, the page asks for a code the server mails.
 - Published copies count against the Account's storage limit on the server.
+
+In the browser, a copy shows the title, when it was published, your messages and the answers, the tool calls folded away and the Outputs.
+
+![A Published copy in a browser: the title, a message, a folded work line, an answer with a table and totals.csv under Outputs](images/machines-published-copy.png)
+
+With `open_to` set to `accounts`, the page asks for your email address first and then for the code.
+
+![The browser page asking for an email address to read a copy](images/machines-published-sign-in.png)
+
+![The browser page asking for the six-digit code](images/machines-published-code.png)
 
 ## Collaborators
 
@@ -159,6 +218,8 @@ What to expect:
 - The panel lists everyone with a **Key fingerprint**, the starter's included, marked **Started the Task**. Compare each fingerprint with that person outside Concierge. If it doesn't match, a key may have been swapped: share nothing until it does. A warning appears when someone's key changed after they were invited, or after you joined.
 - While someone in another Account types, the line above the Composer says so.
 - Select **Remove** beside a Collaborator and confirm. The Task stops reaching their Machines. What they already received stays there. A Collaborator who was removed sees that the owner removed them.
+
+![The question confirming that a Collaborator is removed from the Task](images/machines-remove-collaborator.png)
 
 ## Run a Sync server
 
@@ -211,6 +272,7 @@ concierge-server accounts list
 concierge-server accounts remove <email>
 concierge-server machines list [--account <email>]
 concierge-server machines remove <machine id>
+concierge-server published list
 concierge-server unpublish <id>
 ```
 

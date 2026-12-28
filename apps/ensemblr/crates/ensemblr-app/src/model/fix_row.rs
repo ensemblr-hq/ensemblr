@@ -341,11 +341,11 @@ mod tests {
             [
                 HostSignIn {
                     host: "gitlab.com".to_owned(),
-                    command: "glab auth login --hostname gitlab.com".to_owned(),
+                    command: "glab auth login --hostname gitlab.com --web".to_owned(),
                 },
                 HostSignIn {
                     host: "git.acme.dev".to_owned(),
-                    command: "glab auth login --hostname git.acme.dev".to_owned(),
+                    command: "glab auth login --hostname git.acme.dev --web".to_owned(),
                 },
             ]
         );

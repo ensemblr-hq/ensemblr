@@ -30,6 +30,7 @@ enum ComputerUse {
     Overlay,
 }
 
+/// Writes `scene`'s Computer use window in `mode`'s theme to `path`.
 fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let host = cx.update(|cx| cx.new(|cx| ComputerUseHost::new(app.clone(), cx)));
@@ -43,7 +44,14 @@ fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
                     }],
                     overlays: vec![OverlayInfo {
                         task: task_id(2),
-                        kill_switch: Some("Ctrl+Alt+Shift+Esc".to_owned()),
+                        kill_switch: Some(
+                            if cfg!(target_os = "macos") {
+                                "Control-Option-Shift-Escape"
+                            } else {
+                                "Ctrl+Alt+Shift+Esc"
+                            }
+                            .to_owned(),
+                        ),
                     }],
                 }),
                 cx,

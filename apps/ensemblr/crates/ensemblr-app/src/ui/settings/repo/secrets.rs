@@ -666,7 +666,14 @@ fn secret_row(
             })
     });
     let name = secret.name.clone();
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    let switch = switch.map(|switch| {
+        div()
+            .probe(SharedString::from(format!("secret-only-here-{index}")))
+            .child(switch)
+    });
     let delete = Button::new(SharedString::from(format!("secret-delete-{index}")))
+        .probe(SharedString::from(format!("secret-delete-{index}")))
         .ghost()
         .dense()
         .label(words::DELETE)

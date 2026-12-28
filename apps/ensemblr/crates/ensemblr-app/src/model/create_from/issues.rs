@@ -337,9 +337,9 @@ mod tests {
     #[test]
     fn a_linear_project_is_keyed_by_its_name_and_a_kaneo_one_by_its_id() {
         let issues = [
-            linear("lin-a", "Acme", Some("Helix")),
-            kaneo("kan-b", "Beta", Some(("p-1", "Helix"))),
-            kaneo("kan-b", "Beta", Some(("p-2", "Helix"))),
+            linear("lin-a", "Acme", Some("Nimbus")),
+            kaneo("kan-b", "Beta", Some(("p-1", "Nimbus"))),
+            kaneo("kan-b", "Beta", Some(("p-2", "Nimbus"))),
             linear("lin-a", "Acme", None),
         ];
         let choices = projects(&issues, None, true);
@@ -348,23 +348,23 @@ mod tests {
             choices.iter().map(|(_, label)| label.as_str()).collect();
         assert_eq!(labels.len(), 3, "and each can be told apart: {labels:?}");
         assert!(choices.iter().any(|(project, label)| *project
-            == IssueProject::linear("lin-a", "Helix")
-            && label == "Acme · Helix"));
+            == IssueProject::linear("lin-a", "Nimbus")
+            && label == "Acme · Nimbus"));
         let chosen = IssueOrganization::linear("lin-a");
         let within = projects(&issues, Some(&chosen), true);
         assert_eq!(
             within,
-            [(IssueProject::linear("lin-a", "Helix"), "Helix".to_owned())]
+            [(IssueProject::linear("lin-a", "Nimbus"), "Nimbus".to_owned())]
         );
     }
 
     #[test]
     fn all_keeps_forge_and_projectless_rows_and_a_choice_keeps_only_its_own() {
-        let helix = linear("lin-a", "Acme", Some("Helix"));
+        let nimbus = linear("lin-a", "Acme", Some("Nimbus"));
         let bare = linear("lin-a", "Acme", None);
         let board = kaneo("kan-b", "Beta", Some(("p-1", "Board")));
         let forge = github();
-        let all = [&helix, &bare, &board, &forge];
+        let all = [&nimbus, &bare, &board, &forge];
         assert!(all.iter().all(|issue| keeps(issue, None, None)));
         let acme = IssueOrganization::linear("lin-a");
         let kept: Vec<_> = all
@@ -372,8 +372,8 @@ mod tests {
             .filter(|issue| keeps(issue, Some(&acme), None))
             .collect();
         assert_eq!(kept.len(), 2);
-        let project = IssueProject::linear("lin-a", "Helix");
-        assert!(keeps(&helix, Some(&acme), Some(&project)));
+        let project = IssueProject::linear("lin-a", "Nimbus");
+        assert!(keeps(&nimbus, Some(&acme), Some(&project)));
         assert!(!keeps(&bare, Some(&acme), Some(&project)));
         assert!(!keeps(&forge, None, Some(&project)));
     }

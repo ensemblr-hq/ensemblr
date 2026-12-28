@@ -18,6 +18,13 @@ pub(crate) mod fixtures;
 mod fleet_scenes;
 mod fleet_share;
 mod forge_scenes;
+mod guide_environments;
+mod guide_integrations;
+mod guide_missing;
+mod guide_orchestration;
+mod guide_review;
+mod guide_sessions;
+mod guide_start;
 mod integrations_secrets;
 mod integrations_trackers;
 pub(crate) mod issue_links;
@@ -37,6 +44,7 @@ mod repository_removal;
 mod review;
 mod settings;
 mod settings_scrolled;
+mod settings_sections;
 mod setup_errors;
 mod shell;
 mod shortcuts;
@@ -116,6 +124,7 @@ fn all() -> Vec<surface::Surface> {
         .chain(surfaces::scenes())
         .chain(review::panel_widths::surfaces())
         .chain(settings_scrolled::surfaces())
+        .chain(settings_sections::surfaces())
         .chain(linear_script::surfaces())
         .chain(updates::surfaces())
         .chain(tooltips::surfaces())
@@ -126,6 +135,14 @@ fn all() -> Vec<surface::Surface> {
         .chain(pickup::surfaces())
         .chain(chat::code::surfaces())
         .chain(dictation::surfaces())
+        .chain(guide_orchestration::surfaces())
+        .chain(guide_review::surfaces())
+        .chain(guide_start::surfaces())
+        .chain(guide_sessions::surfaces())
+        .chain(guide_environments::surfaces())
+        .chain(guide_integrations::surfaces())
+        .chain(guide_missing::surfaces())
+        .chain(review::guide_menus::surfaces())
         .collect()
 }
 

@@ -27,8 +27,9 @@ Ensemblr, for a person or an agent. It isn't a gate. Do the steps in order.
 6. **Iterate on crops.** Crop the dialog out of every shot and tile the crops,
    so you judge all sizes and themes side by side.
 7. **Stress it:** smallest window, 2560x1440, light and dark, and German,
-   Russian and Greek. Clamp long list rows to two lines with "…", and shorten
-   a text that leaves one word alone on a line.
+   Russian and Greek (`UI_SNAPSHOTS_LANGUAGE=de`, then `ru` and `el`; each
+   renders into a folder of its own). Clamp long list rows to two lines with
+   "…", and shorten a text that leaves one word alone on a line.
 8. **Say a thing once.** A line that shows up in three sections belongs in the
    one place that covers them.
 9. **Check the final images and every sentence.** Whoever signs the work off

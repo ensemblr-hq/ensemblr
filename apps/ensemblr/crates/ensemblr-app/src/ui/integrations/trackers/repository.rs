@@ -236,8 +236,8 @@ mod tests {
             Some("subscribe_workspaces") => subscribed(
                 &json!([
                     project(1, "concierge"),
-                    project(2, "helix"),
-                    project(3, "weho")
+                    project(2, "nimbus"),
+                    project(3, "orbit")
                 ]),
                 &json!([]),
             ),
@@ -303,8 +303,8 @@ mod tests {
                 (Some("subscribe_workspaces"), _) => subscribed(
                     &json!([
                         project(1, "concierge"),
-                        project(2, "helix"),
-                        project(3, "weho")
+                        project(2, "nimbus"),
+                        project(3, "orbit")
                     ]),
                     &json!([]),
                 ),
@@ -397,7 +397,7 @@ mod tests {
         let asked = asked_linear(&fake);
         assert_eq!(asked.len(), 2, "the chosen checkout is the second ask");
         assert!(asked[0]["work_dir"].is_null());
-        assert_eq!(asked[1]["work_dir"], "/home/you/code/weho");
+        assert_eq!(asked[1]["work_dir"], "/home/you/code/orbit");
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert!(window.debug_bounds(row(3)).is_none(), "the chooser closed");
     }

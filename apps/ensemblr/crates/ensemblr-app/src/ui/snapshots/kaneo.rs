@@ -92,7 +92,7 @@ pub(crate) fn account(state: KaneoAccountState) -> KaneoAccountInfo {
 }
 
 /// Renders Settings with optional `state` and `dialog` in `chrome`, `window` and `cx`.
-fn build(
+pub(super) fn build(
     state: Option<KaneoAccountState>,
     dialog: bool,
     chrome: Chrome,

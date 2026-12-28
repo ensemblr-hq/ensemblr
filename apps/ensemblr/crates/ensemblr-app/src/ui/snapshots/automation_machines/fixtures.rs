@@ -499,7 +499,7 @@ impl Fleet {
 /// Eight Machines with long names.
 pub(super) fn long_fleet() -> Fleet {
     let names = [
-        "Philippa's MacBook Pro, the one that travels",
+        "Ada's MacBook Pro, the one that travels",
         "studio-mac-mini-under-the-desk-upstairs",
         "build-box-in-the-basement-rack-unit-four",
         "linux-workstation-with-the-big-graphics-card",

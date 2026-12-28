@@ -464,7 +464,7 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
             );
             dialog.filter(
                 super::filters::IssueFilter::Project(Some(IssueProject::linear(
-                    "org-acme", "Helix",
+                    "org-acme", "Nimbus",
                 ))),
                 cx,
             );
@@ -473,7 +473,7 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
                 dialog
                     .rows
                     .iter()
-                    .all(|row| row.tag.as_deref() == Some("Acme · Helix"))
+                    .all(|row| row.tag.as_deref() == Some("Acme · Nimbus"))
             );
         });
     });
@@ -488,7 +488,7 @@ fn the_organization_and_project_filters_scope_the_rows_and_survive_reopening(
             assert_eq!(
                 dialog.rows.len(),
                 2,
-                "Acme's Helix no longer takes Orbit's Helix issue with it"
+                "Acme's Nimbus no longer takes Orbit's Nimbus issue with it"
             );
             dialog.filter(super::filters::IssueFilter::Project(None), cx);
             assert_eq!(dialog.rows.len(), 15);
@@ -519,11 +519,11 @@ fn a_remembered_project_outside_the_choices_counts_as_none(cx: &mut TestAppConte
             dialog.filter(
                 super::filters::IssueFilter::Project(Some(IssueProject::linear(
                     "org-orbit",
-                    "CVRD",
+                    "Comet",
                 ))),
                 cx,
             );
-            assert_eq!(dialog.issue_project(cx), None, "CVRD has no Orbit issue");
+            assert_eq!(dialog.issue_project(cx), None, "Comet has no Orbit issue");
             assert_eq!(dialog.rows.len(), 1);
         });
     });
@@ -538,26 +538,26 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
     let (window, dialog) = issues_open(cx, 960., 600.);
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
-            let helix = |dialog: &CreateFrom, cx: &gpui::App| {
+            let nimbus = |dialog: &CreateFrom, cx: &gpui::App| {
                 dialog
                     .project_choices(cx)
                     .into_iter()
-                    .filter(|(project, _)| project.id == "Helix")
+                    .filter(|(project, _)| project.id == "Nimbus")
                     .collect::<Vec<_>>()
             };
             assert_eq!(
-                helix(dialog, cx),
+                nimbus(dialog, cx),
                 [
                     (
-                        IssueProject::linear("org-acme", "Helix"),
-                        "Acme · Helix".to_owned()
+                        IssueProject::linear("org-acme", "Nimbus"),
+                        "Acme · Nimbus".to_owned()
                     ),
                     (
-                        IssueProject::linear("org-orbit", "Helix"),
-                        "Orbit · Helix".to_owned()
+                        IssueProject::linear("org-orbit", "Nimbus"),
+                        "Orbit · Nimbus".to_owned()
                     ),
                 ],
-                "two organizations' Helix stay two choices, each with its organization"
+                "two organizations' Nimbus stay two choices, each with its organization"
             );
 
             dialog.filter(
@@ -568,13 +568,13 @@ fn the_project_menu_keys_projects_by_organization_and_follows_the_chosen_one(
             assert_eq!(
                 choices,
                 [(
-                    IssueProject::linear("org-orbit", "Helix"),
-                    "Helix".to_owned()
+                    IssueProject::linear("org-orbit", "Nimbus"),
+                    "Nimbus".to_owned()
                 )]
             );
 
             dialog.filter(
-                IssueFilter::Project(Some(IssueProject::linear("org-orbit", "Helix"))),
+                IssueFilter::Project(Some(IssueProject::linear("org-orbit", "Nimbus"))),
                 cx,
             );
             assert_eq!(dialog.rows.len(), 1);
@@ -605,7 +605,7 @@ fn typing_an_issue_id_selects_its_row_so_enter_has_a_target(cx: &mut TestAppCont
     let (window, dialog) = issues_open(cx, 960., 600.);
     let first = window.update(|_, cx| dialog.read(cx).selected.clone());
     let typed = if first == Some(key(205)) { 206 } else { 205 };
-    window.simulate_input(&format!("AA-{typed}"));
+    window.simulate_input(&format!("AC-{typed}"));
     window.run_until_parked();
     window.update(|_, cx| {
         let dialog = dialog.read(cx);

@@ -108,7 +108,7 @@ pub(crate) fn commits() -> Vec<CommitInfo> {
     let commit = |seed: u8, subject: &str, minutes: i64| CommitInfo {
         id: CommitId::from_bytes([seed; 20]),
         subject: subject.to_owned(),
-        author: "Philipp Soldunov".to_owned(),
+        author: "Ada Moreau".to_owned(),
         at: NOW - minutes * MINUTE,
     };
     vec![
@@ -249,7 +249,7 @@ fn git() -> GitStatusView {
     GitStatusView {
         uncommitted: 3,
         unpushed: 2,
-        upstream: Some("origin/phil/review-diff".to_owned()),
+        upstream: Some("origin/ada/review-diff".to_owned()),
         ahead: 6,
         behind: 1,
         head: None,
@@ -315,7 +315,7 @@ pub(crate) fn unshipped() -> ChecksView {
 pub(crate) fn merged() -> ChecksView {
     let mut checks = checks(PrPill::Merged);
     checks.git.head = checks.pr.as_ref().map(|pr| pr.head);
-    checks.deployment = Some("https://ensemblr-git-phil-review-diff.vercel.app".to_owned());
+    checks.deployment = Some("https://ensemblr-git-ada-review-diff.vercel.app".to_owned());
     checks
 }
 
@@ -753,7 +753,7 @@ pub(crate) fn conflict_content() -> Content {
 }
 
 /// The release notes, outside the worktree, with a flat frontmatter.
-const NOTES: &str = "---\ntitle: Ensemblr 0.3 release notes\nowner: phil\nstatus: draft\n---\n# Ensemblr 0.3\n\nThe diff now lives in its own **code surface**: unified or split, wrapped or not, with comments on any line.\n\n## What changed\n\n- Changes lists every status, conflicts first.\n- Checks follows the pull request while its tab shows.\n- Merging takes two steps and closes the issue out.\n\n```rust\nlet rows = diff_rows::diff(&hunks, texts, layout, &expanded, &notes);\n```\n\nSee [the phase notes](../plan/phase-10.md) for the rest.\n";
+const NOTES: &str = "---\ntitle: Ensemblr 0.3 release notes\nowner: ada\nstatus: draft\n---\n# Ensemblr 0.3\n\nThe diff now lives in its own **code surface**: unified or split, wrapped or not, with comments on any line.\n\n## What changed\n\n- Changes lists every status, conflicts first.\n- Checks follows the pull request while its tab shows.\n- Merging takes two steps and closes the issue out.\n\n```rust\nlet rows = diff_rows::diff(&hunks, texts, layout, &expanded, &notes);\n```\n\nSee [the phase notes](../plan/phase-10.md) for the rest.\n";
 
 /// The notes as a file the daemon read.
 pub(crate) fn notes_content() -> Content {
@@ -766,7 +766,7 @@ pub(crate) fn notes_content() -> Content {
             lines: lines.len(),
             truncated: false,
             outside: true,
-            resolved: Some("/home/phil/notes/release-0.3.md".into()),
+            resolved: Some("/home/ada/notes/release-0.3.md".into()),
         }),
         lines: Some(lines),
         root: None,

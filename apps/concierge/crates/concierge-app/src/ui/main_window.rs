@@ -11,6 +11,8 @@ mod drag_tests;
 mod keys;
 mod projects;
 mod setup;
+#[cfg(any(test, feature = "ui-snapshots"))]
+mod shown_search;
 mod sidebar_row;
 mod star;
 mod task_rows;

@@ -21,6 +21,8 @@ use std::time::Duration;
 
 use ensemblr_base::SpeechModelId;
 use ensemblr_dictation::{Dictation, DictationError, ModelState, Recording, partial_path};
+#[cfg(any(test, feature = "ui-snapshots"))]
+use ensemblr_ui::dictation::Voice;
 use ensemblr_ui::dictation::{Hold, Stage};
 use gpui::{App, AppContext as _, Context, Entity, EntityId, EventEmitter, Global};
 
@@ -167,6 +169,9 @@ pub(crate) struct DictationModel {
     /// Counts the times the microphone was asked to start, so a start
     /// cancelled or released before the microphone answered is dropped.
     starts: u64,
+    /// What the snapshots draw in place of the phase.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    previewed: Option<Voice>,
 }
 
 impl EventEmitter<Dictated> for DictationModel {}
@@ -188,6 +193,8 @@ impl DictationModel {
             hold: Hold::default(),
             hidden: false,
             starts: 0,
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            previewed: None,
         }
     }
 
@@ -242,6 +249,20 @@ impl DictationModel {
         self.hold.phase = phase;
         self.hold.owner = Some(owner);
         cx.notify();
+    }
+
+    /// Draws the composer that owns the dictation as `voice`, for the
+    /// snapshots: a recording needs a microphone. `cx` redraws.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn preview(&mut self, voice: Voice, cx: &mut Context<'_, Self>) {
+        self.previewed = Some(voice);
+        cx.notify();
+    }
+
+    /// The voice the snapshots set, if any.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn previewed(&self) -> Option<&Voice> {
+        self.previewed.as_ref()
     }
 
     pub(crate) const fn phase(&self) -> &Phase {

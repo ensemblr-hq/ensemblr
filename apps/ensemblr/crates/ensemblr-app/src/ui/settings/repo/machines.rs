@@ -354,6 +354,7 @@ impl MachinesSection {
             .collect();
         let (env, this) = (row.env, cx.entity().downgrade());
         let button = Button::new(("automation-machines-limit", index))
+            .probe(format!("automation-machines-limit-{index}"))
             .dense()
             .outline();
         let picker = pick_button(

@@ -388,7 +388,7 @@ const ANVIL: [Named; 4] = [
         "Concierge",
         "Anvil Garden",
     ),
-    (LinkKind::Project, "p-cobvik", "", "Cobvik", "Anvil Garden"),
+    (LinkKind::Project, "p-demo", "", "Demo Shop", "Anvil Garden"),
     (
         LinkKind::Container,
         "t-platform",

@@ -219,6 +219,18 @@ impl AutomationModel {
         .detach();
     }
 
+    /// Takes `machines` as the Account's, for the snapshots, which have no
+    /// daemon to read them from. `cx` redraws.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_machines(
+        &mut self,
+        machines: Vec<AccountMachine>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.machines = machines;
+        cx.notify();
+    }
+
     /// The Account's Machines, as last read.
     pub(crate) fn account_machines(&self) -> &[AccountMachine] {
         &self.machines

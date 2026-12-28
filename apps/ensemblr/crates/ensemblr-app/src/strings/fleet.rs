@@ -192,8 +192,8 @@ mod tests {
         let refused = ClientError::Daemon(Failure::Fleet(FleetFailure::Keyring {
             reason: "no keyring answers (Denied)".to_owned(),
         }));
-        let there = add_failed("bigTasty", false, &refused);
-        assert!(there.starts_with("bigTasty has no keyring"), "{there}");
+        let there = add_failed("devBox", false, &refused);
+        assert!(there.starts_with("devBox has no keyring"), "{there}");
         assert!(there.contains("ensemblr secrets use-file-store"), "{there}");
         let here = add_failed("This Mac", true, &refused);
         assert!(here.contains("Use encrypted file"), "{here}");
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn another_failure_keeps_the_plain_headline() {
-        let said = add_failed("bigTasty", false, &ClientError::Disconnected);
+        let said = add_failed("devBox", false, &ClientError::Disconnected);
         assert!(said.starts_with(super::ADD_FAILED.get()), "{said}");
     }
 }

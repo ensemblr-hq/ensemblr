@@ -393,9 +393,9 @@ mod tests {
     #[test]
     fn a_card_names_its_tracker_and_the_linear_project_or_team_or_github_repository_name() {
         let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
-        assert_eq!(origin(&issue), "Linear \u{b7} Long Lane Website");
+        assert_eq!(origin(&issue), "Linear \u{b7} Website relaunch");
         issue.project_name = None;
-        assert_eq!(origin(&issue), "Linear \u{b7} AA");
+        assert_eq!(origin(&issue), "Linear \u{b7} AC");
         issue.container = None;
         assert_eq!(origin(&issue), "Linear");
         issue.key = TrackerKey::Github {

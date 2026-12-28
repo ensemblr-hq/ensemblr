@@ -92,8 +92,8 @@ pub(crate) fn set(cx: &App) {
     ensemblr_ui::appkit::set_windows_menu(TITLES[4].get());
 }
 
-/// The menus, in [`TITLES`]' order.
-fn menus() -> [Menu; 6] {
+/// The menu bar's six menus, in [`TITLES`]' order.
+pub(crate) fn menus() -> [Menu; 6] {
     let [app, file, edit, view, window, help] = TITLES;
     [
         Menu::new(app).items([

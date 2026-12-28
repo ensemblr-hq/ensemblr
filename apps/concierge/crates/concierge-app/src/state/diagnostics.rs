@@ -176,6 +176,9 @@ pub(crate) fn version_info(app: &AppState) -> VersionInfo {
         build: Build::current(),
         install: current_install(),
         app_id: APP_ID,
-        daemon: app.client().and(app.daemon_version()).map(str::to_owned),
+        daemon: app
+            .daemon_version()
+            .filter(|_| app.connected())
+            .map(str::to_owned),
     }
 }

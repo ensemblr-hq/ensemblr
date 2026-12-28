@@ -12,31 +12,19 @@ use crate::model::workspaces::testing::project_id;
 /// The issues' titles and their Linear projects.
 const ISSUES: [(&str, &str); 14] = [
     (
-        "Move the longlane.co.uk redirect from Webflow to Vercel",
-        "Long Lane Website",
+        "Move the northstar.example redirect from Webflow to Vercel",
+        "Website relaunch",
     ),
     (
-        "Link the Helix site to the privacy policy Helix hosts",
-        "Helix",
+        "Link the Nimbus site to the privacy policy Nimbus hosts",
+        "Nimbus",
     ),
-    (
-        "Explore a simplified end-to-end employee app experience",
-        "CVRD",
-    ),
-    (
-        "Design data visualizations for the employer admin dashboard",
-        "CVRD",
-    ),
-    ("Resources pages: directory and article template", "Helix"),
-    (
-        "Deck design for 800 Uptown Park",
-        "Lincoln Property Management",
-    ),
-    (
-        "Train the agent on the business pages and PDFs",
-        "WeHo Bizdev",
-    ),
-    ("Train the agent on the business site", "WeHo Bizdev"),
+    ("Explore a shorter sign-up flow for the mobile app", "Comet"),
+    ("Design charts for the admin dashboard", "Comet"),
+    ("Resources pages: directory and article template", "Nimbus"),
+    ("Deck design for the harbor tower", "Harbor Property Group"),
+    ("Index the help pages and PDFs for search", "Orbit outreach"),
+    ("Index the help site for search", "Orbit outreach"),
     ("Stream the Board's issues in pages", "Ensemblr Next"),
     ("Cache team keys per organization", "Ensemblr Next"),
     ("Rotate the release signing key", "Ensemblr Next"),
@@ -57,13 +45,13 @@ pub(crate) fn long_backlog() -> Vec<TrackerIssue> {
                 organization: LinearOrganizationId::new("org-acme"),
                 issue: LinearIssueId::new(format!("issue-{n}")),
             },
-            identifier: format!("AA-{n}"),
+            identifier: format!("AC-{n}"),
             title: title.to_owned(),
-            url: format!("https://linear.app/acme/issue/AA-{n}"),
+            url: format!("https://linear.app/acme/issue/AC-{n}"),
             container: Some(
                 TeamRef {
-                    id: LinearTeamId::new("team-aa"),
-                    key: "AA".to_owned(),
+                    id: LinearTeamId::new("team-ac"),
+                    key: "AC".to_owned(),
                 }
                 .into(),
             ),
@@ -120,7 +108,7 @@ pub(crate) fn multi_org_backlog() -> Vec<TrackerIssue> {
     issues.push(TrackerIssue {
         key: TrackerKey::Linear {
             organization: LinearOrganizationId::new("org-orbit"),
-            issue: LinearIssueId::new("orbit-helix"),
+            issue: LinearIssueId::new("orbit-nimbus"),
         },
         owner: Some("Orbit".to_owned().into()),
         title: "Test invitation links in the preview".to_owned(),
@@ -245,9 +233,9 @@ pub(crate) fn mixed_backlog(taker: ProjectId, accounts: (u128, u128)) -> Vec<Tra
     let (acme, orbit) = (("org-acme", "Acme"), ("org-orbit", "Orbit"));
     let (beta, gamma) = (("kan-beta", "Beta"), ("kan-gamma", "Gamma"));
     vec![
-        linear_issue(1, acme, Some("Helix"), (taker, linear)),
-        linear_issue(2, acme, Some("CVRD"), (taker, linear)),
-        linear_issue(3, orbit, Some("Helix"), (taker, linear)),
+        linear_issue(1, acme, Some("Nimbus"), (taker, linear)),
+        linear_issue(2, acme, Some("Comet"), (taker, linear)),
+        linear_issue(3, orbit, Some("Nimbus"), (taker, linear)),
         linear_issue(9, acme, None, (taker, linear)),
         kaneo_issue(4, beta, ("p-board", "Board"), (taker, kaneo)),
         kaneo_issue(5, beta, ("p-docs", "Docs"), (taker, kaneo)),

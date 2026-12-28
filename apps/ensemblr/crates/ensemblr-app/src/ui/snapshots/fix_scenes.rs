@@ -280,8 +280,9 @@ pub(super) fn settings_with(
     view
 }
 
-/// Diagnostics: git installing, `gh` to install, the same rows as the
-/// wizard's.
+/// Diagnostics with Claude Code ready, git installing and `gh` to install,
+/// the same rows as the wizard's, drawn with `chrome` in `window` and built
+/// with `cx`. Returns the view.
 fn diagnostics_fixes(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let rows = github(missing(), gh_missing(), gh_signed_out(), true);
     let runs = vec![run(Program::Git, FixKind::Install, RunState::Running)];
@@ -289,7 +290,11 @@ fn diagnostics_fixes(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
         .into_iter()
         .chain([ready(CLAUDE, "2.4.1", "/Users/you/.local/bin/claude")])
         .collect();
-    let report = with(none_ready(), checks, runs);
+    let merged = with(none_ready(), checks, Vec::new());
+    let report = SetupReport {
+        runs,
+        ..ensemblr_core::setup::report(merged.checks, &[])
+    };
     settings_with(Pane::Diagnostics, report, chrome, window, cx)
 }
 

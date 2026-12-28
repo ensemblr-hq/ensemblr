@@ -1,10 +1,10 @@
 # GPUI notes
 
 Quirks of GPUI and gpui-component met while building the Linux UI, and how
-the code works around them. Versions: `gpui-kit` and `gpui-component` 0.7.1
-on the `gpui-pre` 0.3.8 snapshot (ADR 0015), on KWin 6.7.5 under Wayland.
-Recheck an entry when either is bumped; most of them are details of one
-release.
+the code works around them. Versions: `gpui-kit` and `gpui-component` 0.9.1,
+with both apps running on the `gpui-fast` 0.1.14 core (ADR 0015, 0151), on
+KWin 6.7.5 under Wayland. Recheck an entry when either is bumped; most of
+them are details of one release.
 
 ## Windows and the root
 
@@ -18,9 +18,10 @@ joins in. gpui-component registers one in `gpui_component::init`, and it:
 - wraps the surface in `window_border()` when the window draws its own
   decorations.
 
-`window_border` is square: its radius is a constant 0 and its border colour
-is fixed. On Linux it adds a 20 px padding for its shadow. With an opaque
-window background that padding shows as a black band around the window.
+`window_border` rounds its frame by the theme's `window_radius`, square by
+default, and draws it in the theme's `window_border` colour. On Linux it
+adds a 20 px padding for its shadow. With an opaque window background that
+padding shows as a black band around the window.
 
 Plugins run in the order they were registered, and the registry is never
 reset. `crates/ensemblr-ui/src/window_frame.rs` uses that to replace
@@ -185,9 +186,11 @@ bottom, even with other windows against those edges. So the frame squares
 every corner once any edge is tiled, as GTK does. Squaring corner by corner
 left the quarter's bottom-right corner round.
 
-`WindowBackgroundAppearance::Blurred` only speaks KDE's
-`org_kde_kwin_blur`, and KWin 6.7 no longer offers it, so it does nothing
-there. KWin offers `ext_background_effect_manager_v1` instead.
+KWin 6.7 no longer offers `org_kde_kwin_blur`. It offers
+`ext_background_effect_manager_v1`, which GPUI's `Blurred` background now
+uses, falling back to the KDE protocol where it is missing. The apps still
+ask for the blur themselves, because they need the compositor's
+`capabilities` and their own region.
 `crates/ensemblr-ui/src/background_blur.rs` binds it on GPUI's own
 `wl_display` through `wayland-backend`'s guest mode and attaches the effect
 to GPUI's `wl_surface`. Things that matter:
@@ -214,9 +217,10 @@ to GPUI's `wl_surface`. Things that matter:
   `window_frame::see_through` paints the chrome opaque when nothing blurs,
   which is also the case wherever the protocol is missing (GNOME, Sway,
   X11).
-- Keep `window_background` at `Transparent`. GPUI's `Blurred` sets
-  `org_kde_kwin_blur` with no region, which blurs the whole square surface
-  on a KWin that still offers that protocol.
+- Keep `window_background` at `Transparent`. With `Blurred`, GPUI makes its
+  own effect object for the surface, and the protocol allows one per surface
+  (`background_effect_exists`). On a compositor with only
+  `org_kde_kwin_blur` it blurs the whole square surface.
 
 `WAYLAND_DEBUG=1` traces every request. Run the binary inside
 `nix develop`: GPUI loads libwayland with `dlopen`, and outside the shell it
@@ -243,11 +247,12 @@ window draws its own title bar
 
 GPUI's own `.tooltip(..)` lays the tooltip out at its smallest size and
 puts it at the pointer. Text that wraps then measures as its longest word,
-so a long line comes out as one unbroken line. Near the window's right
-edge it clamps with `origin - right - window_right` where it means
-`origin - (right - window_right)`, so the tooltip jumps to x = 0, inside
-the client inset, and still runs off the right side. It never accounts
-for the client inset.
+so a long line comes out as one unbroken line. A tooltip that would pass
+the window's right edge flips to the pointer's left. One too wide to fit
+there is clamped with `origin - right - window_right` where it means
+`origin - (right - window_right)`, so it jumps to x = 0, inside the client
+inset, and still runs off the right side. It never accounts for the client
+inset.
 
 gpui-component's `Tooltip` sets no width either, and a `Button`'s
 `.tooltip(..)` builds one with no way to pass another view: its builder
@@ -293,7 +298,7 @@ A headless scene can show a real tooltip: dispatch a `MouseMoveEvent`,
 `advance_clock` past the 500 ms delay, and run until parked.
 
 A press hides a tooltip that shows, but not one still waiting out its
-500 ms delay (`gpui-pre` 0.3.8, `div.rs`, the `MouseDownEvent` listener of
+500 ms delay (`gpui-fast` 0.1.14, `elements/div.rs`, the `MouseDownEvent` listener of
 `register_tooltip_mouse_handlers`). Click within the delay and the tooltip
 opens after the click: over the menu or dialog the click opened, with its
 words from before it ("Hide the dock" once the dock is hidden), where the
@@ -343,9 +348,9 @@ told otherwise, while each selectable `TextView` takes its order from a
 counter only gpui-base can read. The order decides which participants a
 drag across several of them covers, and from which end, so plain text
 between `TextView`s gets the wrong part selected. The user's messages are
-`TextView`s too: their text goes in a Markdown code block
-(`model::transcript::verbatim`) restyled with `TextViewStyle::code_block` to
-look like plain text, and it shows and copies exactly as typed.
+`TextView`s too: their text goes in as escaped Markdown paragraphs with a
+hard break per line (`ensemblr_ui::markdown::verbatim`), so it shows and
+copies exactly as typed.
 
 `Root` binds Ctrl+C to copy the window's selection, trimmed, wherever the
 keyboard is. Ctrl+A is bound only in the `TextView` and `Input` contexts,
@@ -401,9 +406,8 @@ buttons and inputs are 1.5 rem tall, medium ones 2 rem.
 
 A `Button` centres what it holds, and the box that holds its label isn't
 styled from outside (`content_style` is crate-private); `justify_start` on
-the button moves nothing. For a left-aligned label, as in Settings' list of
-sections, give the button a `flex_1` child with the text instead of
-`label`.
+the button moves nothing. For a left-aligned label, give the button a
+`flex_1` child with the text instead of `label`.
 
 A `Button`'s `label` already cuts itself short with an ellipsis when the
 button is narrower than it. Cap the button, `max_w_full()`, rather than
@@ -425,7 +429,7 @@ variant's colours.
 A `ButtonGroup`'s selected outline button is barely tinted, and in dark
 mode it is hard to tell from the rest. The Automation editor's Trigger
 kinds keep `.selected(true)` for the toggled state and also set `.bg` and
-`.text_color` on the chosen button (`brand()` at 14% and `brand_text`).
+`.text_color` on the chosen button (`ensemblr_ui::parts::picked_segment`).
 
 `TextView` takes its font size from the surrounding text style. Set
 `text_size` on a wrapper to size markdown. `TextView::style(TextViewStyle)` is folded onto
@@ -436,8 +440,8 @@ for a table on a tinted surface.
 
 Text in a row (`h_flex`) doesn't wrap. A flex child is at least as wide as
 its content, so one long line runs past the window's edge. Give the row's
-child `min_w_0` to let it shrink and wrap, as a notice in the Task's
-history does (`apps/concierge/crates/concierge-app/src/ui/task_view/history.rs`). For a
+child `min_w_0` to let it shrink and wrap, as a notice in the
+timeline does (`crates/ensemblr-ui/src/timeline/draw/notes.rs`). For a
 single line cut short, use `truncate`.
 
 Keep `min_w_0` off text inside a column (`v_flex`). When Taffy measures the
@@ -473,11 +477,9 @@ that shapes text in the meantime waits for it.
 ## Markdown tables
 
 gpui-base lays a table out one of two ways, chosen in `render_table`
-(`text/node.rs`), and neither fits Claude's tables. In 0.7.1 the default
-layout sizes columns by how many characters they hold, so a column of
-short names next to wide ones breaks its words mid-word ("Facto / tum"),
-and the box clips the last columns with no way to scroll to them. 0.7.2
-measures them instead but still clips. The scrolling layout, which a
+(`text/node.rs`), and neither fits Claude's tables. The default layout
+measures the columns but clips what doesn't fit, with no way to scroll to
+it. The scrolling layout, which a
 `table` style with `overflow.x = Some(Overflow::Scroll)` turns on, won't
 let a column shrink below half its widest cell, kept between 160 and
 480 px by private constants, and draws no scrollbar: the box scrolls with
@@ -575,9 +577,7 @@ children: a hitbox of them says when the pointer is over the block, and
 their width lays the header out from the next frame. gpui-base wraps code
 at the block's width, so hiding the overflow cuts nothing off. The style
 also gives the block 32 px of top padding, so the button never covers the
-first line. The user's own messages are code blocks too (`verbatim`);
-they are drawn with a style of their own and no plugin, so they get no
-header.
+first line.
 
 An element made `invisible()` registers no tab stop, so a button that
 shows only on hover is out of the keyboard's reach. "Copy code" stays in
@@ -685,21 +685,15 @@ foreground. Both live in `apps/ensemblr/crates/ensemblr-app/src/ui/destructive.r
 A submenu row (`PopupMenu::submenu_with_icon`) is a plain label and a
 chevron. It takes no second line, no `checked` and no click, so the pick
 happens inside the submenu. It does take an icon, drawn in the check column.
-The model picker (`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`)
-gives the current row `IconName::Check` and the others `Icon::empty()`, so
-the column is there whichever row is current. A plain item next to them
-gets `Icon::empty()` too when it isn't checked: an item with an icon shows
-the icon instead of its check. The menu already binds the right arrow to
-open the selected row's submenu and the left arrow to go back.
+Give the rows beside it `Icon::empty()` when they have no icon, so the column
+is there on every row: an item with an icon shows the icon instead of its
+check. The menu already binds the right arrow to open the selected row's
+submenu and the left arrow to go back.
 
-A submenu opens on the right unless the menu's left edge plus the menu's
-own `max_w` would run past the window; the submenu's width never enters
-into it, and nothing pulls a submenu that runs past the window back in.
-The Task header's Access menu
-(`apps/concierge/crates/concierge-app/src/ui/task_view/reach.rs`) sets its `max_w` to its
-width plus its submenus', which puts the switch exactly where a submenu
-stops fitting. Once a submenu opens on the left, the arrows swap: the left
-arrow opens it.
+A submenu opens on the right of its menu unless it would run past the
+window there, going by the width it was last drawn at, or the menu's own
+width before its first draw. `max_w` doesn't decide it. Once a submenu opens
+on the left, the arrows swap: the left arrow opens it.
 
 A `PopupMenu` built item by item grows as tall as its rows and doesn't
 scroll, so a long one
@@ -707,10 +701,7 @@ runs off the bottom of the window and its last rows can't be reached.
 `.scrollable(true)` caps it at half the window's height, 450 px at most,
 and adds a scrollbar; the arrow keys scroll the selected row into view, and
 a submenu still opens beside its row. Set it on every menu whose rows come
-from data: models (Pi lists dozens), Projects, Folders, Conflict copies.
-The composer's model menu
-(`apps/concierge/crates/concierge-app/src/ui/composer/model_menu.rs`) and the Settings
-picker (`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) do.
+from data: models, Projects, Folders, Conflict copies.
 
 `.scrollable(true)` makes the items a scroll box with a scrollbar even when
 they fit under that cap, and a menu whose rows come close to it shows a bar
@@ -718,16 +709,16 @@ and scrolls a few pixels. Don't call it by hand: `ensemblr_ui::menu_fit::fit`
 takes the menu's rows (`Rows { items, separators }`, labels counted as items)
 and the window, measures them as gpui-component lays them out (`p_1`, 26 px
 items, 6 px separators, 2 px gaps) and turns scrolling on only when they
-outgrow the cap. The Board's Projects and Issues filters use it
-(`apps/ensemblr/crates/ensemblr-app/src/ui/board/toolbar.rs`).
+outgrow its own cap: the window's height less `ensemblr_ui::menu::EDGE`
+above and below, 450 px at most. `ensemblr_ui::menu` calls it for every menu
+it builds, the Board's Projects and Issues filters among them.
 
 Once a scrolling menu's rows overflow it, they shrink. A plain item
 (`PopupMenuItem::new`) has a fixed height of 26 px and shrinks to the
 height of its line of text. A submenu row and an element item only set a 26 px
 minimum, so they keep it. In a menu that mixes them, the plain items come
 out shorter, and only once the list is long enough to scroll. So don't mix
-them in a scrolling menu. The model menu makes its models without levels
-element items, as tall as the submenu rows of the models with levels.
+them in a scrolling menu.
 
 Menus built with `ensemblr_ui::menu` can mix them. Every row that carries the
 leading slot (`menu::slot`: `Row`, submenus, headings and `Menu::item`) has a
@@ -748,7 +739,7 @@ outside `Menu`, with no icon slot, still shrinks.
 for `Button` only, because it needs `Selectable` and a `div` doesn't have
 it. Any element takes `ContextMenuExt::context_menu`, but that opens on a
 right click only. A chip that drops a menu on a left click has to hold a
-`Button` for it. A Folder chip's leading icon is a ghost `xsmall` button
+`Button` for it. A Folder chip's leading icon is a ghost `dense` button
 for that reason (`mode_button` in
 `apps/concierge/crates/concierge-app/src/ui/folder_mode.rs`).
 
@@ -765,10 +756,7 @@ menus are set; set them again after the keymap changes.
 
 gpui-component draws a disabled menu item in `muted_foreground`, which in
 Ensemblr's theme is close to the ink, so a disabled item barely looks
-disabled. Where "unavailable" has to read, as other Harnesses' models in
-Ensemblr's model picker do
-(`apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/toolbar.rs`), dim the
-item yourself.
+disabled. Where "unavailable" has to read, dim the item yourself.
 
 ## Clicks and drags
 
@@ -785,7 +773,7 @@ puts `on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())` and
 its own `on_click` on the same `div`. The press then reaches neither the
 row's open handler nor its drag start, and the click still arrives. That
 works because gpui registers an element's click handling after its own
-mouse-down listeners (`elements/div.rs` in `gpui-pre-0.3.8`, the
+mouse-down listeners (`elements/div.rs` in `gpui-fast-0.1.14`, the
 `mouse_down_listeners` loop, then the click's own mouse-down listener), and
 the bubble phase runs listeners in reverse order (`Window::dispatch_mouse_event`
 in `window.rs`). The click records its press first, then the stop runs.
@@ -801,7 +789,7 @@ crashes the window the first time the pointer rests on it: prepaint skips
 the children of an element whose style says `display: none`, then paint
 works the style out again with the pointer inside, finds `display: flex`
 and paints children that were never laid out ("must call prepaint before
-paint", `elements/div.rs` in `gpui-pre-0.3.8`). Snapshots never hover, so
+paint", `element.rs` in `gpui-fast-0.1.14`). Snapshots never hover, so
 only a real window shows it. `invisible()` with `group_hover(.., visible)`
 lays the children out every frame and only skips painting them. An
 invisible element registers no mouse listeners either, so clicks go to
@@ -827,8 +815,7 @@ with "cannot read … while it is already being updated". Ensemblr's dock +
 did that and crashed on every click (`ui/dock/bar.rs`). A typed
 `WindowHandle<Root>::update` holds the window's `Root` the same way, so a
 dialog or a notification opened inside it panics too; go through
-`AnyWindowHandle::from(handle).update` instead (`say_about` in
-`apps/ensemblr/crates/ensemblr-app/src/app.rs`).
+`AnyWindowHandle::from(handle).update` instead.
 
 ## Scrollbars
 
@@ -878,7 +865,7 @@ bound, so the list grows to its full height and the cap only clips it.
 Give a plain `div` an id, `max_h`, `overflow_y_scroll()` and
 `track_scroll` with a `ScrollHandle`, and lay `Scrollbar::vertical` over it
 in a `relative` parent (`scrolling_list` in
-`apps/concierge/crates/concierge-app/src/ui/connectors.rs`).
+`crates/ensemblr-ui/src/connectors.rs`).
 
 A frame on gpui-component's scroller scrolls away. `overflow_*_scrollbar()`
 makes its element the content that scrolls (`h_auto().min_h_full()`) and
@@ -950,15 +937,6 @@ history onto it met these:
 - `MessageScroller` pads each row 32 px unless its row style says
   otherwise, which put 32 px between lines meant to stack flush. Set
   `with_row_style(StyleRefinement::default().pb(px(0.)))`.
-- The wheel stops short of a `list`'s vertical padding under
-  `MessageScroller`. Its `ScrollableMask` takes the wheel first and clamps
-  to `max_offset_for_scrollbar`, which leaves the padding out, while the
-  list's own end and Jump to latest count it. A flick that the mask stops
-  ends 16 px (the scroller's `py_2`) above the end, short of where the
-  list resumes following, so Jump to latest stays up. Give the list no
-  vertical padding (`with_list_style(StyleRefinement::default().py(px(0.)))`)
-  and put the room in the first and last rows (`task_view/transcript.rs`).
-  A plain `list` without the mask, as in Ensemblr, doesn't have this.
 - `ElementId` converts from `(&str, usize)` and has no conversion from
   `(&str, SharedString)`, so a line keyed by text builds each id as one
   string, `kind-key` (`frame::element_id`).
@@ -985,9 +963,12 @@ that much padding under its last row.
 
 A cached view made during a render, as Ensemblr's chat tabs make the
 composer and the timeline view in theirs, can stop drawing its own
-changes (gpui-pre 0.3.8). A view's cache records the entities its render
-read that weren't read earlier in the frame, and making the view counted
-as a read. So its cache leaves the view out. The window redraws for an
+changes. Seen on gpui-pre 0.3.8, where a view's cache recorded the entities
+its render read that weren't read earlier in the frame, and making the view
+counted as a read. In gpui-fast 0.1.14 each view records everything its own
+render reads (`AccessedEntities` in its `src/app/entity_map.rs`), so the cause
+looks gone. That comes from reading the code: nobody has taken the workaround
+out and tried. On 0.3.8, the cache left the view out. The window redraws for an
 entity's notify only when the last frame read that entity, and a frame
 that reuses the cache doesn't read it. After any later frame that reuses
 the cache, such as the timeline drawing a streamed line, the view's
@@ -1059,9 +1040,8 @@ retained mode asks of a view:
 - A menu row is `1.625rem` tall with `0.5rem` of padding (0.7: 26 px and
   8 px), so at our 15 px rem a row is 24.4 px. No setting changes it.
   `menu_fit::ITEM` still counts 26 px, which errs toward scrolling.
-- Text wraps at Unicode line-break opportunities (`icu_segmenter`), as
-  gpui-pre 0.3.12 does too. A path now breaks after a `/` or a `-`; 0.3.8
-  broke between words and otherwise anywhere.
+- Text wraps at Unicode line-break opportunities (`icu_segmenter`). A path
+  breaks after a `/` or a `-`.
 
 gpui-fast moves a scrolled layer only while nothing else changes:
 
@@ -1104,7 +1084,7 @@ gpui-fast moves a scrolled layer only while nothing else changes:
 A `Button` doesn't shrink, so a row of them wider than its pane runs past
 it and paints over whatever is beside it. To keep one line, put the buttons
 in a `flex_none` row inside a `min_w_0` box that scrolls sideways, as the
-Task header does (`apps/concierge/crates/concierge-app/src/ui/task_view.rs`). The menus
+Task header does (`apps/concierge/crates/concierge-app/src/ui/task_view/header.rs`). The menus
 and popovers they open aren't clipped by it, because `deferred` draws with
 no content mask.
 
@@ -1116,12 +1096,12 @@ can't reach what is cut off. Leave the scrollbar off a strip of buttons,
 too: its track is 16 px tall, and while it shows it covers the buttons'
 lower edge and takes their clicks to jump the scroll.
 
-To let buttons drop under a heading instead, as a permission request's
-Deny and Allow do (`apps/concierge/crates/concierge-app/src/ui/task_view/permission.rs`),
+To let buttons drop under a line of text instead, as the recovery buttons of
+a message that wasn't sent do (`crates/ensemblr-ui/src/timeline/draw/notes.rs`),
 `flex_wrap` the row, keep the buttons together in a `flex_none` group, and
-give the heading `flex_grow_1`, `min_w_0` and its natural basis. The buttons
-wrap when the heading's one-line width and theirs don't fit, and Taffy
-never measures the heading's text at its narrowest.
+give the text `flex_grow_1`, a minimum width above zero and its natural
+basis. The buttons wrap when the text's one-line width and theirs don't fit,
+and Taffy never measures the text at its narrowest.
 
 ## Measuring
 
@@ -1193,10 +1173,10 @@ and taffy lays a leaf out at least its width over that ratio tall, whatever
 its height says. So a picture taller than its box stretches the `img` past
 the box, and `ObjectFit::Cover` fills the stretched box, over whatever lies
 under it. `min_h_0` doesn't help, and neither would `max_h`: the leaf takes
-the larger height after clamping. `apps/concierge/crates/concierge-app/src/ui/previews.rs`
-gives each `img` its box's shape with `aspect_ratio`, so its width over the
-ratio never comes out taller than the box. Cover still crops by the
-picture's own size.
+the larger height after clamping. `crates/ensemblr-ui/src/timeline/draw/tiles.rs`
+gives each tile's `img` its box's shape with `aspect_ratio`, so its width over
+the ratio never comes out taller than the box, and shows the whole picture
+with `ObjectFit::Contain`.
 
 ## Text fields
 
@@ -1326,7 +1306,7 @@ Ctrl+1 to Ctrl+4 in its own context and tracks a focus handle of its own:
 it takes the keyboard when it opens and when a tab is chosen, so the keys
 work while no field has it.
 
-On macOS, `gpui-pre-macos` 0.3.8's `handle_key_event` gives a key with a
+On macOS, `gpui-fast-macos` 0.1.14's `handle_key_event` gives a key with a
 printable `key_char` and no Ctrl, Fn or Cmd to the keymap before the text
 field. The exceptions are text being composed and an IME input source
 (Japanese, Chinese, Korean) with a field that prefers it. So the composer's
@@ -1335,8 +1315,8 @@ would type. This comes from reading the source; nobody has tried it on a
 Mac yet.
 
 `KeyBinding::new` panics on a keystroke it can't parse.
-`KeyBinding::load(keys, Box::new(action), None, false, None,
-&DummyKeyboardMapper)` returns the error instead.
+`KeyBinding::load(keys, Box::new(action), None, false, None, cx)`
+returns the error instead.
 
 ## Focus
 
@@ -1347,7 +1327,7 @@ a click elsewhere, as the shortcut recorder does to give up, use
 moving away.
 
 gpui-component's `open_dialog` focuses the dialog's own handle as it opens
-(0.7.1, `root.rs`), and remembers what had the keyboard to give it back on
+(0.9.1, `root.rs`), and remembers what had the keyboard to give it back on
 close. A field focused before the call loses the keyboard at once, and
 typing goes nowhere until it is clicked; the dialog also remembers that
 field, which is gone when it closes. Open first, then focus the field in a
@@ -1373,7 +1353,7 @@ first.
 gpui-component's `RadioGroup` makes every radio a Tab stop and has no
 arrow keys. A `Radio` stops its mouse-down's default, so a click focuses
 neither the radio nor the element around it. Settings' radios
-(`apps/concierge/crates/concierge-app/src/ui/settings/choices.rs`) don't use
+(`crates/ensemblr-ui/src/settings_parts/choices.rs`) don't use
 `RadioGroup`. Each radio has `tab_stop(false)`, the list around them is the
 one Tab stop. The arrow keys move a focus index (skipping disabled radios,
 wrapping) and the focused radio draws the ring with
@@ -1410,11 +1390,12 @@ Settings' Copy diagnostics work this way.
 
 ## Checking the look
 
-`just ui-snapshots` renders the Main window, Quick panel and Computer use
-windows offscreen at 2× in both modes to `target/ui-snapshots/`. It takes
-about 15 seconds and needs no running daemon. Headless windows report
-server-side decorations, so snapshots show neither the rounded frame nor
-the window controls, and no blur.
+`just ui-snapshots` renders both apps' scenes offscreen at 2× in light and
+dark to `target/ui-snapshots/`, Ensemblr's under `ensemblr/` at five sizes
+with Linux and Mac chrome. `just ui-snapshots-fast` renders each shot once
+and splits the run across processes. Neither needs a running daemon.
+Headless windows report server-side decorations, so a scene shows no rounded
+frame or window controls unless the app draws them itself, and no blur.
 
 A headless window draws again only when a view in it notifies.
 `Theme::change(mode, None, cx)` and `cx.refresh_windows()` don't draw it on
@@ -1433,7 +1414,7 @@ them, wait, and save a later frame.
 
 ## The UI font on Linux
 
-- `.SystemUIFont` is not the desktop's font on Linux: gpui-pre-linux 0.3.12
+- `.SystemUIFont` is not the desktop's font on Linux: gpui-fast-linux 0.1.14
   hands the text system the fixed name "IBM Plex Sans" for it. The UI sets
   the desktop's own family instead, which `theme::use_desktop_ui_font` reads
   from Plasma's `kdeglobals`, GNOME's `font-name` or fontconfig's
@@ -1441,8 +1422,7 @@ them, wait, and save a later frame.
 - gpui-component's `Root` sets only `font_family`, so glyph fallback comes from
   the window surface's text style: the Frame plugin sets
   `font_fallbacks` to the bundled Inter (Latin, Cyrillic, Greek) whenever the
-  UI font isn't Inter. gpui-fast's cosmic-text system honours that chain;
-  gpui-pre's own Linux text system may not.
+  UI font isn't Inter. gpui-fast's cosmic-text system honours that chain.
 - Snapshots and tests call `theme::init_with` only, so they always render in
   Inter, never in the machine's font.
 
@@ -1461,19 +1441,15 @@ that Linux code doesn't expect:
 - `WindowBackgroundAppearance::Blurred` draws no blur on macOS 27: GPUI
   strips the tint from its `NSVisualEffectView` by hiding layers, and the
   blur goes with them, leaving the window merely transparent.
-  `ui/background_blur.rs` keeps windows `Transparent` and asks the window
+  `crates/ensemblr-ui/src/background_blur.rs` keeps windows `Transparent` and asks the window
   server for the blur with `CGSSetWindowBackgroundBlurRadius`, as GPUI did
   before. It reports no blur while Reduce transparency is on.
-- GPUI's Metal pipelines add alpha rather than composite it: the
-  destination alpha's blend factor is one (`build_pipeline_state` in
-  `gpui-pre-apple`'s `metal_renderer.rs`), where Linux's wgpu renderer uses
-  one minus the source alpha. A translucent fill on translucent chrome adds
-  up to opaque there: the content panel at 0.78 on the 0.6 chrome showed
-  none of the desktop, at 0.5 too. `window_frame::over_chrome` works out
-  the thinner fill that, added, gives the composited pixel. A light panel
-  on the light chrome has none in range, so it stays opaque on macOS. A
-  translucent fill drawn on the panel, such as a row's hover, still adds up
-  to opaque there.
+- GPUI's Metal pipelines composite alpha as Linux's wgpu renderer does: the
+  destination alpha's blend factor is one minus the source alpha
+  (`build_pipeline_state` in
+  `vendor/gpui-fast-apple-0.1.14/src/metal_renderer.rs`).
+  `window_frame::over_chrome` still thins a fill on macOS as if the two
+  alphas added, which leaves the panel too transparent there (PS-453).
 - A `WindowKind::PopUp` window is a non-activating `NSPanel` at the pop-up
   level that already joins every Space and floats over full-screen apps.
   With `focus: true` it becomes key without activating the app, which is
@@ -1499,5 +1475,6 @@ that Linux code doesn't expect:
   double clicks to the app. Call `window.titlebar_double_click()`, which
   follows the system setting, rather than `zoom_window()`.
 - The Mac platform must be created on the main thread, and the test harness
-  runs each test on a thread of its own, so the headless snapshots in
-  `apps/concierge/crates/concierge-app/src/ui/snapshots.rs` can't run on macOS.
+  runs each test on a thread of its own, so on macOS `just ui-snapshots` runs
+  each app's main-thread runner (`--ui-snapshots`, feature `ui-snapshots`)
+  instead of the ignored test.

@@ -1,16 +1,18 @@
 # Access levels, Grants and approval
 
-Every Task has an Access level, an Approval mode and, optionally, Grants. The Access level sets how far the agent can reach on your computer. The Approval mode sets whether it stops to ask before it acts. Grants add two capabilities that reach outside every sandbox: Browser control and Computer use. This page explains each, what each level reaches on Linux and on macOS, and where to change them.
+Every Task has an Access level, an Approval mode and, optionally, Grants. The Access level sets how far the agent can reach on your computer. The Approval mode sets whether it stops to ask before it acts. The two Grants, Browser control and Computer use, let it work outside every sandbox. This page explains each, what each level reaches on Linux and on macOS, and where to change them.
 
 ## Where you change them
 
-The Task header has one button that shows the Access level and the Approval mode, for example **Full access · Ask**. With a Grant on, it also names the Grant. The same button sits under the Composer. It opens a menu with three rows:
+A button under the Composer shows the Access level and the Approval mode, for example **Full access · Ask**. With a Grant on, it also names the Grant. It opens a menu with three rows:
 
 - **Access Level: …**
 - **Approval Mode: …**
 - **Grants: None**, **Grants: Browser control**, or **Grants: 2 on**
 
-Each row opens its own list. The Access level and Grant lists end with a note: changing either one stops the agent in this Task, and your next message starts it again at the new setting. Settings, in the **Defaults for new Tasks** section, holds the Access level, Approval mode and Grants that new Tasks start with. Automations keep their own settings. See [Tasks](tasks.md) for the Composer and [Automations](automations.md) for the Automation settings.
+![The menu with the Access Level, Approval Mode and Grants rows](images/access-reach-menu.png)
+
+Each row opens its own list. [Switching level](#switching-level) says when a change takes effect. Settings, in the **Defaults for new Tasks** section, holds the Access level, Approval mode and Grants that new Tasks start with. Automations keep their own settings. See [Tasks](tasks.md) for the Composer and [Automations](automations.md) for the Automation settings.
 
 ![The Access level list and the Grants list](images/access-level-and-grant-menus.png)
 
@@ -22,35 +24,76 @@ A Task has exactly one Access level. There are four, from the narrowest to the w
 
 | Level | What the list says | What it allows |
 | --- | --- | --- |
-| **Sandboxed** | No shell, files only in the Task's Scratch. | No shell. Files only in the Task's Scratch. Web search and fetch work. |
-| **Folder access** | A contained shell and the attached Folders. | A shell inside a sandbox, with read and write access to the Task's attached Folders. Network goes through an allowlist. |
-| **Home access** | Your home directory except secrets, and open network. | Reading and writing anywhere in your home directory except secrets, a shell inside a sandbox, open network. |
+| **Sandboxed** | No shell, files only in the Task's Scratch. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
+| **Folder access** | A contained shell and the attached Folders. | A shell inside a sandbox, with read and write access to the Task's attached Folders, or only read access to a Read only one. Network goes through an allowlist. |
+| **Home access** | Your home directory except secrets, and open network. | Reading and writing in your home directory, except secrets and what [runs later](#what-runs-later), a shell inside a sandbox, open network. |
 | **Full access** | Acts as you, with no containment. | The agent acts as you. Nothing is sandboxed, unless the Task has paths to keep read only (see below). |
 
-Below Full access, Concierge runs the agent, and every program it starts, inside an operating system sandbox. It also passes the agent settings that deny the tools the level doesn't allow. The sandbox sees only what the level reaches, and the agent reaches the network only through a proxy that Concierge runs. A level never reaches more than its sandbox shows.
+Below Full access, Concierge runs the agent, and the programs it starts, inside an operating system sandbox. The sandbox shows only what the level reaches, and lets the agent reach the network only through a proxy that Concierge runs and the local ports that your Connectors and exceptions need. For Claude Code, Concierge also passes settings that deny its file tools everything outside the level and, at Sandboxed, the shell. For Codex and Pi, the sandbox and the prompts do that work.
+
+Three things reach past the sandbox:
+
+- A **Program on this computer** set to **Allowed** runs outside it in a Claude Code Task, with your permissions, at every level. See [Connectors](connectors.md).
+- The Ensemblr Connector, when you switch it on, starts Ensemblr's agents, which run without a sandbox.
+- An MCP server's exception in `sandbox.json` adds its paths, hosts and ports to every Task below Full access, Sandboxed included. **Network** in Settings lists the exceptions.
 
 ### What every level below Full access shares
 
-Every level reads the system's programs and configuration, your tools and settings, and writes to caches, the agent's own state, the Task's Scratch and the Project directory. Folder access adds the Task's Folders. Home access adds your home directory.
+Every level reads the system's programs and configuration, your tools, and your settings in `~/.config`. It writes to the agent's own session files, the Task's Scratch, the Project directory and the Project's Memory. Folder access adds the Task's Folders. Home access adds your home directory.
 
-No level below Full access can see:
+Concierge keeps these out of every level below Full access:
 
-- secrets such as keys, tokens, credential stores, and the profiles and sessions of browsers, mail, chat and editors;
+- a fixed list of secrets: keys, tokens and credential stores such as `~/.ssh` and `~/.aws`, and the profiles and sessions of common browsers, mail and chat apps and editors;
 - Concierge's own files;
-- other Tasks' Scratch, or other sessions' transcripts.
+- other Tasks' Scratch.
 
-No level below Full access can change what runs outside the sandbox later. These stay read-only: the agent's own settings, hooks and plugins, the configuration of the Project directory and of Folders (Git hooks, editor tasks, `.mcp.json`), shell startup files, autostart entries and your programs. Full access has no such list. A Folder you attached as Read only stays Read only at every level that reaches Folders, Full access included, with one exception at each of those levels: what the Task itself has to write stays writable even when it sits inside a Read only Folder. That is its Scratch, the Project directory, the Project's Memory and any Folder that isn't Read only, and at Full access also the agent's own state. See [Projects](projects.md) for Folders.
+A secret kept anywhere else isn't on the list, and a Folder you attach inside one of these places is shown. An `.env` file in an attached Folder is in reach, and so is a key or token your login shell exports, because the agent gets that environment.
+
+### What the agent's own files give away
+
+The agent needs its own sign-in and session files, so its sandbox shows them at every level. A command the agent runs can read them too. How much that is depends on the Harness:
+
+| | Claude Code | Codex | Pi |
+| --- | --- | --- | --- |
+| Its own sign-in | Reads and changes it | Reads and changes it | Reads it, your API keys included |
+| Its own settings, with any tokens in them | Reads them | Reads them | Reads them |
+| Other conversations | Reads and changes the transcripts of every session that ran in the same directory | Reads and changes every Codex session on this computer, the ones from your terminal included | None |
+
+For Claude Code, the same directory means the other Tasks of the Task's Project. A Task outside a Project works in its own Scratch at Sandboxed and Folder access, and shares that with no other Task. At Home access it works in your home directory, and shares transcripts with every other Task there and with the `claude` sessions you started there yourself.
+
+The directories of the other Harnesses are hidden: `~/.claude`, `~/.codex`, and Pi's wherever you keep it. If you moved Codex's with `CODEX_HOME`, or Claude Code's with `CLAUDE_CONFIG_DIR`, to a place inside your home directory, a Task on another Harness can reach it at Home access. On macOS, Claude Code's sign-in is in the login keychain, which every sandbox reaches.
+
+### What runs later
+
+Below Full access, a Task can't change most of what runs outside the sandbox later. These stay read-only: the agent's own settings, hooks and plugins, shell startup files, autostart entries, the programs on your `PATH`, and the agents' settings in the Project directory. At the top of a Folder, the configuration that is there when the agent starts is read-only too: Git's hooks and configuration, `.mcp.json`, `.envrc`, editor settings and tasks in `.vscode` and `.idea`, and the agents' project settings.
+
+That leaves gaps:
+
+- A Task can create one of those files in a Folder that doesn't have it, for example a `.mcp.json` or a `.vscode/tasks.json`. Look at new files before you open the Folder in an editor or start another agent in it.
+- One that is a link, or that belongs to a repository deeper in the Folder, isn't protected.
+- At Home access, a Task can change the Git hooks of repositories elsewhere in your home directory, and the settings of other programs that run commands.
+- Files in Claude Code's or Codex's own directory that Concierge doesn't know stay writable, and later sessions may read them.
+
+Full access has none of these limits.
+
+### Read only Folders
+
+A Folder you attached as Read only stays Read only at every level that reaches Folders, Full access included, with one exception at each of those levels: what the Task itself has to write stays writable even when it sits inside a Read only Folder. That is its Scratch, the Project directory, the Project's Memory, any Folder that isn't Read only, and the agent's own session files; at Full access, all of the agent's own state. See [Projects](projects.md) for Folders.
 
 ### Network by level
 
 | Level | Network |
 | --- | --- |
-| **Sandboxed** | Only the hosts the agent itself needs, such as its API and sign-in. |
+| **Sandboxed** | Only the hosts the agent itself needs, such as its API and sign-in. For Pi, that is the API of every provider Pi has built in, except Anthropic's and the general cloud services. |
 | **Folder access** | Those hosts, plus GitHub and the main package registries (npm, Yarn, PyPI, crates.io, Go, RubyGems, Maven, JSR), plus the hosts you add. |
-| **Home access** | Open. |
+| **Home access** | Any host and port, servers on this computer included, for programs that use the proxy. Others, such as Git over SSH, can't connect. |
 | **Full access** | Open. |
 
 Add your own hosts under **Network** in Settings. The pane lists your hosts, the hosts each Connector reaches, the built-in hosts and the hosts a Task's proxy refused. It has an **Add** button for a refused host. A change applies the next time a Task's agent starts. Below Home access, a Task reaches ports 80 and 443 only on the hosts in this list: for another port, use Home access. Two exceptions apply. A Connector reaches its own hosts on the port you configured for it, and a port you forward for a local MCP server passes on `127.0.0.1`. Each Connector reaches its own hosts at every level below Home access, Sandboxed included. See [Connectors](connectors.md).
+
+**Network** also has a **Pictures** section with one switch, **Load images from the web**, which starts on. It is about pictures an answer links to. Concierge fetches those itself, outside the Task's sandbox and without cookies, and keeps them with the Task. They load by themselves only in a Task at Full access, and only over `https`. In any other Task, or with the switch off, each picture waits until you choose **Load image**.
+
+![The Pictures section of the Network settings, with Load images from the web switched on](images/access-pictures.png)
 
 ### On Linux and on macOS
 
@@ -60,22 +103,27 @@ The two platforms use different sandboxes and differ in a few details.
 | --- | --- | --- |
 | Sandbox | bubblewrap (`bwrap`), which needs unprivileged user namespaces | Seatbelt, through the system's `sandbox-exec` |
 | Network | An empty network that reaches out only through Concierge's proxy | The machine's network, limited to the proxy's port and a few forwarded ports on `127.0.0.1` |
-| Unix sockets | Blocked | Blocked |
-| Caches | Writable in a layer that disappears when the sandbox stops | Read-only |
+| Unix sockets | Blocked, so Docker and SSH agents are out of reach | Blocked, with the same effect |
+| Caches | Readable. Writes go to a layer that disappears when the sandbox stops. Where `bwrap` can't make that layer, caches start empty. | Read-only |
 | `/tmp` | The sandbox's own empty directory | A temporary directory inside the sandbox's session directory |
-| Keychain | Not applicable | The sandbox can reach the keychain services and login keychain file the agent needs to stay signed in |
+| New files | A new file made in your home directory itself or beside a protected entry, such as in `~/.config`, at Home access, or at the top of the Project directory, is gone when the agent stops. Files in the Scratch or a Folder stay. | Kept |
+| Keychain | Not applicable | Every sandbox can read and change the login keychain, where Claude Code keeps its sign-in. An item whose own rules let the `security` command read it is in the agent's reach without a question. macOS asks you about the others. The other keychains stay out of reach. |
 
-On both platforms the secrets list also covers each platform's own places: on macOS that includes the keychains and the profiles of apps in `~/Library`.
+On macOS the secrets list also covers the other keychains and the profiles of apps in `~/Library`.
 
 If the sandbox can't start, for example because `bwrap` isn't installed or user namespaces are off, Tasks below Full access can't run. Diagnostics shows the **Sandbox** row and says what to change.
 
 ### Full access with a Read only Folder
 
-Full access normally has no sandbox. When a Task has paths that must stay read only, Concierge still starts one: for its Read only Folders, for the clones and Workspaces of the Linked Ensemblr Projects it reads, and, on a computer where Ensemblr is installed, for Ensemblr's own folder of Projects and Workspaces, whether or not the Ensemblr Bridge is on. That sandbox leaves everything else as it is, adds no proxy and keeps the network open. The agent's own state, the Scratch, the Project directory, the Memory and every Folder that isn't Read only stay writable even when they sit inside a Read only Folder.
+Full access normally has no sandbox. When a Task has paths that must stay read only, Concierge still starts one: for its Read only Folders, for the clones and Workspaces of the Linked Ensemblr Projects it reads, and, on a computer where Ensemblr is installed, for Ensemblr's own folder of Projects and Workspaces, whether or not the Ensemblr Bridge is on. That sandbox adds no proxy and keeps the network open. The agent's own state, the Scratch, the Project directory, the Memory and every Folder that isn't Read only stay writable even when they sit inside a Read only Folder, but nothing inside Ensemblr's folder or a linked Project's clone does. If the sandbox can't start, neither does the Task.
+
+It stops the agent's own tools and shell from writing there. It doesn't hold back an agent set on getting around it, because Full access still reaches your other programs and services, which run outside it. It has two side effects: on Linux `sudo` doesn't work in the Task, and on macOS the agent can't control other apps with Apple Events.
 
 ### Switching level
 
-You can switch a Task's level at any time. The agent stops, and your next message starts it again at the new level. A level that is lower than a Grant's minimum switches that Grant off, and the list says so ("Switches off Browser control"). While a Task is using your computer, the picker holds back anything that would widen a Task's reach, with the note "Not while a Task is using your computer."
+You can switch a Task's level at any time. A higher level waits for a running turn to end. A lower one stops the agent at once. Your next message starts it again at the new level. A new Approval mode counts at once and stops nothing. A level that is lower than a Grant's minimum switches that Grant off, and the list says so ("Switches off Browser control"). While a Task is using your computer, the picker holds back anything that would widen a Task's reach, with the note "Not while a Task is using your computer."
+
+![The Access level and Grant lists while a Task is using your computer](images/access-held-back.png)
 
 ## Approval modes
 
@@ -83,17 +131,25 @@ The Approval mode decides whether a Task stops to ask before it acts inside its 
 
 | Mode | Behavior |
 | --- | --- |
-| **Ask** | You approve each write, shell command and outbound action. Reads go ahead. |
-| **Auto** | Anything inside the Access level goes ahead without asking, except a permanent delete. |
-| **Never ask** | Doesn't stop to ask, except for Connectors set to **Ask first**. Anything inside the Access level goes ahead, permanent deletes included. Anything outside it is refused. |
+| **Ask** | You approve each write, shell command and outbound action. Reads go ahead, and so do web searches and fetches. |
+| **Auto** | Anything inside the Access level goes ahead without asking, except a permanent delete Concierge recognizes. |
+| **Never ask** | Doesn't stop to ask, except for Connectors set to **Ask first** and a change to Ensemblr's settings. Anything inside the Access level goes ahead, permanent deletes included. Anything outside it is refused. |
 
-Three rules hold in every mode:
+Concierge decides about the calls the agent passes on to it. Pi passes on every call. Claude Code and Codex apply their own rules and yours first: a tool or command that your Claude Code settings allow, or a command that your rules in `~/.codex/rules` allow, runs without a prompt in every mode, deletes included. A Connector set to **Ask first** still asks. The Access level still limits what it reaches.
 
-- Outside the Access level, **Ask** and **Auto** stop and ask. **Never ask** refuses instead. A mode never widens the Access level.
-- A permanent delete asks in **Ask** and **Auto**. Deleting files that are all in the Task's own Scratch isn't one: those are the agent's own files.
+For the calls Concierge decides about:
+
+- Only a shell command at Sandboxed counts as outside the Access level. In a Codex or Pi Task, **Ask** and **Auto** stop and ask about it, and a command you allow runs inside the Sandboxed sandbox. **Never ask** refuses it. Claude Code's shell is off there in every mode. A file or host the level doesn't reach brings up no prompt: the agent can't open it. A mode never widens the Access level.
+- A permanent delete asks in **Ask** and **Auto**. Concierge finds one by reading the shell command or the Connector tool's name, so it misses some, such as a delete inside a Python script, and in **Auto** those go ahead. Deleting files that are all in the Task's own Scratch doesn't count: those are the agent's own files.
 - A Connector set to **Ask first** asks on every call, whatever the mode. See [Connectors](connectors.md).
 
-Picking **Never ask** first shows **Use Never ask?**: with Never ask, the agent deletes files for good without asking, even in an Automation nobody watches. The Access level still limits what it reaches. Choose **Use Never ask** to go ahead.
+Picking **Never ask** first shows **Use Never ask?**: with Never ask, the agent deletes files for good without asking, even in an Automation nobody watches. The Access level still limits what it reaches. Choose **Use Never ask** to go ahead. While a Task is in Never ask, its button turns the warning color.
+
+![The Approval Mode list with Ask checked](images/access-approval-menu.png)
+
+![The question before switching a Task to Never ask](images/access-never-ask.png)
+
+![The button under the Composer reading Full access · Never ask in the warning color](images/access-never-ask-header.png)
 
 ### Permission prompts
 
@@ -104,19 +160,19 @@ When a Task stops to ask, the prompt says what the agent wants to do ("Claude wa
 - "This reaches outside the Task's Access level."
 - "This Connector is set to Ask first."
 
-The buttons are **Allow once** and **Deny**. On a permanent-delete prompt in Auto, a third button allows every later use of the same program or tool for the rest of the Task, for example **Allow every "rm" in this Task**. The Task's history keeps a line for each prompt: Allowed, Allowed for the rest of the Task, Denied or Withdrawn.
+The buttons are **Allow** and **Deny**. On a permanent-delete prompt in Auto, **Allow** reads **Allow once**, and a third button allows every later use of the same program or tool for the rest of the Task, for example **Allow every "rm" in this Task**. A script Concierge can't read has only **Allow** and **Deny**. The Task's history keeps a line for each prompt: Allowed, Allowed for the rest of this Task, Denied or Withdrawn.
 
 ![A permission prompt for a permanent delete, with the history of earlier prompts above it](images/access-delete-prompt.png)
 
 ## Grants
 
-A Grant is a capability, separate from the Access level, that you switch on for one Task because it reaches outside every sandbox. There are two, and both start off. Open the **Grants** row of the reach menu to switch one on or off. Each has a minimum Access level; a Grant below its minimum shows why ("Needs Full access." or "Needs Folder access or higher.") and can't be chosen. Like a change of level, switching a Grant stops the agent until your next message.
+A Grant is something you switch on for one Task, apart from its Access level, because it reaches outside every sandbox. There are two, and both start off. Open the **Grants** row of the reach menu to switch one on or off. Each has a minimum Access level; a Grant below its minimum shows why ("Needs Full access." or "Needs Folder access or higher.") and can't be chosen. Switching a Grant on waits for a running turn to end. Switching one off stops the agent at once.
 
 To switch a Grant on for every new Task, use **Grants** under **Defaults for new Tasks** in Settings. Concierge asks you to confirm with **Switch on Browser control** or **Switch on Computer use**. If a change of Access level takes a Grant below its minimum, the Grant switches off and Settings tells you which one.
 
 ### Browser control
 
-**Browser control** lets the agent use your real, logged-in browser: "Claude uses your real, logged-in browser." It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
+**Browser control** lets Claude use your real, logged-in browser. It works in Claude Code Tasks. It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
 
 ### Computer use
 
@@ -125,6 +181,8 @@ To switch a Grant on for every new Task, use **Grants** under **Defaults for new
 You consent each time. When a Task wants Computer use, a question appears: **Let Claude use your computer?** It names the Task and says that until the turn ends, the agent sees your screen and moves the pointer, clicks and types in your apps. **Allow for this turn** starts it. **Don't allow** declines it. A bar stays at the top of the screen the whole time. Its **Stop** button ends the session, and so does the kill switch, a hotkey Concierge binds for the length of the session.
 
 ![The question that asks you to allow Computer use for one turn](images/access-computer-use-consent.png)
+
+![The bar shown while the agent uses your computer, with its Stop button](images/access-computer-use-bar.png)
 
 | | Linux | macOS |
 | --- | --- | --- |
@@ -138,6 +196,8 @@ On Linux the desktop's own dialogs wait up to two minutes for your answer. If yo
 On macOS, Concierge's daemon needs two permissions in System Settings, listed as `concierge-daemon`: Accessibility, and Screen & System Audio Recording. If one is missing, macOS asks for it and the session fails with a message saying where to turn it on. The kill switch takes the key press before any other app sees it.
 
 A session you can't start, or can't stop, shows a notice that begins **Couldn't start Computer use** or **Couldn't stop Computer use**, with the reason after it.
+
+![The Computer use question with a notice saying it couldn't start because the app lost its connection to the daemon](images/access-computer-use-failed.png)
 
 ## See also
 

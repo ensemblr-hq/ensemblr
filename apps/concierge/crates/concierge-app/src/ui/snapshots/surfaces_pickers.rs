@@ -107,11 +107,12 @@ fn open_moving(mode: ThemeMode) -> Opened {
     opened
 }
 
+/// Writes `scene`'s open picker in `mode`'s theme to `path`. The section picker
+/// is shot at a width where the nav folds into the header's menu of the
+/// sections.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let mut opened = match scene {
         Scene::Section => {
-            // At this width the nav folds into the header's menu of the
-            // sections.
             let mut opened = settings::open(Settings::AccountsNarrow, mode);
             let app = opened.app.clone();
             opened
@@ -149,7 +150,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         Scene::StorageProject => opened.click_probed("storage-project"),
         Scene::SkillAccount => opened.click_probed("skill-account"),
         Scene::SignOutTarget => opened.click_probed("sign-out-target"),
-        Scene::MoveTarget => opened.click(566., 153.),
+        Scene::MoveTarget => opened.click_probed("move-target"),
     }
     opened.save(path);
 }

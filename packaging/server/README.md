@@ -2,8 +2,8 @@
 
 `concierge-server` is the Sync server from ADR 0065. Your Machines sign in to
 an Account on it with an emailed code. It is one binary that keeps its data in
-SQLite and speaks plain HTTP, so you put a reverse proxy with TLS in front of
-it. By default it listens on `127.0.0.1:8470` only.
+SQLite, with files in a `blobs` directory beside the database, and speaks plain
+HTTP, so you put a reverse proxy with TLS in front of it. By default it listens on `127.0.0.1:8470` only.
 
 **The server can't read the events it holds.** Each Machine encrypts what it
 sends, and the keys stay on the Account's Machines (ADR 0098). The server
@@ -13,19 +13,12 @@ It can't recover an Account either: someone who loses every Machine and the
 Recovery key loses what the Account held, and the operator can't bring it
 back.
 
-Two things still reach the server unencrypted: the files Tasks store, such as
-Scratch files and Claude Code transcripts, and Published copies. Encrypting
-them is the next step. Until then, whoever runs the server, and anyone who can
-read its disk or its backups, can read those.
+The files Tasks store, such as Scratch files and Claude Code transcripts, and
+Published copies are encrypted on the Machine too. A Published copy's key is in
+its address after `#`, which a browser never sends to the server, so anyone
+with the full address can read the copy.
 
-Concierge and Ensemblr use the same server. From 0.2.0 it keeps each app's
-Machines apart: a Machine pulls only events written by Machines of its own
-app, and only hears about their turns. Both apps still share the Account and
-its list of Machines. Ensemblr refuses a server older than 0.2.0, which would
-hand its events to the Account's Concierge Machines, so update the server
-before you sign in an Ensemblr Machine. Concierge Machines that haven't
-updated keep working, since a Machine that doesn't say which app it runs
-counts as Concierge.
+Only Concierge uses the server. Ensemblr left it (ADR 0189).
 
 The config file is documented key by key in
 `crates/ensemblr-server/config.example.toml`. The server reads it from
@@ -39,7 +32,8 @@ the level, such as `info` (the default) or `info,ensemblr_server=debug`.
 ## Docker
 
 A tag named `server-v<version>` publishes
-`ghcr.io/ensemblr-hq/concierge-server:<version>` and `:latest`, for linux/amd64.
+`ghcr.io/ensemblr-hq/concierge-server:<version>` for linux/amd64. `:latest`
+follows the highest version that isn't a pre-release.
 To build the image from a checkout instead, run `just server-image`, which
 makes `concierge-server:dev`.
 
@@ -120,8 +114,8 @@ sync.example.com {
 
 Put the same address in `address` in the config. The emails with codes name
 the server by it; without it they say "a Concierge Sync server", and the server
-warns at start. Then enter `https://sync.example.com` in Concierge's
-Settings.
+warns at start. Then enter `https://sync.example.com` as the **Sync server**
+in Concierge's **Settings**, under **Account**.
 
 **Rate limits behind Docker.** The server limits code requests and sign-ins per
 email address and per client IP. It reads the client's IP from
@@ -197,8 +191,8 @@ Add this flake as an input and import its module:
 
 The service runs as the system user and group `concierge-server`, with
 `/var/lib/concierge-server` as its state directory and systemd's sandboxing
-options. The database is `/var/lib/concierge-server/concierge.db`, and the
-module's user owns it.
+options. The database is `/var/lib/concierge-server/concierge.db`, with the files in
+`blobs/` beside it, and the module's user owns both.
 
 The package alone is `concierge.packages.<system>.concierge-server`. It isn't
 part of the app's packages.
@@ -213,6 +207,7 @@ concierge-server accounts list
 concierge-server accounts remove <email>
 concierge-server machines list [--account <email>]
 concierge-server machines remove <machine id>
+concierge-server published list
 concierge-server unpublish <id>
 ```
 
@@ -228,12 +223,17 @@ Run `concierge-server --help` for the exact arguments.
   doesn't exist, so the service has to have started once.
 - A removed Machine finds out the next time the server pings it, which is
   within about half a minute while it is connected.
+- `accounts remove` deletes the Account with its Machines, events, files and
+  Published copies, and removes the Tasks it started from the Accounts that
+  share them. `machines remove` on an Account's last Machine deletes the Account
+  the same way. Neither can be undone.
 
 ## Checks
 
 - `just server` runs the server from a checkout with a throwaway config in
   `target/server/`. It logs codes instead of mailing them.
 - `just server-test` boots a NixOS VM with the module and Mailpit, which wants
-  an SMTP login, signs two Machines up, closes sign-ups and runs the admin
+  an SMTP login, signs one Machine up and a second
+  one in, closes sign-ups and runs the admin
   commands. It needs KVM.
 - `just flake-check` evaluates the module and its check without building.

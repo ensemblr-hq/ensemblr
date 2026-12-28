@@ -24,9 +24,10 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{App, AppContext as _, Entity, Window};
 
 pub(super) mod activity;
-mod agents;
+pub(super) mod agents;
 mod code;
 mod dialogs;
+pub(super) mod guide_menus;
 pub(super) mod panel_widths;
 mod panels;
 
@@ -223,7 +224,7 @@ fn window(
 }
 
 /// [`window`] over `app`.
-fn window_of(
+pub(super) fn window_of(
     app: AppState,
     chrome: Chrome,
     panel: bool,

@@ -1,6 +1,8 @@
 # Installing Concierge on macOS
 
-Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`. It needs macOS 14 or later, on Apple silicon or Intel.
+For Ensemblr, see [its guide](guide/ensemblr/README.md#macos).
+
+Concierge on a Mac is one app, `Concierge.app`. It holds the menu-bar app, the daemon that runs in the background as a launchd agent, and the terminal client `concierge`. The daemon starts the Task's Harness, Claude Code, Codex or Pi, so at least one of them has to be installed and signed in, on your login shell's `PATH`. It needs macOS 14 or later, on Apple silicon or Intel.
 
 ## Installing
 
@@ -27,7 +29,9 @@ Both show in System Settings › General › Login Items & Extensions: the app u
 
 The Open at login switch in Concierge's Settings › General turns the app's login item on and off as well. The daemon keeps starting at login either way, so Automations still run while the app is closed.
 
-The app updates itself. To update by hand, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
+The terminal client is `/Applications/Concierge.app/Contents/MacOS/concierge`; neither the DMG nor the cask puts it on your `PATH`. To share from other apps, turn on Concierge's Share extension as [the Quick panel page](guide/concierge/quick-panel.md#on-macos) describes.
+
+The app updates itself: when a version is ready, choose **Restart to update** in the notice or in Settings › General. To update by hand, download the new DMG and drag the app onto the old one. The permissions you granted it, such as Screen Recording, stay granted.
 
 ## Logs
 
@@ -45,7 +49,7 @@ Quit Concierge from the menu-bar icon, stop the daemon, and drag the app from Ap
 launchctl bootout gui/$(id -u)/dev.ensemblr.concierge.daemon
 ```
 
-Concierge's data stays in `~/Library/Application Support/Concierge`. Delete that folder to remove your Tasks and Projects too.
+Concierge's data stays in `~/Library/Application Support/Concierge`. Delete that folder to remove your Tasks and Projects too. The app's own settings are in `~/.config/concierge` and `~/.local/state/concierge`.
 
 ## Building it yourself
 

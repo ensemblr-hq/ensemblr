@@ -159,6 +159,21 @@ impl Line {
     }
 }
 
+/// A docs server naming its address in plain text, which the daemon
+/// detects as a link and nothing underlines until it is hovered.
+pub(crate) fn plain_link() -> Output {
+    let url = "http://localhost:4000/guide";
+    let mut served = line().plain("Docs served at ");
+    let start = served.at;
+    served = served.plain(url);
+    served.links.push(LinkSpan {
+        start,
+        end: served.at,
+        url: url.to_owned(),
+    });
+    output(vec![plain("$ npm run dev-server"), served], true, None, 0)
+}
+
 fn line() -> Line {
     Line::default()
 }
@@ -267,6 +282,14 @@ fn setup_lines() -> Vec<Line> {
 /// A setup script running: `npm ci` and a Prisma client.
 pub(crate) fn setup() -> Output {
     output(setup_lines(), true, None, 0)
+}
+
+/// Returns the same setup after it finished: the last migration applied.
+pub(crate) fn setup_finished() -> Output {
+    let mut lines = setup_lines();
+    lines.push(plain(""));
+    lines.push(plain("All migrations have been successfully applied."));
+    output(lines, false, None, 0)
 }
 
 /// The same setup, stopped at `sudo`'s password prompt.

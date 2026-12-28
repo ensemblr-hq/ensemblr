@@ -24,7 +24,12 @@ impl voice::Source for DictationModel {
         self.is_owned_by(owner)
     }
 
+    /// What the composer shows now: the phase, or what a snapshot set.
     fn voice(&self) -> Voice {
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(voice) = self.previewed() {
+            return voice.clone();
+        }
         voice_of(self.phase(), self.size())
     }
 

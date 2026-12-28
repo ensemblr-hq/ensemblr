@@ -295,6 +295,17 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
     }
 }
 
+/// Draws the Issues view over an account with no issues, in `chrome`,
+/// `window` and `cx`. Returns the view.
+pub(super) fn issues_view_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = fixture(false);
+    model.issues = Vec::new();
+    model.detail = None;
+    model.open = None;
+    model.narrowed.clear();
+    main_with(model, View::Issues, chrome, window, cx).0
+}
+
 fn main_with(
     model: IssuesModel,
     view: View,

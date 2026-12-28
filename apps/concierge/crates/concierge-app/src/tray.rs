@@ -79,9 +79,9 @@ fn waiting_note(waiting: usize) -> Option<String> {
     }
 }
 
-/// What the icon shows while `waiting` Tasks wait for the user: the menu,
-/// each item by its place in [`MENU`].
-fn state(waiting: usize) -> TrayState {
+/// The icon, menu and tooltip while `waiting` Tasks wait for the user, each
+/// menu item by its place in [`MENU`].
+pub(crate) fn state(waiting: usize) -> TrayState {
     let menu = (0_u32..)
         .zip(&MENU)
         .map(|(id, entry)| match entry {

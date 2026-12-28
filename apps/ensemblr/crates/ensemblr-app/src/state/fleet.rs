@@ -340,6 +340,14 @@ impl AppState {
         self.fleet.view = Some(view);
         self
     }
+
+    /// The state with `notice` under its Fleet, as a change that failed
+    /// leaves it, for fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_fleet_notice(mut self, notice: String) -> Self {
+        self.fleet.notice = Some(notice);
+        self
+    }
 }
 
 #[cfg(test)]

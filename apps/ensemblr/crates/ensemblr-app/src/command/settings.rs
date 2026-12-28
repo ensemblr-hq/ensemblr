@@ -12,6 +12,9 @@
 mod shell;
 mod tools;
 
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) use tools::bundle_notification;
+
 pub(crate) use shell::{open_project_settings, open_repo};
 
 use ensemblr_core::WorkspaceId;

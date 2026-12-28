@@ -190,6 +190,8 @@ pub(crate) mod testing {
         Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, Role, SetupReport,
     };
 
+    use crate::model::fix_row::testing::{codex_sign_in, gh_sign_in};
+
     /// `id` in `state`, as `role`, with `fixes`.
     pub(crate) fn check(id: CheckId, state: CheckState, role: Role, fixes: Vec<Fix>) -> Check {
         Check {
@@ -203,8 +205,8 @@ pub(crate) mod testing {
         }
     }
 
-    /// A report with Claude Code ready, Codex signed out and Pi missing,
-    /// `gh` installed but signed out, and the keyring warning.
+    /// Returns a report with Claude Code ready, Codex signed out and Pi
+    /// missing, `gh` installed but signed out, and the keyring warning.
     pub(crate) fn report() -> SetupReport {
         let failed = |problem| CheckState::Failed(CheckProblem::Harness { problem });
         let mut claude = check(
@@ -255,18 +257,14 @@ pub(crate) mod testing {
                     CheckId::GhSignedIn,
                     CheckState::Failed(CheckProblem::GhSignedOut),
                     Role::Optional,
-                    vec![Fix::Copy {
-                        command: "gh auth login --hostname github.com".to_owned(),
-                    }],
+                    vec![gh_sign_in()],
                 ),
                 claude,
                 check(
                     CheckId::Harness(HarnessId::Codex),
                     failed(HarnessProblem::NotSignedIn),
                     Role::Optional,
-                    vec![Fix::Copy {
-                        command: "codex login".to_owned(),
-                    }],
+                    vec![codex_sign_in()],
                 ),
                 check(
                     CheckId::Harness(HarnessId::Pi),

@@ -7,6 +7,7 @@ use ensemblr_ui::dialog::{self, Dialog, Size};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{PickRow, pick_button};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -435,6 +436,7 @@ impl IssuePicker {
         let picker = cx.entity().downgrade();
         pick_button(
             Button::new("issue-project")
+                .probe("issue-project")
                 .outline()
                 .dense()
                 .children(avatar.map(|avatar| div().mr_1().child(avatar)))
@@ -477,7 +479,10 @@ impl IssuePicker {
             }))
             .collect();
         pick_button(
-            Button::new("issue-assignee").outline().dense(),
+            Button::new("issue-assignee")
+                .probe("issue-assignee")
+                .outline()
+                .dense(),
             label,
             Anchor::TopLeft,
             making,

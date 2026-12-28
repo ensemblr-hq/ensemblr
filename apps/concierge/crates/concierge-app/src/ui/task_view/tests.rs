@@ -423,7 +423,7 @@ fn the_title_bar_says_when_another_machine_is_at_work(cx: &mut TestAppContext) {
 fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
     let (_view, model, cx, _kept) = task_view(cx);
     let servers = (1..=12)
-        .map(|n| format!("\"plugin:hm:server-{n}\""))
+        .map(|n| format!("\"plugin:office:server-{n}\""))
         .collect::<Vec<_>>()
         .join(", ");
     let long = format!("These MCP servers didn't start at Folder access: {servers}.");
@@ -446,7 +446,6 @@ fn a_long_notice_wraps_inside_the_reading_width(cx: &mut TestAppContext) {
     for item in ["notice-0", "notice-1"] {
         let long = cx.debug_bounds(item).unwrap();
         assert!(long.size.width <= px(READING_WIDTH), "{item}: {long:?}");
-        // The rules give way: the text takes most of the row, not a sliver.
         assert!(long.size.width > px(READING_WIDTH / 2.), "{item}: {long:?}");
         assert!(long.size.height > short.size.height, "{item}: {long:?}");
     }
@@ -498,7 +497,7 @@ fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppCo
         EntryKind::Notice {
             text: "The Connector \"mailspring\" didn't start.".to_owned(),
             remedy: Some(NoticeRemedy::Connectors {
-                connectors: vec!["plugin:hm:mailspring".to_owned()],
+                connectors: vec!["plugin:office:mailspring".to_owned()],
             }),
         },
     )];
@@ -514,7 +513,7 @@ fn a_notice_about_a_connector_links_to_the_connectors_section(cx: &mut TestAppCo
             app.selection(),
             Some(Selection::Settings(SettingsSection::Connectors))
         );
-        assert_eq!(app.pointed_connectors(), ["plugin:hm:mailspring"]);
+        assert_eq!(app.pointed_connectors(), ["plugin:office:mailspring"]);
     });
 }
 

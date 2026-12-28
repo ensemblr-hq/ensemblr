@@ -7,6 +7,7 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::resolve::{Resolved, Source};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::root::{ManagedDir, RootInfo, RootProblem, RootSource, RootVerdict};
+use ensemblr_core::setup::Fact;
 use ensemblr_core::{Diagnostic, DiagnosticCode, HarnessId, Severity, ThinkingLevel};
 use ensemblr_ui::snapshots::{FROZEN_AT, SIZES};
 use ensemblr_ui::title_bar::Chrome;
@@ -84,13 +85,13 @@ pub(super) fn snapshot(set: &[Set]) -> ConfigSnapshot {
         .collect();
     ConfigSnapshot {
         revision: 7,
-        path: PathBuf::from("/home/you/.config/ensemblr/config.json"),
+        path: PathBuf::from("/Users/you/Library/Application Support/Ensemblr/config.json"),
         file: FileState::Parsed,
         last_good_at_ms: Some(FROZEN_AT - 14 * 60_000),
         values,
         diagnostics: Vec::new(),
         root: RootInfo {
-            path: PathBuf::from("/home/you/Ensemblr"),
+            path: PathBuf::from("/Users/you/Ensemblr"),
             source: RootSource::Default,
         },
     }
@@ -129,8 +130,9 @@ pub(super) fn usual() -> Vec<Set> {
     ]
 }
 
-/// The setup checks: Claude Code ready, Codex signed out, Pi missing,
-/// `gh` signed out.
+/// Returns the setup checks: Claude Code ready and signed in, Codex signed
+/// out, Pi missing, `gh` signed out, each with the role the daemon gives it
+/// once Claude Code is ready.
 fn setup_report() -> ensemblr_core::setup::SetupReport {
     use crate::model::onboarding::testing;
     let mut report = testing::none_ready();
@@ -139,11 +141,13 @@ fn setup_report() -> ensemblr_core::setup::SetupReport {
             *check = testing::ready(
                 HarnessId::ClaudeCode,
                 "2.4.1",
-                "/home/you/.local/bin/claude",
+                "/Users/you/.local/bin/claude",
             );
+            check
+                .facts
+                .push(Fact::Account("you@example.com".to_owned()));
         }
     }
-    // The roles the daemon gives once Claude Code is ready.
     ensemblr_core::setup::report(report.checks, &[])
 }
 
@@ -272,6 +276,7 @@ pub(super) fn on_settings_in(
         config.update(cx, |config, cx| {
             config.receive(snapshot, cx);
             config.set_catalogue(catalogue(), cx);
+            config.set_daemon_version(env!("CARGO_PKG_VERSION"));
         });
         then(&config, cx);
     }
@@ -286,6 +291,21 @@ pub(super) fn on_settings_in(
         app.show(View::Settings(Route::to(pane)), cx);
     });
     main.into()
+}
+
+/// `pane` over the usual config with `id` set to `value` in `config.json`,
+/// drawn with `chrome` in `window` through `cx`. Returns the view.
+pub(super) fn usual_pane_with(
+    pane: Pane,
+    id: SettingId,
+    value: Value,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut set = usual();
+    set.push((id, value, Source::Config, false));
+    on_settings(pane, snapshot(&set), |_, _| {}, chrome, window, cx)
 }
 
 /// A pane with the usual config.
@@ -406,7 +426,9 @@ fn settings_scene(
     on_settings(pane, snapshot, |_, _| {}, chrome, window, cx)
 }
 
-/// General with the root's confirmation open over it.
+/// Returns General with the root's confirmation for `verdict` over it, drawn
+/// with `chrome` in `window` of `cx`. The dialog opens after the build, since
+/// it needs the window's root.
 fn root_dialog(verdict: RootVerdict, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let view = on_settings(
         Pane::General,
@@ -418,11 +440,10 @@ fn root_dialog(verdict: RootVerdict, chrome: Chrome, window: &mut Window, cx: &m
     );
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
         let confirm = Confirm::of(
-            PathBuf::from("/home/you/Work/root"),
+            PathBuf::from("/Users/you/Work/root"),
             verdict,
-            Some(std::path::Path::new("/home/you")),
+            Some(std::path::Path::new("/Users/you")),
         );
-        // After the build: the dialog needs the window's root.
         window.defer(cx, move |window, cx| {
             scenes::open_root_confirm(config, confirm, window, cx);
         });
@@ -447,7 +468,7 @@ fn root_refused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// Models with 240 models, filtered "son".
-fn models_visibility(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn models_visibility(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     cx.set_global(scenes::StartFilter("son".to_owned()));
     on_settings(
         Pane::Models,

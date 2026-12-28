@@ -322,6 +322,8 @@ pub(crate) mod testing {
     };
     use serde_json::Value;
 
+    use crate::model::fix_row::testing::{claude_install, codex_sign_in, gh_sign_in};
+
     /// Where Codex is installed in the fixtures.
     const CODEX: &str = "/home/sam/.local/bin/codex";
 
@@ -376,13 +378,11 @@ pub(crate) mod testing {
         }
     }
 
-    /// `harness` failing with `problem`, its fix a command to copy.
-    pub(crate) fn failing(harness: HarnessId, problem: HarnessProblem, fix: &str) -> Check {
+    /// Returns `harness` failing with `problem`, the daemon offering `fixes`.
+    pub(crate) fn failing(harness: HarnessId, problem: HarnessProblem, fixes: Vec<Fix>) -> Check {
         Check {
             role: Role::OneOf,
-            fixes: vec![Fix::Copy {
-                command: fix.to_owned(),
-            }],
+            fixes,
             ..check(
                 CheckId::Harness(harness),
                 CheckState::Failed(CheckProblem::Harness { problem }),
@@ -390,8 +390,21 @@ pub(crate) mod testing {
         }
     }
 
-    /// No Harness ready: Claude Code not installed, Codex signed out, Pi
-    /// not installed; `gh` installed but signed out; Linear not connected.
+    /// Returns the install fixes the daemon offers for `harness`: `first`,
+    /// the vendor's `page` and picking the program by hand.
+    fn installs(harness: HarnessId, first: Fix, page: &str) -> Vec<Fix> {
+        vec![
+            first,
+            Fix::OpenUrl {
+                url: page.to_owned(),
+            },
+            Fix::ChooseExecutable { harness },
+        ]
+    }
+
+    /// Returns the report of a Mac with no Harness ready: Claude Code not
+    /// installed, Codex signed out, Pi not installed; `gh` installed but
+    /// signed out; Linear not connected. Each fix is the one the daemon offers.
     pub(crate) fn none_ready() -> SetupReport {
         SetupReport {
             ready: false,
@@ -401,26 +414,38 @@ pub(crate) mod testing {
                 failing(
                     HarnessId::ClaudeCode,
                     HarnessProblem::NotInstalled,
-                    "curl -fsSL https://claude.ai/install.sh | bash",
+                    installs(
+                        HarnessId::ClaudeCode,
+                        claude_install(),
+                        "https://code.claude.com/docs/en/setup",
+                    ),
                 ),
                 Check {
                     facts: vec![
                         Fact::Version("0.130.0".to_owned()),
                         Fact::Program(PathBuf::from(CODEX)),
                     ],
-                    ..failing(HarnessId::Codex, HarnessProblem::NotSignedIn, "codex login")
+                    ..failing(
+                        HarnessId::Codex,
+                        HarnessProblem::NotSignedIn,
+                        vec![codex_sign_in()],
+                    )
                 },
                 failing(
                     HarnessId::Pi,
                     HarnessProblem::NotInstalled,
-                    "npm install -g @mariozechner/pi-coding-agent",
+                    installs(
+                        HarnessId::Pi,
+                        Fix::Copy {
+                            command: "curl -fsSL https://pi.dev/install.sh | sh".to_owned(),
+                        },
+                        "https://pi.dev",
+                    ),
                 ),
                 check(CheckId::Git, CheckState::Passed),
                 check(CheckId::GhInstalled, CheckState::Passed),
                 Check {
-                    fixes: vec![Fix::Copy {
-                        command: "gh auth login".to_owned(),
-                    }],
+                    fixes: vec![gh_sign_in()],
                     ..check(
                         CheckId::GhSignedIn,
                         CheckState::Failed(CheckProblem::GhSignedOut),

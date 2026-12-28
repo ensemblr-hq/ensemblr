@@ -38,7 +38,7 @@ pub(super) fn picker<T: Clone + PartialEq + 'static>(
     pick: impl Fn(T, &mut App) + 'static,
 ) -> impl IntoElement {
     pick_button(
-        Button::new(id).ghost().dense(),
+        Button::new(id).ghost().dense().probe(id),
         label,
         Anchor::TopLeft,
         false,

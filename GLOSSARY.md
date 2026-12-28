@@ -79,7 +79,7 @@ How much of a Task's conversation its Model can read at once, counted in tokens.
 _Avoid_: Context, Token budget, Memory
 
 **Title**:
-The name a Task goes by. Claude makes it from the first message, and the user can change it.
+The name a Task goes by. It starts as the first line of the first message, and Claude Code then makes a better one for its own Tasks. The user can change it.
 _Avoid_: Name, Subject, Label
 
 **Share**:
@@ -283,6 +283,10 @@ _Avoid_: Welcome screen, Onboarding, First-run wizard
 **Share picker**:
 The small window where the user picks which Task a Share goes to, or starts a new one for it.
 _Avoid_: Share sheet, Chooser, Task picker
+
+**Star invite**:
+The dialog in both apps that asks the user once to star the repository on GitHub. A release can ask everybody again (ADR 0286).
+_Avoid_: Star prompt, Rating request
 
 **Composer**:
 The box at the bottom of a Task where the user writes the next message, with its Attachments, Mentions and Model.

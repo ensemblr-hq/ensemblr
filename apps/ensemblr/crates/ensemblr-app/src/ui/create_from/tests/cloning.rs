@@ -16,7 +16,7 @@ use crate::model::environment_picker::Unavailable;
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id};
 use crate::state::app::Feed;
-use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
+use crate::state::fake_daemon::cloning::{Clones, held_clone, tower, with_tower};
 use crate::state::fake_daemon::wait_until;
 use crate::strings::environments::THIS_MACHINE;
 
@@ -69,8 +69,8 @@ pub(super) fn create_on(dialog: &Entity<CreateFrom>, machine: u128, cx: &mut Vis
 
 #[gpui::test]
 fn a_machine_without_a_clone_lists_only_remote_branches_and_holds_none(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     assert_eq!(titles(&dialog, window), ["you/mine", "wip", "theirs"]);
@@ -102,8 +102,8 @@ fn a_machine_without_a_clone_lists_only_remote_branches_and_holds_none(cx: &mut 
 #[gpui::test]
 fn creating_clones_on_a_machine_without_the_project_then_creates_there(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
 
@@ -138,8 +138,8 @@ fn creating_clones_on_a_machine_without_the_project_then_creates_there(cx: &mut 
 #[gpui::test]
 fn closing_the_dialog_during_the_clone_never_creates(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -162,11 +162,11 @@ fn closing_the_dialog_during_the_clone_never_creates(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_clone_says_so_on_the_row_and_try_again_works(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
 
@@ -195,8 +195,8 @@ fn a_failed_clone_says_so_on_the_row_and_try_again_works(cx: &mut TestAppContext
 
 #[gpui::test]
 fn a_named_default_branch_listed_on_another_machine_is_cut_by_name(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     let release = BranchInfo {
         default: true,
@@ -223,12 +223,12 @@ fn a_named_default_branch_listed_on_another_machine_is_cut_by_name(cx: &mut Test
 
 #[gpui::test]
 fn a_clone_that_lost_to_another_uses_the_project_it_left(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         raced: true,
         ..Clones::default()
     });
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
 
@@ -247,8 +247,8 @@ fn a_clone_that_lost_to_another_uses_the_project_it_left(cx: &mut TestAppContext
 #[gpui::test]
 fn two_creates_to_one_destination_clone_once(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let app = cx.update(|cx| gpui::AppContext::new(cx, |_| state));
     let answers = Arc::new(Mutex::new(Vec::<ProjectId>::new()));
     for _ in 0..2 {
@@ -283,7 +283,7 @@ fn the_machine_picker_lists_every_machine_with_its_reason() {
     use crate::model::environment_picker::EnvState;
 
     let app = two_machines()
-        .with_ready_environment(env(3), "BigTasty", Everything::default())
+        .with_ready_environment(env(3), "Tower", Everything::default())
         .with_environment_down(env(4), "Mini", Connection::Unreachable, None, Vec::new())
         .with_environment_down(env(5), "Old", Connection::Incompatible, None, Vec::new());
     let listed = |project| {
@@ -301,7 +301,7 @@ fn the_machine_picker_lists_every_machine_with_its_reason() {
         [
             row(THIS_MACHINE.get(), None, false),
             row("Studio", None, false),
-            row("BigTasty", None, true),
+            row("Tower", None, true),
             row("Mini", down(EnvState::Unreachable), true),
             row("Old", down(EnvState::Incompatible(None)), true),
         ]
@@ -322,7 +322,7 @@ fn the_machine_choice_sticks_across_a_repository_change(cx: &mut TestAppContext)
         origin_url: Some("git@github.com:o/other.git".to_owned()),
         ..project(2, "other")
     })));
-    let state = state.with_ready_environment(env(3), "BigTasty", Everything::default());
+    let state = state.with_ready_environment(env(3), "Tower", Everything::default());
     let (window, _, dialog) = dialog_over(cx, state, here());
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {

@@ -53,6 +53,7 @@ mod ensemblr_links;
 mod files;
 mod fixtures;
 mod grants;
+mod guide;
 mod hotkeys;
 mod narrow;
 mod project;
@@ -107,7 +108,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot_with`, which renders each twice itself.
-const SCENES: [(&str, fn()); 34] = [
+const SCENES: [(&str, fn()); 41] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -122,6 +123,19 @@ const SCENES: [(&str, fn()); 34] = [
     ("ensemblr-links", ensemblr_links::render_the_ensemblr_links),
     ("files", files::render_the_file_menus),
     ("grants", grants::render_grants_and_computer_use),
+    (
+        "guide-automations",
+        guide::automations::render_the_guide_automations,
+    ),
+    ("guide-banners", guide::banners::render_the_guide_banners),
+    ("guide-composer", guide::composer::render_the_guide_composer),
+    (
+        "guide-main",
+        guide::main_window::render_the_guide_main_window,
+    ),
+    ("guide-menus", guide::menus::render_the_guide_menus),
+    ("guide-settings", guide::settings::render_the_guide_settings),
+    ("guide-task", guide::task::render_the_guide_task),
     ("hotkeys", hotkeys::render_the_hotkeys_pane),
     ("narrow", narrow::render_the_task_in_narrow_windows),
     ("project", project::render_the_project_screen),
