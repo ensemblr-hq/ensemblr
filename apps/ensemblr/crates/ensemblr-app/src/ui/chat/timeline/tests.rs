@@ -284,7 +284,7 @@ fn the_rail_marks_the_prompt_at_the_top_while_flinging(cx: &mut TestAppContext) 
     cx.run_until_parked();
     draw(&mut cx);
     let marked =
-        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.rail().read(cx).current());
+        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.rail().read(cx).marked());
     wheel(HEIGHT, &mut cx);
     cx.update(|window, _| window.reset_layout_stats());
     let mut wrong = Vec::new();
