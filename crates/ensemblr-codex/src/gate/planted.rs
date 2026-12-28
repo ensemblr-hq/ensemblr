@@ -4,9 +4,9 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use ensemblr_harness::PermissionDecision;
+use ensemblr_harness::{PermissionDecision, WAITED_SECS};
 use nix::sys::stat::Mode;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
@@ -292,4 +292,22 @@ async fn a_call_no_file_can_be_opened_for_loses_its_answer_fifo() {
 
     assert!(opened.unwrap().is_none());
     assert!(!call.join(ANSWER).exists());
+}
+
+#[tokio::test]
+async fn a_call_says_how_long_it_waited_since_it_was_posted() {
+    let (mut relay, _state, _outside) = relay();
+    let call = call_with(&relay, "c.waited", "touch x");
+    let hour_ago = SystemTime::now() - Duration::from_hours(1);
+    let input = fs::File::options()
+        .write(true)
+        .open(call.join(REQUEST))
+        .unwrap();
+    input.set_modified(hour_ago).unwrap();
+
+    post(&relay, &call);
+    let request = next_request(&mut relay).await;
+
+    let waited = request.extra[WAITED_SECS].as_u64().unwrap();
+    assert!((3600..3700).contains(&waited), "{waited}");
 }

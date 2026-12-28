@@ -99,7 +99,9 @@ pub use options::{
     DEFAULT_EFFORT_KEY, GoalCapability, ModelOption, SessionCapabilities, SessionOptions,
     SlashCommand, default_model,
 };
-pub use permission::{PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId};
+pub use permission::{
+    PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, WAITED_SECS,
+};
 pub use plain_text::plain_text;
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{Forget, HarnessProcess, Lines, await_reply, lock, register_group};

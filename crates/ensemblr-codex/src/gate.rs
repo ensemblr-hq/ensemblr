@@ -50,11 +50,11 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use ensemblr_harness::{
     CliVersion, Event, Lines, PermissionDecision, PermissionRequest, PermissionRequestId,
-    TOOL_GATE_TIMEOUT,
+    TOOL_GATE_TIMEOUT, WAITED_SECS,
 };
 use nix::errno::Errno;
 use serde_json::{Map, Value, json};
@@ -135,6 +135,8 @@ struct Call {
     /// The script's token, which its answer has to carry.
     token: String,
     input: Value,
+    /// When the script posted it, since which its own deadline runs.
+    posted: SystemTime,
     /// Held until the call is answered and gone.
     _place: Place,
 }
@@ -207,7 +209,12 @@ impl Relay {
         };
         self.next_id += 1;
         let id = PermissionRequestId::new(format!("gate-{}", self.next_id));
-        let event = Event::ToolGate(request(id.clone(), call.input.take()));
+        let mut asked = request(id.clone(), call.input.take());
+        let waited = call.posted.elapsed().map_or(0, |waited| waited.as_secs());
+        if waited > 0 {
+            asked.extra.insert(WAITED_SECS.to_owned(), waited.into());
+        }
+        let event = Event::ToolGate(asked);
         self.open.insert(id, call);
         event
     }
@@ -443,18 +450,20 @@ async fn read_call(
     mut place: Place,
 ) -> Option<(Call, Option<&'static str>)> {
     let read = move || {
-        let (input, refusal) = match directory.request() {
-            Ok((input, bytes)) if place.keep(bytes) => (input, None),
-            Ok(_) => (Value::Null, Some(CROWDED)),
+        let unread = |why| (Value::Null, SystemTime::now(), Some(why));
+        let (input, posted, refusal) = match directory.request() {
+            Ok((input, bytes, posted)) if place.keep(bytes) => (input, posted, None),
+            Ok(_) => unread(CROWDED),
             Err(error) => {
                 tracing::warn!(%error, "refusing a gate call that can't be read");
-                (Value::Null, Some("The hook's input couldn't be read."))
+                unread("The hook's input couldn't be read.")
             }
         };
         let call = Call {
             directory,
             token,
             input,
+            posted,
             _place: place,
         };
         (call, refusal)

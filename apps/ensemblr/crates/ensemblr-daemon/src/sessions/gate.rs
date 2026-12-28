@@ -64,7 +64,8 @@ impl Actor {
                 self.submit_plan(request, title, plan, parent_call).await;
             }
             Gate::AskFirst { .. } => {
-                let deadline = Instant::now() + self.out.shared.config.tool_gate_hold;
+                let hold = request.hold_left(self.out.shared.config.tool_gate_hold);
+                let deadline = Instant::now() + hold;
                 self.ask_first(request, parent_call, Some(deadline)).await;
             }
         }

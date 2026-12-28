@@ -11,6 +11,7 @@ use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use nix::sys::stat::Mode;
 use rustix::fd::OwnedFd;
@@ -180,15 +181,16 @@ impl CallDir {
     /// Reads the hook's input: a regular file of at most [`MAX_REQUEST`]
     /// bytes, holding JSON. It is read through that limit rather than sized
     /// first, as it can grow after a check. Returns it with how many bytes it
-    /// took.
+    /// took and when the script wrote it, which is when it posted the call.
     ///
     /// # Errors
     ///
     /// When it is anything else, or can't be read.
-    pub(super) fn request(&self) -> io::Result<(serde_json::Value, usize)> {
+    pub(super) fn request(&self) -> io::Result<(serde_json::Value, usize, SystemTime)> {
         let flags = OFlags::RDONLY | NO_WAIT;
         let file = File::from(openat(&self.handle, REQUEST, flags, FileMode::empty())?);
-        if !file.metadata()?.is_file() {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "the hook's input isn't a file",
@@ -203,7 +205,7 @@ impl CallDir {
             ));
         }
         let input = serde_json::from_slice(&bytes)?;
-        Ok((input, bytes.len()))
+        Ok((input, bytes.len(), metadata.modified()?))
     }
 
     /// Opens the answer FIFO for writing, without waiting for its reader.

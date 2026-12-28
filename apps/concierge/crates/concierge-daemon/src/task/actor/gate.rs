@@ -87,7 +87,7 @@ impl Actor {
                 .await;
             return;
         }
-        let until = Instant::now() + self.shared.tool_gate_hold;
+        let until = Instant::now() + request.hold_left(self.shared.tool_gate_hold);
         self.on_permission(request, Some(until)).await;
     }
 
