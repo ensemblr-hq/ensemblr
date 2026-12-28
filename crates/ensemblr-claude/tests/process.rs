@@ -1172,6 +1172,30 @@ async fn a_refused_resume_of_another_accounts_session_ends_with_claude_codes_rea
 }
 
 #[tokio::test]
+async fn a_refusal_among_several_errors_is_the_one_the_message_ends_with() {
+    let (stdout, reason) = other_account_refusal();
+    let mut result: Value = serde_json::from_str(stdout).unwrap();
+    result["errors"] = serde_json::json!([reason, "a hook failed to run"]);
+    let fake = Fake::new(&format!("> {result}\nexit 1\n"));
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let refused = fake.backend().start(&fake.settings(), start).await;
+
+    let Err(refused) = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(resume_refused(&refused), "{refused:?}");
+    assert!(
+        refused.to_string().ends_with(&format!("{reason})")),
+        "{refused}"
+    );
+    let StartError::Exited { stderr, .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(stderr.contains("a hook failed to run"), "{stderr}");
+}
+
+#[tokio::test]
 async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
     // What Claude Code 2.1.309 wrote for `--resume` of an id it never saw.
     let stdout = include_str!("fixtures/resume-not-found.jsonl").trim();

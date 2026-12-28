@@ -200,6 +200,8 @@ pub(crate) struct Fake<'a> {
     /// Another account started its sessions: `--resume` prints the `result`
     /// Claude Code refuses it with, and exits 1.
     pub(crate) other_account: bool,
+    /// Its session ids are taken: `--session-id` exits 1 saying so.
+    pub(crate) id_in_use: bool,
     /// Tasks below Full access get a stand-in for bubblewrap that writes
     /// down its arguments and runs `claude` without a sandbox. Without it
     /// they have no sandbox and fail to start.
@@ -282,7 +284,7 @@ exec "$@"
 "#;
 
 /// Adds to `wrapper`, the script that runs the fake `claude`, the refusals of
-/// `--resume` that `fake` asks for.
+/// `--resume` and `--session-id` that `fake` asks for.
 fn refuse_resume(wrapper: &mut String, fake: &Fake<'_>) {
     if fake.no_sessions {
         wrapper.push_str(
@@ -291,6 +293,11 @@ fn refuse_resume(wrapper: &mut String, fake: &Fake<'_>) {
              \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
              \tesac\n\
              done\n",
+        );
+    }
+    if fake.id_in_use {
+        wrapper.push_str(
+            "case \"$*\" in *--session-id=*) echo 'Session ID is already in use.' >&2; exit 1 ;; esac\n",
         );
     }
     if fake.other_account {
