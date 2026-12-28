@@ -266,3 +266,160 @@ allow	timeout --foreground 60 echo git push -f	a word past the program, behind a
 allow	sudo -p 'git push -f' ls	a prompt is no script
 deny	sudo -Eu git git push -f	a user named like a program
 deny	env --chdir /repo git push -f	env's long option with a value
+# PS-490: a `gh api` or `glab api` call is judged by whether it writes and what it writes to
+deny	gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'	closes through GraphQL
+deny	gh api graphql -f query='mutation { reopenPullRequest(input: {}) { x } }'	reopens through GraphQL
+deny	gh api graphql -f query='mutation { updatePullRequest(input: {state: CLOSED}) { x } }'	updates or closes through GraphQL
+deny	gh api graphql -f query='mutation { archivePullRequest(input: {}) { x } }'	archiving closes it
+deny	gh api graphql -f query='mutation { setPullRequestStatus(input: {}) { x } }'	a closed planning status closes it
+deny	gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { x } }'	queues it for merging
+deny	gh api graphql -f query='mutation { dequeuePullRequest(input: {}) { x } }'	takes it out of the queue
+deny	gh api graphql -f query='mutation { disablePullRequestAutoMerge(input: {}) { x } }'	turns auto-merge off
+deny	gh api graphql -f query='mutation { addPullRequestReview(input: {event: APPROVE}) { x } }'	reviews
+deny	gh api graphql -f query='mutation { submitPullRequestReview(input: {}) { x } }'	submits a review
+deny	gh api graphql -f query='mutation { updatePullRequestReview(input: {}) { x } }'	edits a review
+deny	gh api graphql -f query='mutation { deletePullRequestReview(input: {}) { x } }'	deletes a review
+deny	gh api graphql -f query='mutation { addPullRequestReviewComment(input: {}) { x } }'	comments on a line
+deny	gh api graphql -f query='mutation { updatePullRequestReviewComment(input: {}) { x } }'	edits a line comment
+deny	gh api graphql -f query='mutation { deletePullRequestReviewComment(input: {}) { x } }'	deletes a line comment
+deny	gh api graphql -f query='mutation { addPullRequestReviewThread(input: {}) { x } }'	opens a review thread
+deny	gh api graphql -f query='mutation { unminimizeComment(input: {}) { x } }'	shows a hidden comment
+deny	gh api graphql -f query='mutation { addComment(input: {subjectId: "x", body: "y"}) { x } }'	comments on a pull request
+deny	gh api graphql -f query='mutation { deleteRef(input: {refId: "x"}) { x } }'	deletes a branch, closing its pull request
+deny	gh api graphql -f query='mutation { updateRef(input: {force: true}) { x } }'	moves a branch
+deny	gh api graphql -f query='mutation { updateRefs(input: {}) { x } }'	moves or deletes branches
+deny	gh api graphql -f query='mutation { mergeBranch(input: {}) { x } }'	merges a branch
+deny	gh api graphql -f query='mutation { shut: closePullRequest(input: {}) { x } }'	an alias
+deny	gh api graphql -f query='mutation M($id: ID!) {{NL}  closePullRequest(input: {pullRequestId: $id}) {{NL}    clientMutationId{NL}  }{NL}}' -F id="$ID"	a multi-line query with variables
+deny	gh api graphql -f=query='mutation { closePullRequest(input: {}) { x } }'	a short flag with an equals sign
+deny	gh api graphql -fquery='mutation { closePullRequest(input: {}) { x } }'	a value attached to its flag
+deny	gh api graphql --raw-field=query='mutation { closePullRequest(input: {}) { x } }'	the long flag with an equals sign
+deny	gh api /graphql -f query='mutation { closePullRequest(input: {}) { x } }'	a leading slash
+deny	gh api https://api.github.com/graphql -f query='mutation { closePullRequest(input: {}) { x } }'	a full URL
+deny	gh api graphql -f query="mutation { closePullRequest(input: {pullRequestId: \"$ID\"}) { x } }"	double quotes around a variable
+deny	gh api graphql -F query=@m.graphql	a GraphQL query from a file
+deny	gh api graphql -F=query=@m.graphql	the same, with an equals sign
+deny	gh api graphql --field query=@m.graphql	the same, the long flag
+deny	gh api https://api.github.com/graphql -F query=@m.graphql	the same, by full URL
+deny	gh api graphql --input q.json	a GraphQL body from a file
+deny	gh api graphql --input -	a GraphQL body from standard input
+deny	gh api graphql -F query=@- <<'EOF'{NL}query { viewer { login } }{NL}EOF	a query from a heredoc
+deny	gh api graphql --input - <<EOF{NL}{"query":"mutation { closePullRequest }"}{NL}EOF	a body from a heredoc
+deny	gh api graphql -f query="$(cat m.graphql)"	a query read from a file by substitution
+deny	gh api graphql -f query="$(< m.graphql)"	the same by a redirection
+deny	gh api graphql -f query="`cat m.graphql`"	the same by backticks
+deny	gh api graphql -f query="$(cat <<'EOF'{NL}mutation { closePullRequest(input: {}) { x } }{NL}EOF{NL})"	a heredoc inside a substitution
+allow	gh api graphql -f query='query { repository(owner: "o", name: "r") { pullRequest(number: 7) { reviewThreads(first: 100) { nodes { isResolved comments(first: 50) { nodes { body } } } } } } }'	querying review threads
+allow	gh api graphql --paginate -f query='query($endCursor: String) { repository(owner: "o", name: "r") { pullRequests(first: 100, after: $endCursor) { nodes { number } pageInfo { hasNextPage endCursor } } } }'	a paged query
+allow	gh api graphql -f query='mutation { updatePullRequestBranch(input: {}) { x } }'	brings in the base branch
+allow	gh api graphql -f query='mutation { createPullRequest(input: {}) { x } }'	creates a pull request
+allow	gh api graphql -f query='mutation { requestReviews(input: {}) { x } }'	asks for a reviewer
+allow	gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {}) { x } }'	marks it ready
+allow	gh api graphql -f query='query{repository(owner:"o",name:"r"){issue(number:7){lastEditedAt editor{login}}}}'	the factory: who edited a description
+deny	gh api -X PATCH repos/o/r/issues/7 -f state=closed	closes through the issues endpoint
+deny	gh api repos/o/r/issues/7 -f state=closed	a field makes it a write
+deny	gh api -X=PATCH repos/o/r/issues/7 -f state=closed	a method with an equals sign
+deny	gh api -XPATCH repos/o/r/issues/7 -fstate=closed	everything attached
+deny	gh api --method patch repos/o/r/issues/7 --field state=open	reopens
+deny	gh api --method=PATCH /repos/o/r/issues/7 -F state=closed	a leading slash
+deny	gh api -X PATCH https://api.github.com/repos/o/r/issues/7 -f state=closed	a full URL
+deny	gh api -X PATCH 'repos/{owner}/{repo}/issues/7' -f state=closed	placeholders
+deny	gh api -X PATCH repos/o/r/issues/$PR -f state=closed	a number in a variable
+deny	gh api -X PATCH "repos/o/r/issues/${PR}" -f "state=$STATE"	number and state in variables
+deny	gh api -X PATCH 'repos/o/r/issues/7?state=closed'	a state in the query string
+deny	gh api -X PATCH repos/o/r/issues/7 --input b.json	a body from a file
+deny	gh api -X PATCH repos/o/r/issues/7 --input - <<EOF{NL}{"state":"closed"}{NL}EOF	a body from a heredoc
+deny	gh api -X PATCH repos/o/r/issues/7 -F body=@b.md	a field from a file
+deny	gh api -X PATCH repos/o/r/pulls/$PR -f state=closed	a pull request number in a variable
+deny	gh api -X PATCH repos/o/r/pulls/$(cat pr.txt) -f state=closed	a number from a substitution
+deny	gh api -X PATCH "repos/$REPO/pulls/$PR" -f state=closed	the repository in a variable
+deny	gh api -X PATCH 'repos/o/r/pulls/7?state=closed'	a state in the query string
+deny	gh -X PATCH api repos/o/r/pulls/7 -f state=closed	a method before the subcommand
+allow	gh api -X PATCH repos/o/r/issues/7 -f title=x	editing an issue's title
+allow	gh api repos/o/r/issues/7 --jq .id	the factory: a sub-issue's id
+allow	gh api repos/o/r/issues?state=open	listing issues
+allow	gh api repos/o/r/issues -f title=x -f body=y	creating an issue
+deny	gh api repos/o/r/pulls/7/reviews -f event=APPROVE	approves through REST
+deny	gh api -X POST repos/o/r/pulls/$PR/reviews -f event=COMMENT -f body=x	reviews, the number in a variable
+deny	gh api -X PUT repos/o/r/pulls/7/reviews/9/dismissals -f message=x	dismisses a review
+deny	gh api -X POST repos/o/r/pulls/7/reviews/9/events -f event=APPROVE	submits a review
+deny	gh api -X PUT repos/o/r/pulls/7/reviews/9 -f body=x	edits a review
+deny	gh api -X DELETE repos/o/r/pulls/7/reviews/9	deletes a pending review
+deny	gh api repos/o/r/pulls/7/comments/3/replies -f body=x	replies to a review comment
+deny	gh api repos/o/r/pulls/7/comments -f body=x -f path=a -F line=1	comments on a line
+deny	gh api -X PATCH repos/o/r/pulls/comments/3 -f body=x	edits a review comment
+deny	gh api -X DELETE repos/o/r/pulls/comments/3	deletes a review comment
+deny	gh api repos/o/r/pulls/7/reviews --input review.json	a review from a file
+deny	gh api repos/o/r/merges -f base=main -f head=x	merges a branch
+deny	gh api -X POST https://api.github.com/repos/o/r/merges --input m.json	the same from a file, by full URL
+deny	gh api -X DELETE repos/o/r/git/refs/heads/feature/x	deletes a branch, closing its pull request
+deny	gh api -X=delete repos/o/r/git/refs/heads%2Fx	the same, other spellings
+deny	gh api -X DELETE "repos/o/r/git/refs/$REF"	the ref in a variable
+deny	gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc -F force=true	force-moves a branch
+deny	gh api -X PATCH repos/o/r/git/refs/heads/x --input ref.json	a ref update from a file
+deny	gh api -X POST repos/o/r/branches/feature/x/rename -f new_name=y	renaming a branch closes its pull request
+allow	gh api -X DELETE repos/o/r/git/refs/tags/v1	deleting a tag
+allow	gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc	creating a branch
+allow	gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc -F force=false	moving a branch forward
+allow	gh api repos/o/r/git/refs/heads/x	reading a ref
+allow	gh api repos/o/r/pulls/7/reviews --paginate	reading reviews, paged
+allow	gh api 'repos/o/r/pulls/7/comments?per_page=100' --paginate --slurp	reading review comments, paged
+allow	gh api -X GET repos/o/r/pulls/7/comments -F per_page=100 -f page=2	paging fields on a GET
+allow	gh api repos/o/r/pulls/comments/3 --jq .body	reading one review comment
+allow	gh api repos/o/r/pulls/7/reviews/9/comments	reading a review's comments
+allow	gh api repos/o/r/pulls -f title=x -f head=b -f base=main -F body=@pr.md	creating a pull request
+allow	gh api -X PUT repos/o/r/pulls/7/update-branch	brings in the base branch
+allow	gh api repos/o/r/pulls/7/requested_reviewers -f 'reviewers[]=a'	asks for a reviewer
+allow	gh api -X PATCH repos/o/r/pulls/7 -f title=x	editing a title again
+allow	gh api -X PATCH repos/o/r/pulls/7 -f body='closePullRequest and mergePullRequest are refused'	prose that names mutations
+allow	gh api repos/o/r/issues/7/comments -f body='see repos/o/r/pulls/7/reviews'	the factory: an issue comment
+allow	gh api 'repos/{owner}/{repo}/deployments?sha=abc'	the factory: deployments
+allow	gh api repos/o/r/collaborators/a/permission --jq .permission	the factory: a permission
+allow	gh api repos/o/r/issues/7/timeline --paginate	the factory: a timeline
+allow	gh api user --jq .login	the factory: who is signed in
+allow	gh api repos/o/r/issues/8/parent --jq .html_url	the factory: a sub-issue's parent
+allow	gh api -X POST repos/o/r/issues/7/sub_issues -F sub_issue_id=1234	the factory: attaches a sub-issue
+allow	gh api -X DELETE repos/o/r/issues/7/sub_issue -F sub_issue_id=1234	the factory: detaches a sub-issue
+deny	gh issue close https://github.com/o/r/pull/7	gh issue close on a pull request's address closes it
+allow	gh issue close https://github.com/o/r/issues/7	closing an issue
+allow	gh issue comment 7 --body-file c.md	the factory: comments on an issue
+deny	glab api -X DELETE projects/1/merge_requests/7	deletes the merge request
+deny	glab api -XDELETE projects/1/merge_requests/$MR	the same, the number in a variable
+deny	glab api --method=delete /projects/g%2Fp/merge_requests/7	other spellings
+deny	glab api -X=DELETE https://gitlab.com/api/v4/projects/1/merge_requests/7	a method with an equals sign, a full URL
+deny	glab -X DELETE api projects/1/merge_requests/7	a method before the subcommand
+deny	glab api -X POST projects/1/merge_trains/merge_requests/7	adds to the merge train
+deny	glab api projects/1/merge_trains/merge_requests/7 -F squash=true	the same, a field makes it a POST
+deny	glab api projects/1/merge_requests/7/draft_notes -f note=x	writes a draft review comment
+deny	glab api -X POST projects/1/merge_requests/7/draft_notes/bulk_publish	publishes a review
+deny	glab api -X DELETE projects/1/merge_requests/7/draft_notes/3	deletes a draft note
+deny	glab api -X DELETE projects/1/repository/branches/feature%2Fx	deletes a branch, closing its merge request
+deny	glab api -X DELETE projects/:id/repository/merged_branches	deletes merged branches
+deny	glab api graphql -f query='mutation { branchDelete(input: {}) { x } }'	deletes a branch
+deny	glab api graphql -f query='mutation { mergeRequestRequestChanges(input: {}) { x } }'	requests changes
+deny	glab api graphql -f query='mutation { mergeRequestDestroyRequestedChanges(input: {}) { x } }'	withdraws requested changes
+deny	glab api graphql -f query='mutation { mergeTrainsDeleteCar(input: {}) { x } }'	takes it off the merge train
+deny	glab api graphql -f query='mutation { createDiscussion(input: {}) { x } }'	opens a discussion
+deny	glab api graphql -f query='mutation { createLatestDiffNote(input: {}) { x } }'	comments on the diff
+deny	glab api graphql -f query='mutation { updateImageDiffNote(input: {}) { x } }'	edits an image comment
+deny	glab api graphql -f query='mutation { repositionImageDiffNote(input: {}) { x } }'	moves an image comment
+deny	glab api graphql -f query='mutation { noteConvertToThread(input: {}) { x } }'	turns a comment into a thread
+deny	glab api https://gitlab.com/api/graphql -F query=@m.graphql	a query from a file, by full URL
+allow	glab api graphql -f query='query { project(fullPath: "g/p") { mergeRequest(iid: "7") { discussions { nodes { notes { nodes { body } } } } } } }'	reading discussions through GraphQL
+allow	glab api graphql -f query='mutation { mergeRequestSetDraft(input: {}) { x } }'	marks it ready
+allow	glab api graphql -f query='mutation { mergeRequestSetReviewers(input: {}) { x } }'	asks for a reviewer
+allow	glab api graphql -f query='mutation { mergeRequestCreate(input: {}) { x } }'	creates a merge request
+allow	glab api projects/1/merge_trains	reading the merge train
+allow	glab api projects/1/merge_requests/7/draft_notes	reading draft notes
+allow	glab api -X PUT projects/1/merge_requests/7/rebase	rebases its own branch
+allow	glab api projects/1/repository/branches/x	reading a branch
+allow	glab api projects/1/merge_requests -f title=x -f source_branch=a -f target_branch=main	creating a merge request
+allow	glab api 'projects/:id/deployments?order_by=created_at&sort=desc'	the factory: deployments
+allow	glab api projects/g%2Fp/members/all/5	the factory: a member
+allow	glab api projects/1/issues/7/notes --paginate	the factory: an issue's notes
+allow	glab api projects/1/issues/7/resource_label_events --paginate	the factory: label events
+allow	glab api projects/1/issues/7/links --paginate	the factory: links
+allow	glab api -X POST projects/1/issues/7/links -F target_project_id=1 -F target_issue_iid=8 -f link_type=relates_to	the factory: attaches a sub-issue
+allow	glab api -X DELETE projects/1/issues/7/links/3	the factory: detaches a sub-issue
+allow	glab api user	the factory: who is signed in
+deny	glab api graphql -f query="$(cat m.graphql)"	a query read from a file by substitution

@@ -15,7 +15,7 @@
 //! `--placeholder` and `-f/--raw-field` (`glab_words`).
 
 use super::super::Denial;
-use super::super::glab_words::{ApiCall, is_graphql, parse_api, secret_endpoint};
+use super::super::glab_words::{ApiCall, GLAB_API_FLAGS, is_graphql, parse_api, secret_endpoint};
 use super::super::lex::Word;
 use super::super::words::long_match;
 use super::opaque;
@@ -90,9 +90,9 @@ fn prints_variables(args: &[&str]) -> bool {
 /// endpoint that returns a secret.
 fn api(args: &[Word]) -> Result<(), Denial> {
     let words: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-    let call = parse_api(&words);
+    let call = parse_api(&words, GLAB_API_FLAGS);
     refuse_write(&call)?;
-    if call.fields && call.operands.iter().any(|operand| is_graphql(operand)) {
+    if !call.fields.is_empty() && call.operands.iter().any(|operand| is_graphql(operand)) {
         return Err(Denial::new(
             "`glab api graphql` with a field sends a query that can mutate; only a REST GET reads.",
         ));
