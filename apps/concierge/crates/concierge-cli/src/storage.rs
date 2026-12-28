@@ -40,7 +40,7 @@ pub(crate) struct Show {
 
 /// What `storage clean` moves to the trash.
 #[derive(Debug, Args)]
-#[group(required = true, multiple = true, id = "what")]
+#[command(group(clap::ArgGroup::new("what").required(true).multiple(true)))]
 pub(crate) struct Clean {
     /// The Scratch and session files of every deleted Task.
     #[arg(long, group = "what")]
@@ -298,12 +298,54 @@ fn hidden_line(count: u64) -> Option<String> {
 mod tests {
     use std::path::PathBuf;
 
+    use clap::{CommandFactory as _, Parser};
     use concierge_client::{
         StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage,
     };
     use concierge_core::{OutputChange, TaskId};
 
     use super::{Clean, Show, hidden_line, overview, picked, preview};
+
+    #[derive(Parser)]
+    struct Line {
+        #[command(flatten)]
+        clean: Clean,
+    }
+
+    /// Parses `clean` with `flags`.
+    ///
+    /// Args:
+    ///     flags: the command's flags.
+    fn parsed(flags: &[&str]) -> Result<Clean, clap::Error> {
+        Line::try_parse_from(std::iter::once("clean").chain(flags.iter().copied()))
+            .map(|line| line.clean)
+    }
+
+    #[test]
+    fn clean_needs_a_target_and_yes_is_not_one() {
+        for flags in [&[][..], &["--yes"], &["-y"]] {
+            let error = parsed(flags).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument
+            );
+            let said = error.to_string();
+            assert!(said.contains("--deleted-tasks"), "{said}");
+            assert!(said.contains("--orphans"), "{said}");
+        }
+        for target in [
+            &["--deleted-tasks"][..],
+            &["--orphans"],
+            &["--deleted-tasks", "--orphans"],
+        ] {
+            assert!(!parsed(target).unwrap().yes);
+            for yes in ["--yes", "-y"] {
+                assert!(parsed(&[target, &[yes]].concat()).unwrap().yes);
+            }
+        }
+        let usage = Line::command().render_usage().to_string();
+        assert!(usage.contains("<--deleted-tasks|--orphans>"), "{usage}");
+    }
 
     fn item(path: &str, kind: StorageItemKind, cleanup: bool) -> StorageItem {
         StorageItem {
