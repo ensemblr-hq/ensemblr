@@ -46,6 +46,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("open-in-targets", open_in_targets),
         scene("open-in-no-ssh", open_in_no_ssh),
         scene("footer-setup-popover", footer_setup_popover),
+        scene("footer-setup-popover-ready", footer_setup_popover_ready),
     ];
     all.extend(repository::scenes());
     all
@@ -243,6 +244,57 @@ fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
         ));
     });
     health_open(main, cx)
+}
+
+/// The footer's health popover when Ensemblr is ready and neither Linear nor
+/// Kaneo was ever connected: no check listed or counted. Drawn with `chrome`
+/// in `window` and built with `cx`.
+fn footer_setup_popover_ready(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let (_, main) = window_with_targets(chrome, window, cx);
+    if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
+        setup.update(cx, |setup, cx| {
+            setup.receive(ready_without_trackers(chrome), cx);
+        });
+    }
+    health_open(main, cx)
+}
+
+/// [`setup_of`] with every check passed but Linear and Kaneo, neither of them
+/// ever connected.
+fn ready_without_trackers(chrome: Chrome) -> SetupReport {
+    let report = setup_of(chrome);
+    let mut checks: Vec<Check> = report
+        .checks
+        .into_iter()
+        .filter(|check| check.id != CheckId::Kaneo)
+        .map(|check| Check {
+            state: CheckState::Passed,
+            ..check
+        })
+        .collect();
+    let trackers: Vec<Check> = checks
+        .iter()
+        .find(|check| check.id == CheckId::Linear)
+        .map(|linear| {
+            [
+                (CheckId::Linear, CheckProblem::LinearNotConnected),
+                (CheckId::Kaneo, CheckProblem::KaneoNotConnected),
+            ]
+            .map(|(id, problem)| Check {
+                id,
+                state: CheckState::Warning(problem),
+                ..linear.clone()
+            })
+            .into()
+        })
+        .unwrap_or_default();
+    checks.retain(|check| check.id != CheckId::Linear);
+    checks.extend(trackers);
+    SetupReport {
+        ready: true,
+        checks,
+        ..report
+    }
 }
 
 /// Quick start with no daemon to ask for the owners: the line says why
