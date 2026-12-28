@@ -10,6 +10,10 @@ open-in-copy-path = Pfad kopieren
 open-in-refresh = Apps neu suchen
 # What the menu says when no editor, terminal or file manager was found.
 open-in-none-found = Kein Editor, Terminal oder Dateimanager gefunden
+# The menu of a Workspace on another computer the app has no SSH details for.
+open-in-no-ssh = Keine SSH-Daten für dessen Computer
+# The same with SSH details, and no editor here that can use them.
+open-in-no-remote-editor = Kein Editor hier kann es per SSH öffnen
 # The toast after Copy path.
 open-in-copied = Pfad des Workspace kopiert.
 # The toast when Copy path runs for a Workspace whose folder the app hasn't heard yet.

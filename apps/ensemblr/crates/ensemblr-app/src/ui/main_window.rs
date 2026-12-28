@@ -55,6 +55,7 @@ use crate::model::work_state::Standing;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
+use crate::state::prefs::Prefs;
 use crate::state::review::ReviewState;
 use crate::ui::board::BoardView;
 use crate::ui::chat::view::ChatTabsView;
@@ -207,6 +208,7 @@ impl MainWindow {
         });
         let subscriptions = subscriptions
             .into_iter()
+            .chain(Self::watch_open_in(cx))
             .chain(Self::watch_for_star_invite(&app, window, cx))
             .collect();
         Self {
@@ -412,6 +414,14 @@ impl MainWindow {
         } else if self.app.read(cx).view() == View::History {
             self.history.update(cx, HistoryView::clear_selection);
         }
+    }
+
+    /// Draws the window again, through `cx`, whenever Open in's menu opens
+    /// or closes: the window draws it. Returns the subscription, or `None`
+    /// with no Open in.
+    fn watch_open_in(cx: &mut Context<'_, Self>) -> Option<Subscription> {
+        let open_in = Prefs::get(cx)?.open_in.clone();
+        Some(cx.observe(&open_in, |_, _, cx| cx.notify()))
     }
 
     /// Opens the Linux title band's menu, built from the command table.
@@ -621,7 +631,9 @@ impl Render for MainWindow {
             &ctx,
             cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)),
         );
-        let root = root.child(self.title_band(&ctx, window, cx));
+        let root = root
+            .child(self.title_band(&ctx, window, cx))
+            .children(crate::ui::open_in::menu(cx));
         if let Some(body) = self.overlay(window, cx) {
             return root.child(v_flex().relative().flex_1().min_h_0().child(body).children(
                 ensemblr_ui::toast::stack(px(0.), px(chrome::PANEL_INSET), self.toasts(cx)),

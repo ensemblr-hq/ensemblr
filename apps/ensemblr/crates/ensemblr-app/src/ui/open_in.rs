@@ -12,11 +12,12 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::desktop_entry::TargetKind;
 use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_lang::Msg;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
+    AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div,
     img, px,
 };
@@ -27,7 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex};
 
 use crate::command::settings::OpenInTarget;
 use crate::model::open_in::{Entry, entries};
-use crate::model::open_remote::Mode;
+use crate::model::open_remote::{Mode, Remote};
 use crate::state::app::AppState;
 use crate::state::open_in::OpenIn;
 use crate::state::prefs::Prefs;
@@ -94,10 +95,6 @@ pub(crate) fn button(
         return None;
     }
     let primary = crate::model::open_in::primary(&targets, state.primary_id()).cloned();
-    let menu = state
-        .menu()
-        .filter(|menu| menu.workspace == workspace)
-        .map(|menu| menu.menu.clone());
     // The icon says which app; its name is in the tooltip.
     let tooltip: SharedString = primary.as_ref().map_or(words::OPEN_IN.into(), |target| {
         words::open_in(&target.name).into()
@@ -154,7 +151,6 @@ pub(crate) fn button(
         });
     Some(
         div()
-            .relative()
             .flex_none()
             // As tall as the pull request's band beside it.
             .child(ensemblr_ui::split_button::split_button(
@@ -162,20 +158,25 @@ pub(crate) fn button(
                 chevron,
                 crate::ui::review::pr_band::BAND,
             ))
-            .when_some(menu, |button, menu| {
-                button.child(
-                    div().absolute().top_full().right_0().child(
-                        deferred(
-                            anchored()
-                                .anchor(Anchor::TopRight)
-                                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
-                                .child(menu_frame(&open_in, workspace, menu)),
-                        )
-                        .with_priority(POPUP),
-                    ),
-                )
-            })
             .into_any_element(),
+    )
+}
+
+/// The open menu, drawn over everything where it was opened, or `None`. The
+/// Main window draws it, so every view and every way of opening it shows it.
+pub(crate) fn menu(cx: &App) -> Option<AnyElement> {
+    let open_in = Prefs::get(cx)?.open_in.clone();
+    let shown = open_in.read(cx).menu()?;
+    let (workspace, menu, at) = (shown.workspace, shown.menu.clone(), shown.at);
+    Some(
+        deferred(
+            anchored()
+                .position(at)
+                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
+                .child(menu_frame(&open_in, workspace, menu)),
+        )
+        .with_priority(POPUP)
+        .into_any_element(),
     )
 }
 
@@ -188,6 +189,8 @@ fn menu_frame(
     let open_in = open_in.clone();
     div()
         .key_context(MENU_CONTEXT)
+        .probe("open-in-menu")
+        .debug_selector(|| "open-in-menu".to_owned())
         .mt_1()
         .on_action(move |picked: &OpenInTarget, window, cx| {
             cx.stop_propagation();
@@ -205,7 +208,7 @@ fn menu_frame(
         .into_any_element()
 }
 
-/// Opens `workspace`'s Open in menu, with the keyboard in it.
+/// Opens `workspace`'s Open in menu at the pointer, with the keyboard in it.
 pub(crate) fn show_menu(
     app: &Entity<AppState>,
     open_in: &Entity<OpenIn>,
@@ -213,13 +216,14 @@ pub(crate) fn show_menu(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (targets, primary, remote) = {
+    let (targets, primary, remote, empty) = {
         let state = open_in.read(cx);
         let (targets, mode) = state.targets_for(workspace, cx);
         (
             targets,
             state.primary_id().map(str::to_owned),
-            mode != Mode::Local,
+            matches!(mode, Mode::Remote(_)),
+            empty_line(&app.read(cx).remote_of(workspace), &mode),
         )
     };
     let (app, held) = (app.clone(), open_in.clone());
@@ -229,6 +233,7 @@ pub(crate) fn show_menu(
             open_in: &held,
             workspace,
             remote,
+            empty,
         };
         items(
             menu.min_w(px(MENU_WIDTH)),
@@ -253,7 +258,19 @@ pub(crate) fn show_menu(
         .detach();
     }
     menu.focus_handle(cx).focus(window, cx);
-    open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, cx));
+    let at = window.mouse_position();
+    open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, at, cx));
+}
+
+/// What a menu with no targets says: that nothing was found here, or why
+/// nothing here can open the Workspace at `remote`, which Open in treats as
+/// `mode`.
+fn empty_line(remote: &Remote, mode: &Mode) -> Msg {
+    match (mode, remote) {
+        (Mode::Hidden, Remote::NoSsh) => words::NO_SSH,
+        (Mode::Hidden, _) => words::NO_REMOTE_EDITOR,
+        _ => words::NONE_FOUND,
+    }
 }
 
 /// What a menu is for.
@@ -264,6 +281,8 @@ struct Shown<'a> {
     /// The Workspace is on another Environment: the editors open it over
     /// SSH.
     remote: bool,
+    /// The line that stands for an empty list.
+    empty: Msg,
 }
 
 /// The menu's items: each target with its number, then Copy path and
@@ -280,7 +299,7 @@ fn items(
     let workspace = shown.workspace;
     let mut rows = Menu::new();
     if targets.is_empty() {
-        rows = rows.row(Row::new(words::NONE_FOUND).disabled(true));
+        rows = rows.row(Row::new(shown.empty).disabled(true));
     }
     for entry in entries(targets, primary) {
         rows = match entry {
@@ -516,5 +535,83 @@ mod tests {
             assert!(remote.is_empty(), "Kate can't open a folder over SSH");
             assert!(!here.is_empty(), "a Workspace here keeps Open in");
         });
+    }
+
+    #[gpui::test]
+    fn the_menu_of_a_workspace_not_selected_draws_and_escape_closes_it(cx: &mut TestAppContext) {
+        use ensemblr_client::WorkspacesEvent;
+        use gpui::AppContext as _;
+        use gpui::base::Root;
+
+        use crate::model::open_in::testing::targets;
+        use crate::model::workspaces::testing::{project, workspace};
+        use crate::state::app::{AppState, Feed};
+        use crate::state::layout::Layout;
+        use crate::ui::main_window::MainWindow;
+
+        cx.update(gpui_component::init);
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project(1, "p"))));
+            for n in [1, 2] {
+                app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(
+                    n, 1, "w",
+                ))));
+            }
+            app.select(workspace_id(1), cx);
+        });
+        cx.update(|cx| Prefs::offline(&app, cx));
+        let open_in = cx
+            .update(|cx| Prefs::get(cx).map(|prefs| prefs.open_in.clone()))
+            .expect("Prefs::offline set the global");
+        open_in.update(cx, |open_in, cx| {
+            let targets = targets(std::path::Path::new("/icons"));
+            open_in.receive(
+                OpenTargets {
+                    targets,
+                    primary: None,
+                },
+                cx,
+            );
+        });
+        let layout = cx.new(|_| Layout::in_memory());
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+            let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));
+            Root::new(main, window, cx)
+        });
+        cx.run_until_parked();
+
+        cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("open-in-menu").is_some(), "the menu isn't drawn");
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("open-in-menu").is_none(), "Escape left the menu");
+        cx.update(|_, cx| {
+            assert!(open_in.read(cx).menu().is_none());
+            assert_eq!(app.read(cx).selected(), Some(workspace_id(1)));
+        });
+
+        cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
+        cx.run_until_parked();
+        cx.simulate_click(
+            gpui::point(gpui::px(5.), gpui::px(500.)),
+            gpui::Modifiers::default(),
+        );
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(open_in.read(cx).menu().is_none()));
+    }
+
+    #[test]
+    fn a_workspace_without_ssh_details_is_not_told_no_apps_were_found() {
+        use super::{empty_line, words};
+        use crate::model::open_remote::{Mode, Remote};
+
+        let line = |remote, mode| empty_line(&remote, &mode).get();
+        assert_eq!(line(Remote::NoSsh, Mode::Hidden), words::NO_SSH.get());
+        assert_eq!(line(Remote::Own, Mode::Local), words::NONE_FOUND.get());
     }
 }

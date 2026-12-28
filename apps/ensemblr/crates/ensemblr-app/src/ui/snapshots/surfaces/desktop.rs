@@ -11,6 +11,7 @@ use gpui::{AnyView, App, Window};
 use super::super::surface::Surface;
 use super::{on, surface};
 use crate::app::login::Shown;
+use crate::model::workspaces::testing::workspace_id;
 
 /// Every state above.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -30,6 +31,16 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         surface("hover-open-in-more", on("open-in-targets"), |d| {
             d.hover("open-in-more");
+        }),
+        // The split button's menu: five targets with their icons and keys 1
+        // to 5, then Copy path and Refresh.
+        surface("open-in-menu", on("open-in-targets"), |d| {
+            d.click("open-in-more");
+        }),
+        // Open in… from the row of a Workspace that isn't selected.
+        surface("surface-sidebar-open-in", on("open-in-targets"), |d| {
+            d.right_click(&format!("workspace-{}", workspace_id(4)));
+            d.click_item("open-menu", 2, 0);
         }),
     ]
 }

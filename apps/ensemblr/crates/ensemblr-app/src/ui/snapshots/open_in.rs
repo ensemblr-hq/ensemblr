@@ -2,20 +2,25 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::settings::{ForgeOwners, OpenTarget, OpenTargets};
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::desktop_entry::TargetKind;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, SetupReport};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
-use super::fixtures::{SELECTED, crowded};
+use super::fixtures::crowded;
 use super::sidebar::health_open;
 use super::{Chromes, Scene};
+use crate::model::Connection;
+use crate::model::environment::Reach;
 use crate::model::open_in::testing::targets;
 use crate::model::setup::testing::report;
-use crate::model::workspaces::testing::workspace_id;
+use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::state::app::AppState;
+use crate::state::environments::EnvironmentConn;
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
@@ -39,7 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("projects-quick-start-local-only", quick_start_local_only),
         scene("projects-quick-start-offline", quick_start_offline),
         scene("open-in-targets", open_in_targets),
-        scene("open-in-menu", open_in_menu),
+        scene("open-in-no-ssh", open_in_no_ssh),
         scene("footer-setup-popover", footer_setup_popover),
     ];
     all.extend(repository::scenes());
@@ -201,13 +206,27 @@ fn open_in_targets(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     window_with_targets(chrome, window, cx).1.into()
 }
 
-/// The split button's menu open: five targets with their icons and keys 1
-/// to 5, then Copy path and Refresh.
-fn open_in_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The menu of a Workspace on a computer the app has no SSH details for: why
+/// nothing opens it, Copy Path and Refresh. Drawn with `chrome` in `window`
+/// and built with `cx`.
+fn open_in_no_ssh(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
+    let remote = workspace_id(90);
+    app.update(cx, |app, _| {
+        let mut conn = EnvironmentConn::saved(
+            EnvironmentId::from_uuid(uuid::Uuid::from_u128(9)),
+            "studio".to_owned(),
+            Reach::Removed,
+        );
+        conn.connection = Connection::Ready;
+        let own = std::mem::replace(app, AppState::offline());
+        *app = own.with_environments(None, vec![conn]);
+        app.fold_into_saved(0, WorkspacesEvent::ProjectChanged(project(9, "studio")));
+        app.fold_into_saved(0, WorkspacesEvent::WorkspaceChanged(workspace(90, 9, "w")));
+    });
     window.defer(cx, move |window, cx| {
         if let Some(state) = Prefs::get(cx).map(|prefs| prefs.open_in.clone()) {
-            open_in::show_menu(&app, &state, workspace_id(SELECTED), window, cx);
+            open_in::show_menu(&app, &state, remote, window, cx);
         }
     });
     main.into()
@@ -220,7 +239,7 @@ fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     let (app, main) = window_with_targets(chrome, window, cx);
     app.update(cx, |app, _| {
         app.fold(crate::state::app::Feed::Event(
-            ensemblr_client::WorkspacesEvent::HarnessesChanged(
+            WorkspacesEvent::HarnessesChanged(
                 super::setup_errors::unreadable_harnesses(),
             ),
         ));
