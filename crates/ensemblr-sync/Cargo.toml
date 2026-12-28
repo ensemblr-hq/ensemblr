@@ -45,6 +45,8 @@ tokio-tungstenite = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Lowers the file limit for the test of a transcript in many parts.
+rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }

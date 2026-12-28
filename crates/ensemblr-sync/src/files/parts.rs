@@ -329,27 +329,63 @@ fn append_parts(root: &Path, relative: &Path, parts: &[PathBuf]) -> io::Result<W
 }
 
 /// Writes `parts` as the whole transcript at `relative` below `root`,
-/// through a temporary file beside it that is renamed into place. The parts
-/// are files the daemon fetched, so they are the same each time they are
-/// read.
+/// through a temporary file beside it that is renamed into place.
 fn rewrite_parts(
     root: &Path,
     relative: &Path,
     parts: &[PathBuf],
     prefix: &str,
 ) -> io::Result<Written> {
-    let mut hashed = disk::Hashing::new(io::sink());
-    let mut bytes = 0;
-    let mut joined: Box<dyn Read> = Box::new(io::empty());
-    for part in parts {
-        bytes += io::copy(&mut File::open(part)?, &mut hashed)?;
-        joined = Box::new(joined.chain(File::open(part)?));
-    }
+    let mut joined = Joined {
+        left: parts.iter(),
+        open: None,
+        hashed: disk::Hashing::new(io::sink()),
+        bytes: 0,
+    };
     below::install_below(&mut joined, root, relative, prefix)?;
     Ok(Written {
-        bytes,
-        hash: hashed.finish(),
+        bytes: joined.bytes,
+        hash: joined.hashed.finish(),
     })
+}
+
+/// Files read one after the other as one, hashed and counted as they are
+/// read. Only the one being read is open: a long transcript has more parts
+/// than a process may hold files open.
+struct Joined<'a> {
+    /// The files not opened yet.
+    left: std::slice::Iter<'a, PathBuf>,
+    /// The file being read.
+    open: Option<File>,
+    /// The hash of what was read.
+    hashed: disk::Hashing<io::Sink>,
+    /// How many bytes were read.
+    bytes: u64,
+}
+
+impl Read for Joined<'_> {
+    /// Reads the next bytes of the files into `buffer`, opening the next one
+    /// at the end of each. Returns how many it read, `0` after the last.
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if let Some(file) = &mut self.open {
+                let read = file.read(buffer)?;
+                if read > 0 {
+                    self.hashed.write_all(&buffer[..read])?;
+                    self.bytes += read as u64;
+                    return Ok(read);
+                }
+                self.open = None;
+            }
+            let Some(next) = self.left.next() else {
+                return Ok(0);
+            };
+            self.open = Some(File::open(next)?);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -359,6 +395,7 @@ mod tests {
     use std::path::Path;
 
     use ensemblr_event::BlobHash;
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 
     use super::{
         Held, ToFill, ToSend, append_parts, inspect, pieces, rewrite_parts, what_to_fill,
@@ -369,6 +406,35 @@ mod tests {
 
     fn hash(text: &str) -> String {
         BlobHash::of(text.as_bytes()).to_string()
+    }
+
+    #[test]
+    fn a_transcript_of_more_parts_than_may_be_open_at_once_is_put_back() {
+        const MAY_BE_OPEN: u64 = 64;
+        let directory = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(directory.path()).unwrap();
+        let parts: Vec<_> = (0..MAY_BE_OPEN * 4)
+            .map(|index| {
+                let part = root.join(format!("part-{index}"));
+                fs::write(&part, "line\n").unwrap();
+                part
+            })
+            .collect();
+        let before = getrlimit(Resource::Nofile);
+        let limit = Rlimit {
+            current: Some(MAY_BE_OPEN),
+            ..before.clone()
+        };
+        setrlimit(Resource::Nofile, limit).unwrap();
+
+        let written = rewrite_parts(&root, Path::new("s.jsonl"), &parts, PREFIX);
+        setrlimit(Resource::Nofile, before).unwrap();
+
+        let whole = "line\n".repeat(parts.len());
+        let written = written.unwrap();
+        assert_eq!(fs::read_to_string(root.join("s.jsonl")).unwrap(), whole);
+        assert_eq!(written.bytes, whole.len() as u64);
+        assert_eq!(written.hash.to_string(), hash(&whole));
     }
 
     fn held(parts: &[&str], text: &str) -> Held {
