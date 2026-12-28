@@ -440,6 +440,9 @@ deny	gh issue close "https://github.com/o/r/pull/$N"	the number is a variable
 allow	gh issue close https://github.com/o/pull/issues/7	a repository named pull
 allow	gh issue close https://github.com/pull/123repo/issues/7	an owner named pull
 deny	gh issue close "https://github.com/$SLUG/pull/7"	the repository is a variable
+deny	gh issue close "https://$REPO/pull/7"	a variable is host and repository
+deny	gh issue close "https://$HOST/o/r/pull/7"	the host is a variable
+allow	gh issue close https://github.com/pull/r/issues/7	the owner is literally pull
 allow	gh issue close 7 --comment "Fixed in https://github.com/o/r/pull/12"	the address is the comment
 allow	gh issue close 7 -c https://github.com/o/r/pull/12 -r completed	the address is the comment
 allow	gh issue close 7 --duplicate-of https://github.com/o/r/pull/12	the address is what it duplicates

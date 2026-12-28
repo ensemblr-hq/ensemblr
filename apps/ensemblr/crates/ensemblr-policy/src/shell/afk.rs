@@ -182,15 +182,15 @@ fn names_pull(args: &[&str]) -> bool {
 /// Whether `target` is a pull request's address (`…/pull/<n>`, and whatever
 /// follows the number), which `gh issue close` and `reopen` act on. The number
 /// may be a variable. A repository or an owner named `pull` is none: in a full
-/// URL those are the two segments after the host, unless a variable before them
-/// may stand for both.
+/// URL those are the two segments after the host, unless a variable anywhere
+/// before `pull` may stand for more than one of them.
 fn pull_address(target: &str) -> bool {
     let path: Vec<&str> = segments(target).collect();
     let owner = if target.contains("://") { 2 } else { 0 };
     path.windows(2).enumerate().any(|(at, pair)| {
         let names_repository = (owner..owner + 2).contains(&at)
             && path
-                .get(owner..at)
+                .get(..at)
                 .is_some_and(|before| before.iter().all(|part| !part.contains('$')));
         !names_repository
             && matches!(pair, ["pull", number]
