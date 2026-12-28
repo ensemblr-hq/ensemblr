@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use ensemblr_base::{AccessLevel, Harness};
 
 use super::{
-    CERTIFICATES, COPY_NAME, ancestors, codex_roots, full_profile, profile, quote, regex_escape,
+    CERTIFICATES, COPY_NAME, COPY_SUFFIX, ancestors, codex_roots, full_profile, profile, quote,
+    regex_escape,
 };
 use crate::config::{Config, ServerException};
 use crate::places::Places;
@@ -278,7 +279,10 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
             keychains.display()
         ),
     );
-    let login = line_of(&profile, r#"/login\.keychain-db"))"#);
+    let login = line_of(
+        &profile,
+        &format!(r#"/login\.keychain-db{COPY_SUFFIX}$"))"#),
+    );
     assert!(hidden < login, "{profile}");
     assert!(
         profile

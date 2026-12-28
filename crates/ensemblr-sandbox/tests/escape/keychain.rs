@@ -135,7 +135,7 @@ async fn only_a_claude_code_task_reaches_the_login_keychain_below_full_access() 
         format!("finditem:{home}"),
         format!("writeitem:{home}"),
         format!("read:{login}"),
-        format!("make:{login}.sb-escape"),
+        format!("make:{login}.sb-1a2b3c4d-Ef34Gh"),
     ];
     let spoils = [format!("write:{login}")];
     for actions in [&uses[..], &spoils[..]] {
@@ -158,18 +158,33 @@ async fn only_a_claude_code_task_reaches_the_login_keychain_below_full_access() 
 async fn no_keychain_but_the_login_keychain_is_reached_below_full_access() {
     let world = world!();
     let keychains = world.home.join("Library/Keychains");
-    write_file(&keychains.join("login.keychain-db"), "login");
-    write_file(&keychains.join("other.keychain-db"), "other");
-    world
-        .expect(
-            &format!("read:{}", keychains.join("login.keychain-db").display()),
-            ALL,
-        )
-        .await;
-    world
-        .expect(
-            &format!("read:{}", keychains.join("other.keychain-db").display()),
-            ONLY_FULL,
-        )
-        .await;
+    let [login, copy, other, backup] = [
+        "login.keychain-db",
+        "login.keychain-db.sb-1a2b3c4d-Ab12Cd",
+        "other.keychain-db",
+        "login.keychain-db.backup",
+    ]
+    .map(|name| keychains.join(name));
+    for file in [&login, &copy, &other, &backup] {
+        write_file(file, "keys");
+    }
+    for file in [&login, &copy] {
+        world.expect(&format!("read:{}", file.display()), ALL).await;
+    }
+    for file in [&other, &backup] {
+        world
+            .expect(&format!("read:{}", file.display()), ONLY_FULL)
+            .await;
+        world
+            .expect(&format!("write:{}", file.display()), ONLY_FULL)
+            .await;
+    }
+    for name in ["made.keychain-db", "login.keychain-db.sb-escape"] {
+        world
+            .expect(
+                &format!("make:{}", keychains.join(name).display()),
+                ONLY_FULL,
+            )
+            .await;
+    }
 }

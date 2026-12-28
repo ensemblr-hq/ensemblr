@@ -71,6 +71,10 @@ const LOGIN_KEYCHAIN: &str = "login.keychain-db";
 /// the same for every program, and changes nothing.
 const COPY_NAME: &str = "security.mac.sandbox.sentinel";
 
+/// The end of the copy's name, `.sb-<id>-<random>`, as a regular expression:
+/// none for the file itself.
+const COPY_SUFFIX: &str = r"(\.sb-[0-9A-Za-z]+-[0-9A-Za-z]+)?";
+
 /// Where `claude` inside the sandbox finds the init: its own path without
 /// links, which the profile lets the sandbox read and run. Seatbelt has no
 /// mounts, so the path is the same inside as out.
@@ -430,7 +434,7 @@ fn keychain(profile: &mut String, home: &Path) -> PathBuf {
             profile,
             "(allow sysctl-read (sysctl-name \"{COPY_NAME}\"))\n\
              (allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
-             (allow file-read* file-write* (regex #\"^{directory}/{name}\"))"
+             (allow file-read* file-write* (regex #\"^{directory}/{name}{COPY_SUFFIX}$\"))"
         );
     } else {
         tracing::warn!(
