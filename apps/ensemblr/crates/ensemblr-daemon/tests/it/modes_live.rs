@@ -276,7 +276,7 @@ async fn pis_model_reads_a_refused_questions_message() {
         workspace,
         Some(crate::support::live::pi_model()),
         away,
-        "Use the AskUserQuestion tool to ask me whether I prefer red or blue, then tell me \
+        "Use the tool named exactly AskUserQuestion, not an ensemblr_ tool, to ask me whether I prefer red or blue, then tell me \
          what you went with.",
     )
     .await;

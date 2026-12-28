@@ -175,7 +175,10 @@ async fn open(
     summary
 }
 
-/// Waits for a turn during `step` and optionally answers its approval requests.
+/// Waits for the turn of `subscription` to end, during `step`; `starting`
+/// says it hasn't begun yet. Up to `approval_limit` approval requests are
+/// allowed, and with them every control confirmation; returns how many
+/// approvals were. Panics past the limit or [`TURN`].
 pub(crate) async fn wait_for_turn(
     client: &Client,
     mut subscription: SessionSubscription,
@@ -216,6 +219,9 @@ pub(crate) async fn wait_for_turn(
                     }
                 }
             }
+            if approval_limit > 0 && view.summary.state == SessionState::AwaitingApproval {
+                allow_confirmations(client, subscription.session()).await;
+            }
             match subscription.next().await.unwrap() {
                 SessionEvent::Changes(changes) => {
                     for change in changes {
@@ -240,6 +246,20 @@ pub(crate) async fn wait_for_turn(
         turn_timeout(step, &view);
     }
     answered.len()
+}
+
+/// Allows every confirmation a control call of `session` waits on.
+///
+/// Approval required asks the user before a control write too, such as a
+/// model naming its own tab. Unanswered, each one holds the turn for the
+/// dispatch timeout, and a few of them run it past [`TURN`].
+async fn allow_confirmations(client: &Client, session: SessionId) {
+    let control = client.subscribe_control().await.unwrap();
+    for waiting in control.pending() {
+        if waiting.session == Some(session) {
+            client.answer_confirmation(waiting.id, true).await.unwrap();
+        }
+    }
 }
 
 /// Reports a timed-out step using only the state and recent entry kinds.
