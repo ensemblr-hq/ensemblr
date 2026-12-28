@@ -142,18 +142,12 @@ fn command_block(command: &str, key: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// One block per command `fixes` offers, a GitLab check's one per host, the
-/// line over the first saying what to do after. `key` names the row and `cx`
-/// gives the theme. Returns the blocks.
-fn command_blocks(fixes: &[Fix], key: &str, cx: &App) -> Vec<AnyElement> {
-    fixes
+/// One block per command of `commands`, the line over the first saying what
+/// to do after. `key` names the row and `cx` gives the theme. Returns the
+/// blocks.
+fn command_blocks(commands: &[&str], key: &str, cx: &App) -> Vec<AnyElement> {
+    commands
         .iter()
-        .filter_map(|fix| match fix {
-            Fix::Copy { command }
-            | Fix::Install { copy: command, .. }
-            | Fix::SignIn { copy: command, .. } => Some(command),
-            _ => None,
-        })
         .enumerate()
         .map(|(n, command)| {
             if n == 0 {
@@ -161,7 +155,7 @@ fn command_blocks(fixes: &[Fix], key: &str, cx: &App) -> Vec<AnyElement> {
             } else {
                 command_chip(
                     SharedString::from(format!("{key}-fix-command-{n}")),
-                    command.clone(),
+                    (*command).to_owned(),
                     cx,
                 )
                 .into_any_element()
@@ -342,8 +336,8 @@ fn what_next(
         })
         .children(models_unreadable_hint(check, cx))
         .children(fix_controls::controls_with(&plan, &key, inline, cx))
-        .when(failing && !replaced, |column| {
-            column.children(command_blocks(&check.fixes, &key, cx))
+        .when(!replaced, |column| {
+            column.children(command_blocks(&fix_row::commands(check), &key, cx))
         })
         .when(!apart.is_empty(), |column| {
             column.child(h_flex().flex_wrap().gap_2().pt_0p5().children(apart))

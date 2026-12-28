@@ -7,7 +7,8 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
-    Check, CheckId, Fact, Fix, FixKind, FixRun, Program, Step, Way, harness_sign_in_ways,
+    Check, CheckId, CheckState, Fact, Fix, FixKind, FixRun, Program, Step, Way,
+    harness_sign_in_ways,
 };
 
 use crate::strings::fixes as words;
@@ -95,6 +96,27 @@ pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
                 host: host.clone(),
                 command: copy.clone(),
             }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The commands `check`'s row shows for the user to run themselves, where no
+/// button or terminal row of its own stands in for them: one per fix that has
+/// one, a GitLab check's one per host. They stay while the check runs again,
+/// and a check that passed or was never run has none. Returns them in the
+/// daemon's order.
+pub(crate) fn commands(check: &Check) -> Vec<&str> {
+    if matches!(check.state, CheckState::Passed | CheckState::Pending) {
+        return Vec::new();
+    }
+    check
+        .fixes
+        .iter()
+        .filter_map(|fix| match fix {
+            Fix::Copy { command }
+            | Fix::Install { copy: command, .. }
+            | Fix::SignIn { copy: command, .. } => Some(command.as_str()),
             _ => None,
         })
         .collect()
@@ -208,7 +230,7 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::setup::{CheckState, Role, RunState};
+    use ensemblr_core::setup::{Role, RunState};
 
     use super::testing::{run, step};
     use super::*;
@@ -349,6 +371,25 @@ mod tests {
         let check = glab_signed_out(&["gitlab.com"]);
 
         assert_eq!(plan(&check, &[], false), Plan::Taken);
+    }
+
+    #[test]
+    fn another_environment_shows_every_hosts_command_and_keeps_them_while_checking() {
+        let mut check = glab_signed_out(&["gitlab.com", "git.acme.dev:8443"]);
+        for state in [check.state.clone(), CheckState::Running] {
+            check.state = state;
+
+            assert_eq!(plan(&check, &[], false), Plan::Taken);
+            assert_eq!(
+                commands(&check),
+                [
+                    "glab auth login --hostname 'gitlab.com'",
+                    "glab auth login --hostname 'git.acme.dev:8443'",
+                ]
+            );
+        }
+        check.state = CheckState::Passed;
+        assert_eq!(commands(&check), Vec::<&str>::new());
     }
 
     #[test]
