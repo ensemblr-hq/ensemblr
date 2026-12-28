@@ -288,20 +288,21 @@ pub(super) fn glab(offer: Offer) -> Vec<Fix> {
 /// Offers a terminal sign-in that asks which host to use, for when no Project
 /// names one: GitLab.com is no more the answer than a self-managed server.
 pub(super) fn glab_sign_in_any_host() -> Vec<Fix> {
-    glab_terminal_sign_in("glab auth login --web".to_owned(), None)
+    glab_terminal_sign_in("glab auth login".to_owned(), None)
 }
 
 /// Offers a terminal sign-in for `host`, with a shell-quoted copy command.
 pub(super) fn glab_sign_in(host: &str) -> Vec<Fix> {
     let quoted = host.replace('\'', "'\"'\"'");
     glab_terminal_sign_in(
-        format!("glab auth login --hostname '{quoted}' --web"),
+        format!("glab auth login --hostname '{quoted}'"),
         Some(host.to_owned()),
     )
 }
 
 /// The terminal Sign-in that runs `copy`, for `host` when there is one.
-/// Returns the one Fix.
+/// `glab` itself asks whether to use the browser, a code or a token
+/// (ADR 0242), so `copy` carries no `--web`. Returns the one Fix.
 fn glab_terminal_sign_in(copy: String, host: Option<String>) -> Vec<Fix> {
     vec![Fix::SignIn {
         program: Program::Glab,
@@ -523,15 +524,15 @@ mod tests {
     #[test]
     fn a_gitlab_sign_in_runs_the_command_it_shows_and_names_its_host_apart() {
         for (fixes, command, expected) in [
-            (super::glab_sign_in_any_host(), "glab auth login --web", None),
+            (super::glab_sign_in_any_host(), "glab auth login", None),
             (
                 super::glab_sign_in("gitlab.com"),
-                "glab auth login --hostname 'gitlab.com' --web",
+                "glab auth login --hostname 'gitlab.com'",
                 Some("gitlab.com"),
             ),
             (
                 super::glab_sign_in("git.acme.dev:8443"),
-                "glab auth login --hostname 'git.acme.dev:8443' --web",
+                "glab auth login --hostname 'git.acme.dev:8443'",
                 Some("git.acme.dev:8443"),
             ),
         ] {
