@@ -4,13 +4,14 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ensemblr_harness::PermissionDecision;
 use nix::sys::stat::Mode;
 use serde_json::json;
 use tokio::time::timeout;
 
-use super::Relay;
+use super::{MAX_OPEN_CALLS, Relay};
 use super::dir::{ANSWER, MAX_REQUEST, QUEUE, REQUEST};
 use super::tests::{WAIT, bash_call, next_request, run_hook};
 
@@ -197,4 +198,73 @@ async fn closing_a_relay_nothing_was_planted_in_removes_it() {
     drop(relay);
 
     assert_eq!(fs::read_dir(state.path()).unwrap().count(), 0);
+}
+
+/// Makes the call directory `name` holding a shell call whose command is
+/// `command`, and returns it.
+fn call_with(relay: &Relay, name: &str, command: &str) -> PathBuf {
+    let call = call_directory(relay, name);
+    fs::write(call.join(REQUEST), bash_call(command).to_string()).unwrap();
+    call
+}
+
+/// Whether the session hands on no call for as long as a handed one takes to
+/// arrive.
+async fn hands_on_nothing(relay: &mut Relay) -> bool {
+    timeout(Duration::from_millis(200), relay.next_event())
+        .await
+        .is_err()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_posted_over_and_over_is_asked_about_once() {
+    let (mut relay, _state, _outside) = relay();
+    let call = call_with(&relay, "c.once", "ls");
+    for _ in 0..200 {
+        post(&relay, &call);
+    }
+
+    let _asked = next_request(&mut relay).await;
+
+    assert!(hands_on_nothing(&mut relay).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_so_many_calls_are_held_at_once_and_an_answer_frees_a_place() {
+    let (mut relay, _state, _outside) = relay();
+    let calls: Vec<PathBuf> = (0..=MAX_OPEN_CALLS)
+        .map(|index| call_with(&relay, &format!("c.{index}"), "ls"))
+        .collect();
+    for call in &calls {
+        post(&relay, call);
+    }
+    let mut asked = Vec::new();
+    for _ in 0..MAX_OPEN_CALLS {
+        asked.push(next_request(&mut relay).await);
+    }
+    assert!(hands_on_nothing(&mut relay).await);
+
+    assert!(relay.answer(&asked[0].id, &PermissionDecision::allow()));
+    let answer = answer_of(&calls[0]).await;
+
+    assert!(answer.starts_with("allow"), "{answer}");
+    let _last = next_request(&mut relay).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_too_big_to_hold_beside_the_others_is_refused() {
+    let (mut relay, _state, _outside) = relay();
+    let command = "x".repeat(usize::try_from(MAX_REQUEST).unwrap() - 1024);
+    let calls: Vec<PathBuf> = (0..3)
+        .map(|index| call_with(&relay, &format!("c.{index}"), &command))
+        .collect();
+    for call in &calls {
+        post(&relay, call);
+    }
+    let _first = next_request(&mut relay).await;
+    let _second = next_request(&mut relay).await;
+
+    let answer = answer_of(&calls[2]).await;
+
+    assert!(answer.starts_with("deny"), "{answer}");
 }

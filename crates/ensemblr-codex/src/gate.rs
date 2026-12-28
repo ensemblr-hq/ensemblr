@@ -41,6 +41,7 @@
 //! message (the `probe` module).
 
 mod dir;
+mod held;
 pub(crate) mod probe;
 
 use std::collections::HashMap;
@@ -64,6 +65,9 @@ use tokio::task::JoinHandle;
 use tokio::time::{self, Instant};
 
 use self::dir::{CALL_PREFIX, CallDir, RelayDir};
+#[cfg(test)]
+use self::held::MAX_OPEN_CALLS;
+use self::held::{Place, Places};
 use crate::codex::OLDEST_SUPPORTED;
 
 /// The first Codex release whose hooks take `onFailure`, which blocks a call
@@ -80,6 +84,11 @@ const BASH: &str = "Bash";
 const UNKNOWN_MCP: &str = "Codex MCP tool";
 /// The most calls read and not handed on yet. Past it the script waits.
 const CALL_BACKLOG: usize = 32;
+/// How long to wait before opening a call again when this process is out of
+/// files.
+const OUT_OF_FILES_WAIT: Duration = Duration::from_millis(100);
+/// What the model is told about a call there was no room to keep.
+const CROWDED: &str = "Too many tool calls are waiting for an answer, so this one was refused.";
 /// What a deny with no reason of its own says, as Codex takes a block with an
 /// empty reason for a hook that failed, and runs the call.
 const REFUSED: &str = "This call was refused.";
@@ -125,6 +134,8 @@ struct Call {
     /// The script's token, which its answer has to carry.
     token: String,
     input: Value,
+    /// Held until the call is answered and gone.
+    _place: Place,
 }
 
 impl Relay {
@@ -210,12 +221,14 @@ impl Relay {
         let Some(call) = self.open.remove(id) else {
             return false;
         };
-        tokio::spawn(reply(call.directory, answer_line(decision, &call.token)));
+        let line = answer_line(decision, &call.token);
+        tokio::spawn(reply(call, line));
         true
     }
 }
 
 impl Drop for Relay {
+    /// Stops reading the queue and removes the session's directory.
     fn drop(&mut self) {
         self.reader.abort();
         self.directory.clear();
@@ -347,40 +360,42 @@ pub(crate) fn is_trusted(answer: &Value) -> bool {
 
 /// Reads the queue for as long as the session lasts. The `receiver`
 /// reads bounded lines naming calls in `directory`, and `_keep_open`
-/// keeps it live between calls. Ordinary calls go to `calls`. If the
-/// queue closes, remove the directory so the script refuses new calls.
+/// keeps it live between calls. Ordinary calls go to `calls`. A call gets a
+/// place of the session's [`Places`] before anything of it is opened, so the
+/// queue waits while every place is taken. If the queue closes, remove the
+/// directory so the script refuses new calls.
 async fn read_queue(
     receiver: pipe::Receiver,
     _keep_open: pipe::Sender,
     directory: Arc<RelayDir>,
     calls: mpsc::Sender<Call>,
 ) {
+    let places = Places::new();
     let mut lines = Lines::new(receiver);
     while let Some(line) = lines.next_line().await {
         let Some((name, token)) = call_line(directory.path(), &line) else {
             tracing::warn!("skipping a gate call from outside its directory");
             continue;
         };
-        let call = match directory.call(&name) {
-            Ok(call) => call,
-            Err(error) => {
-                tracing::warn!(%error, "skipping a gate call with no directory of its own");
-                continue;
-            }
+        let Some(place) = places.take(&name).await else {
+            continue;
         };
-        match read_call(call, token).await {
+        let Some(call) = open_call(&directory, &name).await else {
+            continue;
+        };
+        match read_call(call, token, place).await {
             Some(Ok(call)) if possible_control_server(&call.input) => {
                 let pass = answer_line(&PermissionDecision::allow(), &call.token);
-                tokio::spawn(reply(call.directory, pass));
+                tokio::spawn(reply(call, pass));
             }
             Some(Ok(call)) => {
                 if calls.send(call).await.is_err() {
                     break;
                 }
             }
-            Some(Err((call, token))) => {
-                let refusal = PermissionDecision::deny("The hook's input couldn't be read.");
-                tokio::spawn(reply(call, answer_line(&refusal, &token)));
+            Some(Err((call, why))) => {
+                let refusal = answer_line(&PermissionDecision::deny(why), &call.token);
+                tokio::spawn(reply(call, refusal));
             }
             None => {}
         }
@@ -388,19 +403,56 @@ async fn read_queue(
     directory.clear();
 }
 
-/// Reads the hook input of the call in `directory`, off the async threads.
-/// Returns the call, what to refuse it with when its input can't be read, or
-/// `None` when the read itself was lost.
-async fn read_call(directory: CallDir, token: String) -> Option<Result<Call, (CallDir, String)>> {
-    let read = move || match directory.request() {
-        Ok(input) => Ok(Call {
+/// Opens the call directory `name` of `directory`, waiting out a moment with
+/// no file left to open. Returns `None` when there is no such call.
+async fn open_call(directory: &Arc<RelayDir>, name: &str) -> Option<CallDir> {
+    loop {
+        match directory.call(name) {
+            Ok(call) => return Some(call),
+            Err(error) if out_of_files(&error) => time::sleep(OUT_OF_FILES_WAIT).await,
+            Err(error) => {
+                tracing::warn!(%error, "skipping a gate call with no directory of its own");
+                return None;
+            }
+        }
+    }
+}
+
+/// Whether `error` says that this process, or the system, has no file left.
+fn out_of_files(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(code) if code == Errno::EMFILE as i32 || code == Errno::ENFILE as i32
+    )
+}
+
+/// Reads the hook input of the call in `directory`, off the async threads,
+/// keeping it in `place`. Returns the call, the call and why to refuse it
+/// when its input can't be read or kept, or `None` when the read itself was
+/// lost.
+async fn read_call(
+    directory: CallDir,
+    token: String,
+    mut place: Place,
+) -> Option<Result<Call, (Call, &'static str)>> {
+    let read = move || {
+        let (input, refusal) = match directory.request() {
+            Ok((input, bytes)) if place.keep(bytes) => (input, None),
+            Ok(_) => (Value::Null, Some(CROWDED)),
+            Err(error) => {
+                tracing::warn!(%error, "refusing a gate call that can't be read");
+                (Value::Null, Some("The hook's input couldn't be read."))
+            }
+        };
+        let call = Call {
             directory,
             token,
             input,
-        }),
-        Err(error) => {
-            tracing::warn!(%error, "refusing a gate call that can't be read");
-            Err((directory, token))
+            _place: place,
+        };
+        match refusal {
+            None => Ok(call),
+            Some(why) => Err((call, why)),
         }
     };
     tokio::task::spawn_blocking(read).await.ok()
@@ -420,15 +472,15 @@ fn call_line(directory: &Path, line: &str) -> Option<(String, String)> {
 }
 
 /// Writes `line` to the call's answer FIFO, which the script opens right after
-/// posting the call, then removes the call. Gives up after [`ANSWER_WAIT`], and
-/// the script then refuses the call itself.
-async fn reply(call: CallDir, line: String) {
+/// posting the call, then removes the call and gives up its place. Gives up
+/// after [`ANSWER_WAIT`], and the script then refuses the call itself.
+async fn reply(call: Call, line: String) {
     let deadline = Instant::now() + ANSWER_WAIT;
     let sender = loop {
-        match call.answer() {
+        match call.directory.answer() {
             Ok(sender) => break Some(sender),
             Err(error)
-                if error.raw_os_error() == Some(Errno::ENXIO as i32)
+                if (error.raw_os_error() == Some(Errno::ENXIO as i32) || out_of_files(&error))
                     && Instant::now() < deadline =>
             {
                 time::sleep(Duration::from_millis(10)).await;
@@ -446,7 +498,7 @@ async fn reply(call: CallDir, line: String) {
             tracing::warn!("couldn't answer Codex's gate hook; it refuses the call");
         }
     }
-    call.remove();
+    call.directory.remove();
 }
 
 #[cfg(test)]

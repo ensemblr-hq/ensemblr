@@ -168,12 +168,13 @@ fn unlink(directory: &OwnedFd, name: &str, flags: AtFlags) {
 impl CallDir {
     /// Reads the hook's input: a regular file of at most [`MAX_REQUEST`]
     /// bytes, holding JSON. It is read through that limit rather than sized
-    /// first, as it can grow after a check.
+    /// first, as it can grow after a check. Returns it with how many bytes it
+    /// took.
     ///
     /// # Errors
     ///
     /// When it is anything else, or can't be read.
-    pub(super) fn request(&self) -> io::Result<serde_json::Value> {
+    pub(super) fn request(&self) -> io::Result<(serde_json::Value, usize)> {
         let flags = OFlags::RDONLY | NO_WAIT;
         let file = File::from(openat(&self.handle, REQUEST, flags, FileMode::empty())?);
         if !file.metadata()?.is_file() {
@@ -190,7 +191,8 @@ impl CallDir {
                 "the hook's input is too big",
             ));
         }
-        serde_json::from_slice(&bytes).map_err(io::Error::from)
+        let input = serde_json::from_slice(&bytes)?;
+        Ok((input, bytes.len()))
     }
 
     /// Opens the answer FIFO for writing, without waiting for its reader.
