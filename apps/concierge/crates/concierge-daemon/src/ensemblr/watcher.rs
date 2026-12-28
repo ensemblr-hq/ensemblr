@@ -42,7 +42,7 @@ pub(super) async fn run(
         start_watch(sender, move |path| dir.starts_with(path))
     });
     let mut link = shared.ensemblr.subscribe();
-    let mut retry = Duration::from_secs(1);
+    let mut retry = FIRST_RETRY;
     loop {
         if let Some(watching) = &mut watching {
             watching.aim(&watched_file);
@@ -56,12 +56,12 @@ pub(super) async fn run(
         super::refresh(&shared).await;
         let reconnect = reconnects(&link.borrow_and_update().state);
         if !reconnect {
-            retry = Duration::from_secs(1);
+            retry = FIRST_RETRY;
         }
         tokio::select! {
             _ = link.changed() => {},
             () = sleep(retry), if reconnect => {
-                retry = (retry * 2).min(Duration::from_secs(30));
+                retry = longer(retry);
             },
             _ = stopping.changed() => return,
             change = changes.recv() => {
@@ -73,6 +73,15 @@ pub(super) async fn run(
             }
         }
     }
+}
+
+/// How long the watcher first waits before it asks an Ensemblr that doesn't
+/// answer again.
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+
+/// The wait after `wait`: twice as long, and never past 30 s.
+fn longer(wait: Duration) -> Duration {
+    (wait * 2).min(Duration::from_secs(30))
 }
 
 /// Whether `state` is read again on a timer: only an Ensemblr that doesn't
@@ -165,11 +174,22 @@ fn concerns(path: &Path, file: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::iter::successors;
     use std::path::Path;
 
     use concierge_protocol::EnsemblrState;
 
-    use super::{concerns, reconnects, watch_path};
+    use super::{FIRST_RETRY, concerns, longer, reconnects, watch_path};
+
+    #[test]
+    fn the_waits_between_asks_double_up_to_thirty_seconds() {
+        let waits: Vec<u64> = successors(Some(FIRST_RETRY), |wait| Some(longer(*wait)))
+            .take(7)
+            .map(|wait| wait.as_secs())
+            .collect();
+
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+    }
 
     #[test]
     fn only_an_ensemblr_that_does_not_answer_is_asked_again_on_a_timer() {

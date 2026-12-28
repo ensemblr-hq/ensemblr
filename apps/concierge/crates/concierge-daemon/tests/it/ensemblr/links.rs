@@ -371,6 +371,33 @@ async fn failed_mint_retries_once_on_next_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_task_is_told_which_of_its_links_the_token_does_not_reach() {
+    let ensemblr = FakeEnsemblr::start().await;
+    let harness = harness(&ensemblr, 1);
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, task).await;
+    client
+        .set_task_ensemblr_projects(
+            task,
+            vec![linked(PROJECT.0, PROJECT.1), linked("p-9", "Gone")],
+        )
+        .await
+        .unwrap();
+
+    say(&client, task, "first").await;
+
+    assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1", "p-9"])]);
+    assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
+    let prompt = harness.system_prompt();
+    assert!(
+        prompt.contains("can't reach these Linked Ensemblr Projects right now — \"Gone\"."),
+        "{prompt}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn offline_and_off_do_not_spin() {
     let ensemblr = FakeEnsemblr::start().await;
     ensemblr.remove_file();

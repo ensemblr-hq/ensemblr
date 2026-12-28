@@ -14,6 +14,8 @@ publish.workspace = true
 # The Permission mode, the refusal codes, the modes, the plan record, the
 # queue's settings and the Harness ids.
 ensemblr-core.workspace = true
+# Which characters change how the text around them reads.
+ensemblr-base.workspace = true
 # A tool call's input, as the drivers report it.
 serde_json.workspace = true
 

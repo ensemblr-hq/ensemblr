@@ -422,7 +422,8 @@ pub(crate) fn turn_closed(
 }
 
 /// Notes in `shared` that a message of `root`'s tree is on its way to `task`,
-/// while a turn of `root`'s runs: that turn's end then says nothing more.
+/// while a turn of `root`'s runs: that turn's end then says nothing more,
+/// unless it waits for the user.
 ///
 /// # Returns
 /// The turn noted on, or `None` when none of `root`'s runs.
@@ -451,8 +452,9 @@ pub(crate) fn unreported(shared: &Shared, root: SessionId, task: &str, turn: u64
 /// for `task`, in `shared`.
 ///
 /// # Returns
-/// Whether to send it: `false` with no turn running, when one was sent, when
-/// the tree wrote to `task` in this turn, and while `task` waits for the turn.
+/// Whether to send it: `false` with no turn running, when one was sent, and
+/// while `task` waits for the turn. What the tree wrote to `task` itself
+/// doesn't hold it back.
 pub(crate) fn asking(shared: &Shared, session: SessionId, task: &str) -> bool {
     let mut inner = lock(&shared.control.conversations.inner);
     let waited = inner.prompts.iter().any(|((target, _), waiter)| {
@@ -463,7 +465,7 @@ pub(crate) fn asking(shared: &Shared, session: SessionId, task: &str) -> bool {
     let Some(turns) = inner.turns.get_mut(&session).filter(|turns| turns.open) else {
         return false;
     };
-    if waited || turns.asked || turns.reported.iter().any(|told| told == task) {
+    if waited || turns.asked {
         return false;
     }
     turns.asked = true;

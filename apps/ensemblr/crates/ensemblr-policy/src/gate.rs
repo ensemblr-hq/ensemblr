@@ -38,6 +38,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+use ensemblr_base::is_hidden;
 use ensemblr_core::HarnessId;
 use ensemblr_core::connector::{ConnectorRule, ConnectorSetting};
 use ensemblr_core::links::lexical;
@@ -615,13 +616,15 @@ pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
 const MAX_CODEX_TOOL_LABEL: usize = 256;
 
 /// Returns a bounded label for `name`, a tool name from outside Ensemblr,
-/// for display only: its first 256 characters without control characters and
-/// without backticks, which could break the quoted name in a refusal.
+/// for display only: its first 256 characters without control characters,
+/// without the invisible formatting characters such as a bidi override, which
+/// can reverse how the text around it reads, and without backticks, which
+/// could break the quoted name in a refusal.
 #[must_use]
 pub fn codex_tool_label(name: &str) -> String {
     name.chars()
         .take(MAX_CODEX_TOOL_LABEL)
-        .filter(|character| !character.is_control() && *character != '`')
+        .filter(|character| !is_hidden(*character) && !character.is_control() && *character != '`')
         .collect()
 }
 

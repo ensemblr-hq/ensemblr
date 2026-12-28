@@ -42,6 +42,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("confirm-terminal", case::<3>),
         scene("confirm-other-tab", case::<4>),
         scene("confirm-discard-worktree", case::<5>),
+        scene("confirm-merge-worktree", case::<6>),
         scene("confirm-create-workspace-empty", create::<0>),
         scene("confirm-create-workspace-board", create::<1>),
         scene("confirm-create-workspace-open", create::<2>),
@@ -245,7 +246,8 @@ fn case<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
 /// 2. a named frontier model;
 /// 3. a Workspace's terminal asks: an agent the user started in the dock;
 /// 4. another tab's confirmation, over the tab in front;
-/// 5. a child worktree's discard under Approval required.
+/// 5. a child worktree's discard under Approval required;
+/// 6. a child worktree's Merge Back under Approval required.
 fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
     let own = Some(fixtures::session());
     let write = |op: &str| ConfirmationKind::ControlWrite { op: op.to_owned() };
@@ -296,6 +298,13 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
                 "Discarding the retry worktree.",
             ),
             vec![pending(8, own, write("discardWorktree"))],
+        ),
+        6 => (
+            turn(
+                "The retry experiment works. Bring its worktree back.",
+                "Merging the retry worktree.",
+            ),
+            vec![pending(9, own, write("mergeWorktree"))],
         ),
         _ => {
             let other = timeline::app(SessionState::Running)

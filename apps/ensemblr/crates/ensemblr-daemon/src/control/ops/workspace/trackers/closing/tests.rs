@@ -2,6 +2,7 @@
 use super::super::double;
 use super::*;
 use crate::control::ops::workspace::tests::{fixture::Fixture, run};
+use crate::integrations::kaneo::tests::{connect as connect_kaneo, fake as kaneo_fake};
 use crate::state::lock;
 use crate::store::TimelineRow;
 use ensemblr_control::Op;
@@ -188,5 +189,36 @@ async fn canceled_duplicate_and_unknown_originals_are_refused() {
             "refused"
         );
         assert!(lock(&backend.writes).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_kaneo_issue_in_triage_is_canceled_and_a_waiting_one_is_left() {
+    for (slug, status, left_in) in [
+        ("needs-triage", "ok", "canceled"),
+        ("waiting", "refused", "waiting"),
+    ] {
+        let fake = kaneo_fake().await;
+        fake.set("/column/project", json!([
+            {"id":"open","projectId":"project","name":"Open","slug":slug,"position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"},
+            {"id":"gone","projectId":"project","name":"Canceled","slug":"canceled","position":1,"isFinal":false,"createdAt":"x","updatedAt":"x"}
+        ]));
+        fake.set("/task/issue", json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug","status":slug,"priority":"high","createdAt":"2026-01-01"}));
+        let fixture = Fixture::new().await;
+        connect_kaneo(&fixture.shared, &fake).await;
+        let origin = fixture.root(SessionModes::OFF);
+        command(&fixture.shared, &origin, 1, "/factory:maintain explore");
+
+        let reply = run(
+            &fixture.shared,
+            &origin,
+            Op::KaneoUpdateIssue,
+            json!({"organization":"org", "issueId":"issue", "stateId":"gone"}),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(reply["status"], status, "{slug}: {reply}");
+        assert_eq!(fake.column_of("issue").as_deref(), Some(left_in));
     }
 }

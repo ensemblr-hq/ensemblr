@@ -46,7 +46,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 ## Changes in Ensemblr
 
-- Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr merge` name them first and say why any stays open.
+- Merging a pull request now also closes the Linear and Kaneo issues that lines such as `Closes ENG-12` in its description name, when the repository's Issue links take them or they are sub-issues of the Workspace's issue. The merge dialog and `ensemblr pr merge` name them first and say why any stays open.
 - **Move from Ensemblr 0.2…** and `ensemblr cutover` are gone. A root folder that already came over from 0.2 still works as before.
 - On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Replace your own symlinks with an alias in your shell's startup file: `alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
 - Picking a file in the command palette opens it, and the palette no longer lists folders under **Files**.

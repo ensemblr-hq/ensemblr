@@ -782,6 +782,53 @@ async fn writes_update_the_cached_rows() {
     assert_eq!(updated.state, IssueState::Started);
 }
 
+/// Verifies a duplicate is linked before it moves to the Duplicate column, and
+/// that a refused link leaves it where it was.
+#[tokio::test]
+async fn a_duplicate_is_linked_before_it_moves_and_stays_when_the_link_is_refused() {
+    use crate::control::ops::workspace::trackers::Change;
+    for refused in [false, true] {
+        let fake = fake().await;
+        fake.set("/column/project", json!([
+            {"id":"todo","projectId":"project","name":"To do","slug":"to-do","position":0,"isFinal":false,"createdAt":"x","updatedAt":"x"},
+            {"id":"twin","projectId":"project","name":"Duplicate","slug":"duplicate","position":1,"isFinal":false,"createdAt":"x","updatedAt":"x"}
+        ]));
+        let fixture = Fixture::with_config(|_| {}).await;
+        let shared = &fixture.shared;
+        let account = connect(shared, &fake).await;
+        sync::refresh(shared, account, true).await.unwrap();
+        if refused {
+            fake.drop_operation("POST", "/task-relation");
+        }
+        let before = fake.requests().len();
+        let change = Change {
+            state_id: Some("twin".into()),
+            duplicate_of: Some("original".into()),
+            ..Change::default()
+        };
+
+        let moved = Implementation
+            .update(shared, account.into(), "issue", &change)
+            .await;
+
+        let writes: Vec<String> = fake.requests()[before..]
+            .iter()
+            .filter(|request| !request.starts_with("GET "))
+            .cloned()
+            .collect();
+        let column = fake.column_of("issue");
+        if refused {
+            assert!(moved.is_err(), "{moved:?}");
+            assert_eq!(writes, ["POST /task-relation"]);
+            assert_eq!(column.as_deref(), Some("to-do"));
+        } else {
+            assert!(moved.is_ok(), "{moved:?}");
+            assert_eq!(writes, ["POST /task-relation", "PATCH /task/issue"]);
+            assert_eq!(column.as_deref(), Some("duplicate"));
+        }
+    }
+}
+
 /// Verifies the five-minute full-sync boundary overrides a recent delta with paused Tokio time.
 #[tokio::test(start_paused = true)]
 async fn full_sync_staleness_is_five_minutes() {

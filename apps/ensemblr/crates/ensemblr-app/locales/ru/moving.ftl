@@ -118,7 +118,7 @@ moving-refused-out-of-order-unknown-committed = Данные о переносе
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-names-collide = Система { $machine } не различает { $first } и { $second }. Ничего не перенесено. Переименуйте один из файлов и повторите.
 # What a refusal says, for the dialog's alert and the failure toast.
-moving-refused-has-child-worktrees = У «{ $workspace }» есть дочерние worktree. Влейте их обратно или отбросьте, затем переносите.
+moving-refused-has-child-worktrees = У «{ $workspace }» есть дочерние worktree. Влейте их обратно или удалите, затем переносите.
 # What a refusal says, for the dialog's alert and the failure toast.
 moving-refused-failed = Перенос не удался: { $reason }. Ничего не перенесено.
 

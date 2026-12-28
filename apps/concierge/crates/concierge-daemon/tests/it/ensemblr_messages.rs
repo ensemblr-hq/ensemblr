@@ -211,12 +211,12 @@ async fn reopen_at_ack(confirmed: bool) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_crash_before_the_ack_gives_the_message_once() {
+async fn a_restart_before_the_ack_gives_the_message_once() {
     reopen_at_ack(false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_crash_after_the_ack_still_gives_it() {
+async fn a_restart_after_the_ack_still_gives_it() {
     reopen_at_ack(true).await;
 }
 

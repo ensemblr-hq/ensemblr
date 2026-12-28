@@ -227,7 +227,7 @@ async fn a_merge_without_yes_prints_the_preview_and_exits_2() {
     fs::write(
         bin.join("pr.json"),
         format!(
-            r#"{{"number":7,"url":"https://github.com/octocat/demo/pull/7","state":"OPEN","isDraft":false,"title":"Fix the login","headRefName":"{}","headRefOid":"5f1c0a3e9b2d4c6a8e0f1b3d5c7e9a1b3d5f7091","baseRefName":"main","mergeable":"MERGEABLE","mergeStateStatus":"UNSTABLE"}}"#,
+            r#"{{"number":7,"url":"https://github.com/octocat/demo/pull/7","state":"OPEN","isDraft":false,"title":"Fix the login","headRefName":"{}","headRefOid":"5f1c0a3e9b2d4c6a8e0f1b3d5c7e9a1b3d5f7091","baseRefName":"main","mergeable":"MERGEABLE","mergeStateStatus":"UNSTABLE","body":"Closes ENG-12"}}"#,
             summary.branch
         ),
     )
@@ -246,6 +246,10 @@ async fn a_merge_without_yes_prints_the_preview_and_exits_2() {
     assert!(stdout.starts_with("#7 Fix the login\n"), "{stdout}");
     assert!(
         stdout.contains("blocked: ChecksPending { count: 1 }"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("stays open (not found): ENG-12\n"),
         "{stdout}"
     );
     assert!(String::from_utf8_lossy(&output.stderr).contains("--yes"));

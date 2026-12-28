@@ -4,6 +4,8 @@ Amends [ADR 0191](0191-an-environment-signs-in-for-itself-and-the-user-can-copy-
 
 Amended by [ADR 0278](0278-a-repositorys-issue-links-are-picked-in-the-app-and-shared-with-the-fleet.md): Kaneo projects can be picked in the app, and a pick wins over `[kaneo] projects`.
 
+Amended by [ADR 0308](0308-triage-closes-an-issue-that-needs-no-work.md): a custom column whose slug has the word `triage` is triage, not started, so an issue waiting there is untouched.
+
 Kaneo (`usekaneo/kaneo`, MIT) is an open-source project manager. It runs as Kaneo's cloud at `cloud.kaneo.app` or as an instance someone hosts. Every instance serves a REST API under `<address>/api`, with no version in its paths, and publishes its own OpenAPI spec. There is no OAuth-app registration for third parties: no client id and secret, no scopes, no refresh tokens. ADR 0253 makes Kaneo a Tracker account. This ADR says how Ensemblr reaches it.
 
 ## Decision
@@ -16,7 +18,7 @@ Kaneo (`usekaneo/kaneo`, MIT) is an open-source project manager. It runs as Kane
 
 **Ensemblr checks the instance's API spec, not its version.** Only an instance admin can read Kaneo's version. At connect and on every full sync, the daemon reads `/api/openapi` and requires each operation it uses. If one is missing, the account is refused with a notice that names it and the first release that has them all: v2.29.3, which added lookup by issue key on 2026-09-29.
 
-**Kaneo's columns map onto core's issue states by slug.** `planned` is backlog, `to-do` is unstarted, `in-progress` and `in-review` are started, `done` is completed and `archived` is canceled. Any other column is completed when Kaneo marks it final, and started otherwise. The directive moves an issue to `in-progress` when work starts, or else to the first started column by position, and to `in-review` when the work is ready, skipping that step where a Kaneo project has no such column.
+**Kaneo's columns map onto core's issue states by slug.** `planned` is backlog, `to-do` is unstarted, `in-progress` and `in-review` are started, `done` is completed and `archived` is canceled. Any other column is completed when Kaneo marks it final. Otherwise it is triage when its slug has the word `triage` between dashes (`needs-triage`, say), and started when it doesn't. A triage column is never where work starts. The directive moves an issue to `in-progress` when work starts, or else to the first started column by position, and to `in-review` when the work is ready, skipping that step where a Kaneo project has no such column.
 
 **Close-out moves the Linked issue to its Kaneo project's first final column that isn't Canceled or Duplicate.** An issue already completed or canceled is left alone. Kaneo's own GitHub and GitLab integration may move the issue on the same merge. Whichever runs second finds it done and does nothing, so Ensemblr doesn't ask whether that integration is on.
 

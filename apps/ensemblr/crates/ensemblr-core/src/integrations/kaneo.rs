@@ -23,7 +23,8 @@ pub struct KaneoStates;
 pub type KaneoProjectClaim = String;
 
 impl KaneoStates {
-    /// Maps `slug` and `is_final` to the shared issue state.
+    /// Maps `slug` and `is_final` to the shared issue state. A custom column
+    /// with the word `triage` between the dashes of its slug is triage.
     #[must_use]
     pub fn state(slug: &str, is_final: bool) -> IssueState {
         match slug {
@@ -32,6 +33,7 @@ impl KaneoStates {
             "planned" => IssueState::Backlog,
             "to-do" => IssueState::Unstarted,
             "done" => IssueState::Completed,
+            _ if slug.split('-').any(|word| word == "triage") => IssueState::Triage,
             _ => IssueState::Started,
         }
     }
@@ -74,7 +76,7 @@ mod tests {
 
     /// Verifies slugs and custom final columns follow adr 0254; takes no inputs and returns nothing.
     #[test]
-    fn slugs_and_custom_final_columns_follow_adr_0249() {
+    fn slugs_and_custom_final_columns_follow_adr_0254() {
         for (slug, final_column, expected) in [
             ("planned", false, IssueState::Backlog),
             ("planned", true, IssueState::Completed),
@@ -89,6 +91,10 @@ mod tests {
             ("duplicate", true, IssueState::Canceled),
             ("shipped", true, IssueState::Completed),
             ("waiting", false, IssueState::Started),
+            ("needs-triage", false, IssueState::Triage),
+            ("triage", false, IssueState::Triage),
+            ("needs-triage", true, IssueState::Completed),
+            ("triaged", false, IssueState::Started),
         ] {
             assert_eq!(KaneoStates::state(slug, final_column), expected);
         }
@@ -137,6 +143,26 @@ mod tests {
             Some("wait")
         );
     }
+    /// Verifies a triage column is never the work-start target; takes no inputs and returns nothing.
+    #[test]
+    fn a_triage_column_is_never_the_started_target() {
+        let column = |id: &str, slug: &str, position| KaneoColumn {
+            id: id.into(),
+            slug: slug.into(),
+            position,
+            is_final: false,
+        };
+        let columns = [
+            column("sort", "needs-triage", 0.0),
+            column("wait", "waiting", 1.0),
+        ];
+        assert_eq!(
+            KaneoStates::started(&columns).map(|c| c.id.as_str()),
+            Some("wait")
+        );
+        assert!(KaneoStates::started(&columns[..1]).is_none());
+    }
+
     /// Verifies fractional column order and the optional review target; takes no inputs and returns nothing.
     #[test]
     fn fractional_positions_and_review_targets_are_preserved() {

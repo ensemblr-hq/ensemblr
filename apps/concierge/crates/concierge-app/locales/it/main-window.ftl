@@ -343,7 +343,7 @@ main-window-task-unpin = Non fissare
 # A Task menu's item that pins the Task.
 main-window-task-pin = Fissa
 # A Task menu's item that opens its Project's directory in the file manager.
-main-window-task-open-project-directory = Apri cartella del progetto
+main-window-task-open-project-directory = Apri directory del progetto
 # The Move to Project submenu's disabled item when there are no Projects.
 main-window-task-no-projects = Nessun progetto
 # The Move to Project submenu's item that takes the Task out of its Project.
@@ -427,4 +427,4 @@ main-window-skew-incompatible-equal-title = Riavvia Concierge per allineare le v
 # The header's menu entry for the Task's own scratch folder.
 main-window-place-scratch = Bozze
 # The header's menu entry for the Project's own folder.
-main-window-place-project-directory = Cartella del progetto
+main-window-place-project-directory = Directory del progetto

@@ -76,13 +76,13 @@ worktree-marks-refused = Merge { $name } отклонён: { $reason }
 worktree-marks-refused-files = Merge { $name } отклонён: { $reason } ({ $files })
 
 # A timeline card: a child was discarded and a snapshot kept. $snapshot is the snapshot's name.
-worktree-marks-discarded-kept = { $name } отброшен, сохранён как { $snapshot }
+worktree-marks-discarded-kept = { $name } удалён, сохранён как { $snapshot }
 
 # A timeline card: a child was discarded.
-worktree-marks-discarded = { $name } отброшен
+worktree-marks-discarded = { $name } удалён
 
 # A timeline card while a child is being discarded.
-worktree-marks-discarding = { $name } отбрасывается
+worktree-marks-discarding = { $name } удаляется
 
 # The action a Child worktree call attempted. $verb is the operation's verb, $name the worktree.
 # Same as English.
