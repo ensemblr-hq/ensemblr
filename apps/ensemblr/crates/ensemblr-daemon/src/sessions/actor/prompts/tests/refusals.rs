@@ -180,10 +180,11 @@ async fn a_refused_continue_at_reset_records_why() {
         .unwrap();
     journal.disconnect_plan_tool(true);
 
-    crate::sessions::continue_at_reset(shared, session, true)
-        .await
-        .unwrap();
-    assert!(feed.summary().continue_at.is_some());
+    let armed = crate::sessions::continue_at_reset(shared, session, true).await;
+    assert!(
+        matches!(&armed, Ok(Response::Session { summary }) if summary.continue_at.is_some()),
+        "{armed:?}"
+    );
     until(|| feed.summary().continue_at.is_none()).await;
 
     assert_eq!(said(shared, &feed).await, 1);
