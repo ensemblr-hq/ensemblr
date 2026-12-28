@@ -27,6 +27,7 @@ fn places(home: &Path) -> Places {
     Places {
         home: home.to_owned(),
         harness: Harness::ClaudeCode,
+        claude_home: None,
         codex_home: None,
         codex_state: None,
         pi_home: None,

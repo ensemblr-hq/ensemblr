@@ -598,6 +598,11 @@ fn reachable(
     ensemblr_sandbox::Places {
         home: shared.layout.home().to_owned(),
         harness: task.harness(),
+        claude_home: shared
+            .backend
+            .as_ref()
+            .and_then(|backend| backend.cli().config_directory())
+            .map(PathBuf::from),
         codex_home: shared
             .codex
             .as_ref()

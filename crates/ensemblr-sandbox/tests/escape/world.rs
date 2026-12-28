@@ -145,6 +145,7 @@ impl World {
         Places {
             home: self.home.clone(),
             harness: Harness::ClaudeCode,
+            claude_home: None,
             codex_home: None,
             codex_state: None,
             pi_home: None,

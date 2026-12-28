@@ -56,6 +56,7 @@ impl Fixture {
         Places {
             home: self.home.clone(),
             harness: Harness::ClaudeCode,
+            claude_home: None,
             codex_home: None,
             codex_state: None,
             pi_home: None,
@@ -782,5 +783,6 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
 }
 
 mod memory;
+mod moved;
 mod pi;
 mod read_only;

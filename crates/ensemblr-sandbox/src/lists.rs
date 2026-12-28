@@ -220,6 +220,10 @@ pub(crate) const SQLITE: &str = ".sqlite";
 /// log it finds beside one.
 pub(crate) const SQLITE_JOURNALS: &[&str] = &["-wal", "-shm", "-journal"];
 
+/// Where Claude Code keeps its state under the home directory, unless
+/// `CLAUDE_CONFIG_DIR` says otherwise.
+pub(crate) const CLAUDE_HOME: &str = ".claude";
+
 /// Where Codex keeps its state under the home directory, unless
 /// `CODEX_HOME` says otherwise.
 pub(crate) const CODEX_HOME: &str = ".codex";

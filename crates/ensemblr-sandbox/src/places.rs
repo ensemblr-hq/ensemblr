@@ -14,9 +14,15 @@ pub struct Places {
     /// (Claude Code's `~/.claude`, Codex's home or Pi's) and lets its hosts
     /// through, and nothing of the others' (ADR 0087, ADR 0089).
     pub harness: Harness,
+    /// Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, as the user's
+    /// login shell sets it. `None` means `~/.claude`. A Codex or Pi Task's
+    /// sandbox hides it; a relative path, or one that holds the home
+    /// directory, is ignored.
+    pub claude_home: Option<PathBuf>,
     /// Where Codex keeps its state: `CODEX_HOME`, as the user's login shell
-    /// sets it. `None` means `~/.codex`. Only a Codex Task reads it; a
-    /// relative path, or one that holds the home directory, is ignored.
+    /// sets it. `None` means `~/.codex`. A Codex Task's sandbox shows it;
+    /// every other Task's hides it. A relative path, or one that holds the
+    /// home directory, is ignored.
     pub codex_home: Option<PathBuf>,
     /// The directory of the Task's own where a Codex Task keeps its
     /// databases and logs (`sqlite_home` and `log_dir`) in place of those

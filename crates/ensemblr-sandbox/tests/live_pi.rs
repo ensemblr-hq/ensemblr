@@ -114,6 +114,7 @@ fn places(root: &Path, id: &str) -> Places {
     Places {
         home,
         harness: Harness::Pi,
+        claude_home: None,
         codex_home: None,
         codex_state: None,
         pi_home,

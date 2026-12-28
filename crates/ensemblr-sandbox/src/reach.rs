@@ -192,11 +192,7 @@ impl Reach {
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
         }
-        if places.harness != Harness::Pi {
-            // Wherever `PI_CODING_AGENT_DIR` put it.
-            let pi = builder.pi_home(places);
-            builder.show(&pi, Show::Omit);
-        }
+        builder.hide_other_homes(places);
         for private in &places.private {
             builder.show(private, Show::Omit);
         }

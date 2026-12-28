@@ -117,6 +117,7 @@ macro_rules! world {
 
 #[cfg(target_os = "macos")]
 mod keychain;
+mod moved;
 mod network;
 mod pi;
 mod read_only;
