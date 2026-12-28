@@ -24,6 +24,14 @@ ensemblr_base::id! {
 
 crate::id::as_string!(PromptId);
 
+ensemblr_base::id! {
+    /// The id a client picks for one click on Edit of a queued message, so
+    /// asking again after a lost answer is the same take. A UUID v7.
+    TakeId
+}
+
+crate::id::as_string!(TakeId);
+
 /// A message from the user.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {

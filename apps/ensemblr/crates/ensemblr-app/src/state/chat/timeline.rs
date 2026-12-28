@@ -231,11 +231,8 @@ pub(crate) struct SessionTimeline {
 pub(crate) struct Settled {
     /// Those the daemon has: recorded, or held in the queue. They go.
     pub(crate) gone: Vec<u64>,
-    /// Why the queue's row took a failed one's place, to say in a toast.
+    /// Why the queue's row has one the user sent, to say in a toast.
     pub(crate) said: Vec<String>,
-    /// Those the daemon let go of, neither queued nor recorded: their
-    /// messages go back to the composer.
-    pub(crate) back: Vec<u64>,
 }
 
 impl EventEmitter<Settled> for SessionTimeline {}

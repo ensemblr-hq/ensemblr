@@ -288,9 +288,9 @@ impl ComposerState {
     }
 
     /// Takes back `message`, which a composer since gone couldn't store for
-    /// `why`: into the field, unless nothing was pasted, and the strip says
-    /// why. A send of this composer's own stays on its way. `cx` is the
-    /// composer's.
+    /// `why`, or which it asked for to edit: into the field, unless it is
+    /// blank, and the strip says why, if there is something to say. A send of
+    /// this composer's own stays on its way. `cx` is the composer's.
     pub(crate) fn restore_unstored(
         &mut self,
         message: Message,
@@ -300,7 +300,9 @@ impl ComposerState {
         if !message.is_blank() {
             cx.emit(ComposerEvent::GiveBack(message));
         }
-        self.say(why, cx);
+        self.refusal = None;
+        self.problem = (!why.is_empty()).then(|| why.into());
+        cx.notify();
     }
 
     /// Takes the daemon's answer `stored` for the token or tray item `id`,

@@ -20,7 +20,8 @@
 //!   `branch`: Session branches (B); `naming`: names from the first
 //!   message (B);
 //! - `actor`: one task per running Session (B), with `approvals`, how it
-//!   answers permission requests and Questions, and `followup`, its queue;
+//!   answers permission requests and Questions, `followup`, its queue, and
+//!   `takes`, who has a message taken from it to edit;
 //!   `launch`: what its Harness starts with (B);
 //! - `feeds`: who is subscribed to a Session, how one at rest is put in the
 //!   hub, and how its feed follows the record;
@@ -60,6 +61,7 @@ mod open;
 mod opening;
 mod prompts;
 pub(crate) mod tabs;
+pub(crate) mod takes;
 mod timeline;
 mod titles;
 mod writer;
@@ -403,9 +405,11 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             (queue.as_slice(), prompt_ids.as_slice()),
             &base,
         ),
-        Request::TakeQueued { session, prompt_id } => {
-            followup::take_for_edit(shared, session, prompt_id)
-        }
+        Request::TakeQueued {
+            session,
+            prompt_id,
+            take,
+        } => takes::take(shared, session, prompt_id, take),
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         Request::SendQueued { session, prompt_id } => {
             followup::send_now(shared, session, prompt_id).await

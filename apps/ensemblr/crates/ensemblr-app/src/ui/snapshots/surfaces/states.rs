@@ -144,6 +144,7 @@ fn toasts() -> Vec<Surface> {
                 Notification::error(crate::strings::agent::failure(
                     &ensemblr_client::AgentFailure::PlanToolDisconnected {
                         session: ensemblr_core::SessionId::from_uuid(uuid::Uuid::nil()),
+                        held: true,
                     },
                 )),
             );

@@ -90,6 +90,7 @@ impl Actor {
                 Some(admitted) => self.send_claimed(id, continued_by, admitted).await,
                 None => Err(Failure::UpdateInProgress),
             };
+            self.say_undelivered(&result).await;
             if let Err(failure) = result {
                 tracing::warn!(session = %self.out.id, ?failure, "couldn't send a message that waited for a stopped run");
                 self.out.park();

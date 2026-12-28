@@ -34,7 +34,6 @@ impl SessionTimeline {
         self.revision += 1;
         self.settle_prompts(&entries);
         self.note_queued();
-        self.settle_lost();
         if opened && self.window.continues(&entries, earlier) {
             let before = self.window.rows().len();
             let ops = self.window.live(entries);

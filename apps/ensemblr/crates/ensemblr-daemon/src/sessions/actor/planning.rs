@@ -1,7 +1,9 @@
 //! Planning messages and the plan tool they need (ADR 0294): whether the
 //! Harness reaches it, and who holds a message refused without it.
 
+use ensemblr_core::followup::Disposition;
 use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_protocol::{AgentFailure, Failure, SessionState};
 
 use super::{Actor, followup};
@@ -19,10 +21,11 @@ impl Actor {
         .await
     }
 
-    /// The refusal of a planning message without the plan tool.
-    pub(super) fn plan_tool_disconnected(&self) -> Failure {
+    /// The refusal of a planning message without the plan tool, which is
+    /// `held` in the queue or stays with its sender.
+    pub(super) fn plan_tool_disconnected(&self, held: bool) -> Failure {
         let session = self.out.id;
-        Failure::Agent(AgentFailure::PlanToolDisconnected { session })
+        Failure::Agent(AgentFailure::PlanToolDisconnected { session, held })
     }
 
     /// Refuses `message`, sent as `prompt_id`, for want of the plan tool, and
@@ -39,14 +42,14 @@ impl Actor {
             Err(failure) => return failure,
         };
         if self.out.turn > 0 {
-            return self.plan_tool_disconnected();
+            return self.plan_tool_disconnected(queued);
         }
         if !queued && let Err(failure) = self.out.enqueue(message, prompt_id) {
             return failure;
         }
         self.out.park();
         self.apply(Change::State(SessionState::Idle)).await;
-        self.plan_tool_disconnected()
+        self.plan_tool_disconnected(true)
     }
 
     /// Whether the queue has a message under `prompt_id`.
@@ -65,7 +68,23 @@ impl Actor {
         if self.plan_tool_connected().await {
             Ok(())
         } else {
-            Err(self.plan_tool_disconnected())
+            Err(self.plan_tool_disconnected(false))
+        }
+    }
+
+    /// Records why a queued message with nobody waiting for its answer
+    /// wasn't delivered, when `result` is the plan tool's refusal: its row is
+    /// held, and only the timeline can say so.
+    pub(super) async fn say_undelivered(&mut self, result: &Result<Disposition, Failure>) {
+        if matches!(
+            result,
+            Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+        ) {
+            let entry = EntryKind::Notice {
+                notice: SessionNotice::PlanToolDisconnected,
+                detail: None,
+            };
+            self.out.record(entry, None).await;
         }
     }
 }

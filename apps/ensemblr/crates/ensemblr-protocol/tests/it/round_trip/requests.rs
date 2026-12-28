@@ -307,6 +307,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             Request::TakeQueued {
                 session: session(),
                 prompt_id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
+                take: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap(),
             },
             Request::ResumeQueue { session: session() },
             Request::SendQueued {

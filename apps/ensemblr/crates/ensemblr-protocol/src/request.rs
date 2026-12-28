@@ -6,7 +6,7 @@ use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -395,12 +395,16 @@ pub enum Request {
         /// an agent's follow-up), stays, after the client's.
         base: Vec<PromptId>,
     },
-    /// Atomically take a queued message back for editing → `TakenQueued`.
+    /// Take a queued message back for editing, in one step →
+    /// `TakenQueued`, which says who has it. Asking again under the same
+    /// `take` answers the same.
     TakeQueued {
         /// The Session.
         session: SessionId,
         /// The queued message's stable id.
         prompt_id: PromptId,
+        /// The client's id for this take, one per click.
+        take: TakeId,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {

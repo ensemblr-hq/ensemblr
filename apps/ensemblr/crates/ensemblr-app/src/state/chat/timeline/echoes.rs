@@ -79,36 +79,23 @@ impl SessionTimeline {
         self.hand_over();
     }
 
-    /// Lets go of each failed echo the queue holds: its row owns the message
-    /// now, and only why it waits is left to say.
+    /// Lets go of each echo whose message the queue's row has, saying why it
+    /// waits: one the daemon's refusal says it holds, and a failed one the
+    /// queue lists, whose answer was lost. The latter waits like any queued
+    /// message unless its row is held, and then nothing is said.
     fn hand_over(&mut self) {
-        let queued = self.queued_ids();
-        let settled = &mut self.settled;
-        self.echoes.retain(|echo| match &echo.state {
-            EchoState::Failed(why) if queued.contains(&echo.prompt_id) => {
-                settled.gone.push(echo.id);
-                settled.said.push(why.clone());
-                false
-            }
-            _ => true,
-        });
-    }
-
-    /// Settles the copies of messages taken to edit whose answer was lost,
-    /// on a view the daemon sent since: one the queue still holds goes, the
-    /// others go back to the composer. A recorded one is gone already.
-    pub(super) fn settle_lost(&mut self) {
-        let queued = self.queued_ids();
+        let queue = self.detail.iter().flat_map(|detail| &detail.queue);
+        let rows: Vec<_> = queue.map(|row| (row.prompt_id, row.parked)).collect();
         let settled = &mut self.settled;
         self.echoes.retain(|echo| {
-            if echo.state != EchoState::Lost {
-                return true;
-            }
-            if queued.contains(&echo.prompt_id) {
-                settled.gone.push(echo.id);
-            } else {
-                settled.back.push(echo.id);
-            }
+            let row = rows.iter().find(|(id, _)| *id == Some(echo.prompt_id));
+            let said = match (&echo.state, row) {
+                (EchoState::Held(why), _) | (EchoState::Failed(why), Some((_, true))) => Some(why),
+                (EchoState::Failed(_), Some((_, false))) => None,
+                _ => return true,
+            };
+            settled.gone.push(echo.id);
+            settled.said.extend(said.cloned());
             false
         });
     }

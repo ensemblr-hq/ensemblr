@@ -101,6 +101,7 @@ impl AppState {
             self.read_automation_host(slot, cx);
             self.refresh_web_host(slot, cx);
             self.finish_pending_moves(cx);
+            self.ask_takes_again(cx);
         }
         let reconnected = self
             .environments
@@ -185,6 +186,7 @@ impl AppState {
             self.read_automation_host(Slot::Own, cx);
             self.follow_updates(cx);
             self.finish_pending_moves(cx);
+            self.ask_takes_again(cx);
         } else if self.environments.own.connection != Connection::Ready {
             self.disconnect_updates(cx);
         }

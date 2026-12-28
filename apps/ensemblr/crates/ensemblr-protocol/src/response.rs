@@ -25,7 +25,9 @@ use crate::media::Media;
 use crate::moves::MoveResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
-use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
+use crate::session::{
+    DaemonMetrics, SessionSummary, SessionView, Taken, TimelinePage, TimelinePrompt,
+};
 use crate::settings::SettingsResponse;
 use crate::terminals::TerminalResponse;
 use crate::upload::UploadStarted;
@@ -38,10 +40,10 @@ pub enum Response {
     UpdateSnapshot(ensemblr_base::update::UpdateSnapshot),
     /// Disposition of an update installation request.
     UpdateRestart(ensemblr_base::update::UpdateRestart),
-    /// The queued message taken for editing, or none if it has already left.
+    /// Who has the queued message a client asked to edit.
     TakenQueued {
-        /// The whole message, including attachments and links.
-        message: Option<ensemblr_core::message::Message>,
+        /// Who.
+        taken: Taken,
     },
     /// It's done.
     Done,

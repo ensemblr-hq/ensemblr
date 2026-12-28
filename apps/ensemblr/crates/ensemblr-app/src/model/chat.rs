@@ -31,6 +31,7 @@ pub(crate) mod previews;
 pub(crate) mod sub_agent;
 pub(crate) mod summaries;
 pub(crate) mod tabs;
+pub(crate) mod take;
 pub(crate) mod timeline;
 
 use ensemblr_base::SpeechModelId;
@@ -217,6 +218,8 @@ pub(crate) struct ChatTabs {
     pub(crate) echoes: HashMap<TabKey, Vec<echo::Echo>>,
     /// The last echo's id.
     pub(crate) next_echo: u64,
+    /// The queued messages taken back to edit, their answers still out.
+    pub(crate) takes: Vec<take::Take>,
 }
 
 /// What the chat tab commands' availability depends on (`command::chat`).

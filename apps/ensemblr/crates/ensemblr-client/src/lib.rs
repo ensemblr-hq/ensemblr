@@ -104,7 +104,7 @@ pub use ensemblr_protocol::{
     ProjectInfo, PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage,
     Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
     SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
+    SlashCommandInfo, SourceRequest, Taken, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{

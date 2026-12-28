@@ -176,7 +176,11 @@ pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
 }
 
 /// Drops the Concierge claims of `session`'s `removed` rows (ADR 0256).
-fn drop_claims(shared: &Shared, session: SessionId, removed: impl IntoIterator<Item = PromptId>) {
+pub(super) fn drop_claims(
+    shared: &Shared,
+    session: SessionId,
+    removed: impl IntoIterator<Item = PromptId>,
+) {
     for prompt_id in removed {
         shared.control.bridge.started.release(session, prompt_id);
     }
@@ -347,36 +351,6 @@ fn reconciled(
     kept.into_iter().flatten().collect()
 }
 
-/// Takes `prompt_id` back from `session` in `shared`, publishing its removal.
-///
-/// # Errors
-/// Refuses a claimed queue, an unknown Session, or a store failure.
-pub(super) fn take_for_edit(
-    shared: &Arc<Shared>,
-    session: SessionId,
-    prompt_id: PromptId,
-) -> Result<Response, Failure> {
-    let feed = super::open_feed(shared, session)?;
-    let claimed = feed
-        .queue_claimed
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if *claimed {
-        return Err(Failure::TurnRunning);
-    }
-    let message = if recorded(shared, session, prompt_id)? {
-        None
-    } else {
-        queued_message(shared, session, prompt_id, true)?
-    };
-    if message.is_some() {
-        drop_claims(shared, session, vec![prompt_id]);
-    }
-    drop(claimed);
-    publish(shared, &feed);
-    Ok(Response::TakenQueued { message })
-}
-
 /// Sends the message queued as `prompt_id` as a Steer or a new turn.
 /// The actor consumes the row only after admission or recorded delivery.
 pub(super) async fn send_now(
@@ -425,39 +399,58 @@ pub(super) fn claim(
     Ok(Some((message, QueueClaim(Arc::clone(feed)))))
 }
 
-/// Reads the queued message named by `prompt_id`, optionally consuming that row.
+/// Reads the message queued as `prompt_id` in `session`, taking its row out
+/// if `consume`.
+///
+/// # Errors
+///
+/// A store failure.
 pub(super) fn queued_message(
     shared: &Shared,
     session: SessionId,
     prompt_id: PromptId,
     consume: bool,
 ) -> Result<Option<Message>, Failure> {
-    let mut message = None;
-    shared.state.store().local(|sql| {
-        let session = session.to_string();
-        let mut select = sql.prepare_cached(
-            "SELECT position, text, message FROM queued_messages WHERE session = ?1 ORDER BY position",
-        )?;
-        let rows = select.query_map([&session], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
-        })?;
-        for row in rows {
-            let (position, text, json) = row?;
-            let (queued, id) = message_of(text, json);
-            if id == Some(prompt_id) {
-                if consume {
-                    sql.execute(
-                        "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
-                        params![session, position],
-                    )?;
-                }
-                message = Some(queued);
-                break;
-            }
+    shared
+        .state
+        .store()
+        .local(|sql| row(sql, session, prompt_id, consume))
+        .map_err(|error| workspaces::internal(&error))
+}
+
+/// [`queued_message`] in the caller's transaction on `sql`.
+///
+/// # Errors
+///
+/// What reading or deleting the row failed with.
+pub(super) fn row(
+    sql: &Connection,
+    session: SessionId,
+    prompt_id: PromptId,
+    consume: bool,
+) -> Result<Option<Message>, StoreError> {
+    let session = session.to_string();
+    let mut select = sql.prepare_cached(
+        "SELECT position, text, message FROM queued_messages WHERE session = ?1 ORDER BY position",
+    )?;
+    let rows = select.query_map([&session], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    for row in rows {
+        let (position, text, json) = row?;
+        let (message, id) = message_of(text, json);
+        if id != Some(prompt_id) {
+            continue;
         }
-        Ok(())
-    }).map_err(|error| workspaces::internal(&error))?;
-    Ok(message)
+        if consume {
+            sql.execute(
+                "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
+                params![session, position],
+            )?;
+        }
+        return Ok(Some(message));
+    }
+    Ok(None)
 }
 
 /// Reads whether the prompt named by `prompt_id` is already durable in `session`.
@@ -474,7 +467,11 @@ pub(super) fn recorded(
 }
 
 /// Checks for the durable `prompt_id` in `session` using the caller's transaction.
-fn recorded_row(sql: &Connection, session: &str, prompt_id: PromptId) -> rusqlite::Result<bool> {
+pub(super) fn recorded_row(
+    sql: &Connection,
+    session: &str,
+    prompt_id: PromptId,
+) -> rusqlite::Result<bool> {
     sql.prepare_cached(
         "SELECT EXISTS(SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
          AND CASE WHEN json_valid(body) THEN json_extract(body, '$.kind.prompt_id') END = ?2)",
@@ -482,16 +479,27 @@ fn recorded_row(sql: &Connection, session: &str, prompt_id: PromptId) -> rusqlit
     .query_row(params![session, prompt_id.to_string()], |row| row.get(0))
 }
 
-/// `ResumeQueue`: lets the queue go, and starts its first message if no
-/// turn runs, starting the Session's Harness again if it must.
+/// `ResumeQueue`: lets `session`'s queue in `shared` go, and starts its first
+/// message if no turn runs, starting the Session's Harness again if it must.
+/// A Session that plans asks for its plan tool first, so the queue of one that
+/// can't stays held.
+///
+/// # Errors
+///
+/// A closed or unknown Session, a Harness that won't start, a disconnected
+/// plan tool, or a store failure.
 pub(super) async fn resume(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
     let feed = super::open_feed(shared, session)?;
-    set_parked(shared, Some(session), false)?;
     publish(shared, &feed);
     if feed.detail().queue.is_empty() {
         return Ok(Response::Done);
     }
     let commands = super::open::running(shared, session).await?;
+    if super::modes::plans(shared, session) {
+        super::command(session, &commands, |done| Command::CheckPlanTool { done }).await?;
+    }
+    set_parked(shared, Some(session), false)?;
+    publish(shared, &feed);
     let gone = Failure::SessionNotRunning { session };
     commands.send(Command::Drain).await.map_err(|_| gone)?;
     Ok(Response::Done)
