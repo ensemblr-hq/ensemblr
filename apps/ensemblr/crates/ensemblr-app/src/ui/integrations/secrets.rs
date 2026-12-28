@@ -168,6 +168,7 @@ impl AccountsPanel {
             .when(weak, |controls| {
                 controls.child(
                     Button::new("accept-weak-secret-store")
+                        .probe("accept-weak-secret-store")
                         .outline()
                         .dense()
                         .label(words::ACCEPT_WEAK)
@@ -303,7 +304,8 @@ fn identity_controls(
         )
         .child(
             crate::ui::destructive::quiet_ghost(
-                Button::new(SharedString::from(format!("infisical-remove-{id}"))),
+                Button::new(SharedString::from(format!("infisical-remove-{id}")))
+                    .probe("infisical-remove"),
                 cx,
             )
             .dense()

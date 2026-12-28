@@ -402,7 +402,7 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
             path: "group/sub/project".to_owned(),
         },
         SettingsRequest::GhAvatar {
-            owner: "theswisscheese".to_owned(),
+            owner: "octocat".to_owned(),
         },
         SettingsRequest::ReadRepoSettings {
             project: project(),

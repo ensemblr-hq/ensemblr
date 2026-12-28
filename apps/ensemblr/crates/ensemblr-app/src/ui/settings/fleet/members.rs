@@ -3,6 +3,7 @@
 
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::{Dense as _, heading};
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{disclosure, group, note};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -37,6 +38,7 @@ impl FleetSection {
             .icon(IconName::Ellipsis)
             .tip(words::MORE)
             .disabled(busy)
+            .probe("fleet-member-more")
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let (app, name, added) = (app.clone(), name.clone(), added.clone());
                 let remove =

@@ -13,7 +13,7 @@ use crate::state::app::{AppState, Feed};
 use crate::state::prefs::Prefs;
 
 /// Session `n` of the Agents scene.
-pub(super) fn agent_id(n: u128) -> SessionId {
+pub(in crate::ui::snapshots) fn agent_id(n: u128) -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(
         0x0194_0000_0000_7000_8000_0000_0000_0a00 + n,
     ))
@@ -52,7 +52,7 @@ pub(super) fn agent(
 /// The selected Workspace's Orchestrator, its Manager with two Leaves and a
 /// third that closed, a second chat, and a second Orchestrator with a
 /// Manager of its own, its tree in another hue; the Manager's tab is open.
-pub(super) fn agents_app() -> AppState {
+pub(in crate::ui::snapshots) fn agents_app() -> AppState {
     let mut app = fixtures::idle_selected();
     let sessions = vec![
         agent(
@@ -177,7 +177,7 @@ pub(super) fn agents_empty(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyV
 }
 
 /// Child worktree `n` of the selected Workspace in the worktree scenes.
-pub(super) fn child_id(n: u128) -> ensemblr_core::WorktreeId {
+pub(in crate::ui::snapshots) fn child_id(n: u128) -> ensemblr_core::WorktreeId {
     ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(
         0x0194_0000_0000_7000_8000_0000_0000_0b00 + n,
     ))
@@ -187,7 +187,7 @@ pub(super) fn child_id(n: u128) -> ensemblr_core::WorktreeId {
 /// ahead and files uncommitted, one that conflicted, and one merged whose
 /// closed Session is still listed.
 #[expect(clippy::unwrap_used, reason = "fixture names and ids are valid")]
-pub(super) fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
+pub(in crate::ui::snapshots) fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
     use ensemblr_core::{BranchName, WorktreeName, WorktreeState};
     let child = |n: u128, name: &str, state| ensemblr_client::WorktreeSummary {
         id: child_id(n),
@@ -234,13 +234,13 @@ pub(super) fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
 /// the Orchestrator in the root, its Manager in a child, a Leaf of that
 /// Manager back in the root, another chat in the second child and a closed
 /// one in the merged child.
-pub(super) fn agents_worktrees_app() -> AppState {
+pub(in crate::ui::snapshots) fn agents_worktrees_app() -> AppState {
     agents_worktrees_placed(child_worktrees(), &[(2, 1), (3, 1), (6, 2), (5, 3)])
 }
 
 /// The Agents scene with `children` on the Workspace and each `(session,
 /// child)` of `places` running in its child.
-pub(super) fn agents_worktrees_placed(
+pub(in crate::ui::snapshots) fn agents_worktrees_placed(
     children: Vec<ensemblr_client::WorktreeSummary>,
     places: &[(u128, u128)],
 ) -> AppState {
@@ -286,7 +286,7 @@ pub(super) fn agents_worktree_one(chrome: Chrome, w: &mut Window, cx: &mut App) 
 
 /// The Agents tab over `app`, the models named, a refused merge back on the
 /// second child and the closed agents shown as `show_closed` says.
-pub(super) fn agents_worktrees_window(
+pub(in crate::ui::snapshots) fn agents_worktrees_window(
     app: AppState,
     show_closed: bool,
     chrome: Chrome,

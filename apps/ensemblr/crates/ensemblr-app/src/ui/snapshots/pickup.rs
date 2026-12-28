@@ -1,6 +1,8 @@
 //! Repository → Scripts' Issue pickup section and its dialogs (ADR 0275),
 //! scrolled to the section.
 
+pub(super) mod kaneo;
+
 use std::path::PathBuf;
 
 use ensemblr_client::settings::RepoSettingsView;

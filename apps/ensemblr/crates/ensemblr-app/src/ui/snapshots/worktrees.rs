@@ -5,6 +5,7 @@
 //! `timeline-worktree-cards` (the cut, the merge, a refused merge and the
 //! discard as ledger lines).
 
+use ensemblr_client::ClientError;
 use ensemblr_client::{
     SessionDetail, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent, WorktreeSummary,
 };
@@ -112,12 +113,31 @@ fn crowded_with_children() -> AppState {
     app
 }
 
-/// The Main window on `app`.
-fn window_on(app: AppState, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The Main window on `app`, drawn with `chrome` in `window` through `cx`.
+/// Returns the view.
+pub(super) fn window_on(
+    app: AppState,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
     cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
         .into()
+}
+
+/// The Main window of an app that failed to reach its daemon with `error`,
+/// drawn with `chrome` in `window` through `cx`. Returns the view.
+pub(super) fn failed_window(
+    error: ClientError,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(error));
+    window_on(app, chrome, window, cx)
 }
 
 /// The sidebar's rows with the count of live children.
@@ -203,14 +223,29 @@ fn result(output: &serde_json::Value, failed: bool) -> TimelineEntry {
     )
 }
 
+/// The daemon's answer to a merge that would conflict, as the agent gets it:
+/// the envelope's words and the refusal's data. Returns the answer.
+fn refused_merge() -> serde_json::Value {
+    let files = ["docs/login.md", "docs/index.md"];
+    json!({
+        "ok": false,
+        "code": "conflict",
+        "error": "Merging would conflict in: docs/login.md, docs/index.md. Nothing changed. \
+                  Ask the child's agent to merge the root branch into its own branch and resolve \
+                  these files (send it a follow-up with `mcp__ensemblr__ensemblr_send_follow_up`), \
+                  then merge again.",
+        "refusal": {"code": "conflicts", "files": files},
+    })
+}
+
 /// A turn's rows: the prompt, then the four worktree calls.
 fn card_rows() -> Vec<crate::model::chat::timeline::Row> {
-    let merge = |seq, output: serde_json::Value, failed| {
+    let merge = |seq, worktree: &str, output: serde_json::Value, failed| {
         tool_call(
             seq,
             1,
             "mcp__ensemblr__ensemblr_merge_worktree",
-            json!({"worktreeId": "auth"}),
+            json!({"worktreeId": worktree}),
             &[result(&output, failed)],
         )
     };
@@ -237,21 +272,22 @@ fn card_rows() -> Vec<crate::model::chat::timeline::Row> {
         ),
         merge(
             4,
-            json!({"worktree": "Auth", "rootBranch": "you/fix-the-login-redirect", "filesChanged": 4}),
+            "Auth",
+            json!({"name": "Auth", "rootBranch": "you/fix-the-login-redirect", "filesChanged": 4}),
             false,
         ),
-        merge(
-            5,
-            json!({"worktree": "Docs", "code": "conflicts", "files": ["docs/login.md", "docs/index.md"]}),
-            true,
-        ),
+        merge(5, "Docs", refused_merge(), true),
         tool_call(
             6,
             1,
             "mcp__ensemblr__ensemblr_discard_worktree",
-            json!({"worktreeId": "docs"}),
+            json!({"worktreeId": "Docs"}),
             &[result(
-                &json!({"worktree": "Docs", "snapshotRef": "refs/ensemblr/discarded/docs"}),
+                &json!({
+                    "name": "Docs",
+                    "snapshotRef":
+                        "refs/ensemblr/worktrees/01970000-0000-7000-8000-00000000d0c5",
+                }),
                 false,
             )],
         ),

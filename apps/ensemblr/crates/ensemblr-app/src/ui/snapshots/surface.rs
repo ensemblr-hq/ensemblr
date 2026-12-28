@@ -325,6 +325,24 @@ impl<'a> Driver<'a> {
         self.wheel(at, px(-by));
     }
 
+    /// Scrolls down by `by` px at `x`, `y` px from the top left corner of the
+    /// control probed as `name`: a submenu beside it, which has no probe.
+    pub(super) fn scroll_beside(&mut self, name: &str, x: f32, y: f32, by: f32) {
+        let at = self.find(name).origin + Point::new(px(x), px(y));
+        self.changing(&format!("the wheel beside {name:?}"), |driver| {
+            driver.wheel(at, px(-by));
+        });
+    }
+
+    /// Moves the pointer to `x`, `y` px from the top left corner of the
+    /// control probed as `name`: a submenu's row beside it, to open the next.
+    pub(super) fn hover_beside(&mut self, name: &str, x: f32, y: f32) {
+        let at = self.find(name).origin + Point::new(px(x), px(y));
+        self.changing(&format!("the pointer beside {name:?}"), |driver| {
+            driver.move_to(at);
+        });
+    }
+
     /// Turns the wheel over `area` by its own height, toward its top.
     fn page_up(&mut self, area: Bounds<Pixels>) {
         let at = area.center();
@@ -403,6 +421,24 @@ impl<'a> Driver<'a> {
         self.move_to(at);
         self.changing(&format!("a press held on {name:?}"), |driver| {
             driver.down(at, MouseButton::Left);
+        });
+    }
+
+    /// Moves the pointer `x`, `y` px from the top left corner of the control
+    /// probed as `name` with the link key held, so a terminal underlines the
+    /// link there.
+    pub(super) fn hover_link(&mut self, name: &str, x: f32, y: f32) {
+        let at = self.find(name).origin + Point::new(px(x), px(y));
+        self.changing(&format!("the pointer on a link in {name:?}"), |driver| {
+            driver.dispatch(MouseMoveEvent {
+                position: at,
+                pressed_button: None,
+                modifiers: Modifiers {
+                    platform: cfg!(target_os = "macos"),
+                    control: !cfg!(target_os = "macos"),
+                    ..Modifiers::default()
+                },
+            });
         });
     }
 

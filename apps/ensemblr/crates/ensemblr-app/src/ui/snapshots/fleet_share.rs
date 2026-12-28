@@ -113,7 +113,7 @@ fn integrations(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// Returns a repository's Secrets pane with a shared and two marked rows,
 /// drawn with `chrome` in `window` and built with `cx`.
-fn rows(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn rows(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     framed(Pane::RepoSecrets, Some(project_id(2)), chrome, window, cx)
 }
 

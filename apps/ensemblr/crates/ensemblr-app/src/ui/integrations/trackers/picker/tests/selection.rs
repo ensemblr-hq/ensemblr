@@ -21,7 +21,7 @@ fn issues_taken_by(taker: ensemblr_core::ProjectId) -> Vec<TrackerIssue> {
         .to_vec()
 }
 
-/// The picker over `state`, `BigTasty` answered by `fake`, showing the clone
+/// The picker over `state`, `Tower` answered by `fake`, showing the clone
 /// `listed` with its second issue picked. Returns the window, the app, the
 /// picker, the key picked and the client's runtime.
 fn second_issue_picked<'a>(
@@ -36,7 +36,7 @@ fn second_issue_picked<'a>(
     ensemblr_core::integrations::TrackerKey,
     tokio::runtime::Runtime,
 ) {
-    use crate::state::fake_daemon::cloning::with_big_tasty;
+    use crate::state::fake_daemon::cloning::with_tower;
     use gpui::AppContext as _;
 
     cx.update(|cx| {
@@ -44,7 +44,7 @@ fn second_issue_picked<'a>(
         ensemblr_ui::theme::init(cx);
         cx.set_reduce_motion(true);
     });
-    let (state, runtime) = with_big_tasty(state, fake, cx);
+    let (state, runtime) = with_tower(state, fake, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
@@ -92,11 +92,11 @@ pub(super) fn drop_studio(
     window.run_until_parked();
 }
 
-/// Presses Create on `BigTasty` for the picker's issue, through `window`.
-fn create_on_big_tasty(picker: &Entity<IssuePicker>, window: &mut VisualTestContext) {
-    let big_tasty = crate::state::fake_daemon::cloning::big_tasty_env();
+/// Presses Create on `Tower` for the picker's issue, through `window`.
+fn create_on_tower(picker: &Entity<IssuePicker>, window: &mut VisualTestContext) {
+    let tower = crate::state::fake_daemon::cloning::tower_env();
     window.update(|window, cx| {
-        picker.update(cx, |picker, cx| picker.choose_machine(big_tasty, cx));
+        picker.update(cx, |picker, cx| picker.choose_machine(tower, cx));
         ensemblr_ui::dialog::submit(window, cx);
     });
 }
@@ -110,7 +110,7 @@ pub(super) fn wait_for_refusal(picker: &Entity<IssuePicker>, window: &mut Visual
 }
 
 /// The picker on Studio's clone, its second row picked and refused on
-/// `BigTasty`, which `fake` answers, after Studio has dropped off the network.
+/// `Tower`, which `fake` answers, after Studio has dropped off the network.
 /// Returns the window, the picker, the key picked and the client's runtime.
 fn refused_on_a_listing_that_then_drops<'a>(
     fake: &FakeDaemon,
@@ -123,7 +123,7 @@ fn refused_on_a_listing_that_then_drops<'a>(
 ) {
     let (window, app, picker, key, runtime) =
         second_issue_picked(fake, listed_on_studio(), project_id(101), cx);
-    create_on_big_tasty(&picker, window);
+    create_on_tower(&picker, window);
     wait_for_refusal(&picker, window);
     drop_studio(&app, window);
     (window, picker, key, runtime)
@@ -131,10 +131,10 @@ fn refused_on_a_listing_that_then_drops<'a>(
 
 #[gpui::test]
 fn the_picked_issue_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower};
     use crate::ui::create_from::testing::relist;
 
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
@@ -151,11 +151,11 @@ fn the_picked_issue_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_picked_issue_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower};
     use crate::ui::create_from::testing::relist;
     use gpui_component::WindowExt as _;
 
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
@@ -166,9 +166,9 @@ fn a_picked_issue_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut
 
     relist(&app, kept.clone(), window);
     relist(&app, kept, window);
-    let big_tasty_env = crate::state::fake_daemon::cloning::big_tasty_env();
+    let tower_env = crate::state::fake_daemon::cloning::tower_env();
     window.update(|_, cx| {
-        picker.update(cx, |picker, cx| picker.choose_machine(big_tasty_env, cx));
+        picker.update(cx, |picker, cx| picker.choose_machine(tower_env, cx));
     });
     window.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
     window.run_until_parked();
@@ -189,10 +189,10 @@ fn a_picked_issue_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut
 
 #[gpui::test]
 fn the_picked_issue_outlives_a_drop_of_the_only_listing(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower};
     use crate::ui::create_from::testing::reconnect_studio;
 
-    let fake = big_tasty(Clones::default());
+    let fake = tower(Clones::default());
     let (window, app, picker, key, _runtime) =
         second_issue_picked(&fake, listed_on_studio(), project_id(101), cx);
 
@@ -208,13 +208,13 @@ fn the_picked_issue_outlives_a_drop_of_the_only_listing(cx: &mut TestAppContext)
 #[gpui::test]
 fn an_issue_reassigned_away_from_me_is_said_once_and_enter_does_nothing(cx: &mut TestAppContext) {
     use crate::model::trackers::AssigneeFilter;
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone};
+    use crate::state::fake_daemon::cloning::{Clones, held_clone, tower};
     use crate::ui::create_from::testing::relist;
     use ensemblr_core::integrations::Person;
     use gpui_component::WindowExt as _;
 
     let (release, clones) = held_clone();
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..clones
     });
@@ -241,7 +241,7 @@ fn an_issue_reassigned_away_from_me_is_said_once_and_enter_does_nothing(cx: &mut
             picker.selected.clone()
         })
     });
-    create_on_big_tasty(&picker, window);
+    create_on_tower(&picker, window);
     crate::state::fake_daemon::wait_until(window, |_| !fake.requests("clone_project").is_empty());
 
     for issue in &mut issues {
@@ -269,10 +269,10 @@ fn an_issue_reassigned_away_from_me_is_said_once_and_enter_does_nothing(cx: &mut
 
 #[gpui::test]
 fn a_new_first_issue_leaves_the_picked_issue(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower};
     use crate::ui::create_from::testing::{linear_issue, relist};
 
-    let fake = big_tasty(Clones::default());
+    let fake = tower(Clones::default());
     let state = crate::state::app::AppState::two_environments().with_backlog_in(
         ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1)),
         issues_taken_by(project_id(1)),

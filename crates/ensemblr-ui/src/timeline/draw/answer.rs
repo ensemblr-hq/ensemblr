@@ -16,6 +16,7 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use super::{Column, ROW_GROUP, frame, text};
 use crate::menu::{Menu, Row};
 use crate::parts::Dense as _;
+use crate::probe::Probe as _;
 use crate::timeline::actions::TextPart;
 use crate::timeline::model::{Answer, Id, Printed};
 use crate::timeline::words;
@@ -72,6 +73,7 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
     let plain = column.actions.copy_plain.clone().map(|copy_plain| {
         let id = id.clone();
         Button::new(frame::element_id("copy-more", &id))
+            .probe("copy-more")
             .ghost()
             .dense()
             .icon(IconName::ChevronDown)

@@ -63,9 +63,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// Returns the scene's GitHub issue `number` called `title` at `priority`,
-/// which Project 1 takes; Sam has the even ones.
-fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
+/// Returns the scene's GitHub issue `number` called `title`, which Project 1
+/// takes. Like every one the daemon lists, it has no priority and no assignee.
+fn issue(number: u64, title: &str) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Github {
             repo: "ensemblr-hq/ensemblr".to_owned(),
@@ -73,17 +73,13 @@ fn issue(number: u64, title: &str, priority: u8) -> TrackerIssue {
         },
         title: title.to_owned(),
         url: format!("https://github.com/ensemblr-hq/ensemblr/issues/{number}"),
-        priority,
-        assignee: number.is_multiple_of(2).then(|| Person {
-            id: "sam".to_owned(),
-            name: "Sam Rivera".to_owned(),
-        }),
         updated_at: format!("2026-10-{:02}T09:30:00Z", 20 + number.min(7)),
         ..github_issue(number, project_id(1))
     }
 }
 
-/// Linear issue `ENG-<n>`-style of team `key`, taken by Project 1.
+/// Returns Linear issue `<key>-<n>` of team `key`, called `title` at
+/// `priority` and taken by Project 1; Sam has the even ones.
 fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Linear {
@@ -104,7 +100,10 @@ fn linear(n: u32, key: &str, title: &str, priority: u8) -> TrackerIssue {
         priority,
         state: IssueState::Unstarted,
         state_name: String::new(),
-        assignee: None,
+        assignee: n.is_multiple_of(2).then(|| Person {
+            id: "sam".to_owned(),
+            name: "Sam Rivera".to_owned(),
+        }),
         viewer: None,
         owner: Some("Acme".to_owned().into()),
         account: None,
@@ -126,25 +125,25 @@ struct Held {
     problem: SourceProblem,
 }
 
-/// GitLab issue `iid` of `gitlab.com/ensemblr-hq/ensemblr`, taken by
-/// Project 1; its identifier reads `#iid`.
-fn gitlab_issue(iid: u64, title: &str, priority: u8) -> TrackerIssue {
+/// Returns GitLab issue `iid` of `gitlab.com/ensemblr-hq/ensemblr`, called
+/// `title` and taken by Project 1; its identifier reads `#iid`.
+fn gitlab_issue(iid: u64, title: &str) -> TrackerIssue {
     TrackerIssue {
         key: TrackerKey::Gitlab {
             repo: "gitlab.com/ensemblr-hq/ensemblr".to_owned(),
             iid,
         },
         url: format!("https://gitlab.com/ensemblr-hq/ensemblr/-/issues/{iid}"),
-        ..issue(iid, title, priority)
+        ..issue(iid, title)
     }
 }
 
 /// The three GitLab issues the GitLab Backlog scenes hold.
 fn gitlab_issues() -> Vec<TrackerIssue> {
     vec![
-        gitlab_issue(12, "Package the AppImage for aarch64", 1),
-        gitlab_issue(27, "Keep the Board responsive with 500 issues", 2),
-        gitlab_issue(41, "Show the pipeline of a merge request", 0),
+        gitlab_issue(12, "Package the AppImage for aarch64"),
+        gitlab_issue(27, "Keep the Board responsive with 500 issues"),
+        gitlab_issue(41, "Show the pipeline of a merge request"),
     ]
 }
 
@@ -184,9 +183,9 @@ fn gitlab_issues_off(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -
 /// The three GitHub issues every Backlog scene starts from.
 fn github_issues() -> Vec<TrackerIssue> {
     vec![
-        issue(312, "Finish the NixOS package and module", 1),
-        issue(327, "Keep the Board responsive with 500 issues", 2),
-        issue(341, "Polish the issue attachment in the first draft", 0),
+        issue(312, "Finish the NixOS package and module"),
+        issue(327, "Keep the Board responsive with 500 issues"),
+        issue(341, "Polish the issue attachment in the first draft"),
     ]
 }
 

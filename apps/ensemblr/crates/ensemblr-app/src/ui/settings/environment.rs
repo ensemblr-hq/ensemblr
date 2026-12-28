@@ -418,6 +418,7 @@ impl EnvironmentPane {
     /// The documented variables, behind their disclosure.
     fn documented(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let toggle = Button::new("env-documented")
+            .probe("env-documented")
             .ghost()
             .dense()
             .icon(if self.documented {

@@ -39,7 +39,9 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-fn integrations(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// Settings' Integrations pane with a detected link, drawn with `chrome` in
+/// `window` through `cx`. Returns the view.
+pub(super) fn integrations(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     framed(
         Pane::Integrations,
         None,

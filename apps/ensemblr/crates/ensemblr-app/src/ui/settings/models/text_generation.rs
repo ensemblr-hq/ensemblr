@@ -15,6 +15,7 @@ use ensemblr_ui::language::FollowsLanguage as _;
 use ensemblr_ui::model_picker::{ModelPicker, OnPick, Pick, PickerData, PickerHarness};
 use ensemblr_ui::model_trigger::{model_trigger, trigger_label};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::section;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -222,6 +223,7 @@ impl ModelsPane {
             shown.map(|entry| mark(entry.harness)),
             label,
         )
+        .probe("text-generation-picker-button")
         .tip(words::PICK_MODEL);
         let popover = ensemblr_ui::chrome::overlay(Popover::new("text-generation-picker"), cx)
             .anchor(Anchor::TopRight)

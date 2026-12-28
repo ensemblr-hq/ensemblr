@@ -21,7 +21,7 @@ use super::elsewhere::{dialog_over, disconnect_studio, env, here, there, two_mac
 use crate::model::create_from::{IssueOrganization, IssueProject, Tab};
 use crate::model::workspaces::testing::project_id;
 use crate::state::app::AppState;
-use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone, with_big_tasty};
+use crate::state::fake_daemon::cloning::{Clones, held_clone, tower, with_tower};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_closed, wait_until};
 
 /// Turns motion on in `window`, so a closing dialog stays for its exit fade.
@@ -39,7 +39,7 @@ fn settle(window: &mut VisualTestContext) {
     window.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// Waits until `app` holds the clone `BigTasty` was asked for.
+/// Waits until `app` holds the clone `Tower` was asked for.
 fn wait_for_clone(app: &Entity<AppState>, window: &mut VisualTestContext) {
     wait_until(window, |cx| {
         app.read_with(cx, |app, _| {
@@ -51,8 +51,8 @@ fn wait_for_clone(app: &Entity<AppState>, window: &mut VisualTestContext) {
 #[gpui::test]
 fn escape_during_the_clone_never_creates_while_the_dialog_fades(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -71,9 +71,9 @@ fn escape_during_the_clone_never_creates_while_the_dialog_fades(cx: &mut TestApp
 #[gpui::test]
 fn a_destination_removed_during_the_clone_gets_no_create(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
+    let fake = tower(clones);
     let own = FakeDaemon::start(|_| done());
-    let (state, runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (state, runtime) = with_tower(two_machines(), &fake, cx);
     let client = runtime
         .block_on(Client::connect(own.socket(), "own"))
         .expect("the fake answers");
@@ -98,8 +98,8 @@ fn a_destination_removed_during_the_clone_gets_no_create(cx: &mut TestAppContext
 #[gpui::test]
 fn a_finished_create_closes_its_own_dialog_and_not_one_above_it(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -138,8 +138,8 @@ fn a_finished_create_closes_its_own_dialog_and_not_one_above_it(cx: &mut TestApp
 #[gpui::test]
 fn the_list_holds_still_while_a_workspace_is_being_made(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -176,8 +176,8 @@ fn the_list_holds_still_while_a_workspace_is_being_made(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_listing_machine_that_drops_out_lists_a_connected_copy(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     disconnect_studio(&app, window);
 
@@ -193,10 +193,10 @@ fn a_listing_machine_that_drops_out_lists_a_connected_copy(cx: &mut TestAppConte
 
 #[gpui::test]
 fn an_issue_the_destination_is_not_signed_in_for_clones_nothing(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
+    let fake = tower(Clones::default());
     let issue = linear_issue(7, ("org-other", "Other"), None, (project_id(1), 7));
     let state = AppState::two_environments().with_backlog_in(env(1), vec![issue]);
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, _, dialog) = dialog_over(cx, state, here());
 
     create_on(&dialog, 3, window);
@@ -212,8 +212,8 @@ fn an_issue_the_destination_is_not_signed_in_for_clones_nothing(cx: &mut TestApp
 
 #[gpui::test]
 fn a_listing_machine_that_drops_after_the_pick_lists_a_connected_copy(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| dialog.choose_machine(env(3), cx));
@@ -229,11 +229,11 @@ fn a_listing_machine_that_drops_after_the_pick_lists_a_connected_copy(cx: &mut T
 
 #[gpui::test]
 fn a_failure_stays_when_the_listing_machine_drops(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -254,14 +254,14 @@ fn a_failure_stays_when_the_listing_machine_drops(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failure_whose_issue_left_the_list_is_said_in_a_toast(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..clones
     });
     let issues =
         [40, 41].map(|number| linear_issue(number, ("org-acme", "Acme"), None, (project_id(1), 7)));
     let state = AppState::two_environments().with_backlog_in(env(1), issues.to_vec());
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     create_on(&dialog, 3, window);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
@@ -286,17 +286,17 @@ fn a_failure_whose_issue_left_the_list_is_said_in_a_toast(cx: &mut TestAppContex
 #[gpui::test]
 fn the_filters_keep_their_choice_while_a_workspace_is_being_made(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let acme = linear_issue(40, ("org-acme", "Acme"), Some("Helix"), (project_id(1), 7));
+    let fake = tower(clones);
+    let acme = linear_issue(40, ("org-acme", "Acme"), Some("Nimbus"), (project_id(1), 7));
     let other = linear_issue(41, ("org-other", "Other"), None, (project_id(1), 7));
     let state = AppState::two_environments().with_backlog_in(env(1), vec![acme, other.clone()]);
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     let organization = IssueOrganization::linear("org-acme");
     window.update(|_, cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.filter(IssueFilter::Organization(Some(organization.clone())), cx);
-            let project = IssueProject::linear("org-acme", "Helix");
+            let project = IssueProject::linear("org-acme", "Nimbus");
             dialog.filter(IssueFilter::Project(Some(project)), cx);
         });
     });
@@ -319,8 +319,8 @@ fn the_filters_keep_their_choice_while_a_workspace_is_being_made(cx: &mut TestAp
 
 #[gpui::test]
 fn a_picked_machine_that_is_removed_keeps_the_picker(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     window.update(|_, cx| app.update(cx, |app, cx| app.remove_environment(0, cx)));
     window.update(|_, cx| {
@@ -363,8 +363,8 @@ fn a_failure_too_long_for_its_row_is_said_under_the_list(cx: &mut TestAppContext
 #[gpui::test]
 fn cancel_during_the_clone_never_creates(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (state, _runtime) = with_big_tasty(two_machines(), &fake, cx);
+    let fake = tower(clones);
+    let (state, _runtime) = with_tower(two_machines(), &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     on_branches(&dialog, window);
     create_on(&dialog, 3, window);
@@ -384,7 +384,7 @@ fn cancel_during_the_clone_never_creates(cx: &mut TestAppContext) {
 
 /// The dialog on Studio's clone listing issues 40 and 41, on Issues, with the
 /// second row picked, and its app and window. The create it starts on
-/// `BigTasty`, which `fake` answers, is refused or held as `fake` says.
+/// `Tower`, which `fake` answers, is refused or held as `fake` says.
 fn creating_the_second_studio_issue<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
@@ -396,7 +396,7 @@ fn creating_the_second_studio_issue<'a>(
     tokio::runtime::Runtime,
 ) {
     let state = AppState::two_environments().with_backlog_in(env(2), issues_taken_by(there()));
-    let (state, runtime) = with_big_tasty(state, fake, cx);
+    let (state, runtime) = with_tower(state, fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
     let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
@@ -436,7 +436,7 @@ fn picked(
 
 #[gpui::test]
 fn the_picked_row_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
@@ -453,7 +453,7 @@ fn the_picked_row_outlives_a_drop_after_a_failed_create(cx: &mut TestAppContext)
 #[gpui::test]
 fn the_picked_row_outlives_a_drop_during_the_create(cx: &mut TestAppContext) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..clones
     });
@@ -474,7 +474,7 @@ fn the_picked_row_outlives_a_drop_during_the_create(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
@@ -500,9 +500,9 @@ fn a_failed_row_gone_after_a_drop_is_said_once_and_enter_does_nothing(cx: &mut T
 
 #[gpui::test]
 fn the_picked_row_outlives_a_drop_of_the_only_listing(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
+    let fake = tower(Clones::default());
     let state = AppState::two_environments().with_backlog_in(env(2), issues_taken_by(there()));
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, there());
     window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
     let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());
@@ -519,13 +519,13 @@ fn a_failed_row_that_leaves_the_search_is_said_once_and_enter_does_nothing(
     cx: &mut TestAppContext,
 ) {
     let (release, clones) = held_clone();
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..clones
     });
     let mut issues = issues_taken_by(here());
     let state = AppState::two_environments().with_backlog_in(env(1), issues.clone());
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     window.simulate_input("issue");
     window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
@@ -554,9 +554,9 @@ fn a_failed_row_that_leaves_the_search_is_said_once_and_enter_does_nothing(
 
 #[gpui::test]
 fn a_new_first_issue_leaves_the_picked_row(cx: &mut TestAppContext) {
-    let fake = big_tasty(Clones::default());
+    let fake = tower(Clones::default());
     let state = AppState::two_environments().with_backlog_in(env(1), issues_taken_by(here()));
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (window, app, dialog) = dialog_over(cx, state, here());
     window.update(|_, cx| dialog.update(cx, |dialog, cx| dialog.step(1, cx)));
     let key = dialog.read_with(window, |dialog, _| dialog.rows[1].key.clone());

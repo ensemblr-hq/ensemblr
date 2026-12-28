@@ -183,7 +183,7 @@ pub(crate) fn failed_last() -> Vec<Row> {
             json!({"command": "just mac-check"}),
             (
                 6_400,
-                "ssh: connect to host 10.24.24.6 port 22: Connection refused",
+                "ssh: connect to host 192.0.2.10 port 22: Connection refused",
                 true,
             ),
         ),

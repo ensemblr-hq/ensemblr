@@ -7,6 +7,7 @@ use std::rc::Rc;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::dialog::{self, Question};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -83,6 +84,7 @@ fn delete(
     let button = crate::ui::destructive::tinted(
         Button::new("history-delete-selected")
             .debug_selector(|| "history-delete-selected".to_owned())
+            .probe("history-delete-selected")
             .dense()
             .label(label.clone()),
         cx,

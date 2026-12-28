@@ -710,15 +710,15 @@ mod tests {
     /// anything is cloned to it.
     #[gpui::test]
     fn a_switch_to_a_machine_not_signed_in_clones_nothing(cx: &mut gpui::TestAppContext) {
-        use crate::state::fake_daemon::cloning::{Clones, big_tasty, with_big_tasty};
+        use crate::state::fake_daemon::cloning::{Clones, tower, with_tower};
         use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
         use crate::ui::create_from::testing::linear_issue;
         use ensemblr_client::{Client, NewWorkspace};
         use ensemblr_core::integrations::LinearAccountId;
 
-        let fake = big_tasty(Clones::default());
+        let fake = tower(Clones::default());
         let own = FakeDaemon::start(|_| done());
-        let (state, runtime) = with_big_tasty(AppState::two_environments(), &fake, cx);
+        let (state, runtime) = with_tower(AppState::two_environments(), &fake, cx);
         let client = runtime
             .block_on(Client::connect(own.socket(), "switch tests"))
             .expect("the fake answers");

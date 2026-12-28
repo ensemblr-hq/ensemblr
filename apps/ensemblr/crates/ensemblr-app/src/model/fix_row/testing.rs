@@ -69,7 +69,7 @@ pub(crate) fn claude_install() -> Fix {
             step(
                 Way::Vendor,
                 "curl -fsSL https://claude.ai/install.sh | bash",
-                "Anthropic",
+                "Anthropic's installer",
             ),
             step(Way::Homebrew, "brew install --cask claude-code", "Homebrew"),
         ],
@@ -93,7 +93,7 @@ pub(crate) fn codex_install() -> Fix {
         ways: vec![step(
             Way::Vendor,
             "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-            "OpenAI",
+            "OpenAI's installer",
         )],
         copy: "curl -fsSL https://chatgpt.com/codex/install.sh | sh".to_owned(),
     }
@@ -157,7 +157,7 @@ pub(crate) fn gh_sign_in() -> Fix {
 /// install page for the user to open.
 pub(crate) fn glab_install(brew: bool) -> Vec<Fix> {
     let link = Fix::OpenUrl {
-        url: "https://gitlab.com/gitlab-org/cli#installation".to_owned(),
+        url: "https://docs.gitlab.com/cli/installation/".to_owned(),
     };
     if brew {
         vec![
@@ -173,12 +173,12 @@ pub(crate) fn glab_install(brew: bool) -> Vec<Fix> {
     }
 }
 
-/// `glab`'s Sign-in for `host`: a command the user runs in a terminal.
+/// Returns the terminal sign-in the daemon offers for the GitLab `host`.
 pub(crate) fn glab_sign_in(host: &str) -> Fix {
-    let command = format!("glab auth login --hostname {host}");
+    let command = format!("glab auth login --hostname {host} --web");
     Fix::SignIn {
         program: Program::Glab,
-        ways: vec![step(Way::Terminal, &command, "glab")],
+        ways: vec![step(Way::Terminal, &command, "GitLab CLI")],
         copy: command,
     }
 }

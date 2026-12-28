@@ -124,7 +124,7 @@ fn glab_ready(accounts: Vec<HostAccount>) -> Vec<Check> {
         checks,
         CheckId::GlabInstalled,
         &[
-            Fact::Version("1.52.0".to_owned()),
+            Fact::Version("1.122.0".to_owned()),
             Fact::Program("/opt/homebrew/bin/glab".into()),
             Fact::GitProtocol("ssh".to_owned()),
         ],

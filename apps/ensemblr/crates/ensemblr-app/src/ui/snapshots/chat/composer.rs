@@ -199,7 +199,7 @@ pub(in crate::ui::snapshots) fn chat_window(
 
 /// The Main window on `app` in `chrome`, its open tab showing the
 /// timeline `make` makes, when given; `then` sets the views up.
-pub(super) fn timeline_window(
+pub(in crate::ui::snapshots) fn timeline_window(
     app: AppState,
     make: Option<MakeTimeline>,
     chrome: Chrome,

@@ -645,35 +645,34 @@ mod tests {
         }
     }
 
+    /// The user cancels the first question, so the redial's next one is
+    /// refused with no dialog, while another Environment is asked as before.
+    /// Reconnecting by hand asks again.
     #[test]
     fn a_refused_question_silences_its_environment_until_it_is_forgiven() {
-        const PROMPT: &str = "me@whopper's password: ";
+        const PROMPT: &str = "me@rig's password: ";
         let dir = tempfile::tempdir().expect("a temporary directory");
         let broker = Broker::start(dir.path()).expect("starts");
         let mut requests = broker.take_requests().expect("the receiver");
         let context = |n| Context {
-            label: "Whopper".to_owned(),
+            label: "Rig".to_owned(),
             env: Some(env(n)),
         };
         let target = broker.issue(context(9)).expect("a token").variable.1;
         let other = broker.issue(context(8)).expect("a token").variable.1;
 
-        // The user cancels the first question.
         let first = ask_in_thread(&target, PROMPT);
         next(&mut requests).answer(None);
         assert_eq!(first.join().expect("joins"), None);
 
-        // The redial's next question is refused at once, with no dialog.
         let again = ask_in_thread(&target, PROMPT).join().expect("joins");
         assert_eq!(again, None);
         assert!(requests.try_recv().is_err(), "the app was asked again");
 
-        // Another Environment is asked as before.
         let neighbour = ask_in_thread(&other, PROMPT);
         next(&mut requests).answer(Some("pw".to_owned()));
         assert_eq!(neighbour.join().expect("joins"), Some("pw".to_owned()));
 
-        // Reconnect by hand: asked again.
         broker.forgive(env(9));
         let third = ask_in_thread(&target, PROMPT);
         next(&mut requests).answer(Some("pw".to_owned()));
@@ -688,7 +687,7 @@ mod tests {
         let mut requests = broker.take_requests().expect("the receiver");
         let target = broker
             .issue(Context {
-                label: "Whopper".to_owned(),
+                label: "Rig".to_owned(),
                 env: Some(env(9)),
             })
             .expect("a token")

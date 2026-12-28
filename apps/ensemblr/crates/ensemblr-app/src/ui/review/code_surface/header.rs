@@ -8,6 +8,7 @@ use ensemblr_client::ConflictKind;
 use ensemblr_core::review::ChangeStatus;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -192,6 +193,7 @@ fn view_menu(
 ) -> impl IntoElement + use<> {
     let review = review.clone();
     Button::new("surface-view")
+        .probe("surface-view")
         .ghost()
         .dense()
         .label(words::VIEW)

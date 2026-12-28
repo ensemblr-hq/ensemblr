@@ -5,6 +5,7 @@
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::SetupReport;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{fact, group, note, section, section_with_action};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -240,7 +241,9 @@ impl DiagnosticsPane {
         .into_any_element()
     }
 
-    /// Compact store: Compact…, then Compact now, then what it reclaimed.
+    /// Compact store: Compact…, then Compact now, then what it reclaimed. It
+    /// asks in the confirmation every destructive action uses. Takes the
+    /// pane's `cx` and returns the button.
     fn compact_button(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let running = self.compact == Compact::Running;
         let label = if running {
@@ -250,13 +253,13 @@ impl DiagnosticsPane {
         };
         let pane = cx.entity();
         Button::new("diagnostics-compact")
+            .probe("diagnostics-compact")
             .dense()
             .outline()
             .label(label)
             .loading(running)
             .disabled(running)
             .on_click(move |_, window, cx| {
-                // Asked in the one confirmation every destructive action uses.
                 let pane = pane.clone();
                 ensemblr_ui::dialog::confirm(
                     ensemblr_ui::dialog::Question {

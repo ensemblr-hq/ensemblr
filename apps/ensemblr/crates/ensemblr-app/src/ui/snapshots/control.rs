@@ -1,8 +1,8 @@
 //! Builder B's scenes (phase 12): the confirmation card in the composer's
 //! place, at every size, light and dark, both chromes, from fixtures alone:
 //! a control write under Approval required, a peer, a frontier model, a
-//! settings change with a second confirmation waiting, a Workspace's
-//! terminal asking, and another tab's confirmation over the tab in front.
+//! Workspace's terminal asking, and another tab's confirmation over the tab
+//! in front.
 
 use ensemblr_client::{
     ConfirmationKind, PendingConfirmation, SessionState, SessionSummary, WorkspacesEvent,
@@ -36,9 +36,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("confirm-control-write", case::<0>),
         scene("confirm-peer", case::<1>),
         scene("confirm-frontier", case::<2>),
-        scene("confirm-settings-two", case::<3>),
-        scene("confirm-terminal", case::<4>),
-        scene("confirm-other-tab", case::<5>),
+        scene("confirm-terminal", case::<3>),
+        scene("confirm-other-tab", case::<4>),
     ]
 }
 
@@ -173,32 +172,6 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
             )],
         ),
         3 => (
-            turn(
-                "Make Sonnet the default model and stop deleting branches on archive.",
-                "Changing both settings now.",
-            ),
-            vec![
-                pending(
-                    4,
-                    own,
-                    ConfirmationKind::AppSettings {
-                        sections: vec!["models".to_owned(), "git".to_owned()],
-                        changes: vec![
-                            ensemblr_client::SettingChange {
-                                key: "app.models.defaultModel".to_owned(),
-                                value: Some("claude-sonnet-4-5".into()),
-                            },
-                            ensemblr_client::SettingChange {
-                                key: "app.git.deleteLocalBranchOnArchive".to_owned(),
-                                value: Some(false.into()),
-                            },
-                        ],
-                    },
-                ),
-                pending(5, None, write("runQueued")),
-            ],
-        ),
-        4 => (
             turn(
                 "Look over the diff and leave comments where it needs work.",
                 "I've read the whole diff. Waiting on the reviewer's comments before I sum up.",

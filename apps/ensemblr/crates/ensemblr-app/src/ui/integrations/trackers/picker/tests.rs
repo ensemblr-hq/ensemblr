@@ -72,13 +72,13 @@ fn typing_an_id_selects_its_row_and_enter_creates_from_it(cx: &mut TestAppContex
     let account = LinearAccountId::from_uuid(uuid::Uuid::from_u128(42));
     let fake = refusing_daemon();
     let (picker, window, _runtime) = opened(&fake, account, cx);
-    window.simulate_input("AA-205");
+    window.simulate_input("AC-205");
     window.run_until_parked();
     window.update(|_, cx| {
         let picker = picker.read(cx);
         let rows = picker.rows(cx);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].identifier, "AA-205");
+        assert_eq!(rows[0].identifier, "AC-205");
         assert_eq!(picker.selected.as_ref(), Some(&rows[0].key));
     });
 
@@ -99,8 +99,8 @@ fn typing_an_id_selects_its_row_and_enter_creates_from_it(cx: &mut TestAppContex
 fn a_rows_tag_names_the_organization_only_with_several_connected() {
     let issue = crate::ui::create_from::testing::long_backlog().remove(1);
     let tag = |multiple| crate::ui::create_from::issue_tag(&issue, multiple);
-    assert_eq!(tag(true).as_deref(), Some("Acme · Helix"));
-    assert_eq!(tag(false).as_deref(), Some("Helix"));
+    assert_eq!(tag(true).as_deref(), Some("Acme · Nimbus"));
+    assert_eq!(tag(false).as_deref(), Some("Nimbus"));
 }
 
 /// Picking the other Machine lists the Backlog of its clone, and picking
@@ -414,9 +414,7 @@ fn a_person_missing_from_the_destinations_backlog_falls_back_to_anyone(cx: &mut 
 fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
     use crate::model::environment::ProjectAt;
     use crate::state::app::Ask;
-    use crate::state::fake_daemon::cloning::{
-        big_tasty, big_tasty_env, held_clone, with_big_tasty,
-    };
+    use crate::state::fake_daemon::cloning::{held_clone, tower, tower_env, with_tower};
     use crate::state::fake_daemon::wait_until;
     use crate::ui::create_from::testing::linear_issue;
     use gpui_component::WindowExt;
@@ -427,11 +425,11 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
         cx.set_reduce_motion(true);
     });
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
+    let fake = tower(clones);
     let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
     let issue = linear_issue(40, ("org-acme", "Acme"), None, (project_id(1), 7));
     let state = crate::state::app::AppState::two_environments().with_backlog_in(own, vec![issue]);
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = gpui::AppContext::new(cx, |_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
@@ -447,7 +445,7 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
         })
         .detach();
         let picker = super::show(&app, None, window, cx);
-        picker.update(cx, |picker, cx| picker.choose_machine(big_tasty_env(), cx));
+        picker.update(cx, |picker, cx| picker.choose_machine(tower_env(), cx));
         ensemblr_ui::dialog::submit(window, cx);
         picker
     });
@@ -473,14 +471,14 @@ fn the_issue_picker_stays_open_while_it_clones(cx: &mut TestAppContext) {
     );
     assert_eq!(
         *remembered.borrow(),
-        [ProjectAt::new(big_tasty_env(), project_id(301))]
+        [ProjectAt::new(tower_env(), project_id(301))]
     );
     crate::state::fake_daemon::wait_closed(window);
 }
 
 /// The picker over two issues of this Machine, asked to make one on
-/// `BigTasty` through `fake`, whose clone answers as it says.
-fn creating_on_big_tasty<'a>(
+/// `Tower` through `fake`, whose clone answers as it says.
+fn creating_on_tower<'a>(
     fake: &FakeDaemon,
     cx: &'a mut TestAppContext,
 ) -> (
@@ -489,7 +487,7 @@ fn creating_on_big_tasty<'a>(
     tokio::runtime::Runtime,
 ) {
     use crate::state::app::AppState;
-    use crate::state::fake_daemon::cloning::{big_tasty_env, with_big_tasty};
+    use crate::state::fake_daemon::cloning::{tower_env, with_tower};
     use crate::ui::create_from::testing::linear_issue;
 
     cx.update(|cx| {
@@ -502,7 +500,7 @@ fn creating_on_big_tasty<'a>(
         .map(|number| linear_issue(number, ("org-acme", "Acme"), None, (project_id(1), 7)))
         .to_vec();
     let state = AppState::two_environments().with_backlog_in(own, issues);
-    let (state, runtime) = with_big_tasty(state, fake, cx);
+    let (state, runtime) = with_tower(state, fake, cx);
     let (_, window) = cx.add_window_view(|window, cx| {
         let body = gpui::AppContext::new(cx, |_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
@@ -511,7 +509,7 @@ fn creating_on_big_tasty<'a>(
         let app = gpui::AppContext::new(cx, |_| state);
         let picker = super::show(&app, None, window, cx);
         picker.update(cx, |picker, cx| {
-            picker.choose_machine(big_tasty_env(), cx);
+            picker.choose_machine(tower_env(), cx);
         });
         picker
     });
@@ -529,12 +527,12 @@ fn draw(window: &mut VisualTestContext) {
 /// Cancel during the clone never creates, while the dialog is still fading.
 #[gpui::test]
 fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{big_tasty, big_tasty_env, held_clone};
+    use crate::state::fake_daemon::cloning::{held_clone, tower, tower_env};
     use crate::state::fake_daemon::wait_until;
 
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    let fake = tower(clones);
+    let (window, picker, _runtime) = creating_on_tower(&fake, cx);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
     window.update(|_, cx| cx.set_reduce_motion(false));
     draw(window);
@@ -546,7 +544,7 @@ fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppCo
     release.send(()).expect("the clone waits");
     wait_until(window, |cx| {
         app.read_with(cx, |app, _| {
-            app.clone_on(project_id(1), big_tasty_env()) == Some(project_id(301))
+            app.clone_on(project_id(1), tower_env()) == Some(project_id(301))
         })
     });
     std::thread::sleep(std::time::Duration::from_millis(100));
@@ -561,11 +559,11 @@ fn cancelling_the_issue_picker_during_the_clone_never_creates(cx: &mut TestAppCo
 /// While the Workspace is being made, the search and the selection hold.
 #[gpui::test]
 fn the_issue_picker_holds_still_while_it_creates(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{big_tasty, held_clone};
+    use crate::state::fake_daemon::cloning::{held_clone, tower};
 
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
-    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    let fake = tower(clones);
+    let (window, picker, _runtime) = creating_on_tower(&fake, cx);
     let shown = |window: &VisualTestContext| {
         picker.read_with(window, |picker, cx| {
             let rows: Vec<String> = picker.rows(cx).into_iter().map(|i| i.identifier).collect();
@@ -585,13 +583,13 @@ fn the_issue_picker_holds_still_while_it_creates(cx: &mut TestAppContext) {
 /// row, it is said in a toast.
 #[gpui::test]
 fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower};
 
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..Clones::default()
     });
-    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    let (window, picker, _runtime) = creating_on_tower(&fake, cx);
     selection::wait_for_refusal(&picker, window);
     draw(window);
     assert!(window.debug_bounds("issue-failed").is_some());
@@ -612,22 +610,22 @@ fn a_failed_create_shows_only_beside_its_own_issue(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut TestAppContext) {
     use crate::state::app::AppState;
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty, big_tasty_env, with_big_tasty};
+    use crate::state::fake_daemon::cloning::{Clones, tower, tower_env, with_tower};
     use gpui::AppContext as _;
 
     cx.update(|cx| {
         gpui_component::init(cx);
         ensemblr_ui::theme::init(cx);
     });
-    let fake = big_tasty(Clones::default());
-    let (state, _runtime) = with_big_tasty(AppState::two_environments(), &fake, cx);
+    let fake = tower(Clones::default());
+    let (state, _runtime) = with_tower(AppState::two_environments(), &fake, cx);
     let app = cx.new(|_| state);
     let (picker, cx) =
         cx.add_window_view(|window, cx| IssuePicker::new(app.clone(), None, window, cx));
     cx.update(|_, cx| {
         picker.update(cx, |picker, cx| {
             picker.retarget(project_id(101), cx);
-            picker.choose_machine(big_tasty_env(), cx);
+            picker.choose_machine(tower_env(), cx);
         });
     });
 
@@ -635,7 +633,7 @@ fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut Tes
 
     picker.read_with(cx, |picker, _| {
         assert_eq!(picker.project, Some(project_id(1)));
-        assert_eq!(picker.machine, Some(big_tasty_env()));
+        assert_eq!(picker.machine, Some(tower_env()));
     });
 }
 
@@ -643,17 +641,17 @@ fn a_picker_whose_listing_machine_drops_after_the_pick_lists_a_copy(cx: &mut Tes
 /// toast.
 #[gpui::test]
 fn a_failure_whose_issue_left_the_picker_is_said_in_a_toast(cx: &mut TestAppContext) {
-    use crate::state::fake_daemon::cloning::{Clones, big_tasty, held_clone};
+    use crate::state::fake_daemon::cloning::{Clones, held_clone, tower};
     use crate::state::fake_daemon::wait_until;
     use crate::ui::create_from::testing::{linear_issue, relist};
     use gpui_component::WindowExt as _;
 
     let (release, clones) = held_clone();
-    let fake = big_tasty(Clones {
+    let fake = tower(Clones {
         refused: 1,
         ..clones
     });
-    let (window, picker, _runtime) = creating_on_big_tasty(&fake, cx);
+    let (window, picker, _runtime) = creating_on_tower(&fake, cx);
     wait_until(window, |_| !fake.requests("clone_project").is_empty());
     let app = picker.read_with(window, |picker, _| picker.app.clone());
 
@@ -681,9 +679,7 @@ fn a_failure_whose_issue_left_the_picker_is_said_in_a_toast(cx: &mut TestAppCont
 fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppContext) {
     use crate::model::trackers::AssigneeFilter;
     use crate::state::app::AppState;
-    use crate::state::fake_daemon::cloning::{
-        big_tasty, big_tasty_env, held_clone, with_big_tasty,
-    };
+    use crate::state::fake_daemon::cloning::{held_clone, tower, tower_env, with_tower};
     use crate::ui::create_from::testing::{linear_issue, relist};
     use ensemblr_core::integrations::Person;
     use gpui::AppContext as _;
@@ -693,7 +689,7 @@ fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppCo
         ensemblr_ui::theme::init(cx);
     });
     let (release, clones) = held_clone();
-    let fake = big_tasty(clones);
+    let fake = tower(clones);
     let own = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1));
     let mine = TrackerIssue {
         assignee: Some(Person {
@@ -703,7 +699,7 @@ fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppCo
         ..linear_issue(40, ("org-acme", "Acme"), None, (project_id(1), 7))
     };
     let state = AppState::two_environments().with_backlog_in(own, vec![mine]);
-    let (state, _runtime) = with_big_tasty(state, &fake, cx);
+    let (state, _runtime) = with_tower(state, &fake, cx);
     let (_, cx) = cx.add_window_view(|window, cx| {
         let body = cx.new(|_| gpui::Empty);
         gpui::base::Root::new(body, window, cx)
@@ -716,7 +712,7 @@ fn the_person_filter_keeps_its_name_while_a_workspace_is_made(cx: &mut TestAppCo
     cx.update(|window, cx| {
         picker.update(cx, |picker, cx| {
             picker.assignee = AssigneeFilter::Person("ada".to_owned());
-            picker.choose_machine(big_tasty_env(), cx);
+            picker.choose_machine(tower_env(), cx);
         });
         ensemblr_ui::dialog::submit(window, cx);
     });

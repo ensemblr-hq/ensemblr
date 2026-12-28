@@ -76,6 +76,9 @@ pub(crate) struct ConfigModel {
     catalogue: Option<Catalogue>,
     /// The catalogue was asked for.
     catalogue_asked: bool,
+    /// The daemon's version a snapshot gives in place of asking a daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    said_version: Option<String>,
     /// Another Environment's daemon refused to be followed on the client
     /// the model holds.
     refused: bool,
@@ -111,6 +114,9 @@ impl ConfigModel {
         Self::of(app, io, Some(env), cx)
     }
 
+    /// The config of the Environment `env`, or the app's own when `None`,
+    /// read over `io` in `cx`, following `app` until it is connected.
+    /// Returns the model.
     fn of(
         app: Entity<AppState>,
         io: Option<Io>,
@@ -132,6 +138,8 @@ impl ConfigModel {
             finished: 0,
             catalogue: None,
             catalogue_asked: false,
+            #[cfg(any(test, feature = "ui-snapshots"))]
+            said_version: None,
             refused: false,
             _app: observe,
         };
@@ -306,6 +314,13 @@ impl ConfigModel {
         self.catalogue.as_ref()
     }
 
+    /// Has [`Self::daemon_version`] answer `version`, for a snapshot, which
+    /// has no daemon to ask.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn set_daemon_version(&mut self, version: &str) {
+        self.said_version = Some(version.to_owned());
+    }
+
     /// Takes `catalogue` as the daemon's: fixtures feed it here.
     pub(crate) fn set_catalogue(&mut self, catalogue: Catalogue, cx: &mut Context<'_, Self>) {
         self.catalogue = Some(catalogue);
@@ -375,6 +390,10 @@ impl ConfigModel {
         &self,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<String, String>> {
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(version) = &self.said_version {
+            return Task::ready(Ok(version.clone()));
+        }
         self.ask(|client| async move { client.daemon_version().await }, cx)
     }
 

@@ -186,6 +186,11 @@ fn automation_job(n: u128, name: &str, command: &str, state: JobState) -> JobVie
             project: project_id(PROJECT),
             automation: AutomationName::new(name).expect("a valid automation name"),
         },
+        log: format!(
+            "/Users/you/Library/Application Support/Ensemblr/automations/{}/runs/{}.log",
+            project_id(PROJECT),
+            job_id(n),
+        ),
         ..queue_job(n, SELECTED, name, command, state)
     }
 }

@@ -75,7 +75,7 @@ fn environment(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// The Git pane with the forge row: GitLab chosen by the user, GitHub
 /// committed, so the committed value wins and the user's own one is shadowed.
-fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut view = checkout();
     view.keys.retain(|shown| shown.key != RepoKey::Forge);
     view.keys.push(key(
@@ -156,7 +156,8 @@ fn settings_file_no_workspace(chrome: Chrome, window: &mut Window, cx: &mut App)
     no_workspace(Pane::RepoSettingsFile, chrome, window, cx)
 }
 
-/// `pane` for a Project with no Workspace, drawn with `chrome` in `window`.
+/// Returns `pane` for a Project with no Workspace and no automation, drawn
+/// with `chrome` in `window` and built with `cx`.
 fn no_workspace(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut app = AppState::offline();
     app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
@@ -165,6 +166,8 @@ fn no_workspace(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -
         sessions: Vec::new(),
         harnesses: Vec::new(),
     }));
+    let none = super::automations::project_list(Vec::new(), false, None);
+    app.fold(Feed::Event(WorkspacesEvent::AutomationsChanged(none)));
     framed(pane, app, checkout(), Merge::Idle, chrome, window, cx)
 }
 
@@ -268,7 +271,7 @@ pub(super) fn checkout() -> RepoSettingsView {
     use Provenance::{Committed, Personal, UserDefault};
     let parsed = ensemblr_core::settings::parse(COMMITTED);
     let committed_env = json!({ "RUST_LOG": "info" });
-    let personal_env = json!({ "RUST_LOG": "debug", "CONCIERGE_MAC_HOST": "10.24.24.6" });
+    let personal_env = json!({ "RUST_LOG": "debug", "CONCIERGE_MAC_HOST": "192.0.2.10" });
     let user_env = json!({ "EDITOR": "hx" });
     let mut keys = vec![
         key(
@@ -323,7 +326,7 @@ pub(super) fn checkout() -> RepoSettingsView {
             key: RepoKey::EnvironmentVariables,
             effective: Some(layer(
                 Committed,
-                json!({ "RUST_LOG": "info", "CONCIERGE_MAC_HOST": "10.24.24.6", "EDITOR": "hx" }),
+                json!({ "RUST_LOG": "info", "CONCIERGE_MAC_HOST": "192.0.2.10", "EDITOR": "hx" }),
             )),
             layers: vec![
                 layer(Committed, committed_env),

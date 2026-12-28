@@ -120,11 +120,13 @@ mod tests {
         ]
     }
 
+    /// Returns a Fleet member named Mini that answers at `addresses` and
+    /// `hostnames`.
     fn member(addresses: &[&str], hostnames: &[&str]) -> FleetMember {
         FleetMember {
             key: ensemblr_core::fleet::MachineKey([1; 32]),
             environment: ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1)),
-            name: "BigMac".to_owned(),
+            name: "Mini".to_owned(),
             added_by: ensemblr_core::fleet::MachineKey([1; 32]),
             revision: 1,
             addresses: addresses.iter().map(|a| a.parse().unwrap()).collect(),
@@ -135,10 +137,10 @@ mod tests {
 
     #[test]
     fn a_fleet_member_with_no_login_opens_by_its_hostname_else_its_ipv4_address() {
-        let named = fleet_ssh(&member(&["192.168.1.5"], &["bigmac.lan"])).unwrap();
+        let named = fleet_ssh(&member(&["192.168.1.5"], &["mini.lan"])).unwrap();
         assert_eq!(
             (named.host.as_str(), named.user, named.port),
-            ("bigmac.lan", None, None)
+            ("mini.lan", None, None)
         );
         let bare = fleet_ssh(&member(&["fd00::5", "192.168.1.5"], &[])).unwrap();
         assert_eq!(bare.host, "192.168.1.5");

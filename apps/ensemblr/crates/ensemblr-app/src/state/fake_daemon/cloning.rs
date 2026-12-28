@@ -1,4 +1,4 @@
-//! `BigTasty`, a Machine of the Fleet that has no clone of the repository yet,
+//! `Tower`, a Machine of the Fleet that has no clone of the repository yet,
 //! for the tests of making a Workspace there (ADR 0263).
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -15,12 +15,12 @@ use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, workspace};
 use crate::state::app::AppState;
 
-/// `BigTasty`'s Environment, the third of `AppState::two_environments`' Fleet.
-pub(crate) fn big_tasty_env() -> EnvironmentId {
+/// `Tower`'s Environment, the third of `AppState::two_environments`' Fleet.
+pub(crate) fn tower_env() -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(3))
 }
 
-/// The Project `BigTasty`'s daemon registers when it clones the repository.
+/// The Project `Tower`'s daemon registers when it clones the repository.
 pub(crate) fn cloned_project() -> ProjectInfo {
     ProjectInfo {
         origin: Some("github.com/o/r".to_owned()),
@@ -28,7 +28,7 @@ pub(crate) fn cloned_project() -> ProjectInfo {
     }
 }
 
-/// How `BigTasty`'s daemon answers a clone.
+/// How `Tower`'s daemon answers a clone.
 #[derive(Default)]
 pub(crate) struct Clones {
     /// How many of its first clones it refuses.
@@ -40,10 +40,10 @@ pub(crate) struct Clones {
     pub(crate) held: Option<Receiver<()>>,
 }
 
-/// `BigTasty`'s daemon: it holds no Project until it is asked to clone the
+/// `Tower`'s daemon: it holds no Project until it is asked to clone the
 /// repository, answering as `clones` says, and makes each Workspace under the
 /// id asked for.
-pub(crate) fn big_tasty(clones: Clones) -> FakeDaemon {
+pub(crate) fn tower(clones: Clones) -> FakeDaemon {
     let registered = AtomicBool::new(false);
     let attempts = AtomicUsize::new(0);
     let held = Mutex::new(clones.held);
@@ -90,10 +90,10 @@ pub(crate) fn held_clone() -> (Sender<()>, Clones) {
     (release, clones)
 }
 
-/// This Mac and Studio, which hold the repository, and `BigTasty`, connected
+/// This Mac and Studio, which hold the repository, and `Tower`, connected
 /// through `fake` with no Project, running on the runtime returned, which the
 /// caller keeps alive.
-pub(crate) fn with_big_tasty(
+pub(crate) fn with_tower(
     state: AppState,
     fake: &FakeDaemon,
     cx: &TestAppContext,
@@ -105,8 +105,8 @@ pub(crate) fn with_big_tasty(
         .block_on(Client::connect(fake.socket(), "clone tests"))
         .expect("the fake answers");
     let state = state
-        .with_ready_environment(big_tasty_env(), "BigTasty", Everything::default())
+        .with_ready_environment(tower_env(), "Tower", Everything::default())
         .with_io(&io)
-        .with_environment_client(big_tasty_env(), client);
+        .with_environment_client(tower_env(), client);
     (state, runtime)
 }
