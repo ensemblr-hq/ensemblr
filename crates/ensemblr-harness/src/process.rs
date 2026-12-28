@@ -463,15 +463,18 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// # Errors
 ///
-/// [`SessionError::Exited`] when whoever would send it is gone, as when the
-/// process's output ends, and [`SessionError::Timeout`] after `timeout`.
+/// [`SessionError::Wait`] with unexpected EOF when the reply is lost after
+/// writing the request; delivery is uncertain. [`SessionError::Timeout`] after `timeout`.
 pub async fn await_reply<T>(
     answer: oneshot::Receiver<T>,
     timeout: Duration,
 ) -> Result<T, SessionError> {
     match time::timeout(timeout, answer).await {
         Ok(Ok(reply)) => Ok(reply),
-        Ok(Err(_)) => Err(SessionError::Exited),
+        Ok(Err(_)) => Err(SessionError::Wait(std::io::Error::new(
+            ErrorKind::UnexpectedEof,
+            "the agent exited before acknowledging the request",
+        ))),
         Err(_) => Err(SessionError::Timeout(timeout)),
     }
 }
@@ -721,5 +724,19 @@ mod tests {
         let ended = ends(left).await;
         drop(release);
         assert!(ended, "the background sleep still runs");
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    /// A lost reply cannot establish that the written request was not delivered.
+    #[tokio::test]
+    async fn a_lost_reply_is_not_a_definitely_unsent_request() {
+        let (sender, answer) = tokio::sync::oneshot::channel::<()>();
+        drop(sender);
+        assert!(
+            matches!(super::await_reply(answer, std::time::Duration::from_secs(1)).await,
+            Err(crate::SessionError::Wait(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof)
+        );
     }
 }

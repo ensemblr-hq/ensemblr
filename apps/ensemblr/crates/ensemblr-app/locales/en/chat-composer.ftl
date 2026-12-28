@@ -98,6 +98,7 @@ chat-composer-picture-unkept = Couldn't keep the pasted picture.
 chat-composer-switching = Nothing can be attached while the Workspace switches Environment. Try again once it has.
 
 # A message refused because the Workspace blocks follow-ups.
+chat-composer-queued-gone = This message has already left the queue. Your draft is unchanged.
 chat-composer-blocked = A turn is running and follow-ups wait for it to end. Send again then, or use Send now.
 
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.

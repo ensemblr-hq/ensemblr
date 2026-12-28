@@ -21,6 +21,7 @@ agent-label-link-directory = Link Directory…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = Show Compute Queue
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
+agent-failure-plan-tool-disconnected = Plan Mode is unavailable because the Harness is not connected to Ensemblr’s plan tool. Reconnect it and try again.
 agent-failure-plan-review-pending = A plan is waiting for your review. Approve, refine or hand it off first.
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = This chat isn't in Plan Mode.

@@ -403,6 +403,9 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             (queue.as_slice(), prompt_ids.as_slice()),
             &base,
         ),
+        Request::TakeQueued { session, prompt_id } => {
+            followup::take_for_edit(shared, session, prompt_id)
+        }
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         Request::SendQueued { session, prompt_id } => {
             followup::send_now(shared, session, prompt_id).await

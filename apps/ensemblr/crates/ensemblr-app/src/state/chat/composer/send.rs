@@ -507,7 +507,7 @@ impl ComposerState {
         self.give_back(message, why, cx);
     }
 
-    /// Puts `message`, which couldn't go, back in the field and says `why`.
+    /// Returns `message` to the field and shows `why` when it is nonempty in `cx`.
     fn give_back(
         &mut self,
         message: Message,
@@ -515,6 +515,9 @@ impl ComposerState {
         cx: &mut Context<'_, Self>,
     ) {
         cx.emit(ComposerEvent::GiveBack(message));
-        self.say(why, cx);
+        let why = why.into();
+        if !why.is_empty() {
+            self.say(why, cx);
+        }
     }
 }

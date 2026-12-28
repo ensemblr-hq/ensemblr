@@ -83,6 +83,27 @@ pub(super) fn tools_file(
     .map(|_file| path)
 }
 
+/// Checks that `session` in `shared` still has its Pi tools and staged extension.
+pub(super) fn pi_ready(shared: &Shared, session: SessionId) -> bool {
+    let tools = fs::read_to_string(tools_path(shared, session))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let has_plan = tools
+        .as_ref()
+        .and_then(Value::as_array)
+        .is_some_and(|tools| {
+            tools.iter().any(|tool| {
+                tool.get("name").and_then(Value::as_str) == Some("ensemblr_exit_plan_mode")
+            })
+        });
+    has_plan
+        && root(shared)
+            .join("pi")
+            .join(staged_name(&[(EXTENSION, control::PI_EXTENSION)]))
+            .join(EXTENSION)
+            .is_file()
+}
+
 /// Removes `session`'s tools file, if it has one.
 pub(super) fn forget_tools(shared: &Shared, session: SessionId) {
     let path = tools_path(shared, session);
@@ -113,21 +134,7 @@ fn logged<T>(result: io::Result<T>, what: &str) -> Option<T> {
 ///
 /// Returns the filesystem error if writing the files or renaming their directory fails.
 fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
-    let mut hasher = Sha256::new();
-    for (name, text) in files {
-        hasher.update(name.as_bytes());
-        hasher.update([0]);
-        hasher.update(text.as_bytes());
-        hasher.update([0]);
-    }
-    let name = hasher
-        .finalize()
-        .iter()
-        .take(8)
-        .fold(String::new(), |mut name, byte| {
-            let _ = write!(name, "{byte:02x}");
-            name
-        });
+    let name = staged_name(files);
     let target = parent.join(&name);
     if target.is_dir() {
         return Ok(target);
@@ -148,6 +155,25 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
         }
         Err(error) => Err(error),
     }
+}
+
+/// Returns the content-addressed directory name for staged `files`.
+fn staged_name(files: &[(&str, &str)]) -> String {
+    let mut hasher = Sha256::new();
+    for (name, text) in files {
+        hasher.update(name.as_bytes());
+        hasher.update([0]);
+        hasher.update(text.as_bytes());
+        hasher.update([0]);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .fold(String::new(), |mut name, byte| {
+            let _ = write!(name, "{byte:02x}");
+            name
+        })
 }
 
 #[cfg(test)]

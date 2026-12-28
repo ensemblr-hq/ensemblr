@@ -3,6 +3,7 @@ use super::*;
 tag_fn! {
     response_tag(response: Response) {
         Response::Done => "done",
+        Response::TakenQueued { .. } => "taken_queued",
         Response::UpdateSnapshot(_) => "update_snapshot",
         Response::UpdateRestart(_) => "update_restart",
         Response::BackgroundOutput(_) => "background_output",
@@ -91,11 +92,15 @@ fn every_worktree_response_reads_back_as_it_was_written() {
     );
 }
 
+/// Round-trips one sample of every response variant.
 #[test]
 fn every_response_reads_back_as_it_was_written() {
     check_all(
         &[
             Response::Done,
+            Response::TakenQueued {
+                message: Some(Message::text("queued")),
+            },
             Response::Status { status: status() },
             Response::Cutover(CutoverResponse::Plan {
                 plan: cutover_plan(),
@@ -649,5 +654,15 @@ fn phase_23_request_failures_keep_their_details() {
             reason: ResumeProblem::Refused,
             detail: None
         }
+    );
+}
+
+/// A message already sent or taken returns an explicit empty edit result.
+#[test]
+fn a_missing_queued_edit_round_trips_as_none() {
+    round_trip(
+        &Response::TakenQueued { message: None },
+        "type",
+        "taken_queued",
     );
 }

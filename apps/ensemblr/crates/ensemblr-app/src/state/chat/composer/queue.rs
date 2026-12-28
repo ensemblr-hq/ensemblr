@@ -139,11 +139,48 @@ impl ComposerState {
         let Some(index) = self.place(row, cx) else {
             return;
         };
-        let mut queue = self.queue(cx);
-        let (message, _) = queue.remove(index);
-        self.unqueue(index, cx);
-        self.edit_queue(queue, cx);
-        cx.emit(ComposerEvent::GiveBack(message));
+        let TabKey::Session(session) = self.tab else {
+            return;
+        };
+        let Some(prompt_id) = self.queued_prompt_id(index, cx) else {
+            return;
+        };
+        let Some(taking) = self.client_run(cx, move |client| async move {
+            client.take_queued(session, prompt_id).await
+        }) else {
+            self.say(words::NOT_CONNECTED, cx);
+            return;
+        };
+        let app = self.app.clone();
+        let tab = self.tab;
+        cx.spawn(async move |this, cx| {
+            let taken = taking.await;
+            let returned = taken.as_ref().ok().and_then(Clone::clone);
+            let shown = this.update(cx, |this, cx| match taken {
+                Ok(Some(message)) => {
+                    this.app.update(cx, |app, cx| {
+                        app.chat_mut().unqueue(prompt_id);
+                        cx.notify();
+                    });
+                    cx.emit(ComposerEvent::GiveBack(message));
+                }
+                Ok(None) => this.say(words::QUEUED_GONE, cx),
+                Err(error) => this.say(failures::of(&error), cx),
+            });
+            if shown.is_err()
+                && let Some(message) = returned
+            {
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| {
+                        let chat = app.chat_mut();
+                        chat.unqueue(prompt_id);
+                        chat.keep_unstored(tab, message, String::new());
+                        cx.notify();
+                    });
+                });
+            }
+        })
+        .detach();
     }
 
     /// Where the message drawn as `row` is in the queue now.
