@@ -120,6 +120,7 @@ mod tests {
                 notices: Vec::new(),
                 connectors: Launched::default(),
                 ensemblr: None,
+                folders: Vec::new(),
             };
             let debug = format!("{launch:?}");
 

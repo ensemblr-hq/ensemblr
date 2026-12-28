@@ -24,7 +24,8 @@ use crate::sync::files::{self, FolderMap};
 use crate::task::prompt::{self, EnsemblrRoot, RunOrigin, Surroundings};
 use crate::task::sandbox::{self, Sandboxed};
 
-use self::settings::{Places, read_only_here, settings, working_directory};
+pub(crate) use self::settings::Given;
+use self::settings::{Places, given, read_only_here, settings, working_directory};
 
 /// What a Task's `claude` starts with.
 #[derive(Debug)]
@@ -41,6 +42,8 @@ pub(crate) struct Launch {
     pub(crate) notices: Vec<String>,
     /// What it starts with for its Connectors.
     pub(crate) connectors: Launched,
+    /// The Folders it starts with, as this Machine has them (ADR 0297).
+    pub(crate) folders: Vec<Given>,
     /// The token of its Ensemblr server, while the Ensemblr Connector is on
     /// and Ensemblr runs (ADR 0124). It has to live as long as the process
     /// it was given to: dropping it releases it.
@@ -82,6 +85,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     // The local refusals that don't depend on what Ensemblr reads come
     // before its token is minted, so a refused launch mints none.
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
+    let given = given(task, project.as_ref(), &folders)?;
     let level = task.access().level();
     runs_sandboxed(
         level,
@@ -133,7 +137,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
-        return with_ensemblr(launch, ensemblr);
+        return with_ensemblr(launch, ensemblr, given);
     }
     let reachable = ensemblr_sandbox::Places {
         mandatory_read_only,
@@ -151,11 +155,13 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         return with_ensemblr(
             guarded(shared, task, settings, plan, reachable).await,
             ensemblr,
+            given,
         );
     }
     with_ensemblr(
         contained(shared, task, settings, plan, reachable).await,
         ensemblr,
+        given,
     )
 }
 
@@ -184,12 +190,15 @@ async fn connect_ensemblr(
     Ok((ensemblr, reads))
 }
 
-/// `launch` holding what it got of the Ensemblr Connector, when it was on.
+/// `launch` holding the `folders` it starts with, and what it got of the
+/// Ensemblr Connector, when it was on.
 fn with_ensemblr(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
+    folders: Vec<Given>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
+    launch.folders = folders;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.ensemblr = attachment.token.map(Box::new);
@@ -250,6 +259,7 @@ async fn contained(
         notices: Vec::new(),
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 
@@ -348,6 +358,14 @@ async fn read_project(shared: &Shared, task: &Task) -> Result<Option<Project>, S
     Ok(Some(project))
 }
 
+/// The Folders a Harness started for `task` now would be given. The error is
+/// a message for the user.
+pub(crate) async fn given_now(shared: &Shared, task: &Task) -> Result<Vec<Given>, String> {
+    let project = read_project(shared, task).await?;
+    let folders = read_folders(shared, task).await?;
+    given(task, project.as_ref(), &folders)
+}
+
 /// Where this Machine has the Folders `task` reaches, its Project's and its
 /// own (ADR 0076). The error is a message for the user.
 async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String> {
@@ -403,6 +421,7 @@ fn unsandboxed(
         notices,
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 
@@ -460,6 +479,7 @@ async fn guarded(
         notices,
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 

@@ -59,6 +59,7 @@ impl Actor {
                     notices,
                     connectors,
                     ensemblr,
+                    folders,
                 }) => backend
                     .start(&settings, start, fallback)
                     .await
@@ -70,6 +71,7 @@ impl Actor {
                         ensemblr,
                         notices,
                         connectors,
+                        folders,
                         model: settings.model,
                         effort: settings.effort,
                     }),
@@ -121,6 +123,7 @@ impl Actor {
                 ensemblr,
                 notices,
                 connectors,
+                folders,
                 model,
                 effort,
             }) => {
@@ -178,6 +181,7 @@ impl Actor {
                     return;
                 }
                 self.working_directory = Some(working_directory);
+                self.folders = folders;
                 self.sandbox = sandbox;
                 self.computer_use = computer_use;
                 self.ensemblr = ensemblr;

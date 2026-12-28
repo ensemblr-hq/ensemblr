@@ -149,6 +149,84 @@ async fn a_folder_another_machine_detaches_from_a_project_stops_its_tasks_turn_h
     detached_elsewhere(Attached::ToItsProject).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn detaching_the_tasks_copy_then_its_projects_elsewhere_stops_the_turn_here() {
+    detached_in_two_batches(Attached::ToTheTask).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn detaching_the_projects_copy_then_the_tasks_elsewhere_stops_the_turn_here() {
+    detached_in_two_batches(Attached::ToItsProject).await;
+}
+
+/// A Task on Machine A has one Folder twice, its own and its Project's.
+/// Machine B detaches the copy `first` names, A takes that in, and B detaches
+/// the other: only that second batch takes anything away, and A's turn stops.
+async fn detached_in_two_batches(first: Attached) {
+    let (_server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let photos = directory(&a, "Photos");
+    let project = ac
+        .create_project("Album", vec![photos.clone()])
+        .await
+        .unwrap()
+        .id;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project),
+            vec![photos.clone()],
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    listed_with(&bc, task, |info| info.folders.contains(&photos)).await;
+    until("the Project's Folder", || async {
+        let projects = bc.list_projects().await.unwrap();
+        projects
+            .iter()
+            .any(|info| info.id == project && info.folders.contains(&photos))
+            .then_some(())
+    })
+    .await;
+
+    match first {
+        Attached::ToTheTask => {
+            bc.detach_folder(task, &photos).await.unwrap();
+            listed_with(&ac, task, |info| !info.folders.contains(&photos)).await;
+            bc.detach_project_folder(project, &photos).await.unwrap();
+        }
+        Attached::ToItsProject => {
+            bc.detach_project_folder(project, &photos).await.unwrap();
+            until("the Project without its Folder", || async {
+                let projects = ac.list_projects().await.unwrap();
+                projects
+                    .iter()
+                    .any(|info| info.id == project && info.folders.is_empty())
+                    .then_some(())
+            })
+            .await;
+            bc.detach_folder(task, &photos).await.unwrap();
+        }
+    }
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    let notice = format!("Claude stopped because {} was detached.", photos.display());
+    until_noticed(&ac, task, &notice).await;
+}
+
 /// Where the Folder that another Machine detaches is attached.
 #[derive(Clone, Copy)]
 enum Attached {

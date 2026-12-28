@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Folder, Grant, Harness, Project, Task, WorkingDirectory};
+use concierge_core::{FolderMode, AccessLevel, Folder, Grant, Harness, Project, Task, WorkingDirectory};
 use ensemblr_harness::{PermissionMode, SpawnSettings};
 
 use crate::sync::files::FolderMap;
@@ -115,6 +115,35 @@ pub(super) fn reached<'a>(
     Ok(folders
         .into_iter()
         .filter_map(|folder| mapped.here(folder).map(|here| (folder, here)))
+        .collect())
+}
+
+/// A Folder a Harness is started with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Given {
+    /// The Folder as it was attached.
+    pub(crate) folder: Folder,
+    /// Where this Machine has it.
+    pub(crate) here: PathBuf,
+    /// Whether the Harness may write to it.
+    pub(crate) mode: FolderMode,
+}
+
+/// The Folders a Harness starting for `task`, in `project` if it is in one,
+/// is given: those [`reached`] with this Machine's `mapped`, each with the
+/// Task's mode for it. The error is a message for the user.
+pub(super) fn given(
+    task: &Task,
+    project: Option<&Project>,
+    mapped: &FolderMap,
+) -> Result<Vec<Given>, String> {
+    Ok(reached(task, project, mapped)?
+        .into_iter()
+        .map(|(folder, here)| Given {
+            folder: folder.clone(),
+            here: here.to_owned(),
+            mode: task.folder_mode(folder, project),
+        })
         .collect())
 }
 
