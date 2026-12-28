@@ -1,6 +1,6 @@
 # Ensemblr keeps its own root and config until cutover
 
-Amended by [ADR 0292](0292-ensemblr-0-2-support-ends.md): nothing adopts Ensemblr 0.2's workspaces any more.
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): nothing adopts Ensemblr 0.2's workspaces any more.
 
 Amended by ADR 0218.
 

@@ -33,6 +33,21 @@ after it leaves the verified original installed; the next start finishes
 rollback history and clears the marker. History write failure keeps that
 record for retry, as ADR 0220 already requires.
 
+A failure before exchange leaves the candidate installed and the record in
+place: the daemon reports the failure and serves, then retries on a later
+start. This includes an unwritable marker, a refused exchange and an
+inconclusive backup read. Retirement uses the same best-effort marker removal
+as other inactive transactions. On macOS, both copies use
+`MacError::rejects_candidate()` to distinguish rejection from an unreadable
+signature.
+
+Once the verified original is back at the install path, startup returns a
+relaunch even if writing history or clearing the marker fails. A full history
+therefore leaves the original installed with `rolling_back` set; the next
+start serves it and retries settlement. A crash after exchange but before
+history has the same result. Once history and marker writes work again, the
+failed version is recorded and the marker is cleared without another swap.
+
 ## Considered options
 
 - Keep retrying the failed check indefinitely. This blocks every newer update.

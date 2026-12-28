@@ -97,8 +97,10 @@ chat-composer-picture-unkept = 貼り付けた画像を保存できませんで�
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = ワークスペースの環境を切り替えている間は添付できません。切り替えが終わってからもう一度お試しください。
 
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = このメッセージはすでにキューから外れています。下書きは変更されていません。
+
 # A message refused because the Workspace blocks follow-ups.
-chat-composer-queued-gone = このメッセージはすでにキューから削除されています。下書きは変更されていません。
 chat-composer-blocked = ターンの実行中で、フォローアップは終了まで待機します。終了後にもう一度送信するか、「今すぐ送信」を使ってください。
 
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.

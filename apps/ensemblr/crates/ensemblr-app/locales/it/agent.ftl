@@ -22,7 +22,7 @@ agent-label-link-directory = Collega directory…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = Mostra la coda di calcolo
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
-agent-failure-plan-tool-disconnected = La modalità Piano non è disponibile perché il Harness non è collegato allo strumento di pianificazione di Ensemblr. Ricollegalo e riprova.
+agent-failure-plan-tool-disconnected = La modalità piano non è disponibile perché l’harness non è collegato allo strumento di pianificazione di Ensemblr. Ricollegalo e riprova.
 agent-failure-plan-review-pending = Un piano attende la tua revisione. Prima approvalo, perfezionalo o passalo a un’altra chat.
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = Questa chat non è in modalità piano.

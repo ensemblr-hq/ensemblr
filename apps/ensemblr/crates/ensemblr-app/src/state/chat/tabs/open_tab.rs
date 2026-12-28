@@ -6,11 +6,11 @@
 use ensemblr_core::SessionId;
 use gpui::{AppContext as _, Context, Entity, Subscription};
 
-use super::{Open, TabsModel};
+use super::{Open, TabsEvent, TabsModel};
 use crate::model::chat::TabKey;
 use crate::model::chat::sub_agent::shows_composer;
 use crate::state::chat::composer::ComposerState;
-use crate::state::chat::timeline::{Recorded, SessionTimeline};
+use crate::state::chat::timeline::{SessionTimeline, Settled};
 use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 
@@ -99,7 +99,7 @@ impl TabsModel {
         }
         let recorded = timeline
             .as_ref()
-            .map(|timeline| self.retire_recorded(timeline, cx));
+            .map(|timeline| self.follow_echoes(timeline, cx));
         let activity = timeline
             .as_ref()
             .map(|timeline| self.follow_activity(timeline, cx));
@@ -117,7 +117,8 @@ impl TabsModel {
 
     /// Hands the open tab's timeline its prompts sent and not yet
     /// recorded; a draft tab with one gets a timeline of its own to show
-    /// it, the moment Send is pressed.
+    /// it, the moment Send is pressed. A draft whose prompt was taken back to
+    /// edit loses that timeline and shows its heading again.
     pub(super) fn show_echoes(&mut self, cx: &mut Context<'_, Self>) {
         let Some((key, shown)) = self
             .open
@@ -129,7 +130,6 @@ impl TabsModel {
         };
         let echoes = self.app.read(cx).chat().echoes_of(key).to_vec();
         let timeline = match (shown, key) {
-            // Its prompt taken back to edit: the draft's heading again.
             (Some(_), TabKey::Draft(_)) if echoes.is_empty() => {
                 self.swap_timeline(None, cx);
                 return;
@@ -138,7 +138,7 @@ impl TabsModel {
             (None, TabKey::Draft(draft)) if !echoes.is_empty() => {
                 let session = self.opening_of(draft, cx);
                 let timeline = cx.new(|cx| SessionTimeline::echoes_only(session, cx));
-                let recorded = self.retire_recorded(&timeline, cx);
+                let recorded = self.follow_echoes(&timeline, cx);
                 self.swap_timeline(Some((timeline.clone(), recorded)), cx);
                 timeline
             }
@@ -176,19 +176,28 @@ impl TabsModel {
             )
     }
 
-    /// Lets `AppState` go of the echoes `timeline` saw recorded.
-    fn retire_recorded(
+    /// Settles in `AppState` what `timeline` saw become of its echoes, and
+    /// says why a queue's row took one's place.
+    fn follow_echoes(
         &self,
         timeline: &Entity<SessionTimeline>,
         cx: &mut Context<'_, Self>,
     ) -> Subscription {
         let app = self.app.clone();
-        cx.subscribe(timeline, move |_, _, Recorded(ids), cx| {
+        cx.subscribe(timeline, move |_, _, settled: &Settled, cx| {
             app.update(cx, |app, cx| {
-                if app.chat_mut().retire(ids) {
+                let chat = app.chat_mut();
+                let mut gave = false;
+                for id in &settled.back {
+                    gave |= chat.give_back_echo(*id);
+                }
+                if chat.retire(&settled.gone) || gave {
                     cx.notify();
                 }
             });
+            for why in &settled.said {
+                cx.emit(TabsEvent::Failed(why.clone().into()));
+            }
         })
     }
 
@@ -247,12 +256,11 @@ impl TabsModel {
         };
         let composer = shows_composer(key, self.app.read(cx).store())
             .then(|| self.new_composer(key, Some(timeline.clone()), cx));
-        let Some(open) = self.open.as_mut() else {
-            return;
-        };
-        open.composer = composer;
-        open.timeline = Some(timeline);
+        let recorded = self.follow_echoes(&timeline, cx);
+        self.swap_timeline(Some((timeline, recorded)), cx);
+        if let Some(open) = self.open.as_mut() {
+            open.composer = composer;
+        }
         self.show_echoes(cx);
-        cx.notify();
     }
 }

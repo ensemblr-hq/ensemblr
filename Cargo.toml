@@ -282,6 +282,9 @@ zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 # NSWorkspace's apps, reduced motion and transparency). GPUI already pulls in
 # all three; each crate turns on the classes it uses.
 block2 = "0.6.2"
+# `MainThreadBound` and `run_on_main`, for the Share extension (ADR 0292).
+# Already in the tree through objc2's own crates.
+dispatch2 = "0.3.1"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }

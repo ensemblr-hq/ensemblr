@@ -1563,6 +1563,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "concierge-share"
+version = "0.3.5"
+dependencies = [
+ "block2 0.6.2",
+ "concierge-core",
+ "dispatch2",
+ "libc",
+ "nix",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "tempfile",
+]
+
+[[package]]
 name = "concierge-store"
 version = "0.3.5"
 dependencies = [
@@ -2372,6 +2387,7 @@ checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
 ]
 

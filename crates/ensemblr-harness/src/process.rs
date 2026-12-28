@@ -133,6 +133,17 @@ impl HarnessProcess {
         stdin.send(line).map_err(|_| SessionError::Exited)
     }
 
+    /// What writes lines to its stdin for a wait that no longer holds the
+    /// process. It doesn't keep stdin open.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Exited`] once stdin is closed.
+    pub fn line_sender(&self) -> Result<mpsc::WeakUnboundedSender<String>, SessionError> {
+        let stdin = self.stdin.as_ref().ok_or(SessionError::Exited)?;
+        Ok(stdin.downgrade())
+    }
+
     /// Whether the process has already exited. One that has is reaped,
     /// and what it left running in its group is told to end.
     pub fn has_exited(&mut self) -> bool {

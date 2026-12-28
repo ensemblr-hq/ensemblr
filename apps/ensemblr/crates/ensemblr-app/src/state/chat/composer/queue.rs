@@ -2,6 +2,7 @@
 //! now and Edit for each queued message, and Resume for a held queue. A
 //! message that leaves the queue unsent takes its echo with it.
 
+use ensemblr_client::ClientError;
 use ensemblr_core::message::{Message, PromptId};
 use gpui::Context;
 
@@ -130,19 +131,25 @@ impl ComposerState {
     }
 
     /// Takes the queued message drawn as `row` back into the draft, to
-    /// edit. Waits while an attachment is stored, as Send does. `cx` is the
-    /// composer's.
+    /// edit: the daemon takes it out by its prompt id and hands it back, or
+    /// says it had left. When its answer is lost, the app keeps its own copy
+    /// until the daemon's next view says who has the message. Waits while an
+    /// attachment is stored, as Send does. `cx` is the composer's.
     pub(crate) fn edit_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
         if self.waits_for_storing(cx) {
             return;
         }
-        let Some(index) = self.place(row, cx) else {
+        let (TabKey::Session(session), (_, Some(prompt_id))) = (self.tab, row) else {
             return;
         };
-        let TabKey::Session(session) = self.tab else {
-            return;
-        };
-        let Some(prompt_id) = self.queued_prompt_id(index, cx) else {
+        let Some(copy) = self.detail(cx).and_then(|detail| {
+            let row = detail
+                .queue
+                .iter()
+                .find(|row| row.prompt_id == Some(prompt_id));
+            row.map(|row| row.message.clone())
+        }) else {
+            self.say(words::QUEUED_GONE, cx);
             return;
         };
         let Some(taking) = self.client_run(cx, move |client| async move {
@@ -153,31 +160,42 @@ impl ComposerState {
         };
         let app = self.app.clone();
         let tab = self.tab;
-        cx.spawn(async move |this, cx| {
-            let taken = taking.await;
-            let returned = taken.as_ref().ok().and_then(Clone::clone);
-            let shown = this.update(cx, |this, cx| match taken {
-                Ok(Some(message)) => {
-                    this.app.update(cx, |app, cx| {
+        cx.spawn(async move |this, cx| match taking.await {
+            Ok(Some(message)) => {
+                cx.update(|cx| {
+                    app.update(cx, |app, cx| {
                         app.chat_mut().unqueue(prompt_id);
                         cx.notify();
                     });
-                    cx.emit(ComposerEvent::GiveBack(message));
-                }
-                Ok(None) => this.say(words::QUEUED_GONE, cx),
-                Err(error) => this.say(failures::of(&error), cx),
-            });
-            if shown.is_err()
-                && let Some(message) = returned
-            {
-                cx.update(|cx| {
-                    app.update(cx, |app, cx| {
-                        let chat = app.chat_mut();
-                        chat.unqueue(prompt_id);
-                        chat.keep_unstored(tab, message, String::new());
-                        cx.notify();
-                    });
                 });
+                let given = message.clone();
+                if this
+                    .update(cx, |_, cx| cx.emit(ComposerEvent::GiveBack(given)))
+                    .is_err()
+                {
+                    cx.update(|cx| {
+                        app.update(cx, |app, cx| {
+                            app.chat_mut().keep_unstored(tab, message, String::new());
+                            cx.notify();
+                        });
+                    });
+                }
+            }
+            Ok(None) => {
+                let _closed = this.update(cx, |this, cx| this.say(words::QUEUED_GONE, cx));
+            }
+            Err(error) => {
+                if !matches!(error, ClientError::Daemon(_)) {
+                    cx.update(|cx| {
+                        app.update(cx, |app, cx| {
+                            let chat = app.chat_mut();
+                            chat.unqueue(prompt_id);
+                            chat.echo(tab, copy, (prompt_id, EchoState::Lost));
+                            cx.notify();
+                        });
+                    });
+                }
+                let _closed = this.update(cx, |this, cx| this.say(failures::of(&error), cx));
             }
         })
         .detach();

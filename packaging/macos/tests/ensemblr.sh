@@ -96,7 +96,7 @@ done
 grep -q '<string>14.0</string>' "$root/packaging/macos/ensemblr/Info.plist.in" ||
     fail "the bundle no longer requires macOS 14"
 grep -A1 'CFBundleExecutable' "$root/packaging/macos/ensemblr/Info.plist.in" | grep -q '<string>Ensemblr</string>' ||
-    fail "Squirrel would rename Ensemblr.app to match a different executable"
+    fail "the bundle executable must be Ensemblr"
 grep -A1 'NSHumanReadableCopyright' "$root/packaging/macos/ensemblr/Info.plist.in" |
     grep -q 'Philipp Soldunov. Licensed under the Apache License, Version 2.0.' ||
     fail "the bundle does not credit its author and license"

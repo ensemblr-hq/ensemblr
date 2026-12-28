@@ -250,7 +250,7 @@ fn store(database: &Path) -> Outcome {
 }
 
 /// The file in the data directory that names a root adopted from Ensemblr
-/// 0.2, written by the 0.3 releases that could still adopt one (ADR 0292).
+/// 0.2, written by the 0.3 releases that could still adopt one (ADR 0295).
 const ADOPTED_ROOT: &str = "cutover-applied";
 
 /// Whether `data_dir` records `root` as adopted from Ensemblr 0.2, so that it

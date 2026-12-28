@@ -31,9 +31,10 @@ impl SessionTimeline {
         self.summary = Some(summary);
         self.take_activity(&detail.activity, cx);
         self.detail = Some(detail);
-        self.note_queued();
         self.revision += 1;
         self.settle_prompts(&entries);
+        self.note_queued();
+        self.settle_lost();
         if opened && self.window.continues(&entries, earlier) {
             let before = self.window.rows().len();
             let ops = self.window.live(entries);
@@ -316,7 +317,7 @@ impl SessionTimeline {
 
     /// The daemon recorded prompts: each takes the place of the echo sent
     /// under its prompt id, in the same frame; `AppState` lets them go on
-    /// [`super::Recorded`]. One recorded with no id retires nothing.
+    /// [`super::Settled`]. One recorded with no id retires nothing.
     fn settle_prompts(&mut self, entries: &[TimelineEntry]) {
         let recorded = entries.iter().filter_map(|entry| match &entry.kind {
             EntryKind::UserPrompt { prompt_id, .. } => *prompt_id,
@@ -327,7 +328,7 @@ impl SessionTimeline {
             return;
         }
         self.echoes.retain(|echo| !gone.contains(&echo.id));
-        self.retired.extend(gone);
+        self.settled.gone.extend(gone);
     }
 
     /// More of block `block`: its text grows, parsed from where it was.

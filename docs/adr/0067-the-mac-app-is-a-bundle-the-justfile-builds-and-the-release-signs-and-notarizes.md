@@ -60,3 +60,5 @@ The app goes to the notary service first so the copy a user drags out of the DMG
 - What macOS does with a deleted app's registrations hasn't been checked. `docs/macos-install.md` has the user stop the daemon with `launchctl bootout` before deleting the app.
 - The development agent logs through `CONCIERGE_LOG_FILE` too, so `just daemon-logs` still reads the same file.
 - `hdiutil create` prints a deprecation warning on macOS 27 and still works. Moving to `diskutil image create` can wait until every supported macOS has it.
+
+Update (ADR 0292): The bundle carries the Share extension in `Contents/PlugIns/ConciergeShare.appex`, signed before the app with entitlements of its own. It is the one part that runs in the App Sandbox. It needs no app group and no Swift, and the app registers the `concierge://` scheme.

@@ -1,0 +1,60 @@
+[package]
+name = "concierge-share"
+description = "The macOS Share extension: hands what another app shares to the Concierge it is part of"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[[bin]]
+name = "concierge-share"
+path = "src/main.rs"
+
+[dependencies]
+concierge-core.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+dispatch2.workspace = true
+# `syslog`, whose lines the system's log shows; it hides what `NSLog` writes.
+libc.workspace = true
+nix.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = [
+  "NSBitmapImageRep",
+  "NSImage",
+  "NSImageRep",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSView",
+  "NSViewController",
+  "NSWorkspace",
+  "block2",
+] }
+objc2-foundation = { workspace = true, features = [
+  "NSArray",
+  "NSAttributedString",
+  "NSBundle",
+  "NSData",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSExtensionContext",
+  "NSExtensionItem",
+  "NSExtensionRequestHandling",
+  "NSItemProvider",
+  "NSKeyedArchiver",
+  "NSObject",
+  "NSProgress",
+  "NSString",
+  "NSURL",
+  "block2",
+] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

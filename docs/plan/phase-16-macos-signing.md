@@ -41,7 +41,8 @@ build loses them on every rebuild.
 Moved out of this phase: the Share extension, now
 [THE-287](https://linear.app/theswisscheese/issue/THE-287). An app extension
 runs in the App Sandbox and can't reach the app's socket, so it needs a
-design of its own (ADR 0067).
+design of its own (ADR 0067). ADR 0292 has that design, and the bundle carries
+the extension.
 
 ## Done when
 

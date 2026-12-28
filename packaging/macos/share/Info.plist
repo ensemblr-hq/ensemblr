@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Share extension's Info.plist, for Concierge.app's
+  Contents/PlugIns/ConciergeShare.appex (ADR 0292). bundle.sh puts the
+  workspace's version in for @version@.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <!-- The name in the Share menu and in System Settings. -->
+  <key>CFBundleDisplayName</key>
+  <string>Concierge</string>
+  <key>CFBundleExecutable</key>
+  <string>concierge-share</string>
+  <key>CFBundleIconFile</key>
+  <string>Concierge</string>
+  <!-- An extension's id starts with its app's. -->
+  <key>CFBundleIdentifier</key>
+  <string>dev.ensemblr.concierge.share</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Concierge</string>
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@version@</string>
+  <key>CFBundleVersion</key>
+  <string>@version@</string>
+  <!-- MACOSX_DEPLOYMENT_TARGET in .cargo/config.toml. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionAttributes</key>
+    <dict>
+      <!-- What the Share menu offers Concierge for. The app keeps 20 files
+           and says how many it left out, so more may be shared. Pictures and
+           films stop at 100: one without a file of its own is copied first. -->
+      <key>NSExtensionActivationRule</key>
+      <dict>
+        <key>NSExtensionActivationDictionaryVersion</key>
+        <integer>2</integer>
+        <key>NSExtensionActivationSupportsAttachmentsWithMaxCount</key>
+        <integer>1000</integer>
+        <key>NSExtensionActivationSupportsFileWithMaxCount</key>
+        <integer>1000</integer>
+        <key>NSExtensionActivationSupportsImageWithMaxCount</key>
+        <integer>100</integer>
+        <key>NSExtensionActivationSupportsMovieWithMaxCount</key>
+        <integer>100</integer>
+        <key>NSExtensionActivationSupportsText</key>
+        <true/>
+        <key>NSExtensionActivationSupportsWebPageWithMaxCount</key>
+        <integer>20</integer>
+        <key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
+        <integer>20</integer>
+      </dict>
+    </dict>
+    <key>NSExtensionPointIdentifier</key>
+    <string>com.apple.share-services</string>
+    <!-- `extension::ShareController` in concierge-share. -->
+    <key>NSExtensionPrincipalClass</key>
+    <string>ConciergeShareController</string>
+  </dict>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 Philipp Soldunov. Licensed under the Apache License, Version 2.0.</string>
+</dict>
+</plist>

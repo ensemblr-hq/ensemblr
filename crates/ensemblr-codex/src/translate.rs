@@ -302,9 +302,14 @@ impl Translator {
         &self.thread
     }
 
+    /// An id for a request built later, which no other request gets.
+    pub(crate) const fn request_id(&mut self) -> u64 {
+        self.ids.issue()
+    }
+
     /// A request for Codex under a fresh id.
     pub(crate) fn request(&mut self, method: &str, params: Value) -> (u64, Value) {
-        let id = self.ids.issue();
+        let id = self.request_id();
         (id, wire::request(id, method, params))
     }
 

@@ -1,6 +1,6 @@
 # A build knows its channel and update owner, and Release cutover applies only a reviewed plan
 
-Amended by [ADR 0292](0292-ensemblr-0-2-support-ends.md): the Release cutover is gone.
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): the Release cutover is gone.
 
 Amended by ADR 0218.
 
