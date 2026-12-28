@@ -282,7 +282,7 @@ To move a Workspace:
 1. Select the Workspace, then choose **Move to…** from its context menu on a sidebar row or a Board card, or from the command palette. At least one other Environment must be connected.
 
    ![A Workspace's context menu with Move to…, greyed here](images/environments-move-menu.png)
-2. Pick the target under **Move to**. The dialog asks both computers what can move and says **About** a size **moves**. Terminals, running processes and git-ignored files outside `.context/` don't move. When the old copy is archived, its git-ignored files are deleted as in any [archive](workspaces.md#archive), so copy any you need first.
+2. Pick the target under **Move to**. The dialog asks both computers what can move and says **About** a size **moves**. Open terminals close. Files that git ignores don't move and are deleted on this computer, except `.context/`, which moves, and those that **Files to copy** covers, which the [archive](workspaces.md#archive) here keeps. Copy anything else you need first.
 3. Check the warnings. They are listed below.
 4. Choose **Move to** the computer's name.
 

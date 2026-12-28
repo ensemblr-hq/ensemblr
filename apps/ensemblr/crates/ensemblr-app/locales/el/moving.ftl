@@ -15,7 +15,7 @@ moving-checking = Έλεγχος με το { $machine } και αυτόν τον
 # The check itself failed.
 moving-check-failed = Δεν ήταν δυνατός ο έλεγχος αυτού του χώρου εργασίας.
 # What stays behind.
-moving-stays = Τα τερματικά, οι διεργασίες που εκτελούνται και τα αρχεία στο gitignore μένουν εδώ.
+moving-stays = Τα ανοιχτά τερματικά κλείνουν. Τα αρχεία που αγνοεί το git δεν μεταφέρονται και διαγράφονται σε αυτόν τον υπολογιστή, εκτός από το .context, που μεταφέρεται, και όσα καλύπτονται από τα «Αρχεία προς αντιγραφή», τα οποία κρατά το αρχείο εδώ.
 # The confirm button.
 moving-confirm = Μετακίνηση στο { $machine }
 # The confirm button before a target is checked.

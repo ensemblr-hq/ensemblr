@@ -28,7 +28,7 @@ pub(crate) fn checking(machine: &str) -> String {
 }
 /// The check itself failed.
 pub(crate) const CHECK_FAILED: Msg = msg("moving-check-failed");
-/// What stays behind.
+/// What closes, and what is deleted here.
 pub(crate) const STAYS: Msg = msg("moving-stays");
 /// The confirm button.
 pub(crate) fn confirm(machine: &str) -> String {
