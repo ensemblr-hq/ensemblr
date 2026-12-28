@@ -54,13 +54,13 @@ fn task_report() -> ConnectorsReport {
                 ConnectorSetting::Allowed,
             ),
             info(
-                "plugin:hm:mailspring",
+                "plugin:office:mailspring",
                 ConnectorKind::AppOnThisComputer,
                 ConnectorSetting::Off,
             ),
         ],
         named: vec![NamedConnectorSetting {
-            name: "plugin:hm:mailspring".to_owned(),
+            name: "plugin:office:mailspring".to_owned(),
             setting: ConnectorSetting::Off,
         }],
         others: None,
@@ -70,11 +70,14 @@ fn task_report() -> ConnectorsReport {
 
 #[test]
 fn a_row_names_the_connector_without_where_it_comes_from_and_says_that_quieter() {
-    assert_eq!(title("plugin:hm:mailspring"), "mailspring");
+    assert_eq!(title("plugin:office:mailspring"), "mailspring");
     assert_eq!(title("claude.ai Slack"), "Slack");
     assert_eq!(title("Codex GitHub"), "GitHub");
     assert_eq!(title("linear"), "linear");
-    assert_eq!(origin("plugin:hm:mailspring").as_deref(), Some("hm plugin"));
+    assert_eq!(
+        origin("plugin:office:mailspring").as_deref(),
+        Some("office plugin")
+    );
     assert_eq!(origin("claude.ai Slack").as_deref(), Some("claude.ai"));
     assert_eq!(origin("Codex GitHub").as_deref(), Some("Codex"));
     assert_eq!(origin("linear"), None);
@@ -120,7 +123,7 @@ fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
         status: ConnectorStatus::Failed,
         error: Some("answered 502".to_owned()),
         ..info(
-            "plugin:hm:n8n-mcp",
+            "plugin:office:n8n-mcp",
             ConnectorKind::OnlineService,
             ConnectorSetting::Allowed,
         )
@@ -133,8 +136,7 @@ fn a_row_says_how_the_connector_did_the_last_time_claude_loaded_it() {
         Some(COULDNT_CONNECT.get()),
         "the row leads with what happens next; the raw error is its tooltip"
     );
-    // It never connected, so it offered no tools to count.
-    assert_eq!(row.tools, None);
+    assert_eq!(row.tools, None, "it never connected, so there are none");
 
     let signed_out = ConnectorInfo {
         status: ConnectorStatus::NeedsSignIn,
@@ -255,15 +257,17 @@ fn a_change_for_a_scope_names_the_connector_and_works_out_what_the_task_gets() {
             .iter()
             .map(|n| n.name.as_str())
             .collect::<Vec<_>>(),
-        ["claude.ai Slack", "plugin:hm:mailspring"]
+        ["claude.ai Slack", "plugin:office:mailspring"]
     );
 
-    // Following the default again takes mailspring back to the defaults.
-    let followed = with_change(&report, &change(Some("plugin:hm:mailspring"), None), false);
+    let followed = with_change(
+        &report,
+        &change(Some("plugin:office:mailspring"), None),
+        false,
+    );
     assert_eq!(followed.named.len(), 0);
     assert_eq!(followed.connectors[1].effective, ConnectorSetting::Allowed);
 
-    // Every other Connector off leaves the one the scope names alone.
     let limited = with_change(&report, &change(None, Some(ConnectorSetting::Off)), false);
     assert_eq!(limited.others, Some(ConnectorSetting::Off));
     assert_eq!(limited.connectors[0].effective, ConnectorSetting::Off);
@@ -329,7 +333,7 @@ fn a_new_automation_starts_from_what_its_project_gives_and_sends_everything_it_s
 #[test]
 fn a_refusal_names_what_it_was_about() {
     assert_eq!(
-        change_subject(&change(Some("plugin:hm:mailspring"), None)),
+        change_subject(&change(Some("plugin:office:mailspring"), None)),
         "mailspring"
     );
     assert_eq!(change_subject(&change(None, None)), "Other Connectors");

@@ -52,6 +52,12 @@ pub(crate) struct NetworkPane {
 }
 
 impl NetworkPane {
+    /// The model of the Pictures section's switch.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(super) const fn media(&self) -> &Entity<MediaSettingsModel> {
+        &self.media
+    }
+
     pub(crate) fn new(
         model: Entity<NetworkModel>,
         media: Entity<MediaSettingsModel>,

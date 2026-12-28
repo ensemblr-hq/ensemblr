@@ -266,17 +266,16 @@ mod tests {
         let (app, _runtime) = on_the_task(cx);
 
         app.update(cx, |app, cx| {
-            app.open_connectors_settings(vec!["plugin:hm:mailspring".to_owned()], cx);
+            app.open_connectors_settings(vec!["plugin:office:mailspring".to_owned()], cx);
         });
         app.read_with(cx, |app, _| {
             assert_eq!(
                 app.selection(),
                 Some(Selection::Settings(SettingsSection::Connectors))
             );
-            assert_eq!(app.pointed_connectors(), ["plugin:hm:mailspring"]);
+            assert_eq!(app.pointed_connectors(), ["plugin:office:mailspring"]);
         });
 
-        // Only for this visit.
         app.update(cx, |app, cx| {
             app.close_settings(cx);
             app.open_settings(cx);

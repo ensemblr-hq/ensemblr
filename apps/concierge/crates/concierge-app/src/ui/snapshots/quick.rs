@@ -4,13 +4,15 @@
 
 use super::headless_app;
 use super::open_in_root;
+use crate::state::app::AppState;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::quick_panel::{
     ASKING_HEIGHT, ATTACHMENTS_HEIGHT, COMPACT_HEIGHT, EXPANDED_HEIGHT, QuickPanel, WIDTH,
 };
-use concierge_client::{Author, Entry, EntryKind, TaskState, Update};
+use concierge_client::{Author, Entry, EntryKind, NoticeRemedy, TaskState, Update};
 use concierge_core::Harness;
-use gpui::{AppContext as _, Pixels, px, size};
+use ensemblr_ui::updates::fixtures::Case;
+use gpui::{App, AppContext as _, Entity, Pixels, px, size};
 use gpui_component::ThemeMode;
 use std::path::Path;
 
@@ -29,6 +31,14 @@ enum Panel {
     Accounts,
     /// A question longer than one line: the box and the panel grown with it.
     Long,
+    /// A question sent, nothing back yet.
+    Thinking,
+    /// A turn that stopped, with why under the question.
+    Stopped,
+    /// A dropped folder, turned away with a line saying why.
+    Refused,
+    /// Asking paused until the app restarts for an update.
+    Paused,
 }
 
 /// The question in the [`Panel::Long`] scenes.
@@ -72,17 +82,53 @@ fn quick_history() -> Vec<Entry> {
     ]
 }
 
+/// Writes the Quick panel in `scene` and `mode`'s theme to `path`. A headless
+/// window doesn't lay out again when the panel resizes it, so a grown panel
+/// first fits itself in a tall window, then opens again at the height it
+/// chose.
 fn render_quick_panel(scene: Panel, mode: ThemeMode, path: &Path) {
-    // A headless window doesn't lay out again when the panel resizes it, so
-    // a grown panel first fits itself in a tall window, then opens again at
-    // the height it chose.
     let height = match scene {
         Panel::Idle | Panel::Accounts => px(COMPACT_HEIGHT),
-        Panel::Attaching => px(COMPACT_HEIGHT + ATTACHMENTS_HEIGHT),
+        Panel::Attaching | Panel::Refused | Panel::Paused => {
+            px(COMPACT_HEIGHT + ATTACHMENTS_HEIGHT)
+        }
+        Panel::Thinking | Panel::Stopped => {
+            show_quick_panel(scene, mode, px(EXPANDED_HEIGHT), None)
+        }
         Panel::Answering => show_quick_panel(scene, mode, px(EXPANDED_HEIGHT), None),
         Panel::Long => show_quick_panel(scene, mode, px(ASKING_HEIGHT), None),
     };
     show_quick_panel(scene, mode, height, Some(path));
+}
+
+/// Puts `scene`'s question in `panel`, with the history a Chat of `app`
+/// would have so far, through `cx`.
+fn ask(scene: Panel, panel: &Entity<QuickPanel>, app: &Entity<AppState>, cx: &mut App) {
+    let mut history = quick_history();
+    history.truncate(1);
+    if matches!(scene, Panel::Stopped) {
+        history.push(entry(
+            2,
+            EntryKind::Notice {
+                text: "Claude stopped because the Task moved out of its Project.".to_owned(),
+                remedy: Some(NoticeRemedy::Continue),
+            },
+        ));
+    }
+    let chat = cx.new(|cx| TaskModel::new(task_id(2), app.clone(), cx));
+    chat.update(cx, |chat, cx| {
+        chat.receive(
+            TaskFeed::Attached {
+                history,
+                state: Box::new(super::task_state(tasks().remove(1))),
+            },
+            cx,
+        );
+    });
+    let state = panel.read(cx).state().clone();
+    state.update(cx, |state, cx| {
+        state.show("What do I owe for March?", chat, cx);
+    });
 }
 
 /// Opens the Quick panel `height` tall in `scene`, saves it to `path` when
@@ -149,6 +195,26 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
             });
         });
     }
+    if matches!(scene, Panel::Thinking | Panel::Stopped) {
+        cx.update(|cx| ask(scene, &panel, &app, cx));
+    }
+    if matches!(scene, Panel::Refused) {
+        let folder = super::fixture_dir("Invoices/2026-03");
+        cx.update(|cx| {
+            let state = panel.read(cx).state().clone();
+            state.update(cx, |state, cx| state.add_attachments(vec![folder], cx));
+        });
+        cx.run_until_parked();
+    }
+    if matches!(scene, Panel::Paused) {
+        cx.update(|cx| {
+            app.update(cx, |app, cx| {
+                app.preview_updates(Case::Ready.snapshot(), cx);
+            });
+            let updates = app.read(cx).updates().cloned().unwrap();
+            updates.update(cx, ensemblr_ui::updates::Updates::preview_restart_pending);
+        });
+    }
     if matches!(scene, Panel::Long) {
         cx.update_window(window, |_, window, cx| {
             panel.update(cx, |panel, cx| panel.type_text(LONG_QUESTION, window, cx));
@@ -164,6 +230,7 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
     cx.update(|cx| panel.read(cx).fitted_height())
 }
 
+/// Renders the Quick panel scenes, light and dark.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -177,6 +244,10 @@ pub(super) fn render_the_quick_panel() {
             (Panel::Answering, "quick-answering"),
             (Panel::Accounts, "quick-accounts"),
             (Panel::Long, "quick-long"),
+            (Panel::Thinking, "quick-thinking"),
+            (Panel::Stopped, "quick-stopped"),
+            (Panel::Refused, "quick-refused-attachment"),
+            (Panel::Paused, "quick-sending-paused"),
         ],
         render_quick_panel,
     );

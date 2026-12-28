@@ -375,7 +375,9 @@ fn unsent(scene: Scene) -> bool {
     }
 }
 
-/// The Task the scene's composer belongs to.
+/// The Task the composer of `scene` belongs to. The daemon lets a Task's
+/// Account change only before its first message and outside a Project, which
+/// decides it there.
 fn scene_task(scene: Scene) -> TaskInfo {
     let on_model = matches!(scene, Scene::Model | Scene::ModelMenu | Scene::Picker(_));
     let mut info = tasks().remove(0);
@@ -393,14 +395,13 @@ fn scene_task(scene: Scene) -> TaskInfo {
             };
         }
         Scene::Picker(_) => info.can_change_harness = unsent(scene),
-        // The daemon lets a Task's Account change only before its first
-        // message and outside a Project, which decides it there.
         Scene::NewTaskAccount => {
             info.project = None;
             info.can_change_harness = true;
             info.can_change_account = true;
             info.account = super::accounts::work();
         }
+        Scene::Reach => info.account = super::accounts::work(),
         Scene::Unmapped => {
             info.folders = vec!["/home/ada/Receipts".into()];
             info.places = vec![FolderPlace {
@@ -548,6 +549,13 @@ fn stage(
         Scene::Reach => {
             cx.update(|cx| {
                 composer.read(cx).state().clone().update(cx, |state, cx| {
+                    state.add_attachments(
+                        [
+                            "/home/me/Documents/Invoices/acme-march.pdf".into(),
+                            "/home/me/Pictures/whiteboard.jpg".into(),
+                        ],
+                        cx,
+                    );
                     state.show_reach(
                         "This message takes 2 files from ada@home.example to \
                          sync.lovelace-labs.example.",
@@ -568,7 +576,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
         app.update(cx, |app, cx| {
             app.projects_loaded(projects(), cx);
             if matches!(scene, Scene::NewTaskAccount | Scene::Reach) {
-                app.take_in_accounts(&super::accounts::entries(), cx);
+                super::accounts::sign_in_to_both(app, cx);
                 app.take_in_harnesses(Harness::ALL.to_vec(), Some(Harness::ClaudeCode), cx);
             }
             if let Scene::Picker(picker) = scene {

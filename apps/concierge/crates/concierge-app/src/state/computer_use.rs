@@ -211,6 +211,15 @@ impl ComputerUseHost {
         }
     }
 
+    /// Says Computer use couldn't start for `task` because of `reason`, for
+    /// the snapshots. `cx` redraws.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_failure(&mut self, task: TaskId, reason: &str, cx: &mut Context<'_, Self>) {
+        self.model
+            .failed(task, failed(tr("app-couldnt-start-computer-use"), &reason));
+        cx.notify();
+    }
+
     /// The consent questions and overlays.
     pub(crate) const fn model(&self) -> &ComputerUse {
         &self.model

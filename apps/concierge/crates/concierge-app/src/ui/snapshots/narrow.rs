@@ -127,7 +127,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         let view = main.read(cx).task_view().cloned().unwrap();
         let model = view.read(cx).connectors().clone();
         model.update(cx, |model, cx| {
-            let report = scoped(&[("plugin:hm:mailspring", ConnectorSetting::Off)], None);
+            let report = scoped(&[("plugin:office:mailspring", ConnectorSetting::Off)], None);
             model.loaded_report(report, cx);
         });
     });

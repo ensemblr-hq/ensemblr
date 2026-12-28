@@ -104,7 +104,7 @@ impl SkillsPane {
     }
 
     /// The editor's box, to type in.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn editor(&self) -> &Entity<EditorState> {
         &self.editor
     }

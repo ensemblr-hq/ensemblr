@@ -10,7 +10,7 @@ use super::open_main_window;
 use std::path::Path;
 
 use concierge_client::{AccountEntry, AccountThing, TaskInfo, TaskListEvent};
-use concierge_core::{AccountChoice, AccountId};
+use concierge_core::{AccountChoice, AccountId, ProjectId};
 use gpui::{px, size};
 use gpui_component::ThemeMode;
 
@@ -83,6 +83,15 @@ pub(super) fn entries() -> Vec<AccountEntry> {
     ]
 }
 
+/// The Account the sample `project` is in: Taxes at work, any other at home.
+fn project_account(project: ProjectId) -> AccountChoice {
+    if project == project_id(1) {
+        work()
+    } else {
+        home()
+    }
+}
+
 /// Signs `app` in to both Accounts, with the work one as the Default
 /// Account, and puts the sample things in them: Taxes and its Tasks at work,
 /// Home and the trip at home, the newsletter on This Machine only.
@@ -105,19 +114,15 @@ pub(super) fn sign_in_to_both(app: &mut AppState, cx: &mut gpui::Context<'_, App
     app.receive(ListFeed::Event(TaskListEvent::Resubscribed(placed)), cx);
     let mut projects = projects();
     for project in &mut projects {
-        project.account = if project.id == project_id(1) {
-            work()
-        } else {
-            home()
-        };
+        project.account = project_account(project.id);
     }
     app.projects_loaded(projects, cx);
     let mut automations = automations();
     for (index, automation) in automations.iter_mut().enumerate() {
-        automation.account = if index % 2 == 0 {
-            work()
-        } else {
-            AccountChoice::ThisMachineOnly
+        automation.account = match automation.spec.project {
+            Some(project) => project_account(project),
+            None if index % 2 == 0 => work(),
+            None => AccountChoice::ThisMachineOnly,
         };
     }
     app.automations_loaded(automations, cx);

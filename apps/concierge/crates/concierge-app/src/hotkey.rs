@@ -39,6 +39,8 @@ pub(crate) struct Shortcut {
     pub(crate) id: &'static str,
     /// What the desktop's shortcut settings call it.
     pub(crate) description: Msg,
+    /// What Settings calls it on a Mac.
+    pub(crate) mac_description: Msg,
     /// The keys suggested, in the XDG shortcuts notation. On Linux the
     /// desktop may pick others, and the user can change them; macOS binds
     /// these, with Control and Option for `CTRL` and `ALT`.
@@ -50,11 +52,27 @@ pub(crate) struct Shortcut {
     pub(crate) fallback: &'static str,
 }
 
+impl Shortcut {
+    /// What Settings calls the shortcut where keys read as a Mac's, when
+    /// `mac`, or as Linux's.
+    ///
+    /// macOS has no selection apart from the clipboard, so there the Share
+    /// picker reads what was copied.
+    pub(crate) fn label(&self, mac: bool) -> Msg {
+        if mac {
+            self.mac_description
+        } else {
+            self.description
+        }
+    }
+}
+
 /// Every global shortcut, bound together.
 pub(crate) const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         id: "quick-panel",
         description: msg("app-open-or-close-the-concierge-quick-panel"),
+        mac_description: msg("app-open-or-close-the-concierge-quick-panel"),
         preferred_trigger: "CTRL+ALT+space",
         command: UiCommand::ToggleQuickPanel,
         fallback: "concierge-app --quick-panel",
@@ -63,13 +81,8 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
     // keyboard: on Wayland only the focused client gets it (ADR 0039).
     Shortcut {
         id: "share-selection",
-        // macOS has no selection apart from the clipboard, so there the
-        // picker reads what was copied.
-        description: if cfg!(target_os = "macos") {
-            msg("app-send-copied-text-to-concierge")
-        } else {
-            msg("app-send-selection-to-concierge")
-        },
+        description: msg("app-send-selection-to-concierge"),
+        mac_description: msg("app-send-copied-text-to-concierge"),
         preferred_trigger: "CTRL+ALT+S",
         command: UiCommand::ShareSelection,
         fallback: "concierge-app --share-selection",

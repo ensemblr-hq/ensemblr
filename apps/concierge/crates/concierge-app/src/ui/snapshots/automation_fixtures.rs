@@ -1,5 +1,8 @@
 //! The Automations and their Runs every Main window scene shows.
 
+use chrono::{DateTime, Local};
+use concierge_core::Schedule;
+
 use super::*;
 
 /// A prompt as long as real ones get, in sections.
@@ -107,19 +110,33 @@ fn automation(n: u8, name: &str, trigger: TriggerSpec) -> AutomationInfo {
 
 pub(super) const HOUR: u64 = 60 * 60 * 1000;
 
+/// The cron of the Weekly receipts Automation.
+const WEEKLY: &str = "0 9 * * MON";
+
+/// Returns when [`WEEKLY`] next comes round after `now`, both in milliseconds
+/// since the Unix epoch, so the sidebar says what the editor's header works
+/// out from the cron.
+fn next_weekly(now: u64) -> Option<u64> {
+    let schedule = Schedule::new(WEEKLY).parse().ok()?;
+    let now = DateTime::from_timestamp_millis(i64::try_from(now).ok()?)?;
+    let next = schedule.next_after(now, &Local)?;
+    u64::try_from(next.timestamp_millis()).ok()
+}
+
+/// The Automations the sidebar is drawn with, one per kind of Trigger.
 pub(super) fn automations() -> Vec<AutomationInfo> {
     let now = now_ms();
     let mut receipts = automation(
         1,
         "Weekly receipts",
         TriggerSpec::Schedule {
-            cron: "0 9 * * MON".to_owned(),
+            cron: WEEKLY.to_owned(),
         },
     );
     receipts.spec.project = Some(project_id(1));
     receipts.spec.folders = vec!["/home/me/Documents/Receipts".into()];
     TRIAGE_PROMPT.clone_into(&mut receipts.spec.prompt);
-    receipts.next_run = Some(now + 51 * HOUR);
+    receipts.next_run = next_weekly(now);
     receipts.last_run = Some(now - 5 * 60 * 1000);
     let mut inbox = automation(
         2,
@@ -174,6 +191,9 @@ fn run(
     }
 }
 
+/// Returns Automation `automation`'s Runs, newest first. The fourth of Weekly
+/// receipts lost its Task since, so its row stays, muted, and opens nothing.
+/// None waits for approval: that tag runs under the title.
 pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
     match automation {
         1 => vec![
@@ -194,9 +214,6 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                 RunCause::RunNow,
                 Some(RunOutcome::Failed),
             ),
-            // Its Task deleted since, so not in the live list: the row stays,
-            // muted, and opens nothing. "Run now": Run 5 still waits for
-            // approval, and a schedule firing then starts nothing (ADR 0021).
             RunInfo {
                 task_deleted: true,
                 ..run(
@@ -208,7 +225,6 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                     Some(RunOutcome::Interrupted),
                 )
             },
-            run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
         ],
         3 => vec![
             run(

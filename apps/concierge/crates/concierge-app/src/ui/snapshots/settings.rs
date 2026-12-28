@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 use concierge_client::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
     FailureKind, Fixes, GrantAvailability, GrantStatus, HarnessCheck, HarnessStatus, InstallWay,
-    LogSink, ModelOption, NetworkSettings, NewTaskDefaults, ServerException, SetupCheck,
-    SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
+    LogSink, MediaSettings, ModelOption, NetworkSettings, NewTaskDefaults, ServerException,
+    SetupCheck, SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use gpui::{Entity, px, size};
@@ -48,6 +48,7 @@ use crate::state::connectors::ConnectorsModel;
 use crate::state::now_ms;
 use crate::state::shortcuts;
 use crate::state::storage::StorageModel;
+use crate::state::value::Setting as _;
 use crate::ui::main_window::key_binding;
 use crate::ui::settings::{SettingsView, ask_cleanup, ask_delete_selected, confirm_change};
 use account::{open_signing_out, show_account};
@@ -213,11 +214,10 @@ impl Scene {
         }
         match self {
             Self::Hotkeys => 1180.,
-            Self::Diagnostics | Self::DiagnosticsFixes => 1720.,
+            Self::Diagnostics | Self::DiagnosticsFixes | Self::Network => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
             Self::GeneralDictation => 750.,
-            Self::Network => 1560.,
             Self::NetworkReadOnly => 1240.,
             Self::NetworkInvalid | Self::StorageEmpty => 760.,
             Self::Storage | Self::StorageSelected => 1400.,
@@ -570,6 +570,27 @@ fn show_storage(scene: Scene, model: &Entity<StorageModel>, cx: &mut gpui::App) 
     });
 }
 
+/// Gives the Network pane in `settings`, once it was built, what the daemon
+/// would have said for `scene`, through `cx`.
+fn show_network(scene: Scene, settings: &Entity<SettingsView>, cx: &mut gpui::App) {
+    if let Some(media) = settings.read(cx).media_model(cx) {
+        media.update(cx, |media, cx| {
+            media.value().seed(MediaSettings {
+                load_from_web: true,
+            });
+            cx.notify();
+        });
+    }
+    if let Some(model) = settings.read(cx).network_model().cloned() {
+        model.update(cx, |model, cx| {
+            model.loaded(network(scene), cx);
+            if matches!(scene, Scene::Network) {
+                model.set_draft(HostList::Allow, "*.cloudfront.net".to_owned(), cx);
+            }
+        });
+    }
+}
+
 /// Gives the Connectors model what the daemon would have said for `scene`.
 fn show_connectors(scene: Scene, model: &Entity<ConnectorsModel>, cx: &mut gpui::App) {
     model.update(cx, |model, cx| {
@@ -589,6 +610,39 @@ fn show_connectors(scene: Scene, model: &Entity<ConnectorsModel>, cx: &mut gpui:
     });
 }
 
+/// The global shortcuts bound on this computer's keys, as the platform the
+/// scene is drawn on shows them.
+fn bound_hotkeys() -> Hotkey {
+    let mac = cfg!(target_os = "macos");
+    Hotkey::Bound {
+        triggers: [
+            ("quick-panel", "⌃⌥Space", "Ctrl+Alt+Space"),
+            ("share-selection", "⌃⌥S", "Ctrl+Alt+S"),
+        ]
+        .map(|(id, on_mac, on_linux)| Trigger {
+            id: id.to_owned(),
+            keys: if mac { on_mac } else { on_linux }.to_owned(),
+        })
+        .to_vec(),
+        configurable: !mac,
+    }
+}
+
+/// Fills `app` with what the system and the daemon would have said before
+/// Settings opens on `scene`. `cx` redraws.
+fn fill_app(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
+    app.set_hotkey(bound_hotkeys(), cx);
+    app.select(Some(task_id(1)), cx);
+    if matches!(scene, Scene::About) {
+        app.daemon_version_checked(env!("CARGO_PKG_VERSION").to_owned(), cx);
+    } else {
+        app.set_tray(Tray::Shown, cx);
+    }
+    if matches!(scene, Scene::DiagnosticsFixes) {
+        app.setup_checked(Ok(fixes_check()), cx);
+    }
+}
+
 /// Opens Settings on `scene`'s section, the way the user got there.
 fn open_section(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {
     match scene {
@@ -597,12 +651,13 @@ fn open_section(scene: Scene, app: &mut AppState, cx: &mut gpui::Context<'_, App
             app.open_network_settings(refused, cx);
         }
         Scene::ConnectorsPointed => {
-            app.open_connectors_settings(vec!["plugin:hm:n8n-mcp".to_owned()], cx);
+            app.open_connectors_settings(vec!["plugin:office:n8n-mcp".to_owned()], cx);
         }
         _ => app.show_settings_section(scene.section(), cx),
     }
 }
 
+/// Writes `scene` in `mode`'s theme to `path`.
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     open(scene, mode).shoot(path);
 }
@@ -631,23 +686,7 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
         shortcuts::start(None, key_binding, cx);
         app.update(cx, |app, cx| {
             app.grants_checked(grants(), cx);
-            app.set_hotkey(
-                Hotkey::Bound {
-                    triggers: vec![Trigger {
-                        id: "quick-panel".to_owned(),
-                        keys: "Ctrl+Alt+Space".to_owned(),
-                    }],
-                    configurable: true,
-                },
-                cx,
-            );
-            if !matches!(scene, Scene::About) {
-                app.set_tray(Tray::Shown, cx);
-            }
-            app.select(Some(task_id(1)), cx);
-            if matches!(scene, Scene::DiagnosticsFixes) {
-                app.setup_checked(Ok(fixes_check()), cx);
-            }
+            fill_app(scene, app, cx);
             open_section(scene, app, cx);
         });
     });
@@ -663,11 +702,10 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
     let settings: Entity<SettingsView> =
         cx.update(|cx| main.read(cx).settings_view().cloned().unwrap());
     cx.update(|cx| {
-        let (defaults_model, network_model, diagnostics_model) = {
+        let (defaults_model, diagnostics_model) = {
             let view = settings.read(cx);
             (
                 view.defaults_model().cloned(),
-                view.network_model().cloned(),
                 view.diagnostics_model().cloned(),
             )
         };
@@ -679,14 +717,7 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
         }
         let connectors = settings.read(cx).connectors_model().clone();
         show_connectors(scene, &connectors, cx);
-        if let Some(model) = network_model {
-            model.update(cx, |model, cx| {
-                model.loaded(network(scene), cx);
-                if matches!(scene, Scene::Network) {
-                    model.set_draft(HostList::Allow, "*.cloudfront.net".to_owned(), cx);
-                }
-            });
-        }
+        show_network(scene, &settings, cx);
         if let Some(model) = defaults_model {
             let shown = match scene {
                 Scene::ModelGone => NewTaskDefaults {

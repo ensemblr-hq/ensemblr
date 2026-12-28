@@ -108,7 +108,7 @@ pub(super) fn report() -> ConnectorsReport {
     let n8n = ConnectorInfo {
         error: Some("Error POSTing to endpoint: 502 Bad Gateway".to_owned()),
         ..connector(
-            "plugin:hm:n8n-mcp",
+            "plugin:office:n8n-mcp",
             ConnectorKind::OnlineService,
             ConnectorStatus::Failed,
             Some("https://n8n.example.com/mcp"),
@@ -120,7 +120,7 @@ pub(super) fn report() -> ConnectorsReport {
         connectors: vec![
             filesystem,
             connector(
-                "plugin:hm:mailspring",
+                "plugin:office:mailspring",
                 ConnectorKind::AppOnThisComputer,
                 ConnectorStatus::Connected,
                 Some("http://127.0.0.1:2587/mcp"),
@@ -129,7 +129,7 @@ pub(super) fn report() -> ConnectorsReport {
             ),
             n8n,
             connector(
-                "plugin:hm:Paperless",
+                "plugin:office:Paperless",
                 ConnectorKind::OnlineService,
                 ConnectorStatus::NeedsSignIn,
                 Some("https://paperless.example.com/mcp"),
@@ -137,7 +137,7 @@ pub(super) fn report() -> ConnectorsReport {
                 ConnectorSetting::Allowed,
             ),
             connector(
-                "plugin:hm:rea",
+                "plugin:office:rea",
                 ConnectorKind::ProgramOnThisComputer,
                 ConnectorStatus::Connected,
                 Some("rea mcp"),
@@ -259,7 +259,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                     let report = scoped(
                         &[
                             ("claude.ai Slack", ConnectorSetting::AskFirst),
-                            ("plugin:hm:mailspring", ConnectorSetting::Off),
+                            ("plugin:office:mailspring", ConnectorSetting::Off),
                         ],
                         None,
                     );
@@ -275,7 +275,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 let report = scoped(
                     &[
                         ("filesystem", ConnectorSetting::AskFirst),
-                        ("plugin:hm:mailspring", ConnectorSetting::Allowed),
+                        ("plugin:office:mailspring", ConnectorSetting::Allowed),
                     ],
                     Some(ConnectorSetting::Off),
                 );

@@ -379,7 +379,10 @@ impl HotkeysPane {
 
 /// A global shortcut: its keys and the button that changes them, or how to
 /// bind it by hand. Once the desktop's settings for them failed to open,
-/// `failure` says why and the row says to change them there instead.
+/// `failure` says why and the row says to change them there instead. On macOS
+/// the app registers the keys itself, so there are no desktop settings to
+/// send the user to. `index` numbers the row's button and `cx` reads the
+/// theme.
 fn global_row(
     index: usize,
     shortcut: &Shortcut,
@@ -387,6 +390,7 @@ fn global_row(
     failure: Option<&str>,
     cx: &Context<'_, HotkeysPane>,
 ) -> AnyElement {
+    let mac = shortcuts::key_style(cx) == KeyStyle::Mac;
     let (control, below): (AnyElement, Option<AnyElement>) = match hotkey {
         Hotkey::Starting => (
             muted(msg("settings-hotkeys-setting-up"), cx).into_any_element(),
@@ -429,14 +433,13 @@ fn global_row(
                         .child(note(CHANGE_IN_DESKTOP, cx))
                         .into_any_element(),
                 ),
-                // On macOS the app registers the keys itself; there are no
-                // desktop settings to send the user to.
-                None => (!configurable && !cfg!(target_os = "macos"))
-                    .then(|| note(CHANGE_IN_DESKTOP, cx).into_any_element()),
+                None => {
+                    (!configurable && !mac).then(|| note(CHANGE_IN_DESKTOP, cx).into_any_element())
+                }
             };
             (control, below)
         }
-        Hotkey::Unavailable { .. } if cfg!(target_os = "macos") => (
+        Hotkey::Unavailable { .. } if mac => (
             muted(NOT_SET, cx).into_any_element(),
             Some(note(KEYS_TAKEN, cx).into_any_element()),
         ),
@@ -458,7 +461,7 @@ fn global_row(
             ),
         ),
     };
-    row(shortcut.description, None, control, below, cx)
+    row(shortcut.label(mac), None, control, below, cx)
 }
 
 /// Returns how to bind a global shortcut where the desktop has no portal: the
