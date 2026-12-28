@@ -211,22 +211,21 @@ fn names_mutation(call: &ApiCall<'_>, mutations: &[&str]) -> bool {
 
 /// The GraphQL `query` with each of its strings and comments blanked: a
 /// mutation's name in one is no field. A comment is read as one before a quote
-/// in it could open a string.
+/// in it could open a string. A shell's `${…}` is kept as it is: its `#` opens
+/// no comment.
 fn graphql_code(query: &str) -> String {
     let mut code = String::with_capacity(query.len());
     let mut rest = query;
     while let Some(first) = rest.chars().next() {
-        let blanked = match first {
-            '#' => rest.find(['\n', '\r']).unwrap_or(rest.len()),
-            '"' => string_length(rest),
-            _ => 0,
+        let (read, blank) = match first {
+            '#' => (rest.find(['\n', '\r']).unwrap_or(rest.len()), true),
+            '"' => (string_length(rest), true),
+            '$' if rest.starts_with("${") => {
+                (rest.find('}').map_or(rest.len(), |at| at + 1), false)
+            }
+            _ => (first.len_utf8(), false),
         };
-        code.push(if blanked == 0 { first } else { ' ' });
-        let read = if blanked == 0 {
-            first.len_utf8()
-        } else {
-            blanked
-        };
+        code.push_str(if blank { " " } else { &rest[..read] });
         rest = &rest[read..];
     }
     code

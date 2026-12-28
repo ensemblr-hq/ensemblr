@@ -457,3 +457,4 @@ allow	gh api repos/o/r/git/refs --input ref.json	creates a ref
 allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 --input ref.json	a tag is no branch
 allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true	a tag is no branch
 allow	gh issue close 7 --comment=https://github.com/o/r/pull/12	the address is the comment
+deny	gh api graphql -f query="{ x(a: ${A#b}) { y } } mutation { mergePullRequest(input: {}) { x } }"	a # inside an expansion opens no comment
