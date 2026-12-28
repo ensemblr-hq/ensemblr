@@ -193,9 +193,9 @@ pub(crate) struct SessionTimeline {
     /// a queued echo shows only once it left the queue, never before it
     /// got there.
     listed: Vec<PromptId>,
-    /// The echoes the entries folded since the last notify recorded, for
-    /// `AppState` to let go ([`Recorded`]).
-    retired: Vec<u64>,
+    /// What became of the echoes since the last notify, for `AppState`
+    /// ([`Settled`]).
+    settled: Settled,
     /// Each row's parsed text, by entry and part, with its source's hash.
     cache: RenderCache,
     /// The window's rows in view, as the scroll handler last said; `None`
@@ -226,12 +226,19 @@ pub(crate) struct SessionTimeline {
     paths: paths::KnownPaths,
 }
 
-/// The prompts the timeline saw recorded: their echoes' ids, for
-/// `AppState` to let go of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Recorded(pub(crate) Vec<u64>);
+/// What became of the tab's echoes, for `AppState` and the chat view.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Settled {
+    /// Those the daemon has: recorded, or held in the queue. They go.
+    pub(crate) gone: Vec<u64>,
+    /// Why the queue's row took a failed one's place, to say in a toast.
+    pub(crate) said: Vec<String>,
+    /// Those the daemon let go of, neither queued nor recorded: their
+    /// messages go back to the composer.
+    pub(crate) back: Vec<u64>,
+}
 
-impl EventEmitter<Recorded> for SessionTimeline {}
+impl EventEmitter<Settled> for SessionTimeline {}
 
 impl std::fmt::Debug for SessionTimeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -317,6 +324,9 @@ impl SessionTimeline {
         timeline
     }
 
+    /// A timeline of `session` with no rows that follows nothing yet, from
+    /// its `rows`, `live` blocks and `detail`, tool calls drawn as
+    /// `tool_calls` says.
     fn empty(
         session: SessionId,
         rows: Vec<Row>,
@@ -350,7 +360,7 @@ impl SessionTimeline {
             tail: LiveTail::default(),
             echoes: Vec::new(),
             listed: Vec::new(),
-            retired: Vec::new(),
+            settled: Settled::default(),
             cache: RenderCache::default(),
             visible: RefCell::new(None),
             suspended: false,
@@ -393,9 +403,7 @@ impl SessionTimeline {
         self.ask_paths(cx);
         self.land(cx);
         self.ask_for_pages(cx);
-        if !self.retired.is_empty() {
-            cx.emit(Recorded(std::mem::take(&mut self.retired)));
-        }
+        self.report(cx);
         cx.notify();
     }
 
@@ -428,8 +436,10 @@ impl SessionTimeline {
     #[cfg(test)]
     pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
         let detail = Box::new(detail);
-        self.take_changes(vec![SessionChange::Detail { detail }], cx);
-        cx.notify();
+        self.receive(
+            TimelineFeed::Changes(vec![SessionChange::Detail { detail }]),
+            cx,
+        );
     }
 
     /// Shows `rows` in a window with newer entries after it, as a page

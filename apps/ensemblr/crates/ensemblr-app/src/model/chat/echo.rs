@@ -20,7 +20,8 @@
 //! says what it did: it may steer it in or queue it, and a queued one never
 //! shows before the queue's strip does. A queued one shows as sending once
 //! the queue it was seen in let it go. One the daemon refuses, or can't be
-//! sent, stays failed with why, Retry and Edit.
+//! sent, stays failed with why, Retry and Edit, unless the queue holds it:
+//! a message has one owner, and then it is the queue's row (ADR 0294).
 
 use ensemblr_core::message::{Message, PromptId};
 
@@ -51,6 +52,10 @@ pub(crate) enum EchoState {
     Queued,
     /// It wasn't sent, for this reason.
     Failed(String),
+    /// Taken from the queue to edit, the daemon's answer lost: the app's
+    /// copy, which shows nowhere until the daemon's next view says whether
+    /// the queue still holds it, the timeline recorded it, or neither.
+    Lost,
 }
 
 /// A new prompt's id: a UUID v7, as the daemon's ids are.
@@ -66,7 +71,7 @@ impl Echo {
     pub(crate) fn shows(&self, queued: &[PromptId], listed: &[PromptId], at_work: bool) -> bool {
         match self.state {
             EchoState::Sending | EchoState::Failed(_) => true,
-            EchoState::Deciding => false,
+            EchoState::Deciding | EchoState::Lost => false,
             EchoState::Queued => {
                 at_work && listed.contains(&self.prompt_id) && !queued.contains(&self.prompt_id)
             }
@@ -123,6 +128,33 @@ impl ChatTabs {
             .values_mut()
             .flat_map(|echoes| echoes.iter_mut())
             .find(|echo| echo.id == id)
+    }
+
+    /// Leaves `message` with `key`'s tab for its composer to take back,
+    /// saying `why`. What was left before stays, in front.
+    pub(crate) fn give_back(&mut self, key: TabKey, message: Message, why: String) {
+        let message = match self.given_back.remove(&key) {
+            Some((earlier, _)) => crate::model::chat::composer::appended(earlier, message),
+            None => message,
+        };
+        self.given_back.insert(key, (message, why));
+    }
+
+    /// Takes echo `id` out and leaves its message with the tab that holds
+    /// it, for the composer to take back: the only copy of a message the
+    /// daemon let go. Whether there was one.
+    pub(crate) fn give_back_echo(&mut self, id: u64) -> bool {
+        let Some(key) = self
+            .echoes
+            .iter()
+            .find_map(|(key, echoes)| echoes.iter().any(|echo| echo.id == id).then_some(*key))
+        else {
+            return false;
+        };
+        if let Some(echo) = self.take_echo(id) {
+            self.give_back(key, echo.message, String::new());
+        }
+        true
     }
 
     /// Puts echo `id` in `state`; whether it changed.
