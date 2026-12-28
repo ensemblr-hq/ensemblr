@@ -173,11 +173,11 @@ fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     let tall = matches!(scene, Scene::AutomationApproval);
     let mut opened = open_automation(mode, if tall { 1500. } else { 820. });
     match scene {
-        Scene::AutomationProject => opened.click(915., 459.),
-        Scene::AutomationAddFolder => opened.click(917., 524.),
-        Scene::AutomationFolderChip => opened.click(410., 562.),
+        Scene::AutomationProject => opened.click_probed("automation-project"),
+        Scene::AutomationAddFolder => opened.click_probed("automation-add-folder"),
+        Scene::AutomationFolderChip => opened.click_probed("folder-mode-0"),
         Scene::AutomationAccess => opened.click_probed("automation-access"),
-        _ => opened.click(937., 771.),
+        _ => opened.click_probed("automation-approval"),
     }
     opened
 }
