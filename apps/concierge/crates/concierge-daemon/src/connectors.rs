@@ -519,6 +519,9 @@ pub(crate) fn changed(
 /// once, and a widening one waits for the turn at work. The rest applies from
 /// the next `claude` a Task starts.
 ///
+/// A change to a Project waits for a deletion of one, so that nothing lands
+/// in a Project while its deletion is recorded.
+///
 /// # Errors
 ///
 /// `InvalidRequest` for a name no Connector can have, `UnknownProject`,
@@ -537,7 +540,6 @@ pub(crate) async fn set(
     }
     let shared = &registry.shared;
     let _writing = shared.connectors.lock().await;
-    // Nothing lands in a Project while its deletion is recorded.
     let _projects = shared.project_deletions.read().await;
     let current = shared
         .store

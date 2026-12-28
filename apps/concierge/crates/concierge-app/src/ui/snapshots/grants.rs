@@ -219,6 +219,14 @@ fn render_pickers(mode: ThemeMode, during_session: bool, harness: Harness, path:
     super::save(&image, path);
 }
 
+/// Renders into the snapshot directory, light and dark: the Access level and
+/// Grant pickers on Claude Code, during a Computer use session and on Codex,
+/// then the Computer use question, the question with an error too long for it
+/// and the overlay.
+///
+/// # Panics
+///
+/// When the directory can't be made or a scene can't be drawn.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,

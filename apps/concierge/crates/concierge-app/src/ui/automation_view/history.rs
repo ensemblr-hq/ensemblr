@@ -93,7 +93,9 @@ impl AutomationView {
             .into_any_element()
     }
 
-    /// The history's row `index` for `row`, drawn through `cx`.
+    /// The history's row `index` for `row`, drawn through `cx`. A click opens
+    /// the Run's Task. A deleted Run has nothing to open: it takes no pointer,
+    /// hover or click.
     fn run_row(&self, index: usize, row: RunRow, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.clone();
         let task = row.task;
@@ -132,7 +134,6 @@ impl AutomationView {
                         &[("cause", row.cause.into()), ("started", row.started.into())],
                     )),
             );
-        // A deleted Run has nothing to open: no pointer, no hover, no click.
         if deleted {
             return line.into_any_element();
         }

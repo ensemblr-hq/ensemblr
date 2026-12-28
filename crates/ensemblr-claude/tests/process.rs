@@ -1221,7 +1221,6 @@ async fn a_refusal_printed_only_on_stderr_is_still_the_line_the_message_ends_wit
 
 #[tokio::test]
 async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
-    // What Claude Code 2.1.309 wrote for `--resume` of an id it never saw.
     let stdout = include_str!("fixtures/resume-not-found.jsonl").trim();
     let stderr = include_str!("fixtures/resume-not-found.stderr").trim();
     let fake = Fake::new(&format!("> {stdout}\nstderr {stderr}\nexit 1\n"));

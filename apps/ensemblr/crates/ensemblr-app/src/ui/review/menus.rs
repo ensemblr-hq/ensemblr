@@ -79,7 +79,8 @@ fn items(
     rows.build(menu, window, cx)
 }
 
-/// `command`'s item in `place`'s menu.
+/// `command`'s item in `place`'s menu. Keep preview tab open shows no chord:
+/// its chord keeps the preview in front, not this row.
 fn row(command: ReviewCommand, place: ReviewPlace, ctx: &Ctx, pick: &Pick, on: bool) -> Row {
     let pick = Rc::clone(pick);
     let id = CommandId::Review(command);
@@ -92,7 +93,6 @@ fn row(command: ReviewCommand, place: ReviewPlace, ctx: &Ctx, pick: &Pick, on: b
         .icon_opt(icon(command, place))
         .disabled(!availability(id, ctx).is_live())
         .on_click(move |_, window, cx| pick(command, window, cx));
-    // Its chord keeps the preview in front, not this row: it shows none.
     let row = if command == ReviewCommand::KeepPreviewTabOpen {
         row
     } else {

@@ -286,10 +286,16 @@ impl Registry {
     /// named that isn't installed is refused (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
     /// empty list, are exactly those. A Grant the Harness can't use is left
-    /// off when it is a default and refused when it is named. A default level this machine can't
-    /// sandbox fails like an explicit one: it is never widened. `account`
-    /// left `None` is the Default Account; in a Project, only the
-    /// Project's is taken (ADR 0097).
+    /// off when it is a default and refused when it is named. A default level
+    /// this machine can't sandbox fails like an explicit one: it is never
+    /// widened. `account` left `None` is the Default Account; in a Project,
+    /// only the Project's is taken (ADR 0097).
+    ///
+    /// A plain Chat takes the `claude` started for it, with the ids and the
+    /// Scratch it was started with (ADR 0023). Only a Claude Code Task does:
+    /// the spare is a `claude`. Recorded or gone, the Task is no longer the
+    /// spare's to guard. When the start fails the `claude` goes with it, and
+    /// its Scratch, which belongs to a Task that never existed, is removed.
     pub(crate) async fn create(&self, new: NewTask) -> Result<TaskInfo, Failure> {
         let NewTask {
             access,
@@ -334,9 +340,6 @@ impl Registry {
             ..Beginning::default()
         };
         let task = with_folders(task, project.as_ref(), folders, &read_only).await?;
-        // A plain Chat takes the `claude` started for it, with the ids and
-        // the Scratch it was started with (ADR 0023). Only a Claude Code
-        // Task: the spare is a `claude`.
         let adoption = if harness == Harness::ClaudeCode {
             self.reserve.adopt(&task).await
         } else {
@@ -360,13 +363,10 @@ impl Registry {
         .with_model(task.model().cloned())
         .with_thinking_level(task.thinking_level());
         let started = self.start_task_with(task, beginning(), Some(warm)).await;
-        // Recorded or gone: either way no longer the spare's to guard.
         self.reserve.adopted(reserved);
         match started {
             Ok((info, _handle, _recorded)) => Ok(info),
             Err(failure) => {
-                // The `claude` went with the failed start; its Scratch
-                // belongs to a Task that never existed.
                 if let Err(error) = tokio::fs::remove_dir_all(&scratch).await {
                     tracing::warn!(%error, scratch = %scratch.display(), "couldn't remove the Scratch of a Chat that wasn't saved");
                 }
