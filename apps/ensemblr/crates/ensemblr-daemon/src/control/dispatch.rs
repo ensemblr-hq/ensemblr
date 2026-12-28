@@ -6,7 +6,8 @@
 //!
 //! AFK approves a control write at the confirmation only. A settings change
 //! raises no card and runs only on Concierge's one-use approval, AFK or not.
-//! A non-blocking call's confirmations end with its deadline (ADR 0175).
+//! A non-blocking call's confirmations end with its deadline (ADR 0175), and
+//! so do a Concierge Task's blocking calls' (ADR 0304).
 //! A call dropped while it waits on the user withdraws its confirmation and
 //! refunds its spend; one dropped while its handler runs keeps the spend,
 //! since its effect may have landed.
@@ -102,7 +103,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
             }
             Ok::<(), Envelope>(())
         };
-        confirm::within(shared, op, asked).await?;
+        confirm::within(shared, origin, op, asked).await?;
         policy::reach(origin, &args, &look(shared, origin, &args)?)?;
     }
     spent.started();
@@ -115,5 +116,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
 mod automation_tests;
 #[cfg(test)]
 pub(crate) use automation_tests::run_of;
+#[cfg(test)]
+mod task_tests;
 #[cfg(test)]
 mod tests;

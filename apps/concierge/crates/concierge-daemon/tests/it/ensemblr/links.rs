@@ -4,9 +4,12 @@
 //! runs, and an agent's message goes to the Task whose orchestrator wrote
 //! it.
 
-use concierge_client::{Client, EntryKind, FailureKind, NoticeRemedy, TurnOutcome, Update};
+use concierge_client::{
+    Client, EntryKind, FailureKind, NoticeRemedy, TaskListEvent, TurnOutcome, Update,
+};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use concierge_protocol::EnsemblrState;
+use tokio::time::timeout;
 
 use super::{ClientError, bridge_state, connector_on, enable, linked, message_from, say};
 use crate::support::ensemblr::{FakeEnsemblr, PROJECT};
@@ -143,6 +146,7 @@ async fn an_agents_message_goes_to_the_task_whose_orchestrator_wrote_it() {
     bridge_state(&client, EnsemblrState::Running).await;
     let bridge = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, bridge).await;
     client.set_ensemblr_task(Some(bridge)).await.unwrap();
     let nowhere = "00000000-0000-0000-0000-0000000000ff".to_owned();
 
@@ -153,7 +157,13 @@ async fn an_agents_message_goes_to_the_task_whose_orchestrator_wrote_it() {
     ));
     ensemblr.push(message_from("m2", "From an unknown Task", Some(nowhere)));
     ensemblr.push(message_from("m3", "From no Task", None));
-    eventually(|| ensemblr.acks().iter().filter(|ack| ack.delivered).count() == 3).await;
+    eventually(|| {
+        let acks = ensemblr.acks();
+        ["m1", "m2", "m3"]
+            .iter()
+            .all(|id| acks.iter().any(|ack| ack.id == *id && ack.delivered))
+    })
+    .await;
 
     said(&client, origin, "From the origin").await;
     said(&client, bridge, "From an unknown Task").await;
@@ -184,7 +194,7 @@ async fn an_orchestrators_report_reaches_its_task_with_no_bridge_task_picked() {
 
 /// Waits until `task`'s history holds a message ending in `text`.
 async fn said(client: &Client, task: TaskId, text: &str) {
-    tokio::time::timeout(PATIENCE, async {
+    timeout(PATIENCE, async {
         while !history_has(client, task, text).await {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
@@ -261,9 +271,6 @@ async fn a_project_link_taken_away_stops_its_working_tasks_and_says_why() {
     assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1"])]);
 }
 
-/// The origin's turn never ends, so what Ensemblr sends it is held.
-///
-/// A busy Task holds 100 messages from Ensemblr; the 101st is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_task() {
     let ensemblr = FakeEnsemblr::start().await;
@@ -276,6 +283,7 @@ async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_ta
     bridge_state(&client, EnsemblrState::Running).await;
     let bridge = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, bridge).await;
     client.set_ensemblr_task(Some(bridge)).await.unwrap();
     let mut subscription = client.subscribe_task(origin).await.unwrap();
     client
@@ -296,10 +304,12 @@ async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_ta
     }
     eventually(|| {
         let acks = ensemblr.acks();
-        acks.iter().filter(|ack| ack.delivered).count() == 100
-            && acks
-                .iter()
-                .any(|ack| ack.id == "m100" && !ack.delivered && ack.reason.is_some())
+        (0..100).all(|n| {
+            acks.iter()
+                .any(|ack| ack.id == format!("m{n}") && ack.delivered)
+        }) && acks
+            .iter()
+            .any(|ack| ack.id == "m100" && !ack.delivered && ack.reason.is_some())
     })
     .await;
 
@@ -328,4 +338,77 @@ async fn a_remote_link_mints_the_local_clone() {
     say(&client, task, "hello").await;
     assert_eq!(ensemblr.mint_scopes(), [scope(&["b"])]);
     assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_mint_retries_once_on_next_turn() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.refuse_mints(1);
+    let harness = harness(&ensemblr, 2);
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::Running).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    enable(&client, task).await;
+
+    say(&client, task, "first").await;
+    assert_eq!(harness.ensemblr_tokens(), ["unset"]);
+    let prompt = harness.system_prompt();
+    assert!(
+        prompt.contains("can't reach these Linked Ensemblr Projects right now — \"Shop\"."),
+        "{prompt}"
+    );
+
+    say(&client, task, "second").await;
+    say(&client, task, "third").await;
+
+    assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1"]), scope(&["p-1"])]);
+    assert_eq!(
+        harness.started().len(),
+        2,
+        "only the failed start is replaced"
+    );
+    assert_ne!(harness.ensemblr_tokens().last().unwrap(), "unset");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_and_off_do_not_spin() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.remove_file();
+    let harness = harness(&ensemblr, 4);
+    let client = harness.client().await;
+    let offline = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    enable(&client, offline).await;
+
+    say(&client, offline, "first").await;
+    say(&client, offline, "second").await;
+
+    assert_eq!(harness.started().len(), 1);
+    let off = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    client
+        .set_task_ensemblr_projects(off, vec![linked("p-1", "Shop")])
+        .await
+        .unwrap();
+    say(&client, off, "first").await;
+    say(&client, off, "second").await;
+
+    assert_eq!(harness.started().len(), 2, "one start for each Task");
+    assert_eq!(ensemblr.mint_scopes(), [] as [Vec<String>; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_task_tells_open_connector_reports() {
+    let ensemblr = FakeEnsemblr::start().await;
+    let harness = harness(&ensemblr, 1);
+    let client = harness.client().await;
+    let project = client.create_project("Shop", Vec::new()).await.unwrap();
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let mut list = client.subscribe_task_list().await.unwrap();
+
+    client.move_task(task, Some(project.id)).await.unwrap();
+
+    timeout(PATIENCE, async {
+        while !matches!(list.next().await.unwrap(), TaskListEvent::ConnectorsChanged) {}
+    })
+    .await
+    .expect("open Connector reports to hear of the move");
 }

@@ -7,7 +7,7 @@ use concierge_core::{
 };
 use uuid::Uuid;
 
-use super::{EnsemblrRoot, Memory, RunOrigin, Surroundings, shell_word, system_prompt};
+use super::{EnsemblrRoot, Memory, RunOrigin, Surroundings, quoted, shell_word, system_prompt};
 
 const LEVELS: [AccessLevel; 4] = [
     AccessLevel::Sandboxed,
@@ -478,45 +478,83 @@ fn without_read_only_folders_the_prompt_says_nothing_of_them() {
 
 #[test]
 fn ensemblrs_workspaces_are_read_only_and_changed_only_through_its_agents() {
-    let website = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
-    let api = concierge_core::EnsemblrProject::new("api", "API").unwrap();
-    let both = [&website, &api];
-    let root = |linked| Surroundings {
+    let root = Surroundings {
         ensemblr_root: Some(EnsemblrRoot {
             path: Path::new("/home/ada/Ensemblr"),
-            linked,
             reads: &[],
         }),
         ..client()
     };
     let read_only = "- Ensemblr: the Ensemblr Workspaces under \"/home/ada/Ensemblr\" are \
-                     read-only: you can read their files, but never write them.";
+                     read-only: you can read their files, but never write them. Concierge changes \
+                     them only through Ensemblr's agents.";
 
     for level in LEVELS {
-        let with = system_prompt(&task(1, level), None, scratch(), root(&both));
-        let without = system_prompt(&task(1, level), None, scratch(), root(&[]));
-        assert!(
-            with.contains(&format!(
-                "{read_only} Your linked Ensemblr Projects: \"Website\", \"API\". In them you \
-                 can create Workspaces and start and steer their orchestrators with Ensemblr's \
-                 tools, and every change to their files goes through an Ensemblr agent."
-            )),
-            "{level}: {with}"
-        );
-        assert!(
-            without.contains(&format!(
-                "{read_only} Concierge changes them only through Ensemblr's agents."
-            )),
-            "{level}: {without}"
-        );
+        let prompt = system_prompt(&task(1, level), None, scratch(), root);
+
+        assert!(prompt.contains(read_only), "{level}: {prompt}");
+        assert!(!prompt.contains("create Workspaces"), "{level}: {prompt}");
     }
+}
+
+#[test]
+fn prompt_names_only_granted_ids_and_lists_missing_aliases() {
+    let reached = ["Website".to_owned(), "API".to_owned()];
+    let unreached = ["Docs".to_owned(), "Old \"docs\"".to_owned()];
+    let surroundings = Surroundings {
+        ensemblr_reached: &reached,
+        ensemblr_unreached: &unreached,
+        ..client()
+    };
+
+    let prompt = system_prompt(
+        &task(1, AccessLevel::FolderAccess),
+        None,
+        scratch(),
+        surroundings,
+    );
+
+    assert!(
+        prompt.contains(
+            "You can create Workspaces and start or steer agents with Ensemblr's tools in these \
+             Projects only — \"Website\", \"API\"."
+        ),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains(&format!(
+            "You can't reach these Linked Ensemblr Projects right now — \"Docs\", {}.",
+            quoted("Old \"docs\"")
+        )),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn sandboxed_prompt_needs_no_read_path() {
+    let reached = ["Website".to_owned()];
+    let surroundings = Surroundings {
+        ensemblr_reached: &reached,
+        ..client()
+    };
+
+    let prompt = system_prompt(
+        &task(1, AccessLevel::Sandboxed),
+        None,
+        scratch(),
+        surroundings,
+    );
+
+    assert!(
+        prompt.contains("in these Projects only — \"Website\"."),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("Read their files"), "{prompt}");
 }
 
 /// Verifies a task is told where it reads its linked ensemblr projects.
 #[test]
 fn a_task_is_told_where_it_reads_its_linked_ensemblr_projects() {
-    let website = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
-    let api = concierge_core::EnsemblrProject::new("api", "API").unwrap();
     let read = |name: &str, checkout: Option<&str>, workspaces: Option<&str>| {
         ensemblr_bridge::ops::EnsemblrProject {
             origin: None,
@@ -538,7 +576,6 @@ fn a_task_is_told_where_it_reads_its_linked_ensemblr_projects() {
     let surroundings = Surroundings {
         ensemblr_root: Some(EnsemblrRoot {
             path: Path::new("/home/ada/Ensemblr"),
-            linked: &[&website, &api],
             reads: &reads,
         }),
         ..client()
@@ -553,7 +590,7 @@ fn a_task_is_told_where_it_reads_its_linked_ensemblr_projects() {
 
     assert!(
         prompt.contains(
-            "every change to their files goes through an Ensemblr agent. Read their files with \
+            "Concierge changes them only through Ensemblr's agents. Read their files with \
              your own tools, and never write them: \"Website\" is cloned at \
              \"/home/ada/Ensemblr/repos/web\" and its Workspaces are in \
              \"/home/ada/Ensemblr/workspaces/web\"; \"API\" is cloned at \

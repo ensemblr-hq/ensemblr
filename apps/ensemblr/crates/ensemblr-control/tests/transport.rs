@@ -18,7 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use transport_support::{Happened, PATIENCE, head, post, read_answer, send, serve, with_body};
 
-const UNKNOWN: &str = "Unknown or expired control token.";
+const UNKNOWN: &str = "This control token has ended: Ensemblr restarted, or the process it was made for is gone. Your Ensemblr tools come back with your next turn. Finish this one without them and say what is left.";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_route_wants_a_live_token() {

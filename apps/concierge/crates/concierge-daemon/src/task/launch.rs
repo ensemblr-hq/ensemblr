@@ -99,6 +99,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         scope: &linked,
     };
     let (ensemblr, reads) = connect_ensemblr(shared, task, attaching).await?;
+    let (reached, unreached) = ensemblr_names(ensemblr.as_ref());
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
@@ -106,9 +107,10 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         read_only: &[],
         ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
             path,
-            linked: &linked,
             reads: &reads,
         }),
+        ensemblr_reached: &reached,
+        ensemblr_unreached: unreached,
     };
     let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let mandatory_read_only: Vec<PathBuf> = ensemblr_roots
@@ -184,6 +186,19 @@ async fn connect_ensemblr(
     Ok((ensemblr, reads))
 }
 
+/// The names of the linked Ensemblr Projects `attachment`'s token reaches,
+/// and of those no token reaches.
+fn ensemblr_names(attachment: Option<&EnsemblrAttachment>) -> (Vec<String>, &[String]) {
+    attachment.map_or((Vec::new(), &[]), |attachment| {
+        let reached = attachment
+            .projects
+            .iter()
+            .map(|project| project.name.clone())
+            .collect();
+        (reached, attachment.unreached.as_slice())
+    })
+}
+
 /// `launch` holding the `folders` it starts with, and what it got of the
 /// Ensemblr Connector, when it was on.
 fn with_ensemblr(
@@ -195,6 +210,7 @@ fn with_ensemblr(
     launch.folders = folders?;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
+        launch.connectors.ensemblr_retry = attachment.retry;
         launch.ensemblr = attachment.token.map(Box::new);
     }
     Ok(launch)
@@ -637,6 +653,8 @@ async fn run_origin(shared: &Shared, task: &Task) -> Option<RunOrigin> {
 /// one description both its sandbox and the files "@" lists come from
 /// (ADR 0026). Uses `shared` for host paths, `scratch` and `project_directory` for work,
 /// and `memory` for the Task's memory. The control file stays private because its token mints Task tokens.
+/// Where the login shell names no Claude Code or Codex home, the daemon's own
+/// variables do, which the Harness inherits.
 fn reachable(
     shared: &Shared,
     task: &Task,
@@ -653,12 +671,14 @@ fn reachable(
             .backend
             .as_ref()
             .and_then(|backend| backend.cli().config_directory())
-            .map(PathBuf::from),
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)),
         codex_home: shared
             .codex
             .as_ref()
             .and_then(|backend| backend.codex().home_directory())
-            .map(PathBuf::from),
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from)),
         codex_state: settings.state_directory.clone(),
         pi_home: shared
             .pi

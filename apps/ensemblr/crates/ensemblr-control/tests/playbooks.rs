@@ -380,3 +380,18 @@ fn every_delegating_audience_reads_the_model_selection_guidance() {
         }
     }
 }
+
+#[test]
+fn merge_worktree_warns_in_both_tool_spellings() {
+    const WARNING: &str = "deletes any files git ignores there, except the shared .context";
+    for spelling in [Spelling::Bare, Spelling::Mcp] {
+        assert!(description(Op::MergeWorktree, spelling).contains(WARNING));
+        let text = instructions(&audience(AudienceKind::Root), spelling);
+        assert!(text.contains(WARNING), "{spelling:?}");
+    }
+    let (_, skill) = FILES
+        .iter()
+        .find(|(path, _)| path.ends_with("workspaces-and-git.md"))
+        .expect("the skill ships the reference");
+    assert!(skill.contains(WARNING));
+}

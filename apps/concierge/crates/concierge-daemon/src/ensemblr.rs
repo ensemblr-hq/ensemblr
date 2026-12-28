@@ -19,6 +19,7 @@ mod client;
 mod file;
 mod inbox;
 mod links;
+pub(crate) mod messages;
 mod reads;
 mod server;
 pub(crate) mod updates;
@@ -27,6 +28,7 @@ mod watcher;
 pub(crate) use links::{infos as link_infos, list as list_projects, validate_scope};
 pub(crate) use reads::{directories, readable};
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -127,11 +129,13 @@ pub(crate) struct Link {
     pub(crate) state: EnsemblrState,
     /// The server, while it is [`EnsemblrState::Running`].
     endpoint: Option<Endpoint>,
+    /// The server the trusted control file names, whether or not it answers.
+    named: Option<Endpoint>,
     /// The root a trusted control file names, whatever Ensemblr's state:
     /// no Task writes it ([`Bridge::read_only_roots`]).
     root: Option<PathBuf>,
-    /// Counts the changes of `endpoint`: a Harness started at another
-    /// count has a dead token, or none it could have now.
+    /// Counts the changes of `endpoint` and `root`: a Harness started at
+    /// another count is replaced before its next turn.
     pub(crate) generation: u64,
 }
 
@@ -145,6 +149,8 @@ pub(crate) struct Bridge {
     link: watch::Sender<Link>,
     task: watch::Sender<Option<TaskId>>,
     tools: Mutex<Vec<ConnectorTool>>,
+    pub(crate) messages: messages::Messages,
+    confirming_tasks: Mutex<BTreeSet<TaskId>>,
     /// Serializes file reads and health checks, so an older slow check can
     /// never publish after a newer one.
     refresh: tokio::sync::Mutex<()>,
@@ -153,33 +159,10 @@ pub(crate) struct Bridge {
     renew_every: Duration,
 }
 
-impl Default for Bridge {
-    fn default() -> Self {
-        Self::new(EnsemblrPlaces::default(), None, RENEW_EVERY)
-    }
-}
-
 impl Bridge {
-    /// The link through `places`, with `task` the Bridge Task.
-    pub(crate) fn new(places: EnsemblrPlaces, task: Option<TaskId>, renew_every: Duration) -> Self {
-        let link = Link {
-            state: EnsemblrState::NotRunning,
-            endpoint: None,
-            root: None,
-            generation: 0,
-        };
-        Self {
-            places,
-            link: watch::Sender::new(link),
-            task: watch::Sender::new(task),
-            tools: Mutex::default(),
-            refresh: tokio::sync::Mutex::default(),
-            renew_every,
-        }
-    }
-
-    /// The link through `places`, with the Bridge Task `store` keeps. One
-    /// the store can't say is none.
+    /// The link through `places`, with the Bridge Task and the messages
+    /// `store` keeps. A Task the store can't say is none. `renew_every` is how
+    /// often a token renews, [`RENEW_EVERY`] without one.
     pub(crate) fn load(
         places: EnsemblrPlaces,
         store: &StoreHandle,
@@ -196,9 +179,23 @@ impl Bridge {
             .flatten()
             .filter(|value| !value.is_empty())
             .map(PathBuf::from);
-        let bridge = Self::new(places, task, renew_every.unwrap_or(RENEW_EVERY));
-        bridge.link.send_modify(|link| link.root = root);
-        bridge
+        let link = Link {
+            state: EnsemblrState::NotRunning,
+            endpoint: None,
+            named: None,
+            root,
+            generation: 0,
+        };
+        Self {
+            places,
+            link: watch::Sender::new(link),
+            task: watch::Sender::new(task),
+            tools: Mutex::default(),
+            messages: messages::Messages::load(store),
+            confirming_tasks: Mutex::default(),
+            refresh: tokio::sync::Mutex::default(),
+            renew_every: renew_every.unwrap_or(RENEW_EVERY),
+        }
     }
 
     /// Follows the link's changes.
@@ -227,12 +224,51 @@ impl Bridge {
     }
 
     /// What a report for the defaults says of it, or `None` without a
-    /// control file.
-    pub(crate) fn report(&self) -> Option<EnsemblrBridge> {
+    /// control file. `shared` supplies the picked Task’s effective Connector setting.
+    pub(crate) fn report(&self, shared: &Shared) -> Option<EnsemblrBridge> {
         self.places.file.as_ref().map(|_| EnsemblrBridge {
             state: self.link.borrow().state.clone(),
             task: *self.task.borrow(),
+            task_off: self.task.borrow().is_some_and(|id| {
+                shared
+                    .store
+                    .read_now(|reader| {
+                        let Some(summary) = reader.task(id)? else {
+                            return Ok(false);
+                        };
+                        crate::connectors::ensemblr_on(reader, &summary.task).map(|on| !on)
+                    })
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "couldn't read the Bridge Task's Connector setting");
+                        true
+                    })
+            }),
+            confirming_tasks: self
+                .confirming_tasks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .copied()
+                .collect(),
         })
+    }
+
+    /// Replaces the local confirmation snapshot with parsed `ids`; returns whether it changed.
+    fn set_confirming(&self, ids: Vec<String>) -> bool {
+        let next: BTreeSet<TaskId> = ids
+            .into_iter()
+            .take(ensemblr_bridge::ops::LIVE_TOKENS_MAX)
+            .filter_map(|id| id.parse().ok())
+            .collect();
+        let mut current = self
+            .confirming_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *current == next {
+            return false;
+        }
+        *current = next;
+        true
     }
 
     /// Every installed root stays read only, including Release's default.
@@ -282,16 +318,17 @@ impl Bridge {
             .clone()
     }
 
-    /// Makes `state`, `endpoint` and `root` the link's. Returns whether
-    /// that changed it.
+    /// Makes `state`, `named` and `root` the link's; `named` is its endpoint
+    /// too while `state` is running. Returns whether that changed it.
     fn publish(
         &self,
         state: EnsemblrState,
-        endpoint: Option<Endpoint>,
+        named: Option<Endpoint>,
         root: Option<PathBuf>,
     ) -> bool {
+        let endpoint = named.clone().filter(|_| state == EnsemblrState::Running);
         self.link.send_if_modified(|link| {
-            if link.state == state && link.endpoint == endpoint && link.root == root {
+            if link.state == state && link.named == named && link.root == root {
                 return false;
             }
             if link.endpoint != endpoint || link.root != root {
@@ -299,6 +336,7 @@ impl Bridge {
             }
             link.state = state;
             link.endpoint = endpoint;
+            link.named = named;
             link.root = root;
             true
         })
@@ -324,7 +362,7 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
         let reason = "Couldn't reach Ensemblr. Make sure it's running, then check again.";
         (file::Read::Untrusted(reason.into()), true)
     });
-    let (state, endpoint, root) = match read {
+    let (state, named, root) = match read {
         (file::Read::Missing, false) if bridge.link().root.is_none() => {
             (EnsemblrState::NotInstalled, None, None)
         }
@@ -347,11 +385,12 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
             {
                 tracing::error!(%error, "couldn't remember Ensemblr's root on this Machine");
             }
-            let (state, endpoint) = reach(&control).await;
-            (state, endpoint, Some(root))
+            let (state, named) = reach(&control).await;
+            (state, named, Some(root))
         }
     };
-    if bridge.publish(state, endpoint, root) {
+    if bridge.publish(state, named, root) {
+        bridge.set_confirming(Vec::new());
         tracing::info!(state = ?bridge.link().state, "Ensemblr's link changed");
         shared.publish_connectors();
     }
@@ -359,7 +398,8 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
 }
 
 /// What the trusted `control` file leads to: Ensemblr of Concierge's own
-/// version that answers `/health`, and its endpoint.
+/// version that answers `/health`, and the endpoint it names, which a missed
+/// health check keeps.
 async fn reach(control: &ControlFile) -> (EnsemblrState, Option<Endpoint>) {
     if control.app_version != VERSION {
         let state = EnsemblrState::VersionMismatch {
@@ -376,7 +416,7 @@ async fn reach(control: &ControlFile) -> (EnsemblrState, Option<Endpoint>) {
         Ok(()) => (EnsemblrState::Running, Some(endpoint)),
         Err(error) => {
             let reason = error.to_string();
-            (EnsemblrState::NotAnswering { reason }, None)
+            (EnsemblrState::NotAnswering { reason }, Some(endpoint))
         }
     }
 }
@@ -420,9 +460,6 @@ pub(crate) async fn set_task(shared: &Shared, task: Option<TaskId>) -> Result<()
         }
     }
     remember(shared, task).await?;
-    if task.is_some() {
-        inbox::await_initial_poll(shared).await;
-    }
     Ok(())
 }
 
@@ -493,12 +530,12 @@ pub(crate) fn reported(shared: &Shared, report: &[McpServerStatus]) {
 }
 
 /// A Task token one Harness process holds. Dropping it, once that process
-/// has stopped, releases it, in the background; a token from a link that
-/// has gone since is forgotten, since its Ensemblr is too.
+/// has stopped, releases it, in the background; a token whose server the
+/// trusted control file no longer names is forgotten, since its Ensemblr may
+/// be gone.
 pub(crate) struct Attached {
     endpoint: Endpoint,
     token: String,
-    generation: u64,
     link: watch::Receiver<Link>,
     invalidated: Arc<AtomicBool>,
     renewal: JoinHandle<()>,
@@ -509,7 +546,6 @@ impl fmt::Debug for Attached {
         formatter
             .debug_struct("Attached")
             .field("endpoint", &self.endpoint)
-            .field("generation", &self.generation)
             .finish_non_exhaustive()
     }
 }
@@ -532,6 +568,12 @@ impl Attached {
         Ok(approved)
     }
 
+    /// Whether `link` reaches the server this token was minted at. A count of
+    /// changes can't say: one missed health check raises it twice.
+    pub(crate) fn serves(&self, link: &Link) -> bool {
+        link.endpoint.as_ref() == Some(&self.endpoint)
+    }
+
     /// Whether Ensemblr explicitly rejected this token's renewal. A
     /// transient call failure never invalidates it: the renewal task keeps
     /// retrying.
@@ -541,27 +583,32 @@ impl Attached {
 }
 
 impl Drop for Attached {
+    /// Ends the renewal and releases the token, unless the trusted control
+    /// file no longer names the server it was minted at. A missed health check
+    /// is no reason to keep it: a card waiting in Ensemblr lives as long as it.
     fn drop(&mut self) {
         self.renewal.abort();
-        if self.link.borrow().generation != self.generation {
+        if self.link.borrow().named.as_ref() != Some(&self.endpoint) {
             return;
         }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let endpoint = self.endpoint.clone();
-        let release = ReleaseConciergeToken {
-            token: mem::take(&mut self.token),
-        };
-        runtime.spawn(async move {
-            let released =
-                client::invoke::<Released>(&endpoint, RELEASE, &release, client::CALL_TIMEOUT)
-                    .await;
-            if let Err(error) = released {
-                tracing::info!(%error, "couldn't release a Task's token in Ensemblr");
-            }
-        });
+        release(self.endpoint.clone(), mem::take(&mut self.token));
     }
+}
+
+/// Releases `token` at `endpoint` in the background; outside a runtime it
+/// is left to its lease.
+fn release(endpoint: Endpoint, token: String) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let release = ReleaseConciergeToken { token };
+    runtime.spawn(async move {
+        let released =
+            client::invoke::<Released>(&endpoint, RELEASE, &release, client::CALL_TIMEOUT).await;
+        if let Err(error) = released {
+            tracing::info!(%error, "couldn't release a Task's token in Ensemblr");
+        }
+    });
 }
 
 /// Ensemblr's root a launch keeps read only, from the `link` it read when
@@ -597,6 +644,10 @@ pub(crate) struct Attachment {
     /// The linked Ensemblr Projects that token reaches, each naming its
     /// clone and its Workspaces' directory (ADR 0187).
     pub(crate) projects: Vec<ensemblr_bridge::ops::EnsemblrProject>,
+    /// The names of the linked Ensemblr Projects no token reaches.
+    pub(crate) unreached: Vec<String>,
+    /// Whether asking for the token failed, so the next turn asks again.
+    pub(crate) retry: bool,
 }
 
 /// The link a launch whose Connectors `plan` gives works from, read afresh,
@@ -638,24 +689,32 @@ pub(crate) fn scope<'a>(
 /// and those Projects, and renewed until it is dropped. `None` when the
 /// Connector is off. A Task that links no Ensemblr Project, or none
 /// Ensemblr knows, or whose Ensemblr isn't there or refuses, gets no
-/// token and starts without the server. [`attach`] gives it to the
-/// Harness.
+/// token and starts without the server; the attachment names the links it
+/// doesn't reach, and says to ask again when the request itself failed.
+/// [`attach`] gives it to the Harness.
 pub(crate) async fn connect(
     shared: &Shared,
     task: &Task,
     attaching: Attaching<'_>,
 ) -> Option<Attachment> {
     let link = attaching.link?;
-    let none = Attachment {
-        generation: link.generation,
+    let generation = link.generation;
+    let without = |retry| Attachment {
+        generation,
         token: None,
         projects: Vec::new(),
+        unreached: attaching
+            .scope
+            .iter()
+            .map(|project| project.name().to_owned())
+            .collect(),
+        retry,
     };
     let Some(endpoint) = link.endpoint.clone() else {
-        return Some(none);
+        return Some(without(false));
     };
     if attaching.scope.is_empty() {
-        return Some(none);
+        return Some(without(false));
     }
     let (Minted { token, projects }, resolved) = match mint(
         shared,
@@ -668,13 +727,60 @@ pub(crate) async fn connect(
         Ok(answer) => answer,
         Err(error) => {
             tracing::warn!(task = %task.id(), %error, "Ensemblr gave no token; the Task starts without its server");
-            return Some(none);
+            return Some(without(true));
         }
     };
-    let projects = projects
-        .into_iter()
-        .filter(|minted| resolved.contains(&minted.project_id))
-        .collect();
+    let projects = accepted(projects, &resolved);
+    if projects.is_empty() {
+        tracing::warn!(task = %task.id(), "Ensemblr's token reaches none of the Task's Projects");
+        release(endpoint, token);
+        return Some(without(true));
+    }
+    let unreached = unreached(attaching.scope, &resolved, &projects);
+    Some(Attachment {
+        generation,
+        token: Some(attached(shared, endpoint, token)),
+        projects,
+        unreached,
+        retry: false,
+    })
+}
+
+/// The Projects of `minted` that were asked for in `resolved`, each once.
+fn accepted(
+    minted: Vec<ensemblr_bridge::ops::EnsemblrProject>,
+    resolved: &[String],
+) -> Vec<ensemblr_bridge::ops::EnsemblrProject> {
+    minted.into_iter().fold(Vec::new(), |mut kept, project| {
+        let asked = resolved.contains(&project.project_id);
+        if asked
+            && !kept
+                .iter()
+                .any(|known| known.project_id == project.project_id)
+        {
+            kept.push(project);
+        }
+        kept
+    })
+}
+
+/// The names of the links in `scope`, whose ids Ensemblr knows as
+/// `resolved` in the same order, that `accepted` leaves out.
+fn unreached(
+    scope: &[&EnsemblrProject],
+    resolved: &[String],
+    accepted: &[ensemblr_bridge::ops::EnsemblrProject],
+) -> Vec<String> {
+    scope
+        .iter()
+        .zip(resolved)
+        .filter(|(_, id)| !accepted.iter().any(|known| &known.project_id == *id))
+        .map(|(link, _)| link.name().to_owned())
+        .collect()
+}
+
+/// `token`, minted at `endpoint`, renewed until it is dropped.
+fn attached(shared: &Shared, endpoint: Endpoint, token: String) -> Attached {
     let invalidated = Arc::new(AtomicBool::new(false));
     let renewal = tokio::spawn(renew(
         endpoint.clone(),
@@ -682,18 +788,13 @@ pub(crate) async fn connect(
         shared.ensemblr.renew_every,
         Arc::clone(&invalidated),
     ));
-    Some(Attachment {
-        generation: link.generation,
-        token: Some(Attached {
-            endpoint,
-            token,
-            generation: link.generation,
-            link: shared.ensemblr.subscribe(),
-            invalidated,
-            renewal,
-        }),
-        projects,
-    })
+    Attached {
+        endpoint,
+        token,
+        link: shared.ensemblr.subscribe(),
+        invalidated,
+        renewal,
+    }
 }
 
 /// Gives the Harness `settings` start for `task` the server of
@@ -748,7 +849,8 @@ async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: 
 
 /// A token for `task`, reaching the Ensemblr Projects of `scope` that
 /// Ensemblr knows, from the server at `endpoint`, and those Projects.
-/// Returns the mint and resolved ids, rejecting invalid tokens or failed calls.
+/// Returns the mint and the id asked for in place of each link of `scope`,
+/// rejecting invalid tokens or failed calls.
 /// Ensemblr refuses when it knows none of them.
 async fn mint(
     shared: &Shared,
@@ -778,7 +880,7 @@ async fn mint(
     } else {
         Vec::new()
     };
-    let scope: Vec<String> = scope
+    let resolved: Vec<String> = scope
         .iter()
         .map(|link| {
             listed
@@ -791,19 +893,19 @@ async fn mint(
                 })
                 .map_or_else(|| link.id().to_owned(), |known| known.project_id.clone())
         })
-        .fold(Vec::new(), |kept, id| {
-            if kept.contains(&id) {
-                kept
-            } else {
-                kept.into_iter().chain(std::iter::once(id)).collect()
-            }
-        });
-    let args = MintConciergeToken::new(id.to_string(), title, scope.clone());
+        .collect();
+    let asked = resolved.iter().fold(Vec::new(), |mut kept, id| {
+        if !kept.contains(id) {
+            kept.push(id.clone());
+        }
+        kept
+    });
+    let args = MintConciergeToken::new(id.to_string(), title, asked);
     let minted: Minted = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
         .await
         .map_err(|error| error.to_string())?;
     if is_token(&minted.token) {
-        Ok((minted, scope))
+        Ok((minted, resolved))
     } else {
         Err("its token isn't 32 lowercase hex digits".to_owned())
     }

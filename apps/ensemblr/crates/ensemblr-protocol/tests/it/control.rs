@@ -16,10 +16,11 @@ use serde_json::json;
 
 use super::agent::{id, round_trip};
 
+/// A confirmation of a frontier model, with a Workspace and a Session.
 fn pending() -> PendingConfirmation {
     PendingConfirmation {
         id: id::<ConfirmationId>(0x70),
-        workspace: id::<WorkspaceId>(0x6f),
+        workspace: Some(id::<WorkspaceId>(0x6f)),
         session: Some(id::<SessionId>(0x71)),
         kind: ConfirmationKind::Frontier {
             model: "codex/gpt-5-pro".to_owned(),
@@ -111,4 +112,52 @@ fn every_answer_update_and_code_reads_back() {
             "confirmation": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70",
         })
     );
+}
+
+#[test]
+fn a_card_without_a_workspace_reads_back() {
+    let confirmation = PendingConfirmation {
+        workspace: None,
+        ..pending()
+    };
+    let wire = round_trip(&Update::Control(ControlUpdate::ConfirmationPending {
+        confirmation,
+    }));
+    assert_eq!(wire["confirmation"]["workspace"], json!(null));
+}
+
+#[test]
+fn a_create_workspace_card_reads_back() {
+    let kind = ConfirmationKind::CreateWorkspace {
+        task: "Weekly triage".to_owned(),
+        project: "api".to_owned(),
+        name: "Rate limit headers".to_owned(),
+    };
+    assert_eq!(
+        round_trip(&kind),
+        json!({
+            "kind": "create_workspace",
+            "task": "Weekly triage",
+            "project": "api",
+            "name": "Rate limit headers",
+        })
+    );
+}
+
+#[test]
+fn a_notifications_task_reads_back_and_may_be_absent() {
+    let notification = ensemblr_protocol::ConciergeNotification {
+        id: "n-1".to_owned(),
+        workspace: id::<WorkspaceId>(0x6f),
+        session: None,
+        reason: "blocked".to_owned(),
+        message: "Which database?".to_owned(),
+        task: Some("t-1".to_owned()),
+    };
+    let mut wire = round_trip(&notification);
+    assert_eq!(wire["task"], json!("t-1"));
+    wire.as_object_mut().expect("an object").remove("task");
+    let saved: ensemblr_protocol::ConciergeNotification =
+        serde_json::from_value(wire).expect("an old row");
+    assert_eq!(saved.task, None);
 }

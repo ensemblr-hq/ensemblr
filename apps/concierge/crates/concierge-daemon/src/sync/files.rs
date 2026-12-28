@@ -35,10 +35,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use concierge_core::{Project, ProjectId, Task, TaskId};
+use concierge_core::{MachineId, Project, ProjectId, Task, TaskId};
 use concierge_event::{BlobHash, Event, FilesEvent, Recorded};
 use concierge_protocol::Failure;
-use concierge_store::{Reader, Thing};
+use concierge_store::{Reader, StoreError, Thing};
 use tokio::sync::OwnedMutexGuard;
 
 use self::error::FilesError;
@@ -557,17 +557,29 @@ pub(crate) async fn unmapped_folders(
     shared: &Shared,
     task: &Task,
 ) -> Result<Vec<PathBuf>, Failure> {
+    let machine = shared.store.machine();
+    let task = task.clone();
+    shared
+        .store
+        .read(move |reader| unmapped_in(reader, machine, &task))
+        .await
+        .map_err(|error| internal(&error))
+}
+
+/// [`unmapped_folders`] of `task` on `machine`, read through `reader`.
+///
+/// # Errors
+///
+/// A [`StoreError`] when the store can't be read.
+pub(crate) fn unmapped_in(
+    reader: &Reader,
+    machine: MachineId,
+    task: &Task,
+) -> Result<Vec<PathBuf>, StoreError> {
     if !task.access().level().reaches_folders() {
         return Ok(Vec::new());
     }
-    let machine = shared.store.machine();
-    let task = task.clone();
-    let map = shared
-        .store
-        .read(move |reader| FolderMap::of_task(reader, machine, &task))
-        .await
-        .map_err(|error| internal(&error))?;
-    Ok(map.unmapped())
+    Ok(FolderMap::of_task(reader, machine, task)?.unmapped())
 }
 
 /// Forgets the hashes this Machine read of `task`'s Scratch, which is gone.

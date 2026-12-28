@@ -19,10 +19,11 @@ fn id(n: u8) -> ConfirmationId {
         .unwrap()
 }
 
+/// Confirmation `n`, for a control write.
 fn confirmation(n: u8) -> PendingConfirmation {
     PendingConfirmation {
         id: id(n),
-        workspace: workspace_id(),
+        workspace: Some(workspace_id()),
         session: None,
         kind: ConfirmationKind::ControlWrite {
             op: "setWorkspaceStatus".to_owned(),
@@ -195,6 +196,7 @@ async fn concierge_notifications_replay_update_and_clear() {
         session: None,
         reason: "need_decision".into(),
         message: "Review this result".into(),
+        task: None,
     };
     let server = async {
         let mut peer = daemon.accept().await;

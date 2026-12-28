@@ -8,7 +8,7 @@ use concierge_event::TaskEvent;
 use concierge_protocol::{ClaudeOptions, Failure, Update};
 use tokio::time::timeout;
 
-use super::session::WIND_DOWN;
+use super::ending::WIND_DOWN;
 use super::{Actor, Slot, describe};
 use crate::options;
 

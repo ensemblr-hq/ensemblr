@@ -48,7 +48,7 @@ async fn asked() -> (World, Follow, ControlFeed, PendingConfirmation) {
         assert!(matches!(event, ControlEvent::Confirmations(_)), "{event:?}");
     };
     assert_eq!(confirmation.session, Some(session));
-    assert_eq!(confirmation.workspace, world.workspace);
+    assert_eq!(confirmation.workspace, Some(world.workspace));
     assert_eq!(
         confirmation.kind,
         ConfirmationKind::ControlWrite {

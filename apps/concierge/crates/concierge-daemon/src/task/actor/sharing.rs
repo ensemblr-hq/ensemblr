@@ -235,10 +235,7 @@ impl Actor {
             .owner
             .as_ref()
             .map_or_else(|| "Its owner".to_owned(), |owner| owner.email.to_string());
-        Err(Failure::new(
-            FailureKind::InvalidRequest,
-            format!("{owner} removed you from this Task, so it takes no more messages."),
-        ))
+        Err(removed_refusal(&owner))
     }
 
     /// Refuses a message in a Task whose Harness this Machine doesn't have:
@@ -248,14 +245,8 @@ impl Actor {
         if !self.shared.lacks_harness(harness) {
             return Ok(());
         }
-        // Installed since the daemon started, it is taken in by a restart.
         self.shared.look_for(harness);
-        Err(Failure::new(
-            FailureKind::InvalidRequest,
-            format!(
-                "This Task runs on {harness}, which isn't installed on this computer. Install it to continue the Task here."
-            ),
-        ))
+        Err(missing_harness_refusal(harness))
     }
 
     /// Refuses to move a Task other Accounts share into a Project
@@ -606,6 +597,24 @@ fn already_in(email: &EmailAddress) -> Failure {
     Failure::new(
         FailureKind::InvalidRequest,
         format!("{email} is already in this Task."),
+    )
+}
+
+/// Returns the refusal for an Account removed from its Task by `owner`.
+pub(super) fn removed_refusal(owner: &str) -> Failure {
+    Failure::new(
+        FailureKind::InvalidRequest,
+        format!("{owner} removed you from this Task, so it takes no more messages."),
+    )
+}
+
+/// Returns the refusal for a Task whose `harness` is not installed here.
+pub(super) fn missing_harness_refusal(harness: concierge_core::Harness) -> Failure {
+    Failure::new(
+        FailureKind::InvalidRequest,
+        format!(
+            "This Task runs on {harness}, which isn't installed on this computer. Install it to continue the Task here."
+        ),
     )
 }
 

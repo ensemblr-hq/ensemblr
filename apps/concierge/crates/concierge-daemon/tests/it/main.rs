@@ -25,6 +25,7 @@ mod diagnostics;
 mod encryption;
 mod ensemblr;
 mod ensemblr_bridge;
+mod ensemblr_messages;
 mod files;
 mod filing;
 mod gate;

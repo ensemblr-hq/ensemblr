@@ -257,7 +257,10 @@ impl Actor {
     /// as for a change made here (ADR 0083).
     ///
     /// `claude` takes its Connectors only when it starts, and an idle one isn't
-    /// read again for them, so they count even while nothing works. A Project
+    /// read again for them, so they count even while nothing works. So does a
+    /// move: it takes the Project's linked Ensemblr Projects with it, which the
+    /// token of an idle `claude` still reaches. A Task out of a Project whose
+    /// reread fails stops its Harness and leaves the Project at once. A Project
     /// that can't be read keeps nothing read only here; the Task's own marks
     /// still count.
     pub(super) async fn narrowed_elsewhere(
@@ -300,11 +303,13 @@ impl Actor {
         };
         if !links
             && !connectors
-            && ((folders.is_empty() && !access && !moved) || !self.is_working())
+            && !moved
+            && ((folders.is_empty() && !access) || !self.is_working())
         {
             return false;
         }
         let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
+            self.moved_unread(recorded).await;
             return false;
         };
         let project = self.project().await.ok().flatten();
@@ -346,6 +351,25 @@ impl Actor {
         self.take_fresh(fresh, reload).await;
         self.narrowed(stopped, &reason).await;
         true
+    }
+
+    /// Takes a move out of a Project in `recorded` when the Task can't be
+    /// read: its Harness stops and the Task in memory leaves the Project, so
+    /// none starts with that Project's links before the Task is read again.
+    async fn moved_unread(&mut self, recorded: &[Recorded]) {
+        let to = recorded
+            .iter()
+            .rev()
+            .find_map(|recorded| match &recorded.event {
+                Event::Task(TaskEvent::Moved { project, .. }) => Some(*project),
+                _ => None,
+            });
+        let Some(to) = to.filter(|to| self.task.project().is_some_and(|was| Some(was) != *to))
+        else {
+            return;
+        };
+        self.stop_for_narrowing().await;
+        self.task = self.task.clone().moved_to(to);
     }
 
     /// Whether another Machine's Connector change in `recorded` narrows

@@ -30,13 +30,12 @@ impl Actor {
     /// the actor ends once this returns `Ok`.
     pub(in super::super) async fn delete(&mut self) -> Result<(), Failure> {
         self.stop_session().await;
-        // A Run whose Task goes before its first turn ended is over: it
-        // stays in history, interrupted, without its conversation.
         self.end_run(&TurnOutcome::Interrupted).await;
         let task = self.task.id();
         self.shared
-            .store
-            .append(vec![TaskEvent::Deleted { task }.into()])
+            .ensemblr
+            .messages
+            .settle_task(task, |_| vec![TaskEvent::Deleted { task }.into()])
             .await
             .map_err(|error| {
                 Failure::new(

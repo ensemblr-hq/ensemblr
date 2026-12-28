@@ -17,6 +17,7 @@ use ensemblr_control::{Code, Envelope, Op, OpArgs, Reply};
 use ensemblr_core::ProjectId;
 use serde_json::json;
 
+use super::take;
 use crate::control::server;
 use crate::shared::Shared;
 
@@ -35,7 +36,10 @@ pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
             Ok(json!({ "released": released }))
         }
         Args::TakeConciergeMessages(args) => {
-            let taken = shared.control.bridge.mailbox.take(&args).await;
+            let taken = take::poll(shared, &args).await.map_err(|error| {
+                tracing::error!(%error, "could not apply Concierge's acknowledgements");
+                Envelope::new(Code::Internal, "Ensemblr could not read its notifications.")
+            })?;
             // A `Taken` is plain strings, so it always serializes.
             Ok(serde_json::to_value(taken).unwrap_or_else(|_| json!({ "messages": [] })))
         }

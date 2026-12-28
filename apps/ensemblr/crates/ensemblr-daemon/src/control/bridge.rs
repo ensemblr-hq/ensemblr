@@ -5,18 +5,22 @@
 //! token's six ops ([`ops`]) list Ensemblr's Projects, mint, release and
 //! renew a Concierge Task token for each Concierge Harness process, scoped
 //! to the Projects its Task links, grant exact settings permits, and take
-//! agents' messages by long poll; `message_concierge` posts to the same
-//! mailbox ([`deliver`]), naming the Task that started or last steered the
-//! sender's tree ([`started`]).
+//! agents' messages by long poll ([`take`]); `message_concierge` posts to the
+//! same mailbox ([`deliver`]), naming the Task that started or last steered the
+//! sender's tree ([`started`]). Ensemblr posts there too, by itself, when such
+//! a root's turn ends or waits for the user ([`outcome`], ADR 0306).
 //! The mailbox and tokens live in memory for the daemon's run, so a restart
 //! rotates every token and drops waiting Bridge messages. Failed deliveries
 //! become machine-local unread notifications through `control::notifications`
-//! (ADR 0252), which survive restarts.
+//! (ADR 0252), which survive restarts and are offered to their Task at the next
+//! poll (ADR 0307).
 
 mod deliver;
 mod file;
 mod ops;
+mod outcome;
 mod started;
+mod take;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -26,7 +30,10 @@ use ensemblr_control::bridge::Mailbox;
 
 pub(crate) use self::deliver::message_concierge;
 pub(crate) use self::ops::run;
-pub(crate) use self::started::{Claim, StartedBy, brief, claim, commit, task_of};
+#[cfg(test)]
+pub(crate) use self::outcome::due;
+pub(crate) use self::outcome::{TurnEnd, ended, waiting};
+pub(crate) use self::started::{Claim, Started, StartedBy, brief, claim, commit, task_of};
 use super::server;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -37,7 +44,7 @@ pub(crate) struct Bridge {
     /// Where agents' messages wait for Concierge's poll.
     pub(crate) mailbox: Mailbox,
     /// The roots Concierge Tasks started.
-    pub(crate) started: started::Started,
+    pub(crate) started: Started,
     /// The control file this run wrote, until a clean stop removes it.
     written: Mutex<Option<PathBuf>>,
 }

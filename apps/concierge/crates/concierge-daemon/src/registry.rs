@@ -166,9 +166,10 @@ pub(crate) struct Shared {
 #[derive(Debug)]
 pub(crate) struct Registry {
     pub(crate) shared: Arc<Shared>,
-    /// Locked across the store read that loads a Task, so two requests for
-    /// the same Task never start two actors.
     tasks: tokio::sync::Mutex<HashMap<TaskId, TaskHandle>>,
+    /// One lock per Task, held while its actor is loaded, so a slow history
+    /// holds up its own Task and no other.
+    loading: Mutex<HashMap<TaskId, Arc<tokio::sync::Mutex<()>>>>,
     /// Held while a Project changes, so a change is read and written as
     /// one step.
     pub(crate) projects: tokio::sync::Mutex<()>,
@@ -227,6 +228,7 @@ impl Registry {
         Self {
             shared: Arc::new(shared),
             tasks: tokio::sync::Mutex::default(),
+            loading: Mutex::default(),
             projects: tokio::sync::Mutex::default(),
             pins: tokio::sync::Mutex::default(),
             automations: tokio::sync::Mutex::default(),
@@ -497,12 +499,15 @@ impl Registry {
     /// that ended, because its Task was deleted, is let go, and the store
     /// says whether the Task is still there.
     pub(crate) async fn task(&self, task: TaskId) -> Result<TaskHandle, Failure> {
-        let mut tasks = self.tasks.lock().await;
-        if let Some(handle) = tasks.get(&task) {
-            if !handle.has_ended() {
-                return Ok(handle.clone());
+        let _loading = self.loading(task).await;
+        {
+            let mut tasks = self.tasks.lock().await;
+            if let Some(handle) = tasks.get(&task) {
+                if !handle.has_ended() {
+                    return Ok(handle.clone());
+                }
+                tasks.remove(&task);
             }
-            tasks.remove(&task);
         }
         let initial = self
             .shared
@@ -512,8 +517,14 @@ impl Registry {
             .map_err(|error| internal(&error))?
             .ok_or_else(|| unknown_task(task))?;
         let handle = task::spawn(Arc::clone(&self.shared), initial);
-        tasks.insert(task, handle.clone());
+        self.tasks.lock().await.insert(task, handle.clone());
         Ok(handle)
+    }
+
+    /// `task`'s loading lock, once whoever loads the Task is done.
+    async fn loading(&self, task: TaskId) -> tokio::sync::OwnedMutexGuard<()> {
+        let gate = Arc::clone(lock(&self.loading).entry(task).or_default());
+        gate.lock_owned().await
     }
 
     /// Deletes `task`. Its actor stops its `claude` and records the
@@ -547,9 +558,10 @@ impl Registry {
         self.reserve.reserved()
     }
 
-    /// The actor of `task` if it runs now. Unlike [`Registry::task`], it
-    /// starts none.
+    /// The actor of `task` if it runs now, or once a load of it under way
+    /// ends. Unlike [`Registry::task`], it starts none.
     pub(crate) async fn running(&self, task: TaskId) -> Option<TaskHandle> {
+        let _loading = self.loading(task).await;
         self.tasks
             .lock()
             .await
@@ -623,9 +635,15 @@ impl Registry {
     }
 
     /// Stops every Task's `claude`, all at once, and ends their actors.
+    /// The warm spare's reserve stops first, so no new spare starts while the
+    /// Tasks stop. A Task still loading joins the others before they are
+    /// drained.
     pub(crate) async fn stop(&self) {
-        // First, so no new spare starts while the Tasks stop.
         self.reserve.stop().await;
+        let loading: Vec<_> = lock(&self.loading).values().cloned().collect();
+        for gate in loading {
+            drop(gate.lock().await);
+        }
         let handles: Vec<TaskHandle> = self
             .tasks
             .lock()

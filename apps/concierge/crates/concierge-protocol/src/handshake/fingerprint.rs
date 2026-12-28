@@ -16,7 +16,7 @@ use ensemblr_socket::fingerprint::fingerprint;
 use super::PROTOCOL_VERSION;
 
 /// The version, and the fingerprint of the code it was recorded with.
-const RECORDED: (u32, u64) = (56, 0x7b01_0406_f7a2_b8e2);
+const RECORDED: (u32, u64) = (57, 0x7d46_ade6_5f3c_73f5);
 
 /// This file, which the fingerprint leaves out.
 const ITSELF: &str = "handshake/fingerprint.rs";

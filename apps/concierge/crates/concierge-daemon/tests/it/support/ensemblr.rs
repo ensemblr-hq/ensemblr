@@ -7,7 +7,7 @@ use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use ensemblr_bridge::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
@@ -43,6 +43,7 @@ struct Recorded {
     renewals: Vec<RenewConciergeToken>,
     approvals: Vec<ApproveConciergeSettings>,
     acks: Vec<Ack>,
+    poll_tokens: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -50,6 +51,16 @@ struct Inner {
     recorded: Mutex<Recorded>,
     messages: Mutex<VecDeque<ConciergeMessage>>,
     ready: Notify,
+    online: AtomicBool,
+    /// Whether `/health` fails while the calls still answer.
+    unhealthy: AtomicBool,
+    ack_blocked: AtomicBool,
+    ack_ready: Notify,
+    release_blocked: AtomicBool,
+    release_ready: Notify,
+    /// How many releases arrived, for whoever waits for one.
+    release_count: watch::Sender<usize>,
+    confirming_tasks: Mutex<Vec<String>>,
     polls: AtomicUsize,
     open_polls: AtomicUsize,
     renew_failures: AtomicUsize,
@@ -59,6 +70,10 @@ struct Inner {
     projects: Mutex<Vec<EnsemblrProject>>,
     /// A Project every mint answers whether it was asked for or not.
     unrequested: Mutex<Option<EnsemblrProject>>,
+    /// How many of the next mints are refused.
+    mint_failures: AtomicUsize,
+    /// Whether mints wait to be answered.
+    mints_held: watch::Sender<bool>,
 }
 
 /// A fake Ensemblr whose control file and all state live below [`Self::root`].
@@ -71,7 +86,7 @@ pub(crate) struct FakeEnsemblr {
 }
 
 impl FakeEnsemblr {
-    /// Starts the fake on `127.0.0.1:0` and writes a private control file.
+    /// Starts the fake on `127.0.0.1:0`, with a private control file of its own.
     pub(crate) async fn start() -> Self {
         let directory = tempfile::tempdir().unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
@@ -79,6 +94,7 @@ impl FakeEnsemblr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let inner = Arc::new(Inner {
+            online: AtomicBool::new(true),
             bridge_token: Mutex::new(BRIDGE_TOKEN.to_owned()),
             projects: Mutex::new(vec![project(PROJECT.0, PROJECT.1)]),
             ..Inner::default()
@@ -238,6 +254,15 @@ impl FakeEnsemblr {
         })
     }
 
+    /// Returns once Concierge has released `token`.
+    pub(crate) async fn released(&self, token: &str) {
+        let mut count = self.inner.release_count.subscribe();
+        count
+            .wait_for(|_| self.releases().iter().any(|released| released == token))
+            .await
+            .unwrap();
+    }
+
     /// The Task-token renewal requests, oldest first, including refused
     /// attempts.
     pub(crate) fn renewals(&self) -> Vec<String> {
@@ -255,6 +280,16 @@ impl FakeEnsemblr {
         self.recorded(|recorded| recorded.approvals.clone())
     }
 
+    /// Makes the next `count` mints be refused.
+    pub(crate) fn refuse_mints(&self, count: usize) {
+        self.inner.mint_failures.store(count, Ordering::Release);
+    }
+
+    /// Keeps every mint unanswered, once recorded, while `held`.
+    pub(crate) fn hold_mints(&self, held: bool) {
+        self.inner.mints_held.send_replace(held);
+    }
+
     /// Makes the next `count` renewal attempts fail transiently.
     pub(crate) fn fail_renewals(&self, count: usize) {
         self.inner.renew_failures.store(count, Ordering::Release);
@@ -268,6 +303,11 @@ impl FakeEnsemblr {
     /// How many `takeConciergeMessages` calls reached the fake.
     pub(crate) fn polls(&self) -> usize {
         self.inner.polls.load(Ordering::Acquire)
+    }
+
+    /// Returns whether a message poll authenticated with the supplied Bridge `token`.
+    pub(crate) fn polled_with(&self, token: &str) -> bool {
+        self.recorded(|recorded| recorded.poll_tokens.iter().any(|seen| seen == token))
     }
 
     /// How many `takeConciergeMessages` handlers still hold an open client.
@@ -286,6 +326,48 @@ impl FakeEnsemblr {
         self.inner.ready.notify_waiters();
     }
 
+    /// Controls HTTP availability with `online`, without rewriting the control file.
+    pub(crate) fn set_online(&self, online: bool) {
+        self.inner.online.store(online, Ordering::Release);
+        self.inner.ready.notify_waiters();
+    }
+
+    /// Makes `/health` fail while calls still answer, and wakes the control-file watch.
+    pub(crate) fn fail_health(&self) {
+        self.inner.unhealthy.store(true, Ordering::Release);
+        write_control(
+            &self.file,
+            self.port,
+            &self.inner.bridge_token.lock().unwrap(),
+            VERSION,
+        );
+    }
+
+    /// Blocks or releases acknowledgement responses according to `blocked`.
+    pub(crate) fn block_acks(&self, blocked: bool) {
+        self.inner.ack_blocked.store(blocked, Ordering::Release);
+        self.inner.ack_ready.notify_waiters();
+    }
+
+    /// Blocks or releases token-release replies according to `blocked`.
+    pub(crate) fn block_releases(&self, blocked: bool) {
+        self.inner.release_blocked.store(blocked, Ordering::Release);
+        self.inner.release_ready.notify_waiters();
+    }
+
+    /// Replaces the confirmation snapshot with `tasks` and wakes the current poll.
+    pub(crate) fn set_confirming(&self, tasks: Vec<String>) {
+        *self.inner.confirming_tasks.lock().unwrap() = tasks;
+        self.inner.ready.notify_waiters();
+    }
+
+    /// Offers `messages` together in the next response, preserving their order.
+    pub(crate) fn push_batch(&self, messages: Vec<ConciergeMessage>) {
+        self.inner.messages.lock().unwrap().extend(messages);
+        self.inner.ready.notify_waiters();
+    }
+
+    /// Applies `read` to recorded calls and returns its result.
     fn recorded<T>(&self, read: impl FnOnce(&Recorded) -> T) -> T {
         read(&self.inner.recorded.lock().unwrap())
     }
@@ -310,7 +392,11 @@ fn write_control(path: &Path, port: u16, token: &str, version: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
+/// Returns HTTP health for the supplied fake state and authorization headers.
 async fn health(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if !inner.online.load(Ordering::Acquire) || inner.unhealthy.load(Ordering::Acquire) {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Null));
+    }
     let authorized = {
         let token = inner.bridge_token.lock().unwrap();
         authorized(&headers, &token)
@@ -322,11 +408,15 @@ async fn health(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> (StatusC
     }
 }
 
+/// Dispatches the JSON Bridge call using the supplied fake state and headers.
 async fn invoke(
     State(inner): State<Arc<Inner>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
+    if !inner.online.load(Ordering::Acquire) {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Null));
+    }
     let authorized = {
         let token = inner.bridge_token.lock().unwrap();
         authorized(&headers, &token)
@@ -339,14 +429,31 @@ async fn invoke(
     };
     let args = body.get("args").cloned().unwrap_or(Value::Null);
     match op {
-        MINT => mint(&inner, args),
+        MINT => {
+            let answer = mint(&inner, args);
+            let mut held = inner.mints_held.subscribe();
+            held.wait_for(|held| !held).await.ok();
+            answer
+        }
         LIST_PROJECTS => ok(success(&Projects {
             projects: inner.projects.lock().unwrap().clone(),
         })),
-        RELEASE => release(&inner, args),
+        RELEASE => release(&inner, args).await,
         RENEW => renew(&inner, args),
         APPROVE_SETTINGS => approve_settings(&inner, args),
-        TAKE => take_messages(&inner, args).await,
+        TAKE => {
+            let token = headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            inner
+                .recorded
+                .lock()
+                .unwrap()
+                .poll_tokens
+                .push(token.strip_prefix("Bearer ").unwrap_or_default().to_owned());
+            take_messages(&inner, args).await
+        }
         _ => ok(refused(
             "denied-scope",
             "The Bridge token cannot call that op.",
@@ -359,6 +466,14 @@ fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
         return ok(refused("invalid-args", "The mint arguments are invalid."));
     };
     inner.recorded.lock().unwrap().mints.push(args.clone());
+    let failing = inner
+        .mint_failures
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+            left.checked_sub(1)
+        });
+    if failing.is_ok() {
+        return ok(refused("unavailable", "Ensemblr can't mint just now."));
+    }
     let mut known: Vec<EnsemblrProject> = inner
         .projects
         .lock()
@@ -386,7 +501,8 @@ fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     }))
 }
 
-fn release(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
+/// Revokes the supplied token, records it, and waits for the release reply barrier.
+async fn release(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     let Ok(args) = serde_json::from_value::<ReleaseConciergeToken>(args) else {
         return ok(refused(
             "invalid-args",
@@ -395,6 +511,14 @@ fn release(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     };
     let released = inner.live_tokens.lock().unwrap().remove(&args.token);
     inner.recorded.lock().unwrap().releases.push(args);
+    inner.release_count.send_modify(|count| *count += 1);
+    loop {
+        let ready = inner.release_ready.notified();
+        if !inner.release_blocked.load(Ordering::Acquire) {
+            break;
+        }
+        ready.await;
+    }
     ok(success(&Released { released }))
 }
 
@@ -442,13 +566,22 @@ fn approve_settings(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     ok(success(&Approved { approved: true }))
 }
 
+/// Decodes take arguments and returns a reply, or an HTTP availability error.
 async fn take_messages(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     match serde_json::from_value::<TakeConciergeMessages>(args) {
-        Ok(args) => ok(success(&take(inner, args).await)),
+        Ok(args) => {
+            let answer = take(inner, args).await;
+            if inner.online.load(Ordering::Acquire) {
+                ok(success(&answer))
+            } else {
+                (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Null))
+            }
+        }
         Err(_) => ok(refused("invalid-args", "The take arguments are invalid.")),
     }
 }
 
+/// Records `args` acknowledgements in `inner` and returns messages, retaining them until acknowledged.
 async fn take(inner: &Inner, args: TakeConciergeMessages) -> Taken {
     struct Open<'a>(&'a AtomicUsize);
 
@@ -462,17 +595,41 @@ async fn take(inner: &Inner, args: TakeConciergeMessages) -> Taken {
     inner.open_polls.fetch_add(1, Ordering::AcqRel);
     let _open = Open(&inner.open_polls);
     let wait = Duration::from_millis(u64::from(args.wait_ms()));
+    let has_acks = !args.acks.is_empty();
+    let acknowledged: HashSet<_> = args.acks.iter().map(|ack| ack.id.clone()).collect();
     inner.recorded.lock().unwrap().acks.extend(args.acks);
+    if has_acks {
+        loop {
+            let ready = inner.ack_ready.notified();
+            if !inner.ack_blocked.load(Ordering::Acquire) {
+                break;
+            }
+            ready.await;
+        }
+    }
+    inner
+        .messages
+        .lock()
+        .unwrap()
+        .retain(|message| !acknowledged.contains(&message.id));
     let notified = inner.ready.notified();
-    if inner.messages.lock().unwrap().is_empty() {
+    if !has_acks && inner.messages.lock().unwrap().is_empty() {
         let _elapsed = timeout(wait, notified).await;
     }
     let messages = {
-        let mut messages = inner.messages.lock().unwrap();
-        let count = messages.len().min(TAKE_MAX);
-        messages.drain(..count).collect()
+        inner
+            .messages
+            .lock()
+            .unwrap()
+            .iter()
+            .take(TAKE_MAX)
+            .cloned()
+            .collect()
     };
-    Taken { messages }
+    Taken {
+        messages,
+        confirming_tasks: inner.confirming_tasks.lock().unwrap().clone(),
+    }
 }
 
 async fn mcp(
@@ -523,4 +680,47 @@ fn project(id: &str, name: &str) -> EnsemblrProject {
         checkout: None,
         workspaces: None,
     }
+}
+
+#[tokio::test]
+async fn fake_reoffers_unacknowledged_messages() {
+    let fake = FakeEnsemblr::start().await;
+    let message = ConciergeMessage {
+        id: "retry-1".into(),
+        task: None,
+        task_only: false,
+        automatic: false,
+        reason: "need_decision".into(),
+        message: "hello".into(),
+        sender: ensemblr_bridge::Sender {
+            workspace_id: "ws-1".into(),
+            workspace_name: "Workspace".into(),
+            project_id: "p-1".into(),
+            project_name: "Project".into(),
+            session_id: None,
+            session_title: None,
+        },
+    };
+    fake.push(message.clone());
+    let args = TakeConciergeMessages {
+        wait_ms: Some(1_000),
+        acks: Vec::new(),
+    };
+    assert_eq!(
+        take(&fake.inner, args.clone()).await.messages.as_slice(),
+        std::slice::from_ref(&message)
+    );
+    assert_eq!(take(&fake.inner, args).await.messages, [message]);
+    let acknowledged = TakeConciergeMessages {
+        wait_ms: Some(1_000),
+        acks: vec![Ack {
+            id: "retry-1".into(),
+            delivered: true,
+            reason: None,
+        }],
+    };
+    assert_eq!(
+        take(&fake.inner, acknowledged).await.messages,
+        Vec::<ConciergeMessage>::new()
+    );
 }

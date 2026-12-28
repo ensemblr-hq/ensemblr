@@ -2,6 +2,8 @@
 
 Amends ADR 0124, ADR 0137 and ADR 0180.
 
+> Amended by ADR 0310: a chip that both the Task and its Project link says **Task and Project** and has a button that removes the Task's own link.
+
 > Amended by ADR 0214: in light mode the lit e takes the azure accent `#0963c4`.
 
 The Ensemblr Bridge was set as one row among the Connectors. That row held the Bridge's setting, Ensemblr's state and the Bridge Task picker, and in a Task's panel a checkbox for every Ensemblr Project on the computer. With twenty Projects, the list of MCP servers turned into a list of repositories, and the one Connector that starts agents outside Concierge's sandbox looked like any other server. The owner asked for the Bridge to have controls of its own, with a button in the composer for linking Projects quickly.

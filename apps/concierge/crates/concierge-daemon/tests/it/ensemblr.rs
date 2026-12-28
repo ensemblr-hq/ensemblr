@@ -346,11 +346,11 @@ async fn a_full_access_task_with_the_bridge_runs_sandboxed_and_only_reads_ensemb
     );
     let prompt = harness.system_prompt();
     assert!(
-        prompt.contains("Your linked Ensemblr Projects: \"Shop\"."),
+        prompt.contains("in these Projects only — \"Shop\"."),
         "{prompt}"
     );
     assert!(
-        prompt.contains("every change to their files goes through an Ensemblr agent."),
+        prompt.contains("Concierge changes them only through Ensemblr's agents."),
         "{prompt}"
     );
 }
@@ -635,11 +635,10 @@ async fn the_bridge_task_polls_holds_while_busy_and_releases_one_message() {
     let client = harness.client().await;
     bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, task).await;
     client.set_ensemblr_task(Some(task)).await.unwrap();
-    assert!(
-        ensemblr.polls() > 0,
-        "selecting the Bridge Task waits for its initial poll"
-    );
+    eventually(|| ensemblr.polls() > 0).await;
+    assert!(ensemblr.polls() > 0, "the Bridge Task begins polling");
     let mut subscription = client.subscribe_task(task).await.unwrap();
     client.send_message(task, "work", Vec::new()).await.unwrap();
     if subscription.state().task.status != TaskStatus::Working {
@@ -711,6 +710,7 @@ async fn stopping_concierge_hangs_up_its_open_message_poll() {
     let client = harness.client().await;
     bridge_state(&client, EnsemblrState::Running).await;
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    connector_on(&client, task).await;
     client.set_ensemblr_task(Some(task)).await.unwrap();
     eventually(|| ensemblr.open_polls() > 0).await;
 
@@ -728,6 +728,8 @@ fn message() -> ConciergeMessage {
 fn message_from(id: &str, text: &str, task: Option<String>) -> ConciergeMessage {
     ConciergeMessage {
         id: id.to_owned(),
+        task_only: false,
+        automatic: false,
         reason: "need_decision".to_owned(),
         message: text.to_owned(),
         sender: Sender {

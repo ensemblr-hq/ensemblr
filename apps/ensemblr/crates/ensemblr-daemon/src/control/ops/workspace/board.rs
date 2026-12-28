@@ -215,9 +215,10 @@ fn held_by(shared: &Shared, holder: &Holder) -> String {
     }
 }
 
-/// The Project a `create_workspace` acts in: the one it names, or an
-/// automation run's own.
-fn project_of(origin: &Origin, named: Option<&str>) -> Result<ProjectId, Envelope> {
+/// The Project a `create_workspace` from `origin` acts in: the one `named`,
+/// or an automation run's own. Returns the refusal when it names none or no
+/// Project id.
+pub(crate) fn project_of(origin: &Origin, named: Option<&str>) -> Result<ProjectId, Envelope> {
     match (named, &origin.kind) {
         (Some(text), _) => text
             .trim()
@@ -301,7 +302,9 @@ fn linear_failed(identifier: &str, failure: &Failure) -> Envelope {
     }
 }
 
-fn no_project(origin: &Origin, named: &str) -> Envelope {
+/// The refusal of `named`, a Project id nothing records, spelled for
+/// `origin`'s tools.
+pub(crate) fn no_project(origin: &Origin, named: &str) -> Envelope {
     Envelope::new(
         Code::NotFound,
         format!(

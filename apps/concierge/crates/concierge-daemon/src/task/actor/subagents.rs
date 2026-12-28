@@ -19,7 +19,7 @@ use ensemblr_harness::{
 };
 use tokio::time::{Instant, timeout_at};
 
-use super::session::WIND_DOWN;
+use super::ending::WIND_DOWN;
 use super::{Actor, Slot, describe};
 
 /// What a failed Subagent's call reads as when Claude Code gave no reason.
