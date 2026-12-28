@@ -94,7 +94,7 @@ A Folder that this Machine hasn't mapped shows **Not on this Machine**, with **A
 
 ### Detach a Folder
 
-**Detach** on a Project's **Folders** tab takes the Folder away from the Project's Tasks. The dialog says how many Tasks lose access. A working Task that loses the Folder stops at once, and its history offers **Continue**. A Task at Sandboxed keeps working. So does a Task that has the Folder attached itself, as long as its own copy is mapped to the same directory on this Machine. Nothing is deleted: the directory and its files stay where they are. On a Task, the detach button on a Folder's chip removes it from that Task only, and stops the agent the same way if it is working.
+**Detach** on a Project's **Folders** tab takes the Folder away from the Project's Tasks. The dialog says how many Tasks lose access. A working Task that loses the Folder stops at once, and its history offers **Continue**. A Task at Sandboxed keeps working. So does one that still has the directory another way on this Machine, with at least the same access: through its own copy of the Folder, for example, or through a Folder around it. Nothing is deleted: the directory and its files stay where they are. On a Task, the detach button on a Folder's chip removes it from that Task only, and stops the agent the same way if it is working.
 
 ![The question before detaching a Folder from a Project](images/projects-detach-dialog.png)
 
