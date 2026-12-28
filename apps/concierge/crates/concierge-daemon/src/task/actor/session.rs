@@ -113,6 +113,12 @@ impl Actor {
         }
     }
 
+    /// Takes the `claude` that finished starting, or why it didn't. What
+    /// changed while it started reaches it before the messages that waited:
+    /// Ensemblr's link (ADR 0124), the model and the thinking level, or a fresh
+    /// one starts with them and the messages keep waiting. A model that went
+    /// back to the default starts it again too, since `set_model` can't promise
+    /// the real default to a `claude` started with `--model`.
     pub(super) async fn started(&mut self, started: Result<Started, String>) {
         match started {
             Ok(Started {
@@ -127,17 +133,12 @@ impl Actor {
                 model,
                 effort,
             }) => {
-                // Ensemblr's link changed while it started (ADR 0124).
                 if connectors
                     .ensemblr
                     .is_some_and(|started| started != self.ensemblr_link.borrow().generation)
                 {
                     self.stale.ensemblr = true;
                 }
-                // Back to the default while it started on another model:
-                // `set_model` can't promise the real default to a `claude`
-                // started with `--model`, so a fresh one starts instead.
-                // The messages waiting for it keep waiting.
                 if model.is_some() && self.task.model().is_none() {
                     tracing::info!(task = %self.task.id(), "the model went back to the default while claude started; starting it again");
                     drop(session);
@@ -153,17 +154,10 @@ impl Actor {
                 self.launched_model.clone_from(&model);
                 self.effort = effort;
                 self.refresh_options();
-                // The model changed while it started; it gets the new one
-                // before the messages that waited for it.
                 if model.as_deref() != self.task.model().map(Model::as_str) {
                     self.send_model().await;
                 }
-                // So did the thinking level, or what its model offers
-                // fits it differently.
                 self.send_thinking_level(false).await;
-                // It didn't take the model, or what it starts with changed
-                // while it started: a fresh one starts, and the messages
-                // waiting for it keep waiting for that one.
                 if self.stale.any() {
                     tracing::info!(
                         task = %self.task.id(),

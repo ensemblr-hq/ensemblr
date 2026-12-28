@@ -192,6 +192,8 @@ impl Actor {
     /// from `before` to `after`, or was detached with no `after`. For a Task
     /// in it that doesn't keep the Folder read only itself, a mode change
     /// narrows or widens what it can do.
+    ///
+    /// A Folder the Task keeps read only itself stays read only.
     pub(super) async fn project_mode(&mut self, command: Command) {
         let (project, folder, before, after) = match command {
             Command::ProjectFolderModeChanged {
@@ -213,7 +215,6 @@ impl Actor {
             self.project_folder_detached(folder).await;
             return;
         };
-        // A Folder the Task keeps read only itself stays read only.
         if self.task.own_folder_mode(folder).is_read_only() {
             return;
         }
@@ -254,6 +255,11 @@ impl Actor {
     /// whether it was. One that doesn't narrow is taken now, so a later one
     /// is judged against it, and what it widens waits for the turn, with the
     /// messages written meanwhile, as for a change made here (ADR 0083).
+    ///
+    /// `claude` takes its Connectors only when it starts, and an idle one isn't
+    /// read again for them, so they count even while nothing works. A Project
+    /// that can't be read keeps nothing read only here; the Task's own marks
+    /// still count.
     pub(super) async fn narrowed_elsewhere(
         &mut self,
         recorded: &[Recorded],
@@ -284,8 +290,6 @@ impl Actor {
         };
         let access = recorded_any(|event| matches!(event, TaskEvent::AccessChanged { .. }));
         let moved = recorded_any(|event| matches!(event, TaskEvent::Moved { .. }));
-        // `claude` takes its Connectors only when it starts, and an idle one
-        // isn't read again for them, so they count even while nothing works.
         let connectors = match self.connectors_narrowed(recorded).await {
             Some(true) => true,
             Some(false) => {
@@ -303,8 +307,6 @@ impl Actor {
         let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
             return false;
         };
-        // A Project that can't be read keeps nothing read only here; the
-        // Task's own marks still count.
         let project = self.project().await.ok().flatten();
         let shared = project.as_ref().map_or(&[][..], Project::ensemblr_projects);
         let links_narrowed = links

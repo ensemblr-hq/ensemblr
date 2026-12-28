@@ -371,6 +371,8 @@ mod tests {
         )
     }
 
+    /// Photos went read only and back; Notes was attached again read only by
+    /// another Machine; Taxes is new.
     #[test]
     fn a_batch_changes_a_folders_mode_only_where_it_leaves_it_against_where_it_was() {
         let photos = Folder::new("/home/me/Photos").unwrap();
@@ -380,8 +382,6 @@ mod tests {
             (&photos, FolderMode::ReadAndWrite),
             (&notes, FolderMode::ReadAndWrite),
         ])];
-        // Photos went read only and back; Notes was attached again read only
-        // by another Machine; Taxes is new.
         let taxes = Folder::new("/home/me/Taxes").unwrap();
         let after = [album(&[
             (&photos, FolderMode::ReadAndWrite),

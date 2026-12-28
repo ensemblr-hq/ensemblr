@@ -282,6 +282,8 @@ fn summary(row: &KeyRow) -> Option<String> {
 /// A layered key's control, `width` wide: what is in effect and where it
 /// comes from, right over `field`, labelled `label` for what it writes, so a
 /// value that doesn't win never reads as the one in use.
+///
+/// With nothing in effect the field stands alone, with nothing to override.
 fn layered_control(
     row: &KeyRow,
     label: Msg,
@@ -289,7 +291,6 @@ fn layered_control(
     width: f32,
     cx: &App,
 ) -> AnyElement {
-    // Nothing in effect: the field stands alone, with nothing to override.
     let Some(summary) = summary(row) else {
         return field;
     };

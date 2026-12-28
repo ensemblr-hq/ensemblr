@@ -542,6 +542,9 @@ impl TaskHandle {
     /// `after` (ADR 0093), or was detached with no `after`. A Task in that
     /// Project for which this narrows what it can do stops Claude at once;
     /// one for which it widens waits for the turn.
+    ///
+    /// An actor that has ended starts afresh next time anyway, so a failed send
+    /// is ignored.
     pub(crate) fn project_folder_mode_changed(
         &self,
         project: ProjectId,
@@ -549,7 +552,6 @@ impl TaskHandle {
         before: FolderMode,
         after: Option<FolderMode>,
     ) {
-        // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectFolderModeChanged {
             project,
             folder,

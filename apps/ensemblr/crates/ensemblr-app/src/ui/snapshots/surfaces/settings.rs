@@ -8,9 +8,12 @@ use super::super::surface::Surface;
 use super::{dialog, on, surface};
 
 /// Every Settings surface.
+///
+/// One opens the Environment picker beside General's title, one adds with no
+/// client id, where the dialog says why and stays, and some scroll to buttons
+/// and run scripts that sit below the fold at the smaller sizes.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
-        // The Environment picker beside General's title, opened.
         surface(
             "environment-switcher-open",
             on("environment-settings-header"),
@@ -43,7 +46,6 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-add-identity",
             on("integrations-secrets"),
             |d| {
-                // The button sits below the fold at the smaller sizes.
                 d.scroll_into_view("infisical-add-from-settings", "settings-pane");
                 dialog(d, |d| d.click("infisical-add-from-settings"));
             },
@@ -52,10 +54,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-add-identity-refused",
             on("integrations-secrets"),
             |d| {
-                // The button sits below the fold at the smaller sizes.
                 d.scroll_into_view("infisical-add-from-settings", "settings-pane");
                 dialog(d, |d| d.click("infisical-add-from-settings"));
-                // Add with no client id: the dialog says why and stays.
                 d.click("dialog-ok");
             },
         ),
@@ -68,13 +68,10 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-settings-script-remove-confirm",
             on("repo-scripts"),
             |d| {
-                // The run scripts sit below the fold at the smaller sizes.
                 d.scroll_down("scripts-writes-to", 600.);
                 dialog(d, |d| d.click("scripts-remove-0"));
             },
         ),
-        // Setup and Archive with a script each, under the fold at the smaller
-        // sizes.
         surface("surface-settings-lifecycle", on("repo-scripts"), |d| {
             d.scroll_down("scripts-writes-to", 500.);
         }),

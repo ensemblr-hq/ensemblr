@@ -54,6 +54,13 @@ pub(crate) struct Launch {
 /// Project's directory if they aren't there, prepares its sandbox when it
 /// runs in one, and returns what its `claude` starts with. The error is a
 /// message for the user.
+///
+/// Ensemblr's link is read once, before anything it changes: while Ensemblr is
+/// installed its root is read only (ADR 0093), so the sandbox and the prompt
+/// need it, and with the Bridge its server comes from the same link. The local
+/// refusals that don't depend on what Ensemblr reads come before its token is
+/// minted, so a refused launch mints none. Only Codex reads `codex_apps`, and
+/// only a Codex Task's plan has any (ADR 0096).
 pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
     let folders = read_folders(shared, task).await?;
@@ -75,15 +82,10 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     };
     let index = memory_index(task, memory.as_deref()).await;
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
-    // Read once, before anything it changes: while Ensemblr is installed
-    // its root is read only (ADR 0093), so the sandbox and the prompt need
-    // it, and with the Bridge its server comes from the same link.
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
     let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
-    // The local refusals that don't depend on what Ensemblr reads come
-    // before its token is minted, so a refused launch mints none.
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let given = given(task, project.as_ref(), &folders)?;
     let level = task.access().level();
@@ -101,7 +103,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
-        // `settings` names them.
         read_only: &[],
         ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
             path,
@@ -124,7 +125,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .chain(mandatory_read_only.iter().cloned())
         .collect::<Vec<_>>();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
-    // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
     let mut settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
         ..settings

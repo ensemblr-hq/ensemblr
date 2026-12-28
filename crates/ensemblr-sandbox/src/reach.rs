@@ -177,6 +177,12 @@ impl Reach {
     /// The reach of a sandbox for a Task in `places` at `level`, with the
     /// MCP servers' exceptions of `config`. Its rules go on in an order
     /// where a later one for the same path wins.
+    ///
+    /// The Harness's own state goes on after the secrets, which hold `~/.codex`
+    /// and `~/.pi` out of every other Task's reach; Codex's and Pi's state are
+    /// in the daemon's data directory, like the Scratch. What is read only and
+    /// protected goes on last, so it wins over the home directory, the
+    /// workspace and the exceptions.
     fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
         let mut builder = Builder::new(&places.home);
         builder.system();
@@ -188,8 +194,6 @@ impl Reach {
         builder.startup(level, places, config);
         builder.relative(SECRETS, Show::Omit);
         builder.relative(PLATFORM_SECRETS, Show::Omit);
-        // After the secrets, which hold `~/.codex` and `~/.pi` out of every
-        // other Task's reach.
         match places.harness {
             Harness::ClaudeCode => {}
             Harness::Codex => builder.codex_state(places),
@@ -199,7 +203,6 @@ impl Reach {
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
-        // Each in the daemon's data directory, like the Scratch.
         match (places.harness, &places.codex_state, &places.pi_extension) {
             (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
@@ -208,8 +211,6 @@ impl Reach {
         builder.knowledge(places);
         builder.workspace(level, places);
         builder.exceptions(config);
-        // After the home directory, the workspace and the exceptions, so
-        // it wins over each of them.
         builder.read_only(level, places);
         builder.protect(level, places);
         Self {

@@ -83,6 +83,14 @@ fn target_icon(target: &OpenTarget, cx: &App) -> AnyElement {
 /// The split button for `workspace`, from `app`'s Open in: the primary's
 /// icon, which opens it, the chevron, which opens the menu, and that menu
 /// while it is open. `None` where nothing can open the Workspace.
+///
+/// A Workspace on another Environment offers only the editors that can use its
+/// SSH details, and has no button without them. The button shows the primary's
+/// icon, its name in the tooltip, with the corners and the height of the pull
+/// request's band, so the two sit together. With nothing found, the menu says
+/// so and offers to look again, where a launch could only fail. The open menu
+/// closes itself on a press on the chevron before the click lands, so the press
+/// notes that it was open and the click closes it rather than reopening.
 pub(crate) fn button(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -90,8 +98,6 @@ pub(crate) fn button(
 ) -> Option<AnyElement> {
     let open_in = Prefs::get(cx)?.open_in.clone();
     let state = open_in.read(cx);
-    // A Workspace on another Environment: only the editors that can use its
-    // SSH details, and no button at all without them.
     let (targets, mode) = state.targets_for(workspace, cx);
     if mode == Mode::Hidden {
         return None;
@@ -101,7 +107,6 @@ pub(crate) fn button(
         .menu()
         .filter(|menu| menu.at.is_none() && menu.workspace == workspace)
         .map(|menu| menu.menu.clone());
-    // The icon says which app; its name is in the tooltip.
     let tooltip: SharedString = primary.as_ref().map_or(words::OPEN_IN.into(), |target| {
         words::open_in(&target.name).into()
     });
@@ -114,7 +119,6 @@ pub(crate) fn button(
         },
         |target| target_icon(target, cx),
     );
-    // The pull request's band's corners, so the two sit together.
     let corner = crate::ui::review::pr_band::corner(cx);
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
         .rounded(corner)
@@ -124,8 +128,6 @@ pub(crate) fn button(
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
             move |_, window, cx| {
-                // With nothing found, the menu says so and offers to look
-                // again, where a launch could only fail.
                 if open_in.read(cx).primary().is_some() {
                     launch(&open_in, workspace, None, None, window, cx);
                 } else {
@@ -138,9 +140,6 @@ pub(crate) fn button(
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
         .probe("open-in-more")
-        // The open menu closes itself on this press, before the click
-        // lands: note that it was open, so the click closes it rather than
-        // reopening.
         .capture_any_mouse_down({
             let open_in = open_in.clone();
             move |_, _, cx| open_in.update(cx, |open_in, _| open_in.note_press())
@@ -160,7 +159,6 @@ pub(crate) fn button(
             .relative()
             .flex_none()
             .debug_selector(|| "open-in-split".to_owned())
-            // As tall as the pull request's band beside it.
             .child(ensemblr_ui::split_button::split_button(
                 main,
                 chevron,
@@ -257,6 +255,9 @@ fn show_button_menu(
 
 /// Builds `workspace`'s menu from `app`'s targets and keeps it in `open_in`
 /// at `at`, with the keyboard in it.
+///
+/// The keyboard goes back to what had it once the menu closes, as the sidebar's
+/// menus give it back; after the dismissal, when the window is free again.
 fn open_menu(
     app: &Entity<AppState>,
     open_in: &Entity<OpenIn>,
@@ -293,9 +294,6 @@ fn open_menu(
             cx,
         )
     });
-    // The keyboard goes back to what had it once the menu closes, as the
-    // sidebar's menus give it back; after the dismissal, when the window is
-    // free again.
     if let Some(back) = window.focused(cx) {
         let handle = window.window_handle();
         cx.subscribe(&menu, move |_, _: &gpui::DismissEvent, cx| {
