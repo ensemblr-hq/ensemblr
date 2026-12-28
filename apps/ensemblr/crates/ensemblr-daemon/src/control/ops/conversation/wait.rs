@@ -32,6 +32,10 @@ use crate::sessions;
 use crate::shared::Shared;
 use crate::state::lock;
 
+mod registry;
+pub(super) use registry::{PromptWait, prompt_report, register};
+use registry::{answered, waited_turn, watch};
+
 /// How a wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -43,7 +47,21 @@ enum Outcome {
     Interrupted,
 }
 
-/// `wait_for_agents`.
+/// What a wait reads of one of its targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// Nothing yet: its turn still runs.
+    Pending,
+    /// Its latest turn.
+    Latest,
+    /// The turn a Concierge Task waited for, which ends before the cursor
+    /// `before`: the queue may have started the next one since.
+    Turn { turn: u32, before: u64 },
+}
+
+/// `wait_for_agents`: waits in `shared` until the targets `args` name, or
+/// `origin`'s open sub-agents, settle. Answers each target with its report or
+/// its live line.
 pub(super) async fn wait(shared: &Arc<Shared>, origin: &Origin, args: WaitForAgents) -> Reply {
     let targets = match &args.targets {
         Some(ids) => checked(shared, origin, ids)?,
@@ -70,10 +88,12 @@ pub(super) async fn wait(shared: &Arc<Shared>, origin: &Origin, args: WaitForAge
     }
     let mode = args.mode.unwrap_or(WaitMode::First);
     let limit = cap(shared, args.timeout_ms);
-    let done = |inner: &Inner| ended(inner, &targets, mode);
+    let waiting = watch(shared, origin, &targets);
+    let done = |inner: &Inner| ended(inner, &targets, mode, &waiting);
     let outcome = settle(shared, origin.session(), done, limit).await;
+    let read = answered(shared, &targets, &waiting);
     let reports = args.reports.unwrap_or(Reports::Full);
-    Ok(answer(shared, origin, &targets, outcome, reports).await)
+    Ok(answer(shared, origin, &read, outcome, reports).await)
 }
 
 /// The wait's cap: the asked-for one, at most `app.agentControl`'s
@@ -83,12 +103,14 @@ fn cap(shared: &Shared, asked: Option<u64>) -> Duration {
     Duration::from_millis(asked.map_or(most, |asked| asked.min(most)))
 }
 
-/// Whether a wait on `targets` in `mode` is over.
-fn ended(inner: &Inner, targets: &[SessionId], mode: WaitMode) -> bool {
+/// Whether a wait on `targets` in `mode` is over, by `inner` and the turns
+/// `waiting` waits for.
+fn ended(inner: &Inner, targets: &[SessionId], mode: WaitMode, waiting: &[PromptWait<'_>]) -> bool {
     if targets.iter().any(|target| inner.blocked(*target)) {
         return true;
     }
-    let settled = |target: &SessionId| !inner.open(*target);
+    let settled =
+        |target: &SessionId| !inner.open(*target) || waited_turn(inner, waiting, *target).is_some();
     match mode {
         WaitMode::First => targets.iter().any(settled),
         WaitMode::All => targets.iter().all(settled),
@@ -173,42 +195,38 @@ fn own_children(shared: &Shared, origin: &Origin) -> Vec<SessionId> {
 /// What a wait answers: its targets, settled and pending, each with its
 /// report or its live line, and a note saying how to go on.
 ///
-/// `origin` is the caller, `targets` the Sessions it waits on, `outcome`
-/// how the wait ended and `reports` how much of each report it wants.
+/// `origin` is the caller, `read` what the wait reads of each Session it waits
+/// on, `outcome` how the wait ended and `reports` how much of each report it
+/// wants.
 async fn answer(
     shared: &Arc<Shared>,
     origin: &Origin,
-    targets: &[SessionId],
+    read: &[(SessionId, Reading)],
     outcome: Outcome,
     reports: Reports,
 ) -> Value {
-    let settled: Vec<SessionId> = {
-        let inner = lock(&shared.control.conversations.inner);
-        targets
-            .iter()
-            .copied()
-            .filter(|target| !inner.open(*target) || inner.blocked(*target))
-            .collect()
-    };
+    let settled = read
+        .iter()
+        .filter(|(_, reading)| *reading != Reading::Pending)
+        .count();
     let budget = match reports {
-        Reports::Full => MAX_AGENT_PAYLOAD_CHARS / settled.len().max(1),
+        Reports::Full => MAX_AGENT_PAYLOAD_CHARS / settled.max(1),
         Reports::Brief => BRIEF_REPORT_CHARS,
     };
-    let mut completed = Vec::with_capacity(settled.len());
+    let mut completed = Vec::with_capacity(settled);
     let mut pending = Vec::new();
     let mut pressed = false;
-    for target in targets {
-        let done = settled.contains(target);
-        let entry = entry(shared, *target, done.then_some(budget)).await;
+    for &(target, reading) in read {
+        let entry = entry(shared, target, reading, budget).await;
         pressed |= entry
             .get("contextUsage")
             .and_then(|usage| usage.get("percent"))
             .and_then(Value::as_u64)
             .is_some_and(|percent| percent >= 50);
-        if done {
-            completed.push(entry);
-        } else {
+        if reading == Reading::Pending {
             pending.push(entry);
+        } else {
+            completed.push(entry);
         }
     }
     let mut answer = json!({
@@ -217,14 +235,32 @@ async fn answer(
         "pending": pending,
         "timedOut": outcome == Outcome::TimedOut,
     });
-    let still: Vec<String> = targets
+    let still: Vec<String> = read
         .iter()
-        .filter(|target| !settled.contains(target))
-        .map(ToString::to_string)
+        .filter(|(_, reading)| *reading == Reading::Pending)
+        .map(|(target, _)| target.to_string())
         .collect();
+    put_notes(origin, &mut answer, outcome, &still, reports, pressed);
+    answer
+}
+
+/// Adds to `answer` how `origin` goes on: `still` are the targets that have
+/// not settled, `outcome` how the wait ended, `reports` how much of each
+/// report it carries and `pressed` whether a context window is half full.
+fn put_notes(
+    origin: &Origin,
+    answer: &mut Value,
+    outcome: Outcome,
+    still: &[String],
+    reports: Reports,
+    pressed: bool,
+) {
+    let done = answer["completed"]
+        .as_array()
+        .is_some_and(|done| !done.is_empty());
     let mut notes = Vec::new();
     if outcome == Outcome::Interrupted {
-        scope::put(&mut answer, "interrupted", json!("user-message"));
+        scope::put(answer, "interrupted", json!("user-message"));
         notes.push(format!(
             "The user wrote to you while you waited. Read and answer their message first; nothing \
              you waited on was stopped. Then call {} again with `targets` {}.",
@@ -239,7 +275,7 @@ async fn answer(
             json!(still)
         ));
     }
-    if matches!(reports, Reports::Brief) && !completed.is_empty() {
+    if matches!(reports, Reports::Brief) && done {
         notes.push(format!(
             "Each report is cut to its opening; {} reads one whole.",
             tool(origin, "get_last_message")
@@ -253,9 +289,8 @@ async fn answer(
         ));
     }
     if !notes.is_empty() {
-        scope::put(&mut answer, "note", json!(notes.join(" ")));
+        scope::put(answer, "note", json!(notes.join(" ")));
     }
-    answer
 }
 
 /// A wait's counts and single destination before the long reports in `completed` or `pending`.
@@ -273,13 +308,13 @@ fn agent_summary(completed: &[Value], pending: &[Value]) -> Value {
     summary
 }
 
-/// Returns `target`, as `shared` holds it, the way a wait reports it;
-/// `report` is the budget of a settled one's last message, which a pending
-/// one doesn't have yet. A pending one carries its live line instead,
+/// Returns `target`, as `shared` holds it, the way a wait reports it:
+/// `reading` says which turn's message a settled one carries, fitted to
+/// `budget`. A pending one carries its live line instead,
 /// redacted: it may hold a secret the agent printed, as a read's text may, so
 /// every Workspace's secrets are taken out, as `read` does. A settled one
 /// whose message can't be read says so in `reportError` instead.
-async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -> Value {
+async fn entry(shared: &Arc<Shared>, target: SessionId, reading: Reading, budget: usize) -> Value {
     let summary = shared.live.hub.session(target).map(|feed| feed.summary());
     let state = summary
         .as_ref()
@@ -292,8 +327,13 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         "status": state.word(),
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
     });
-    if let Some(budget) = report {
-        match read::last_turn(shared, target).await {
+    let wanted = match reading {
+        Reading::Pending => None,
+        Reading::Latest => Some((None, None)),
+        Reading::Turn { turn, before } => Some((Some(turn), Some(before))),
+    };
+    if let Some((turn, before)) = wanted {
+        match read::exact_turn(shared, target, turn, before).await {
             Ok(message) => {
                 let fitted = fit::head(&message, budget);
                 scope::put(&mut entry, "lastMessage", json!(fitted.text));
@@ -335,17 +375,16 @@ fn is_concierge_root(origin: &Origin, record: &SessionRecord) -> bool {
         && record.lineage.parent.is_none()
 }
 
-/// How a sent follow-up reached its target, given the `running` turn's
-/// number: the `delivered` word and the turn whose report a wait is for.
-fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
+/// Returns the delivery word for the actor's `sent` response.
+fn delivery(sent: &Response) -> &'static str {
     match sent {
         Response::Sent {
             disposition: Disposition::Steer,
-        } => ("steered", running),
+        } => "steered",
         Response::Sent {
             disposition: Disposition::Queue,
-        } => ("queued", running + 1),
-        _ => ("started", running),
+        } => "queued",
+        _ => "started",
     }
 }
 
@@ -362,7 +401,46 @@ fn delivery(sent: &Response, running: u64) -> (&'static str, u64) {
 /// `shared` holds the daemon, `origin` is the sender and `args` the
 /// message and its target → how it was delivered.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
-    let target = scope::session_id(&args.agent_session_id)?;
+    let (target, record) = follow_up_target(shared, origin, &args.agent_session_id).await?;
+    let claim = if is_concierge_root(origin, &record) {
+        bridge::claim(origin, ensemblr_policy::Spelling::of(record.harness))
+    } else {
+        None
+    };
+    let waiting = (args.wait == Some(true)).then(|| register(shared, target, origin));
+    let prompt = Message::text(args.prompt);
+    let sent = sessions::send_agent_prompt(
+        shared,
+        target,
+        prompt,
+        SendHow::Steer,
+        claim,
+        waiting.as_ref().map(PromptWait::prompt_id),
+    )
+    .await
+    .map_err(|failure| failed(origin, &failure))?;
+    let delivered = delivery(&sent);
+    let mut answer = json!({ "agentSessionId": target.to_string(), "delivered": delivered });
+    if record.closed {
+        scope::put(&mut answer, "reopened", json!(true));
+    }
+    if let Some(waiting) = waiting {
+        merge(&mut answer, prompt_report(shared, origin, &waiting).await);
+    }
+    Ok(answer)
+}
+
+/// Resolves `id` for `origin` in `shared`, reopening an owned closed tab before a follow-up.
+/// Returns the checked Session and its prior record.
+///
+/// # Errors
+/// Refuses self-follow-ups, inaccessible tabs, or another caller's stopped conversation.
+async fn follow_up_target(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    id: &str,
+) -> Result<(SessionId, SessionRecord), ensemblr_control::Envelope> {
+    let target = scope::session_id(id)?;
     let (_, record) = scope::recorded(shared, origin, target)?;
     let ours = origin
         .session()
@@ -391,83 +469,7 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
             tool(origin, "start_conversation")
         )));
     }
-    let claim = if is_concierge_root(origin, &record) {
-        bridge::claim(origin, ensemblr_policy::Spelling::of(record.harness))
-    } else {
-        None
-    };
-    let prompt = Message::text(args.prompt);
-    let sent = sessions::send_agent(shared, target, prompt, SendHow::Steer, claim)
-        .await
-        .map_err(|failure| failed(origin, &failure))?;
-    let running = shared.control.conversations.started(target);
-    let (delivered, turn) = delivery(&sent, running);
-    let mut answer = json!({ "agentSessionId": target.to_string(), "delivered": delivered });
-    if record.closed {
-        scope::put(&mut answer, "reopened", json!(true));
-    }
-    if args.wait == Some(true) {
-        merge(&mut answer, turn_report(shared, origin, target, turn).await);
-    }
-    Ok(answer)
-}
-
-/// Waits for `target`'s turn `turn` to end, as a `wait: true` spawn or
-/// follow-up of `origin`'s does in `shared`: `result` and the `report`, or
-/// `reportError` when the report can't be read.
-pub(super) async fn turn_report(
-    shared: &Arc<Shared>,
-    origin: &Origin,
-    target: SessionId,
-    turn: u64,
-) -> Map<String, Value> {
-    let done = |inner: &Inner| {
-        inner.blocked(target)
-            || inner
-                .turns
-                .get(&target)
-                .is_some_and(|turns| turns.ended >= turn)
-    };
-    let outcome = settle(shared, origin.session(), done, cap(shared, None)).await;
-    let mut answer = Map::new();
-    let result = match outcome {
-        Outcome::Settled => "completed",
-        Outcome::TimedOut => "timeout",
-        Outcome::Interrupted => "interrupted",
-    };
-    answer.insert("result".to_owned(), json!(result));
-    if outcome == Outcome::Settled {
-        match read::last_turn(shared, target).await {
-            Ok(message) => {
-                let fitted = fit::head(&message, MAX_AGENT_PAYLOAD_CHARS);
-                answer.insert("report".to_owned(), json!(fitted.text));
-                if fitted.omitted > 0 {
-                    answer.insert("reportTruncated".to_owned(), json!(true));
-                }
-            }
-            Err(unread) => {
-                answer.insert("reportError".to_owned(), json!(unread.error));
-            }
-        }
-        if let Some(signal) = take_signal(shared, target) {
-            answer.insert(
-                "signal".to_owned(),
-                json!({ "reason": signal.reason, "message": signal.message }),
-            );
-        }
-    } else {
-        let why = if outcome == Outcome::Interrupted {
-            "The user wrote to you: answer them first."
-        } else {
-            "It is still working."
-        };
-        let note = format!(
-            "{why} Collect its report later with {} and `targets` [\"{target}\"].",
-            tool(origin, "wait_for_agents")
-        );
-        answer.insert("note".to_owned(), json!(note));
-    }
-    answer
+    Ok((target, record))
 }
 
 /// `answer` with `more`'s fields added.
@@ -477,8 +479,11 @@ pub(super) fn merge(answer: &mut Value, more: Map<String, Value>) {
     }
 }
 
-/// `notify_orchestrator`: the signal is kept for the parent; a
-/// `need_decision` or `blocked` one ends its wait at once.
+/// Records `args` from `origin` in `shared`, returning the notification acknowledgement.
+/// A new blocking signal ends its parent's wait at once.
+///
+/// # Errors
+/// Returns a scope error when the sender is absent or has no orchestrator.
 pub(super) fn notify(shared: &Shared, origin: &Origin, args: &NotifyOrchestrator) -> Reply {
     let session = scope::own(origin)?;
     let (_, record) = scope::recorded(shared, origin, session)?;
@@ -490,13 +495,20 @@ pub(super) fn notify(shared: &Shared, origin: &Origin, args: &NotifyOrchestrator
     }
     let message = fit::head(&args.message, BRIEF_REPORT_CHARS * 4).text;
     let conversations = &shared.control.conversations;
-    lock(&conversations.inner).signals.insert(
+    let mut inner = lock(&conversations.inner);
+    inner.signal_count += 1;
+    let ordinal = inner.signal_count;
+    let counter = inner.turns.get(&session).map_or(0, |turns| turns.started);
+    inner.signals.insert(
         session,
         Signal {
+            counter,
+            ordinal,
             reason: args.reason,
             message,
         },
     );
+    drop(inner);
     conversations.bump();
     Ok(json!({ "notified": true }))
 }

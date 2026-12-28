@@ -25,7 +25,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::approvals::Gate;
 use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
-use crate::control::bridge::Claim;
+use crate::control::bridge::{self, Claim, TurnEnd};
 use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
 use crate::metrics::add;
@@ -687,7 +687,8 @@ impl Actor {
         self.out.turn_open = false;
         self.out.failed_turn =
             matches!(self.out.state, SessionState::Failed { .. }).then_some(self.out.turn);
-        conversation::turn(&self.out.shared, self.out.id, false);
+        let end = self.turn_end();
+        self.out.close_turn(end);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
         crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
@@ -735,6 +736,15 @@ impl Actor {
 }
 
 impl Publisher {
+    /// Captures this Publisher's exact turn boundary, once, and tells the
+    /// Concierge Task behind the Session how the turn ended: `end`.
+    pub(super) fn close_turn(&self, end: TurnEnd) {
+        let closed = conversation::turn_closed(&self.shared, self.id, self.turn, self.seq);
+        if let Some(closed) = closed {
+            bridge::ended(&self.shared, self.workspace, self.id, &closed, end);
+        }
+    }
+
     /// The Workspace's Permission mode now.
     pub(super) fn mode(&self) -> PermissionMode {
         let records = self.shared.state.records();

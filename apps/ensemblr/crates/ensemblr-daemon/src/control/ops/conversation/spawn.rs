@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+mod claim;
 mod unattended;
 pub(crate) use unattended::{UnattendedRoot, start_unattended, unattended_model};
 
@@ -19,12 +20,12 @@ use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::worktree::WorktreeName;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
-use ensemblr_protocol::{Failure, Request, ReviewRequest};
+use ensemblr_protocol::{Failure, Request};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, denied, failed, invalid, tool};
@@ -107,7 +108,15 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         args.prompt
     };
     let title = scope::title(args.title.as_deref());
-    let session = if let Some(tab) = args.chat_tab_id.as_deref() {
+    let tab = args
+        .chat_tab_id
+        .as_deref()
+        .map(scope::session_id)
+        .transpose()?;
+    let id = tab.unwrap_or_else(|| SessionId::from_uuid(uuid::Uuid::now_v7()));
+    let waiting = (args.wait == Some(true)).then(|| wait::register(shared, id, origin));
+    let prompt_id = waiting.as_ref().map(wait::PromptWait::prompt_id);
+    if let Some(tab) = tab {
         let into = Tab {
             caller: &caller,
             workspace,
@@ -116,7 +125,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             modes,
         };
         let claim = started_by.map(|by| bridge::Claim { by, brief });
-        into_tab(shared, origin, tab, into, prompt, claim).await?
+        into_tab(shared, origin, tab, into, prompt, (claim, prompt_id)).await?;
     } else {
         let kind = if peer {
             SpawnKind::Peer
@@ -124,7 +133,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             SpawnKind::Child
         };
         let opened = Opened {
-            id: None,
+            id: Some(id),
             workspace,
             harness: picked.harness_alone(),
             model: picked.model,
@@ -135,29 +144,25 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             lineage: caller.spawns(workspace, kind),
             name: title,
             prompt: Some(Message::text(prompt)),
-            prompt_id: None,
+            prompt_id,
             start: true,
             started_by,
             brief,
         };
-        match sessions::open(shared, opened).await {
-            Ok(feed) => feed.id(),
-            Err(failure) => {
-                discard_cut(shared, workspace, placed.cut.as_ref()).await;
-                return Err(failed(origin, &failure));
-            }
+        if let Err(failure) = sessions::open(shared, opened).await {
+            discard_cut(shared, workspace, placed.cut.as_ref()).await;
+            return Err(failed(origin, &failure));
         }
-    };
+    }
     let mut answer = json!({
-        "chatTabId": session.to_string(),
-        "agentSessionId": session.to_string(),
+        "chatTabId": id.to_string(),
+        "agentSessionId": id.to_string(),
     });
     put_placement(shared, workspace, &placed, &mut answer);
-    if args.wait == Some(true) {
-        let turn = shared.control.conversations.started(session).max(1);
+    if let Some(waiting) = waiting {
         wait::merge(
             &mut answer,
-            wait::turn_report(shared, origin, session, turn).await,
+            wait::prompt_report(shared, origin, &waiting).await,
         );
     }
     Ok(answer)
@@ -302,23 +307,36 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         prompt: None,
         prompt_id: None,
         start: true,
-        started_by,
+        started_by: started_by.clone(),
         brief: None,
     };
     let feed = sessions::open(shared, opened)
         .await
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
-    let send = Request::Review(ReviewRequest::SendAction {
-        workspace,
-        session: Some(review),
-        new_id: None,
-        action: PromptAction::Review,
+    let claim = started_by.as_ref().map(|by| bridge::Claim {
+        by: by.clone(),
+        brief: Some(bridge::brief(
+            &by.title,
+            ensemblr_policy::Spelling::of(feed.summary().harness),
+        )),
     });
-    if let Err(failure) = crate::ops::answer(shared, send).await {
+    if let Err(failure) = crate::review::send_action(
+        shared,
+        workspace,
+        Some(review),
+        None,
+        PromptAction::Review,
+        claim,
+    )
+    .await
+    {
         let close = Request::CloseSession { session: review };
         if let Err(closing) = crate::ops::answer(shared, close).await {
             tracing::warn!(%review, ?closing, "couldn't close a review whose prompt failed");
+        }
+        if let Some(by) = &started_by {
+            shared.control.bridge.started.forget_untold(review, by);
         }
         return Err(failed(origin, &failure));
     }
@@ -696,17 +714,19 @@ async fn empty_tab(
 /// holds is refused before anything about it changes. All of it holds before
 /// the Harness starts, so a start that fails leaves a tab to try again in.
 ///
-/// `origin` is the caller, `into` what it asked of the tab and `prompt` the
-/// first message. Returns the tab's Session.
+/// `origin` is the caller, `into` what it asked of the tab, `prompt` the
+/// first message and `carried` what goes with it: the claim, and the prompt id
+/// a waiting caller registered. Claims the tab before checking freshness and
+/// holds it through actor acceptance.
 async fn into_tab(
     shared: &Arc<Shared>,
     origin: &Origin,
-    tab: &str,
+    tab: SessionId,
     into: Tab<'_>,
     prompt: String,
-    claim: Option<bridge::Claim>,
-) -> Result<SessionId, Envelope> {
-    let tab = scope::session_id(tab)?;
+    (claim, prompt_id): (Option<bridge::Claim>, Option<PromptId>),
+) -> Result<(), Envelope> {
+    let _claimed = claim::Claim::take(shared, tab)?;
     let record = empty_tab(shared, origin, tab, &into).await?;
     if let Some(claim) = &claim
         && !shared.control.bridge.started.open_to(tab, &claim.by)
@@ -730,8 +750,9 @@ async fn into_tab(
             .await
             .map_err(|failure| failed(origin, &failure))?;
     }
-    sessions::send_agent(shared, tab, Message::text(prompt), SendHow::Auto, claim)
+    let prompt = Message::text(prompt);
+    sessions::send_agent_prompt(shared, tab, prompt, SendHow::Auto, claim, prompt_id)
         .await
         .map_err(|failure| failed(origin, &failure))?;
-    Ok(tab)
+    Ok(())
 }

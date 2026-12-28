@@ -59,7 +59,7 @@ mod normalize;
 mod notes;
 mod open;
 mod opening;
-mod prompts;
+pub(crate) mod prompts;
 pub(crate) mod tabs;
 pub(crate) mod takes;
 mod timeline;
@@ -89,7 +89,9 @@ pub(crate) use self::feeds::{
 pub(crate) use self::harnesses::{Choice, Unpicked};
 pub(crate) use self::notes::{flush_timeline, note, stop};
 use self::open::send;
-pub(crate) use self::open::{Opened, check_agent_message, open, open_if, send_agent};
+pub(crate) use self::open::{
+    Opened, USERS_EXPLORE, check_agent_message, open, open_if, send_agent, send_agent_prompt,
+};
 pub(crate) use self::timeline::unused;
 
 pub(crate) use self::actor::{

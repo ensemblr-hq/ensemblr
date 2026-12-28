@@ -22,6 +22,7 @@
 
 mod ask;
 mod read;
+pub(crate) use read::{exact_turn, failure_text};
 mod record;
 mod scope;
 mod spawn;
@@ -31,12 +32,13 @@ mod wait;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use ensemblr_control::args::conversation::{Args, NotifyReason};
 use ensemblr_control::{Origin, Reply};
 use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::message::PromptId;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::Failure;
 use tokio::sync::watch;
@@ -62,17 +64,21 @@ pub(crate) struct Conversations {
 
 #[derive(Debug, Default)]
 struct Inner {
+    /// Empty tabs claimed by a control start until its first message is accepted.
+    starting: HashSet<SessionId>,
     turns: HashMap<SessionId, Turns>,
+    prompts: HashMap<(SessionId, PromptId), PromptWaitState>,
     /// The latest signal each sub-agent raised, kept until a wait reports
     /// it.
     signals: HashMap<SessionId, Signal>,
+    signal_count: u64,
     steers: HashMap<SessionId, Steers>,
     /// What `set_summary` captured last, per Session.
     summaries: HashMap<SessionId, Summary>,
 }
 
 /// A Session's turns as its actor reported them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Turns {
     /// One runs now.
     open: bool,
@@ -82,11 +88,92 @@ struct Turns {
     ended: u64,
     /// When the last of those ended, by the automation engine's clock.
     ended_at: Option<i64>,
+    /// The Tasks a `message_concierge` from this turn's tree is for, one
+    /// entry per message.
+    reported: Vec<String>,
+    /// A Task was told that this turn waits for the user.
+    asked: bool,
+}
+
+/// A registered caller and the exact accepted turn it waits for.
+#[derive(Debug, Clone)]
+struct PromptWaitState {
+    task: Option<String>,
+    delivery: PromptDelivery,
+}
+
+/// The actor's acceptance and final exclusive timeline cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptDelivery {
+    Pending,
+    /// The caller waits for whichever turn ends next, the one that runs
+    /// now as a rule (`wait_for_agents`).
+    Open,
+    Bound {
+        counter: u64,
+        turn: u32,
+        before: Option<u64>,
+        signals: u64,
+    },
+    Removed,
+    Failed,
+}
+
+impl PromptDelivery {
+    /// Ends this wait on timeline turn `turn`, which ends before the cursor
+    /// `before`, when it is the turn waited for; `counter` and `signals` are
+    /// the daemon's turn count and signal ordinal then.
+    ///
+    /// # Returns
+    /// Whether this call ended it.
+    fn close(&mut self, turn: u32, before: u64, counter: u64, signals: u64) -> bool {
+        match *self {
+            Self::Open => {}
+            Self::Bound {
+                turn: bound,
+                before: None,
+                ..
+            } if bound == turn => {}
+            _ => return false,
+        }
+        let (counter, signals) = match *self {
+            Self::Bound {
+                counter, signals, ..
+            } => (counter, signals),
+            _ => (counter, signals),
+        };
+        *self = Self::Bound {
+            counter,
+            turn,
+            before: Some(before),
+            signals,
+        };
+        true
+    }
+
+    /// Whether this wait is for the turn that runs now.
+    const fn waits_for_the_open_turn(self) -> bool {
+        matches!(self, Self::Open | Self::Bound { before: None, .. })
+    }
+}
+
+/// One freshly closed turn, captured before another queued turn can start.
+#[derive(Debug)]
+pub(crate) struct ClosedTurn {
+    pub(crate) turn: u32,
+    pub(crate) before: u64,
+    pub(crate) tasks: Vec<String>,
+    /// The Tasks a message from this turn's tree was on its way to.
+    pub(crate) reported: Vec<String>,
+    /// A Task was already told that this turn waits for the user.
+    pub(crate) asked: bool,
 }
 
 /// What a sub-agent told its orchestrator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Signal {
+    counter: u64,
+    ordinal: u64,
     reason: NotifyReason,
     message: String,
 }
@@ -124,6 +211,27 @@ struct Summary {
 }
 
 impl Inner {
+    /// Applies `session`'s `open` transition at `now`, returning whether its counter changed.
+    fn change_turn(&mut self, session: SessionId, open: bool, now: i64) -> bool {
+        let turns = self.turns.entry(session).or_default();
+        match (turns.open, open) {
+            (false, true) => {
+                turns.open = true;
+                turns.started += 1;
+                turns.reported.clear();
+                turns.asked = false;
+                true
+            }
+            (true, false) => {
+                turns.open = false;
+                turns.ended = turns.started;
+                turns.ended_at = Some(now);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn open(&self, session: SessionId) -> bool {
         self.turns.get(&session).is_some_and(|turns| turns.open)
     }
@@ -238,21 +346,7 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
     let conversations = &shared.control.conversations;
     let changed = {
         let mut inner = lock(&conversations.inner);
-        let turns = inner.turns.entry(session).or_default();
-        match (turns.open, open) {
-            (false, true) => {
-                turns.open = true;
-                turns.started += 1;
-                true
-            }
-            (true, false) => {
-                turns.open = false;
-                turns.ended = turns.started;
-                turns.ended_at = Some(now);
-                true
-            }
-            _ => false,
-        }
+        inner.change_turn(session, open, now)
     };
     if changed {
         conversations.bump();
@@ -260,6 +354,138 @@ pub(crate) fn turn(shared: &Shared, session: SessionId, open: bool) {
             crate::fleet::runner::ended(shared);
         }
     }
+}
+
+/// Binds `prompt` in `shared` to the Harness-accepted timeline `turn` in `session`.
+pub(crate) fn accepted(shared: &Shared, session: SessionId, prompt: Option<PromptId>, turn: u32) {
+    let Some(prompt) = prompt else {
+        return;
+    };
+    let conversations = &shared.control.conversations;
+    let mut inner = lock(&conversations.inner);
+    let counter = inner.turns.get(&session).map_or(0, |turns| turns.started);
+    let signals = inner.signal_count;
+    if let Some(waiter) = inner.prompts.get_mut(&(session, prompt))
+        && waiter.delivery == PromptDelivery::Pending
+    {
+        waiter.delivery = PromptDelivery::Bound {
+            counter,
+            turn,
+            before: None,
+            signals,
+        };
+    }
+    drop(inner);
+    conversations.bump();
+}
+
+/// Captures `session`'s accepted turn's final `seq` before another turn can
+/// start: who waited for it, who was told of it and where it ends, all under
+/// one lock.
+/// Returns that snapshot, or `None` when its counter already closed.
+pub(crate) fn turn_closed(
+    shared: &Shared,
+    session: SessionId,
+    timeline_turn: u32,
+    seq: u64,
+) -> Option<ClosedTurn> {
+    let conversations = &shared.control.conversations;
+    let mut inner = lock(&conversations.inner);
+    if !inner.open(session) {
+        return None;
+    }
+    let turns = inner.turns.get(&session)?;
+    let mut closed = ClosedTurn {
+        turn: timeline_turn,
+        before: seq.saturating_add(1),
+        tasks: Vec::new(),
+        reported: turns.reported.clone(),
+        asked: turns.asked,
+    };
+    let (counter, signals) = (turns.started, inner.signal_count);
+    for ((target, _), waiter) in &mut inner.prompts {
+        if *target == session
+            && waiter
+                .delivery
+                .close(closed.turn, closed.before, counter, signals)
+        {
+            closed.tasks.extend(waiter.task.clone());
+        }
+    }
+    let changed = inner.change_turn(session, false, shared.automations.now());
+    drop(inner);
+    conversations.bump();
+    if changed && crate::sessions::picked_up(&shared.state.records(), session) {
+        crate::fleet::runner::ended(shared);
+    }
+    Some(closed)
+}
+
+/// Notes in `shared` that a message of `root`'s tree is on its way to `task`,
+/// while a turn of `root`'s runs: that turn's end then says nothing more.
+///
+/// # Returns
+/// The turn noted on, or `None` when none of `root`'s runs.
+pub(crate) fn reporting(shared: &Shared, root: SessionId, task: &str) -> Option<u64> {
+    let mut inner = lock(&shared.control.conversations.inner);
+    let turns = inner.turns.get_mut(&root).filter(|turns| turns.open)?;
+    turns.reported.push(task.to_owned());
+    Some(turns.started)
+}
+
+/// Takes back the [`reporting`] note of `task` that `root`'s `turn` got in
+/// `shared`, for a message that reached nobody. A later turn's notes stay.
+pub(crate) fn unreported(shared: &Shared, root: SessionId, task: &str, turn: u64) {
+    let mut inner = lock(&shared.control.conversations.inner);
+    if let Some(turns) = inner
+        .turns
+        .get_mut(&root)
+        .filter(|turns| turns.started == turn)
+        && let Some(at) = turns.reported.iter().position(|told| told == task)
+    {
+        turns.reported.swap_remove(at);
+    }
+}
+
+/// Claims the one "it waits for the user" message of `session`'s running turn
+/// for `task`, in `shared`.
+///
+/// # Returns
+/// Whether to send it: `false` with no turn running, when one was sent, when
+/// the tree wrote to `task` in this turn, and while `task` waits for the turn.
+pub(crate) fn asking(shared: &Shared, session: SessionId, task: &str) -> bool {
+    let mut inner = lock(&shared.control.conversations.inner);
+    let waited = inner.prompts.iter().any(|((target, _), waiter)| {
+        *target == session
+            && waiter.task.as_deref() == Some(task)
+            && waiter.delivery.waits_for_the_open_turn()
+    });
+    let Some(turns) = inner.turns.get_mut(&session).filter(|turns| turns.open) else {
+        return false;
+    };
+    if waited || turns.asked || turns.reported.iter().any(|told| told == task) {
+        return false;
+    }
+    turns.asked = true;
+    true
+}
+
+/// Wakes `shared`'s pending `prompt` in `session` after committed removal.
+/// With `failed`, records definitive failed consumption instead of removal.
+pub(crate) fn prompt_removed(shared: &Shared, session: SessionId, prompt: PromptId, failed: bool) {
+    let conversations = &shared.control.conversations;
+    let mut inner = lock(&conversations.inner);
+    if let Some(waiter) = inner.prompts.get_mut(&(session, prompt))
+        && waiter.delivery == PromptDelivery::Pending
+    {
+        waiter.delivery = if failed {
+            PromptDelivery::Failed
+        } else {
+            PromptDelivery::Removed
+        };
+    }
+    drop(inner);
+    conversations.bump();
 }
 
 /// When the last turn of `session` that ended since the daemon started did, by
@@ -379,16 +605,9 @@ fn running(shared: &Shared, session: SessionId) -> bool {
 }
 
 impl Conversations {
+    /// Wakes all waiters after an in-memory conversation fact changes.
     fn bump(&self) {
         self.changed
             .send_modify(|count| *count = count.wrapping_add(1));
-    }
-
-    /// How many turns `session` has started since the daemon did.
-    fn started(&self, session: SessionId) -> u64 {
-        lock(&self.inner)
-            .turns
-            .get(&session)
-            .map_or(0, |turns| turns.started)
     }
 }

@@ -509,9 +509,23 @@ pub(super) async fn last_turn(
     shared: &Arc<Shared>,
     session: SessionId,
 ) -> Result<String, Envelope> {
+    exact_turn(shared, session, None, None).await
+}
+
+/// Reads `wanted` in `session` before its exclusive `upper` cursor, redacting main-thread text.
+/// With neither bound, reads the latest turn.
+///
+/// # Errors
+/// Returns an internal error when a page cannot be read.
+pub(crate) async fn exact_turn(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    wanted: Option<u32>,
+    upper: Option<u64>,
+) -> Result<String, Envelope> {
     let mut texts: Vec<String> = Vec::new();
-    let mut turn = None;
-    let mut before = None;
+    let mut turn = wanted;
+    let mut before = upper.map(TimelineSeq);
     for _ in 0..TURN_PAGES {
         let page = page(shared, session, before, None, PAGE_ENTRIES).await?;
         let Some(first) = page.entries.first() else {
@@ -533,6 +547,31 @@ pub(super) async fn last_turn(
     }
     texts.reverse();
     Ok(secrets::redact_text(shared, None, &texts.join("\n\n")).0)
+}
+
+/// What the Harness said about the failure of `session`'s turn `turn`, which
+/// ends before `upper`, read from `shared`'s timeline and redacted.
+///
+/// # Returns
+/// `None` when it said nothing, or the page can't be read.
+pub(crate) async fn failure_text(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    turn: u32,
+    upper: u64,
+) -> Option<String> {
+    let before = Some(TimelineSeq(upper));
+    let page = page(shared, session, before, None, PAGE_ENTRIES)
+        .await
+        .ok()?;
+    let said = page.entries.iter().rev().filter(|entry| entry.turn == turn);
+    said.into_iter().find_map(|entry| match &entry.kind {
+        EntryKind::Failure {
+            detail: Some(detail),
+            ..
+        } => Some(secrets::redact_text(shared, None, &detail.text).0),
+        _ => None,
+    })
 }
 
 /// One page of `session`'s timeline in `shared`, through phase 6's

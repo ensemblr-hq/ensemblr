@@ -33,8 +33,11 @@ use crate::{ops, sessions, workspaces};
 
 mod activity;
 mod automation;
+mod concierge_outcome;
+mod concierge_restart;
 mod concierge_steer;
 mod delegation;
+mod empty_tab_claim;
 mod wait_redaction;
 mod worktree;
 
@@ -1463,3 +1466,5 @@ async fn set_name_replaces_the_title_a_tab_was_opened_with_after_a_restart() {
     assert_eq!(named["applied"], true, "{named}");
     world.close();
 }
+
+mod exact_wait;

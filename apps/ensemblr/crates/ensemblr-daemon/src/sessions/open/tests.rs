@@ -166,3 +166,23 @@ fn a_harness_is_told_its_model_without_its_prefix() {
         None
     );
 }
+
+#[tokio::test]
+async fn an_agent_cannot_send_the_factory_explore_command() {
+    use super::*;
+    use crate::control::ops::workspace::tests::fixture::Fixture;
+    use ensemblr_core::control::Lineage;
+    let fixture = Fixture::new().await;
+    let session = fixture.session(Lineage::ROOT, SessionModes::OFF);
+    for text in [
+        "/factory:maintain explore",
+        "  /factory:maintain explore ENG-1",
+    ] {
+        let message = Message::text(text);
+        assert!(check_agent_message(&message).is_ok());
+        assert!(matches!(
+            send_agent(&fixture.shared, session, message, SendHow::Steer, None).await,
+            Err(Failure::CommandUnavailable { command }) if command == USERS_EXPLORE
+        ));
+    }
+}

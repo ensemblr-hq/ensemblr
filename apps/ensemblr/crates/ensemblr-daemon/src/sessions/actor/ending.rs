@@ -9,7 +9,7 @@ use ensemblr_harness::{Exit, SessionError, build};
 use ensemblr_protocol::{Failure, Response, SessionActivity, SessionState};
 
 use super::{Actor, Command, Ending, Position, Publisher};
-use crate::control::ops::conversation;
+use crate::control::bridge::TurnEnd;
 use crate::sessions::{at_rest_now, command, followup, harnesses, open_feed};
 use crate::shared::Shared;
 
@@ -54,6 +54,26 @@ impl Actor {
                 let _gone = done.send(false);
             }
             _ => tracing::error!("unexpected command routed to Session teardown"),
+        }
+    }
+
+    /// How the turn that just ended went, for the Concierge Task behind the
+    /// Session (ADR 0306).
+    ///
+    /// # Returns
+    /// The user's Stop first, then a failure, then a plan that waits for
+    /// review; else a finish.
+    pub(super) fn turn_end(&self) -> TurnEnd {
+        if self.stop_hold.holds() {
+            return TurnEnd::Stopped;
+        }
+        match self.out.state {
+            SessionState::Failed {
+                failure: TurnFailure::Interrupted,
+            } => TurnEnd::Stopped,
+            SessionState::Failed { failure } => TurnEnd::Failed(failure),
+            state if self.gate.state(state) == SessionState::AwaitingPlanReview => TurnEnd::Waiting,
+            _ => TurnEnd::Finished,
         }
     }
 
@@ -127,23 +147,23 @@ impl Publisher {
         match ending {
             Ending::Exited { after_grace } => self.exited(stopped, after_grace).await,
             Ending::Closed(done) => {
-                self.ended();
+                self.ended(TurnEnd::Stopped);
                 let _gone = done.send(());
             }
             Ending::Restarted(done) => {
                 let state = at_rest_now(&self.shared, self.id);
                 self.feed.set_state(&self.shared.live.hub, state);
                 crate::workspaces::children::refresh_soon(&self.shared, self.workspace);
-                self.ended();
+                self.ended(TurnEnd::Stopped);
                 let result = stopped.map(|_| ()).map_err(|error| {
                     tracing::warn!(session = %self.id, %error, "couldn't terminate a Harness");
                     self.request_failed(&error)
                 });
                 let _gone = done.send(result);
             }
-            Ending::Dropped => self.ended(),
+            Ending::Dropped => self.ended(TurnEnd::Silent),
             Ending::Finished(done) => {
-                self.ended();
+                self.ended(TurnEnd::Stopped);
                 crate::compute_queue::session_ended(&self.shared, self.id);
                 self.feed
                     .set_state(&self.shared.live.hub, SessionState::Closed);
@@ -166,7 +186,6 @@ impl Publisher {
             self.disarm_reset();
         }
         self.turn_open = false;
-        conversation::turn(&self.shared, self.id, false);
         let (exit, detail) = match stopped {
             Ok(exit) => {
                 let detail = self.failure_detail(DetailSource::Stderr, &exit.stderr, None);
@@ -179,8 +198,9 @@ impl Publisher {
                 (None, None)
             }
         };
-        if after_grace || settled_failure {
+        let end = if after_grace || settled_failure {
             self.feed.end_turn();
+            TurnEnd::Silent
         } else {
             let failure = TurnFailure::Crash { exit };
             self.record(EntryKind::Failure { failure, detail }, None)
@@ -191,20 +211,22 @@ impl Publisher {
                 _ => SessionState::Failed { failure },
             };
             self.feed.set_state(&self.shared.live.hub, state);
-        }
+            TurnEnd::Failed(failure)
+        };
         self.park();
-        self.ended();
+        self.ended(end);
         harnesses::reprobe(&self.shared, self.harness);
     }
 
     /// Saves the end of the timeline for the next start and unregisters
-    /// this actor so the next message resumes with a new Harness.
-    fn ended(&self) {
+    /// this actor so the next message resumes with a new Harness. A turn still
+    /// open closes as `end`.
+    fn ended(&self, end: TurnEnd) {
         let position = Position {
             seq: self.seq,
             turn: self.turn,
         };
-        conversation::turn(&self.shared, self.id, false);
+        self.close_turn(end);
         self.feed.release_tail();
         self.shared.sessions.ended(self.id, position, &self.shared);
     }

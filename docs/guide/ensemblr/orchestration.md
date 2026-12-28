@@ -79,7 +79,7 @@ By area, an agent can:
 - **Look and focus.** List Workspaces, tabs and terminals, read another Session's timeline or last message, and bring a tab, a Dock terminal or a right-panel tab forward. An agent never moves you to another Workspace or off the Board, History or Settings.
 - **Work with Workspaces and branches.** Set their own Workspace's status, name its branch, record a summary, merge a pull request, and cut, merge or discard Child worktrees. Status, branch name, merging and worktrees are for root Sessions.
 - **Review.** Read the Workspace diff, read, add and resolve review comments, and start a review Session.
-- **Linear and Kaneo.** List and read issues and their metadata, read the issue the Workspace came from, create or update issues (parent included) and write comments. Agents can't set a completed or canceled state. Linear writes, and creating or updating Kaneo issues, are limited to root Sessions.
+- **Linear and Kaneo.** List and read issues and their metadata, read the issue the Workspace came from, create or update issues (parent included) and write comments. Agents can't complete an issue. Only a `/factory:maintain explore` run can cancel one or mark it a duplicate, after commenting why. Linear writes, and creating or updating Kaneo issues, are limited to root Sessions.
 - **Ask you.** Put one to four questions to you, with two to six options each, or submit a plan from Plan Mode.
 
 Rules the app enforces on every call:
@@ -173,7 +173,7 @@ A child's state shows as **An agent works here**, **Ready to merge**, **Nothing 
 
 ### Merge back
 
-**Merge back** moves a child's work into the root worktree as a merge commit, so the child's own commits stay in the root's history. Then Ensemblr closes the child's Sessions, stops its terminals and removes its folder and branch. The closed Sessions stay readable in the Agents panel. Merge from the row's menu (**Merge Back**), from **Merge Worktree…**, or, for an Orchestrator, with the merge tool. The merge runs at once, with no confirmation. When one you started is refused, an error message says why. Removing the folder also loses what `.gitignore` ignores, as with Discard below.
+**Merge back** moves a child's work into the root worktree as a merge commit, so the child's own commits stay in the root's history. Then Ensemblr closes the child's Sessions, stops its terminals and removes its folder and branch. The closed Sessions stay readable in the Agents panel. Merge from the row's menu (**Merge Back**), from **Merge Worktree…**, or, for an Orchestrator, with the merge tool. When you merge from the menu or **Merge Worktree…**, Ensemblr asks first. The question says that files git ignores in the Child worktree, such as `.env`, are deleted and that the Workspace keeps `.context`. When a merge you started is refused, an error message says why.
 
 Only commits merge. Commit your work in the child first. The merge changes nothing and tells you why when:
 
