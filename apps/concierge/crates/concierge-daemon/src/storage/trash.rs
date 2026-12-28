@@ -15,7 +15,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use ensemblr_host::files::private_directory;
@@ -45,6 +45,28 @@ pub(crate) fn move_to_trash(path: &Path, home_trash: &Path) -> io::Result<PathBu
             Err(error)
         }
     }
+}
+
+/// Fails unless each of `folders` that is there is a folder, not a link, that
+/// belongs to the user. A Task or another user who made a trash folder, or
+/// made it a link, would decide where what is trashed goes.
+///
+/// # Errors
+///
+/// [`io::Error`] naming the first folder that isn't the user's.
+fn refuse_foreign<'a>(folders: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+    let uid = rustix::process::getuid().as_raw();
+    for folder in folders {
+        if let Ok(metadata) = fs::symlink_metadata(folder)
+            && (!metadata.is_dir() || metadata.uid() != uid)
+        {
+            return Err(io::Error::other(format!(
+                "the trash at {} isn't yours",
+                folder.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// One trash folder: its files and, where the platform keeps them, the
@@ -156,8 +178,9 @@ mod platform {
     /// The trash for `path`, whose metadata is `metadata`: the home trash
     /// when they share a file system, else its own file system's. Returns it.
     ///
-    /// Another user could have made that one, or made it a link, on a shared
-    /// file system: then it isn't ours to write.
+    /// A Task with Home access could have made the home one a link, and
+    /// another user the other on a shared file system: then it isn't ours to
+    /// write.
     ///
     /// # Errors
     ///
@@ -167,31 +190,21 @@ mod platform {
         metadata: &fs::Metadata,
         home_trash: &Path,
     ) -> io::Result<Trash> {
-        let home = Trash {
-            files: home_trash.join("files"),
-            info: Some(home_trash.join("info")),
-            top: None,
-        };
         let device = metadata.dev();
-        if device_of_nearest(home_trash) == Some(device) {
-            return Ok(home);
-        }
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "it has no folder"))?;
-        let top = top_directory(parent, device);
-        let uid = rustix::process::getuid().as_raw();
-        let trash = top_trash(&top, uid);
-        for folder in trash.files.ancestors().take(2).chain(trash.info.as_deref()) {
-            if let Ok(metadata) = fs::symlink_metadata(folder)
-                && (!metadata.is_dir() || metadata.uid() != uid)
-            {
-                return Err(io::Error::other(format!(
-                    "the trash at {} isn't yours",
-                    folder.display()
-                )));
+        let trash = if device_of_nearest(home_trash) == Some(device) {
+            Trash {
+                files: home_trash.join("files"),
+                info: Some(home_trash.join("info")),
+                top: None,
             }
-        }
+        } else {
+            let parent = path.parent().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "it has no folder")
+            })?;
+            let top = top_directory(parent, device);
+            top_trash(&top, rustix::process::getuid().as_raw())
+        };
+        super::refuse_foreign(trash.files.ancestors().take(2).chain(trash.info.as_deref()))?;
         Ok(trash)
     }
 
@@ -286,6 +299,7 @@ mod platform {
                 path.display()
             )));
         }
+        super::refuse_foreign([home_trash])?;
         Ok(Trash {
             files: home_trash.to_owned(),
             info: None,
@@ -408,6 +422,28 @@ mod tests {
                 .file_type()
                 .is_symlink()
         );
+    }
+
+    #[test]
+    fn a_home_trash_folder_that_is_a_link_takes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let whole = home.path().join("Linked");
+        let inner = home.path().join("Inner");
+        symlink(elsewhere.path(), &whole).unwrap();
+        if files(&inner) != inner {
+            fs::create_dir(&inner).unwrap();
+        }
+        symlink(elsewhere.path(), files(&inner)).unwrap();
+        let file = home.path().join("out.txt");
+        fs::write(&file, "draft").unwrap();
+
+        for trash in [whole, inner] {
+            assert!(move_to_trash(&file, &trash).is_err(), "{}", trash.display());
+        }
+
+        assert!(file.exists());
+        assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 
     #[test]
