@@ -708,6 +708,10 @@ mod tests {
         }
     }
 
+    /// What `claude` was started with, the Folders still attached, what a
+    /// start would give now, and whether that loses something.
+    type Case<'a> = (&'a [Given], &'a [&'a str], &'a [Given], bool);
+
     /// Each case is what `claude` was started with, the Folders still
     /// attached, what a start would give now, and whether that loses
     /// something. The attached paths nest where the places here don't, and
@@ -717,7 +721,7 @@ mod tests {
         use FolderMode::{ReadAndWrite as Rw, ReadOnly as Ro};
         let outer = || given("/a/shop", "/here/one", Rw);
         let inner = || given("/a/shop/stock", "/here/two", Rw);
-        let cases: [(&[Given], &[&str], &[Given], bool); 8] = [
+        let cases: [Case<'_>; 8] = [
             (&[outer(), inner()], &["/a/shop"], &[outer()], true),
             (
                 &[outer(), given("/b", "/here/one/b", Rw)],

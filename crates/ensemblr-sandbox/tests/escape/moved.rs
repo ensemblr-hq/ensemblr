@@ -141,10 +141,7 @@ async fn a_projects_configuration_linked_into_a_hidden_place_does_not_open_it() 
         let (target, through) = if name == ".mcp.json" {
             (hidden.clone(), entry.clone())
         } else {
-            (
-                hidden.parent().unwrap().to_owned(),
-                entry.join("auth.json"),
-            )
+            (hidden.parent().unwrap().to_owned(), entry.join("auth.json"))
         };
         symlink(target, &entry).unwrap();
         for path in [&hidden, &through] {

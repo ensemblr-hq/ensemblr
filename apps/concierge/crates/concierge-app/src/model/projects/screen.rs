@@ -118,7 +118,7 @@ pub(crate) fn summary(folders: usize, tasks: usize, automations: usize) -> Strin
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutputRow {
     /// Where the file is.
-    pub(crate) path: std::path::PathBuf,
+    pub(crate) path: PathBuf,
     /// The Task that made or changed it, when the app still knows it.
     pub(crate) task: Option<TaskId>,
     /// That Task's title.

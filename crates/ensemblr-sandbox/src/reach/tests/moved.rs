@@ -243,7 +243,11 @@ fn a_protected_link_never_shows_what_the_sandbox_hides() {
     link(&home, "project/.mcp.json", ".ssh/id_ed25519");
     link(&home, ".npm", ".ssh/cache");
     link(&home, ".gradle/caches", "moved-codex");
-    link(&home, "codex-own/config.toml", "moved-claude/.credentials.json");
+    link(
+        &home,
+        "codex-own/config.toml",
+        "moved-claude/.credentials.json",
+    );
     link(&home, "codex-own/AGENTS.md", ".ssh/id_ed25519");
     let claude = home.moved_places(
         Harness::ClaudeCode,
