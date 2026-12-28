@@ -319,6 +319,123 @@ async fn a_change_elsewhere_that_detaches_nothing_leaves_a_mapped_away_folders_t
     ));
 }
 
+/// Machine B detaches the Project's Folder and attaches it again before A
+/// hears of either, so one batch holds both. The detach forgot A's place for
+/// it (ADR 0076), so A's turn stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_another_machine_detaches_and_attaches_again_at_once_stops_the_turn_here() {
+    let (server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let photos = directory(&a, "Photos");
+    let mut attached = attached_again(server, &ac, &bc, &photos, Vec::new()).await;
+
+    let updates = updates_until(&mut attached.subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    let notice = format!("Claude stopped because {} was detached.", photos.display());
+    until_noticed(&ac, attached.task, &notice).await;
+}
+
+/// As above, but the Task on A has the directory around the Folder as its own,
+/// so the same batch takes nothing away. A later change shows the batch was
+/// taken in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_detached_and_attached_again_elsewhere_leaves_a_turn_that_still_has_it() {
+    use concierge_client::WaitingChange;
+    use concierge_core::ConnectorSetting;
+    let (server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let own = vec![directory(&a, "Pictures")];
+    let photos = directory(&a, "Pictures/Photos");
+    let mut attached = attached_again(server, &ac, &bc, &photos, own).await;
+    until("the batch with the new name", || async {
+        let projects = ac.list_projects().await.unwrap();
+        projects
+            .iter()
+            .any(|info| info.name == "Albums")
+            .then_some(())
+    })
+    .await;
+
+    set_ensemblr(&bc, attached.task, ConnectorSetting::Allowed).await;
+
+    let updates = updates_until(&mut attached.subscription, |update| {
+        matches!(update, Update::WaitingChanged { .. }) || turn_finished(update)
+    })
+    .await;
+    assert!(
+        matches!(
+            updates.last(),
+            Some(Update::WaitingChanged { changes }) if changes == &[WaitingChange::Connectors]
+        ),
+        "the turn went on: {updates:?}"
+    );
+}
+
+/// A Task whose turn runs on Machine A, after B's changes reached the server.
+struct AttachedAgain {
+    task: TaskId,
+    subscription: concierge_client::TaskSubscription,
+    _server: Server,
+}
+
+/// Starts a turn on A in a Task of a Project with the Folder `photos`, the
+/// Task's `own` Folders beside it, then has B detach and attach `photos` again
+/// and rename the Project while the server is down, so A takes all three in
+/// together.
+async fn attached_again(
+    mut server: Server,
+    ac: &Client,
+    bc: &Client,
+    photos: &std::path::Path,
+    own: Vec<std::path::PathBuf>,
+) -> AttachedAgain {
+    let project = ac
+        .create_project("Album", vec![photos.to_path_buf()])
+        .await
+        .unwrap()
+        .id;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project),
+            own,
+        )
+        .await
+        .unwrap()
+        .id;
+    set_ensemblr(ac, task, concierge_core::ConnectorSetting::Off).await;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    listed_with(bc, task, |info| info.project == Some(project)).await;
+    until("the Project's Folder", || async {
+        let projects = bc.list_projects().await.unwrap();
+        projects
+            .iter()
+            .any(|info| info.id == project && !info.folders.is_empty())
+            .then_some(())
+    })
+    .await;
+
+    server.stop().await;
+    bc.detach_project_folder(project, photos).await.unwrap();
+    bc.attach_project_folder(project, photos).await.unwrap();
+    bc.rename_project(project, "Albums").await.unwrap();
+    server.restart().await;
+    AttachedAgain {
+        task,
+        subscription,
+        _server: server,
+    }
+}
+
 /// Where the Folder that another Machine detaches is attached.
 #[derive(Clone, Copy)]
 enum Attached {

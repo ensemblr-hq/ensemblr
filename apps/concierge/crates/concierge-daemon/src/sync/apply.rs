@@ -68,7 +68,7 @@ pub(super) async fn ingested(
                 }
             }
         }
-        modes_changed(registry, before.as_deref(), sorted.moded).await;
+        modes_changed(registry, before.as_deref(), sorted.moded, &sorted.detached).await;
         shared.publish_projects();
     }
     if ingested.automations_changed || ingested.runs_changed {
@@ -98,6 +98,8 @@ struct Sorted {
     /// The Project Folders whose mode it may have changed, or that it may
     /// have detached, each once.
     moded: Vec<(ProjectId, Folder)>,
+    /// Those among `moded` it detached, even if it attached them again.
+    detached: Vec<(ProjectId, Folder)>,
 }
 
 impl Sorted {
@@ -136,6 +138,9 @@ impl Sorted {
         if let Some(project) = project_of(event) {
             self.projects.insert(project);
         }
+        if let ProjectEvent::FolderDetached { project, folder } = event {
+            self.detached.push((*project, folder.clone()));
+        }
         if let ProjectEvent::FolderModeChanged {
             project, folder, ..
         }
@@ -153,18 +158,21 @@ impl Sorted {
 }
 
 /// Another Machine made a Project's Folder read only or read and write again,
-/// or detached it: its Tasks here stop or wait as for a change here. Only where
-/// the batch leaves each of `moded` counts, against where it was `before`.
+/// or detached it: its Tasks here stop or wait as for a change here. Where the
+/// batch leaves each of `moded` counts, against where it was `before`, and each
+/// of `detached` counts whatever the batch leaves.
 async fn modes_changed(
     registry: &Registry,
     before: Option<&[Project]>,
     moded: Vec<(ProjectId, Folder)>,
+    detached: &[(ProjectId, Folder)],
 ) {
     if moded.is_empty() {
         return;
     }
     let after = projects_now(registry).await;
-    for (project, folder, before, after) in mode_changes(before, after.as_deref(), moded) {
+    let changes = mode_changes(before, after.as_deref(), moded, detached);
+    for (project, folder, before, after) in changes {
         registry
             .project_folder_mode_changed(project, &folder, before, after)
             .await;
@@ -198,10 +206,14 @@ type ModeChange = (ProjectId, Folder, FolderMode, Option<FolderMode>);
 /// detached, and gets no mode there. Without `before`, a Folder counts as
 /// having been read and write, so a read-only one still stops a turn. An
 /// unreadable `after` narrows every touched Folder to read only.
+///
+/// One in `detached` that is there again `after` is detached first all the
+/// same: the detach forgot every Machine's place for it (ADR 0076).
 fn mode_changes(
     before: Option<&[Project]>,
     after: Option<&[Project]>,
     touched: Vec<(ProjectId, Folder)>,
+    detached: &[(ProjectId, Folder)],
 ) -> Vec<ModeChange> {
     touched
         .into_iter()
@@ -217,7 +229,13 @@ fn mode_changes(
                 Some(after) => mode_in(after, project, &folder),
                 None => Some(FolderMode::ReadOnly),
             };
-            (is != Some(was)).then_some((project, folder, was, is))
+            Some((project, folder, was, is))
+        })
+        .flat_map(|(project, folder, was, is)| {
+            let again = is.is_some() && detached.contains(&(project, folder.clone()));
+            let gone = again.then(|| (project, folder.clone(), was, None));
+            let changed = (is != Some(was)).then_some((project, folder, was, is));
+            gone.into_iter().chain(changed)
         })
         .collect()
 }
@@ -390,8 +408,8 @@ mod tests {
         ])];
         let touched = vec![(id, photos), (id, notes.clone()), (id, taxes)];
 
-        let changes = mode_changes(Some(&before), Some(&after), touched.clone());
-        let unknown = mode_changes(None, Some(&after), touched);
+        let changes = mode_changes(Some(&before), Some(&after), touched.clone(), &[]);
+        let unknown = mode_changes(None, Some(&after), touched, &[]);
 
         assert_eq!(
             changes,
@@ -413,7 +431,7 @@ mod tests {
         let id = before[0].id();
 
         assert_eq!(
-            mode_changes(Some(&before), Some(&after), vec![(id, photos.clone())]),
+            mode_changes(Some(&before), Some(&after), vec![(id, photos.clone())], &[]),
             [(id, photos, FolderMode::ReadOnly, None)]
         );
     }
@@ -424,7 +442,7 @@ mod tests {
         let project = album(&[(&folder, FolderMode::ReadAndWrite)]);
         let id = project.id();
         assert_eq!(
-            mode_changes(Some(&[project]), None, vec![(id, folder.clone())]),
+            mode_changes(Some(&[project]), None, vec![(id, folder.clone())], &[]),
             [(
                 id,
                 folder,
