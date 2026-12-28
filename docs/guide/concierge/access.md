@@ -24,7 +24,7 @@ A Task has exactly one Access level. There are four, from the narrowest to the w
 
 | Level | What the list says | What it allows |
 | --- | --- | --- |
-| **Sandboxed** | No shell, files only in the Task's Scratch. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
+| **Sandboxed** | Files only in the Task's Scratch and its Project's own directory and Memory. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
 | **Folder access** | A contained shell and the attached Folders. | A shell inside a sandbox, with read and write access to the Task's attached Folders, or only read access to a Read only one. Network goes through an allowlist. |
 | **Home access** | Your home directory except secrets, and open network. | Reading and writing in your home directory, except secrets and what [runs later](#what-runs-later), a shell inside a sandbox, open network. |
 | **Full access** | Acts as you, with no containment. | The agent acts as you. Nothing is sandboxed, unless the Task has paths to keep read only (see below). |

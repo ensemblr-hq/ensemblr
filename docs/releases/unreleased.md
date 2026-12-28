@@ -21,6 +21,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - A Codex or Claude Code home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden from the other Harnesses' Tasks.
 - A Sandboxed Codex or Pi Task no longer skips a command you ask it to run. It was told that it has no shell, although it can ask you about each command.
 - Pi and Codex installed with npm under a prefix of your own start in a sandboxed Task. Every level below Full access reads the `node_modules` folder around them and can't change it, also at Home access, where a Task could write most of an installed package.
+- The Access level list no longer says that a Sandboxed Task has no shell and only its Scratch. It says the Task reaches files only in its Scratch and its Project's own directory and Memory.
 
 ## Changes in Ensemblr
 

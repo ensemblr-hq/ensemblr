@@ -32,8 +32,8 @@ access-grant-browser = { $agent } 에이전트가 로그인된 실제 브라우�
 # What the Computer use Grant does. $agent is the agent's name.
 access-grant-computer = 응답 차례마다 허용하면 { $agent } 에이전트가 화면을 보고 마우스와 키보드를 조작해요.
 
-# What the Sandboxed Access level allows. "Scratch" is a glossary term.
-access-level-sandboxed = 셸 사용 불가. 작업 전용 공간의 파일만 접근 가능.
+# What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
+access-level-sandboxed = 작업 전용 공간과 프로젝트의 폴더 및 메모리에 있는 파일만 접근 가능.
 
 # What the Folder access level allows.
 access-level-folder = 격리된 셸 및 첨부한 폴더에 접근
