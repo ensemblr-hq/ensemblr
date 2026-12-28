@@ -477,9 +477,17 @@ fn left_directory(shared: &Shared, project_slug: &str, workspace: WorkspaceId) -
         .map(|(_, folder)| folder)
 }
 
-/// Keeps what removing the worktree would lose: `.context/`, the files to
-/// copy, and unless the branch goes, the snapshot. Its ref and the files'
-/// folder. Any of them failing fails the archive, and nothing is removed.
+/// Keeps what removing the worktree of `entry` would lose in `directory`:
+/// `.context/`, the files to copy that `layers` name under `root`, and a
+/// snapshot, through `shared`. Returns the snapshot's ref and the files'
+/// folder.
+///
+/// The snapshot is taken even when the branch goes: its ref is then all that
+/// keeps the uncommitted work and the branch's commits (ADR 0173).
+///
+/// # Errors
+///
+/// Any of them failing fails the archive, and nothing is removed.
 async fn keep(
     shared: &Shared,
     entry: &WorkspaceEntry,
@@ -525,8 +533,6 @@ async fn keep(
         tracing::warn!(%error, "couldn't keep the files to copy");
         files_failed()
     })?;
-    // Taken even when the branch goes: its ref is then all that keeps the
-    // uncommitted work and the branch's commits (ADR 0173).
     let snapshot = Some(take_snapshot(shared, workspace, path, root).await?);
     let metadata = serde_json::json!({
         "workspace": workspace,

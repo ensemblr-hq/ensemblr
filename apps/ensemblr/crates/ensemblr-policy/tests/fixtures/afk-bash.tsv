@@ -438,6 +438,8 @@ deny	gh issue close https://github.com/o/r/pull/7/files	a longer address of the 
 deny	gh issue close -c done https://github.com/o/r/pull/7	the target follows a comment
 deny	gh issue close "https://github.com/o/r/pull/$N"	the number is a variable
 allow	gh issue close https://github.com/o/pull/issues/7	a repository named pull
+allow	gh issue close https://github.com/pull/123repo/issues/7	an owner named pull
+deny	gh issue close "https://github.com/$SLUG/pull/7"	the repository is a variable
 allow	gh issue close 7 --comment "Fixed in https://github.com/o/r/pull/12"	the address is the comment
 allow	gh issue close 7 -c https://github.com/o/r/pull/12 -r completed	the address is the comment
 allow	gh issue close 7 --duplicate-of https://github.com/o/r/pull/12	the address is what it duplicates
@@ -447,8 +449,8 @@ allow	gh api graphql -f query='mutation($b: String!) { createPullRequest(input: 
 allow	glab api graphql -f query='query { currentUser { username } }' -F b=@x.md	only a variable is read from a file
 allow	gh api graphql -f query='query { search(query:"closePullRequest", type: ISSUE, first: 1) { issueCount } }'	a mutation name inside a string
 allow	glab api graphql -f query='query { issues(search: """mergeRequestAccept""") { count } }'	a mutation name inside a block string
-deny	gh api graphql -f query=$'# "\nmutation { mergePullRequest(input: {}) { x } }\'	a quote in a comment opens no string
-deny	gh api graphql -f query='{ search(query: "a\"b") { x } } mutation { mergePullRequest(input: {}) { x } }\'	an escaped quote ends no string
+deny	gh api graphql -f query=$'# "\nmutation { mergePullRequest(input: {}) { x } }'	a quote in a comment opens no string
+deny	gh api graphql -f query='{ search(query: "a\"b") { x } } mutation { mergePullRequest(input: {}) { x } }'	an escaped quote ends no string
 allow	gh api graphql -f query='query($u: String!) { user(login: $u) { id } }' -f u=@octocat	-f sends @ as text
 allow	gh api graphql -f query='{ viewer { login } }' --raw-field b=@x	--raw-field sends @ as text
 allow	glab api graphql -f query='{ currentUser { username } }' -f u=@octocat	-f sends @ as text
