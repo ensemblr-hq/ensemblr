@@ -15,8 +15,8 @@ use crate::state::fake_daemon::{FakeDaemon, done, subscribed};
 use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
-use crate::ui::cutover::tests::settle;
 use crate::ui::main_window::MainWindow;
+use crate::ui::testing::settle;
 
 /// One launch of the app against a fake daemon, its Main window open.
 struct Launch<'a> {

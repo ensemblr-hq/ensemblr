@@ -4,8 +4,8 @@
 //! the codes by what they are about, and each group words its own.
 
 use ensemblr_client::{
-    BlobFailure, ClientError, CutoverFailure, Failure, FleetFailure, FolderFailure, MoveFailure,
-    ProblemKind, SessionSetting, UploadFailure,
+    BlobFailure, ClientError, Failure, FleetFailure, FolderFailure, MoveFailure, ProblemKind,
+    SessionSetting, UploadFailure,
 };
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
@@ -179,10 +179,9 @@ fn feature(failure: &Failure) -> String {
     }
 }
 
-/// A refusal about another Environment, or the one-time cutover.
+/// A refusal about another Environment.
 fn environment(failure: &Failure) -> String {
     match failure {
-        Failure::Cutover(failure) => cutover(failure).to_owned(),
         Failure::Blob(failure) => blob(*failure).to_owned(),
         Failure::Upload(failure) => upload(*failure),
         Failure::Folder(failure) => folder(*failure).to_owned(),
@@ -246,22 +245,6 @@ fn folder(failure: FolderFailure) -> &'static str {
         FolderFailure::NotFound => tr("failures-folder-not-found"),
         FolderFailure::NotAFolder => tr("failures-folder-not-a-folder"),
         FolderFailure::Denied => tr("failures-folder-denied"),
-    }
-}
-
-/// Why the one-time Release cutover was refused, as `failure` says. Returns the
-/// sentence.
-fn cutover(failure: &CutoverFailure) -> &'static str {
-    match failure {
-        CutoverFailure::WrongChannel { .. } => tr("failures-cutover-wrong-channel"),
-        CutoverFailure::LegacyRunning => tr("failures-cutover-legacy-running"),
-        CutoverFailure::RootChanged | CutoverFailure::StalePlan { .. } => {
-            tr("failures-cutover-stale-plan")
-        }
-        CutoverFailure::UnsafeSource { .. } => tr("failures-cutover-unsafe-source"),
-        CutoverFailure::Scan { .. } => tr("failures-cutover-scan"),
-        CutoverFailure::Apply { .. } => tr("failures-cutover-apply"),
-        CutoverFailure::ClaimRefused => any(),
     }
 }
 

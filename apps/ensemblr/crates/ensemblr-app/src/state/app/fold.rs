@@ -183,7 +183,6 @@ impl AppState {
         }
         if connected || resubscribed {
             self.read_automation_host(Slot::Own, cx);
-            self.cutover_connection = self.cutover_connection.wrapping_add(1);
             self.follow_updates(cx);
             self.finish_pending_moves(cx);
         } else if self.environments.own.connection != Connection::Ready {

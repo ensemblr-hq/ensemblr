@@ -40,14 +40,6 @@ failures-folder-not-found = That folder isn't there.
 failures-folder-not-a-folder = That isn't a folder.
 failures-folder-denied = Ensemblr can't read that folder.
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Only an installed copy of Ensemblr can do this.
-failures-cutover-legacy-running = Quit Ensemblr 0.2, then check again.
-failures-cutover-stale-plan = The Ensemblr 0.2 files changed after review. Check them again before applying.
-failures-cutover-unsafe-source = The Ensemblr 0.2 folder has an unsafe path. Choose another folder.
-failures-cutover-scan = Ensemblr couldn't check the 0.2 installation. Its daemon log says why.
-failures-cutover-apply = Ensemblr couldn't finish adding items. The 0.2 files remain in place. The daemon log has more information.
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr's daemon didn't take that request. Update the app and the daemon together.
 failures-internal = Something went wrong in the daemon. Its log says what.

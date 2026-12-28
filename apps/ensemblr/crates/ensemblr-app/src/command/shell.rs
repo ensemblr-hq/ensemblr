@@ -6,10 +6,7 @@ use crate::model::View;
 
 /// Toggle Sidebar: not where the window shows no sidebar.
 fn sidebar_toggle(ctx: &Ctx) -> Availability {
-    if matches!(
-        ctx.view,
-        View::Settings(_) | View::Onboarding | View::Cutover
-    ) {
+    if matches!(ctx.view, View::Settings(_) | View::Onboarding) {
         Availability::Disabled(DisabledReason::NoSidebar)
     } else {
         Availability::Live
@@ -130,7 +127,6 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
-        | CommandId::Cutover(_)
         | CommandId::RestartToUpdate
         | CommandId::CheckForUpdates
         | CommandId::Environment(_)

@@ -7,7 +7,7 @@ use gpui::assets::IconName as Lucide;
 use ensemblr_core::setup::SettingsPane;
 
 use crate::command::{
-    CommandId, activity, agent, chat, cutover, environments, fixes, integrations, review, settings,
+    CommandId, activity, agent, chat, environments, fixes, integrations, review, settings,
     terminals, worktrees,
 };
 
@@ -164,7 +164,6 @@ const COMMAND_ICONS: &[(&[CommandId], Lucide)] = &[
             CommandId::MoveCardRight,
             CommandId::MoveCardUp,
             CommandId::MoveCardDown,
-            CommandId::Cutover(cutover::CutoverCommand::Review),
             CommandId::Environment(environments::EnvironmentCommand::MoveTo),
         ],
         Lucide::ArrowRight,

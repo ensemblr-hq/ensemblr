@@ -17,7 +17,6 @@ pub(crate) mod chat;
 mod contrast;
 pub(crate) mod control;
 pub(crate) mod create_from;
-pub(crate) mod cutover;
 pub(crate) mod destructive;
 pub(crate) mod dock;
 pub(crate) mod environments;
@@ -52,4 +51,6 @@ pub(crate) mod snapshots;
 mod source_scan;
 pub(crate) mod status_mark;
 pub(crate) mod terminal;
+#[cfg(test)]
+mod testing;
 pub(crate) mod worktree_marks;

@@ -94,9 +94,7 @@ impl MainWindow {
                 }
                 View::Workspace => region(self.chat.clone()),
                 // Full-window views cover the body, centre and all.
-                View::Cutover | View::Settings(_) | View::Onboarding => {
-                    gpui::Empty.into_any_element()
-                }
+                View::Settings(_) | View::Onboarding => gpui::Empty.into_any_element(),
             },
         }
     }

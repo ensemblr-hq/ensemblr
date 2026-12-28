@@ -18,7 +18,6 @@ pub(crate) mod branch_picker;
 pub(crate) mod chat;
 pub(crate) mod control;
 pub(crate) mod create_from;
-pub(crate) mod cutover;
 pub(crate) mod daemon_down;
 pub(crate) mod dictation;
 pub(crate) mod dock;
@@ -97,8 +96,6 @@ pub(crate) enum View {
     Settings(settings::Route),
     /// The first-run wizard, over the whole window (phase 15).
     Onboarding,
-    /// The one-time Release cutover review, over the whole window.
-    Cutover,
 }
 
 impl View {
@@ -106,7 +103,7 @@ impl View {
     /// Settings and the wizard. Leaving one goes back to the view under
     /// it.
     pub(crate) const fn covers_window(self) -> bool {
-        matches!(self, Self::Settings(_) | Self::Onboarding | Self::Cutover)
+        matches!(self, Self::Settings(_) | Self::Onboarding)
     }
 }
 

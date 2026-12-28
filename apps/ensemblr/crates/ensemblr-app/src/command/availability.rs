@@ -37,8 +37,6 @@ pub(crate) enum DisabledReason {
     NotOnBoard,
     /// Settings, setup and the import cover the sidebar.
     NoSidebar,
-    /// The legacy cutover belongs to the Release Channel only.
-    WrongChannel,
     /// No Workspace waits for the user.
     NothingWaits,
     /// The daemon is connected already.

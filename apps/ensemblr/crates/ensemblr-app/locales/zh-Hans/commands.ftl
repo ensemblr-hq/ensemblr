@@ -194,9 +194,6 @@ commands-reason-not-on-board = 仅在看板上可用。
 commands-reason-no-sidebar = 此视图没有侧边栏。
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = 只有已安装的 Ensemblr 才能执行此操作。
-
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = 所有环境均已连接。
 
 # Why the command is disabled, for its tooltip and the palette.
@@ -261,9 +258,6 @@ commands-activity-resume = 继续推进目标
 
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = 停止安装和登录
-
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = 从 Ensemblr 0.2 迁移…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = 在子工作树中开始新聊天…

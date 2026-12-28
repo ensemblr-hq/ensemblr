@@ -29,8 +29,6 @@ pub(crate) struct Onboarding {
     finished_before: Option<bool>,
     /// The wizard showed in this run, on its own or from Settings and Help.
     shown: bool,
-    /// The connection and review generation for the latest Settings request.
-    refresh_attempt: Option<(u64, u64)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -67,7 +65,6 @@ impl Onboarding {
             report: SetupReport::default(),
             finished_before: None,
             shown: false,
-            refresh_attempt: None,
             _subscriptions: subscriptions,
         }
     }
@@ -96,60 +93,17 @@ impl Onboarding {
         cx.notify();
     }
 
-    /// Opens setup once `cx` observes both local Settings and the cutover decision.
+    /// Opens setup once `cx` observes the local Settings, unless another view
+    /// covers the window.
     fn look(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        if self.finished_before.is_some() || app.client().is_none() {
+        if self.finished_before.is_some() || app.client().is_none() || app.view().covers_window() {
             return;
         }
-        match app.onboarding_after_cutover() {
-            Some(0) => {
-                if let Some(snapshot) = self.config.read(cx).snapshot() {
-                    let unset = completed_at_unset(snapshot);
-                    self.show_if_unset(unset, cx);
-                }
-            }
-            Some(visit) => self.refresh(visit, cx),
-            None => {}
+        if let Some(snapshot) = self.config.read(cx).snapshot() {
+            let unset = completed_at_unset(snapshot);
+            self.show_if_unset(unset, cx);
         }
-    }
-
-    /// Reads completedAt from the local daemon after review `visit` closed.
-    fn refresh(&mut self, visit: u64, cx: &mut Context<'_, Self>) {
-        let Some(connection) = self.app.read(cx).cutover_connection() else {
-            return;
-        };
-        let attempt = (connection, visit);
-        if self.refresh_attempt == Some(attempt) {
-            return;
-        }
-        self.refresh_attempt = Some(attempt);
-        let wizard = cx.weak_entity();
-        crate::state::ask::ask_with(
-            &self.app,
-            AppState::cutover_client,
-            |client| async move {
-                let settings = client.subscribe_config().await?;
-                Ok(completed_at_unset(settings.start()))
-            },
-            cx,
-            move |answer, cx| {
-                let _ = wizard.update(cx, |this, cx| {
-                    let app = this.app.read(cx);
-                    if app.cutover_connection() != Some(connection)
-                        || app.onboarding_after_cutover() != Some(visit)
-                    {
-                        if this.refresh_attempt == Some(attempt) {
-                            this.refresh_attempt = None;
-                        }
-                    } else if let Ok(unset) = answer {
-                        this.show_if_unset(unset, cx);
-                    } else if let Err(error) = answer {
-                        tracing::debug!(%error, "couldn't read setup completion after cutover");
-                    }
-                });
-            },
-        );
     }
 
     /// Records the first setup decision and opens the wizard if `unset`.

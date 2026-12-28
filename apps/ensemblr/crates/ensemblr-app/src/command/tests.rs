@@ -70,7 +70,6 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
     ids.extend(AgentCommand::ALL.map(CommandId::Agent));
     ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
-    ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
     ids.extend(super::updates::COMMANDS.iter().map(|command| command.id));
     ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
     ids.extend(super::fixes::FixCommand::ALL.map(CommandId::Fixes));
@@ -144,7 +143,6 @@ const fn exhaustive(id: CommandId) {
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
-        | CommandId::Cutover(_)
         | CommandId::RestartToUpdate
         | CommandId::CheckForUpdates
         | CommandId::Environment(_)
@@ -372,7 +370,6 @@ fn the_sidebar_toggle_is_off_where_a_view_covers_the_sidebar() {
     assert!(toggles(View::Workspace));
     assert!(toggles(View::Board));
     assert!(!toggles(View::Onboarding));
-    assert!(!toggles(View::Cutover));
     assert!(!toggles(View::Settings(
         crate::model::settings::Route::default()
     )));

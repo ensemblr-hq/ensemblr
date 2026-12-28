@@ -75,7 +75,7 @@ fn settings_over(
             config.receive(snapshot(Some("2026-10-01T09:00:00Z")), cx);
         });
     }
-    let chrome = crate::ui::cutover::tests::linux();
+    let chrome = crate::ui::testing::linux();
     let layout = cx.new(|_| Layout::in_memory());
     let shown = app.clone();
     let (_, cx) = cx.add_window_view(|window, cx| {

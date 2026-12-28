@@ -23,7 +23,6 @@ pub(crate) mod control;
 pub(crate) mod control_calls;
 pub(crate) mod copy;
 pub(crate) mod create_from;
-pub(crate) mod cutover;
 pub(crate) mod dictation;
 pub(crate) mod environments;
 pub(crate) mod failures;
@@ -86,7 +85,6 @@ ensemblr_lang::catalogue!(
         "control_calls",
         "copy",
         "create_from",
-        "cutover",
         "dictation",
         "environments",
         "failures",
