@@ -609,6 +609,37 @@ fn unreadable_candidate_stamp_preserves_rollback() {
     assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 }
 
+/// A persistent candidate read failure after backup verification leaves recovery pending.
+#[test]
+fn a_persistent_candidate_read_failure_before_exchange_keeps_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    let installation = owner.installation.as_ref().unwrap();
+    let backup = installed
+        .verify_backup(&lock, |path| installation.inspect(path))
+        .unwrap();
+    let path = installed.layout.install_path();
+    let mode = fs::metadata(path).unwrap().permissions();
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let result =
+        owner.recovery_result(owner.rollback_or_relaunch(installation, &installed, &lock, &backup));
+    assert!(installed.matches_candidate().is_err());
+    fs::set_permissions(path, mode).unwrap();
+    assert!(result.unwrap().is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(installed.matches_candidate().unwrap());
+    assert!(
+        installed
+            .matches_backup(&installed.marker.incoming)
+            .unwrap()
+    );
+    assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
+}
+
 /// A failed stamp read of the restored original leaves rollback history pending.
 #[test]
 fn unreadable_original_stamp_preserves_rollback_history() {
