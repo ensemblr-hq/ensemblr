@@ -492,13 +492,13 @@ fn daemon_holding_the_first_status(
     let (release, held) = gate();
     let asked = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&asked);
-    let fake = daemon(move |request| match request["dictation"].as_str() {
-        Some("status") if count.fetch_add(1, Ordering::SeqCst) == 0 => {
+    let fake = daemon(move |request| {
+        if request["dictation"] == "status" && count.fetch_add(1, Ordering::SeqCst) == 0 {
             held();
             answered(stale)
+        } else {
+            answered(current)
         }
-        Some("status") => answered(current),
-        _ => answered(current),
     });
     (fake, release, asked)
 }
@@ -528,12 +528,11 @@ fn an_answer_from_before_the_download_does_not_end_the_wait_for_it(cx: &mut Test
     let current = both(COHERE, downloading, SpeechModel::Missing);
     let (release_download, held_download) = gate();
     let (release_status, held_status) = gate();
-    let fake = daemon(move |request| match request["dictation"].as_str() {
-        Some("download") => {
+    let fake = daemon(move |request| {
+        if request["dictation"] == "download" {
             held_download();
             answered(current)
-        }
-        _ => {
+        } else {
             held_status();
             answered(stale)
         }

@@ -477,9 +477,8 @@ impl DictationModel {
                         this.received(status, cx);
                     }
                     Some(Ok(status)) if this.status != Some(status) => this.refresh(cx),
-                    Some(Ok(_)) => {}
                     Some(Err(error)) => tracing::warn!(%error, "dictation's request failed"),
-                    None => {}
+                    Some(Ok(_)) | None => {}
                 }
                 then(this, cx);
             });
