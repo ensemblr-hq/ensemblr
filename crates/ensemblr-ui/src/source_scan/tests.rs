@@ -1,5 +1,7 @@
 use std::path::Path;
 
+mod language;
+
 use super::{
     PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, calls_in, capitalised_buttons,
     capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,

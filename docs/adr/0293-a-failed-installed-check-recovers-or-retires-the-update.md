@@ -41,6 +41,13 @@ as other inactive transactions. On macOS, both copies use
 `MacError::rejects_candidate()` to distinguish rejection from an unreadable
 signature.
 
+Recording a probation attempt is the exception: if that write fails, startup
+stops before opening stores or serving. Serving without a durable attempt
+would leave the next start unable to recognise a crash in the same boot,
+so a crash loop could keep starting the candidate without triggering rollback.
+This is not a recovery failure; recovery of an attempt already recorded still
+serves on errors before exchange as described above.
+
 Once the verified original is back at the install path, startup returns a
 relaunch even if writing history or clearing the marker fails. A full history
 therefore leaves the original installed with `rolling_back` set; the next

@@ -609,6 +609,64 @@ fn unreadable_candidate_stamp_preserves_rollback() {
     assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 }
 
+/// A persistent candidate read failure after backup verification leaves recovery pending.
+#[test]
+fn a_persistent_candidate_read_failure_before_exchange_keeps_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    let installation = owner.installation.as_ref().unwrap();
+    let backup = installed
+        .verify_backup(&lock, |path| installation.inspect(path))
+        .unwrap();
+    let path = installed.layout.install_path();
+    let mode = fs::metadata(path).unwrap().permissions();
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let result =
+        owner.recovery_result(owner.rollback_or_relaunch(installation, &installed, &lock, &backup));
+    assert!(installed.matches_candidate().is_err());
+    fs::set_permissions(path, mode).unwrap();
+    assert!(result.unwrap().is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(installed.matches_candidate().unwrap());
+    assert!(
+        installed
+            .matches_backup(&installed.marker.incoming)
+            .unwrap()
+    );
+    assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
+}
+
+/// Startup refuses an unrecorded probation attempt and can retry once the marker is writable.
+#[test]
+fn probation_requires_a_durable_attempt_before_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+    let result = owner.prepare_start(|| true);
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(matches!(result, Err(UpdateError::Io(_))));
+    assert!(owner.gate().probation.is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(owner.prepare_start(|| true).unwrap().is_none());
+    assert!(attempt(&installed).is_some());
+    assert!(owner.gate().probation.is_some());
+}
+
 /// A failed stamp read of the restored original leaves rollback history pending.
 #[test]
 fn unreadable_original_stamp_preserves_rollback_history() {

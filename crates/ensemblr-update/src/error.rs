@@ -38,9 +38,9 @@ pub enum UpdateError {
     /// The swap failed.
     #[error(transparent)]
     Swap(SwapError),
-    /// The copies were exchanged, then the new one couldn't be verified. The
-    /// marker stays, and the next start settles the install.
-    #[error("the new copy couldn't be verified after the exchange: {0}")]
+    /// The copies were exchanged, then verification, sync or settlement failed.
+    /// The marker stays, and the next start settles the install.
+    #[error("the update transaction failed after the exchange: {0}")]
     AfterExchange(#[source] Box<UpdateError>),
     /// The install volume cannot exchange the two copies atomically.
     #[error("the install volume does not support an atomic exchange")]

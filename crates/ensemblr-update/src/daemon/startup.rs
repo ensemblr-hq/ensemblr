@@ -316,14 +316,8 @@ impl Updates {
         backup: &crate::inspect::CopyStamp,
     ) -> Result<Option<Relaunch>, UpdateError> {
         if let Err(error) = installed.rollback(lock, backup) {
-            if installed.verify_original_at_install_path().is_err() {
-                return Err(
-                    if error.after_exchange() || !installed.matches_candidate().unwrap_or(false) {
-                        UpdateError::AfterExchange(Box::new(error))
-                    } else {
-                        error
-                    },
-                );
+            if !error.after_exchange() || installed.verify_original_at_install_path().is_err() {
+                return Err(error);
             }
             tracing::warn!(%error, "relaunching the verified original with rollback settlement pending");
             self.set_state(failed(&error));

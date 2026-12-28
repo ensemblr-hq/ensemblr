@@ -239,12 +239,15 @@ impl Installed {
         };
         lock.arm(&rolling_back)?;
         self.exchange(lock)?;
-        if !backup.matches_after_exchange(self.layout.install_path())? {
-            return Err(UpdateError::InstallSuperseded);
-        }
-        transaction::record_rolled_back(lock, &self.marker)?;
-        lock.clear()?;
-        Ok(())
+        (|| {
+            if !backup.matches_after_exchange(self.layout.install_path())? {
+                return Err(UpdateError::InstallSuperseded);
+            }
+            transaction::record_rolled_back(lock, &self.marker)?;
+            lock.clear()?;
+            Ok(())
+        })()
+        .map_err(|error| UpdateError::AfterExchange(Box::new(error)))
     }
 
     /// Exchanges the installed name and staged name through their directory handles.
@@ -299,8 +302,13 @@ impl Installed {
             .directory
             .child(relative.parent().ok_or(UpdateError::BadInstallPath)?, false)?;
         let installed = self.layout.install_path();
-        let install_parent =
-            std::fs::File::open(installed.parent().ok_or(UpdateError::BadInstallPath)?)?;
+        let installed_parent = installed.parent().ok_or(UpdateError::BadInstallPath)?;
+        let staged_parent = self
+            .marker
+            .incoming
+            .parent()
+            .ok_or(UpdateError::BadInstallPath)?;
+        let install_parent = std::fs::File::open(installed_parent)?;
         let first = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
         let second = installed.file_name().ok_or(UpdateError::BadInstallPath)?;
         if let Err(error) = staged.relocate(
@@ -312,19 +320,10 @@ impl Installed {
             return Err(swap::exchange_error(&self.marker.incoming, error).into());
         }
         swap::sync_pair([
-            (
-                self.marker
-                    .incoming
-                    .parent()
-                    .ok_or(UpdateError::BadInstallPath)?,
-                check_sync(staged.sync()),
-            ),
-            (
-                installed.parent().ok_or(UpdateError::BadInstallPath)?,
-                check_sync(install_parent.sync_all()),
-            ),
-        ])?;
-        Ok(())
+            (staged_parent, check_sync(staged.sync())),
+            (installed_parent, check_sync(install_parent.sync_all())),
+        ])
+        .map_err(|error| UpdateError::AfterExchange(Box::new(error.into())))
     }
 
     /// Removes the displaced copy under `lock` when staging is trusted and its identity matches.
