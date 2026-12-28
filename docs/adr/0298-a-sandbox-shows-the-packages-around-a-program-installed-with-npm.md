@@ -6,7 +6,7 @@ ADR 0018 shows the directories on the login shell's `PATH` and the directory eac
 
 ## Decision
 
-**Below Full access, a Task reads the outermost `node_modules` directory around the program of the Harness it runs, links resolved, and can't write it.** The outermost one holds the package, its own dependencies and the ones installed beside it. Nothing else of the prefix is shown for it. No other program brings its packages: not another `PATH` entry, and not another installed Harness. A Task whose Harness is inside no `node_modules` gets the rules it had, whatever else is installed.
+**Below Full access, a Task reads the outermost `node_modules` directory around the program of the Harness it runs, links resolved, and can't write it.** The outermost one holds the package, its own dependencies and the ones installed beside it. Nothing else of the prefix is shown for it. No other program brings its packages: not another `PATH` entry, and not another installed Harness. A Task whose Harness is inside no `node_modules` gets the rules it had, whatever else is installed. Homebrew has a rule of its own ([ADR 0311](0311-a-sandbox-shows-the-parts-of-a-homebrew-prefix-its-programs-need.md)): the `lib` it shows holds the npm packages installed globally in that prefix.
 
 Two places don't get the rule:
 
@@ -15,7 +15,7 @@ Two places don't get the rule:
 
 **For a Harness pnpm 11 installed globally, the sandbox shows `global/v11` and `store/v11/links`.** pnpm puts each global command in `$PNPM_HOME/bin` as a shell script, which runs a package in `$PNPM_HOME/global/v11`, where it is a link into `$PNPM_HOME/store/v11/links`. The program needs neither the store's content files nor its index, so they aren't shown. Either of the two directories is left out if it is a link, or has one on the way from the pnpm home. A Task that can write the home could plant such a link, and showing its target would show a later Task whatever it points at. A store the sandbox keeps as a cache, as on Linux, stays a cache. This covers pnpm's default home on a Mac, `~/Library/pnpm`, and one set with `PNPM_HOME`. It was checked against pnpm 11.29.1.
 
-The rule goes on before the Task's Folders, so a Folder that is that `node_modules`, or one inside it, stays writable: that is the user's own grant. A `node_modules` inside a Folder is read-only.
+The rule goes on before the Task's Folders, so a Folder that is that `node_modules`, or one inside it, stays writable: that is the user's own grant. A `node_modules` inside a Folder is read-only, and on Linux is mounted over the Folder, which stays one bind (ADR 0301).
 
 ## Considered options
 

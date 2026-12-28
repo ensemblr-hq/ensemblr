@@ -385,7 +385,7 @@ fn a_codex_task_cannot_gain_project_configuration_either() {
     ]);
     let codex = home.codex_reach(AccessLevel::FolderAccess, None);
 
-    assert_eq!(home.shown(&codex, "project/.codex"), Show::Read);
+    assert!(codex.protected().contains(&home.project.join(".codex")));
     assert!(codex.protected().contains(&home.folder.join(".codex")));
     assert!(
         codex
@@ -395,7 +395,7 @@ fn a_codex_task_cannot_gain_project_configuration_either() {
 
     // A Claude Code Task can't plant what a later Codex Task loads either.
     let claude = home.reach(AccessLevel::FolderAccess, None);
-    assert_eq!(home.shown(&claude, "project/.codex"), Show::Read);
+    assert!(claude.protected().contains(&home.project.join(".codex")));
     assert!(claude.protected().contains(&home.folder.join(".codex")));
     assert!(
         claude
@@ -468,7 +468,7 @@ fn the_project_directory_cannot_gain_configuration() {
     let reach = home.reach(AccessLevel::Sandboxed, None);
 
     assert_eq!(home.shown(&reach, "project/CLAUDE.md"), Show::Write);
-    assert_eq!(home.shown(&reach, "project/.claude"), Show::Read);
+    assert!(reach.protected().contains(&home.project.join(".claude")));
     assert_eq!(home.shown(&reach, "project/.mcp.json"), Show::Omit);
 }
 
@@ -791,6 +791,8 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
     }
 }
 
+mod claude_home;
+mod homebrew;
 mod memory;
 mod moved;
 mod npm;

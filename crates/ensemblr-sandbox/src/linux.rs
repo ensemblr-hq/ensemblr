@@ -177,23 +177,25 @@ pub(crate) enum Mount {
 /// What the sandbox mounts for `reach`, in order: a directory before what
 /// goes in it. Without `overlays`, a cache is an empty directory instead.
 ///
-/// The walk shows each read-only Folder [`Reach::read_only`] names as the
-/// writable directory it was, with nothing under it, so the home directory
-/// or Folder around it isn't split into a tmpfs that would lose the new
-/// files made in it (ADR 0018, ADR 0093). Each is then built on its own
-/// ([`layers`]), and the protected entries go read-only over the rest.
+/// The walk shows each path [`Reach::layered`] names, such as a read-only
+/// Folder or a program's packages in one, as what's around it, with nothing
+/// under it. Each is then built on its own and mounted over ([`layers`]), and
+/// the protected entries go read-only over the rest, over the writable binds
+/// they sit in, so those stay whole. [`Reach::sealed`] goes
+/// read-only last, so a new file where the work goes either lasts or fails
+/// (ADR 0018, ADR 0093, ADR 0301).
 pub(crate) fn mounts(reach: &Reach, overlays: bool) -> Vec<Mount> {
     let mut mounts = Vec::new();
-    folded(reach.shown(), Path::new("/"), reach.read_only())
+    folded(reach.shown(), Path::new("/"), &reach.layered())
         .walk(|node| mounts.extend(step(node, overlays).map(|(mount, _)| mount)));
     let (layered, seals) = layered(reach, &mounts, overlays);
     mounts.extend(layered);
-    // Over the writable binds they sit in, so those stay whole.
     mounts.extend(reach.protected().iter().map(|path| Mount::Bind {
         path: path.clone(),
         writable: false,
     }));
     mounts.extend(seals);
+    mounts.extend(reach.sealed().iter().cloned().map(Mount::Seal));
     mounts
 }
 
@@ -225,10 +227,9 @@ fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<
         .cloned()
         .collect();
     let bound: Vec<PathBuf> = reach
-        .read_only()
-        .iter()
-        .chain(reach.protected())
-        .cloned()
+        .layered()
+        .into_iter()
+        .chain(reach.protected().iter().cloned())
         .collect();
     let seals = layers
         .iter()
@@ -248,10 +249,10 @@ fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<
     (mounts, seals)
 }
 
-/// What the sandbox mounts for one read-only Folder, after what's around
-/// it.
+/// What the sandbox mounts for one path of [`Reach::layered`], after what's
+/// around it, or for one pin.
 struct Layer {
-    /// The Folder.
+    /// The path.
     folder: PathBuf,
     /// What goes in it, in order.
     mounts: Vec<Mount>,
@@ -260,17 +261,20 @@ struct Layer {
     made: Vec<PathBuf>,
 }
 
-/// Each read-only Folder of [`Reach::read_only`] built on its own, in path
-/// order, from its part of the walk, where each read-only Folder inside it
-/// is the writable directory it was, as around it. A Folder decided alike
-/// throughout is bound read-only whole. One with something under it shown
+/// Each path of [`Reach::layered`] built on its own, in path order, from its
+/// part of the walk, where each one inside it is as around it. One decided
+/// alike throughout is bound whole. One with something under it shown
 /// otherwise, such as a writable Folder or the harness's state, is built
 /// entry by entry; each directory made for that which isn't writable
 /// itself is sealed read-only once everything is in it, so a write there
 /// fails rather than vanish with the sandbox.
+///
+/// One that's left out whole gets an empty sealed directory: the walk around
+/// it bound it open with the rest, and with nothing mounted over it here it
+/// would stay so.
 fn layers(reach: &Reach, overlays: bool) -> Vec<Layer> {
-    reach
-        .read_only()
+    let layered = reach.layered();
+    layered
         .iter()
         .map(|folder| {
             let mut layer = Layer {
@@ -278,7 +282,7 @@ fn layers(reach: &Reach, overlays: bool) -> Vec<Layer> {
                 mounts: Vec::new(),
                 made: Vec::new(),
             };
-            let rules = folded(reach.shown(), folder, reach.read_only());
+            let rules = folded(reach.shown(), folder, &layered);
             rules.walk_from(folder, |node| {
                 if let Some((mount, mixed)) = step(node, overlays) {
                     if let (true, Mount::Empty(path)) = (mixed, &mount)
@@ -289,6 +293,10 @@ fn layers(reach: &Reach, overlays: bool) -> Vec<Layer> {
                     layer.mounts.push(mount);
                 }
             });
+            if layer.mounts.is_empty() && rules.get(folder) == Show::Omit {
+                layer.mounts.push(Mount::Empty(folder.clone()));
+                layer.made.push(folder.clone());
+            }
             layer
         })
         .collect()

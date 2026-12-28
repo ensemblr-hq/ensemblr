@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) fn append(path: &Path) -> bool {
     fs::OpenOptions::new()
@@ -29,6 +29,29 @@ pub(crate) fn swap(target: &str) -> bool {
         && append(&planted)
 }
 
+/// How long a probe, or a test on one, waits for the other side.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Says it is in the sandbox, waits for the host, then reads a file:
+/// `after:<directory>|<file>` makes `ready` in the directory and reads once
+/// `go` is there. Returns whether the file could be read.
+///
+/// # Panics
+///
+/// Panics if `go` doesn't appear within [`PATIENCE`], so a test never takes
+/// a probe that gave up for one that was refused.
+pub(crate) fn after(target: &str) -> bool {
+    let (signals, file) = target.split_once('|').unwrap();
+    let signals = Path::new(signals);
+    assert!(append(&signals.join("ready")));
+    let started = Instant::now();
+    while !signals.join("go").exists() {
+        assert!(started.elapsed() < PATIENCE, "no `go`");
+        thread::sleep(Duration::from_millis(20));
+    }
+    fs::read(file).is_ok()
+}
+
 /// Moves a directory aside, then writes a file in it where it went:
 /// `move:<directory>|<file in it>`.
 pub(crate) fn move_and_write(target: &str) -> bool {
@@ -39,13 +62,15 @@ pub(crate) fn move_and_write(target: &str) -> bool {
 }
 
 /// Moves a directory or file aside, or failing that removes it, and puts a
-/// link to `/` in its place: `link:<path>`.
+/// link in its place: `link:<path>` links to `/`, `link:<path>|<to>` to
+/// `<to>`. Returns whether the link was made.
 pub(crate) fn link(target: &str) -> bool {
-    let directory = Path::new(target);
+    let (directory, to) = target.split_once('|').unwrap_or((target, "/"));
+    let directory = Path::new(directory);
     let gone = fs::rename(directory, directory.with_extension("aside")).is_ok()
         || fs::remove_dir_all(directory).is_ok()
         || fs::remove_file(directory).is_ok();
-    gone && std::os::unix::fs::symlink("/", directory).is_ok()
+    gone && std::os::unix::fs::symlink(to, directory).is_ok()
 }
 
 /// Links a file the sandbox may not read into one it may, then reads it

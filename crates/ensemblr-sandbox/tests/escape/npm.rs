@@ -213,3 +213,25 @@ async fn showing_a_programs_packages_shows_nothing_beside_them() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_file_in_a_folder_that_holds_a_programs_packages_lasts() {
+    let world = world!();
+    let installed = Installed::new(world.home.join("tools/npm"));
+    for folder in [world.home.join("tools"), installed.prefix.clone()] {
+        let places = installed.places(Places {
+            folders: vec![folder.clone()],
+            ..world.places()
+        });
+        for level in [AccessLevel::FolderAccess, AccessLevel::HomeAccess] {
+            let new = folder.join(format!("{level}.txt"));
+            let action = format!("write:{}", new.display());
+            assert!(world.tries_in(level, &places, &action).await, "{action}");
+            assert!(new.exists(), "{action} at {level}");
+            for action in installed.changes() {
+                world.tries_in(level, &places, &action).await;
+                installed.assert_unchanged(&format!("{level}: {action}"));
+            }
+        }
+    }
+}

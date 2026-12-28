@@ -289,3 +289,15 @@ fn an_exception_inside_a_secret_folder_the_user_linked_still_shows() {
     assert_eq!(home.shown(&reach, "dotfiles/aws/config"), Show::Read);
     assert_eq!(home.shown(&reach, "dotfiles/aws/credentials"), Show::Omit);
 }
+
+#[test]
+fn a_scratch_linked_to_a_homebrew_prefix_shows_none_of_its_settings() {
+    let home = Fixture::new(&["brew/bin/brew", "brew/Cellar/tool", "brew/etc/password"]);
+    swapped(&home, "scratch", "brew");
+    let places = Places {
+        programs: vec![home.home.join("brew/bin")],
+        ..places(&home)
+    };
+
+    assert_closed(&home, &places, "brew/etc/password");
+}

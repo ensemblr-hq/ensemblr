@@ -217,7 +217,7 @@ fn link(home: &Fixture, from: &str, to: &str) {
 
 /// Whether `settings` deny `tool` on `path` in `home`, by a rule for it or
 /// for a directory around it.
-fn denies(home: &Fixture, settings: &str, tool: &str, path: &Path) -> bool {
+pub(super) fn denies(home: &Fixture, settings: &str, tool: &str, path: &Path) -> bool {
     path.ancestors()
         .take_while(|path| path.starts_with(&home.home))
         .any(|path| {

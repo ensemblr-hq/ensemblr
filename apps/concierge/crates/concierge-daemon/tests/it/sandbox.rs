@@ -114,11 +114,43 @@ async fn the_scratch_gets_claude_codes_configuration_and_it_is_no_output() {
         .unwrap();
     updates_until(&mut subscription, turn_finished).await;
 
-    assert!(scratch.join(".claude").is_dir());
+    for directory in [".claude", ".codex", ".pi"] {
+        assert!(scratch.join(directory).is_dir(), "{directory}");
+    }
     assert!(scratch.join(".mcp.json").is_file());
     let attachments = fs::symlink_metadata(scratch.join("attachments")).unwrap();
     assert!(attachments.is_dir(), "{attachments:?}");
     assert_eq!(client.outputs(task.id).await.unwrap().len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_directory_gets_every_harnesss_configuration_before_its_sandbox() {
+    let harness = Harness::sandboxed(&format!("{HANDSHAKE}{REPLY}"));
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let task = client
+        .create_task_at(
+            AccessLevel::Sandboxed,
+            ApprovalMode::Ask,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    let directory = harness.project_directory(project.id);
+    for name in [".claude", ".codex", ".pi"] {
+        assert!(directory.join(name).is_dir(), "{name}");
+    }
+    let servers = fs::read_to_string(directory.join(".mcp.json")).unwrap();
+    assert_eq!(servers, "{\"mcpServers\":{}}\n");
 }
 
 #[tokio::test(flavor = "multi_thread")]

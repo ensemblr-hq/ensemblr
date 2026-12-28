@@ -3,7 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ensemblr_base::Harness;
+use ensemblr_base::{Harness, lexical};
+
+use crate::lists::{
+    CLAUDE_HOME, CODEX_HOME, PI_HOME, PI_ROOT, PLATFORM_SECRETS, PLATFORM_STARTUP, SECRETS, STARTUP,
+};
 
 /// The paths a Task's sandbox is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,14 +19,17 @@ pub struct Places {
     /// through, and nothing of the others' (ADR 0087, ADR 0089).
     pub harness: Harness,
     /// Where Claude Code keeps its state: `CLAUDE_CONFIG_DIR`, as the user's
-    /// login shell sets it. `None` means `~/.claude`. A Codex or Pi Task's
-    /// sandbox hides it; a relative path, or one that holds the home
-    /// directory, is ignored.
+    /// login shell sets it. `None` means `~/.claude`. A Claude Code Task's
+    /// sandbox gives it the rules of `~/.claude` (ADR 0301), a Codex or Pi
+    /// Task's hides it; a relative path, or one that holds the home
+    /// directory, or one at or below startup or secret places other than
+    /// Harness homes, is ignored.
     pub claude_home: Option<PathBuf>,
     /// Where Codex keeps its state: `CODEX_HOME`, as the user's login shell
     /// sets it. `None` means `~/.codex`. A Codex Task's sandbox shows it;
     /// every other Task's hides it. A relative path, or one that holds the
-    /// home directory, is ignored.
+    /// home directory, or one at or below startup or secret places other
+    /// than Harness homes, is ignored.
     pub codex_home: Option<PathBuf>,
     /// The directory of the Task's own where a Codex Task keeps its
     /// databases and logs (`sqlite_home` and `log_dir`) in place of those
@@ -89,9 +96,9 @@ pub struct Places {
     /// this one brings the packages around it, when npm or pnpm installed it
     /// (ADR 0298).
     pub harness_program: Option<PathBuf>,
-    /// Where the harness runs. For Claude Code, its entry in
-    /// `~/.claude/projects`, the one [`claude_projects_entry`] names, is
-    /// writable; the daemon makes it first, since a missing one isn't shown.
+    /// Where the harness runs. For Claude Code, its entry in the home's
+    /// `projects`, the one [`Places::transcripts`] names, is writable; the
+    /// daemon makes it first, since a missing one isn't shown.
     pub working_directory: PathBuf,
     /// The Claude Code session the Task resumes, if it has one. Its
     /// transcript is writable where an earlier working directory left it, so
@@ -107,6 +114,121 @@ pub struct Places {
     pub earlier: Vec<PathBuf>,
 }
 
+impl Places {
+    /// Where the Task's Claude Code writes its transcript: the working
+    /// directory's entry in the moved home, else in `~/.claude`.
+    #[must_use]
+    pub fn transcripts(&self) -> PathBuf {
+        match moved(&self.home, self.claude_home.as_deref()) {
+            Some(claude) => projects_entry_in(claude, &self.working_directory),
+            None => claude_projects_entry(&self.home, &self.working_directory),
+        }
+    }
+
+    /// Returns this Task's resolved transcript directory if its entry is not
+    /// a link and stays beneath its Claude home, including before creation.
+    ///
+    /// # Errors
+    /// Returns an I/O error when validation or ancestor lookup fails.
+    pub fn checked_transcripts(&self) -> std::io::Result<PathBuf> {
+        let claude = moved(&self.home, self.claude_home.as_deref())
+            .map_or_else(|| self.home.join(CLAUDE_HOME), Path::to_owned);
+        let current = checked_transcript(&claude, &self.transcripts())?;
+        if self.session.as_deref().is_some_and(is_session_id) {
+            for directory in std::iter::once(&self.scratch)
+                .chain(&self.project)
+                .chain(std::iter::once(&self.home))
+                .chain(&self.earlier)
+            {
+                let entry = projects_entry_in(&claude, directory);
+                checked_transcript(&claude, &entry).map_err(|error| {
+                    std::io::Error::other(format!("{}: {error}", entry.display()))
+                })?;
+            }
+        }
+        Ok(current)
+    }
+}
+
+/// Resolves a transcript `path` beneath `claude`, rejecting leaf links and
+/// paths outside the resolved home. Missing entries retain their resolved
+/// ancestors. Returns an I/O error for invalid entries or lookup failures.
+pub(crate) fn checked_transcript(claude: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_symlink() => {
+            return Err(std::io::Error::other("transcript entry is a symbolic link"));
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let home = resolve_missing(claude)?;
+    let real = resolve_missing(path)?;
+    if real == home || !real.starts_with(&home) {
+        return Err(std::io::Error::other(
+            "transcript entry is outside its Claude home",
+        ));
+    }
+    Ok(real)
+}
+
+/// Returns an absolute moved Harness home from `value` under user `home`,
+/// excluding the home directory, its ancestors, startup and secret places.
+/// Harness homes may overlap each other; their shared rules still apply.
+pub(crate) fn moved<'a>(home: &Path, value: Option<&'a Path>) -> Option<&'a Path> {
+    value.filter(|path| {
+        if !path.is_absolute() || holds_home(home, path) {
+            return false;
+        }
+        let Ok(real) = resolve_missing(path) else {
+            return false;
+        };
+        let user_home = resolve_missing(home).unwrap_or_else(|_| home.to_owned());
+        if user_home.starts_with(&real) {
+            return false;
+        }
+        let startup = STARTUP.iter().chain(PLATFORM_STARTUP);
+        let secrets = SECRETS.iter().chain(PLATFORM_SECRETS).filter(|relative| {
+            let harness = match **relative {
+                CODEX_HOME => Some(CODEX_HOME),
+                PI_ROOT => Some(PI_HOME),
+                _ => None,
+            };
+            !harness.is_some_and(|own| {
+                resolve_missing(&home.join(own)).is_ok_and(|own| real.starts_with(own))
+            })
+        });
+        !startup.chain(secrets).any(|relative| {
+            resolve_missing(&home.join(relative)).is_ok_and(|protected| real.starts_with(protected))
+        })
+    })
+}
+
+/// Resolves links in existing ancestors of `path`, retaining missing components.
+/// Returns the resolved path, or the filesystem error for an inaccessible ancestor.
+fn resolve_missing(path: &Path) -> std::io::Result<PathBuf> {
+    match fs::canonicalize(path) {
+        Ok(real) => Ok(real),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()) {
+                return Err(error);
+            }
+            let parent = path.parent().ok_or(error)?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| std::io::Error::other("missing path name"))?;
+            Ok(lexical(&resolve_missing(parent)?.join(name)))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `path` is the home directory `home` or holds it, links resolved.
+/// `false` for a path that isn't there.
+pub(crate) fn holds_home(home: &Path, path: &Path) -> bool {
+    let real = fs::canonicalize(home).unwrap_or_else(|_| home.to_owned());
+    fs::canonicalize(path).is_ok_and(|path| real.starts_with(&path) || home.starts_with(&path))
+}
+
 /// Where Claude Code keeps the transcripts and memory of sessions that run
 /// in `directory`: `~/.claude/projects/` and the directory's absolute path,
 /// links resolved, with every character but an ASCII letter or digit
@@ -116,10 +238,14 @@ pub struct Places {
 /// there is used as it is.
 #[must_use]
 pub fn claude_projects_entry(home: &Path, directory: &Path) -> PathBuf {
+    projects_entry_in(&home.join(CLAUDE_HOME), directory)
+}
+
+/// `directory`'s entry in the Claude Code home at `claude`, as
+/// [`claude_projects_entry`] names it.
+pub(crate) fn projects_entry_in(claude: &Path, directory: &Path) -> PathBuf {
     let directory = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_owned());
-    home.join(".claude")
-        .join("projects")
-        .join(encode(&directory))
+    claude.join("projects").join(encode(&directory))
 }
 
 /// `directory` as Claude Code names its entry. It replaces each UTF-16

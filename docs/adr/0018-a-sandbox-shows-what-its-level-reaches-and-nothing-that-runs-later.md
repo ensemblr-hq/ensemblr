@@ -1,5 +1,7 @@
 # A sandbox shows what its level reaches, and can't change what runs outside it later
 
+Amended by ADR 0301: on Linux, a new file in a Folder or the Project directory lasts or fails with an error.
+
 `concierge-sandbox` describes each level below Full access as rules on paths. A path is shown read-only, shown writable, shown under an overlay that takes the sandbox's writes and drops them, left out, or replaced by an empty directory of the sandbox's own, and the deepest rule above a path decides. bubblewrap builds the sandbox from a walk of the real file system, starting at `/`. A subtree one rule covers is bound in one piece. A directory whose contents are decided differently becomes an empty tmpfs, and each of its entries is bound, left out or walked in turn. Links are made again inside the sandbox, so replacing one there never changes the original. Claude Code's deny rules, layer one in ADR 0004, come from the same rules: file tools may read what the sandbox shows, less what an MCP server's exception adds, and may write the level's workspace.
 
 A rule can also name a path that isn't there yet. It goes on the nearest existing directory plus the next name on the way, and leaves that name out. The directory is then built entry by entry, so whatever a sandbox makes at that name lands in its tmpfs and is gone when `claude` stops.
@@ -34,7 +36,7 @@ Entries Concierge doesn't know, such as plugin and hook state, stay writable. So
 
 ## The Project directory and Folders
 
-The Project directory is the working directory of every Task in its Project, Full access included, and the daemon owns it. Its `.claude` and `.mcp.json` are read-only, and when either is missing it gets a rule all the same. That makes the directory a tmpfs whose entries are bound one by one. A new file at its top level doesn't last, and the Instructions (`CLAUDE.md`) stay writable as long as the file exists.
+The Project directory is the working directory of every Task in its Project, Full access included, and the daemon owns it. Before a sandbox starts, the daemon makes its `.claude`, `.codex`, `.pi` and `.mcp.json` where they're missing, and they are bound read-only over it, so a new file in it lasts. A link among them keeps the directory built entry by entry and sealed (ADR 0301).
 
 Folders are the user's own directories, and a tmpfs over one would lose the new files Claude makes in it. Instead, a short list of entries at the top of each writable Folder, and of the Project directory, is bound read-only over the rest after every other mount: `.git/hooks`, `.git/config`, `.gitmodules`, `.mcp.json`, `.envrc`, `.vscode`, `.idea`, and Claude Code's project settings, commands, agents and hooks in `.claude`. In a worktree or a submodule, `.git` is a file whose `gitdir:` line says which repository's hooks run, so a `.git` file is bound read-only too. A `.git` directory stays writable, or Git couldn't work. Their directories stay as they were, and file tools are denied them.
 
@@ -42,7 +44,7 @@ A read-only bind isn't enough on its own: a sandbox could move `.git` aside, mak
 
 ## The Scratch
 
-A Chat below Home access runs in its Scratch, and so do the Task's later sessions, so Claude Code's project settings there carry over. A `.claude/settings.local.json` with allow rules of its own would skip the Approval mode in every later session. Before it builds the sandbox, the daemon makes an empty `.claude` directory and a `.mcp.json` with no servers in the Scratch, and both are bound read-only, as in a Folder. The rest of the Scratch stays writable in one piece.
+A Chat below Home access runs in its Scratch, and so do the Task's later sessions, so Claude Code's project settings there carry over. A `.claude/settings.local.json` with allow rules of its own would skip the Approval mode in every later session. Before it builds the sandbox, the daemon makes empty `.claude`, `.codex` and `.pi` directories and a `.mcp.json` with no servers in the Scratch, and all are bound read-only, as in a Folder. The rest of the Scratch stays writable in one piece.
 
 ## Considered options
 
