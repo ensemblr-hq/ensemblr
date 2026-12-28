@@ -564,9 +564,9 @@ mod tests {
             path: PathBuf::from("/home/you/.cache"),
             source: std::io::ErrorKind::PermissionDenied.into(),
         };
+        let _language = ensemblr_lang::serial();
         ensemblr_lang::set(ensemblr_lang::Language::German);
         let said = of(&error);
-        ensemblr_lang::set(ensemblr_lang::Language::English);
 
         assert!(
             said.starts_with("Ensemblr konnte unter /home/you/.cache"),

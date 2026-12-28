@@ -980,9 +980,9 @@ mod tests {
 
     #[test]
     fn a_failed_install_is_told_in_the_language_on_screen() {
+        let _language = ensemblr_lang::serial();
         ensemblr_lang::set(ensemblr_lang::Language::German);
         let notice = install_notice("Read-only file system (os error 30)");
-        ensemblr_lang::set(ensemblr_lang::Language::English);
 
         assert!(
             notice.starts_with("Concierge konnte sich nicht"),
