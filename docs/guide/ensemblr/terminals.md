@@ -310,7 +310,7 @@ icon = "upload"
 | `branch_prefix` | string | none | The prefix of new Workspace branch names. `branchPrefix` is accepted as an alias; it is the only camelCase key of `[git]` that is. |
 | `remote_origin` | string | `origin` | The remote that Ensemblr treats as origin. |
 | `delete_local_branch_on_archive` | boolean | `false` | Delete the local branch when a Workspace is archived. The remote branch stays. A branch that Ensemblr did not create is kept, with a notice. |
-| `archive_after_merge` | boolean | `false` | Archive a Workspace once its pull request merges. |
+| `archive_after_merge` | boolean | `false` | Archive a Workspace once its pull request merges, which [deletes ignored files](workspaces.md#archive). |
 | `update_base_after_merge` | boolean | `true` | After a pull request merges, fetch the base branch and fast-forward the local copy. A branch with local commits of its own is never touched. |
 | `set_upstream_on_push` | boolean | `true` | Set the upstream of the branch when you push. |
 | `show_upstream_issues` | boolean | `false` | List the GitHub issues of a fork's upstream instead of the repository `origin` points at. |

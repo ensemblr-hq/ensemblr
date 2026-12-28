@@ -13,7 +13,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 ## Changes in Concierge
 
 - On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
-- Detaching a Folder from a working Task, or from its Project, stops the agent at once, and the history offers **Continue**.
+- If detaching a Folder, from a Task or its Project, takes it away from a working Task, the agent stops at once and the history offers **Continue**.
 
 ## Fixes in Concierge
 

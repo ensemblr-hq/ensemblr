@@ -20,7 +20,7 @@ The row under the Composer shows the Task's Access level and Approval mode, then
 
 ![The menu over the Composer with Access Level, Approval Mode and Grants](images/tasks-reach-menu.png)
 
-Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one. Detaching a Folder from a working Task stops the agent at once, and the history offers **Continue**.
+Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one. If a detach takes a Folder away from a working Task, the agent stops at once, and the history offers **Continue**.
 
 ![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
 

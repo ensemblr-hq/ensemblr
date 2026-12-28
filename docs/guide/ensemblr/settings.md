@@ -198,7 +198,7 @@ The pane starts with **Forges**, a card each for GitHub and GitLab with the acco
 | After merge | **Update the base branch** | On or off | On |
 | Archive | **Delete the local branch** | On or off | Off |
 
-These are your defaults for every Project. A Project can override most of them in its own **Git** pane, described under [Repository panes](#repository-panes). [Workspaces](workspaces.md) covers branches and archiving, and [Review](review.md) covers merging.
+These are your defaults for every Project. A Project can override most of them in its own **Git** pane, described under [Repository panes](#repository-panes). Archiving a Workspace, automatically or not, [deletes files git ignores](workspaces.md#archive). [Workspaces](workspaces.md) covers branches and archiving, and [Review](review.md) covers merging.
 
 ![The lower part of the Git pane with the custom prefix, Commits, Push, After merge and Archive](images/settings-git-after-merge.png)
 
@@ -504,7 +504,7 @@ The groups sort by their best match. If nothing matches while the Workspace's fi
 
 **Open in** opens the selected Workspace's folder in an app on this computer: an editor, a terminal or a file manager. It sits in the title band while a Workspace shows, as a button split in two. The main part shows the primary app's icon and opens the Workspace in it. `⌘O` or `Ctrl+O` does the same. The chevron opens a menu of every app Ensemblr found.
 
-The menu groups the apps by kind (editors first, then terminals, then file managers), with a line between kinds. The first nine have a number key. Among editors, Visual Studio Code, Zed, Cursor and Sublime Text come first, and the others follow from A to Z; on Linux, GNOME Text Editor, Kate and gedit are preferred too. The first time, the primary is the first app in the list. After that, the primary is the app you used last. The menu ends with **Copy Path**, which copies the Workspace's folder, and **Look for Apps Again**, which scans again. If Ensemblr finds no app, the menu says `No editor, terminal or file manager found`. **Open in…** in a Workspace's menu, from any sidebar row or Board card, and in the command palette opens the same menu without selecting the Workspace.
+The menu groups the apps by kind (editors first, then terminals, then file managers), with a line between kinds. The first nine have a number key. Among editors, the preferred ones come first and the others follow from A to Z. On macOS the order is Visual Studio Code, Zed, Cursor and Sublime Text; on Linux it is Visual Studio Code, Zed, Cursor, GNOME Text Editor, Kate, Sublime Text and gedit. The first time, the primary is the first app in the list. After that, the primary is the app you used last. The menu ends with **Copy Path**, which copies the Workspace's folder, and **Look for Apps Again**, which scans again. If Ensemblr finds no app, the menu says `No editor, terminal or file manager found`. **Open in…** in a Workspace's menu, from any sidebar row or Board card, and in the command palette opens the same menu without selecting the Workspace.
 
 ![The Open in menu listing editors, terminals and file managers with number keys, ending with Copy Path and Look for Apps Again](images/settings-open-in.png)
 
@@ -535,7 +535,7 @@ Setup checks look at what Ensemblr needs. They show in **Diagnostics**, in the s
 
 A check that fails says why and offers one or more fixes as buttons. When you've fixed something outside the app, use the **Check again** icon on the check's line, or **Check all again** for the **Setup** checks.
 
-Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can do: without a forge, pull and merge requests don't work, and without Linear, Workspaces can't link to issues.
+Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can do: without a forge, pull and merge requests don't work, and Linear and Kaneo are needed only to link their issues: GitHub and GitLab issues come through the forge.
 
 ![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi, and git waiting for the macOS installer](images/settings-setup-checks-fixes.png)
 
