@@ -14,6 +14,7 @@ mod access;
 mod ensemblr;
 mod lifecycle;
 
+use super::approving::By;
 use super::session::WIND_DOWN;
 use super::{Actor, Slot, Turn, describe};
 use crate::task::record;
@@ -182,7 +183,8 @@ impl Actor {
                 Resolution::Denied,
             ),
         };
-        self.conclude(request, decision, resolution).await?;
+        self.conclude(request, decision, resolution, By::User)
+            .await?;
         if resolution == Resolution::AllowedForTask {
             self.decide_waiting_again().await;
         }
@@ -191,6 +193,8 @@ impl Actor {
 
     /// Fails unless the prompt `request` waits and offers "Allow for the
     /// rest of this Task", which only the Approval mode Auto does.
+    /// A request that isn't waiting passes: it fails as unknown once it is
+    /// concluded.
     fn offers_allow_for_task(&self, request: &str) -> Result<(), Failure> {
         let waiting = self
             .prompts
@@ -205,7 +209,6 @@ impl Actor {
                      the Task; only a permanent delete in Auto does."
                 ),
             )),
-            // An unknown request fails as unknown once it is concluded.
             _ => Ok(()),
         }
     }

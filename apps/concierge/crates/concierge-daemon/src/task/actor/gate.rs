@@ -20,6 +20,7 @@ use ensemblr_harness::{
 use serde_json::Value;
 use tokio::time::Instant;
 
+use super::approving::By;
 use super::{Actor, Slot, Waiting, describe};
 use crate::task::approval;
 
@@ -180,7 +181,8 @@ impl Actor {
             .collect();
         for request in due {
             let decision = PermissionDecision::deny(UNANSWERED);
-            if let Err(failure) = self.conclude(&request, decision, Resolution::Denied).await {
+            let concluded = self.conclude(&request, decision, Resolution::Denied, By::Concierge);
+            if let Err(failure) = concluded.await {
                 tracing::warn!(task = %self.task.id(), %failure, "couldn't refuse an unanswered call");
             }
         }

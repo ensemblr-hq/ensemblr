@@ -248,7 +248,8 @@ impl Actor {
                     continue;
                 }
             };
-            if let Err(failure) = self.conclude(&request, decision, resolution).await {
+            let concluded = self.conclude(&request, decision, resolution, By::Concierge);
+            if let Err(failure) = concluded.await {
                 tracing::warn!(task = %self.task.id(), %failure, "couldn't settle a waiting request again");
             }
         }
@@ -282,11 +283,15 @@ impl Actor {
     /// Passes `decision` on `request` to Claude, and ends its prompt as
     /// `resolution`: clients hear it, and history keeps it. An allow for a
     /// call whose hold is over is a refusal instead.
+    ///
+    /// `by` says who decided. Only an allow of the user's own is one they
+    /// were asked about, so only that covers the patch a command runs as.
     pub(super) async fn conclude(
         &mut self,
         request: &str,
         decision: PermissionDecision,
         resolution: Resolution,
+        by: By,
     ) -> Result<(), Failure> {
         let unknown = || {
             Failure::new(
@@ -345,7 +350,7 @@ impl Actor {
                 agent: waiting.agent.clone(),
                 tool: waiting.prompt.tool.clone(),
                 input: waiting.input.clone(),
-                asked: true,
+                asked: by == By::User,
                 covered: HashSet::new(),
             };
             self.allowances.insert(call, allowance);
@@ -420,6 +425,15 @@ async fn approve_ensemblr_settings(
     }
 }
 
+/// Who decided about a request that waited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum By {
+    /// The user, by answering its card.
+    User,
+    /// Concierge, as a rule changed or the wait ran out.
+    Concierge,
+}
+
 /// Whether switching from `current` to `mode` asks less than before.
 pub(super) fn asks_less(mode: ApprovalMode, current: ApprovalMode) -> bool {
     let rank = |mode| ApprovalMode::ALL.iter().position(|each| *each == mode);
@@ -467,9 +481,11 @@ mod tests {
             (Some(now), Resolution::Denied),
         ] {
             let (decision, resolution) = allow();
-            let (_, resolution) = within_hold(held_until, now, decision, resolution);
+            let (decision, resolution) = within_hold(held_until, now, decision, resolution);
 
             assert_eq!(resolution, ends_as, "{held_until:?}");
+            let allowed = matches!(decision, PermissionDecision::Allow { .. });
+            assert_eq!(allowed, ends_as == Resolution::Allowed, "{held_until:?}");
         }
     }
 

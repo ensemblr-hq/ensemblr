@@ -360,6 +360,28 @@ async fn a_patch_that_deletes_is_asked_about_when_its_command_went_ahead_unasked
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_patch_that_deletes_is_asked_about_when_a_mode_switch_let_its_command_go() {
+    let harness = with_codex();
+    let change = json!({"path": "/tmp/a.md", "kind": {"type": "delete"}, "diff": "a"});
+    let calls = patch_from_the_shell(&[change]);
+    let (client, task, mut subscription) =
+        codex_chat(&harness, AccessLevel::FullAccess, ApprovalMode::Ask, &calls).await;
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::PermissionRequested { .. })
+    })
+    .await;
+
+    client
+        .set_approval_mode(task, ApprovalMode::Auto)
+        .await
+        .unwrap();
+    let delete = answers(&client, task, &mut subscription, PermissionAnswer::Allow).await;
+
+    assert_eq!(delete.why, AskReason::PermanentDelete);
+    assert_eq!(later_prompts(&mut subscription).await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_hook_call_with_no_command_to_read_is_refused_unasked() {
     let harness = with_codex();
     let calls = [hook("1", "Bash", &json!({"cmd": "ls"}))];
