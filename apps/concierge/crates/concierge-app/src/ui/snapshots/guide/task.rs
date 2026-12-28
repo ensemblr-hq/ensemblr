@@ -16,17 +16,13 @@ use gpui_component::{Theme, ThemeMode};
 use super::open;
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
 use crate::state::task::TaskFeed;
-use crate::ui::computer_use::{ConsentPrompt, PROMPT_HEIGHT, PROMPT_WIDTH};
 use crate::ui::file_menu::{FileTarget, file_items};
+use crate::ui::snapshots::grants::save_consent;
 use crate::ui::snapshots::surfaces::Opened;
 use crate::ui::snapshots::{
     connectors, headless_app, message, render_scenes, shoot_menu, task_id, task_model, task_state,
     tasks, write_fixture,
 };
-
-/// How much taller than the app opens it the failed question is drawn: at the
-/// app's height the failure pushes the buttons out of the window.
-const ERROR_ROOM: f32 = 64.;
 
 /// What the window shows.
 #[derive(Clone, Copy)]
@@ -173,19 +169,7 @@ fn render_computer_use_failure((): (), mode: ThemeMode, path: &Path) {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
-    let window = cx
-        .open_window(
-            size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT + ERROR_ROOM)),
-            |window, cx| {
-                let view =
-                    cx.new(|cx| ConsentPrompt::new(host.clone(), task_id(2), "c1".to_owned(), cx));
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            },
-        )
-        .unwrap();
-    cx.run_until_parked();
-    let image = cx.capture_screenshot(window.into()).unwrap();
-    crate::ui::snapshots::save(&image, path);
+    save_consent(&mut cx, &host, path);
 }
 
 /// Renders the Task view scenes, light and dark.

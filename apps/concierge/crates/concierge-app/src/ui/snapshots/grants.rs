@@ -4,30 +4,69 @@ use crate::model::grants::{
     GrantStatuses, access_change_note, access_items, bar_by_harness, grant_change_note,
     grant_items, hold_back_grants, hold_back_levels,
 };
+use crate::state::app::ListFeed;
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
 use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu, preview};
 use crate::ui::computer_use::{
     ComputerUseOverlay, ConsentPrompt, OVERLAY_HEIGHT, OVERLAY_WIDTH, PROMPT_HEIGHT, PROMPT_WIDTH,
 };
 use concierge_client::{
-    ComputerUseState, ConsentRequest, GrantAvailability, GrantStatus, OverlayInfo,
+    ComputerUseState, ConsentRequest, GrantAvailability, GrantStatus, OverlayInfo, TaskListEvent,
 };
 use concierge_core::{AccessLevel, Grant, Harness};
-use gpui::{AppContext as _, Context, Entity, IntoElement, Render, Window, px, size};
+use gpui::{
+    AppContext as _, Context, Entity, HeadlessAppContext, IntoElement, Pixels, Render, Window, px,
+    size,
+};
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Theme, ThemeMode};
 use std::fs;
 use std::path::Path;
 
-use super::{headless_app, task_id};
+use super::{headless_app, open_root, task_id, tasks};
+
+/// A Task title long enough to wrap in the consent prompt.
+const LONG_TITLE: &str = "Sort the March invoices, match each to its receipt, and draft the \
+    letter to the accountant about the ones that are missing";
 
 /// What a Computer use window shows.
 #[derive(Clone, Copy)]
 enum ComputerUse {
     /// The consent prompt for "Plan the Lisbon trip".
     Consent,
+    /// The prompt for a Task with a long title, after Computer use failed to
+    /// start with an error longer than the display.
+    ConsentTooLong,
     /// The overlay while that Task uses the computer.
     Overlay,
+}
+
+/// Writes the consent prompt of `host`'s question `c1` to `path`, as tall as
+/// the app makes it. A headless window doesn't lay out again when the prompt
+/// resizes it, so the prompt first fits itself in a window of the size the app
+/// opens, then opens again at the height it chose.
+pub(super) fn save_consent(
+    cx: &mut HeadlessAppContext,
+    host: &Entity<ComputerUseHost>,
+    path: &Path,
+) {
+    let mut open = |height: Pixels| {
+        let asked = host.clone();
+        let opened = open_root(cx, size(px(PROMPT_WIDTH), height), move |_, cx| {
+            cx.new(|cx| ConsentPrompt::new(asked, task_id(2), "c1".to_owned(), cx))
+        });
+        cx.run_until_parked();
+        opened
+    };
+    let (first, _) = open(px(PROMPT_HEIGHT));
+    let height = cx.update(|cx| first.read(cx).fitted_height());
+    let asked = host.clone();
+    let (_, window) = open_root(cx, size(px(PROMPT_WIDTH), height), move |_, cx| {
+        cx.new(|cx| ConsentPrompt::new(asked, task_id(2), "c1".to_owned(), cx))
+    });
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    super::save(&image, path);
 }
 
 /// Writes `scene`'s Computer use window in `mode`'s theme to `path`.
@@ -58,26 +97,36 @@ fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
             );
         });
     });
+    if matches!(scene, ComputerUse::ConsentTooLong) {
+        cx.update(|cx| {
+            let mut listed = tasks();
+            for task in &mut listed {
+                task.title = Some(LONG_TITLE.to_owned());
+            }
+            app.update(cx, |app, cx| {
+                app.receive(ListFeed::Event(TaskListEvent::Resubscribed(listed)), cx);
+            });
+            let reason = "The compositor refused the screen capture session. ".repeat(60);
+            host.update(cx, |host, cx| host.show_failure(task_id(2), &reason, cx));
+        });
+    }
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
     });
     let window: gpui::AnyWindowHandle = match scene {
-        ComputerUse::Consent => cx
-            .open_window(size(px(PROMPT_WIDTH), px(PROMPT_HEIGHT)), |window, cx| {
-                let view =
-                    cx.new(|cx| ConsentPrompt::new(host.clone(), task_id(2), "c1".to_owned(), cx));
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            })
-            .unwrap()
-            .into(),
-        ComputerUse::Overlay => cx
-            .open_window(size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)), |window, cx| {
-                let view = cx.new(|cx| ComputerUseOverlay::new(host.clone(), task_id(2), cx));
-                cx.new(|cx| gpui::base::Root::new(view, window, cx))
-            })
-            .unwrap()
-            .into(),
+        ComputerUse::Consent | ComputerUse::ConsentTooLong => {
+            save_consent(&mut cx, &host, path);
+            return;
+        }
+        ComputerUse::Overlay => {
+            open_root(
+                &mut cx,
+                size(px(OVERLAY_WIDTH), px(OVERLAY_HEIGHT)),
+                |_, cx| cx.new(|cx| ComputerUseOverlay::new(host.clone(), task_id(2), cx)),
+            )
+            .1
+        }
     };
     cx.run_until_parked();
     let image = cx.capture_screenshot(window).unwrap();
@@ -189,6 +238,7 @@ pub(super) fn render_grants_and_computer_use() {
         }
         for (scene, name) in [
             (ComputerUse::Consent, "computer-use-consent"),
+            (ComputerUse::ConsentTooLong, "computer-use-consent-too-long"),
             (ComputerUse::Overlay, "computer-use-overlay"),
         ] {
             render_computer_use(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
