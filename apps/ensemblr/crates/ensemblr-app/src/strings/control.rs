@@ -169,7 +169,10 @@ const ACTIONS: &[(&str, Msg)] = &[
     ),
     ("mergeWorktree", msg("control-action-merge-worktree")),
     ("discardWorktree", msg("control-action-discard-worktree")),
-    ("kaneoCreateComment", msg("control-action-kaneo-create-comment")),
+    (
+        "kaneoCreateComment",
+        msg("control-action-kaneo-create-comment"),
+    ),
     ("kaneoCreateIssue", msg("control-action-kaneo-create-issue")),
     ("kaneoUpdateIssue", msg("control-action-kaneo-update-issue")),
     ("exitPlanMode", msg("control-action-exit-plan-mode")),

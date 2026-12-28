@@ -17,9 +17,8 @@ use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div,
-    img, px,
+    AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div, img, px,
 };
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -553,7 +552,9 @@ mod tests {
         cx.update(ensemblr_ui::theme::init);
         let app = cx.new(|_| AppState::offline());
         app.update(cx, |app, cx| {
-            app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project(1, "p"))));
+            app.fold(Feed::Event(WorkspacesEvent::ProjectChanged(project(
+                1, "p",
+            ))));
             for n in [1, 2] {
                 app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(workspace(
                     n, 1, "w",
@@ -585,11 +586,17 @@ mod tests {
 
         cx.update(|window, cx| super::show_menu(&app, &open_in, workspace_id(2), window, cx));
         cx.run_until_parked();
-        assert!(cx.debug_bounds("open-in-menu").is_some(), "the menu isn't drawn");
+        assert!(
+            cx.debug_bounds("open-in-menu").is_some(),
+            "the menu isn't drawn"
+        );
 
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        assert!(cx.debug_bounds("open-in-menu").is_none(), "Escape left the menu");
+        assert!(
+            cx.debug_bounds("open-in-menu").is_none(),
+            "Escape left the menu"
+        );
         cx.update(|_, cx| {
             assert!(open_in.read(cx).menu().is_none());
             assert_eq!(app.read(cx).selected(), Some(workspace_id(1)));

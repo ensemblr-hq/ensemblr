@@ -757,7 +757,10 @@ mod tests {
             let tabs = main.read(cx).chat().read(cx).current().unwrap().read(cx);
             assert_eq!(tabs.workspace(), workspace_id(1));
             let preview = tabs.previews().shown_preview().unwrap();
-            assert_eq!(preview.path(), Some(&RepoPath::parse("src/lib.rs").unwrap()));
+            assert_eq!(
+                preview.path(),
+                Some(&RepoPath::parse("src/lib.rs").unwrap())
+            );
         });
     }
 }

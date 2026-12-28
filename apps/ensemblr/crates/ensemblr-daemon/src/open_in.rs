@@ -395,10 +395,22 @@ mod tests {
             (TargetKind::Terminal, "com.apple.Terminal", "Terminal"),
             (TargetKind::Editor, "com.barebones.bbedit", "BBEdit"),
             (TargetKind::Editor, "com.sublimetext.4", "Sublime Text"),
-            (TargetKind::Editor, "com.todesktop.230313mzl4w4u92", "Cursor"),
-            (TargetKind::Editor, "com.microsoft.VSCodeInsiders", "Visual Studio Code Insiders"),
+            (
+                TargetKind::Editor,
+                "com.todesktop.230313mzl4w4u92",
+                "Cursor",
+            ),
+            (
+                TargetKind::Editor,
+                "com.microsoft.VSCodeInsiders",
+                "Visual Studio Code Insiders",
+            ),
             (TargetKind::Editor, "dev.zed.Zed", "Zed"),
-            (TargetKind::Editor, "com.microsoft.VSCode", "Visual Studio Code"),
+            (
+                TargetKind::Editor,
+                "com.microsoft.VSCode",
+                "Visual Studio Code",
+            ),
         ]
         .into_iter()
         .map(|(kind, id, name)| OpenTarget {

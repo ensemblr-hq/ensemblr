@@ -239,9 +239,7 @@ fn footer_setup_popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     let (app, main) = window_with_targets(chrome, window, cx);
     app.update(cx, |app, _| {
         app.fold(crate::state::app::Feed::Event(
-            WorkspacesEvent::HarnessesChanged(
-                super::setup_errors::unreadable_harnesses(),
-            ),
+            WorkspacesEvent::HarnessesChanged(super::setup_errors::unreadable_harnesses()),
         ));
     });
     health_open(main, cx)
