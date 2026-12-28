@@ -20,8 +20,9 @@ use rustix::fs::{Mode, OFlags};
 use crate::layout::Layout;
 use crate::projects::blocking as on_disk;
 use crate::registry::{Registry, Shared};
-use ensemblr_host::files::private_directory;
+use ensemblr_host::files::{create_private, private_directory};
 use ensemblr_host::replace::write_replacing_from;
+use ensemblr_sync::files::below::open_below;
 
 /// How many files a listing carries.
 const MAX_FILES: usize = 200;
@@ -206,7 +207,7 @@ fn import(layout: &Layout, project: &Project) -> io::Result<()> {
     if !is_vacant(&directory) {
         return Ok(());
     }
-    match fs::metadata(&old) {
+    match fs::symlink_metadata(&old) {
         Ok(metadata) if metadata.is_dir() => {}
         Ok(_) => return Ok(()),
         Err(error)
@@ -279,7 +280,9 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Copies the plain files at the top of `from` into `to`. A `from` that
 /// isn't there, or isn't a directory, has nothing to copy; links and
-/// directories in it are left behind.
+/// directories in it are left behind. A Task writes around `from`, so each
+/// file is opened from the directory that holds it without following a link
+/// ([`copy_file`]).
 ///
 /// # Errors
 ///
@@ -301,8 +304,27 @@ fn copy_files(from: &Path, to: &Path) -> io::Result<()> {
     for entry in entries {
         let entry = entry?;
         if entry.file_type()?.is_file() {
-            fs::copy(entry.path(), to.join(entry.file_name()))?;
+            copy_file(from, &entry.file_name(), to)?;
         }
+    }
+    Ok(())
+}
+
+/// Copies the file `name` of the directory `from` into a new file of the same
+/// name in `to`, which only the user may read. Neither `from`, the directory
+/// that holds it, nor the file may be a link: a Task could have swapped any
+/// of them for one since `from` was listed. Anything but a plain file is left
+/// behind.
+///
+/// # Errors
+///
+/// What opening, reading or writing failed with.
+fn copy_file(from: &Path, name: &OsStr, to: &Path) -> io::Result<()> {
+    let holding = from.parent().unwrap_or(from);
+    let relative = from.strip_prefix(holding).unwrap_or(from).join(name);
+    let mut source = open_below(holding, &relative)?;
+    if source.metadata()?.is_file() {
+        io::copy(&mut source, &mut create_private(&to.join(name))?)?;
     }
     Ok(())
 }
@@ -404,8 +426,12 @@ const UNREADABLE_INDEX: &str =
     "(Concierge couldn't read it. Read `MEMORY.md` yourself before you change it.)";
 
 /// Opens the plain file at `path` for reading without following a link at
-/// its end.
-fn open_plain(path: &Path) -> io::Result<File> {
+/// its end. Returns the open file.
+///
+/// # Errors
+///
+/// What opening it failed with, or that it isn't a plain file.
+pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
     let file = rustix::fs::open(
         path,
         // `NONBLOCK` keeps a FIFO from holding the open until a writer comes.
@@ -431,7 +457,7 @@ fn open_plain(path: &Path) -> io::Result<File> {
 fn not_plain() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        "it isn't a plain file in the Memory",
+        "it isn't a plain file",
     )
 }
 
@@ -898,6 +924,25 @@ mod tests {
         import(&layout, &project).unwrap();
 
         assert!(!layout.memory_directory(project.id()).exists());
+    }
+
+    #[test]
+    fn nothing_is_imported_from_an_earlier_memory_that_is_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let (layout, project) = layout_and_project(root.path());
+        let old = layout.claude_memory_directory(&layout.project_directory(&project));
+        let secrets = root.path().join("secrets");
+        fs::create_dir_all(&secrets).unwrap();
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(secrets.join("id"), "key").unwrap();
+        std::os::unix::fs::symlink(&secrets, &old).unwrap();
+
+        import(&layout, &project).unwrap();
+        let copied = copy_files(&old, root.path());
+
+        assert!(!layout.memory_directory(project.id()).exists());
+        assert!(copied.is_err());
+        assert!(!root.path().join("id").exists());
     }
 
     #[test]

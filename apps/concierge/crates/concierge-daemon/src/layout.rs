@@ -378,18 +378,26 @@ impl Layout {
     }
 
     /// Makes `project`'s Instructions file, empty, if it isn't there, and
-    /// returns it. Whatever it already says stays.
+    /// returns it. Whatever it already says stays. Only a new file is made, so
+    /// a link a Task left there is never written through.
+    ///
+    /// # Errors
+    ///
+    /// When the Project's directory or the file can't be made.
     pub(crate) async fn prepare_instructions(&self, project: &Project) -> io::Result<PathBuf> {
         let file = self
             .prepare_project(project)
             .await?
             .join(Instructions::FILE_NAME);
-        OpenOptions::new()
-            .append(true)
-            .create(true)
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
             .open(&file)
-            .await?;
-        Ok(file)
+            .await
+        {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+            _ => Ok(file),
+        }
     }
 }
 
@@ -650,6 +658,19 @@ mod tests {
         }
         assert_eq!(again, instructions);
         assert_eq!(fs::read_to_string(&again).unwrap(), "Answer in German.");
+    }
+
+    #[tokio::test]
+    async fn a_link_left_where_the_instructions_go_is_not_written_through() {
+        let data = tempfile::tempdir().unwrap();
+        let layout = layout(data.path());
+        let directory = layout.prepare_project(&project()).await.unwrap();
+        let outside = data.path().join("outside");
+        std::os::unix::fs::symlink(&outside, directory.join("CLAUDE.md")).unwrap();
+
+        layout.prepare_instructions(&project()).await.unwrap();
+
+        assert!(!outside.exists());
     }
 
     #[tokio::test]
