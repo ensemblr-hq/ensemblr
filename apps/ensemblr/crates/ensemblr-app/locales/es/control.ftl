@@ -14,8 +14,6 @@ control-title-write = { $who } quiere { $action }
 control-title-peer = { $who } quiere iniciar una conversación paralela
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } quiere usar { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } quiere cambiar la configuración de Ensemblr
 
 # Why Ensemblr asks, under the title.
 control-why-write = Este espacio de trabajo solicita aprobación antes de que un agente haga cambios.
@@ -24,8 +22,6 @@ control-why-peer = Un agente paralelo trabaja en la misma copia de trabajo. Ense
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     Es un modelo de vanguardia y cuesta más. Si lo apruebas, los agentes de este espacio de trabajo podrán usarlo hasta que Ensemblr se reinicie.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Ensemblr siempre solicita aprobación antes de que un agente cambie su configuración.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = Desde la pestaña «{ $tab }»
@@ -38,10 +34,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = Fusionar
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Cambiar ajuste
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = Cambiar { $count } ajustes
 
 # The permission card's primary answer; keep it short.
 control-allow = Permitir
@@ -50,13 +42,6 @@ control-deny = Denegar
 
 # The answer didn't reach the daemon.
 control-not-sent = No se pudo enviar tu respuesta. Vuelve a intentarlo.
-
-# A setting's new value: its default.
-control-value-default = Predeterminado
-# A switch's new value.
-control-value-on = Activado
-# A switch's new value.
-control-value-off = Desactivado
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = hacer un cambio en este espacio de trabajo

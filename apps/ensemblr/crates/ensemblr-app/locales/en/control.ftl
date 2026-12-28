@@ -14,8 +14,6 @@ control-title-write = { $who } wants to { $action }
 control-title-peer = { $who } wants to start a peer conversation
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } wants to use { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } wants to change Ensemblr's settings
 
 # Why Ensemblr asks, under the title.
 control-why-write = This Workspace asks before an agent changes anything in it.
@@ -24,8 +22,6 @@ control-why-peer = A peer is a second agent working in this same checkout, so En
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     It's a frontier model, which costs more. If you approve, agents in this Workspace can use it until Ensemblr restarts.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Ensemblr always asks before an agent changes its settings.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = From the tab “{ $tab }”
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = Merge
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Change setting
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = Change { $count } settings
 
 # The permission card's primary answer; keep it short.
 control-allow = Allow
@@ -49,13 +41,6 @@ control-deny = Deny
 
 # The answer didn't reach the daemon.
 control-not-sent = Couldn't send your answer. Try again.
-
-# A setting's new value: its default.
-control-value-default = Default
-# A switch's new value.
-control-value-on = On
-# A switch's new value.
-control-value-off = Off
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = change something in this Workspace

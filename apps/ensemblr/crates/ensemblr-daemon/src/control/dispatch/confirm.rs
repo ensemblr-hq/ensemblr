@@ -1,20 +1,19 @@
 //! The confirmation boundary (phase 12's §3.8): what the user is asked,
 //! the wait for the answer (it ends with the answer, with the call, or,
 //! for a non-blocking op, just before the server's deadline: ADR 0175),
-//! AFK's approval of a control write at this boundary only (a settings
-//! change it refuses), and the frontier models approved per Workspace for
-//! the daemon's run. A decline isn't remembered; its refusal tells the
-//! agent not to ask again.
+//! AFK's approval of a control write at this boundary only, and the frontier
+//! models approved per Workspace for the daemon's run. A decline isn't
+//! remembered; its refusal tells the agent not to ask again. A settings
+//! change asks nobody here: it runs only on an approval Concierge passed on.
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use ensemblr_control::args::workspace::UpdateAppSettings;
 use ensemblr_control::args::{conversation, workspace};
 use ensemblr_control::envelope::Code;
-use ensemblr_control::{ConfirmKind, Envelope, Op, OpArgs, Origin, OriginKind, Seen};
+use ensemblr_control::{ConfirmKind, Envelope, Op, OpArgs, Origin, Seen};
 use ensemblr_core::control::ConfirmationId;
-use ensemblr_protocol::{ConfirmationKind, PendingConfirmation, SettingChange};
+use ensemblr_protocol::{ConfirmationKind, PendingConfirmation};
 
 use crate::control::feed;
 use crate::shared::Shared;
@@ -23,11 +22,6 @@ use crate::state::lock;
 /// The most a confirmation ends before the server's deadline, so the
 /// refusal reaches the agent before the server's `timeout` does.
 const MARGIN: Duration = Duration::from_secs(1);
-
-/// AFK's refusal of a settings change: nobody is there to approve it.
-const AFK_SETTINGS: &str = "The user is away (AFK is on), and a change to Ensemblr's settings \
-     needs their confirmation. Leave the settings as they are, and say in your report what you \
-     would change.";
 
 /// What an agent is told when the user didn't answer before the deadline.
 const UNANSWERED: &str = "The user didn't answer the confirmation in time, so nothing was done. \
@@ -58,12 +52,13 @@ pub(super) async fn within(
 }
 
 /// Asks the user `kind` about `args`, from `origin`, in the Workspace `seen`
-/// says the call acts in, and waits for the answer.
+/// says the call acts in, and waits for the answer. A settings change asks
+/// nobody: see [`concierge_approved`].
 ///
 /// # Errors
 ///
-/// `denied-permission` when the user declines, or when there is no
-/// Workspace to ask in.
+/// `denied-permission` when the user declines, when there is no Workspace to
+/// ask in, or when Concierge didn't approve a settings change.
 pub(super) async fn confirm(
     shared: &Arc<Shared>,
     origin: &Origin,
@@ -71,31 +66,11 @@ pub(super) async fn confirm(
     kind: ConfirmKind,
     args: &OpArgs,
 ) -> Result<(), Envelope> {
-    if kind == ConfirmKind::AppSettings && matches!(&origin.kind, OriginKind::Concierge { .. }) {
-        let OpArgs::Workspace(workspace::Args::UpdateAppSettings(input)) = args else {
-            return Err(Envelope::new(
-                Code::DeniedPermission,
-                "Concierge's settings approval didn't match this call. Leave the settings as \
-                 they are.",
-            ));
-        };
-        if crate::control::server::registry(shared).consume_concierge_settings(origin, input) {
-            return Ok(());
-        }
-        return Err(Envelope::new(
-            Code::DeniedPermission,
-            "Concierge didn't approve this exact settings change, or its approval expired. Leave \
-             the settings as they are.",
-        ));
-    }
-    if seen.moment.afk {
-        match kind {
-            ConfirmKind::ControlWrite => return Ok(()),
-            ConfirmKind::AppSettings => {
-                return Err(Envelope::new(Code::DeniedPermission, AFK_SETTINGS));
-            }
-            _ => {}
-        }
+    let Some(card) = card(kind, args) else {
+        return concierge_approved(shared, origin, args);
+    };
+    if seen.moment.afk && kind == ConfirmKind::ControlWrite {
+        return Ok(());
     }
     let Some(workspace) = seen.workspace else {
         return Err(Envelope::new(
@@ -109,7 +84,7 @@ pub(super) async fn confirm(
         id,
         workspace,
         session: origin.session(),
-        kind: wording(kind, args),
+        kind: card.clone(),
     };
     let answered = feed::raise(shared, pending);
     let withdraw = Withdraw {
@@ -119,7 +94,7 @@ pub(super) async fn confirm(
     let approved = answered.await.unwrap_or(false);
     drop(withdraw);
     if !approved {
-        return Err(declined(kind, args, origin));
+        return Err(declined(&card, args.op(), origin));
     }
     if kind == ConfirmKind::Frontier
         && let Some(model) = model(args)
@@ -127,6 +102,31 @@ pub(super) async fn confirm(
         lock(&shared.control.policy.frontier).insert((workspace, model.to_owned()));
     }
     Ok(())
+}
+
+/// Spends the approval Concierge passed on for the settings change in `args`.
+/// It holds for one call with exactly these arguments, and nobody else's
+/// agent has one.
+///
+/// # Errors
+///
+/// `denied-permission` when `args` is no settings change, or when `origin`
+/// holds no live approval for it.
+fn concierge_approved(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
+    let refused = |error: &str| Err(Envelope::new(Code::DeniedPermission, error));
+    let OpArgs::Workspace(workspace::Args::UpdateAppSettings(input)) = args else {
+        return refused(
+            "Concierge's settings approval didn't match this call. Leave the settings as they \
+             are.",
+        );
+    };
+    if crate::control::server::registry(shared).consume_concierge_settings(origin, input) {
+        return Ok(());
+    }
+    refused(
+        "Concierge didn't approve this exact settings change, or its approval expired. Leave the \
+         settings as they are.",
+    )
 }
 
 /// Takes the confirmation back when the call goes before the user answers
@@ -156,82 +156,47 @@ fn model(args: &OpArgs) -> Option<&str> {
     }
 }
 
-/// What the app shows for `kind` of `args`.
-fn wording(kind: ConfirmKind, args: &OpArgs) -> ConfirmationKind {
+/// The card the app shows for `kind` of `args`; `None` for a settings change,
+/// which has none.
+fn card(kind: ConfirmKind, args: &OpArgs) -> Option<ConfirmationKind> {
     match kind {
-        ConfirmKind::ControlWrite => ConfirmationKind::ControlWrite {
+        ConfirmKind::ControlWrite => Some(ConfirmationKind::ControlWrite {
             op: args.op().name().to_owned(),
-        },
-        ConfirmKind::Peer => ConfirmationKind::Peer {
+        }),
+        ConfirmKind::Peer => Some(ConfirmationKind::Peer {
             title: match args {
                 OpArgs::Conversation(conversation::Args::StartConversation(start)) => {
                     start.title.clone()
                 }
                 _ => None,
             },
-        },
-        ConfirmKind::Frontier => ConfirmationKind::Frontier {
+        }),
+        ConfirmKind::Frontier => Some(ConfirmationKind::Frontier {
             model: model(args).unwrap_or_default().to_owned(),
-        },
-        ConfirmKind::AppSettings => match args {
-            OpArgs::Workspace(workspace::Args::UpdateAppSettings(patch)) => settings_wording(patch),
-            _ => ConfirmationKind::AppSettings {
-                sections: Vec::new(),
-                changes: Vec::new(),
-            },
-        },
+        }),
+        ConfirmKind::AppSettings => None,
     }
 }
 
-/// A settings patch as the app shows it: the sections it touches, and each
-/// setting with the value it would take.
-fn settings_wording(patch: &UpdateAppSettings) -> ConfirmationKind {
-    let patched = [
-        ("general", &patch.general),
-        ("models", &patch.models),
-        ("providers", &patch.providers),
-        ("git", &patch.git),
-        ("appearance", &patch.appearance),
-        ("concierge", &patch.concierge),
-        ("experimental", &patch.experimental),
-    ];
-    let mut sections = Vec::new();
-    let mut changes = Vec::new();
-    for (section, map) in patched {
-        let Some(map) = map else { continue };
-        sections.push(section.to_owned());
-        changes.extend(map.iter().map(|(leaf, value)| SettingChange {
-            key: format!("app.{section}.{leaf}"),
-            value: (!value.is_null()).then(|| value.clone()),
-        }));
-    }
-    ConfirmationKind::AppSettings { sections, changes }
-}
-
-/// The user said no.
-fn declined(kind: ConfirmKind, args: &OpArgs, origin: &Origin) -> Envelope {
-    let op = args.op();
+/// The user said no to `card`, asked about `op`.
+fn declined(card: &ConfirmationKind, op: Op, origin: &Origin) -> Envelope {
     let tool = |name: &str| format!("`{}`", origin.spelling.tool(name));
-    let error = match kind {
-        ConfirmKind::ControlWrite => format!(
+    let error = match card {
+        ConfirmationKind::ControlWrite { .. } => format!(
             "The user declined {}. Don't call it again for this; carry on without it, or say in \
              your report what it would have done.",
             op.tool()
                 .and_then(|name| name.strip_prefix("ensemblr_"))
                 .map_or_else(|| format!("`{}`", op.name()), tool)
         ),
-        ConfirmKind::Peer => "The user declined the peer conversation. Carry on in this one, or \
-             start a sub-agent instead."
+        ConfirmationKind::Peer { .. } => "The user declined the peer conversation. Carry on in \
+             this one, or start a sub-agent instead."
             .to_owned(),
-        ConfirmKind::Frontier => format!(
-            "The user declined the frontier model `{}` for this workspace. Don't ask for it \
+        ConfirmationKind::Frontier { model } => format!(
+            "The user declined the frontier model `{model}` for this workspace. Don't ask for it \
              again: pick a standard model from {}, or leave `model` out to inherit one.",
-            model(args).unwrap_or_default(),
             tool("list_models"),
         ),
-        ConfirmKind::AppSettings => {
-            "The user declined the settings change. Leave the settings as they are.".to_owned()
-        }
     };
     Envelope::new(Code::DeniedPermission, error)
 }
