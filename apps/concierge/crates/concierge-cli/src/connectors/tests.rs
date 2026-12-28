@@ -208,16 +208,18 @@ fn set_takes_unseen_for_a_name_but_not_with_others() {
 }
 
 #[test]
-fn a_change_for_a_task_says_it_stops_its_agent_at_once() {
+fn a_change_for_a_task_says_which_changes_stop_its_agent_and_which_wait() {
     let task: TaskId = "00000000-0000-0000-0000-000000000007".parse().unwrap();
 
     assert_eq!(
         when_it_applies(ConnectorScope::Task { task }, "Claude"),
-        "Changing one stops Claude in this Task; your next message starts it again with it."
+        "Opening Connectors up waits for the turn to end; any other change stops Claude in this \
+         Task at once. Your next message starts it again."
     );
     assert_eq!(
         when_it_applies(ConnectorScope::Task { task }, "Codex"),
-        "Changing one stops Codex in this Task; your next message starts it again with it."
+        "Opening Connectors up waits for the turn to end; any other change stops Codex in this \
+         Task at once. Your next message starts it again."
     );
     assert_eq!(
         when_it_applies(ConnectorScope::Defaults, "Claude"),

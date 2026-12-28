@@ -43,8 +43,9 @@ enum ConnectorsCommand {
     /// first, every call, even in Auto), `off`, or `default` to follow the
     /// layer below (for the defaults that is Allowed). Use `--others` in
     /// place of NAME to set it for every Connector the scope doesn't name.
-    /// A change for a Task stops its Claude; its next message starts it
-    /// again with the change.
+    /// For a Task, a change that only opens Connectors up waits for the
+    /// turn to end, and any other change stops its agent at once. The next
+    /// message starts the agent again with the change.
     Set(SetArgs),
 }
 
@@ -234,7 +235,8 @@ async fn agent_of(client: &Client, scope: ConnectorScope) -> Result<&'static str
 fn when_it_applies(scope: ConnectorScope, agent: &str) -> String {
     match scope {
         ConnectorScope::Task { .. } => format!(
-            "Changing one stops {agent} in this Task; your next message starts it again with it."
+            "Opening Connectors up waits for the turn to end; any other change stops {agent} in \
+             this Task at once. Your next message starts it again."
         ),
         _ => "A Task's agent takes it the next time it starts.".to_owned(),
     }

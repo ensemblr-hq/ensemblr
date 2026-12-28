@@ -11,10 +11,10 @@ access-never-ask-detail =
 access-never-ask-confirm = Use Never ask
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = Changing it stops { $agent } in this Task; your next message starts it again at the new level.
+access-change-note = A lower level stops { $agent } in this Task at once; a higher one waits for the turn to end. Your next message starts it again at the new level.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = Switching one stops { $agent } in this Task; your next message starts it again with it.
+access-grant-change-note = Switching one off stops { $agent } in this Task at once; switching one on waits for the turn to end. Your next message starts it again.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = Not while a Task is using your computer.

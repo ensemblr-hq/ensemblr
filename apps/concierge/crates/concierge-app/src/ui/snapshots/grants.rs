@@ -1,8 +1,8 @@
 //! The snapshots of Computer use's consent prompt and overlay, and of the Access level and Grant menus.
 
 use crate::model::grants::{
-    GrantStatuses, bar_by_harness, access_change_note, access_items, grant_change_note, grant_items,
-    hold_back_grants, hold_back_levels,
+    GrantStatuses, access_change_note, access_items, bar_by_harness, grant_change_note,
+    grant_items, hold_back_grants, hold_back_levels,
 };
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
 use crate::ui::access::{SUBMENU_WIDTH, access_menu, grant_menu, preview};

@@ -10,10 +10,10 @@ access-never-ask-detail = 묻지 않음을 사용하면 아무도 지켜보지 �
 access-never-ask-confirm = 묻지 않음 사용
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = 변경하면 이 작업의 { $agent } 실행이 중지돼요. 다음 메시지를 보내면 새 접근 수준으로 다시 시작해요.
+access-change-note = 접근 수준을 낮추면 이 작업의 { $agent } 실행이 바로 중지되고, 높이면 이번 응답 차례가 끝날 때까지 기다려요. 다음 메시지를 보내면 새 접근 수준으로 다시 시작해요.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = 추가 권한을 켜거나 끄면 이 작업의 { $agent } 실행이 중지돼요. 다음 메시지를 보내면 바뀐 설정으로 다시 시작해요.
+access-grant-change-note = 추가 권한을 끄면 이 작업의 { $agent } 실행이 바로 중지되고, 켜면 이번 응답 차례가 끝날 때까지 기다려요. 다음 메시지를 보내면 다시 시작해요.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = 작업에서 컴퓨터를 사용 중일 때는 변경할 수 없어요.

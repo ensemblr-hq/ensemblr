@@ -28,7 +28,7 @@ connectors-unsupported = Concierge のバックグラウンドサービスが、
 connectors-others = その他のコネクタ
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = 変更すると、このタスクの { $agent } が停止します。次のメッセージで、その設定で再び開始します。
+connectors-task-note = コネクタを広げるだけの変更はターンの終了を待ちます。それ以外の変更では、このタスクの { $agent } がすぐに停止します。次のメッセージで再び開始します。
 
 # The Automation editor's Connectors section.
 connectors-automation-line = 各実行に適用されます。「その他のコネクタ」をオフにすると、実行に必要なものだけに制限できます。

@@ -28,7 +28,7 @@ connectors-unsupported = Concierge 的背景服務版本比此應用程式舊。
 connectors-others = 其他連接器
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = 變更連接器會停止此任務中的 { $agent }。送出下一則訊息時，會套用新設定並重新啟動。
+connectors-task-note = 只放寬連接器的變更會等這一輪結束；其他變更會立即停止此任務中的 { $agent }。送出下一則訊息時，會重新啟動。
 
 # The Automation editor's Connectors section.
 connectors-automation-line = 設定每次執行可使用的連接器。關閉「其他連接器」即可只使用指定的連接器。

@@ -28,7 +28,7 @@ connectors-unsupported = Der Hintergrunddienst von Concierge ist älter als dies
 connectors-others = Andere Connectors
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = Eine Änderung stoppt { $agent } in dieser Aufgabe; Ihre nächste Nachricht startet ihn damit erneut.
+connectors-task-note = Werden Connectors nur weiter geöffnet, wartet das, bis der Turn endet; jede andere Änderung stoppt { $agent } in dieser Aufgabe sofort. Ihre nächste Nachricht startet ihn erneut.
 
 # The Automation editor's Connectors section.
 connectors-automation-line = Was jeder Lauf bekommt. Schalten Sie „Andere Connectors“ aus, um einen Lauf auf die nötigen zu beschränken.

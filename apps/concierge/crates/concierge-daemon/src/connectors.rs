@@ -7,8 +7,9 @@
 //! The catalog and the defaults are this Machine's, kept beside the log;
 //! what a Project, an Automation or a Task says is in the log and travels
 //! with it. A change to the defaults, a Project or an Automation applies
-//! from the next `claude` a Task starts; a change to a Task stops its
-//! `claude`, as a Grant change does, and the next message starts it again.
+//! from the next `claude` a Task starts. A change to a Task that only opens
+//! Connectors up waits for the turn to end; any other stops its `claude` at
+//! once, as ADR 0083 says.
 
 mod applies;
 mod fold;

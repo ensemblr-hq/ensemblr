@@ -11,10 +11,10 @@ access-never-ask-detail =
 access-never-ask-confirm = Utiliser « Ne jamais demander »
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = Le changement arrête { $agent } dans cette tâche ; votre prochain message le relance au nouveau niveau.
+access-change-note = Un niveau inférieur arrête { $agent } dans cette tâche aussitôt ; un niveau supérieur attend la fin du tour. Votre prochain message le relance au nouveau niveau.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = Modifier une autorisation arrête { $agent } dans cette tâche. Votre prochain message le relance avec ce réglage.
+access-grant-change-note = Désactiver une autorisation arrête { $agent } dans cette tâche aussitôt ; en activer une attend la fin du tour. Votre prochain message le relance.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = Impossible pendant qu’une tâche utilise votre ordinateur.

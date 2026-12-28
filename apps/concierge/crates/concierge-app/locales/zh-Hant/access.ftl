@@ -10,10 +10,10 @@ access-never-ask-detail = 使用「一律不詢問」時，即使自動化無人
 access-never-ask-confirm = 使用「一律不詢問」
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = 變更後會停止此任務中的 { $agent }。送出下一則訊息時，會以新的存取層級重新啟動。
+access-change-note = 調低存取層級會立即停止此任務中的 { $agent }；調高則會等這一輪結束。送出下一則訊息時，會以新的存取層級重新啟動。
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = 切換後會停止此任務中的 { $agent }。送出下一則訊息時，會套用新選項並重新啟動。
+access-grant-change-note = 關閉授權會立即停止此任務中的 { $agent }；開啟授權則會等這一輪結束。送出下一則訊息時，會重新啟動。
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = 任務正在使用你的電腦時無法變更。

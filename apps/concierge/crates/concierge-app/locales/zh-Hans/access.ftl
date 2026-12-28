@@ -10,10 +10,10 @@ access-never-ask-detail = 启用后，智能体会直接永久删除文件，即
 access-never-ask-confirm = 使用「从不询问」
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = 更改访问级别会停止此任务中的 { $agent }。发送下一条消息时，将按新的级别重新启动。
+access-change-note = 降低访问级别会立即停止此任务中的 { $agent }；提高级别则等本轮结束。发送下一条消息时，将按新的级别重新启动。
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = 更改授权会停止此任务中的 { $agent }。发送下一条消息时，将按新的授权重新启动。
+access-grant-change-note = 关闭授权会立即停止此任务中的 { $agent }；开启授权则等本轮结束。发送下一条消息时，它将重新启动。
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = 任务正在使用你的计算机时无法更改。

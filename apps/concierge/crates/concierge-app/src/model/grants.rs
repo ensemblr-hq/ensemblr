@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn during_a_session_only_what_narrows_a_task_can_be_chosen() {
-        let grants = super::hold_back_grants(grant_items(
+        let grants = hold_back_grants(grant_items(
             AccessLevel::FullAccess,
             &[Grant::BrowserControl],
             &available(),

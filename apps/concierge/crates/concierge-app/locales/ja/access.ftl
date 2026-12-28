@@ -11,10 +11,10 @@ access-never-ask-detail =
 access-never-ask-confirm = 「確認なし」を使用
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = 変更すると、このタスクの { $agent } が停止します。次のメッセージで、新しいレベルで再び開始します。
+access-change-note = レベルを下げると、このタスクの { $agent } はすぐに停止します。上げた場合はターンの終了を待ちます。次のメッセージで、新しいレベルで再び開始します。
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = 切り替えると、このタスクの { $agent } が停止します。次のメッセージで、その設定で再び開始します。
+access-grant-change-note = オフにすると、このタスクの { $agent } はすぐに停止します。オンにした場合はターンの終了を待ちます。次のメッセージで再び開始します。
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = タスクがコンピューターを使用中は選べません。

@@ -28,7 +28,7 @@ connectors-unsupported = Concierge의 백그라운드 서비스가 이 앱보다
 connectors-others = 기타 커넥터
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = 커넥터 설정을 변경하면 이 작업의 { $agent } 실행이 중지돼요. 다음 메시지를 보내면 새 설정으로 다시 시작해요.
+connectors-task-note = 커넥터를 더 열기만 하면 이번 응답 차례가 끝날 때까지 기다리고, 그 밖의 변경은 이 작업의 { $agent } 실행을 바로 중지해요. 다음 메시지를 보내면 다시 시작해요.
 
 # The Automation editor's Connectors section.
 connectors-automation-line = 각 실행에 적용돼요. 필요한 커넥터만 사용하려면 기타 커넥터를 끄세요.
