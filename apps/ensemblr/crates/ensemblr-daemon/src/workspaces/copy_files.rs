@@ -94,12 +94,13 @@ async fn copy_in_where(
 /// already alone and never writing through a link `to` holds. Whether
 /// every file that wasn't there got copied; each one that didn't is logged.
 pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    ignore_staged(to);
     let mut all = true;
     for path in relative {
         if to.join(path).symlink_metadata().is_ok() {
             continue;
         }
-        if let Err(error) = files::copy_file(&from.join(path), to, path) {
+        if let Err(error) = files::copy_file(&from.join(path), to, path, None) {
             tracing::warn!(%error, path = %path.display(), "couldn't copy a file");
             all = false;
         }
@@ -107,17 +108,30 @@ pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
     all
 }
 
+/// Keeps what a crash midway through a copy into the worktree at `to` leaves
+/// behind, which can hold part of a secret, out of git. A failure is logged:
+/// the copy goes on.
+fn ignore_staged(to: &Path) {
+    let line = format!("{}*", ensemblr_host::replace::STAGED_PREFIX);
+    if let Err(error) = super::exclude(to, &line) {
+        tracing::warn!(%error, "couldn't have git ignore a half-copied file");
+    }
+}
+
 /// Copies the files an archive kept back into `to`, as [`copy_all`] does,
 /// except that one the restored branch's tree keeps from its own path (it
 /// holds that path with other bytes, or a file or a link where a folder of
 /// the path was) is set aside under `.context/` rather than dropped: the
 /// archive's copy is the only one, and the next archive keeps `.context/`.
-/// Whether every file landed somewhere.
+/// The archive is removed later, so what lands is synced to the disk. Whether
+/// every file landed somewhere and was synced.
 // shortcut: a set-aside file is only logged, no Notice; add one if users miss it.
 pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    ignore_staged(to);
+    let mut unsynced = files::Unsynced::default();
     let mut all = true;
     for path in relative {
-        match land(&from.join(path), to, path) {
+        match land(&from.join(path), to, path, &mut unsynced) {
             Err(error) => {
                 tracing::warn!(%error, path = %path.display(), "couldn't copy a kept file back");
                 all = false;
@@ -127,6 +141,10 @@ pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> boo
             }
             Ok(_) => {}
         }
+    }
+    if let Err(error) = unsynced.sync() {
+        tracing::warn!(%error, "couldn't sync the kept files");
+        all = false;
     }
     all
 }
@@ -143,7 +161,12 @@ const SET_ASIDE_TRIES: usize = 16;
 /// What is there counts only inside the worktree, not behind a link where a
 /// folder of the place was, which the copy refuses too. A place is taken when
 /// it holds something else, or a folder of it is a file.
-fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
+fn land(
+    source: &Path,
+    to: &Path,
+    path: &Path,
+    unsynced: &mut files::Unsynced,
+) -> std::io::Result<PathBuf> {
     let set_aside = (1..=SET_ASIDE_TRIES).map(|n| {
         let folder = match n {
             1 => SET_ASIDE.to_owned(),
@@ -162,7 +185,7 @@ fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
             Err(_) => {}
         }
-        match files::copy_file(source, to, &place) {
+        match files::copy_file(source, to, &place, Some(unsynced)) {
             Ok(()) => return Ok(place),
             Err(error) => last = error,
         }
@@ -191,7 +214,7 @@ fn folders_are_real(to: &Path, place: &Path) -> bool {
 /// target, or regular files with the same bytes.
 fn same_entry(one: &Path, two: &Path) -> bool {
     match (std::fs::read_link(one), std::fs::read_link(two)) {
-        (Ok(first), Ok(second)) => first == second,
+        (Ok(first), Ok(second)) => first.as_os_str() == second.as_os_str(),
         (Err(_), Err(_)) => same_bytes(one, two),
         _ => false,
     }
@@ -237,12 +260,15 @@ mod tests {
 
     use super::copy_back_all;
     use crate::files::publish;
+    use crate::git::read::tests::git;
 
     #[test]
     fn a_retry_after_a_copy_stopped_halfway_lands_the_file_at_its_own_path() {
         /// Reads its bytes and then fails, as a full disk stops a copy.
         struct Stops(&'static [u8]);
         impl std::io::Read for Stops {
+            /// Reads what is left into `buffer`; fails once nothing is, and
+            /// returns how many bytes it read.
             fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
                 match self.0.read(buffer)? {
                     0 => Err(std::io::ErrorKind::StorageFull.into()),
@@ -258,7 +284,12 @@ mod tests {
         fs::write(kept.join(".env"), "SECRET=1").unwrap();
         let permissions = fs::metadata(kept.join(".env")).unwrap().permissions();
 
-        let stopped = publish(&mut Stops(b"SEC"), &worktree.join(".env"), permissions);
+        let stopped = publish(
+            &mut Stops(b"SEC"),
+            &worktree.join(".env"),
+            permissions,
+            false,
+        );
         assert!(stopped.is_err());
         assert!(copy_back_all(&kept, &worktree, &[PathBuf::from(".env")]));
 
@@ -385,5 +416,45 @@ mod tests {
         );
         assert_eq!(read(".context/kept-at-archive/alias/y.env"), b"Y=1");
         assert_eq!(read(".context/kept-at-archive/big.bin"), big);
+    }
+
+    #[test]
+    fn a_link_that_differs_by_a_trailing_slash_is_set_aside() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        for dir in [&kept, &worktree] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink("config/", kept.join("linked")).unwrap();
+        std::os::unix::fs::symlink("config", worktree.join("linked")).unwrap();
+
+        assert!(copy_back_all(&kept, &worktree, &[PathBuf::from("linked")]));
+
+        let aside = fs::read_link(worktree.join(".context/kept-at-archive/linked")).unwrap();
+        assert_eq!(aside.as_os_str(), "config/");
+    }
+
+    #[test]
+    fn a_half_copied_file_a_crash_leaves_is_ignored_by_git() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        for dir in [&kept, &worktree] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        git(&worktree, &["init", "--quiet"]);
+        fs::write(kept.join(".env"), "SECRET=1").unwrap();
+        let names = [PathBuf::from(".env")];
+
+        assert!(super::copy_all(&kept, &worktree, &names));
+        assert!(copy_back_all(&kept, &worktree, &names));
+
+        fs::create_dir_all(worktree.join("sub")).unwrap();
+        fs::write(worktree.join("sub/.replacing.0123"), "SECRET=1").unwrap();
+        git(
+            &worktree,
+            &["check-ignore", "--quiet", "sub/.replacing.0123"],
+        );
+        let exclude = fs::read_to_string(worktree.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches(".replacing.").count(), 1);
     }
 }

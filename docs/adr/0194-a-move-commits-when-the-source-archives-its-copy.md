@@ -54,4 +54,6 @@ A Move to an Environment that still holds the Workspace's archived copy used to 
 
 `Commit` now puts the archive's kept files into the applied worktree the way a Restore does, before it records the arrival and before it removes the archive. A file the Move brought at the same path with other bytes stays, and the kept one goes to `.context/kept-at-archive/`. Nothing under `.context/` comes from the archive, because `.context/` travels with the Move. The Project's checkout is copied in afterwards and leaves existing files alone, so a kept file wins over the checkout's.
 
+A copy whose original is removed afterwards reaches the disk: the archive's copy of a worktree, and what a Move back or a Restore puts back from an archive. Each file is synced before its rename, and each folder it wrote into once at the end. A new Workspace and a Child worktree copy from files that stay, and sync nothing. A crash midway can leave a `.replacing.*` file holding part of a secret, so a copy into a worktree first adds that pattern to the repository's `info/exclude`.
+
 If a kept file can't be placed, `Commit` fails, the arrival stays applied and the archive stays whole. Putting the files back records nothing and repeating it changes nothing, so a `Commit` retried after a stop at any point ends the same way.

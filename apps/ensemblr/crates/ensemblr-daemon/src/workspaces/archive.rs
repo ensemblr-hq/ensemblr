@@ -508,13 +508,16 @@ async fn keep(
     let files_dir = directory.join("files");
     let (from, to, list) = (path.clone(), directory.to_owned(), preserved.clone());
     tokio::task::spawn_blocking(move || {
+        let mut unsynced = files::Unsynced::default();
         list.iter().try_for_each(|relative| {
             files::copy_file(
                 &from.join(relative),
                 &to,
                 &Path::new("files").join(relative),
+                Some(&mut unsynced),
             )
-        })
+        })?;
+        unsynced.sync()
     })
     .await
     .map_err(|error| blocking_failed(&error))?

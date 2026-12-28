@@ -118,6 +118,34 @@ fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((git_dir, common_dir))
 }
 
+/// Adds `line` to the `info/exclude` of the repository the worktree at
+/// `folder` belongs to, which every worktree of it shares, unless it is there.
+///
+/// # Errors
+///
+/// `NotFound` for a folder with no git directory, and what reading or writing
+/// the file failed with.
+fn exclude(folder: &Path, line: &str) -> std::io::Result<()> {
+    let (_, common) = git_dirs(folder)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no git directory"))?;
+    let file = common.join("info").join("exclude");
+    let current = std::fs::read_to_string(&file).unwrap_or_default();
+    if current.lines().any(|there| there.trim() == line) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(common.join("info"))?;
+    let separator = if current.is_empty() || current.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)?;
+    std::io::Write::write_all(&mut out, format!("{separator}{line}\n").as_bytes())
+}
+
 /// Whether `path` holds a git checkout: its `.git` leads to a git
 /// directory. A folder git half removed has none, and is `Missing`.
 pub(crate) fn is_worktree(path: &Path) -> bool {
