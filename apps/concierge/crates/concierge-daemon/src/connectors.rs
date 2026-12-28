@@ -513,9 +513,11 @@ pub(crate) fn changed(
     changes.iter().fold(start, ConnectorChoices::changed)
 }
 
-/// Changes what `scope` says about Connectors. A Task's own change goes
-/// through its actor, which stops its `claude`; the rest applies from the
-/// next `claude` a Task starts.
+/// Changes what `scope` says about Connectors: `specs` are the changes,
+/// and `replace` drops what the scope said before. A Task's own change goes
+/// through its actor in `registry`: a narrowing one stops its `claude` at
+/// once, and a widening one waits for the turn at work. The rest applies from
+/// the next `claude` a Task starts.
 ///
 /// # Errors
 ///
