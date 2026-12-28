@@ -57,7 +57,7 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 
 Op `sendFollowUp`. Gate: write. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`, or `reportError` in their place when the report can't be read. A stopped sub-agent of yours resumes with its history, and if its chat tab was closed, the tab opens again first and the answer adds `reopened: true`. Another Orchestrator's sub-agent, or a stopped root (a Concierge Task may resume the stopped root of any tree it reaches, and reopen its closed tab), is refused with `denied-scope`; a closed chat tab that isn't your own sub-agent's answers `not-found`.
+Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`, or `reportError` in their place when the report can't be read. If your queued message is removed before it is sent, the call answers `delivered: "queued"`, `result: "interrupted"`, and a note saying it was removed, without a report. A stopped sub-agent of yours resumes with its history, and if its chat tab was closed, the tab opens again first and the answer adds `reopened: true`. Another Orchestrator's sub-agent, or a stopped root (a Concierge Task may resume the stopped root of any tree it reaches, and reopen its closed tab), is refused with `denied-scope`; a closed chat tab that isn't your own sub-agent's answers `not-found`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -342,11 +342,11 @@ No arguments.
 
 Op `mergeWorktree`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Merges the Child worktree `worktreeId` back into your Workspace's root worktree, then closes its Sessions, stops its terminals and removes its folder and branch. Answers `{commit, filesChanged}`. It changes nothing and answers a refusal when the child's Sessions are still working, its folder has uncommitted changes, it holds nothing the root lacks, the merge conflicts, or the root worktree has uncommitted changes the merge would touch. Only an Orchestrator may call it.
+Merges the Child worktree `worktreeId` back into your Workspace's root worktree, then closes its Sessions, stops its terminals and removes its folder and branch. Removing the Child worktree deletes any files git ignores there, except the shared .context. Copy anything you need first. Answers `{commit, filesChanged}`. It changes nothing and answers a refusal when the child's Sessions are still working, its folder has uncommitted changes, it holds nothing the root lacks, the merge conflicts, or the root worktree has uncommitted changes the merge would touch. Only an Orchestrator may call it.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `worktreeId` | string | yes | The Child worktree to merge back into the root worktree, from `list_worktrees`. |
+| `worktreeId` | string | yes | The Child worktree to merge back into the root worktree, from `list_worktrees`. Removing the Child worktree deletes any files git ignores there, except the shared .context. Copy anything you need first. |
 
 ### `ensemblr_discard_worktree`
 
@@ -571,17 +571,18 @@ Files a Linear issue in `teamId` with a `title` (at most 255 characters) and opt
 
 Op `linearUpdateIssue`. Gate: write. Withheld from sub-agents.
 
-Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_linear_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. Answers `{status, message, issue?}`. Refused while planning.
+Changes a Linear issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed state is refused, and so is a state Ensemblr can't classify. A canceled or duplicate state is refused too, except in a `/factory:maintain explore` run while nobody has started the issue. `duplicateOf` (an issue's id or key) links the original and goes only with such a state; a duplicate state needs it. A refusal applies nothing in the call. Take finished work to In Review. `ensemblr_linear_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. Answers `{status, message, issue?}`. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Linear account, when more than one is connected. |
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
+| `duplicateOf` | string | no | The original issue id or key, only with a canceled or duplicate state. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
 | `parentId` | string | no | The parent issue's id or key; empty detaches the issue from its parent. |
 | `priority` | number | no | 0 (none) to 4 (low). |
-| `stateId` | string | no | A state that isn't completed or canceled. |
+| `stateId` | string | no | An open state, or canceled/duplicate in a factory explore run. |
 | `title` | string | no | The title, at most 255 characters. |
 
 ### `ensemblr_kaneo_list_issues`
@@ -658,18 +659,19 @@ Requires the owning `organization`. Files a Kaneo issue in numbering project `te
 
 Op `kaneoUpdateIssue`. Gate: write. Withheld from sub-agents.
 
-Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed or canceled state is refused, and so is a state Ensemblr can't classify; nothing of the call is applied, and the answer lists the team's states you may use. Take finished work to In Review. `ensemblr_kaneo_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. On an instance without task relations, a call naming `parentId` fails and writes nothing. Answers `{status, message, issue?}`. Refused while planning.
+Requires the owning `organization`. Changes a Kaneo issue (`issueId`): its `stateId`, `assigneeId`, `priority` (0 to 4), `title` (at most 255 characters), `description` (at most 32000) or `parentId`, at least one of them. A completed state is refused, and so is a state Ensemblr can't classify. A canceled or duplicate state is refused too, except in a `/factory:maintain explore` run while nobody has started the issue. `duplicateOf` (an issue's id or key) links the original and goes only with such a state; a duplicate state needs it. A refusal applies nothing in the call. Take finished work to In Review. `ensemblr_kaneo_get_metadata` has the ids. `parentId` (an issue's id or key) makes this issue its sub-issue: naming the parent it has writes nothing, another parent than that or the issue itself is refused, and `""` detaches it. The parent is written after the other fields; if that step fails, the answer says they were applied. On an instance without task relations, a call naming `parentId` fails and writes nothing. Answers `{status, message, issue?}`. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `accountId` | string | no | The Kaneo account, when more than one is connected. |
 | `assigneeId` | string | no | Who it goes to. |
 | `description` | string | no | The issue's text, at most 32000 characters. |
+| `duplicateOf` | string | no | The original issue id or key, only with a canceled or duplicate state. |
 | `issueId` | string | yes | The issue: its id or its key, `ENG-123`. |
 | `organization` | string | yes | Organization owning the ticket ids, by its id or by the slug its issues' URLs carry; required for issue operations. |
 | `parentId` | string | no | The parent issue's id or key; empty detaches the issue from its parent. |
 | `priority` | number | no | 0 (none) to 4 (low). |
-| `stateId` | string | no | A state that isn't completed or canceled. |
+| `stateId` | string | no | An open state, or canceled/duplicate in a factory explore run. |
 | `title` | string | no | The title, at most 255 characters. |
 
 ### `ensemblr_recall_memory`

@@ -360,17 +360,21 @@ On Ensemblr's side the limit is enforced by the token: a Concierge Task's token 
 
 A Task token is a 120-second lease. Concierge renews it while the Task's agent process lives, and releases it when the process stops. An expired or released token is refused and must be minted again. If Ensemblr has none of the Projects a Task links, nothing is minted.
 
+At **Approval required**, you confirm a Task's write in Ensemblr. For a new Workspace, Ensemblr asks in a dialog over whatever you are looking at, even when no Workspace is open. Escape or **Deny** refuses it. For an existing Workspace, open it to answer the card there. You have about two minutes by default. After that, Ensemblr withdraws the question and skips the call. It also withdraws it when the Task's token is released or runs out, as when you stop the Task. Once you allow a call, waiting for the agent's reply has its own time limit.
+
 ### Changing settings from Concierge
 
 A Concierge Task can read and change Ensemblr's general, model, sub-agent, Git, appearance and experimental settings. It can read but not change automatic updates and the read-only tool lists. The default permission mode, the Compute queue, dictation, the Harness programs and your variables are closed to it. Ensemblr has no Concierge settings section: Concierge's own settings decide. Concierge asks you first. After you approve, the Bridge token grants a permit for that one change, which expires after 120 seconds and works once, for exactly the change you approved. Ensemblr then applies it without opening its own prompt.
 
 ### Messages from Ensemblr's agents to Concierge
 
-An agent in Ensemblr can send Concierge a message with `ensemblr_message_concierge`, with a reason: `need_decision`, `blocked`, `brief_wrong`, `progress` or `done`. The Session's timeline shows **Messaging Concierge** and then **Messaged Concierge**. A message reaches the Concierge Task that started the agent's tree. If none did, it reaches the Bridge Task you picked in Concierge's settings, and waits while that Task is busy.
+An agent in Ensemblr can send Concierge a message with `ensemblr_message_concierge`, with a reason: `need_decision`, `blocked`, `brief_wrong`, `progress` or `done`. The Session's timeline shows **Messaging Concierge** and then **Messaged Concierge**. A message reaches the Concierge Task that started the agent's tree or last sent it a follow-up. Ensemblr remembers that Task across restarts, and a review the Task opens is told to report back to it. If there is no such Task, the message goes to the Bridge Task you picked in Concierge's settings. The Bridge Task's Ensemblr Connector has to be on. While it is Off, the Task stays picked and these messages become notifications here. A message waits while its Task is busy, and waiting messages survive a restart or update of Concierge.
 
-If Concierge isn't listening, Ensemblr keeps the message as a notification in its own app instead. When 16 messages already wait for Concierge, the next is refused. By default a Session may send 10 messages, and 3 a minute, each at most 4000 characters.
+Ensemblr also writes to that Concierge Task by itself about an orchestrator the Task started or steered. It says when a turn ends without anyone in the tree having written to the Task: finished, with the start of the last message; failed, with the reason; or stopped. It says once in a turn that the turn waits for your answer, approval or plan review. These messages don't count against the limits below, and one Concierge doesn't take is dropped without a notification.
 
-If Concierge isn't running or the Bridge isn't turned on in Concierge, Ensemblr works as usual, and agents' messages to Concierge become notifications.
+If Concierge isn't listening or doesn't confirm an agent's message in time, Ensemblr keeps it as a notification in its own app. The same happens while Concierge isn't running or the Bridge is off there; everything else in Ensemblr works as usual. When Concierge comes back, a notification that names a Task goes to that Task and clears, unless you opened it first. If the Task is gone, archived or refuses the message, the notification stays unread.
+
+When 16 messages already wait for Concierge, the next is refused. By default a Session may send 10 messages, and 3 a minute, each at most 4000 characters.
 
 ## See also
 

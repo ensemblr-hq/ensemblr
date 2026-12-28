@@ -153,7 +153,7 @@ An Ensemblr Project the user links to a Concierge Project or Task so the Task ca
 _Avoid_: Connected repository, Allowed Project
 
 **Bridge Task**:
-The Task the user picks in Settings' Ensemblr Bridge section to receive messages from Ensemblr's agents when no Concierge Task that started or last steered the sender is known. A message waits while the Task is working.
+The Task the user picks in Settings' Ensemblr Bridge section to receive messages from Ensemblr's agents when no Concierge Task that started or last steered the sender is known. Its Ensemblr Connector has to be on; while it is Off, those messages become notifications in Ensemblr. A message waits while the Task is working.
 _Avoid_: Inbox, Concierge conversation
 
 **Allowed**:

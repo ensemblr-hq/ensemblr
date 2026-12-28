@@ -2,6 +2,8 @@
 
 Amends ADR 0125 on where a Workspace's `[infisical]` link is read, and ADR 0122 on how long a control call's confirmation waits.
 
+> Amended by ADR 0304: a Concierge Task's blocking calls get the confirmation deadline too, and its card ends with its token's lease.
+
 A Workspace's link was read from its worktree's `.ensemblr/settings.toml`, else the worktree's `.infisical.json`, and the file was read again when it changed. The worktree belongs to the Workspace's agents. An agent could write `[infisical] project_id = "<any project>"` there and start a sub-agent; the launch resolved that project with the user's Machine Identity, which is picked without asking when only one matches the site, and put its values in the sub-agent's environment, where `env` prints them. On macOS that skipped the keychain prompt the agent would get if it read the client secret itself.
 
 Under Approval required, a control write waited for the user's Approve or Decline card with no timeout. The server gives a non-blocking op its deadline (`app.agentControl.dispatchTimeoutMs`, 120 s by default), then tells the agent `timeout` and lets the call run on detached. The detached call kept its card, so a late Approve ran it after the agent had been told it timed out and had often called again. Each retry added a card, and approving them all made duplicate Linear issues and comments.

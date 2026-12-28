@@ -106,7 +106,7 @@ Once on, it works at every Access level. Ensemblr's agents run without a sandbox
 
 ## The Ensemblr Bridge
 
-The Ensemblr Bridge is how Concierge supervises repository work in Ensemblr on the same computer. A Task with the Connector on can drive only its Linked Ensemblr Projects. Concierge creates Workspaces there and starts and steers Ensemblr's agents, and it can also review, run a Project's declared scripts and merge pull requests. The Task's Approval mode applies to those calls. Concierge never writes to a Workspace itself: changes go through Ensemblr's agents. For how Ensemblr sees the same link, read the Bridge section of Ensemblr's [integrations guide](../ensemblr/integrations.md).
+The Ensemblr Bridge is how Concierge supervises repository work in Ensemblr on the same computer. A Task with the Connector on can drive only its Linked Ensemblr Projects. Concierge creates Workspaces there and starts and steers Ensemblr's agents, and it can also review, run a Project's declared scripts and merge pull requests. The Task's Approval mode applies to those calls in Concierge. Ensemblr has a confirmation of its own: where its Permission mode is **Approval required**, you choose Allow or Deny in Ensemblr, even if the Task is set to **Never ask**. While Ensemblr waits, the Task says so above the message field. Stopping the Task withdraws the question. Concierge never writes to a Workspace itself: changes go through Ensemblr's agents. For how Ensemblr sees the same link, read the Bridge section of Ensemblr's [integrations guide](../ensemblr/integrations.md).
 
 The Bridge reaches the release build of Ensemblr only. It finds Ensemblr through a control file Ensemblr writes when it starts, so Ensemblr must be running. Concierge and Ensemblr ship together, and their versions must match.
 
@@ -126,6 +126,8 @@ The Bridge shows how Ensemblr is, in Settings and at the top of the Composer men
 | **Ensemblr didn't answer** | Ensemblr is open but didn't reply. |
 | **Ensemblr is blocked to keep it safe** | Concierge refuses to use this Ensemblr. Settings says why. |
 
+Concierge connects again by itself once Ensemblr answers. If Ensemblr restarts during a Task's turn and its tools fail, the Task is told that they come back with its next turn.
+
 ![The Status card reading Ensemblr is blocked to keep it safe, with the reason that other users can read its control file](images/connectors-bridge-blocked.png)
 
 ### Settings, Project and Task controls
@@ -143,6 +145,8 @@ A Project's **Ensemblr** tab has the setting for the Project's Tasks and the Pro
 ### Linked Ensemblr Projects
 
 A Linked Ensemblr Project is an Ensemblr Project you link to a Concierge Project or Task so the Task can drive it. A Task reaches the union of its Project's links and its own. A Run of an Automation takes its Project's links. You can link at most 64 Projects to one Task and its Project together.
+
+Concierge tells the Task which of its linked Projects it can't reach. If the request for access fails, Concierge asks again on the next turn. A Task that moves out of its Project, on this Machine or another, loses that Project's links at once.
 
 To link a Project to every Task in a Concierge Project:
 
@@ -166,13 +170,19 @@ The Composer has an Ensemblr Bridge button, after Attach, drawn as Ensemblr's e.
 
 ![The Ensemblr Bridge menu open over a Task, with the setting, the Project's link and a Task's own link](images/connectors-bridge-button.png)
 
-Click the button to open the menu. **Defaults…** in it opens Settings' Ensemblr Bridge section. The menu shows the Bridge's state, **For this Task** with the setting picker, the warning while the setting is not Off, and the Task's links. A link made by the Task's Project appears as a chip tagged **From the Project** without a remove button: change it in the Project. The search field offers the Projects that aren't linked yet, five at most until you type.
+Click the button to open the menu. **Defaults…** in it opens Settings' Ensemblr Bridge section. The menu shows the Bridge's state, **For this Task** with the setting picker, the warning while the setting is not Off, and the Task's links. A chip tagged **From the Project** has no remove button: change it in the Project. A chip tagged **Task and Project** is linked by both. Its x removes the Task's own link, and the Project's link stays. The search field offers the Projects that aren't linked yet, five at most until you type.
 
 ### Bridge Tasks
 
-Ensemblr's agents can write back to Concierge. A message from an agent goes to the Task that started its Session tree or last sent it a follow-up, when this computer has that Task. A follow-up from a Task makes it the reply target of the tree, so a Task that steers an orchestrator it did not start hears back from it. When no such Task is known, for example after Ensemblr restarts, or that Task is archived or gone, it goes to the Bridge Task.
+Ensemblr's agents can write back to Concierge. A message from an agent goes to the Task that started its Session tree or last sent it a follow-up, when this computer has that Task. A follow-up from a Task makes it the reply target of the tree, so a Task that steers an orchestrator it did not start hears back from it. Ensemblr remembers that Task across its own restarts.
 
-The Bridge Task is a Task you pick in **Settings, then Ensemblr Bridge**, under **Messages**. Open **Messages from Ensemblr go to** and choose a Task, or **None**. A message waits until the Bridge Task is free, then starts its next turn. **None** turns that fallback off. Messages that name their Task still reach it. With **None** and no Task known, Ensemblr keeps the message as an unread notification instead.
+Ensemblr also writes to that Task by itself when a Session the Task started or steered finishes, fails or is stopped without reporting back, and when it waits for your answer, approval or plan review. It doesn't while the Task is itself waiting for that Session's turn.
+
+When no such Task is known, or that Task is archived or gone, a message goes to the Bridge Task. This is a Task you pick in **Settings, then Ensemblr Bridge**, under **Messages**: open **Messages from Ensemblr go to** and choose a Task, or **None**. **None** turns the fallback off. Messages that name their Task still reach it, and with no Task known, Ensemblr keeps the message as an unread notification.
+
+The Bridge Task's Ensemblr Connector has to be on. While it is Off, the Task stays picked, the picker says why it gets nothing, and these messages become notifications in Ensemblr. A Task that a message names gets it even with its Connector Off.
+
+A message waits until its Task is free, then starts that Task's next turn. Waiting messages survive a restart or update of Concierge. Stopping the Task drops them with a notice. A message that became a notification while Concierge was away still reaches its Task when Concierge comes back, unless you opened it in Ensemblr first.
 
 ![A Bridge Task with a message from an Ensemblr agent waiting until the Task is free, and an Ask first request to change Ensemblr's settings](images/connectors-bridge-message.png)
 

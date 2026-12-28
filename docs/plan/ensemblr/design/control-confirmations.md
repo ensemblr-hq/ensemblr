@@ -1,4 +1,4 @@
-# The confirmation card and focus requests (phase 12)
+# The confirmation card, the Task's dialog and focus requests (phase 12)
 
 What the app shows when an agent's control call waits for the user, and
 what it does when an agent asks it to bring something forward. Tokens, type
@@ -6,8 +6,9 @@ and component states are in [`../design-language.md`](../design-language.md)
 (ADR 0119); this note records what phase 12 adds and what the taste review
 changed. The card is in `apps/ensemblr/crates/ensemblr-app/src/ui/control.rs`,
 focus handling in `ui/control/focus.rs`, the state in `state/control.rs`,
-which confirmation a Workspace shows in `model/control.rs`, the words in
-`strings/control.rs` and the scenes in `ui/snapshots/control.rs`.
+the Task's dialog in `ui/control/ask.rs`, which confirmation each shows in
+`model/control.rs`, the words in `strings/control.rs` and the scenes in
+`ui/snapshots/control.rs`.
 
 ## What the card answers
 
@@ -16,8 +17,15 @@ says who asks and for what, why Ensemblr asks, and offers Approve and
 Decline. The card stays until the user answers or the agent's call goes
 away. A call that doesn't block ends just before its `dispatchTimeoutMs`:
 the agent gets `denied-permission` and the card is withdrawn (ADR 0175).
+So does every call of a Concierge Task's own, blocking ones included, and
+its card also goes when the Task's token is released, replaced or runs out
+(ADR 0304). The deadline covers the asking only.
 
 ## Where it shows
+
+A Task's `create_workspace` names no Workspace yet, so it gets a dialog of
+its own (below) instead of a card. Every other confirmation is a card that
+belongs to a Workspace:
 
 - In the composer's place, in the Workspace the call acts in, where the
   approval and question cards sit (DL §4.1). The timeline gives the
@@ -51,6 +59,28 @@ The approval card's shape: `attention_card` (`rounded_xl`, border, surface,
 
 The card answers only by its buttons. Escape never decides (DL §4.3), and a
 card that appears while the user types can't take a stray Enter.
+
+## The Task's dialog
+
+A module dialog (ADR 0266) over the whole Main window, whichever screen is in
+front, also with no Workspace. Nothing under it moves. It is an alert, like
+Discard and Merge Back, 440 wide.
+
+- The title asks the question: "Create a Workspace for Concierge?".
+- One sunken block holds the three facts as label and value in two columns:
+  Task, Project, New Workspace. A long value is cut at two lines, with all of
+  it in the tooltip.
+- Footer: Deny, then Allow.
+- It can appear while the user types, so the first focus is on neither button
+  and Enter or Space there answer nothing. Tab reaches Deny, then Allow.
+  Escape and Deny deny. A click beside it does nothing. The focus and the
+  composer's draft come back when it closes.
+- It waits while another dialog is open. One question at a time, oldest
+  first; the next opens after the answer.
+- When the daemon withdraws the question (the deadline, Stop, an answer from
+  another window) the dialog closes by itself.
+- A failed answer is said in the dialog, which stays open. After a failed
+  Deny it opens again saying so.
 
 ## Focus requests
 
@@ -105,8 +135,8 @@ design language measured.
 
 `confirm-control-write`, `confirm-peer`, `confirm-frontier`,
 `confirm-terminal` (a Workspace's
-terminal asks) and `confirm-other-tab` (another tab's confirmation over the
-tab in front), each at the five sizes, light and dark, Linux and Mac
+terminal asks), `confirm-other-tab` (another tab's confirmation over the
+tab in front) and `confirm-create-workspace-*` (the Task's dialog), each at the five sizes, light and dark, Linux and Mac
 chrome. Each renders twice the same.
 
 ## Open
