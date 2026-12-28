@@ -308,7 +308,8 @@ fn reach(level: AccessLevel, mode: ApprovalMode, harness: Harness) -> String {
             )
         }
         AccessLevel::FolderAccess => {
-            "A contained shell, the Task's Folders, and the network through an allowlist.".to_owned()
+            "A contained shell, the Task's Folders, and the network through an allowlist."
+                .to_owned()
         }
         AccessLevel::HomeAccess => {
             "The home directory except secrets, a contained shell, and open network.".to_owned()
