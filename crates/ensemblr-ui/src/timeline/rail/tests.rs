@@ -189,6 +189,8 @@ struct History {
 const ROW: f32 = 100.;
 
 impl Render for History {
+    /// The history at its scroll offset, with the rail beside it; `cx`
+    /// reads the rail.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let probe = self.rail.read(cx).probe();
         div()

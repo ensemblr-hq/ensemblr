@@ -351,6 +351,8 @@ impl TimelineView {
 }
 
 impl Render for TimelineView {
+    /// The transcript in `cx`: its lines, the prompt rail, and Jump to latest
+    /// when the view has left the bottom.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
         self.keep_time(cx);
