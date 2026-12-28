@@ -396,6 +396,20 @@ async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
     );
 }
 
+/// Concierge's build turns on `serde_json`'s `preserve_order`, as this
+/// crate's tests do, so a key added last must still be hashed in its place.
+#[test]
+fn the_trust_hash_does_not_depend_on_the_order_the_keys_were_added_in() {
+    let handler = json!({
+        "type": "command", "timeout": 86_400, "command": "/usr/bin/true",
+        "async": false, "onFailure": "block",
+    });
+    assert_eq!(
+        trust_hash(&handler),
+        "sha256:ce73fc0bf76fe8670aec57c62dbbba778d52489c41528de65172b04f2e7d3f9e"
+    );
+}
+
 #[test]
 fn only_an_enabled_trusted_hook_under_its_key_counts() {
     let listed = |key: &str, enabled: bool, trust: &str, matcher: &str| {

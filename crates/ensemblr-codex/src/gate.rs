@@ -297,12 +297,29 @@ fn answer_line(decision: &PermissionDecision, token: &str) -> String {
     }
 }
 
+/// `value` with every object's keys in order. `serde_json`'s map keeps the
+/// order they were added in once any crate of the build turns on
+/// `preserve_order`, as Concierge's sandbox does.
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            keys.into_iter()
+                .map(|key| (key.clone(), sorted(&map[key])))
+                .collect::<Map<_, _>>()
+                .into()
+        }
+        Value::Array(items) => items.iter().map(sorted).collect(),
+        other => other.clone(),
+    }
+}
+
 /// Codex's trust hash of the hook: SHA-256 of its definition as JSON with
 /// sorted keys (`codex-rs/hooks`' `hook_hash`, Codex 0.167).
 fn trust_hash(handler: &Value) -> String {
-    // serde_json's map sorts its keys, so this is Codex's canonical form.
     let identity = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": MATCHER});
-    let digest = Sha256::digest(identity.to_string().as_bytes());
+    let digest = Sha256::digest(sorted(&identity).to_string().as_bytes());
     digest
         .iter()
         .fold(String::from("sha256:"), |mut hash, byte| {
