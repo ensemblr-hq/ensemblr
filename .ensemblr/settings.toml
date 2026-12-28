@@ -100,7 +100,7 @@ prompt = "/factory:maintain implement"
 # this one's. Pickup skips a Linear issue outside them.
 [linear]
 teams = ["PS"]
-projects = ["Ensemblr", "Concierge"]
+projects = ["Ensemblr & Concierge"]
 
 [infisical]
 project_id = "a79a0de4-2054-4c44-8814-742f5ae80894"
