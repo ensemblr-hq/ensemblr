@@ -982,3 +982,123 @@ async fn planning_requires_a_connected_tool_and_recovers_in_the_same_session() {
     assert_eq!(sends(&journal), before + 1);
     shared.close();
 }
+
+/// A refused first planning message is durable, held, and retryable once in its Session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_first_plan_message_is_kept_in_the_held_queue() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::SessionState;
+    for stop_first in [false, true] {
+        let (fixture, feed, journal) = session_with_script(
+            r#"{"step":"pause","ms":60000}"#,
+            SessionModes {
+                plan: true,
+                ..SessionModes::OFF
+            },
+        )
+        .await;
+        let shared = &fixture.shared;
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("keep the first plan prompt");
+        if stop_first {
+            crate::sessions::edit::interrupt(shared, feed.id())
+                .await
+                .unwrap();
+        }
+        journal.disconnect_plan_tool(true);
+        let result = open::send(
+            shared,
+            feed.id(),
+            message.clone(),
+            (SendHow::Auto, Some(id)),
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(
+            followup::queued_message(shared, feed.id(), id, false).unwrap(),
+            Some(message.clone())
+        );
+        assert!(feed.detail().queue[0].parked);
+        assert_eq!(feed.summary().state, SessionState::Idle);
+        assert_eq!(sends(&journal), 0);
+        journal.disconnect_plan_tool(false);
+        open::send(shared, feed.id(), message, (SendHow::Auto, Some(id)))
+            .await
+            .unwrap();
+        assert!(
+            followup::queued_message(shared, feed.id(), id, false)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(sends(&journal), 1);
+        shared.close();
+    }
+}
+
+/// Refusing a queued planning turn keeps it held so future drains do not retry it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_queued_plan_message_is_parked_without_an_automatic_retry() {
+    let (fixture, feed, journal) = session_with_script(
+        r#"{"step":"pause","ms":60000}"#,
+        SessionModes {
+            plan: true,
+            ..SessionModes::OFF
+        },
+    )
+    .await;
+    let shared = &fixture.shared;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message::text("keep the queued planning prompt");
+    followup::push(shared, feed.id(), &message, Some(id)).unwrap();
+    followup::publish(shared, &feed);
+    journal.disconnect_plan_tool(true);
+    assert!(followup::send_now(shared, feed.id(), id).await.is_err());
+    assert_eq!(
+        followup::queued_message(shared, feed.id(), id, false).unwrap(),
+        Some(message)
+    );
+    assert!(feed.detail().queue[0].parked);
+    let queries = journal.plan_queries();
+    let commands = shared.sessions.commands(feed.id()).unwrap();
+    commands.send(Command::Drain).await.unwrap();
+    let (done, marked) = oneshot::channel();
+    commands.send(Command::MarkRead { done }).await.unwrap();
+    marked.await.unwrap().unwrap();
+    assert_eq!(journal.plan_queries(), queries);
+    assert_eq!(sends(&journal), 0);
+    shared.close();
+}
+
+/// Stop waits behind an unanswered readiness check, then finishes at its ten-second bound.
+#[tokio::test(start_paused = true)]
+async fn stop_after_an_unanswered_plan_check_finishes_at_the_readiness_deadline() {
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let commands = shared.sessions.commands(session).unwrap();
+    let capacity = commands.capacity();
+    let queries = journal.plan_queries();
+    journal.silence_plan_tool(true);
+    let (done, checked) = oneshot::channel();
+    commands
+        .send(Command::CheckPlanTool { done })
+        .await
+        .unwrap();
+    while journal.plan_queries() == queries || commands.capacity() != capacity {
+        tokio::task::yield_now().await;
+    }
+    let stop = tokio::spawn({
+        let shared = std::sync::Arc::clone(shared);
+        async move { crate::sessions::edit::interrupt(&shared, session).await }
+    });
+    while commands.capacity() == capacity {
+        tokio::task::yield_now().await;
+    }
+    assert!(!stop.is_finished());
+    tokio::time::advance(Duration::from_secs(9)).await;
+    assert!(!stop.is_finished());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(checked.await.unwrap().is_err());
+    stop.await.unwrap().unwrap();
+    shared.close();
+}

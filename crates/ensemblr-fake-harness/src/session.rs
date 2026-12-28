@@ -453,19 +453,17 @@ impl Session for FakeSession {
 
     /// Requests the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
-        let disconnected = self
-            .config
-            .journal
-            .as_ref()
-            .is_some_and(crate::FakeJournal::plan_disconnected);
+        let state = self.config.journal.as_ref().map_or(
+            Some(ensemblr_harness::McpServerState::Connected),
+            crate::FakeJournal::plan_report,
+        );
+        let Some(state) = state else {
+            return Ok(Box::pin(pending()));
+        };
         Ok(Box::pin(ready(Ok(vec![
             ensemblr_harness::McpServerStatus {
                 name: "ensemblr".to_owned(),
-                state: if disconnected {
-                    ensemblr_harness::McpServerState::Failed
-                } else {
-                    ensemblr_harness::McpServerState::Connected
-                },
+                state,
                 error: None,
                 error_code: None,
                 scope: None,

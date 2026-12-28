@@ -275,7 +275,7 @@ pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
     if !connected_within(asked, READY_WAIT).await {
         tracing::warn!(
             harness = harness.word(),
-            "the Harness didn't connect to the control server in time; the message goes anyway"
+            "the Harness is not connected to the control server; the message goes anyway"
         );
     }
 }
@@ -293,18 +293,7 @@ pub(crate) async fn check_plan_tool(
     let connected = if harness == HarnessId::Pi {
         stage::pi_ready(shared, id)
     } else {
-        match session.request_mcp_status() {
-            Ok(pending) => tokio::time::timeout(READY_WAIT, pending)
-                .await
-                .is_ok_and(|reply| {
-                    reply.is_ok_and(|servers| {
-                        servers.iter().any(|server| {
-                            server.name == SERVER && server.state == McpServerState::Connected
-                        })
-                    })
-                }),
-            Err(_) => false,
-        }
+        connected_within(|| session.request_mcp_status().ok(), READY_WAIT).await
     };
     if connected {
         Ok(())
@@ -316,26 +305,32 @@ pub(crate) async fn check_plan_tool(
 }
 
 /// Asks through `ask` every [`READY_POLL`] until the answer has the
-/// control server connected, or `ask` has nothing to ask (the process
-/// went), for at most `within`; whether it connected in time.
+/// control server connected, for at most `within`. Returns false immediately
+/// for a missing server, terminal state or failed request; only Pending is retried.
 async fn connected_within(
     mut ask: impl FnMut() -> Option<PendingMcpStatus>,
     within: Duration,
 ) -> bool {
     let waiting = async {
-        while let Some(pending) = ask() {
-            let connected = pending.await.is_ok_and(|servers| {
-                servers.iter().any(|server| {
-                    server.name == SERVER && server.state == McpServerState::Connected
-                })
-            });
-            if connected {
-                return;
+        loop {
+            let Some(pending) = ask() else {
+                return false;
+            };
+            let Ok(servers) = pending.await else {
+                return false;
+            };
+            match servers
+                .iter()
+                .find(|server| server.name == SERVER)
+                .map(|server| &server.state)
+            {
+                Some(McpServerState::Connected) => return true,
+                Some(McpServerState::Pending) => tokio::time::sleep(READY_POLL).await,
+                _ => return false,
             }
-            tokio::time::sleep(READY_POLL).await;
         }
     };
-    tokio::time::timeout(within, waiting).await.is_ok()
+    tokio::time::timeout(within, waiting).await.unwrap_or(false)
 }
 
 #[cfg(test)]
