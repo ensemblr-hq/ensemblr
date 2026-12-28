@@ -92,7 +92,7 @@ pub(crate) async fn enter(
         })?,
         None => Config::default(),
     };
-    make_transcripts(&places).await?;
+    make_transcripts(level, &places).await?;
     claim_places(&places)
         .await
         .map_err(|error| format!("Couldn't prepare this Task's files. ({error})"))?;
@@ -145,22 +145,28 @@ async fn claim_places(places: &Places) -> std::io::Result<()> {
 /// Makes the directory a Claude Code Task's `claude` writes its transcript
 /// in, in the home `CLAUDE_CONFIG_DIR` moved or else in `~/.claude`, readable
 /// by the user alone. `claude` would make it on its first write; the sandbox
-/// only shows it writable if it's already there. A link in its place is
-/// refused, and so is an entry that leads out of that home. A Task on another
-/// Harness gets none. The error is a message for the user.
-async fn make_transcripts(places: &Places) -> Result<(), String> {
+/// only shows it writable if it's already there. Below Full access, by
+/// `level`, a link in its place is refused, and so is an entry that leads out
+/// of that home; the sandbox of Full access has no rule for the directory, so
+/// links are followed there. `places` names the Task's home and Harness. A
+/// Task on another Harness gets none. The error is a message for the user.
+async fn make_transcripts(level: AccessLevel, places: &Places) -> Result<(), String> {
     if places.harness != Harness::ClaudeCode {
         return Ok(());
     }
-    crate::layout::refuse_link(&places.transcripts()).map_err(|error| {
-        format!("Couldn't make Claude Code's directory for this conversation. ({error})")
-    })?;
-    let transcripts = places.checked_transcripts().map_err(|error| {
-        format!(
-            "Couldn't prepare this Task's files. ({}: {error})",
-            places.transcripts().display()
-        )
-    })?;
+    let transcripts = if level == AccessLevel::FullAccess {
+        places.transcripts()
+    } else {
+        crate::layout::refuse_link(&places.transcripts()).map_err(|error| {
+            format!("Couldn't make Claude Code's directory for this conversation. ({error})")
+        })?;
+        places.checked_transcripts().map_err(|error| {
+            format!(
+                "Couldn't prepare this Task's files. ({}: {error})",
+                places.transcripts().display()
+            )
+        })?
+    };
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -248,7 +254,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use concierge_core::Harness;
+    use concierge_core::{AccessLevel, Harness};
     use ensemblr_sandbox::Places;
 
     use super::{claim_configuration, make_transcripts};
@@ -286,7 +292,9 @@ mod tests {
         let home = tempfile::tempdir().expect("a temporary directory");
         let places = places(home.path(), Harness::ClaudeCode);
 
-        make_transcripts(&places).await.expect("made");
+        make_transcripts(AccessLevel::Sandboxed, &places)
+            .await
+            .expect("made");
 
         let transcripts = places.transcripts();
         assert!(transcripts.starts_with(home.path().join("moved/projects")));
@@ -330,7 +338,7 @@ mod tests {
     async fn a_codex_task_gets_no_claude_code_transcript_directory() {
         let home = tempfile::tempdir().expect("a temporary directory");
 
-        make_transcripts(&places(home.path(), Harness::Codex))
+        make_transcripts(AccessLevel::Sandboxed, &places(home.path(), Harness::Codex))
             .await
             .expect("nothing to make");
 
@@ -345,7 +353,9 @@ mod tests {
         let entry = places.transcripts();
         std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(home.path(), &entry).unwrap();
-        let error = make_transcripts(&places).await.unwrap_err();
+        let error = make_transcripts(AccessLevel::Sandboxed, &places)
+            .await
+            .unwrap_err();
         assert!(error.contains(&entry.display().to_string()), "{error}");
     }
 
@@ -365,7 +375,9 @@ mod tests {
             session: Some("session".to_owned()),
             ..current
         };
-        let error = make_transcripts(&current).await.unwrap_err();
+        let error = make_transcripts(AccessLevel::Sandboxed, &current)
+            .await
+            .unwrap_err();
         assert!(error.contains(&entry.display().to_string()), "{error}");
         assert!(!current.transcripts().exists());
     }
@@ -377,8 +389,26 @@ mod tests {
         let entry = places.transcripts();
         std::fs::create_dir_all(home.path().join("moved")).unwrap();
         std::os::unix::fs::symlink(home.path(), home.path().join("moved/projects")).unwrap();
-        let error = make_transcripts(&places).await.unwrap_err();
+        let error = make_transcripts(AccessLevel::Sandboxed, &places)
+            .await
+            .unwrap_err();
         assert!(error.contains(&entry.display().to_string()), "{error}");
         assert!(!entry.exists());
+    }
+
+    #[tokio::test]
+    async fn transcript_preparation_at_full_access_follows_a_linked_entry() {
+        let home = tempfile::tempdir().unwrap();
+        let synced = tempfile::tempdir().unwrap();
+        let places = places(home.path(), Harness::ClaudeCode);
+        let entry = places.transcripts();
+        std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(synced.path(), &entry).unwrap();
+
+        make_transcripts(AccessLevel::FullAccess, &places)
+            .await
+            .expect("followed");
+
+        assert!(entry.is_symlink());
     }
 }

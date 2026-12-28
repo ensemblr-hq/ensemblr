@@ -10,7 +10,7 @@ Applies to Concierge. Extends [ADR 0018](0018-a-sandbox-shows-what-its-level-rea
 
 - `.claude.json` and `.config.json` inside a home are configuration, since Claude Code reads MCP servers, which are commands, from either. This also protects `~/.claude/.config.json` for users who moved nothing.
 - A value that is relative or empty, that is the home directory or holds it, or that resolves at or below a startup or secret place changes nothing. Harness homes may still overlap each other.
-- A link is followed: the rules go on its target, and the link itself can't be replaced.
+- A link is followed: the rules go on its target, and the link itself can't be replaced. A home, moved or not and on any Harness, that is a link into a secret or a startup place gets no rules, so it isn't shown.
 - The daemon reads the variable from the login shell. When that gives none, it reads its own environment, which Claude Code inherits. It makes the working directory's entry in the moved home before the sandbox starts. Preparation refuses a transcript entry that is a link or resolves outside its Claude home, naming the path. Such entries grant nothing, including for earlier working directories; macOS pins writable entries inside the fresh transcript state.
 - When the home holds autostart entries, user services or shell configuration, as `~/.config` does, those stay read-only. The same goes for a moved Codex home.
 

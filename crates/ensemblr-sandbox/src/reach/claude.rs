@@ -12,7 +12,8 @@ use crate::lists::{
 use crate::places::{Places, checked_transcript, is_session_id, moved, projects_entry_in};
 
 impl Builder {
-    /// Claude Code's own state is writable, its configuration read-only.
+    /// Claude Code's own state, for the Task in `places`, is writable, its
+    /// configuration read-only.
     /// What other sessions left, or what Claude Code reads back in sessions
     /// outside the sandbox, the sandbox gets fresh. Its login state comes in
     /// with the rest, from where it lies; the daemon never opens it.
@@ -21,7 +22,8 @@ impl Builder {
     /// unsandboxed `claude` without the variable still loads it. Call it
     /// after the secrets, since Harness homes such as `~/.codex` may be
     /// shared; other startup and secret destinations are ignored. A home that
-    /// is a link into what is hidden gets no rules, so it isn't shown.
+    /// is a link into what is hidden or into a startup place gets no rules,
+    /// also none for a Harness it shares a home with, so it isn't shown.
     pub(super) fn claude_state(&mut self, places: &Places) {
         let default = self.home.join(CLAUDE_HOME);
         self.cover(&self.home.join(".claude.json"), Show::Read);
@@ -31,7 +33,10 @@ impl Builder {
                 self.claude_rules(home, places);
             }
         }
-        self.guard_shared(&self.claude_home(places), places);
+        let own = self.claude_home(places);
+        if !self.home_leads_into_hidden(&own, CLAUDE_HOME, places) {
+            self.guard_shared(&own, places);
+        }
     }
 
     /// The rules of one Claude Code home, `claude`.
