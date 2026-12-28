@@ -172,7 +172,7 @@ To switch a Grant on for every new Task, use **Grants** under **Defaults for new
 
 ### Browser control
 
-**Browser control** lets Claude use your real, logged-in browser. It works in Claude Code Tasks only. In a Codex or Pi Task its row is greyed out and says "Needs Claude Code.", and `concierge` refuses to switch it on. A new Codex or Pi Task starts without it even when it is a default Grant, and the default stays set. A Task that moves to Codex or Pi before its first message loses it, and moving back doesn't switch it on again. It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
+**Browser control** lets Claude use your real, logged-in browser. It works in Claude Code Tasks only. In a Codex or Pi Task its row is greyed out and says "Needs Claude Code.", and `concierge` refuses to switch it on. A new Codex or Pi Task starts without it even when it is a default Grant, and the default stays set. A Task that moves to Codex or Pi before its first message loses it, and moving back doesn't switch it on again. A Collaborator's own Browser control stays switched on through such a move: it does nothing on Codex or Pi, and works again if the owner moves the Task back. It needs Folder access or higher, so it is off at Sandboxed. Concierge starts Claude Code with its Chrome integration turned on for the Task, and at Folder access it adds the host of Claude's Chrome bridge to the network allowlist. Home access and Full access already have an open network.
 
 ### Computer use
 

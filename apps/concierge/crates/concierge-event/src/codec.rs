@@ -577,18 +577,6 @@ impl StoredTask {
 }
 
 impl StoredAccess {
-    /// This access without the Grants a Task on `harness` can't use. The
-    /// level and the other Grants stay as written.
-    #[must_use]
-    pub fn working_on(self, harness: Harness) -> Self {
-        Self {
-            browser_control: self.browser_control && Grant::BrowserControl.works_on(harness),
-            computer_use: self.computer_use && Grant::ComputerUse.works_on(harness),
-            ..self
-        }
-    }
-
-    /// The stored form of `access`.
     fn from_access(access: Access) -> Self {
         Self {
             level: match access.level() {

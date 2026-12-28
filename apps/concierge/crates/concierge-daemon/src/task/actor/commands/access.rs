@@ -145,7 +145,11 @@ impl Actor {
     }
 
     /// Records the Access level and Grants of `task` as they now are.
-    async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the store can't be written.
+    pub(in super::super) async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
         self.record(vec![
             TaskEvent::AccessChanged {
                 task: task.id(),
