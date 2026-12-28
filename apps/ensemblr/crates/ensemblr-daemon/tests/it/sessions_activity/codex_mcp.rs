@@ -108,7 +108,12 @@ async fn codex_mcp_hook_records_one_refusal_in_plan_mode_and_read_only() {
             "mcp__codex_apps__github__get_issue",
             "mcp__codex_apps__github__get_issue",
         ),
-        (true, PermissionMode::ApprovalRequired, look_alike, look_alike),
+        (
+            true,
+            PermissionMode::ApprovalRequired,
+            look_alike,
+            look_alike,
+        ),
         (
             false,
             PermissionMode::ReadOnly,
