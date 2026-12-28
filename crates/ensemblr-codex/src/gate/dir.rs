@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use nix::sys::stat::Mode;
 use rustix::fd::OwnedFd;
-use rustix::fs::{AtFlags, CWD, Dir, Mode as FileMode, OFlags, openat, unlinkat};
+use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode as FileMode, OFlags, openat, statat, unlinkat};
 use tokio::net::unix::pipe;
 
 /// The FIFO the script posts each call's directory to.
@@ -130,6 +130,17 @@ impl RelayDir {
             name: name.to_owned(),
             handle,
         })
+    }
+
+    /// Removes the answer FIFO of the call `name` without opening a file,
+    /// which tells its script to stop waiting and refuse the call. A `name`
+    /// that is no directory of this one is left alone.
+    pub(super) fn abandon(&self, name: &str) {
+        let is_directory = statat(&self.root, name, AtFlags::SYMLINK_NOFOLLOW)
+            .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::Directory);
+        if is_directory {
+            unlink(&self.root, &format!("{name}/{ANSWER}"), AtFlags::empty());
+        }
     }
 
     /// Removes the queue, every call and the directory itself, as far as they

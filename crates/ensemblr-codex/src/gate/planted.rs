@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use ensemblr_harness::PermissionDecision;
 use nix::sys::stat::Mode;
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
 use tokio::time::timeout;
 
 use super::dir::{ANSWER, MAX_REQUEST, QUEUE, REQUEST};
 use super::tests::{WAIT, bash_call, next_request, run_hook};
-use super::{MAX_OPEN_CALLS, Relay};
+use super::{MAX_OPEN_CALLS, Relay, open_call};
 
 /// A token of the shape the script draws.
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -267,4 +268,28 @@ async fn a_call_too_big_to_hold_beside_the_others_is_refused() {
     let answer = answer_of(&calls[2]).await;
 
     assert!(answer.starts_with("deny"), "{answer}");
+}
+
+/// Takes away every file the process could open, so it counts on a process of
+/// its own, which nextest gives each test.
+#[tokio::test]
+async fn a_call_no_file_can_be_opened_for_loses_its_answer_fifo() {
+    let (relay, _state, _outside) = relay();
+    let call = call_directory(&relay, "c.full");
+    let before = getrlimit(Resource::Nofile);
+    let none_left = Rlimit {
+        current: Some(3),
+        ..before.clone()
+    };
+    setrlimit(Resource::Nofile, none_left).unwrap();
+
+    let opened = timeout(
+        WAIT,
+        open_call(&relay.directory, "c.full", Duration::from_millis(50)),
+    )
+    .await;
+    setrlimit(Resource::Nofile, before).unwrap();
+
+    assert!(opened.unwrap().is_none());
+    assert!(!call.join(ANSWER).exists());
 }

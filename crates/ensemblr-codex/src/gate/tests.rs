@@ -53,6 +53,8 @@ pub(super) fn bash_call(command: &str) -> serde_json::Value {
     })
 }
 
+/// The next call `relay` puts to the gate. Fails the test on any other event,
+/// or when none comes.
 pub(super) async fn next_request(relay: &mut Relay) -> ensemblr_harness::PermissionRequest {
     match timeout(WAIT, relay.next_event()).await.unwrap() {
         Event::ToolGate(request) => request,
@@ -313,9 +315,9 @@ async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
 /// A writer's nonblocking open succeeds only once the script's `cat` has the
 /// FIFO open, and held, it leaves that `cat` blocked in its read.
 #[tokio::test]
-async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadline() {
+async fn a_hook_call_whose_answer_fifo_is_removed_is_blocked_long_before_its_deadline() {
     let mut relay = open();
-    let command = relay.command_with(Duration::from_secs(1));
+    let command = relay.command_with(Duration::from_hours(1));
     let hook = run_command(&command, &bash_call("touch x")).await;
     let _unanswered = next_request(&mut relay).await;
     let fifo = relay

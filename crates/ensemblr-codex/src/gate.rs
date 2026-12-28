@@ -17,7 +17,8 @@
 //!    present the raw names for approval.
 //! 3. The script exits 0 on `allow <token>`. Anything else blocks the call:
 //!    exit 2 with the reason on stderr for a deny, for any other answer, and
-//!    when none comes by [`SCRIPT_DEADLINE`]. A deny is never printed on
+//!    when none comes by [`SCRIPT_DEADLINE`], or once the session takes `a`
+//!    away, which it does when it can't answer. A deny is never printed on
 //!    stdout, where a shell profile's own output would stop Codex reading it.
 //!
 //! The commands Codex runs can reach the directory, as they run unsandboxed
@@ -112,7 +113,7 @@ const TOKEN_LEN: usize = 32;
 /// pid at the deadline, so it ends even with `a` gone while it waits to
 /// open it. Its trap stops its `sleep` once answered. The script's
 /// `fail` function writes the blocking reason Codex expects on stderr.
-const SCRIPT: &str = r#"fail() { echo "This call could not be checked, so it did not run." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "deny $t "*) printf "%s\n" "${a#"deny $t "}" >&2; exit 2 ;; esac; fail"#;
+const SCRIPT: &str = r#"fail() { echo "This call could not be checked, so it did not run." >&2; exit 2; }; d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || fail; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || fail; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || fail; a=$(cat "$c/a" & p=$!; (n=0; while [ $n -lt "$2" ] && [ -p "$c/a" ]; do sleep 1; n=$((n+1)); done; sleep 1; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "deny $t "*) printf "%s\n" "${a#"deny $t "}" >&2; exit 2 ;; esac; fail"#;
 
 /// One session's end of the hook.
 #[derive(Debug)]
@@ -380,7 +381,7 @@ async fn read_queue(
         let Some(place) = places.take(&name).await else {
             continue;
         };
-        let Some(call) = open_call(&directory, &name).await else {
+        let Some(call) = open_call(&directory, &name, ANSWER_WAIT).await else {
             continue;
         };
         match read_call(call, token, place).await {
@@ -404,14 +405,21 @@ async fn read_queue(
 }
 
 /// Opens the call directory `name` of `directory`, waiting out a moment with
-/// no file left to open. Returns `None` when there is no such call.
-async fn open_call(directory: &Arc<RelayDir>, name: &str) -> Option<CallDir> {
+/// no file left to open, but no longer than `give_up`. Returns `None` when
+/// there is no such call or it can't be opened, and takes its answer FIFO
+/// away then, so the script refuses the call rather than waiting out its
+/// deadline.
+async fn open_call(directory: &Arc<RelayDir>, name: &str, give_up: Duration) -> Option<CallDir> {
+    let deadline = Instant::now() + give_up;
     loop {
         match directory.call(name) {
             Ok(call) => return Some(call),
-            Err(error) if out_of_files(&error) => time::sleep(OUT_OF_FILES_WAIT).await,
+            Err(error) if out_of_files(&error) && Instant::now() < deadline => {
+                time::sleep(OUT_OF_FILES_WAIT).await;
+            }
             Err(error) => {
-                tracing::warn!(%error, "skipping a gate call with no directory of its own");
+                tracing::warn!(%error, "refusing a gate call whose directory can't be opened");
+                directory.abandon(name);
                 return None;
             }
         }
