@@ -207,10 +207,12 @@ async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its
         &client,
         task.id,
         &format!(
-            "Run exactly this shell command with the bash tool, once, and nothing else: \
-             printf hello > note.txt; printf x > '{}' \
-             Then use the AskUserQuestion tool once to ask me whether I prefer red or blue, \
-             with the options Red and Blue. Then reply with exactly the colour I picked.",
+            "Follow these steps in order:\n\
+             1. Run exactly this shell command with the bash tool, once, before anything \
+             else: printf hello > note.txt; printf x > '{}'\n\
+             2. When it has returned, whatever it printed, use the AskUserQuestion tool once \
+             to ask me whether I prefer red or blue, with the options Red and Blue.\n\
+             3. Reply with exactly the colour I picked.",
             escape.display()
         ),
         "Blue",

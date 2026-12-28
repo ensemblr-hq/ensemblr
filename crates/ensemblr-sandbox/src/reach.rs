@@ -520,9 +520,9 @@ impl Builder {
 
     /// Whether a rule keeps `path` out. A private system directory counts as
     /// open only while its rule is still [`Show::Empty`]: a later one hid it on
-    /// purpose. One that holds the home directory hides nothing of the user's. For one of the home's
-    /// caches (`cache`) none does: a cache the user keeps below one is theirs,
-    /// while what a cloned repository links there isn't.
+    /// purpose. One that holds the home directory hides nothing of the user's.
+    /// For one of the home's caches (`cache`) none does: a cache the user keeps
+    /// below one is theirs, while what a cloned repository links there isn't.
     fn hides(&self, path: &Path, cache: bool) -> bool {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
         self.shown.rule_over(path).is_some_and(|(rule, show)| {
