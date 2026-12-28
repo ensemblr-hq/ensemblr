@@ -7,9 +7,9 @@ use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::EntryKind;
 use gpui::Context;
 
-use super::SessionTimeline;
+use super::{SessionTimeline, Settled};
 use crate::model::chat::ToolCalls;
-use crate::model::chat::echo::Echo;
+use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 
 impl SessionTimeline {
@@ -61,7 +61,9 @@ impl SessionTimeline {
         if sent {
             self.jump_to_latest(cx);
         }
+        self.hand_over();
         self.settle();
+        self.report(cx);
         cx.notify();
     }
 
@@ -73,6 +75,35 @@ impl SessionTimeline {
             if !self.listed.contains(&id) {
                 self.listed.push(id);
             }
+        }
+        self.hand_over();
+    }
+
+    /// Lets go of each echo whose message the queue's row has, saying why it
+    /// waits: one the daemon's refusal says somebody has, and a failed one the
+    /// queue lists, whose answer was lost. The latter waits like any queued
+    /// message unless its row is held, and then nothing is said.
+    fn hand_over(&mut self) {
+        let queue = self.detail.iter().flat_map(|detail| &detail.queue);
+        let rows: Vec<_> = queue.map(|row| (row.prompt_id, row.parked)).collect();
+        let settled = &mut self.settled;
+        self.echoes.retain(|echo| {
+            let row = rows.iter().find(|(id, _)| *id == Some(echo.prompt_id));
+            let said = match (&echo.state, row) {
+                (EchoState::Held(why), _) | (EchoState::Failed(why), Some((_, true))) => Some(why),
+                (EchoState::Failed(_), Some((_, false))) => None,
+                _ => return true,
+            };
+            settled.gone.push(echo.id);
+            settled.said.extend(said.cloned());
+            false
+        });
+    }
+
+    /// Tells `AppState` what became of the echoes, through `cx`.
+    pub(super) fn report(&mut self, cx: &mut Context<'_, Self>) {
+        if self.settled != Settled::default() {
+            cx.emit(std::mem::take(&mut self.settled));
         }
     }
 

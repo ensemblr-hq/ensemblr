@@ -46,14 +46,14 @@ impl MainWindow {
     }
 
     /// Opens the invite in `window`, through `cx`, if the user is still to be
-    /// asked, an earlier run finished the wizard, and no dialog, Settings,
-    /// wizard or cutover review is up.
+    /// asked, an earlier run finished the wizard, and no dialog, Settings
+    /// or wizard is up.
     fn invite_to_star(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.layout.read(cx).star_invite_due()
             || !Prefs::get(cx).is_some_and(|prefs| prefs.onboarding.read(cx).done_before_this_run())
             || self.app.read(cx).view().covers_window()
             || window.root::<Root>().flatten().is_none()
-            || crate::ui::cutover::dialog_open(window, cx)
+            || super::dialog_open(window, cx)
         {
             return;
         }

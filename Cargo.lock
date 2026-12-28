@@ -3104,6 +3104,7 @@ name = "ensemblr-sandbox"
 version = "0.3.5"
 dependencies = [
  "ensemblr-base",
+ "ensemblr-pi",
  "getrandom 0.4.3",
  "libc",
  "rustix",

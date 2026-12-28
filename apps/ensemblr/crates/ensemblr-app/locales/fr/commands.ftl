@@ -202,9 +202,6 @@ commands-reason-not-on-board = Disponible sur le tableau.
 commands-reason-no-sidebar = Cette vue n'a pas de barre latérale.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Seule une copie installée d’Ensemblr peut effectuer cette opération.
-
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Tous les environnements sont connectés.
 
 # Why the command is disabled, for its tooltip and the palette.
@@ -269,9 +266,6 @@ commands-activity-resume = Reprendre l'objectif
 
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = Arrêter l'installation et la connexion
-
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Passer depuis Ensemblr 0.2…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = Nouvelle discussion dans un worktree enfant…

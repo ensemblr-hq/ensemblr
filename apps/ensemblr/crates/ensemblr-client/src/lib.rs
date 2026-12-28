@@ -47,7 +47,6 @@ mod chat_tab;
 mod client;
 mod connection;
 mod control;
-mod cutover;
 mod dial;
 mod dictation;
 mod error;
@@ -105,7 +104,7 @@ pub use ensemblr_protocol::{
     ProjectInfo, PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage,
     Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail,
     SessionProblem, SessionSetting, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
+    SlashCommandInfo, SourceRequest, Taken, TimelinePage, TimelinePrompt, VersionFit, WatchProblem,
     WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
@@ -126,10 +125,6 @@ pub use ensemblr_protocol::{
     FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
 };
 pub use ensemblr_protocol::{
-    CutoverApplyProblem, CutoverFailure, CutoverRequest, CutoverResource, CutoverResponse,
-    CutoverScanProblem,
-};
-pub use ensemblr_protocol::{
     DictationProblem, DictationStatus, ModelStatus, SpeechModel, SpeechModelId,
 };
 pub use ensemblr_protocol::{
@@ -147,7 +142,7 @@ pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
     Resolved, ReviewFeed,
 };
-pub use start::{connect_or_start, connect_or_start_for_desktop, daemon_program};
+pub use start::{connect_or_start, daemon_program};
 pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
     WorkspacesSubscription,
@@ -156,7 +151,6 @@ pub use terminals::{TerminalEvent, TerminalSubscription};
 pub use worktree::{WorktreeCut, WorktreeMerged};
 
 mod updates;
-pub use ensemblr_protocol::{CutoverClaim, CutoverEvidenceProblem, CutoverOffer};
 pub use updates::{
     PackageManager, UpdateBlocked, UpdateFeed, UpdatePolicy, UpdateProgress, UpdateRestart,
     UpdateSnapshot, UpdateState,

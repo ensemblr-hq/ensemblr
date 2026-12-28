@@ -97,6 +97,9 @@ chat-composer-picture-unkept = Не удалось сохранить встав
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = Пока рабочее пространство меняет окружение, прикрепить ничего нельзя. Попробуйте снова, когда переключение закончится.
 
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = Этого сообщения уже нет в очереди. Ваш черновик не изменён.
+
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = Ход выполняется, а дополнения ждут его завершения. Отправьте снова позже или нажмите «Отправить сейчас».
 

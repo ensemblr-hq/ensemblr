@@ -40,9 +40,6 @@ for app in concierge ensemblr; do
     fi
     grep -Fq 'glibc 2.39 or later' "$scratch/err"
     grep -Fq 'found 2.9' "$scratch/err"
-    if [ "$app" = ensemblr ]; then
-        grep -Fq 'https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6' "$scratch/err"
-    fi
     for host_glibc in 'glibc 2.39' 'glibc 2.100' 'glibc 3.0' 'glibc 2.39.1' 'glibc 2.39:bad' 'musl' ''; do
         [ "$(HOST_GLIBC="$host_glibc" PATH="$scratch/bin" /bin/sh "$run" cli '--with space')" = "$(printf '%s\n' "$app" '--with space')" ]
     done

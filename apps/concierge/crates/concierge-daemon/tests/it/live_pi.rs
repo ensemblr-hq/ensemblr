@@ -8,7 +8,7 @@
 //! It talks to the provider's real API on the user's own account, so it's
 //! skipped unless `CONCIERGE_LIVE_PI=1`, and checking and CI never run it.
 //! `CONCIERGE_LIVE_PI_MODEL` picks the model, as `<provider>/<id>`; without
-//! it the Task runs on Pi's own default. It needs `concierge-sandbox-init`
+//! it the Task runs on `openai-codex/gpt-6-luna`. It needs `concierge-sandbox-init`
 //! built beside the test binary, which `just test-live-pi` does:
 //!
 //! ```text
@@ -174,6 +174,9 @@ async fn turn(client: &Client, task: TaskId, text: &str, pick: &str) -> Seen {
     seen
 }
 
+/// The command writes to the Scratch, which is allowed, and to a file outside
+/// it, so that the sandbox, not the approval, keeps that one out. That file is
+/// there to remove only if the sandbox let it through.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its_sandbox() {
     let Some(pi) = pi().await else {
@@ -196,10 +199,8 @@ async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its
         .await
         .unwrap();
     assert!(!task.harness_missing, "the daemon didn't take pi");
-    if let Ok(model) = env::var("CONCIERGE_LIVE_PI_MODEL") {
-        client.set_model(task.id, Some(model)).await.unwrap();
-    }
-    // Outside the Scratch, so the sandbox, not the approval, keeps it out.
+    let model = ensemblr_pi::live_test_model(env::var("CONCIERGE_LIVE_PI_MODEL").ok());
+    client.set_model(task.id, Some(model)).await.unwrap();
     let escape = home().join(format!("concierge-live-pi-{}.txt", task.id));
 
     let seen = turn(
@@ -226,7 +227,6 @@ async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its
     let scratch = live.data().join("scratch").join(task.id.to_string());
     live.stop().await;
     let escaped = escape.exists();
-    // Not there unless the sandbox let it through.
     let _ = std::fs::remove_file(&escape);
 
     assert_eq!(seen.outcome, Some(TurnOutcome::Completed), "{seen:?}");
@@ -241,8 +241,6 @@ async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its
         said.first().is_some_and(|reply| reply.contains("blue")),
         "{said:?}"
     );
-    // The allowed command ran in the Scratch, and the sandbox kept it out
-    // of the home directory; the Task is still Sandboxed.
     assert_eq!(
         std::fs::read_to_string(scratch.join("note.txt"))
             .unwrap()

@@ -181,11 +181,6 @@ fn recognizes_another_install() {
             "/old/ensemblr",
         ),
         (
-            "/old/ensemblr",
-            &["--appimage-extract-and-run", "cli", "linear", "open"][..],
-            "/old/ensemblr",
-        ),
-        (
             "/usr/bin/env",
             &[
                 "APPIMAGE_EXTRACT_AND_RUN=1",
@@ -278,16 +273,12 @@ fn the_original_backup_survives_repeated_setup_and_update() {
     assert_eq!(fs::read(&backup).unwrap(), original);
 }
 
-/// Checks mounted and extracted commands and the update state of a legacy entry.
+/// Checks the mounted and extracted commands.
 #[test]
 fn appimage_script_args_follow_the_daemons_launch_mode() {
     let home = tempfile::tempdir().unwrap();
     let image = home.path().join("Ensemblr.AppImage");
     let image_path = image.to_str().unwrap();
-    let legacy = serde_json::json!({
-        "path": image_path,
-        "args": ["--appimage-extract-and-run", "cli", "linear", "open"]
-    });
     for (name, expected_program, expected_args) in [
         (
             ".mount_Ensemblr",
@@ -327,12 +318,6 @@ fn appimage_script_args_follow_the_daemons_launch_mode() {
         assert_eq!(
             super::classify(document.get("openIssue"), &command),
             LinearScriptKind::Ensemblr
-        );
-        assert_eq!(
-            super::classify(Some(&legacy), &command),
-            LinearScriptKind::OtherEnsemblr {
-                path: image.clone()
-            }
         );
     }
 }

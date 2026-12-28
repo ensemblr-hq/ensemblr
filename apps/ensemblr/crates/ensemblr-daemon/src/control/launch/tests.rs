@@ -305,18 +305,18 @@ async fn a_first_message_waits_until_the_control_server_connects() {
     assert_eq!(asked, 3);
 }
 
+/// A pending server waits to the total deadline, while a lost process is refused.
 #[tokio::test(start_paused = true)]
 async fn a_harness_that_never_connects_holds_its_first_message_only_so_long() {
     let ask = || {
-        let servers = vec![status(super::SERVER, McpServerState::Failed)];
+        let servers = vec![status(super::SERVER, McpServerState::Pending)];
         let pending: PendingMcpStatus = Box::pin(std::future::ready(Ok(servers)));
         Some(pending)
     };
     let before = tokio::time::Instant::now();
     assert!(!connected_within(ask, Duration::from_secs(10)).await);
     assert!(before.elapsed() >= Duration::from_secs(10));
-    // A process that went has nothing to wait for.
-    assert!(connected_within(|| None, Duration::from_secs(10)).await);
+    assert!(!connected_within(|| None, Duration::from_secs(10)).await);
 }
 
 #[tokio::test]
@@ -363,4 +363,216 @@ async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
     server::stopping(&shared);
     assert!(decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
     shared.close();
+}
+
+/// Whether `session` on Pi can plan, launched with `settings`.
+async fn pi_plans(
+    shared: &Shared,
+    caller: Caller,
+    settings: &SpawnSettings,
+    session: &mut dyn ensemblr_harness::Session,
+) -> bool {
+    let wired = super::pi_wired(settings);
+    super::plan_tool_connected(shared, (caller.session, HarnessId::Pi), wired, session).await
+}
+
+/// A fake Harness's session in `top`, which Pi's check never asks.
+async fn fake_session(top: &std::path::Path) -> impl ensemblr_harness::Session + use<> {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig, Script};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let hello = r#"{"step":"text","literal":"Hello"}"#;
+    let script = Script::parse(std::path::Path::new("hello.jsonl"), hello).unwrap();
+    let scripts = std::collections::BTreeMap::from([("hello".to_owned(), script)]);
+    let mut settings = SpawnSettings::new(top);
+    settings.model = Some("hello".to_owned());
+    FakeBackend::new(FakeConfig::new(scripts))
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap()
+}
+
+/// Pi planning stops when either launch file disappears, without recreating it.
+#[tokio::test]
+async fn pi_planning_requires_both_launch_files() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let mut session = fake_session(top.path()).await;
+    let caller = caller(HarnessId::Pi, Lineage::ROOT);
+    let launch = || {
+        let settings = SpawnSettings::new(top.path());
+        decorate(&shared, workspace(), Some(caller), settings)
+    };
+    let settings = launch();
+    assert!(pi_plans(&shared, caller, &settings, &mut session).await);
+    let tools = variable(&settings.environment, TOOLS_FILE).unwrap();
+    std::fs::remove_file(tools).unwrap();
+    assert!(!pi_plans(&shared, caller, &settings, &mut session).await);
+    let settings = launch();
+    assert!(pi_plans(&shared, caller, &settings, &mut session).await);
+    std::fs::remove_file(&settings.extensions[0]).unwrap();
+    assert!(!pi_plans(&shared, caller, &settings, &mut session).await);
+    shared.close();
+}
+
+/// A sub-agent may not submit a plan and writes it in its final message
+/// (ADR 0223), so its planning turn is let through on every Harness.
+#[tokio::test]
+async fn a_planning_sub_agent_is_let_through_on_every_harness() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let mut session = fake_session(top.path()).await;
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        for depth in [1, 2] {
+            let mut sub = caller(harness, Lineage::ROOT);
+            sub.lineage.depth = depth;
+            let settings = SpawnSettings::new(top.path());
+            let settings = decorate(&shared, workspace(), Some(sub), settings);
+            let connected = super::plan_tool_connected(
+                &shared,
+                (sub.session, harness),
+                super::pi_wired(&settings),
+                &mut session,
+            )
+            .await;
+            assert!(connected, "{harness:?} at depth {depth}");
+        }
+    }
+    shared.close();
+}
+
+/// A launch that couldn't be wired isn't ready on files an earlier one left
+/// behind: with no server to call, with a tools file that can't be removed,
+/// and with one that is there but couldn't be written.
+#[tokio::test]
+async fn pi_files_left_behind_do_not_make_an_unwired_launch_ready() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let mut session = fake_session(top.path()).await;
+    let caller = caller(HarnessId::Pi, Lineage::ROOT);
+    let settings = || SpawnSettings::new(top.path());
+    let wired = decorate(&shared, workspace(), Some(caller), settings());
+    let tools = std::path::PathBuf::from(variable(&wired.environment, TOOLS_FILE).unwrap());
+    let directory = tools.parent().unwrap();
+    let mode = |path: &std::path::Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    mode(directory, 0o500);
+    let no_token =
+        super::decorate_with_token(&shared, workspace(), Some(caller), settings(), |_| None);
+    assert!(tools.is_file(), "the unlink failed");
+    assert!(!pi_plans(&shared, caller, &no_token, &mut session).await);
+
+    mode(&tools, 0o400);
+    let unwritten = decorate(&shared, workspace(), Some(caller), settings());
+    assert!(tools.is_file());
+    assert_eq!(unwritten.extensions, [] as [std::path::PathBuf; 0]);
+    assert!(!pi_plans(&shared, caller, &unwritten, &mut session).await);
+
+    mode(&tools, 0o600);
+    mode(directory, 0o700);
+    let again = decorate(&shared, workspace(), Some(caller), settings());
+    assert!(pi_plans(&shared, caller, &again, &mut session).await);
+    shared.close();
+}
+
+/// Planning waits for a pending plan server to connect instead of refusing its first report.
+#[tokio::test(start_paused = true)]
+async fn planning_waits_through_pending_reports_until_connected() {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig, FakeJournal};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let journal = FakeJournal::default();
+    journal.plan_tool_reports(vec![
+        McpServerState::Pending,
+        McpServerState::Pending,
+        McpServerState::Connected,
+    ]);
+    let backend = FakeBackend::new(FakeConfig {
+        journal: Some(journal.clone()),
+        ..FakeConfig::new(std::collections::BTreeMap::from([(
+            "hello".to_owned(),
+            ensemblr_fake_harness::Script::parse(
+                std::path::Path::new("hello.jsonl"),
+                r#"{"step":"text","literal":"Hello"}"#,
+            )
+            .unwrap(),
+        )]))
+    });
+    let mut settings = SpawnSettings::new(top.path());
+    settings.model = Some("hello".to_owned());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    let before = tokio::time::Instant::now();
+    let id = caller(HarnessId::Fake, Lineage::ROOT).session;
+    assert!(super::plan_tool_connected(&shared, (id, HarnessId::Fake), false, &mut session).await);
+    assert_eq!(journal.plan_queries(), 3);
+    assert_eq!(before.elapsed(), super::READY_POLL * 2);
+    shared.close();
+}
+
+/// A server the Harness doesn't list yet is asked for again, until the deadline.
+#[tokio::test(start_paused = true)]
+async fn a_server_missing_from_a_report_is_asked_for_again() {
+    let mut asked = 0;
+    let connected = connected_within(
+        || {
+            asked += 1;
+            let servers = if asked < 3 {
+                Vec::new()
+            } else {
+                vec![status(super::SERVER, McpServerState::Connected)]
+            };
+            Some(Box::pin(std::future::ready(Ok(servers))) as PendingMcpStatus)
+        },
+        super::READY_WAIT,
+    )
+    .await;
+    assert!(connected);
+    assert_eq!(asked, 3);
+
+    let before = tokio::time::Instant::now();
+    let never_listed = || Some(Box::pin(std::future::ready(Ok(Vec::new()))) as PendingMcpStatus);
+    assert!(!connected_within(never_listed, super::READY_WAIT).await);
+    assert_eq!(before.elapsed(), super::READY_WAIT);
+}
+
+/// A definitive failure or a status that can't be asked for is refused without polling.
+#[tokio::test(start_paused = true)]
+async fn terminal_plan_connection_reports_are_refused_immediately() {
+    for state in [
+        McpServerState::Failed,
+        McpServerState::Disabled,
+        McpServerState::NeedsAuth,
+        McpServerState::Other("unknown".to_owned()),
+    ] {
+        let mut asked = 0;
+        let before = tokio::time::Instant::now();
+        let connected = connected_within(
+            || {
+                asked += 1;
+                Some(Box::pin(std::future::ready(Ok(vec![status(
+                    super::SERVER,
+                    state.clone(),
+                )]))) as PendingMcpStatus)
+            },
+            super::READY_WAIT,
+        )
+        .await;
+        assert!(!connected);
+        assert_eq!(asked, 1);
+        assert_eq!(before.elapsed(), Duration::ZERO);
+    }
+    assert!(!connected_within(|| None, super::READY_WAIT).await);
+}
+
+/// An unanswered status request is bounded by the same readiness timeout.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_plan_status_is_bounded_by_the_readiness_deadline() {
+    let before = tokio::time::Instant::now();
+    assert!(!connected_within(|| Some(Box::pin(std::future::pending())), super::READY_WAIT).await);
+    assert_eq!(before.elapsed(), super::READY_WAIT);
 }

@@ -69,11 +69,6 @@ pub(crate) struct Shared {
     /// Project automations: the engine's clock, gates and cached
     /// declarations (ADR 0250).
     pub(crate) automations: crate::automation::Automations,
-    /// Serializes each apply rescan and the writes made from its exact
-    /// fingerprint, so two clients cannot apply one reviewed plan twice.
-    pub(crate) cutover: tokio::sync::Mutex<()>,
-    /// The one desktop connection that has claimed the cutover review.
-    pub(crate) cutover_claim: std::sync::Mutex<crate::cutover::Claim>,
     /// A test's pause, where its `PauseAt` says.
     #[cfg(test)]
     pub(crate) creation_pause: std::sync::Mutex<Option<crate::workspaces::pause::Pause>>,
@@ -204,9 +199,7 @@ impl Shared {
             dictation,
             fleet,
             automations: crate::automation::Automations::default(),
-            cutover: tokio::sync::Mutex::new(()),
             clone_claims: crate::projects::CloneClaims::default(),
-            cutover_claim: std::sync::Mutex::default(),
             #[cfg(test)]
             creation_pause: std::sync::Mutex::default(),
         })

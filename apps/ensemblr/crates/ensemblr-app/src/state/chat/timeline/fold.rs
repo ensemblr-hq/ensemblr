@@ -31,9 +31,9 @@ impl SessionTimeline {
         self.summary = Some(summary);
         self.take_activity(&detail.activity, cx);
         self.detail = Some(detail);
-        self.note_queued();
         self.revision += 1;
         self.settle_prompts(&entries);
+        self.note_queued();
         if opened && self.window.continues(&entries, earlier) {
             let before = self.window.rows().len();
             let ops = self.window.live(entries);
@@ -220,9 +220,9 @@ impl SessionTimeline {
         self.rows = rows;
     }
 
-    /// Starts the list over from `window`.
+    /// Starts the list over from `window`. A page asked for next to the old
+    /// window is dropped: it would land in the new one.
     fn start_over(&mut self, window: Window) {
-        // A page asked for next to the old window would land in the new one.
         if matches!(self.asked, Some(Asked::Older | Asked::Newer)) {
             self.asked = None;
             self.reading = None;
@@ -230,10 +230,13 @@ impl SessionTimeline {
         self.window = window;
         self.shown = self.wanted();
         self.list.reset(self.shown.total());
-        self.visible = None;
+        *self.visible.get_mut() = None;
     }
 
-    /// Applies the window's row operations to the list.
+    /// Applies the window's row operations `ops` to the list. The rows in
+    /// view move with the rows above them: an older page puts them past
+    /// `NEAR`, so the next one waits for the wheel, even while the window is
+    /// past its cap.
     fn apply(&mut self, ops: Vec<RowOp>) {
         let lead = usize::from(self.shown.older);
         for op in ops {
@@ -251,11 +254,7 @@ impl SessionTimeline {
                             .splice(range.start + lead..range.end + lead, count);
                     }
                     self.shown.entries = self.shown.entries + count - range.len();
-                    // The rows in view move with the rows above them: an
-                    // older page puts them past `NEAR`, so the next one
-                    // waits for the wheel, even while the window is past
-                    // its cap.
-                    if let Some(visible) = &mut self.visible
+                    if let Some(visible) = self.visible.get_mut()
                         && range.start <= visible.start
                     {
                         let moved = |at: usize| (at + count).saturating_sub(range.len());
@@ -309,7 +308,7 @@ impl SessionTimeline {
     /// at, or else from the view. A view at the bottom, which a flick can
     /// reach while an older page is on its way, is the side to keep.
     fn evict(&mut self, arrived: Option<Edge>) {
-        let arrived = arrived.filter(|_| self.visible.is_some());
+        let arrived = arrived.filter(|_| self.visible.borrow().is_some());
         let visible = self.visible();
         let ops = self.window.evict(&visible, CAP, arrived);
         self.apply(ops);
@@ -317,7 +316,7 @@ impl SessionTimeline {
 
     /// The daemon recorded prompts: each takes the place of the echo sent
     /// under its prompt id, in the same frame; `AppState` lets them go on
-    /// [`super::Recorded`]. One recorded with no id retires nothing.
+    /// [`super::Settled`]. One recorded with no id retires nothing.
     fn settle_prompts(&mut self, entries: &[TimelineEntry]) {
         let recorded = entries.iter().filter_map(|entry| match &entry.kind {
             EntryKind::UserPrompt { prompt_id, .. } => *prompt_id,
@@ -328,7 +327,7 @@ impl SessionTimeline {
             return;
         }
         self.echoes.retain(|echo| !gone.contains(&echo.id));
-        self.retired.extend(gone);
+        self.settled.gone.extend(gone);
     }
 
     /// More of block `block`: its text grows, parsed from where it was.
@@ -366,6 +365,7 @@ impl SessionTimeline {
             && sealed.text == *text
         {
             self.cache
+                .get_mut()
                 .put((entry.seq, 0), render_cache::hash(text), view, None);
         }
     }

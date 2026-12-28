@@ -1,6 +1,10 @@
 # The apps update themselves through a shared crate, and Ensemblr 0.2 updates into Ensemblr
 
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): Ensemblr 0.2 gets no migration after it updates.
+
 Amended by [ADR 0269](0269-the-updater-holds-the-one-gate-for-new-work-and-a-harness-session-is-one-object.md).
+
+Amended by [ADR 0293](0293-a-failed-installed-check-recovers-or-retires-the-update.md) for recovery after a failed installed check.
 
 Amends ADR 0127 and ADR 0181. Amended by ADR 0221, which defines the hosted release and publication process.
 

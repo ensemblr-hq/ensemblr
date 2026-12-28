@@ -14,7 +14,7 @@ A Project is a git repository that Workspaces are cut from. You add one in any o
 
 Clones go in the `repos/` folder under Ensemblr's root folder. Worktrees go in `workspaces/<project>/`. On the Release channel the root folder is `~/Ensemblr` by default.
 
-If one Project is cloned on several Environments, the app shows the clones with the same git remote as one Project. See [Environments, the Fleet and the move from Ensemblr 0.2](environments.md).
+If one Project is cloned on several Environments, the app shows the clones with the same git remote as one Project. See [Environments and the Fleet](environments.md).
 
 Each Project has a header in the sidebar. Right-click it to open its menu:
 
@@ -203,7 +203,7 @@ If the branch moved since the archive, Ensemblr cannot put the changes back on t
 
 ## Move a Workspace to another Environment
 
-**Move to…** sends a Workspace to another Environment, with its files, unpushed commits and Sessions. The dialog, titled **Move** and the Workspace's name, lists the Environments and greys out the ones that cannot be reached. Environments and the Fleet are covered in [Environments, the Fleet and the move from Ensemblr 0.2](environments.md).
+**Move to…** sends a Workspace to another Environment, with its files, unpushed commits and Sessions. The dialog, titled **Move** and the Workspace's name, lists the Environments and greys out the ones that cannot be reached. Environments and the Fleet are covered in [Environments and the Fleet](environments.md).
 
 ![The Move dialog choosing a target Environment](images/workspaces-move-dialog.png)
 
@@ -252,5 +252,5 @@ A Workspace can also hold Child worktrees: extra worktrees cut from the root wor
 - [The Dock, terminals and scripts](terminals.md): the Dock, setup scripts and `.ensemblr/settings.toml`.
 - [Integrations](integrations.md): GitHub and Linear.
 - [Orchestration](orchestration.md): Child worktrees and Merge back.
-- [Environments, the Fleet and the move from Ensemblr 0.2](environments.md): Environments and the Fleet.
+- [Environments](environments.md): Environments and the Fleet.
 - [Settings, shortcuts and the command palette](settings.md): Git settings, shortcuts and Open in.

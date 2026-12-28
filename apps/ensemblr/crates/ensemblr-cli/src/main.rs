@@ -19,7 +19,6 @@
 mod agent;
 mod automation;
 mod config;
-mod cutover;
 mod daemon;
 mod fleet;
 mod integrations;
@@ -44,7 +43,6 @@ use ensemblr_core::paths::PlacesError;
 use ensemblr_core::product::Product;
 
 use crate::automation::AutomationCommand;
-use crate::cutover::CutoverCommand;
 use crate::daemon::DaemonCommand;
 use crate::project::ProjectCommand;
 use crate::review::ReviewCommand;
@@ -71,8 +69,6 @@ struct Arguments {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Adopt the legacy Release installation after reviewing a fresh plan.
-    Cutover(CutoverCommand),
     /// Projects: the git checkouts Ensemblr tracks.
     Project {
         #[command(subcommand)]
@@ -197,10 +193,8 @@ pub(crate) enum CliError {
     Output(#[source] io::Error),
     #[error("couldn't write the answer as JSON")]
     Json(#[source] serde_json::Error),
-    #[error("couldn't read the cutover confirmation")]
+    #[error("couldn't read the confirmation")]
     Input(#[source] io::Error),
-    #[error("the daemon returned an unexpected cutover answer")]
-    UnexpectedCutoverAnswer,
     #[error("{0}")]
     Failed(String),
     #[error("timed out waiting for setup checks to finish; try `ensemblr setup --recheck` again")]
@@ -304,7 +298,6 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         } => session::models(client, json).await,
         Command::Settings(command) => settings::run(client, command).await,
         Command::Agent(command) => agent::run(client, command).await,
-        Command::Cutover(command) => cutover::run(client, command).await,
         Command::Fleet { command } => fleet::run(client, command).await,
         Command::Automation { command } => automation::automation(client, command).await,
         Command::Review(_) | Command::Daemon { .. } | Command::Integrations(_) => Ok(()),

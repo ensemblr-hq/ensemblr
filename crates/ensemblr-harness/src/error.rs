@@ -80,6 +80,10 @@ pub enum SessionError {
     /// The process has exited or closed its pipes.
     #[error("The agent stopped. Send a message to start it again")]
     Exited,
+    /// A user's message was written and the process went before answering:
+    /// it may have arrived, so it must not be sent again.
+    #[error("The agent stopped before it answered. Your message may have reached it")]
+    Unanswered,
     /// Claude Code turned a control request down.
     #[error("the agent turned the request down: {0}")]
     Refused(String),
@@ -103,6 +107,20 @@ pub enum SessionError {
     /// or control characters in it.
     #[error("{0:?} isn't a model name")]
     InvalidModel(String),
+}
+
+impl SessionError {
+    /// Reads the failure of a wait for the answer to a written message:
+    /// [`SessionError::Exited`] there becomes [`SessionError::Unanswered`],
+    /// and `self` is returned otherwise. Never apply it to the write itself,
+    /// whose failure proves the message wasn't sent.
+    #[must_use]
+    pub fn after_write(self) -> Self {
+        match self {
+            Self::Exited => Self::Unanswered,
+            other => other,
+        }
+    }
 }
 
 /// Why a Harness's CLI, such as `claude`, couldn't be found, or

@@ -154,7 +154,7 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
     );
     window.simulate_input("fake-test-key");
     window.simulate_keystrokes("enter");
-    crate::ui::cutover::tests::settle(window, |cx| {
+    crate::ui::testing::settle(window, |cx| {
         app.read_with(cx, |app, _| {
             app.issues()
                 .info
@@ -168,7 +168,7 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
         )),
         words::CONNECTED.get()
     );
-    crate::ui::cutover::tests::settle(window, |cx| {
+    crate::ui::testing::settle(window, |cx| {
         !cx.update(gpui_component::WindowExt::has_active_dialog)
     });
     assert_eq!(
@@ -187,7 +187,7 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
         ..info()
     };
     fake.integrations_changed(&serde_json::to_value(changed).expect("public info serializes"));
-    crate::ui::cutover::tests::settle(window, |cx| {
+    crate::ui::testing::settle(window, |cx| {
         app.read_with(cx, |app, _| {
             app.issues().info.as_ref().is_some_and(|info| {
                 info.kaneo
@@ -211,7 +211,7 @@ fn key_connect_then_feed_reconnect_required(cx: &mut TestAppContext) {
             form.cancel(cx);
         });
     });
-    crate::ui::cutover::tests::settle(window, |_| {
+    crate::ui::testing::settle(window, |_| {
         fake.requests("integrations")
             .iter()
             .any(|request| request["integrations"] == "cancel_kaneo_sign_in")

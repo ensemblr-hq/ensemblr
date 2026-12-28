@@ -313,6 +313,9 @@ pub enum SessionNotice {
         /// The command, without its slash.
         command: String,
     },
+    /// A queued message wasn't sent: the Session plans and its Harness has no
+    /// connection to Ensemblr's plan tool. The queue is held.
+    PlanToolDisconnected,
     /// A Steer the Harness couldn't take went into the queue instead.
     SteerQueued,
     /// The turn ended because its plan was submitted (phase 11).

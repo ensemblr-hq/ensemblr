@@ -10,6 +10,7 @@
 //! daemon did for a message sent without one, beside the message's
 //! fields; a phase 6 row has only its text.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ensemblr_core::SessionId;
@@ -24,21 +25,26 @@ use crate::shared::Shared;
 use crate::store::{Store, StoreError};
 use crate::workspaces;
 
-/// `session`'s queue, in order.
+/// `session`'s queue in `sql`, in order, each prompt id once: 0.3.5 and older
+/// could queue a message again under the id it had.
 fn read(sql: &Connection, session: SessionId) -> rusqlite::Result<Vec<QueuedMessage>> {
     let mut select = sql.prepare_cached(
         "SELECT text, message, parked FROM queued_messages WHERE session = ?1 ORDER BY position",
     )?;
-    select
-        .query_map([session.to_string()], |row| {
-            let (message, prompt_id) = message_of(row.get(0)?, row.get(1)?);
-            Ok(QueuedMessage {
-                message,
-                prompt_id,
-                parked: row.get::<_, i64>(2)? != 0,
-            })
-        })?
-        .collect()
+    let rows = select.query_map([session.to_string()], |row| {
+        let (message, prompt_id) = message_of(row.get(0)?, row.get(1)?);
+        Ok(QueuedMessage {
+            message,
+            prompt_id,
+            parked: row.get::<_, i64>(2)? != 0,
+        })
+    })?;
+    let mut seen = HashSet::new();
+    rows.filter(|row| {
+        let id = row.as_ref().ok().and_then(|row| row.prompt_id);
+        id.is_none_or(|id| seen.insert(id))
+    })
+    .collect()
 }
 
 /// A row's `message` column: the message's own fields, and the prompt id
@@ -93,18 +99,19 @@ fn named(prompt_id: Option<PromptId>) -> PromptId {
 }
 
 /// Puts `message`, sent as `prompt_id`, at the end of `session`'s queue,
-/// held if the queue is.
+/// held if the queue is. A row that has the id already stays as it is.
 pub(super) fn push(
     shared: &Shared,
     session: SessionId,
     message: &Message,
     prompt_id: Option<PromptId>,
 ) -> Result<(), Failure> {
-    let json = json_of(message, Some(named(prompt_id)))?;
+    let id = named(prompt_id);
+    let json = json_of(message, Some(id))?;
     shared
         .state
         .store()
-        .local(|sql| insert(sql, session, &message.text, &json))
+        .local(|sql| insert(sql, session, id, (&message.text, &json)))
         .map_err(|error| workspaces::internal(&error))
 }
 
@@ -116,18 +123,28 @@ pub(super) fn queue_refused_steer(
     message: &Message,
     prompt_id: Option<PromptId>,
 ) -> Result<(), Failure> {
-    let json = json_of(message, Some(named(prompt_id)))?;
+    let id = named(prompt_id);
+    let json = json_of(message, Some(id))?;
     shared
         .state
         .store()
         .forget_unsent_prompt(session, seq, |sql| {
-            insert(sql, session, &message.text, &json)
+            insert(sql, session, id, (&message.text, &json))
         })
         .map_err(|error| workspaces::internal(&error))
 }
 
-/// Appends an encoded message to the end of `session`'s queue in this transaction.
-fn insert(sql: &Connection, session: SessionId, text: &str, json: &str) -> Result<(), StoreError> {
+/// Appends the message `id`, its `text` and its `json`, to the end of
+/// `session`'s queue in this transaction, unless the queue has that id.
+fn insert(
+    sql: &Connection,
+    session: SessionId,
+    id: PromptId,
+    (text, json): (&str, &str),
+) -> Result<(), StoreError> {
+    if row(sql, session, id, false)?.is_some() {
+        return Ok(());
+    }
     sql.execute(
         "INSERT INTO queued_messages (session, position, text, message, parked)
          SELECT ?1, COALESCE(MAX(position), 0) + 1, ?2, ?3, COALESCE(MAX(parked), 0)
@@ -135,44 +152,6 @@ fn insert(sql: &Connection, session: SessionId, text: &str, json: &str) -> Resul
         params![session.to_string(), text, json],
     )?;
     Ok(())
-}
-
-/// Gives the legacy rows of `session` stable ids before they can be sent.
-pub(super) fn name_legacy(shared: &Shared, session: SessionId) -> Result<(), Failure> {
-    let mut store = shared.state.store();
-    let rows = store
-        .read(|sql| {
-            let mut select = sql.prepare_cached(
-                "SELECT position, text, message FROM queued_messages WHERE session = ?1",
-            )?;
-            let rows = select.query_map([session.to_string()], |row| {
-                let (message, id) = message_of(row.get(1)?, row.get(2)?);
-                Ok((row.get::<_, i64>(0)?, message, id))
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .map_err(|error| workspaces::internal(&error))?;
-    let unnamed = rows
-        .into_iter()
-        .filter(|(_, _, id)| id.is_none())
-        .map(|(position, message, _)| {
-            json_of(&message, Some(named(None))).map(|json| (position, json))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if unnamed.is_empty() {
-        return Ok(());
-    }
-    store
-        .local(|sql| {
-            for (position, json) in unnamed {
-                sql.execute(
-                    "UPDATE queued_messages SET message = ?3 WHERE session = ?1 AND position = ?2",
-                    params![session.to_string(), position, json],
-                )?;
-            }
-            Ok(())
-        })
-        .map_err(|error| workspaces::internal(&error))
 }
 
 /// Holds or lets go `session`'s queue, or with `None` every Session's.
@@ -214,35 +193,43 @@ pub(crate) fn recover_queues(store: &mut Store) -> Result<(), StoreError> {
 }
 
 /// Drops the Concierge claims of `session`'s `removed` rows (ADR 0256).
-fn drop_claims(shared: &Shared, session: SessionId, removed: impl IntoIterator<Item = PromptId>) {
+pub(super) fn drop_claims(
+    shared: &Shared,
+    session: SessionId,
+    removed: impl IntoIterator<Item = PromptId>,
+) {
     for prompt_id in removed {
         shared.control.bridge.started.release(session, prompt_id);
     }
 }
 
 /// Drops `session`'s queue and its rows' claims; how many messages went
-/// with it.
+/// with it, each prompt id counted once as the queue shows it.
+///
+/// # Errors
+///
+/// A store failure.
 pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure> {
-    let mut dropped = 0;
     let mut removed = Vec::new();
     shared
         .state
         .store()
         .local(|sql| {
             removed = read(sql, session)?;
-            dropped = sql.execute(
+            sql.execute(
                 "DELETE FROM queued_messages WHERE session = ?1",
                 [session.to_string()],
             )?;
             Ok(())
         })
         .map_err(|error| workspaces::internal(&error))?;
+    let dropped = u32::try_from(removed.len()).unwrap_or(u32::MAX);
     drop_claims(
         shared,
         session,
         removed.into_iter().filter_map(|row| row.prompt_id),
     );
-    Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+    Ok(dropped)
 }
 
 /// `EditQueue`: `queue` replaces the queue of `session`, held as it was, but only
@@ -433,39 +420,61 @@ pub(super) fn claim(
     Ok(Some((message, QueueClaim(Arc::clone(feed)))))
 }
 
-/// Reads the queued message named by `prompt_id`, optionally consuming that row.
+/// Reads the message queued as `prompt_id` in `session`, taking its row out
+/// if `consume`.
+///
+/// # Errors
+///
+/// A store failure.
 pub(super) fn queued_message(
     shared: &Shared,
     session: SessionId,
     prompt_id: PromptId,
     consume: bool,
 ) -> Result<Option<Message>, Failure> {
-    let mut message = None;
-    shared.state.store().local(|sql| {
-        let session = session.to_string();
-        let mut select = sql.prepare_cached(
-            "SELECT position, text, message FROM queued_messages WHERE session = ?1 ORDER BY position",
-        )?;
-        let rows = select.query_map([&session], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
-        })?;
-        for row in rows {
-            let (position, text, json) = row?;
-            let (queued, id) = message_of(text, json);
-            if id == Some(prompt_id) {
-                if consume {
-                    sql.execute(
-                        "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
-                        params![session, position],
-                    )?;
-                }
-                message = Some(queued);
-                break;
-            }
+    shared
+        .state
+        .store()
+        .local(|sql| row(sql, session, prompt_id, consume))
+        .map_err(|error| workspaces::internal(&error))
+}
+
+/// [`queued_message`] in the caller's transaction on `sql`. Every row that has
+/// the id goes, and the first one's message is the answer ([`read`]).
+///
+/// # Errors
+///
+/// What reading or deleting the row failed with.
+pub(super) fn row(
+    sql: &Connection,
+    session: SessionId,
+    prompt_id: PromptId,
+    consume: bool,
+) -> Result<Option<Message>, StoreError> {
+    let session = session.to_string();
+    let mut select = sql.prepare_cached(
+        "SELECT position, text, message FROM queued_messages WHERE session = ?1 ORDER BY position",
+    )?;
+    let rows = select.query_map([&session], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    let mut found = None;
+    for row in rows {
+        let (position, text, json) = row?;
+        let (message, id) = message_of(text, json);
+        if id != Some(prompt_id) {
+            continue;
         }
-        Ok(())
-    }).map_err(|error| workspaces::internal(&error))?;
-    Ok(message)
+        found.get_or_insert(message);
+        if !consume {
+            break;
+        }
+        sql.execute(
+            "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
+            params![session, position],
+        )?;
+    }
+    Ok(found)
 }
 
 /// Reads whether the prompt named by `prompt_id` is already durable in `session`.
@@ -482,7 +491,11 @@ pub(super) fn recorded(
 }
 
 /// Checks for the durable `prompt_id` in `session` using the caller's transaction.
-fn recorded_row(sql: &Connection, session: &str, prompt_id: PromptId) -> rusqlite::Result<bool> {
+pub(super) fn recorded_row(
+    sql: &Connection,
+    session: &str,
+    prompt_id: PromptId,
+) -> rusqlite::Result<bool> {
     sql.prepare_cached(
         "SELECT EXISTS(SELECT 1 FROM timeline WHERE session = ?1 AND kind = 'user_prompt'
          AND CASE WHEN json_valid(body) THEN json_extract(body, '$.kind.prompt_id') END = ?2)",
@@ -490,16 +503,27 @@ fn recorded_row(sql: &Connection, session: &str, prompt_id: PromptId) -> rusqlit
     .query_row(params![session, prompt_id.to_string()], |row| row.get(0))
 }
 
-/// `ResumeQueue`: lets the queue go, and starts its first message if no
-/// turn runs, starting the Session's Harness again if it must.
+/// `ResumeQueue`: lets `session`'s queue in `shared` go, and starts its first
+/// message if no turn runs, starting the Session's Harness again if it must.
+/// A Session that plans asks for its plan tool first, so the queue of one that
+/// can't stays held.
+///
+/// # Errors
+///
+/// A closed or unknown Session, a Harness that won't start, a disconnected
+/// plan tool, or a store failure.
 pub(super) async fn resume(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
     let feed = super::open_feed(shared, session)?;
-    set_parked(shared, Some(session), false)?;
     publish(shared, &feed);
     if feed.detail().queue.is_empty() {
         return Ok(Response::Done);
     }
     let commands = super::open::running(shared, session).await?;
+    if super::modes::plans(shared, session) {
+        super::command(session, &commands, |done| Command::CheckPlanTool { done }).await?;
+    }
+    set_parked(shared, Some(session), false)?;
+    publish(shared, &feed);
     let gone = Failure::SessionNotRunning { session };
     commands.send(Command::Drain).await.map_err(|_| gone)?;
     Ok(Response::Done)

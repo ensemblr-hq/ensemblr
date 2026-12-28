@@ -83,6 +83,18 @@ pub(super) fn tools_file(
     .map(|_file| path)
 }
 
+/// Whether `session`'s tools file and the staged Pi extension are in `shared`'s
+/// data directory. The file lists what that Session may call, so a sub-agent's
+/// leaves plan submission out and still counts.
+pub(super) fn pi_files(shared: &Shared, session: SessionId) -> bool {
+    tools_path(shared, session).is_file()
+        && root(shared)
+            .join("pi")
+            .join(staged_name(&[(EXTENSION, control::PI_EXTENSION)]))
+            .join(EXTENSION)
+            .is_file()
+}
+
 /// Removes `session`'s tools file, if it has one.
 pub(super) fn forget_tools(shared: &Shared, session: SessionId) {
     let path = tools_path(shared, session);
@@ -113,21 +125,7 @@ fn logged<T>(result: io::Result<T>, what: &str) -> Option<T> {
 ///
 /// Returns the filesystem error if writing the files or renaming their directory fails.
 fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
-    let mut hasher = Sha256::new();
-    for (name, text) in files {
-        hasher.update(name.as_bytes());
-        hasher.update([0]);
-        hasher.update(text.as_bytes());
-        hasher.update([0]);
-    }
-    let name = hasher
-        .finalize()
-        .iter()
-        .take(8)
-        .fold(String::new(), |mut name, byte| {
-            let _ = write!(name, "{byte:02x}");
-            name
-        });
+    let name = staged_name(files);
     let target = parent.join(&name);
     if target.is_dir() {
         return Ok(target);
@@ -148,6 +146,25 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
         }
         Err(error) => Err(error),
     }
+}
+
+/// Returns the content-addressed directory name for staged `files`.
+fn staged_name(files: &[(&str, &str)]) -> String {
+    let mut hasher = Sha256::new();
+    for (name, text) in files {
+        hasher.update(name.as_bytes());
+        hasher.update([0]);
+        hasher.update(text.as_bytes());
+        hasher.update([0]);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .fold(String::new(), |mut name, byte| {
+            let _ = write!(name, "{byte:02x}");
+            name
+        })
 }
 
 #[cfg(test)]

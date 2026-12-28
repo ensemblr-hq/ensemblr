@@ -12,7 +12,6 @@ use crate::automation::AutomationResponse;
 use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
-use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
 use crate::fleet::FleetResponse;
 use crate::folder::FolderListing;
@@ -26,7 +25,9 @@ use crate::media::Media;
 use crate::moves::MoveResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
-use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
+use crate::session::{
+    DaemonMetrics, SessionSummary, SessionView, Taken, TimelinePage, TimelinePrompt,
+};
 use crate::settings::SettingsResponse;
 use crate::terminals::TerminalResponse;
 use crate::upload::UploadStarted;
@@ -39,6 +40,11 @@ pub enum Response {
     UpdateSnapshot(ensemblr_base::update::UpdateSnapshot),
     /// Disposition of an update installation request.
     UpdateRestart(ensemblr_base::update::UpdateRestart),
+    /// Who has the queued message a client asked to edit.
+    TakenQueued {
+        /// Who.
+        taken: Taken,
+    },
     /// It's done.
     Done,
     /// The output tail read for one background task.
@@ -48,8 +54,6 @@ pub enum Response {
         /// The status.
         status: DaemonStatus,
     },
-    /// A phase 17 cutover answer.
-    Cutover(CutoverResponse),
     /// Every Project, by name.
     Projects {
         /// The Projects.

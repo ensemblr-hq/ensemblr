@@ -34,6 +34,7 @@ mod toggles;
 
 use super::activity;
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListState,
+    App, AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListState,
     SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
@@ -192,14 +193,14 @@ pub(crate) struct SessionTimeline {
     /// a queued echo shows only once it left the queue, never before it
     /// got there.
     listed: Vec<PromptId>,
-    /// The echoes the entries folded since the last notify recorded, for
-    /// `AppState` to let go ([`Recorded`]).
-    retired: Vec<u64>,
+    /// What became of the echoes since the last notify, for `AppState`
+    /// ([`Settled`]).
+    settled: Settled,
     /// Each row's parsed text, by entry and part, with its source's hash.
-    cache: RenderCache,
+    cache: RefCell<RenderCache>,
     /// The window's rows in view, as the scroll handler last said; `None`
     /// while it sits at the bottom, where it opens.
-    visible: Option<Range<usize>>,
+    visible: RefCell<Option<Range<usize>>>,
     /// Its tab is off screen.
     pub(super) suspended: bool,
     pub(super) client: Option<Client>,
@@ -225,12 +226,16 @@ pub(crate) struct SessionTimeline {
     paths: paths::KnownPaths,
 }
 
-/// The prompts the timeline saw recorded: their echoes' ids, for
-/// `AppState` to let go of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Recorded(pub(crate) Vec<u64>);
+/// What became of the tab's echoes, for `AppState` and the chat view.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Settled {
+    /// Those the daemon has: recorded, or held in the queue. They go.
+    pub(crate) gone: Vec<u64>,
+    /// Why the queue's row has one the user sent, to say in a toast.
+    pub(crate) said: Vec<String>,
+}
 
-impl EventEmitter<Recorded> for SessionTimeline {}
+impl EventEmitter<Settled> for SessionTimeline {}
 
 impl std::fmt::Debug for SessionTimeline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -316,6 +321,9 @@ impl SessionTimeline {
         timeline
     }
 
+    /// The timeline of `session` showing `rows` and the `live` tail, with its
+    /// `detail` if known and what its `tool_calls` did, and nothing else set:
+    /// what every constructor starts from.
     fn empty(
         session: SessionId,
         rows: Vec<Row>,
@@ -349,9 +357,9 @@ impl SessionTimeline {
             tail: LiveTail::default(),
             echoes: Vec::new(),
             listed: Vec::new(),
-            retired: Vec::new(),
-            cache: RenderCache::default(),
-            visible: None,
+            settled: Settled::default(),
+            cache: RefCell::default(),
+            visible: RefCell::new(None),
             suspended: false,
             client: None,
             io: None,
@@ -392,9 +400,7 @@ impl SessionTimeline {
         self.ask_paths(cx);
         self.land(cx);
         self.ask_for_pages(cx);
-        if !self.retired.is_empty() {
-            cx.emit(Recorded(std::mem::take(&mut self.retired)));
-        }
+        self.report(cx);
         cx.notify();
     }
 
@@ -427,8 +433,10 @@ impl SessionTimeline {
     #[cfg(test)]
     pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
         let detail = Box::new(detail);
-        self.take_changes(vec![SessionChange::Detail { detail }], cx);
-        cx.notify();
+        self.receive(
+            TimelineFeed::Changes(vec![SessionChange::Detail { detail }]),
+            cx,
+        );
     }
 
     /// Shows `rows` in a window with newer entries after it, as a page
@@ -496,7 +504,7 @@ impl SessionTimeline {
         if self.window.attached() {
             self.list.scroll_to_end();
             self.following = true;
-            self.visible = None;
+            *self.visible.get_mut() = None;
         } else {
             self.read(Asked::Latest, cx);
         }
@@ -532,45 +540,59 @@ impl SessionTimeline {
             self.list.scroll_to_end();
             self.following = true;
             self.below = 0;
-            self.visible = None;
+            *self.visible.get_mut() = None;
         } else {
             let rows = self.window.rows().len();
             let top = self.list.logical_scroll_top().item_ix;
             let start = top.saturating_sub(usize::from(self.shown.older)).min(rows);
-            self.visible = Some(start..rows.min(start + NEAR));
+            *self.visible.get_mut() = Some(start..rows.min(start + NEAR));
             self.following = false;
         }
         self.ask_for_pages(cx);
         cx.notify();
     }
 
-    /// The parsed text of part `part` of the row of `seq`, from Markdown
-    /// `source`: made once, and again only when `source` changes. Text
-    /// over 4 KiB parses in the background: [`Self::is_parsing`] says so
+    /// The parsed text of part `part` of the row of `seq` of `timeline`, from
+    /// Markdown `source`: made once, and again only when `source` changes.
+    /// Text over 4 KiB parses in the background: [`Self::is_parsing`] says so
     /// until it lands, and its row is measured again then.
+    ///
+    /// A row asks for its text as it draws, so this only reads `timeline`.
+    /// gpui-fast takes an update of an entity while the window draws for a
+    /// change of every view that read it: the timeline's own view would render
+    /// again on each frame of a fling, and its list paint its rows again.
     pub(crate) fn text(
-        &mut self,
+        timeline: &Entity<Self>,
         seq: TimelineSeq,
         part: u32,
         source: &str,
-        cx: &mut Context<'_, Self>,
+        cx: &mut App,
     ) -> Entity<TextViewState> {
         let key = (seq, part);
         let hash = render_cache::hash(source);
-        if let Some(text) = self.cache.get(key, hash) {
+        let kept = timeline.read(cx).cache.borrow_mut().get(key, hash);
+        if let Some(text) = kept {
             return text;
         }
         let text = cx.new(|cx| TextViewState::markdown(source, cx).selectable(true));
-        let parsed = (source.len() > SYNC_BYTES)
-            .then(|| cx.observe(&text, move |this, _, cx| this.landed(key, cx)));
-        self.cache.put(key, hash, text.clone(), parsed);
+        let parsed = (source.len() > SYNC_BYTES).then(|| {
+            let timeline = timeline.downgrade();
+            cx.observe(&text, move |_, cx| {
+                let _gone = timeline.update(cx, |this, cx| this.landed(key, cx));
+            })
+        });
+        timeline
+            .read(cx)
+            .cache
+            .borrow_mut()
+            .put(key, hash, text.clone(), parsed);
         text
     }
 
     /// Whether part `part` of the row of `seq` is still parsing: its row
     /// shows a skeleton until it lands.
     pub(crate) fn is_parsing(&self, seq: TimelineSeq, part: u32) -> bool {
-        self.cache.is_parsing((seq, part))
+        self.cache.borrow().is_parsing((seq, part))
     }
 
     /// The prompt that started `turn`, as the user sent it, if the window
@@ -608,7 +630,7 @@ impl SessionTimeline {
         self.reading = None;
         self.reading_prompts = None;
         self.asked = None;
-        self.cache.clear();
+        self.cache.get_mut().clear();
         self.live.clear();
         self.tail = LiveTail::default();
         self.settle();
@@ -644,7 +666,7 @@ impl SessionTimeline {
     #[cfg(test)]
     pub(crate) fn held(&self) -> (usize, usize) {
         let live = self.live.iter().filter(|live| live.view.is_some()).count();
-        (self.cache.len(), live)
+        (self.cache.borrow().len(), live)
     }
 
     /// What it reads, for the bench's fling.
@@ -659,7 +681,7 @@ impl SessionTimeline {
     #[cfg(any(test, feature = "bench"))]
     pub(crate) fn shows_content(&self) -> bool {
         let loading = self.shown.older && self.list.item_is_above_viewport(0) != Some(true);
-        self.cache.parsing() == 0 && !loading && self.opened()
+        self.cache.borrow().parsing() == 0 && !loading && self.opened()
     }
 
     /// Whether the feed's first view arrived.
@@ -701,7 +723,7 @@ impl SessionTimeline {
 
     /// The parse of `key` landed: its row is measured again.
     fn landed(&mut self, key: render_cache::Part, cx: &mut Context<'_, Self>) {
-        if !self.cache.landed(key) {
+        if !self.cache.get_mut().landed(key) {
             return;
         }
         if let Some(index) = self.row_index(key.0) {

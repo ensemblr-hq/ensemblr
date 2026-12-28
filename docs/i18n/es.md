@@ -78,7 +78,6 @@ Usa español internacional, tratamiento de tú y mayúscula inicial en los rótu
 | Channel | canal | Release, Canary y Dev se conservan como nombres de canal |
 | Environment | entorno | |
 | Fleet | flota | |
-| Cutover plan | plan de transición | |
 | Workspace | espacio de trabajo | |
 | Root worktree | árbol de trabajo raíz | |
 | Child worktree | árbol de trabajo secundario | |

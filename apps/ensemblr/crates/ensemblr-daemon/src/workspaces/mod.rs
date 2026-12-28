@@ -42,13 +42,10 @@ pub(crate) use archive::{
 pub(crate) use board::Move;
 pub(crate) use board::{plan, set_column};
 pub(crate) use copy_files::worktree_include;
-pub(crate) use create::adopt;
 pub(crate) use create::create;
 pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use head::checked_out_branch;
-pub(crate) use names::{
-    propose_name, rename, repair_at_start, retitle, set_base, set_branch_name, set_pinned,
-};
+pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
 pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
 pub(crate) use restore::restore;
 pub(crate) use setup::start as opened;

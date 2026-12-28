@@ -109,7 +109,6 @@ Genre : le terme est donné avec son article au besoin pour fixer l'accord.
 | Worktree | worktree | invariable, masculin |
 | Root worktree | worktree racine | |
 | Child worktree | worktree enfant | |
-| Cutover plan | plan de bascule | |
 | Workspace bundle | lot d'espace de travail | |
 | Linked directory | répertoire lié | |
 | Tracker issue / Linked issue | ticket du tracker / ticket lié | |

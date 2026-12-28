@@ -117,8 +117,6 @@ commands-reason-not-on-board = Funktioniert im Board.
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-no-sidebar = Diese Ansicht hat keine Seitenleiste.
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Das geht nur mit einer installierten Version von Ensemblr.
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Jede Umgebung ist verbunden.
 # Why the command is disabled, for its tooltip and the palette.
 commands-reason-no-setup-run = Es läuft keine Installation und keine Anmeldung.
@@ -162,8 +160,6 @@ commands-activity-pause = Ziel pausieren
 commands-activity-resume = Ziel fortsetzen
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = Installation und Anmeldung stoppen
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Von Ensemblr 0.2 umziehen…
 # The label of a child worktree command.
 commands-label-worktree-new-chat = Neuer Chat im Unter-Worktree…
 # The label of a child worktree command.

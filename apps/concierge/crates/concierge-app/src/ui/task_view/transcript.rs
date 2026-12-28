@@ -80,6 +80,15 @@ impl TaskView {
     /// The history. It takes no keyboard of its own: a click into a
     /// message gives that message the keyboard, and a click anywhere else,
     /// such as on a tool call's row, leaves it where it was.
+    ///
+    /// The rail measures where the reader is, so the probe's viewport comes
+    /// before the rows the list lays out. The room above the first row and
+    /// under the last is the rows', not the list's: the wheel stops short of
+    /// a list's padding (docs/gpui.md, "Timeline"). The rows' room comes from
+    /// the shared timeline's spacing (`ensemblr_ui::timeline::spacing`) and
+    /// gutter, not the scroller's own 32 px between rows and 12 px at the
+    /// sides, so the rows share their edges with the footer's cards and
+    /// composer.
     pub(super) fn history(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
         let probe = self.rail.read(cx).probe();
@@ -91,14 +100,9 @@ impl TaskView {
             .capture_action(cx.listener(|this, _: &SelectAll, window, cx| {
                 this.select_pointed(window, cx);
             }))
-            // The rail measures where the reader is: the viewport first, then
-            // each row the list lays out.
             .child(probe.viewport())
             .child(
                 MessageScroller::new("timeline", self.rows.clone(), move |index, _, cx| {
-                    // The room above the first row and under the last is the
-                    // rows', not the list's: the wheel stops short of a
-                    // list's padding (docs/gpui.md, "Timeline").
                     div()
                         .when(index == 0, Styled::pt_2)
                         .when(index == last, |row| {
@@ -107,16 +111,11 @@ impl TaskView {
                         .child(probe.row(index, render_row(&view, index, cx)))
                         .into_any_element()
                 })
-                // The rows' room comes from the shared timeline's spacing
-                // (`ensemblr_ui::timeline::spacing`) and gutter, not the
-                // scroller's own 32 px between rows and 12 px at the sides:
-                // so the rows share their edges with the footer's cards and
-                // composer.
                 .with_row_style(StyleRefinement::default().pb(px(0.)).px(px(0.)))
                 .with_list_style(StyleRefinement::default().py(px(0.)))
                 .size_full(),
             )
-            .child(ensemblr_ui::timeline::rail::watch(&self.rail, cx))
+            .child(ensemblr_ui::timeline::rail::watch(&self.rail))
             .child(self.rail.clone())
     }
 }

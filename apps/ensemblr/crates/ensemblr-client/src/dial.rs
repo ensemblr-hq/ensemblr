@@ -211,11 +211,11 @@ mod tests {
         }
     }
 
+    /// The reply of a daemon that speaks this client's protocol.
     fn welcome() -> HelloReply {
         HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "1.2.3".to_owned(),
-            cutover_review_pending: false,
         }
     }
 

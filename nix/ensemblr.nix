@@ -196,8 +196,5 @@ rustPlatform.buildRustPackage {
     license = lib.licenses.asl20;
     platforms = lib.platforms.linux;
     mainProgram = if headless then "ensemblr" else "ensemblr-app";
-    # Ensemblr 0.2 keeps `bin/ensemblr` while both packages are installed.
-    # Its priority 5 binary wins the temporary collision during cutover.
-    priority = 6;
   };
 }

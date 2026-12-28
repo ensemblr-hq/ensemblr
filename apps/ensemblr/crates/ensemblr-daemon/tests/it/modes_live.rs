@@ -212,7 +212,43 @@ async fn claude_codes_hook_gates_writes_and_the_control_tool_submits_the_plan() 
     assert!(state == SessionState::AwaitingPlanReview, "{evidence}");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap();
     let history = home.join(".claude/file-history").join(session.to_string());
-    assert!(!history.exists(), "{evidence}");
+    let backups = std::fs::read_dir(history).map_or(0, Iterator::count);
+    assert_eq!(backups, 0, "{evidence}");
+    daemon.shutdown().await;
+}
+
+/// Checks that a fresh Codex Session's first planning turn runs and submits
+/// its plan through the control tool.
+#[tokio::test]
+#[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
+async fn codex_submits_its_first_plan_through_the_control_tool() {
+    if !enabled("ENSEMBLR_LIVE_CODEX") {
+        return;
+    }
+    let fixture = Fixture::new();
+    let (daemon, client, workspace) = start(&fixture).await;
+    let model =
+        std::env::var("ENSEMBLR_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".to_owned());
+
+    let (_, entries, state) = run(
+        &client,
+        workspace,
+        Some(format!("{}/{model}", HarnessId::Codex.word())),
+        PLANNING,
+        "This is a Plan Mode smoke test. Don't read or run anything. Call the \
+         ensemblr_exit_plan_mode tool of the ensemblr MCP server with a short title and a \
+         one-step Markdown plan to add a CHANGELOG.",
+    )
+    .await;
+
+    let evidence = check_no_write(&client, &fixture, workspace, "CHANGELOG", &entries).await;
+    assert!(
+        entries
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::Plan { .. })),
+        "{evidence}"
+    );
+    assert!(state == SessionState::AwaitingPlanReview, "{evidence}");
     daemon.shutdown().await;
 }
 
@@ -274,14 +310,9 @@ async fn pis_model_reads_a_refused_questions_message() {
     let (_, entries, _) = run(
         &client,
         workspace,
-        Some(format!(
-            "{}/{}",
-            HarnessId::Pi.word(),
-            std::env::var("ENSEMBLR_LIVE_PI_MODEL")
-                .expect("ENSEMBLR_LIVE_PI_MODEL names the <provider>/<id> to run")
-        )),
+        Some(crate::support::live::pi_model()),
         away,
-        "Use the AskUserQuestion tool to ask me whether I prefer red or blue, then tell me \
+        "Use the tool named exactly AskUserQuestion, not an ensemblr_ tool, to ask me whether I prefer red or blue, then tell me \
          what you went with.",
     )
     .await;

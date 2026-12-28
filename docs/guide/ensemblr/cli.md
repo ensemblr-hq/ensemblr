@@ -400,25 +400,11 @@ These commands manage the daemon itself. `daemon stop` and `daemon logs` do not 
 
 If there is no log file yet, `daemon logs` points you to the system journal (`journalctl --user --unit ensemblr-daemon.service`), where a systemd-managed daemon logs. With `--socket`, `daemon logs` asks that daemon for its last 200 lines instead, because its log may be on another Machine; `--follow` does not work that way and is a usage error.
 
-## Adopting an Ensemblr 0.2 install
-
-The command is available on macOS and Linux with an installed copy of Ensemblr.
-
-`ensemblr cutover` scans the legacy Release installation and offers to adopt its Projects, Workspaces and Sessions. See [Environments](environments.md) for what moves and what does not.
-
-| Command | What it does |
-| --- | --- |
-| `ensemblr cutover --dry-run` | Print the plan without applying it. |
-| `ensemblr cutover --dry-run --root PATH` | Review an existing folder in place of the suggested root. |
-| `ensemblr cutover` | Print the plan and ask you to confirm the root. Type `yes` to apply it. The CLI reports how many Projects, Workspaces and Sessions it adopted. |
-
-The plan lists the places involved, a verdict per Project, Workspace and Session (adopt, already present or skip with a reason), and what is not migrated. The plan has a fingerprint, and applying it applies exactly the plan you reviewed.
-
 ## See also
 
 - [Projects and Workspaces](workspaces.md)
 - [Sessions](sessions.md)
 - [The Dock, terminals and scripts](terminals.md)
 - [Settings, shortcuts and the command palette](settings.md)
-- [Environments, the Fleet and the move from Ensemblr 0.2](environments.md)
+- [Environments and the Fleet](environments.md)
 - [Orchestration](orchestration.md)

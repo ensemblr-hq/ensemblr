@@ -91,10 +91,12 @@ impl std::fmt::Debug for Rail {
     }
 }
 
-/// What a render read from the probe.
+/// What a render drew from: all of it the rail shows that scrolling can
+/// change.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Drawn {
-    anchor: Option<usize>,
+    /// The current prompt, by index in [`Rail::prompts`].
+    at: Option<usize>,
     size: Option<(f32, f32)>,
 }
 
@@ -110,7 +112,7 @@ impl Rail {
             previewed: None,
             clearing: None,
             drawn: Drawn {
-                anchor: None,
+                at: None,
                 size: None,
             },
         }
@@ -142,6 +144,22 @@ impl Rail {
     #[must_use]
     pub fn current(&self) -> Option<usize> {
         current(&self.prompts, self.probe.anchor())
+    }
+
+    /// The prompt marked in the rail as it was last drawn, by index in
+    /// [`Rail::prompts`]: behind [`Rail::current`] while a redraw is due.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub const fn marked(&self) -> Option<usize> {
+        self.drawn.at
+    }
+
+    /// What a render would draw from, as the probe measures now.
+    fn measured(&self) -> Drawn {
+        Drawn {
+            at: self.current(),
+            size: self.probe.size(),
+        }
     }
 
     /// Whether it draws, as the last frame measured.
@@ -221,11 +239,10 @@ impl Rail {
 }
 
 impl Render for Rail {
+    /// Draws the rail from what the probe measures now, and keeps that for
+    /// [`watch`] to tell when the drawing is out of date.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        self.drawn = Drawn {
-            anchor: self.probe.anchor(),
-            size: self.probe.size(),
-        };
+        self.drawn = self.measured();
         draw::rail(self, cx)
     }
 }

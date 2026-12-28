@@ -15,7 +15,7 @@ use concierge_core::{AccountId, EmailAddress, MachineId, Skill, SkillName};
 use concierge_event::{
     Author, Event, ProjectEvent, SkillEvent, TaskActivity, TaskEvent, is_tombstone,
 };
-use concierge_store::{SealedKey, Store, StoreError, Thing};
+use concierge_store::{SealedKey, Store, Thing};
 use uuid::Uuid;
 
 fn said(task: u128, text: &str) -> Event {
@@ -226,20 +226,6 @@ fn signing_out_would_lose_what_the_accounts_server_does_not_hold() {
     assert_eq!(reader.unsent(account(1), 0).unwrap(), 1);
     assert_eq!(reader.unsent(account(1), 1).unwrap(), 0);
     assert_eq!(reader.unsent(account(9), 0).unwrap(), 0);
-}
-
-#[test]
-fn a_store_that_had_account_streams_never_hands_this_machine_only_to_one() {
-    let (_directory, mut store, _) = store();
-    store.add_stream(account(1)).unwrap();
-    store.append_in(HERE, [created(2)], &[]).unwrap();
-    let local = store.machine();
-
-    let refused = store.adopt_stream(local, account(2));
-
-    assert!(matches!(refused, Err(StoreError::Unwritable { .. })));
-    assert_eq!(store.machine(), local);
-    assert_eq!(store.stream_for(in_account(2)), None);
 }
 
 #[test]

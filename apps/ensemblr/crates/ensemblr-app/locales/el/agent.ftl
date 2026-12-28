@@ -22,6 +22,7 @@ agent-label-link-directory = Σύνδεση καταλόγου…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = Εμφάνιση ουράς υπολογισμών
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
+agent-failure-plan-tool-disconnected = Η λειτουργία σχεδίου δεν είναι διαθέσιμη επειδή το Harness δεν έχει συνδεθεί με το εργαλείο σχεδίων του Ensemblr. Συνδέστε το ξανά και δοκιμάστε πάλι.
 agent-failure-plan-review-pending = Ένα σχέδιο περιμένει την αξιολόγησή σας. Εγκρίνετέ το, βελτιώστε το ή παραδώστε το πρώτα.
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = Αυτή η συνομιλία δεν είναι σε Λειτουργία σχεδίου.

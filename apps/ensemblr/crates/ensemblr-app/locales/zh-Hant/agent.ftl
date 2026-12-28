@@ -21,6 +21,7 @@ agent-label-link-directory = 連結目錄…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = 顯示運算佇列
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
+agent-failure-plan-tool-disconnected = 代理程式執行工具未連線至 Ensemblr 的計畫工具，因此無法使用計畫模式。請重新連線後再試。
 agent-failure-plan-review-pending = 有一份計畫等待你審查。請先核准、修訂或交接。
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = 這個聊天未啟用計畫模式。

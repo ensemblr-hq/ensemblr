@@ -6,7 +6,7 @@ use ensemblr_core::automation::pickup::PickupSettings;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::integrations::{LinearAccountId, LinearIssueId};
 use ensemblr_core::layers::PersonalSetting;
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::settings::{Infisical, Scripts};
@@ -20,7 +20,6 @@ use crate::automation::AutomationRequest;
 use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
-use crate::cutover::CutoverRequest;
 use crate::dictation::DictationRequest;
 use crate::fleet::FleetRequest;
 use crate::integrations::IntegrationsRequest;
@@ -41,8 +40,6 @@ pub enum Request {
     Updates(ensemblr_base::update::UpdateRequest),
     /// The daemon's version, process and places → `Status`.
     Status,
-    /// Scan or apply the one-time Release cutover (phase 17).
-    Cutover(CutoverRequest),
     /// Stop the daemon → `Done`, then it shuts down.
     Stop,
     /// Every Project → `Projects`.
@@ -397,6 +394,17 @@ pub enum Request {
         /// message queued since, under an id not here (another client's,
         /// an agent's follow-up), stays, after the client's.
         base: Vec<PromptId>,
+    },
+    /// Take a queued message back for editing, in one step →
+    /// `TakenQueued`, which says who has it. Asking again under the same
+    /// `take` answers the same.
+    TakeQueued {
+        /// The Session.
+        session: SessionId,
+        /// The queued message's stable id.
+        prompt_id: PromptId,
+        /// The client's id for this take, one per click.
+        take: TakeId,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {

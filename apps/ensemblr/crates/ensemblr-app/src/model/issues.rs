@@ -95,23 +95,6 @@ impl StateKey {
         *self == Self::of(issue)
     }
 
-    /// Returns the key a saved label stands for once the rows, `issues`, are
-    /// known: a label no row's own state carries but an unnamed row's English
-    /// type name does was saved for that type.
-    fn migrated(self, issues: &[TrackerIssue]) -> Self {
-        let Self::Named(name) = &self else {
-            return self;
-        };
-        let named = issues.iter().any(|issue| self.matches(issue));
-        let legacy = issues.iter().find(|issue| {
-            issue.state_name.is_empty() && words::state_in_english(issue.state) == Some(name)
-        });
-        match legacy {
-            Some(issue) if !named => Self::Kind { kind: issue.state },
-            _ => self,
-        }
-    }
-
     /// What the state is called on screen now.
     pub(crate) fn label(&self) -> &str {
         match self {
@@ -511,7 +494,6 @@ impl IssuesModel {
                 );
             }
         }
-        self.state = self.state.take().map(|state| state.migrated(&issues));
         let changed = self.issues != issues || self.narrowed != narrowed;
         self.issues = issues;
         self.narrowed = narrowed;

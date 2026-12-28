@@ -3,6 +3,7 @@
 mod activity;
 #[cfg(test)]
 mod fake_codex;
+mod mcp;
 mod pipes;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use activity::Activity;
+use mcp::{MAX_STATUS_PAGES, list_mcp_servers, status_pages};
 use pipes::{Waiter, Waiting};
 
 /// How long a new process gets to answer `initialize`.
@@ -148,30 +150,42 @@ impl CodexBackend {
     }
 }
 
-/// How many pages of `mcpServerStatus/list` a probe reads at most.
-const MAX_STATUS_PAGES: usize = 20;
-
-/// Every page of `mcpServerStatus/list` with no thread, as servers.
-async fn list_mcp_servers(
-    session: &mut CodexSession,
-) -> Result<Vec<McpServerStatus>, SessionError> {
-    let mut servers = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_STATUS_PAGES {
-        let params = json!({"detail": "toolsAndAuthOnly", "cursor": cursor.take()});
-        let answer = session
-            .call("mcpServerStatus/list", params, THREAD_TIMEOUT)
-            .await?;
-        servers.extend(options::mcp_status(&answer));
-        cursor = answer
-            .get("nextCursor")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        if cursor.is_none() {
-            break;
-        }
-    }
-    Ok(servers)
+/// Sends the JSON request `message` under `id` through `send` and returns the
+/// wait for its answer, up to `timeout`, which keeps the RPC error code.
+///
+/// # Errors
+///
+/// [`SessionError::Exited`] when the process takes no more requests.
+fn rpc(
+    waiting: &Arc<Mutex<Waiting>>,
+    id: u64,
+    message: &Value,
+    timeout: Duration,
+    send: &dyn Fn(&Value) -> Result<(), SessionError>,
+) -> Result<impl Future<Output = Result<Value, CallError>> + Send + use<>, SessionError> {
+    let (sender, answer) = oneshot::channel();
+    let goal_thread = message
+        .get("method")
+        .and_then(Value::as_str)
+        .filter(|method| *method == activity::GOAL_GET)
+        .and_then(|_| message.pointer("/params/threadId")?.as_str())
+        .map(str::to_owned);
+    lock(waiting).as_mut().ok_or(SessionError::Exited)?.insert(
+        id,
+        Waiter {
+            answer: sender,
+            goal_thread,
+        },
+    );
+    let forget = Forget::new(Arc::clone(waiting), id);
+    send(message)?;
+    Ok(async move {
+        let _forget = forget;
+        await_reply(answer, timeout)
+            .await
+            .map_err(CallError::Session)?
+            .map_err(CallError::Rpc)
+    })
 }
 
 impl Backend for CodexBackend {
@@ -680,39 +694,15 @@ impl CodexSession {
         Ok(async move { pending.await.map_err(SessionError::from) })
     }
 
-    /// Sends the JSON request `message` under `id` and returns the wait for its
-    /// answer, up to `timeout`, which keeps the RPC error code.
+    /// [`rpc`] on the process this Session holds.
     fn send_rpc(
         &mut self,
         id: u64,
         message: &Value,
         timeout: Duration,
     ) -> Result<impl Future<Output = Result<Value, CallError>> + Send + use<>, SessionError> {
-        let (sender, answer) = oneshot::channel();
-        let goal_thread = message
-            .get("method")
-            .and_then(Value::as_str)
-            .filter(|method| *method == activity::GOAL_GET)
-            .and_then(|_| message.pointer("/params/threadId")?.as_str())
-            .map(str::to_owned);
-        lock(&self.waiting)
-            .as_mut()
-            .ok_or(SessionError::Exited)?
-            .insert(
-                id,
-                Waiter {
-                    answer: sender,
-                    goal_thread,
-                },
-            );
-        let forget = Forget::new(Arc::clone(&self.waiting), id);
-        self.send_value(message)?;
-        Ok(async move {
-            let _forget = forget;
-            await_reply(answer, timeout)
-                .await
-                .map_err(CallError::Session)?
-                .map_err(CallError::Rpc)
+        rpc(&self.waiting, id, message, timeout, &|message| {
+            self.process.send(message.to_string())
         })
     }
 
@@ -828,7 +818,9 @@ impl Session for CodexSession {
         let Some((id, message)) = self.translator.steer(text)? else {
             return self.send_user_message(text).await;
         };
-        self.send_request(id, &message, REQUEST_TIMEOUT)?.await?;
+        self.send_request(id, &message, REQUEST_TIMEOUT)?
+            .await
+            .map_err(SessionError::after_write)?;
         let replay = self.translator.replay(text);
         self.ready.push_back(replay);
         Ok(())
@@ -899,13 +891,32 @@ impl Session for CodexSession {
         Ok(Box::pin(ready(Ok(None))))
     }
 
-    /// Requests the loaded MCP servers, returning a detached reply or a request failure.
+    /// Requests every page of the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
-        let params = json!({"threadId": self.translator.thread(), "detail": "toolsAndAuthOnly"});
-        let answer = self.request("mcpServerStatus/list", params, REQUEST_TIMEOUT)?;
-        Ok(Box::pin(async move {
-            answer.await.map(|answer| options::mcp_status(&answer))
-        }))
+        let thread = self.translator.thread().to_owned();
+        let ids: Vec<u64> = (0..MAX_STATUS_PAGES)
+            .map(|_| self.translator.request_id())
+            .collect();
+        let mut ids = ids.into_iter();
+        let stdin = self.process.line_sender()?;
+        let waiting = Arc::clone(&self.waiting);
+        let mut ask = move |cursor: Option<String>| {
+            let id = ids.next()?;
+            let params =
+                json!({"threadId": thread, "detail": "toolsAndAuthOnly", "cursor": cursor});
+            let message = wire::request(id, "mcpServerStatus/list", params);
+            let page = rpc(&waiting, id, &message, REQUEST_TIMEOUT, &|message| {
+                let stdin = stdin.upgrade().ok_or(SessionError::Exited)?;
+                stdin
+                    .send(message.to_string())
+                    .map_err(|_| SessionError::Exited)
+            });
+            Some(page.map(|page| async move { page.await.map_err(SessionError::from) }))
+        };
+        let first = ask(None).ok_or(SessionError::Exited)??;
+        Ok(Box::pin(status_pages(first, move |cursor| {
+            ask(Some(cursor))
+        })))
     }
 
     /// Answers `request` with `decision`, or returns an unknown-request or transport failure.

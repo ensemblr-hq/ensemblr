@@ -12,8 +12,6 @@ shell-view-history = 历史记录
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
 shell-view-issues = 事项
-# What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
-shell-view-cutover = 核对
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.
 shell-view-settings = 设置
 # What the breadcrumb calls a view that isn't one Workspace. Case: onboarding.

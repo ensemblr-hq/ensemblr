@@ -112,7 +112,6 @@ Never translated: Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, G
 | Infisical account | Infisical アカウント | |
 | Secrets link | シークレットのリンク | |
 | Secret row | シークレット行 | |
-| Cutover plan | 移行計画 | the cutover UI says 移行 throughout |
 | Workspace bundle | ワークスペースバンドル | |
 | Text generation model | テキスト生成モデル | |
 | Session summary | セッションの要約 | |

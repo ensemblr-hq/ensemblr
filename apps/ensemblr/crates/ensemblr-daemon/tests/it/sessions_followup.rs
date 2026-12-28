@@ -5,10 +5,10 @@
 
 use crate::support;
 use crate::support::sessions::{Follow, World, fake, follow_up, prompts};
-use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState};
+use ensemblr_client::{ClientError, Failure, QueuedMessage, SessionState, Taken};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TurnFailure};
 use ensemblr_fake_harness::FakeConfig;
 
@@ -411,5 +411,77 @@ async fn a_queued_factory_command_the_session_cant_run_stays_parked_and_says_why
         plain(&follow.view.detail.queue),
         queued(&["/factory:build it"], true)
     );
+    world.shutdown().await;
+}
+
+/// Take id `n`.
+fn click(n: u128) -> TakeId {
+    TakeId::from_uuid(uuid::Uuid::from_u128(n))
+}
+
+/// Concurrent clients recover a queued message once, including inline links and the tray.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_clients_take_a_queued_message_for_edit_once() {
+    use ensemblr_core::{
+        attachment::{Attachment, AttachmentKind},
+        message::Token,
+    };
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let (session, _follow) = running(&world, "long").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message {
+        text: "PS-123".to_owned(),
+        tokens: vec![Token {
+            range: 0..6,
+            attachment: Attachment {
+                kind: AttachmentKind::GithubIssue,
+                name: "PS-123".to_owned(),
+                path: "https://github.com/example/sample/issues/123".into(),
+                bytes: 0,
+                preview: None,
+            },
+        }],
+        tray: vec![Attachment {
+            kind: AttachmentKind::Text,
+            name: "Notes".to_owned(),
+            path: "notes.txt".into(),
+            bytes: 4,
+            preview: Some("notes".to_owned()),
+        }],
+    };
+    world
+        .client
+        .send_as(session, message.clone(), (SendHow::Queue, Some(id)))
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        world.client.take_queued(session, id, click(1)),
+        world.client.take_queued(session, id, click(2))
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let won = Taken::You { message };
+    assert!(
+        (&a, &b) == (&won, &Taken::Another) || (&a, &b) == (&Taken::Another, &won),
+        "{a:?}, {b:?}"
+    );
+    let winner = click(if a == won { 1 } else { 2 });
+    let again = world.client.take_queued(session, id, winner).await.unwrap();
+    assert_eq!(again, won, "its answer may have been lost");
+    world.shutdown().await;
+}
+
+/// Editing a message already sent returns no content for the composer to restore.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sent_message_cannot_be_taken_back_for_edit() {
+    let world = World::new(fake(RATE), None).await;
+    let (session, _follow) = running(&world, "long").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    world
+        .client
+        .send_as(session, Message::text("sent"), (SendHow::Steer, Some(id)))
+        .await
+        .unwrap();
+    let taken = world.client.take_queued(session, id, click(1)).await;
+    assert_eq!(taken.unwrap(), Taken::Session);
     world.shutdown().await;
 }

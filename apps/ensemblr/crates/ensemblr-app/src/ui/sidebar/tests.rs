@@ -133,7 +133,7 @@ fn crowded_app_window(
     layout.update(cx, |layout, cx| {
         layout.update(|saved| saved.open.sidebar = true, cx);
     });
-    let chrome = crate::ui::cutover::tests::linux();
+    let chrome = crate::ui::testing::linux();
     let (_, window) = cx.add_window_view(|window, cx| {
         let main =
             cx.new(|cx| crate::ui::main_window::MainWindow::new(app, layout, chrome, window, cx));

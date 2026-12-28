@@ -40,14 +40,6 @@ failures-folder-not-found = Такой папки нет.
 failures-folder-not-a-folder = Это не папка.
 failures-folder-denied = Ensemblr не может прочитать эту папку.
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Это можно сделать только в установленной копии Ensemblr.
-failures-cutover-legacy-running = Закройте Ensemblr 0.2 и повторите проверку.
-failures-cutover-stale-plan = Файлы Ensemblr 0.2 изменились после проверки. Проверьте их снова перед применением плана.
-failures-cutover-unsafe-source = Путь к папке Ensemblr 0.2 небезопасен. Выберите другую папку.
-failures-cutover-scan = Ensemblr не смог проверить установку 0.2. Причина указана в логе демона.
-failures-cutover-apply = Ensemblr не удалось завершить добавление. Файлы версии 0.2 остались на месте. Подробности есть в журнале демона.
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Демон Ensemblr не принял этот запрос. Обновите приложение и демон вместе.
 failures-internal = В демоне что-то пошло не так. Подробности в его логе.

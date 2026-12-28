@@ -18,7 +18,7 @@ use ensemblr_client::Client;
 use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_core::HarnessId;
 use ensemblr_core::paths::Places;
-use ensemblr_core::root::ManagedDir;
+use ensemblr_core::root::{ManagedDir, RootProblem};
 use ensemblr_core::setup::{
     CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Role, SetupReport,
 };
@@ -103,6 +103,75 @@ fn quiet(report: &SetupReport) -> bool {
         .checks
         .iter()
         .all(|check| !matches!(check.state, CheckState::Failed(_)) || check.role == Role::Optional)
+}
+
+/// The record 0.3.5 wrote in the data directory after it adopted `root` from
+/// Ensemblr 0.2.
+fn adoption_record(root: &Path) -> String {
+    format!(
+        r#"{{"root":{},"fingerprint":"{}","root_identity":{{"device":1,"inode":2}}}}"#,
+        serde_json::Value::from(root.to_str().unwrap()),
+        "ab".repeat(32),
+    )
+}
+
+/// The root check of a daemon under `directory` whose root holds content of
+/// its own, with `record` of that root as its `cutover-applied` file.
+async fn root_check_with_content(
+    directory: &Path,
+    record: impl FnOnce(&Path) -> Option<String>,
+) -> CheckState {
+    let places = Places::under(&directory.join("dirs"));
+    fs::create_dir_all(places.root.join("skills")).unwrap();
+    fs::write(places.root.join("skills/note.txt"), "kept from 0.2\n").unwrap();
+    fs::create_dir_all(&places.data_dir).unwrap();
+    if let Some(record) = record(&places.root.canonicalize().unwrap()) {
+        fs::write(places.data_dir.join("cutover-applied"), record).unwrap();
+    }
+    let bin = directory.join("bin");
+    let nothing = bin.join("nothing");
+    let gh = fake_gh(&bin);
+    let daemon = daemon(directory, [&nothing; 3], gh, false).await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    let report = until(&mut subscription, &[CheckId::Root]).await;
+    let state = check(&report, CheckId::Root).state.clone();
+    daemon.shutdown().await;
+    state
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_adopted_from_0_2_passes_with_content_of_its_own() {
+    let directory = tempfile::tempdir().unwrap();
+
+    let state = root_check_with_content(directory.path(), |root| Some(adoption_record(root))).await;
+
+    assert_eq!(state, CheckState::Passed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_with_content_of_its_own_is_refused_unless_its_record_names_it() {
+    for record in [
+        Some(adoption_record(Path::new("/another/root"))),
+        Some("not a record".to_owned()),
+        None,
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+
+        let state = root_check_with_content(directory.path(), |_| record.clone()).await;
+
+        assert!(
+            matches!(
+                state,
+                CheckState::Failed(CheckProblem::Root {
+                    problem: RootProblem::UnmanagedContent { .. }
+                })
+            ),
+            "{record:?}: {state:?}"
+        );
+    }
 }
 
 /// A `codex` that reads its version and is signed in when `signed_in`.

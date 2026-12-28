@@ -609,6 +609,64 @@ fn unreadable_candidate_stamp_preserves_rollback() {
     assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
 }
 
+/// A persistent candidate read failure after backup verification leaves recovery pending.
+#[test]
+fn a_persistent_candidate_read_failure_before_exchange_keeps_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    let installation = owner.installation.as_ref().unwrap();
+    let backup = installed
+        .verify_backup(&lock, |path| installation.inspect(path))
+        .unwrap();
+    let path = installed.layout.install_path();
+    let mode = fs::metadata(path).unwrap().permissions();
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    let result =
+        owner.recovery_result(owner.rollback_or_relaunch(installation, &installed, &lock, &backup));
+    assert!(installed.matches_candidate().is_err());
+    fs::set_permissions(path, mode).unwrap();
+    assert!(result.unwrap().is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(installed.matches_candidate().unwrap());
+    assert!(
+        installed
+            .matches_backup(&installed.marker.incoming)
+            .unwrap()
+    );
+    assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
+}
+
+/// Startup refuses an unrecorded probation attempt and can retry once the marker is writable.
+#[test]
+fn probation_requires_a_durable_attempt_before_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+    let result = owner.prepare_start(|| true);
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(matches!(result, Err(UpdateError::Io(_))));
+    assert!(owner.gate().probation.is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(owner.prepare_start(|| true).unwrap().is_none());
+    assert!(attempt(&installed).is_some());
+    assert!(owner.gate().probation.is_some());
+}
+
 /// A failed stamp read of the restored original leaves rollback history pending.
 #[test]
 fn unreadable_original_stamp_preserves_rollback_history() {
@@ -818,4 +876,183 @@ fn recover_at(
             )
         }
     }
+}
+
+/// Recovers a candidate whose recorded identity matches but contents fail verification.
+#[test]
+fn a_failed_candidate_check_restores_only_a_verified_compatible_backup() {
+    for (rollback, backup) in [
+        (true, "verified"),
+        (true, "wrong-version"),
+        (true, "missing"),
+        (true, "wrong-digest"),
+        (false, "verified"),
+    ] {
+        let (_scratch, mut installed, owner, _) = fixture(rollback);
+        installed.marker.candidate_digest = Some([0; 32]);
+        match backup {
+            "wrong-version" => installed.marker.old_version = "1.0.1".into(),
+            "missing" => fs::remove_file(&installed.marker.incoming).unwrap(),
+            "wrong-digest" => installed.marker.backup_digest = Some([0; 32]),
+            _ => {}
+        }
+        installed
+            .layout
+            .lock()
+            .unwrap()
+            .arm(&installed.marker)
+            .unwrap();
+        let restored = rollback && backup == "verified";
+        let relaunch = start(&owner, "boot");
+        assert_eq!(relaunch.is_some(), restored);
+        assert!(!installed.layout.marker().exists());
+        assert_eq!(
+            installed
+                .matches_backup(installed.layout.install_path())
+                .unwrap(),
+            restored
+        );
+        assert!(owner.gate().probation.is_none());
+        assert!(start(&owner, "boot").is_none());
+    }
+}
+
+/// Recovery keeps serving when the marker cannot be armed or retired.
+#[test]
+fn recovery_serves_with_an_unwritable_marker() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    for rollback in [true, false] {
+        let (_scratch, mut installed, owner, _) = fixture(rollback);
+        installed.marker.candidate_digest = Some([0; 32]);
+        installed
+            .layout
+            .lock()
+            .unwrap()
+            .arm(&installed.marker)
+            .unwrap();
+        let before = fs::read(installed.layout.marker()).unwrap();
+        fs::set_permissions(
+            installed.layout.staging(),
+            fs::Permissions::from_mode(0o500),
+        )
+        .unwrap();
+        let result = owner.prepare_start(|| true);
+        fs::set_permissions(
+            installed.layout.staging(),
+            fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        assert!(result.unwrap().is_none());
+        assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+        assert!(installed.matches_candidate().unwrap());
+        assert!(matches!(
+            owner.snapshot().state,
+            UpdateState::Failed { .. } | UpdateState::Blocked { .. }
+        ));
+    }
+}
+
+/// Both failed checks and due probation relaunch a verified restore despite full history.
+#[test]
+fn recovery_relaunches_with_full_rollback_history() {
+    for failed_check in [true, false] {
+        let (_scratch, mut installed, owner, _) = fixture(true);
+        if failed_check {
+            installed.marker.candidate_digest = Some([0; 32]);
+        } else {
+            installed.marker.rolling_back = true;
+        }
+        installed
+            .layout
+            .lock()
+            .unwrap()
+            .arm(&installed.marker)
+            .unwrap();
+        let full = format!(
+            r#"{{"{}":null}}"#,
+            "x".repeat(usize::try_from(crate::layout::STATE_LIMIT).unwrap() - 9)
+        );
+        fs::write(installed.layout.staging().join("rolled-back.json"), full).unwrap();
+        assert!(owner.prepare_start(|| true).unwrap().is_some());
+        assert!(
+            installed
+                .matches_backup(installed.layout.install_path())
+                .unwrap()
+        );
+        assert!(
+            marker::read(&installed.layout.marker())
+                .unwrap()
+                .unwrap()
+                .rolling_back
+        );
+        assert!(owner.prepare_start(|| true).unwrap().is_none());
+        fs::write(installed.layout.staging().join("rolled-back.json"), "{}").unwrap();
+        assert!(owner.prepare_start(|| true).unwrap().is_none());
+        assert!(!installed.layout.marker().exists());
+        assert!(crate::transaction::was_rolled_back(&installed.layout, "2.0.0").unwrap());
+    }
+}
+
+/// A crash after exchange serves the original even when marker cleanup is refused.
+#[test]
+fn recovery_serves_after_exchange_with_an_unwritable_marker() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let lock = installed.layout.lock().unwrap();
+    lock.arm(&Marker {
+        rolling_back: true,
+        ..installed.marker.clone()
+    })
+    .unwrap();
+    installed.exchange(&lock).unwrap();
+    drop(lock);
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+    let result = owner.prepare_start(|| true);
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(result.unwrap().is_none());
+    assert!(
+        installed
+            .matches_backup(installed.layout.install_path())
+            .unwrap()
+    );
+    assert!(
+        marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .rolling_back
+    );
+    assert!(owner.prepare_start(|| true).unwrap().is_none());
+    assert!(!installed.layout.marker().exists());
+}
+
+/// Security.framework read failures preserve candidate and backup recovery records.
+#[cfg(target_os = "macos")]
+#[test]
+fn recovery_keeps_inconclusive_mac_verification() {
+    for code in [-36, -67_060, -67_048] {
+        let error = UpdateError::Mac(crate::mac::MacError::Rejected(
+            security_framework::base::Error::from(code),
+        ));
+        assert!(inconclusive_verification(&error), "{code}");
+    }
+    let error = UpdateError::Mac(crate::mac::MacError::Io(std::io::Error::other(
+        "unreadable signature",
+    )));
+    assert!(inconclusive_verification(&error));
+    let rejected = UpdateError::Mac(crate::mac::MacError::Rejected(
+        security_framework::base::Error::from(-67_062),
+    ));
+    assert!(!inconclusive_verification(&rejected));
 }

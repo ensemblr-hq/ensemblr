@@ -201,7 +201,7 @@ impl ComposerState {
             if problem.is_some() {
                 chat.drafts.insert(tab, draft.clone());
             }
-            (draft, problem)
+            (draft, problem.filter(|why| !why.is_empty()))
         });
         let draft = given;
         cx.observe(&app, |this, _, cx| this.backlog_changed(cx))

@@ -1,6 +1,4 @@
-# Evaluates `programs.ensemblr` without importing Home Manager. This check
-# also builds a two-package profile to prove Ensemblr 0.2's priority-5 CLI
-# wins the temporary collision with this package's priority-6 CLI.
+# Evaluates `programs.ensemblr` without importing Home Manager.
 {
   lib,
   pkgs,
@@ -83,23 +81,9 @@ let
   daemonOf = config: config.systemd.user.services.ensemblr-daemon;
   ui = plain.systemd.user.services.ensemblr-ui;
 
-  legacy = runCommand "ensemblr-0.2-collision-probe" { meta.priority = 5; } ''
-    mkdir -p $out/bin
-    touch $out/bin/ensemblr
-    chmod +x $out/bin/ensemblr
-  '';
-  collisionProfile = pkgs.buildEnv {
-    name = "ensemblr-cutover-collision";
-    paths = [
-      package
-      legacy
-    ];
-  };
-
   checks = {
     "the module's assertions hold" = lib.all (assertion: assertion.assertion) plain.assertions;
     "the package is installed" = plain.home.packages == [ package ];
-    "Ensemblr 0.2 keeps the colliding CLI during cutover" = package.meta.priority == 6;
     "the daemon runs the package's binary" =
       (daemonOf plain).Service.ExecStart == "${package}/bin/ensemblr-daemon";
     "the daemon logs at info" = (daemonOf plain).Service.Environment == [ ''"ENSEMBLR_LOG=info"'' ];
@@ -153,7 +137,4 @@ in
 assert lib.assertMsg (
   failed == [ ]
 ) "the Ensemblr home-manager module failed: ${lib.concatStringsSep "; " failed}";
-runCommand "ensemblr-home-manager-module" { } ''
-  test "$(readlink -f ${collisionProfile}/bin/ensemblr)" = "${legacy}/bin/ensemblr"
-  touch $out
-''
+runCommand "ensemblr-home-manager-module" { } "touch $out"

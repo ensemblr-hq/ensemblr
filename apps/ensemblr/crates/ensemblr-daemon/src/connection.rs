@@ -104,10 +104,9 @@ struct Gone {
 }
 
 impl Drop for Gone {
-    /// Withdraws the connection's watches and what a cutover holds for it.
+    /// Withdraws the connection's watches.
     fn drop(&mut self) {
         live::disconnected(&self.shared, self.connection);
-        crate::cutover::disconnected(&self.shared, self.connection);
     }
 }
 
@@ -217,17 +216,6 @@ impl ensemblr_socket::server::Requests for Dispatch {
     async fn start(&mut self, frame: ClientFrame, jobs: &mut JoinSet<()>) -> bool {
         let ClientFrame { id, request } = frame;
         match request {
-            Request::Cutover(
-                action @ (ensemblr_protocol::CutoverRequest::Claim
-                | ensemblr_protocol::CutoverRequest::Acknowledge { .. }),
-            ) => {
-                let result = if self.peer == Peer::Local {
-                    crate::cutover::claim(&self.shared, self.outbox.connection(), action)
-                } else {
-                    Err(Failure::Unsupported)
-                };
-                self.outbox.respond(id, outcome(result)).await;
-            }
             request if is_subscription(&request) => {
                 if self.lane.send((id, request)).await.is_err() {
                     tracing::error!(connection = %self.outbox.connection(), "subscription lane ended");
@@ -288,9 +276,6 @@ async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             let welcome = HelloReply::Welcome {
                 protocol: PROTOCOL_VERSION,
                 daemon: env!("CARGO_PKG_VERSION").to_owned(),
-                cutover_review_pending: peer == Peer::Local
-                    && hello.offer_cutover_review
-                    && crate::cutover::offer(shared).is_some(),
             };
             let desktop =
                 shared

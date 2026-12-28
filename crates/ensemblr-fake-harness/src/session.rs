@@ -326,6 +326,18 @@ impl Session for FakeSession {
             session: self.id,
             text: text.to_owned(),
         });
+        if self
+            .config
+            .journal
+            .as_ref()
+            .is_some_and(crate::FakeJournal::take_lost_reply)
+        {
+            let (sender, answer) = tokio::sync::oneshot::channel::<()>();
+            drop(sender);
+            return ensemblr_harness::await_reply(answer, Duration::from_secs(1))
+                .await
+                .map_err(SessionError::after_write);
+        }
         if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)
         } else if self.is_idle() {
@@ -443,7 +455,25 @@ impl Session for FakeSession {
 
     /// Requests the loaded MCP servers, returning a detached reply or a request failure.
     fn request_mcp_status(&mut self) -> Result<PendingMcpStatus, SessionError> {
-        Ok(Box::pin(ready(Ok(Vec::new()))))
+        let state = self.config.journal.as_ref().map_or(
+            Some(ensemblr_harness::McpServerState::Connected),
+            crate::FakeJournal::plan_report,
+        );
+        let Some(state) = state else {
+            return Ok(Box::pin(pending()));
+        };
+        Ok(Box::pin(ready(Ok(vec![
+            ensemblr_harness::McpServerStatus {
+                name: "ensemblr".to_owned(),
+                state,
+                error: None,
+                error_code: None,
+                scope: None,
+                source: None,
+                config: ensemblr_harness::McpServerConfig::Other { kind: None },
+                tools: Vec::new(),
+            },
+        ]))))
     }
 
     /// Answers `request` with `decision`, or returns an unknown-request or transport failure.

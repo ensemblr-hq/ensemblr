@@ -310,8 +310,9 @@ fn a_failed_exchange_sync_retains_both_copies_and_the_marker() {
             })
             .unwrap_err();
         assert!(matches!(
-            error,
-            UpdateError::Swap(swap::SwapError::Durability { .. })
+            &error,
+            UpdateError::AfterExchange(source)
+                if matches!(source.as_ref(), UpdateError::Swap(swap::SwapError::Durability { .. }))
         ));
         assert!(error.after_exchange());
         assert_eq!(count, 2);

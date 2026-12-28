@@ -22,6 +22,7 @@ agent-label-link-directory = Lier un répertoire…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = Afficher la file de calcul
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
+agent-failure-plan-tool-disconnected = Le mode Plan est indisponible car le harnais n’est pas connecté à l’outil de planification d’Ensemblr. Reconnectez-le et réessayez.
 agent-failure-plan-review-pending = Un plan attend votre relecture. Approuvez-le, affinez-le ou transmettez-le d'abord.
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = Cette discussion n'est pas en mode Plan.

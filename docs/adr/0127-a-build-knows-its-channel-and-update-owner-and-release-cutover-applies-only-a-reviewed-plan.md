@@ -1,5 +1,7 @@
 # A build knows its channel and update owner, and Release cutover applies only a reviewed plan
 
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): the Release cutover is gone.
+
 Amended by ADR 0218.
 
 > Amended by ADR 0181: Canary is gone, so Ensemblr ships only Release and Dev stays local, and both apps release under one `v<version>` tag instead of `ensemblr-v` and `concierge-v`.

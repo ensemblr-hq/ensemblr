@@ -96,7 +96,7 @@ pub struct Scripts {
     pub setup: Option<String>,
     /// `archive`: runs before a Workspace is archived.
     pub archive: Option<String>,
-    /// The run scripts, in the file's order. A legacy `run = "…"` string is
+    /// The run scripts, in the file's order. A single `run = "…"` string is
     /// one script named `run`, the default, when no `[scripts.run.<name>]`
     /// table exists.
     pub run: Vec<RunScript>,

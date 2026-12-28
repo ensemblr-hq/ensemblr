@@ -160,12 +160,7 @@ impl ComposerState {
     fn refuse(&self, typed: Message, why: String, cx: &mut Context<'_, Self>) {
         let tab = self.tab;
         self.app.update(cx, |app, cx| {
-            let given = &mut app.chat_mut().given_back;
-            let message = match given.remove(&tab) {
-                Some((earlier, _)) => crate::model::chat::composer::appended(earlier, typed),
-                None => typed,
-            };
-            given.insert(tab, (message, why));
+            app.chat_mut().give_back(tab, typed, why);
             cx.notify();
         });
     }
@@ -251,14 +246,17 @@ impl ComposerState {
     /// Opens the draft tab's Session with `message`: the tab becomes the
     /// Session's. It shows at once as an echo, `echo` when it is one sent
     /// again, until the daemon records it; failed, with why, when the
-    /// Session can't open.
+    /// Session can't open, unless the opened Session's queue holds it.
+    ///
+    /// The app names the Session, so the tab knows its summary on arrival, and
+    /// a send again names the same one, which the daemon may already have: one
+    /// recorded before its start failed keeps the tab, and the echo says why in
+    /// whichever tab holds it by then.
     fn open_session(&mut self, message: Message, echo: Option<u64>, cx: &mut Context<'_, Self>) {
         let TabKey::Draft(number) = self.tab else {
             return;
         };
         let draft = self.draft(cx);
-        // Named here, so the tab knows its Session's summary on arrival; a
-        // send again names the same one, which the daemon may already have.
         let pending = self
             .app
             .read(cx)
@@ -309,13 +307,10 @@ impl ComposerState {
                 });
             }
             Err(error) => {
-                // A Session recorded before its start failed keeps the tab;
-                // the echo says why in whichever tab holds it now.
                 cx.update(|cx| {
                     app.update(cx, |app, cx| {
                         app.chat_mut().settle(workspace, number, false);
-                        app.chat_mut()
-                            .set_echo(echo, EchoState::Failed(failures::of(&error)));
+                        app.chat_mut().set_echo(echo, EchoState::unsent(&error));
                         cx.notify();
                     });
                 });
@@ -332,7 +327,7 @@ impl ComposerState {
     /// echo `echo` again when it is one retried or sent from the queue,
     /// until the daemon records it: at once when no turn runs, else once
     /// the daemon steered it in; a queued one waits in the queue's strip; a
-    /// refused one stays, failed, with why.
+    /// refused one stays, failed, with why, unless the queue holds it.
     pub(super) fn send_to(
         &mut self,
         session: SessionId,
@@ -359,7 +354,7 @@ impl ComposerState {
         cx.spawn(async move |this, cx| {
             let state = match sending.await {
                 Ok(disposition) => landed(disposition),
-                Err(error) => EchoState::Failed(failures::of(&error)),
+                Err(error) => EchoState::unsent(&error),
             };
             cx.update(|cx| {
                 app.update(cx, |app, cx| {
@@ -507,7 +502,7 @@ impl ComposerState {
         self.give_back(message, why, cx);
     }
 
-    /// Puts `message`, which couldn't go, back in the field and says `why`.
+    /// Returns `message` to the field and shows `why` when it is nonempty in `cx`.
     fn give_back(
         &mut self,
         message: Message,
@@ -515,6 +510,9 @@ impl ComposerState {
         cx: &mut Context<'_, Self>,
     ) {
         cx.emit(ComposerEvent::GiveBack(message));
-        self.say(why, cx);
+        let why = why.into();
+        if !why.is_empty() {
+            self.say(why, cx);
+        }
     }
 }

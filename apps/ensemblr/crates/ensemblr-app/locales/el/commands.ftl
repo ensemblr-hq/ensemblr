@@ -194,9 +194,6 @@ commands-reason-not-on-board = Λειτουργεί στον πίνακα εργ
 commands-reason-no-sidebar = Αυτή η προβολή δεν έχει πλαϊνή στήλη.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Αυτό μπορεί να γίνει μόνο από εγκατεστημένο αντίγραφο του Ensemblr.
-
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Όλα τα περιβάλλοντα είναι συνδεδεμένα.
 
 # Why the command is disabled, for its tooltip and the palette.
@@ -261,9 +258,6 @@ commands-activity-resume = Συνέχιση στόχου
 
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = Διακοπή εγκατάστασης και σύνδεσης
-
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Μετάβαση από το Ensemblr 0.2…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = Νέα συνομιλία σε θυγατρικό worktree…

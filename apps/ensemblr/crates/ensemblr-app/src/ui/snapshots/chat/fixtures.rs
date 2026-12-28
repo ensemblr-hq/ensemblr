@@ -31,7 +31,8 @@ use crate::ui::snapshots::fixtures::SELECTED;
 pub(crate) mod errors;
 mod failure_rows;
 pub(crate) use failure_rows::{
-    DETAIL_OPEN, codes_rows, continue_rows, notice_rows, refused_rows, signed_out_connector_rows,
+    DETAIL_OPEN, codes_rows, continue_rows, notice_rows, plan_tool_notice_rows, refused_rows,
+    signed_out_connector_rows,
 };
 mod settled;
 mod subagents;

@@ -97,6 +97,9 @@ chat-composer-picture-unkept = 无法保存粘贴的图片。
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = 工作区切换环境期间无法添加附件。切换完成后请重试。
 
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = 此消息已离开队列。你的草稿未更改。
+
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = 当前轮次仍在运行，后续消息需要等待。请稍后再发送，或选择「立即发送」。
 

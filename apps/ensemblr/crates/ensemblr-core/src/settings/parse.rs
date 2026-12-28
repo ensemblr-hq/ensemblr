@@ -299,7 +299,7 @@ impl Reader {
         scripts
     }
 
-    /// `run`: the legacy string, one script named `run` and the default,
+    /// `run`: a single string, one script named `run` and the default,
     /// or a table of named scripts, of which the first `default` wins.
     fn run(&mut self, path: &str, item: &Item) -> Vec<RunScript> {
         if let Some(command) = item.as_str() {

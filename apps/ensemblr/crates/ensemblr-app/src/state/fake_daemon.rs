@@ -34,41 +34,26 @@ impl FakeDaemon {
     /// Starts answering. `respond` gets each request (the frame's
     /// `request` object) and returns the outcome; see [`done`].
     pub(crate) fn start(respond: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Self {
-        Self::start_with_offer(false, respond)
+        Self::welcoming(Answering::RecordedFirst, respond)
     }
 
     /// [`Self::start`], answering each request on a thread of its own as the
     /// daemon does, so a test can answer them out of order. Returns the fake
     /// daemon using `respond` for its requests.
     pub(crate) fn concurrent(respond: impl Fn(&Value) -> Value + Send + Sync + 'static) -> Self {
-        Self::welcoming(Answering::Concurrently, false, respond)
-    }
-
-    /// Welcomes desktop clients with a cutover offer when `pending` is true.
-    /// Returns the fake daemon using `respond` for its requests.
-    pub(crate) fn start_with_offer(
-        pending: bool,
-        respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
-    ) -> Self {
-        Self::welcoming(Answering::RecordedFirst, pending, respond)
+        Self::welcoming(Answering::Concurrently, respond)
     }
 
     /// Returns a fake daemon that takes requests in the order `answering`
-    /// says, answers them with `respond` and offers a cutover when `pending`.
+    /// says and answers them with `respond`.
     fn welcoming(
         answering: Answering,
-        pending: bool,
         respond: impl Fn(&Value) -> Value + Send + Sync + 'static,
     ) -> Self {
         Self(FakeServer::start(
             "ensemblr-app-test",
             answering,
-            move |hello| {
-                json!({
-                    "outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake",
-                    "cutover_review_pending": pending && hello["offer_cutover_review"] == true,
-                })
-            },
+            |_| json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"}),
             respond,
         ))
     }

@@ -4,7 +4,7 @@
 //! It talks to the real API on the user's own account, so it's skipped
 //! unless `CONCIERGE_LIVE_PI=1` and CI never runs it: `just test-live-pi`
 //! does. `CONCIERGE_LIVE_PI_MODEL` picks the model, as `<provider>/<id>`;
-//! Pi's default otherwise, at the lowest thinking level.
+//! `openai-codex/gpt-6-luna` otherwise, at the lowest thinking level.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -32,8 +32,9 @@ fn enabled() -> bool {
     std::env::var("CONCIERGE_LIVE_PI").is_ok_and(|value| value == "1")
 }
 
-fn model() -> Option<String> {
-    std::env::var("CONCIERGE_LIVE_PI_MODEL").ok()
+/// The `<provider>/<id>` the test runs on.
+fn model() -> String {
+    ensemblr_pi::live_test_model(std::env::var("CONCIERGE_LIVE_PI_MODEL").ok())
 }
 
 /// What one turn came to.
@@ -100,6 +101,10 @@ async fn finish_turn(session: &mut PiSession) -> Turn {
     }
 }
 
+/// The sessions go to a throwaway home's directory; Pi's own home still holds
+/// the providers. A session to resume that has no file fails the way a
+/// missing Claude Code session does, so the daemon starts a new one instead.
+/// The last part resumes the first session from its file in a new process.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_file() {
     if !enabled() {
@@ -113,8 +118,6 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
         "Pi {version} is outside {TESTED_VERSIONS:?}"
     );
     let user_home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
-    // The sessions go to a throwaway home's directory; Pi's own home still
-    // holds the providers.
     let sessions = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let extension = data.path().join(EXTENSION_FILE);
@@ -123,14 +126,12 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
     let backend = PiBackend::new(pi, extension, sessions.path().to_owned());
     let directory = tempfile::tempdir().unwrap();
     let settings = SpawnSettings {
-        model: model(),
+        model: Some(model()),
         effort: Some(ThinkingLevel::Low),
         append_system_prompt: Some("You run inside Concierge. Keep every answer short.".to_owned()),
         ..SpawnSettings::new(directory.path())
     };
 
-    // A session to resume that has no file fails the way a missing Claude
-    // Code session does, so the daemon starts a new one instead.
     let missing: SessionId = "00000000-0000-7000-8000-000000000001".parse().unwrap();
     let error = backend
         .start(&settings, SessionStart::Resume(missing))
@@ -157,7 +158,6 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
         session.options().models
     );
 
-    // A command that needs approval, approved, then a Question.
     let first = "Run exactly this shell command with the bash tool and nothing else: \
                  printf hello > note.txt \
                  Then use the AskUserQuestion tool once to ask me whether I prefer red or blue, \
@@ -183,7 +183,6 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
     session.stop().await.unwrap();
     assert!(session_file(sessions.path(), id).await.is_some());
 
-    // The same session, resumed in a new process from its file.
     let mut session = backend
         .start(&settings, SessionStart::Resume(id))
         .await

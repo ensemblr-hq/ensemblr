@@ -124,12 +124,15 @@ impl ChatTabs {
     }
 
     /// Drops what `tab` holds unsent, as closing it does: its draft, its
-    /// echoes, and what waits for its composer to take back.
+    /// echoes, what waits for its composer to take back, and what it asked
+    /// back to edit.
     pub(crate) fn discard(&mut self, tab: TabKey) {
         self.drafts.remove(&tab);
         self.echoes.remove(&tab);
         self.given_back.remove(&tab);
         self.unstored.remove(&tab);
+        self.takes
+            .retain(|take| TabKey::Session(take.session) != tab);
         *self.discards.entry(tab).or_default() += 1;
     }
 

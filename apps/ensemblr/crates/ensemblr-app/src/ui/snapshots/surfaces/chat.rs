@@ -18,11 +18,15 @@ use crate::model::chat::composer::{Sigil, Trigger};
 use crate::state::chat::composer::{Popup, PopupItem};
 
 /// Every chat surface.
+///
+/// The Permission mode menu is a refusal's, scrolled to because at the
+/// smaller sizes the refusal sits above the fold. The popup over the grown
+/// field is its own scene since its height comes from the room above the
+/// composer, which each size changes (ADR 0116: every view at every size).
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
         surface("hover-tabs-closed", super::on("tabs-closed"), |d| {
             d.hover("chat-tabs-closed-button");
-            // Its tooltip, with ⌘⇧T.
             d.wait(600);
         }),
         surface("surface-chat-tabs-closed", super::on("tabs-closed"), |d| {
@@ -32,12 +36,9 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.right_click("chat-tab-1");
         }),
         surface("focus-ring-chat-tab", chat, |d| {
-            // A tab behind the open one, on the keyboard, shows its close
-            // button.
             d.tab_to("chat-tab-1");
         }),
         surface("surface-chat-text-menu", chat, |d| {
-            // The last answer's text, just above the composer.
             d.right_click_above_bottom("chat-timeline", 170.);
         }),
         Surface {
@@ -61,8 +62,6 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-chat-permission-mode",
             super::on("timeline-failures"),
             |d| {
-                // A refusal's Permission mode menu, the mode in force checked;
-                // at the smaller sizes the refusal sits above the fold.
                 d.scroll_into_view("recovery-menu", "chat-timeline");
                 d.click("recovery-menu");
             },
@@ -77,17 +76,19 @@ pub(super) fn scenes() -> Vec<Surface> {
             "surface-plan-hand-off",
             super::on("plan-review-pending"),
             |d| {
-                // Same model, then each provider's models.
                 d.click("plan-hand-off");
             },
         ),
         still("composer-problem", problem),
+        still(
+            "composer-resume-refused",
+            super::super::chat::composer::resume_refused,
+        ),
+        still("composer-queued-gone", queued_gone),
         surface(
             "hover-timeline-file-chip",
             super::super::chat::timeline::echo_sending,
             |d| {
-                // The chip of a prompt on its way: pointer, hover and its
-                // file in the tooltip; a click opens it.
                 d.hover("prompt-file-chip");
                 d.wait(1_000);
             },
@@ -97,14 +98,11 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.wait(1_000);
         }),
         surface("surface-composer-plan-tip", chat, |d| {
-            // The icon toggle names itself, its state and its keys.
             d.hover("composer-plan-mode");
             d.wait(1_000);
         }),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
-        // The popup's height comes from the room above the composer, which
-        // each size changes (ADR 0116: every view at every size).
         still("composer-popup-grown", popup_over_grown),
     ]
 }
@@ -162,6 +160,19 @@ fn problem(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             });
             composer.state().update(cx, |state, cx| {
                 state.show_problem(crate::strings::chat::composer::STILL_STORING.get(), cx);
+            });
+        });
+    })
+}
+
+/// Edit on a queued message that had already left the queue: the strip says
+/// so, and the draft stays as it was.
+fn queued_gone(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    filled(chrome, window, cx, |composer, window, cx| {
+        composer.update(cx, |composer, cx| {
+            composer.fill("Then check the dock at the smallest size", window, cx);
+            composer.state().update(cx, |state, cx| {
+                state.show_problem(crate::strings::chat::composer::QUEUED_GONE.get(), cx);
             });
         });
     })

@@ -99,13 +99,15 @@ fn write_scripts(root: &mut Table, scripts: &Scripts, modelled: &[String]) {
     }
 }
 
-/// `scripts.run`: kept as the legacy string while it still says the same
+/// `scripts.run`: kept as a single string while it still says the same
 /// thing, otherwise one table per script. Only tables named in `modelled`
-/// (what the reader saw before) are removed when `run` no longer has them.
+/// (what the reader saw before) are removed when `run` no longer has them. A
+/// new table has no position of its own, so the document writes it after the
+/// table before it in `scripts`: the last existing script.
 fn write_run(scripts: &mut dyn TableLike, run: &[RunScript], modelled: &[String]) {
-    let legacy = scripts.get("run").is_some_and(Item::is_str);
+    let single = scripts.get("run").is_some_and(Item::is_str);
     if let [only] = run
-        && legacy
+        && single
         && only.name == "run"
         && only.icon == RunIcon::Play
         && only.available_in.is_none()
@@ -141,8 +143,6 @@ fn write_run(scripts: &mut dyn TableLike, run: &[RunScript], modelled: &[String]
         return;
     };
     drop_gone(tables, run, modelled);
-    // A new table has no position of its own, so it is written after the
-    // table before it here: the last existing script.
     for script in run {
         if let Some(table) = block(tables, &script.name) {
             write_run_script(table, script);

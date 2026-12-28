@@ -28,10 +28,6 @@ _Avoid_: Server, Host, Node, Instance
 One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there. The Fleet shares its Linear, Kaneo and Infisical accounts, its Secret rows and the picked Issue links of each repository, and a Machine that leaves forgets them (ADR 0259, 0278).
 _Avoid_: Group, Mesh, Cluster, Account
 
-**Cutover plan**:
-The canonical dry-run facts for moving Ensemblr 0.2 projects, workspaces and Sessions into Release, together with their SHA-256 fingerprint. Apply rescans and proceeds only when the fingerprint is unchanged.
-_Avoid_: Migration script, Import batch
-
 **Project**:
 A codebase Ensemblr tracks, which Workspaces are cut from. Each Environment that works on it keeps its own clone, and the app shows clones with the same git remote as one Project. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
 _Avoid_: Repo entry, App folder

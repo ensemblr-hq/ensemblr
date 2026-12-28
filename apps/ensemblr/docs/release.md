@@ -69,64 +69,6 @@ other devices on NixOS, set `programs.ensemblr.portRange.openFirewall = true;`
 in the system module, with the same `from` and `to`. Without them it opens
 41000-41999.
 
-Ensemblr 0.2 has package priority 5 and this package has priority 6. If both
-are present during cutover, the old profile command still wins. Run the new
-CLI by flake reference until cutover is complete:
-
-```sh
-nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- --version
-```
-
-## Cut over from Ensemblr 0.2
-
-Quit Ensemblr 0.2 before scanning or applying a plan. The daemon checks for
-a running copy on macOS and Linux. The legacy config is
-`~/.config/ensemblr/config.json` on both systems. If the config paths
-differ, apply imports supported missing keys and keeps existing settings.
-
-In the app, choose **Move from Ensemblr 0.2…**, then select the old root in
-the folder picker. Review the plan before starting the move.
-
-1. Preview the plan for the suggested root, usually `~/Ensemblr`. If the
-   suggestion is missing or you used a different root in 0.2, append
-   `--root /absolute/path/to/old/root`.
-
-   ```sh
-   nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover --dry-run
-   ```
-
-2. Check the config changes, adoptable Workspaces, skipped items and
-   resumable Sessions in the report. The report also lists Board layout,
-   pins and tabs that cannot be migrated from documented files.
-
-3. Run cutover with the same `--root` option if you supplied one. Check
-   the source root and the fresh plan, then type `yes` once to confirm both.
-   If the source changes between review and apply, the daemon refuses the
-   plan before writing.
-
-   ```sh
-   nix run github:ensemblr-hq/ensemblr/master#ensemblr-cli -- cutover
-   ```
-
-4. Start the release app from the Nix package. Remove Ensemblr 0.2 from the
-   profile only after its Projects and Workspaces appear in the new app.
-
-The cutover reads `config.json`, git metadata, files and Harness session
-stores. It does not open Ensemblr 0.2's SQLite database, run repository
-scripts, or delete anything under `~/Ensemblr`. Repeating the command adopts nothing a
-second time.
-
-## Roll back
-
-Stop the release app and `ensemblr-daemon.service`, then start Ensemblr 0.2
-again. Cutover leaves the old database, repositories, worktrees and config in
-place, so the old app can use them. Keep the new daemon's data until QA is
-finished; deleting it is unnecessary for rollback.
-
-If Home Manager installed the release build, disable
-`programs.ensemblr.enable` and switch the profile. A switch does not terminate
-the running release processes, so stop them before reopening Ensemblr 0.2.
-
 ## Build the macOS artifacts
 
 The Mac build produces one architecture per run. Use `arm64` on Apple silicon
@@ -186,7 +128,7 @@ after the app notarization. `APPLE_API_KEY_PATH`, `APPLE_API_KEY_ID` and
 reject a certificate from another team.
 
 Published DMGs and AppImages use the release update feeds. The Ensemblr
-feeds retain the names used by Ensemblr 0.2. The Homebrew casks install the
+feeds keep the names Ensemblr 0.2 used. The Homebrew casks install the
 same self-updating DMGs. Nix manages its own builds.
 
 ## The repository
@@ -216,10 +158,6 @@ Run the gate from the exact pushed commit that will receive the
 4. `just ui-snapshots` passes twice, byte for byte, at every required size,
    theme and window chrome. Run each live Harness test and the live GitHub
    test with the intended release binaries.
-5. Copy a real 0.2 root into a temporary directory with `rsync`, then run the
-   dry run and apply in an isolated Release installation. Pass the copy
-   with `--root`. Confirm a second apply is empty and that the
-   original root has not changed.
 
 After both signoffs pass, run `just release` to push the tag. GitHub Actions
 builds both apps and creates a draft release. Check the draft's notes and

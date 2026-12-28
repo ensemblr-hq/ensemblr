@@ -182,6 +182,45 @@ fn failed_exec_only_restores_an_unclaimed_compatible_copy() {
     }
 }
 
+/// A full history keeps the rollback marker but still starts the verified original.
+#[test]
+fn failed_exec_relaunches_the_original_with_full_rollback_history() {
+    let (_folder, installed) = fixture(true);
+    let full = format!(
+        r#"{{"{}":null}}"#,
+        "x".repeat(usize::try_from(STATE_LIMIT).unwrap() - 9)
+    );
+    fs::write(installed.layout.staging().join("rolled-back.json"), full).unwrap();
+    let calls = Cell::new(0);
+    let result = handoff(installed.clone()).run_with(
+        |_, _| Ok(()),
+        |command| {
+            calls.set(calls.get() + 1);
+            let Launch::Binary(path) = command else {
+                panic!("expected a scratch binary");
+            };
+            assert_eq!(
+                Command::new(path).output().unwrap().stdout,
+                if calls.get() == 1 {
+                    b"candidate\n".as_slice()
+                } else {
+                    b"original\n".as_slice()
+                }
+            );
+            io::Error::other("fixture exec failure")
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(calls.get(), 2);
+    installed.verify_original_at_install_path().unwrap();
+    assert!(
+        marker::read(&installed.layout.marker())
+            .unwrap()
+            .unwrap()
+            .rolling_back
+    );
+}
+
 #[test]
 fn failed_exec_leaves_recovery_to_the_daemon_that_took_either_instance_lock() {
     let (_folder, installed) = fixture(true);

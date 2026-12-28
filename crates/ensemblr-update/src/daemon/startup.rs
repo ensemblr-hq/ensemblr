@@ -106,7 +106,10 @@ impl Updates {
         if self.gate().probation.is_some() {
             return Ok(None);
         }
-        if matches!(self.snapshot().state, UpdateState::Blocked { .. }) {
+        if matches!(
+            self.snapshot().state,
+            UpdateState::Blocked { .. } | UpdateState::Failed { .. }
+        ) {
             return Ok(None);
         }
         if let Err(error) = installation.staging_writable() {
@@ -181,7 +184,7 @@ impl Updates {
                 self.set_state(failed(&error));
                 return Ok(None);
             }
-            if self.settle_original(&installed, &lock)? {
+            if self.settle_original(&installed, &lock) {
                 return Ok(None);
             }
             drop(lock);
@@ -216,8 +219,16 @@ impl Updates {
         limit: Duration,
     ) -> Result<Option<Relaunch>, UpdateError> {
         if let Err(error) = installed.verify_installed() {
+            tracing::warn!(%error, "installed update verification failed");
             self.set_state(failed(&error));
-            return Ok(None);
+            if inconclusive_verification(&error) {
+                return Ok(None);
+            }
+            return self.recovery_result(self.recover_failed_candidate(
+                installation,
+                &installed,
+                lock,
+            ));
         }
         if installed.marker.version != installation.config.current_version {
             return Self::handover_stale(installation, &installed);
@@ -225,7 +236,7 @@ impl Updates {
         if installed.marker.rollback {
             let boot = boot_id();
             if installed.marker.rolling_back || installed.marker.attempt.as_ref() == Some(&boot) {
-                return self.restore(installation, &installed, lock);
+                return self.recovery_result(self.restore(installation, &installed, lock));
             }
             installed.marker.attempt = Some(boot);
             lock.arm(&installed.marker)?;
@@ -235,27 +246,102 @@ impl Updates {
         Ok(None)
     }
 
-    /// Settles an installed original under `lock`. Returns false when
-    /// `installed` represents a format-changing update still to finish.
+    /// Restores a verified compatible backup after a permanent candidate failure.
+    /// `installed` and `lock` identify the transaction; `installation` supplies
+    /// the backup self-check and relaunch. Temporary failures keep the record.
     ///
     /// # Errors
     ///
-    /// Returns an error if the restored copy or the marker removal cannot be synced.
-    /// A rollback history write failure leaves the marker for the next start.
-    fn settle_original(
+    /// Returns an error if the record changes or recovery cannot verify a restored original.
+    fn recover_failed_candidate(
         &self,
+        installation: &launch::Installation,
         installed: &Installed,
         lock: &crate::layout::LockGuard,
-    ) -> Result<bool, UpdateError> {
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        installed.recheck(lock)?;
+        if installed.marker.rollback {
+            match installed.verify_backup(lock, |path| installation.inspect(path)) {
+                Ok(backup) => {
+                    return self.rollback_or_relaunch(installation, installed, lock, &backup);
+                }
+                Err(error)
+                    if inconclusive_verification(&error) && !missing_backup(installed, &error) =>
+                {
+                    return Err(error);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "retiring an update whose candidate and backup cannot be used");
+                }
+            }
+        }
+        installed.recheck(lock)?;
+        self.clear_inactive(lock);
+        Ok(None)
+    }
+
+    /// Publishes a recovery `result` failure and keeps the current daemon serving.
+    /// Returns any verified relaunch from a successful recovery.
+    ///
+    /// # Errors
+    ///
+    /// An exchange left a copy that could not be verified in place.
+    fn recovery_result(
+        &self,
+        result: Result<Option<Relaunch>, UpdateError>,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        match result {
+            Err(error) if error.after_exchange() => Err(error),
+            Err(error) => {
+                tracing::warn!(%error, "update recovery remains pending while the daemon serves");
+                self.set_state(failed(&error));
+                Ok(None)
+            }
+            result => result,
+        }
+    }
+
+    /// Rolls back `installed` under `lock` using its verified `backup` stamp.
+    /// Returns a relaunch for `installation` once the original verifies in place,
+    /// even when recording history or clearing the marker failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a rollback failure when the original cannot be verified in place.
+    fn rollback_or_relaunch(
+        &self,
+        installation: &launch::Installation,
+        installed: &Installed,
+        lock: &crate::layout::LockGuard,
+        backup: &crate::inspect::CopyStamp,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        if let Err(error) = installed.rollback(lock, backup) {
+            if !installed.can_relaunch_after(&error) {
+                return Err(error);
+            }
+            tracing::warn!(%error, "relaunching the verified original with rollback settlement pending");
+            self.set_state(failed(&error));
+        }
+        Ok(Some(installation.relaunch(None)))
+    }
+
+    /// Settles an installed original under `lock`. Returns false when
+    /// `installed` represents a format-changing update still to finish.
+    /// A sync, history or cleanup failure leaves settlement for the next start
+    /// while the already verified original serves.
+    fn settle_original(&self, installed: &Installed, lock: &crate::layout::LockGuard) -> bool {
         if installed.marker.rolling_back {
-            finish_rollback_history(installed, lock)?;
-            return Ok(true);
+            if let Err(error) = finish_rollback_history(installed, lock) {
+                tracing::warn!(%error, "serving the verified original with settlement pending");
+                self.set_state(failed(&error));
+            }
+            return true;
         }
         if !installed.marker.rollback {
-            return Ok(false);
+            return false;
         }
         self.clear_inactive(lock);
-        Ok(true)
+        true
     }
 
     /// Retries history for this installation's restored original under the updater's install lock.
@@ -339,8 +425,8 @@ impl Updates {
     ///
     /// # Errors
     ///
-    /// The candidate or transaction no longer verifies, or the rollback
-    /// or marker retirement fails.
+    /// The candidate or transaction no longer verifies, or rollback cannot
+    /// leave a verified original in place.
     fn restore(
         &self,
         installation: &launch::Installation,
@@ -353,7 +439,7 @@ impl Updates {
             Err(error) if missing_backup(installed, &error) => {
                 installed.recheck(lock)?;
                 tracing::warn!(%error, "the backup cannot be verified, so the update cannot roll back");
-                lock.clear()?;
+                self.clear_inactive(lock);
                 return Ok(None);
             }
             Err(error) => {
@@ -367,8 +453,7 @@ impl Updates {
                 return Ok(None);
             }
         };
-        installed.rollback(lock, &backup)?;
-        Ok(Some(installation.relaunch(None)))
+        self.rollback_or_relaunch(installation, installed, lock, &backup)
     }
 
     /// Clears and returns the tracked rollback failure when `layout` no longer
@@ -576,4 +661,13 @@ fn boot_id_from_os() -> Option<String> {
             }
         }
     }
+}
+
+/// Whether a verification `error` leaves the copy's validity unknown.
+fn inconclusive_verification(error: &UpdateError) -> bool {
+    #[cfg(target_os = "macos")]
+    if let UpdateError::Mac(error) = error {
+        return !error.rejects_candidate();
+    }
+    temporary_stage_error(error) || matches!(error, UpdateError::Io(_))
 }

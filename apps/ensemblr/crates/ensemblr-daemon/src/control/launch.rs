@@ -91,7 +91,8 @@ pub(crate) fn decorate(
 
 /// Adds the caller's agent mark (ADR 0237), and the available control tools
 /// after obtaining a token for the caller. The mark goes on even when the
-/// server isn't listening.
+/// server isn't listening. The tools file an earlier launch left goes first,
+/// so none outlives its process.
 fn decorate_with_token(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -102,6 +103,7 @@ fn decorate_with_token(
     let Some(caller) = caller else {
         return settings;
     };
+    stage::forget_tools(shared, caller.session);
     let mut settings = appended(settings, ensemblr_chart::INSTRUCTIONS);
     settings
         .environment
@@ -155,7 +157,9 @@ fn wire(
         HarnessId::Codex => settings.mcp_configs.push(codex_config(&endpoint.url)),
         HarnessId::Pi => {
             let extension = stage::pi_extension(shared);
-            let tools = stage::tools_file(shared, caller.session, audience);
+            let tools = extension
+                .as_ref()
+                .and_then(|_| stage::tools_file(shared, caller.session, audience));
             if let (Some(extension), Some(tools)) = (extension, tools) {
                 settings.extensions.push(extension);
                 tools_file = Some(tools);
@@ -273,32 +277,65 @@ pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
     if !connected_within(asked, READY_WAIT).await {
         tracing::warn!(
             harness = harness.word(),
-            "the Harness didn't connect to the control server in time; the message goes anyway"
+            "the Harness is not connected to the control server; the message goes anyway"
         );
     }
 }
 
+/// Whether the launch that made `settings` gave Pi Ensemblr's extension and
+/// its tools file, as [`decorate`] says by naming the file. Its process keeps
+/// the answer: files an earlier launch left behind say nothing of it.
+pub(crate) fn pi_wired(settings: &SpawnSettings) -> bool {
+    settings
+        .environment
+        .iter()
+        .any(|(name, value)| name == TOOLS_FILE && value.is_some())
+}
+
+/// Whether Session `id` on `harness` can reach Ensemblr's plan tool through
+/// its live `session`: Pi, which reports no MCP server, when its launch was
+/// `pi_wired` and both files are still in `shared`'s data directory, any other
+/// Harness when it reports the control server connected within [`READY_WAIT`].
+pub(crate) async fn plan_tool_connected(
+    shared: &Shared,
+    (id, harness): (SessionId, HarnessId),
+    pi_wired: bool,
+    session: &mut dyn Session,
+) -> bool {
+    if harness == HarnessId::Pi {
+        return pi_wired && stage::pi_files(shared, id);
+    }
+    connected_within(|| session.request_mcp_status().ok(), READY_WAIT).await
+}
+
 /// Asks through `ask` every [`READY_POLL`] until the answer has the
-/// control server connected, or `ask` has nothing to ask (the process
-/// went), for at most `within`; whether it connected in time.
+/// control server connected, for at most `within`. Returns false immediately
+/// for a terminal state or a failed request; a server that is Pending, or
+/// that the Harness doesn't list yet, is asked for again.
 async fn connected_within(
     mut ask: impl FnMut() -> Option<PendingMcpStatus>,
     within: Duration,
 ) -> bool {
     let waiting = async {
-        while let Some(pending) = ask() {
-            let connected = pending.await.is_ok_and(|servers| {
-                servers.iter().any(|server| {
-                    server.name == SERVER && server.state == McpServerState::Connected
-                })
-            });
-            if connected {
-                return;
+        loop {
+            let Some(pending) = ask() else {
+                return false;
+            };
+            let Ok(servers) = pending.await else {
+                return false;
+            };
+            match servers
+                .iter()
+                .find(|server| server.name == SERVER)
+                .map(|server| &server.state)
+            {
+                Some(McpServerState::Connected) => return true,
+                Some(McpServerState::Pending) | None => tokio::time::sleep(READY_POLL).await,
+                _ => return false,
             }
-            tokio::time::sleep(READY_POLL).await;
         }
     };
-    tokio::time::timeout(within, waiting).await.is_ok()
+    tokio::time::timeout(within, waiting).await.unwrap_or(false)
 }
 
 #[cfg(test)]

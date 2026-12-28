@@ -11,7 +11,6 @@ mod automations;
 mod board;
 pub(crate) mod chat;
 mod control;
-pub(crate) mod cutover;
 mod dictation;
 mod environments;
 mod fix_scenes;
@@ -169,7 +168,6 @@ fn scenes() -> Vec<Scene> {
         chat::scenes(),
         agent::scenes(),
         control::scenes(),
-        cutover::scenes(),
         star_invite::scenes(),
         updates::scenes(),
         issues_view::scenes(),

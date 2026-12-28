@@ -15,7 +15,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
-use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
+use super::{Asked, SessionTimeline, Settled, TimelineFeed};
 use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::window::CAP;
@@ -239,13 +239,13 @@ fn stored_prompt(seq: u64, words: &str, id: Option<u128>) -> SessionChange {
     }
 }
 
-/// `timeline`, its `Recorded` ids gathered as it emits them.
+/// The ids of the echoes `timeline` let go of, gathered as it says so.
 fn heard(timeline: &Entity<SessionTimeline>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<u64>>> {
     let recorded: Rc<RefCell<Vec<u64>>> = Rc::default();
     let kept = Rc::clone(&recorded);
     cx.update(|cx| {
-        cx.subscribe(timeline, move |_, Recorded(ids), _| {
-            kept.borrow_mut().extend(ids);
+        cx.subscribe(timeline, move |_, settled: &Settled, _| {
+            kept.borrow_mut().extend(&settled.gone);
         })
         .detach();
     });
@@ -448,9 +448,8 @@ fn the_live_tail_grows_and_its_text_moves_into_the_cache_when_it_seals(cx: &mut 
     ];
     feed(&timeline, TimelineFeed::Changes(changes), cx);
     assert_eq!(rows(&timeline, cx), ["1", "2", "3"]);
-    let from_cache = timeline.update(cx, |timeline, cx| {
-        timeline.text(TimelineSeq(2), 0, "Hello, world", cx)
-    });
+    let from_cache =
+        cx.update(|cx| SessionTimeline::text(&timeline, TimelineSeq(2), 0, "Hello, world", cx));
     assert_eq!(
         Some(from_cache),
         view_before,
@@ -471,9 +470,9 @@ fn a_hidden_tab_holds_no_rendered_rows(cx: &mut TestAppContext) {
         view((1..=5).map(|seq| text(seq, "a")).collect(), live, false),
         cx,
     );
-    timeline.update(cx, |timeline, cx| {
+    cx.update(|cx| {
         for seq in 1..=5 {
-            timeline.text(TimelineSeq(seq), 0, "a", cx);
+            SessionTimeline::text(&timeline, TimelineSeq(seq), 0, "a", cx);
         }
     });
     assert_eq!(
@@ -530,8 +529,8 @@ fn long_text_parses_in_the_background_and_says_when_it_landed(cx: &mut TestAppCo
     let timeline = timeline(cx);
     feed(&timeline, view(vec![text(1, "a")], Vec::new(), false), cx);
     let long = "word ".repeat(2_000);
-    timeline.update(cx, |timeline, cx| {
-        timeline.text(TimelineSeq(1), 0, &long, cx);
+    cx.update(|cx| SessionTimeline::text(&timeline, TimelineSeq(1), 0, &long, cx));
+    timeline.read_with(cx, |timeline, _| {
         assert!(timeline.is_parsing(TimelineSeq(1), 0));
         assert!(!timeline.shows_content());
     });
@@ -580,17 +579,17 @@ fn a_jump_to_a_prompt_past_the_window_opens_it_there_at_the_top(cx: &mut TestApp
     });
 }
 
+/// Rows folded into a turn's work line draw nothing, so one view can span
+/// every row the window holds. The page read above it must stay: evicted, it
+/// would be read again, and again.
 #[gpui::test]
 fn an_older_page_stays_when_the_view_spans_the_whole_window(cx: &mut TestAppContext) {
-    // Rows folded into a turn's work line draw nothing, so one view can
-    // span every row the window holds. The page read above it must stay:
-    // evicted, it would be read again, and again.
     let timeline = timeline(cx);
     let cap = u64::try_from(CAP).expect("a small cap");
     let held = (101..=100 + cap).map(|seq| text(seq, "a")).collect();
     feed(&timeline, view(held, Vec::new(), true), cx);
     timeline.update(cx, |timeline, cx| {
-        timeline.visible = Some(0..CAP);
+        *timeline.visible.get_mut() = Some(0..CAP);
         timeline.ask_for_pages(cx);
         assert_eq!(timeline.asked, Some(Asked::Older));
     });

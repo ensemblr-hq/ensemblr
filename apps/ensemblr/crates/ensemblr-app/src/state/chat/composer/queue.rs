@@ -2,13 +2,14 @@
 //! now and Edit for each queued message, and Resume for a held queue. A
 //! message that leaves the queue unsent takes its echo with it.
 
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use gpui::Context;
 
+use super::ComposerState;
 use super::send::landed;
-use super::{ComposerEvent, ComposerState};
 use crate::model::chat::TabKey;
 use crate::model::chat::echo::EchoState;
+use crate::model::chat::take::Take;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
@@ -129,21 +130,40 @@ impl ComposerState {
         .detach();
     }
 
-    /// Takes the queued message drawn as `row` back into the draft, to
-    /// edit. Waits while an attachment is stored, as Send does. `cx` is the
-    /// composer's.
+    /// Takes the queued message drawn as `row` back into the draft, to edit:
+    /// the daemon says who has it, however late (`model::chat::take`). Nothing
+    /// while an earlier click waits for its answer. Waits while an attachment
+    /// is stored, as Send does. `cx` is the composer's.
     pub(crate) fn edit_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
         if self.waits_for_storing(cx) {
             return;
         }
-        let Some(index) = self.place(row, cx) else {
+        let (TabKey::Session(session), (_, Some(prompt_id))) = (self.tab, row) else {
             return;
         };
-        let mut queue = self.queue(cx);
-        let (message, _) = queue.remove(index);
-        self.unqueue(index, cx);
-        self.edit_queue(queue, cx);
-        cx.emit(ComposerEvent::GiveBack(message));
+        if self.app.read(cx).chat().is_taking(prompt_id) {
+            return;
+        }
+        let Some(copy) = self.detail(cx).and_then(|detail| {
+            let mut rows = detail.queue.iter();
+            let row = rows.find(|row| row.prompt_id == Some(prompt_id));
+            row.map(|row| row.message.clone())
+        }) else {
+            self.say(words::QUEUED_GONE, cx);
+            return;
+        };
+        let take = Take {
+            id: TakeId::from_uuid(uuid::Uuid::now_v7()),
+            workspace: self.workspace,
+            session,
+            prompt_id,
+            copy,
+            asks: 0,
+        };
+        let asked = self.app.update(cx, |app, cx| app.take_queued(take, cx));
+        if !asked {
+            self.say(words::NOT_CONNECTED, cx);
+        }
     }
 
     /// Where the message drawn as `row` is in the queue now.

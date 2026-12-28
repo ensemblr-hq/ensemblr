@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, DaemonStatus, Dial, Notice, ProjectInfo, WorkspaceSummary,
-    WorkspacesEvent, connect_or_start_for_desktop, daemon_program,
+    WorkspacesEvent, connect_or_start, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::JobOwner;
@@ -28,7 +28,6 @@ use gpui::{AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, Subs
 
 use crate::model::board::Direction;
 use crate::model::chat::ChatTabs;
-use crate::model::cutover::CutoverModel;
 use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::environment::{At, ProjectAt, SavedEnvironment, WsKey};
 use crate::model::issues::IssuesModel;
@@ -176,15 +175,6 @@ pub(crate) struct AppState {
     pub(crate) trackers: crate::state::trackers::Trackers,
     /// The last tab and filters in Create from… for this app session.
     pub(crate) create_from: crate::model::create_from::Preferences,
-    /// The one-time Release cutover review (phase 17).
-    pub(super) cutover: CutoverModel,
-    /// Automatic offers and presentation state shared by Main windows.
-    pub(super) cutover_offer: super::cutover::OfferFlow,
-    /// Changes when the local daemon subscription becomes ready.
-    pub(super) cutover_connection: u64,
-    /// The cutover snapshot has no live client.
-    #[cfg(feature = "ui-snapshots")]
-    pub(super) cutover_preview: bool,
     /// The Projects a new Workspace is being made in, each until its
     /// request is answered and [`create::CREATE_SPACING`] has passed: a double
     /// click on `+` makes one Workspace.
@@ -541,13 +531,13 @@ impl AppState {
     }
 
     /// The Workspace commands act on: the Board's selection on the Board,
-    /// the selected one elsewhere; only a live one.
+    /// the selected one elsewhere; only a live one. Nothing under Issues,
+    /// Settings or the wizard is acted on.
     pub(crate) fn target(&self) -> Option<WorkspaceId> {
         let target = match self.view {
             View::Board => self.cursor(),
             View::Workspace | View::History => self.selected(),
-            // Nothing under Settings or the wizard is acted on.
-            View::Issues | View::Cutover | View::Settings(_) | View::Onboarding => None,
+            View::Issues | View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store().live().any(|workspace| workspace.id == *id))
     }
@@ -622,7 +612,6 @@ impl AppState {
         if let Some(previous) = previous.filter(|previous| *previous != key) {
             self.close(previous.id, cx);
         }
-        self.cutover_view_change(View::Workspace, cx);
         self.view = View::Workspace;
         self.sync_visible_refresh(cx);
         self.under = View::Workspace;
@@ -844,9 +833,7 @@ async fn subscribe(
     ClientError,
 > {
     let client = match route {
-        Route::Own(places) => {
-            connect_or_start_for_desktop(places, CLIENT_NAME, &daemon_program()).await?
-        }
+        Route::Own(places) => connect_or_start(places, CLIENT_NAME, &daemon_program()).await?,
         Route::Dialed(dial) => Client::dial(Arc::clone(dial), CLIENT_NAME).await?,
     };
     let status = client.status().await.ok();

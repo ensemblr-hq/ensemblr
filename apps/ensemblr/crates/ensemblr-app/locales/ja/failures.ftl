@@ -40,14 +40,6 @@ failures-folder-not-found = そのフォルダはありません。
 failures-folder-not-a-folder = フォルダではありません。
 failures-folder-denied = Ensemblr はそのフォルダを読み取れません。
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = この操作は、インストール済みの Ensemblr でのみ行えます。
-failures-cutover-legacy-running = Ensemblr 0.2 を終了してから、もう一度確認してください。
-failures-cutover-stale-plan = 確認後に Ensemblr 0.2 のファイルが変更されました。適用する前にもう一度確認してください。
-failures-cutover-unsafe-source = Ensemblr 0.2 のフォルダのパスは安全ではありません。別のフォルダを選んでください。
-failures-cutover-scan = Ensemblr は 0.2 のインストールを確認できませんでした。理由はデーモンのログに記録されています。
-failures-cutover-apply = Ensemblr は追加を完了できませんでした。0.2 のファイルは元の場所にあります。詳しくはデーモンのログを確認してください。
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr のデーモンがそのリクエストを受け付けませんでした。アプリとデーモンを一緒に更新してください。
 failures-internal = デーモンで問題が発生しました。内容はログに記録されています。

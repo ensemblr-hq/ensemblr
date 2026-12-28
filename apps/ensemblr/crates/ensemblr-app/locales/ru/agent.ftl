@@ -22,6 +22,7 @@ agent-label-link-directory = Прикрепить директорию…
 # What a phase 11 command is called in every menu. Case: show-compute-queue.
 agent-label-show-compute-queue = Показать очередь вычислений
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: plan-review-pending.
+agent-failure-plan-tool-disconnected = Режим плана недоступен: харнесс не подключён к инструменту планирования Ensemblr. Восстановите подключение и повторите попытку.
 agent-failure-plan-review-pending = План ждёт вашей проверки. Сначала одобрите его, доработайте или передайте.
 # What a phase 11 request's failure says, in a toast: one arm per code. Case: not-planning.
 agent-failure-not-planning = Этот чат не в режиме плана.

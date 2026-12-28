@@ -89,6 +89,7 @@ pub(crate) fn notice(notice: &SessionNotice) -> &'static str {
         | SessionNotice::ConnectorDown { .. }
         | SessionNotice::CommandUnavailable { .. }
         | SessionNotice::HarnessWarning { .. } => "",
+        SessionNotice::PlanToolDisconnected => tr("agent-failure-plan-tool-disconnected"),
         SessionNotice::SteerQueued => tr("chat-timeline-notice-your-message-waits-in"),
         SessionNotice::PlanSubmitted => tr("chat-timeline-notice-plan-submitted-for-your"),
         SessionNotice::CheckpointFailed { .. } => tr("chat-timeline-notice-this-turn-has-no"),

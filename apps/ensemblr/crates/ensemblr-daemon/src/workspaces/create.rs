@@ -11,7 +11,7 @@ use ensemblr_core::branch::{self, BranchPlan, Placement, WorktreeEntry};
 use ensemblr_core::events::{self, WorkspaceEvent};
 use ensemblr_core::naming;
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, Source, WorkspaceId,
+    BaseBranch, BoardColumn, BranchName, NameState, Ownership, ProjectId, WorkspaceId,
     WorkspaceName, layers, port,
 };
 use ensemblr_protocol::{Failure, NewWorkspace, Notice, Response, SetupState, WorkState};
@@ -80,62 +80,6 @@ struct Made {
     slug: String,
     branch: BranchName,
     cut: bool,
-}
-
-/// Records `path` as the existing worktree for a Workspace with `name` and
-/// `branch` in `project`, returning its id without changing any Git checkout.
-/// A name that repeats the branch's last segment is displayed as words.
-///
-/// # Errors
-///
-/// An invalid name, branch or path, or failure to record the Workspace.
-pub(crate) fn adopt(
-    shared: &Shared,
-    project: ProjectId,
-    path: &Path,
-    name: &str,
-    branch: &str,
-) -> Result<WorkspaceId, Failure> {
-    let id = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
-    let name =
-        WorkspaceName::new(name.to_owned()).map_err(|problem| Failure::InvalidName { problem })?;
-    let branch = BranchName::new(branch.to_owned()).map_err(|_| Failure::InvalidBranchName {
-        branch: branch.to_owned(),
-    })?;
-    let name = if branch.as_str().rsplit('/').next() == Some(name.as_str()) {
-        naming::display_name(name.as_str()).unwrap_or(name)
-    } else {
-        name
-    };
-    let slug = path
-        .file_name()
-        .and_then(|part| part.to_str())
-        .ok_or(Failure::Internal)?
-        .to_owned();
-    let event = WorkspaceEvent::Created {
-        project,
-        name,
-        naming: NameState::default(),
-        branch: branch.clone(),
-        ownership: Ownership::Adopted,
-        base: None,
-        source: Source::Branch {
-            name: branch.clone(),
-            duplicate: false,
-        },
-        column: BoardColumn::InProgress,
-        issues: Vec::new(),
-    };
-    let made = Made {
-        path: path.to_owned(),
-        slug,
-        branch,
-        cut: false,
-    };
-    insert(shared, id, &event, &made, settings::read(path), &|_| Ok(()))
-        .map_err(Unmade::failure)?;
-    workspaces::publish(shared, id);
-    Ok(id)
 }
 
 /// A place for a Workspace that arrives by a Move (ADR 0194): the worktree's

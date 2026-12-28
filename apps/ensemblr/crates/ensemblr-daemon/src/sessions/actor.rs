@@ -37,6 +37,7 @@ pub(super) mod activity;
 pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
+mod planning;
 mod points;
 mod prompts;
 #[cfg(test)]
@@ -56,6 +57,8 @@ pub(crate) type Reply<T> = oneshot::Sender<Result<T, Failure>>;
 /// What the daemon asks of a running Session.
 #[derive(Debug)]
 pub(crate) enum Command {
+    /// Checks the live Harness's connection to Ensemblr's plan tool.
+    CheckPlanTool { done: Reply<()> },
     /// A message from the user: a turn, a Steer, the queue, or refused.
     Send {
         message: Message,
@@ -162,6 +165,9 @@ pub(crate) struct Spawn {
     pub(crate) resumable: bool,
     /// Its Harness can branch it.
     pub(crate) can_branch: bool,
+    /// This launch gave Pi Ensemblr's extension and tools file
+    /// ([`crate::control::launch::pi_wired`]).
+    pub(crate) pi_wired: bool,
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
@@ -182,6 +188,7 @@ pub(crate) fn spawn(
         id: spawn.id,
         workspace: spawn.workspace,
         harness: spawn.harness,
+        pi_wired: spawn.pi_wired,
         feed,
         normalizer: Normalizer::new(super::connectors_said(shared, spawn)),
         changes: Vec::new(),
@@ -249,6 +256,8 @@ pub(super) struct Publisher {
     pub(super) id: SessionId,
     pub(super) workspace: WorkspaceId,
     pub(super) harness: HarnessId,
+    /// The launch of this process gave Pi its tools ([`Spawn::pi_wired`]).
+    pi_wired: bool,
     pub(super) feed: Arc<SessionFeed>,
     pub(super) normalizer: Normalizer,
     /// Reused for each event's changes.
@@ -363,6 +372,9 @@ impl Actor {
                 self.send_command(message, (how, prompt_id), (armed, claim), done)
                     .await;
             }
+            Command::CheckPlanTool { done } => {
+                let _gone = done.send(self.check_plan_tool().await);
+            }
             Command::SendQueued { prompt_id, done } => {
                 let _gone = done.send(self.queued_message(prompt_id).await);
             }
@@ -457,9 +469,10 @@ impl Actor {
     }
 
     /// Handles a prompt command and replies to its sender, deferring a goal
-    /// clear with its prompt id while a turn is active. A `claim` is
-    /// committed when the message reaches the Harness, whether or not its
-    /// sender still waits.
+    /// clear with its prompt id while a turn is active. One sent again under
+    /// its id is answered before that ([`Actor::sent_before`]), so it neither
+    /// interrupts nor runs twice. A `claim` is committed when the message
+    /// reaches the Harness, whether or not its sender still waits.
     async fn send_command(
         &mut self,
         message: Message,
@@ -479,7 +492,10 @@ impl Actor {
             return;
         }
         self.out.disarm_reset();
-        if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
+        let before = prompt_id.and_then(|id| self.sent_before(id).transpose());
+        if let Some(result) = before {
+            let _gone = done.send(result);
+        } else if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
             let Some(admitted) = self.out.shared.updates.admit() else {
                 let _gone = done.send(Err(Failure::UpdateInProgress));
                 return;

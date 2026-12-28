@@ -18,11 +18,14 @@ use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
 use crate::sessions::normalize;
 use crate::sessions::opening;
+use crate::state::lock;
 use crate::store::TimelineRow;
 
 impl Actor {
     /// Delivers `message` with its prompt id and optional reset provenance,
     /// following the user's follow-up behaviour unless `how` asks otherwise.
+    /// The caller answers for one sent again under its id
+    /// ([`Self::sent_before`]).
     pub(super) async fn message(
         &mut self,
         message: Message,
@@ -36,11 +39,6 @@ impl Actor {
             .updates
             .admit()
             .ok_or(Failure::UpdateInProgress)?;
-        if let Some(prompt_id) = prompt_id
-            && followup::recorded(&self.out.shared, self.out.id, prompt_id)?
-        {
-            return Ok(Disposition::Start);
-        }
         if let Some(result) = self.composer_goal(&message, prompt_id, &admitted).await {
             return result;
         }
@@ -51,6 +49,29 @@ impl Actor {
         };
         self.follow_up(message, how, prompt_id, continued_by, Some(&admitted))
             .await
+    }
+
+    /// What became of the message sent as `prompt_id` before, whose sender
+    /// may have lost the answer: the timeline or the queue has it. `None` when
+    /// neither does. The queue is read before the takes, since a take ends its
+    /// row before it is remembered.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentFailure::QueuedMessageTaken`] when it was taken out of the queue
+    /// to edit, or a store failure.
+    pub(super) fn sent_before(&self, prompt_id: PromptId) -> Result<Option<Disposition>, Failure> {
+        let session = self.out.id;
+        if followup::recorded(&self.out.shared, session, prompt_id)? {
+            return Ok(Some(Disposition::Start));
+        }
+        if self.is_queued(prompt_id)? {
+            return Ok(Some(Disposition::Queue));
+        }
+        if lock(&self.out.feed.takes).any(prompt_id) {
+            return Err(Failure::Agent(AgentFailure::QueuedMessageTaken { session }));
+        }
+        Ok(None)
     }
 
     /// Sends `message` with its prompt id and reset provenance through
@@ -219,6 +240,12 @@ impl Actor {
         prompt_id: PromptId,
         result: Result<Disposition, Failure>,
     ) -> Result<Disposition, Failure> {
+        if matches!(
+            &result,
+            Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+        ) {
+            self.out.park();
+        }
         if matches!(result, Err(Failure::PromptNotSaved)) {
             return result;
         }
@@ -242,7 +269,8 @@ impl Actor {
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
-    /// Refuses before writing the prompt if a plan awaits review or update admission is closed.
+    /// A planning message without the plan tool is refused before delivery
+    /// ([`Self::refuse_plan`]).
     pub(super) async fn start_turn(
         &mut self,
         message: Message,
@@ -251,6 +279,9 @@ impl Actor {
         admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::plans(&self.out.shared, self.out.id) && !self.plan_tool_connected().await {
+            return Err(self.refuse_plan(&message, prompt_id).await);
+        }
         self.start_ready_turn(message, prompt_id, continued_by, admission, true)
             .await
     }
@@ -465,6 +496,9 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::plans(&self.out.shared, self.out.id) && !self.plan_tool_connected().await {
+            return Err(self.plan_tool_disconnected(queued));
+        }
         let briefed = self.out.shared.control.bridge.started.briefed(
             self.out.id,
             self.claimed(prompt_id),
@@ -545,8 +579,8 @@ impl Actor {
 
     /// Starts the next queued message, if no turn runs, the queue isn't
     /// held and no plan waits for the user, who answers it first, as a
-    /// message sent now would be refused. A legacy row gets an id before
-    /// going through the same admission and delivery as other prompts.
+    /// message sent now would be refused. Nobody waits for the answer, so a
+    /// refusal is recorded.
     pub(super) async fn drain(&mut self) {
         self.drain_on_update = false;
         let waiting = self
@@ -567,16 +601,9 @@ impl Actor {
             return;
         };
         let mut prompt = self.first_queued_id();
-        if prompt.is_none() {
-            if let Err(error) = followup::name_legacy(&self.out.shared, self.out.id) {
-                tracing::warn!(session = %self.out.id, %error, "couldn't name the queued prompt");
-                return;
-            }
-            self.out.publish_queue();
-            prompt = self.first_queued_id();
-        }
         while let Some(id) = prompt {
             let result = self.send_claimed(id, None, &admitted).await;
+            self.say_undelivered(&result).await;
             if matches!(result, Err(Failure::UpdateInProgress)) {
                 self.drain_on_update = true;
             }

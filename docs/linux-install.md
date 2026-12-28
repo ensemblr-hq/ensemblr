@@ -146,7 +146,7 @@ Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
 ## Ensemblr's AppImage
 
-Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases. It holds the app, the daemon and the `ensemblr` client, and needs an x86_64 distribution with glibc 2.39 or later. If your system uses an older glibc, upgrade your distribution or reinstall [Ensemblr 0.2.6](https://github.com/ensemblr-hq/ensemblr-electron/releases/tag/v0.2.6).
+Download `Ensemblr-<version>-x86_64.AppImage` from GitHub Releases. It holds the app, the daemon and the `ensemblr` client, and needs an x86_64 distribution with glibc 2.39 or later. If your system uses an older glibc, upgrade your distribution.
 
 Check the download against `SHA256SUMS`, make it executable and start it. There is no install step, and nothing is written to `~/.config/systemd`. The app starts the daemon when none answers, through the AppImage file itself (`Ensemblr-<version>-x86_64.AppImage daemon`), so the daemon has a mount of its own and keeps running after the app quits. The Open at login switch in Settings writes an autostart entry that starts the AppImage file with `--hidden`, not a path inside its mount. `Ensemblr-<version>-x86_64.AppImage cli --version` is `ensemblr --version`.
 

@@ -20,11 +20,15 @@
 //! says what it did: it may steer it in or queue it, and a queued one never
 //! shows before the queue's strip does. A queued one shows as sending once
 //! the queue it was seen in let it go. One the daemon refuses, or can't be
-//! sent, stays failed with why, Retry and Edit.
+//! sent, stays failed with why, Retry and Edit, unless the refusal says the
+//! queue holds it or another edit took it from there: a message has one owner,
+//! and then it isn't this one (ADR 0294).
 
+use ensemblr_client::{AgentFailure, ClientError, Failure};
 use ensemblr_core::message::{Message, PromptId};
 
 use super::{ChatTabs, TabKey};
+use crate::strings::failures;
 
 /// A prompt sent and not yet recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +55,25 @@ pub(crate) enum EchoState {
     Queued,
     /// It wasn't sent, for this reason.
     Failed(String),
+    /// The daemon refused it for this reason, and the queue's row or whoever
+    /// took that row to edit has it: this shows nowhere and goes once the
+    /// reason is said.
+    Held(String),
+}
+
+impl EchoState {
+    /// Where a message the daemon didn't take stands, by the `error` it got:
+    /// elsewhere when the refusal says who has it, else failed.
+    pub(crate) fn unsent(error: &ClientError) -> Self {
+        let why = failures::of(error);
+        match error {
+            ClientError::Daemon(Failure::Agent(
+                AgentFailure::PlanToolDisconnected { held: true, .. }
+                | AgentFailure::QueuedMessageTaken { .. },
+            )) => Self::Held(why),
+            _ => Self::Failed(why),
+        }
+    }
 }
 
 /// A new prompt's id: a UUID v7, as the daemon's ids are.
@@ -66,7 +89,7 @@ impl Echo {
     pub(crate) fn shows(&self, queued: &[PromptId], listed: &[PromptId], at_work: bool) -> bool {
         match self.state {
             EchoState::Sending | EchoState::Failed(_) => true,
-            EchoState::Deciding => false,
+            EchoState::Deciding | EchoState::Held(_) => false,
             EchoState::Queued => {
                 at_work && listed.contains(&self.prompt_id) && !queued.contains(&self.prompt_id)
             }
@@ -123,6 +146,16 @@ impl ChatTabs {
             .values_mut()
             .flat_map(|echoes| echoes.iter_mut())
             .find(|echo| echo.id == id)
+    }
+
+    /// Leaves `message` with `key`'s tab for its composer to take back,
+    /// saying `why`. What was left before stays, in front.
+    pub(crate) fn give_back(&mut self, key: TabKey, message: Message, why: String) {
+        let message = match self.given_back.remove(&key) {
+            Some((earlier, _)) => crate::model::chat::composer::appended(earlier, message),
+            None => message,
+        };
+        self.given_back.insert(key, (message, why));
     }
 
     /// Puts echo `id` in `state`; whether it changed.

@@ -10,7 +10,6 @@
 | Machine | 计算机 |  |
 | Environment | 环境 |  |
 | Fleet | 设备群 |  |
-| Cutover plan | 迁移方案 |  |
 | Project | 项目 | Ensemblr 跟踪的代码库，或 Concierge 中共享资源的一组任务 |
 | Workspace | 工作区 |  |
 | Root worktree | 根工作树 |  |

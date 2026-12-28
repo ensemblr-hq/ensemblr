@@ -1063,6 +1063,42 @@ retained mode asks of a view:
   gpui-pre 0.3.12 does too. A path now breaks after a `/` or a `-`; 0.3.8
   broke between words and otherwise anywhere.
 
+gpui-fast moves a scrolled layer only while nothing else changes:
+
+- An entity updated inside a wheel event's dispatch, notified or not, counts
+  as a change, and the rows are painted again. A scroll handler reads its
+  entity and updates it only when something drawn changes; the timeline notes
+  its rows in view in a `RefCell`. A notify deferred until after the event,
+  as gpui-component's `MessageScrollerState` does it, measured no different.
+- A layer is made after consecutive frames that scrolled. A redraw between
+  two wheel events, one for every row scrolled past, say, keeps it from being
+  made (the prompt rail did this).
+- An entity updated while a row draws counts as a change of every view that
+  read it before. The timeline kept its parsed texts behind
+  `Entity::update`, so its view rendered every row in view on each frame. A
+  cache a row fills as it draws sits in a `RefCell` its entity is read for
+  (`SessionTimeline::text`).
+- Selectable text costs a fling some of its moved frames. gpui-base 0.9.1
+  numbers a window's texts by a frame that painted all of them. When a new
+  one joins while the layer holds others unpainted, it calls
+  `window.refresh()` (`finish_registrations`, `text_selection.rs`; 0.12.0
+  does the same), and the next frame paints the rows in view again. Holding
+  only those, the layer misses the top row of the next frame if the wheel
+  went up past a whole row, and paints them once more (`end_list`,
+  `fast/layers/lists.rs`). A fling of 60 wheel events through real answers
+  moves the rows in 28 of its 104 frames, and in 83 of 94 when no text can
+  be selected.
+- A test counts `layer_frames_composited` and `layer_frames_repainted` in
+  `Window::layout_stats`. A list's layer that was painted again counts as
+  composited too, so the frames moved are the first less the second. A
+  test window draws by itself after an event, so draw only if
+  `layout_stats().frames` didn't move. Reduce motion where a bounce or a
+  fade is on screen: they run on the wall clock, and the counts then
+  differ from run to run. Scroll with `TouchPhase::Started` too, a swipe
+  with the fingers down: after any other wheel event gpui-fast holds hover
+  still for 100 ms of the wall clock only (`hover_freeze.rs`), and a frame
+  drawn later than that paints its rows again.
+
 ## Rows wider than their pane
 
 A `Button` doesn't shrink, so a row of them wider than its pane runs past

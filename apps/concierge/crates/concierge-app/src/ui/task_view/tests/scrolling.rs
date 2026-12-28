@@ -3,10 +3,12 @@
 //! button goes once it is there. New rows keep a history at its end there,
 //! and leave one scrolled up where it was.
 
+use std::time::Duration;
+
 use concierge_client::{Author, TaskStatus, Update};
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase,
-    VisualTestContext, point, px, size,
+    Bounds, Entity, Modifiers, Pixels, PlatformInput, ScrollDelta, ScrollEvent, TestAppContext,
+    TouchPhase, VisualTestContext, point, px, size,
 };
 use gpui_component::message_scroller::MessageScrollerState;
 
@@ -161,4 +163,54 @@ fn a_history_read_again_forgets_the_copied_mark_and_the_pointed_message(cx: &mut
         assert_eq!(view.copied, None);
         assert_eq!(view.pointed.get(), None);
     });
+}
+
+/// A fling up through a long history moves the history's layer in far more
+/// frames than it paints it again.
+///
+/// Motion is reduced: the bounce and the fade run on the wall clock, which
+/// makes the counts differ from run to run. So does the hover gpui-fast holds
+/// still for 100 ms after a wheel event, so each turn is a swipe with the
+/// fingers down, which holds it until they lift.
+///
+/// Each turn of the wheel is drawn at most once, since a second frame with no
+/// scroll in it ends the run of scrolled frames gpui-fast moves a layer for.
+#[gpui::test]
+fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestAppContext) {
+    let (_view, model, cx, _kept) = task_view(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.simulate_resize(size(px(1000.), px(800.)));
+    attach(&model, turns(40), TaskStatus::Idle, cx);
+    draw(cx);
+    wheel(800., cx);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    draw(cx);
+    cx.update(|window, _| window.reset_layout_stats());
+    for _ in 0..60 {
+        let before = cx.update(|window, _| window.layout_stats().frames);
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                PlatformInput::Scroll(ScrollEvent {
+                    position: point(px(500.), px(300.)),
+                    delta: ScrollDelta::Pixels(point(px(0.), px(80.))),
+                    touch_phase: TouchPhase::Started,
+                    ..Default::default()
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        if cx.update(|window, _| window.layout_stats().frames) == before {
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+        }
+    }
+    let stats = cx.update(|window, _| window.layout_stats());
+    let (composited, repainted) = (stats.layer_frames_composited, stats.layer_frames_repainted);
+
+    assert!(
+        composited > 2 * repainted,
+        "{composited} frames composited, {repainted} repainted"
+    );
 }

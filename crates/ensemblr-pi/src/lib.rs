@@ -29,7 +29,8 @@
 //! passed both apps' live recipes using a scripted local model.
 //! [`TESTED_VERSIONS`] is the range the daemon warns outside of. A live
 //! smoke test runs against the installed `pi` with `CONCIERGE_LIVE_PI=1`;
-//! see `tests/live.rs`.
+//! see `tests/live.rs`. It and every other live Pi test take their model
+//! from [`live_test_model`].
 //!
 //! [`QuestionRequest`]: ensemblr_harness::QuestionRequest
 
@@ -50,8 +51,21 @@ use ensemblr_host::replace::write_replacing;
 
 pub use config::{session_directory, session_file};
 pub use pi::{OLDEST_SUPPORTED, Pi, TESTED_VERSIONS};
-pub use placement::{DiscoveredSession, find_session_file, session_file_name, sessions_by_cwd};
+pub use placement::{find_session_file, session_file_name};
 pub use session::{PiBackend, PiSession, session_not_found};
+
+/// The model the live Pi tests of both apps run on: one a `ChatGPT` login
+/// offers, since Pi's `openai-codex` provider is that login.
+const LIVE_TEST_MODEL: &str = "openai-codex/gpt-6-luna";
+
+/// The `<provider>/<id>` a live Pi test runs on: `set`, the value of its
+/// `*_LIVE_PI_MODEL` variable, or the default model when that is unset or
+/// empty.
+#[must_use]
+pub fn live_test_model(set: Option<String>) -> String {
+    set.filter(|model| !model.is_empty())
+        .unwrap_or_else(|| LIVE_TEST_MODEL.to_owned())
+}
 
 /// Concierge's Pi extension, which a session loads with `-e`: it makes Pi
 /// ask before every tool call, adds the `AskUserQuestion` tool, and adds
@@ -90,4 +104,22 @@ fn write_extension(directory: &Path) -> io::Result<PathBuf> {
         write_replacing(&path, wanted, 0o600)?;
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::live_test_model;
+
+    #[test]
+    fn a_live_test_runs_on_the_default_model_unless_one_is_set() {
+        assert_eq!(live_test_model(None), "openai-codex/gpt-6-luna");
+        assert_eq!(
+            live_test_model(Some(String::new())),
+            "openai-codex/gpt-6-luna"
+        );
+        assert_eq!(
+            live_test_model(Some("mistral/large".into())),
+            "mistral/large"
+        );
+    }
 }

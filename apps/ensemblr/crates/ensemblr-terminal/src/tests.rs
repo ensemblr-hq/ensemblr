@@ -628,3 +628,105 @@ fn saved_scrollback_over_its_limit_keeps_the_newest_whole_lines() {
     assert!(text.trim_end().ends_with("line 9"), "{text}");
     assert!(!text.contains("line 0"), "{text}");
 }
+
+/// Opens a shell with a near-zero submission grace and a poller held out of the test.
+fn submission_shell() -> (tempfile::TempDir, crate::Terminal) {
+    let top = tempfile::tempdir().unwrap();
+    let spec = SpawnSpec {
+        id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap(),
+        program: Program::LoginShell {
+            shell: "/bin/sh".into(),
+        },
+        cwd: top.path().to_owned(),
+        env: Vec::new(),
+        size: GridSize::DEFAULT,
+        scrollback_bytes: 100_000,
+        read_only: false,
+        detect_port: false,
+        history: None,
+        redactor: Redactor::none(),
+    };
+    let terminal = crate::Terminal::spawn_with_timing(
+        spec,
+        Arc::new(|_, _| {}),
+        Duration::from_nanos(1),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    (top, terminal)
+}
+
+/// How long a test waits for a shell's event before it counts as hung.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Waits for the terminal's `ready` event, failing after [`PATIENCE`].
+fn submission_event(ready: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !ready() {
+        assert!(Instant::now() < deadline, "terminal event did not arrive");
+        std::thread::yield_now();
+    }
+}
+
+/// A line outlives its original deadline while a job runs, then gets one shell grace.
+#[test]
+fn a_job_submission_gets_its_grace_at_handoff_even_before_the_poller() {
+    let (top, terminal) = submission_shell();
+    terminal
+        .input(Input::Text(
+            "mkfifo gate; sh -c 'echo ready; read line; echo consumed; cat gate >/dev/null'\r"
+                .to_owned(),
+        ))
+        .unwrap();
+    submission_event(|| {
+        terminal
+            .text(false, 10)
+            .lines()
+            .any(|line| line.trim() == "ready")
+            && terminal.has_foreground_job()
+    });
+    terminal.input(Input::Text("pending\r".to_owned())).unwrap();
+    submission_event(|| {
+        terminal
+            .text(false, 10)
+            .lines()
+            .any(|line| line.trim() == "consumed")
+    });
+    assert!(terminal.has_foreground_job());
+    terminal
+        .inner
+        .submitted_line_limit
+        .store(5_000_000_000, Ordering::Relaxed);
+    std::fs::write(top.path().join("gate"), "release\n").unwrap();
+    submission_event(|| !terminal.has_foreground_job());
+    assert!(
+        terminal.has_restart_work(),
+        "the expired submission was lost before the next poll"
+    );
+    terminal.inner.submitted_until.store(1, Ordering::Relaxed);
+    assert!(
+        !terminal.has_restart_work(),
+        "the grace must not restart on every observation"
+    );
+    terminal.stop(crate::StopHow::Hangup);
+    assert!(terminal.wait(PATIENCE));
+}
+
+/// A line submitted to the shell itself still expires on its own deadline.
+#[test]
+fn a_shell_submission_still_uses_its_original_grace() {
+    let (_top, terminal) = submission_shell();
+    terminal
+        .input(Input::Text("echo shell-ready\r".to_owned()))
+        .unwrap();
+    submission_event(|| {
+        terminal
+            .text(false, 10)
+            .lines()
+            .any(|line| line.trim() == "shell-ready")
+    });
+    assert!(!terminal.has_foreground_job());
+    assert!(!terminal.has_restart_work());
+    terminal.stop(crate::StopHow::Hangup);
+    assert!(terminal.wait(PATIENCE));
+}

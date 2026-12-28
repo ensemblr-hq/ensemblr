@@ -14,9 +14,10 @@ use catalogue::default_model;
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, NewSession, SessionEvent, SessionState, SessionSubscription, SessionSummary,
-    SourceRequest, WorkspaceSummary,
+    Client, ControlFeed, NewSession, SessionEvent, SessionState, SessionSubscription,
+    SessionSummary, SourceRequest, WorkspaceSummary,
 };
+use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
@@ -48,6 +49,14 @@ pub(crate) fn enabled(variable: &str) -> bool {
         eprintln!("skipped: set {variable}=1 to run it against the installed Harness");
     }
     on
+}
+
+/// The model id every live Pi test opens its Session on:
+/// `ENSEMBLR_LIVE_PI_MODEL`, or the default of
+/// [`ensemblr_pi::live_test_model`], prefixed with Pi's word.
+pub(crate) fn pi_model() -> String {
+    let model = ensemblr_pi::live_test_model(std::env::var("ENSEMBLR_LIVE_PI_MODEL").ok());
+    format!("{}/{model}", HarnessId::Pi.word())
 }
 
 /// A daemon on `fixture`, a client, and the Workspace the test works in.
@@ -167,7 +176,11 @@ async fn open(
     summary
 }
 
-/// Waits for a turn during `step` and optionally answers its approval requests.
+/// Waits for the turn of `subscription` to end, during `step`; `starting`
+/// says it hasn't begun yet. Up to `approval_limit` approval requests are
+/// allowed, and with them every control confirmation as it is raised, which
+/// changes the control feed and may leave the Session as it was; returns how
+/// many approvals were. Panics past the limit or [`TURN`].
 pub(crate) async fn wait_for_turn(
     client: &Client,
     mut subscription: SessionSubscription,
@@ -177,6 +190,8 @@ pub(crate) async fn wait_for_turn(
 ) -> usize {
     let mut view = subscription.view().clone();
     let mut answered = Vec::new();
+    let mut confirmed = Vec::new();
+    let mut control = client.subscribe_control().await.unwrap();
     let result = timeout(TURN, async {
         loop {
             let state = view.summary.state;
@@ -208,7 +223,17 @@ pub(crate) async fn wait_for_turn(
                     }
                 }
             }
-            match subscription.next().await.unwrap() {
+            if approval_limit > 0 {
+                allow_confirmations(client, &control, subscription.session(), &mut confirmed).await;
+            }
+            let event = tokio::select! {
+                event = subscription.next() => event.unwrap(),
+                raised = control.next() => {
+                    raised.unwrap();
+                    continue;
+                }
+            };
+            match event {
                 SessionEvent::Changes(changes) => {
                     for change in changes {
                         crate::support::sessions::fold(&mut view, change);
@@ -232,6 +257,27 @@ pub(crate) async fn wait_for_turn(
         turn_timeout(step, &view);
     }
     answered.len()
+}
+
+/// Allows, through `client`, every confirmation in `control` that a control
+/// call of `session` waits on and `confirmed` doesn't hold yet, and adds it
+/// there.
+///
+/// Approval required asks the user before a control write too, such as a
+/// model naming its own tab. Unanswered, each one holds the turn for the
+/// dispatch timeout, and a few of them run it past [`TURN`].
+async fn allow_confirmations(
+    client: &Client,
+    control: &ControlFeed,
+    session: SessionId,
+    confirmed: &mut Vec<ConfirmationId>,
+) {
+    for waiting in control.pending() {
+        if waiting.session == Some(session) && !confirmed.contains(&waiting.id) {
+            client.answer_confirmation(waiting.id, true).await.unwrap();
+            confirmed.push(waiting.id);
+        }
+    }
 }
 
 /// Reports a timed-out step using only the state and recent entry kinds.

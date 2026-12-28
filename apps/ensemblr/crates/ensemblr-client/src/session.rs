@@ -4,13 +4,13 @@
 
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
 use ensemblr_protocol::{
     BackgroundOutput, DaemonMetrics, GoalChange, HarnessInfo, NewSession, QuestionAnswer, Request,
-    Response, SessionSummary, SessionView, TimelinePage, TimelinePrompt,
+    Response, SessionSummary, SessionView, Taken, TimelinePage, TimelinePrompt,
 };
 
 use crate::client::{Changed, Client};
@@ -357,6 +357,29 @@ impl Client {
         {
             Response::Sent { disposition } => Ok(Some(disposition)),
             Response::Done => Ok(None),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Takes `prompt_id` from `session`'s queue for editing as `take`, and
+    /// returns who has it. After a lost answer, ask again under the same
+    /// `take`.
+    ///
+    /// # Errors
+    /// Returns a client error if the daemon cannot be reached or refuses the take.
+    pub async fn take_queued(
+        &self,
+        session: SessionId,
+        prompt_id: PromptId,
+        take: TakeId,
+    ) -> Result<Taken, ClientError> {
+        let request = Request::TakeQueued {
+            session,
+            prompt_id,
+            take,
+        };
+        match self.request(request).await? {
+            Response::TakenQueued { taken } => Ok(taken),
             _ => Err(ClientError::Unexpected),
         }
     }

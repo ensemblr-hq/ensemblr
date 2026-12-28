@@ -1,5 +1,8 @@
 //! Prompt delivery and admission during updates and plan review.
 
+mod refusals;
+mod takes;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -645,6 +648,7 @@ async fn session_with_script(
     let journal = FakeJournal::default();
     let fixture = Fixture::with_config(|config| {
         let script = Script::parse(Path::new("hello.jsonl"), source).unwrap();
+        config.continue_margin = Duration::from_millis(25);
         config.fake = Some(FakeConfig {
             journal: Some(journal.clone()),
             ..FakeConfig::new(BTreeMap::from([("hello".to_owned(), script)]))
@@ -773,39 +777,24 @@ async fn a_prompt_that_cannot_commit_keeps_its_queue_row() {
 
 /// Verifies durable identity and a single Harness send across a queued prompt retry.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_legacy_queue_id_survives_a_retry_and_a_committed_prompt_is_never_resent() {
+async fn a_queued_prompts_id_survives_a_retry_and_a_committed_prompt_is_never_resent() {
     let (fixture, feed, journal) = session().await;
     let shared = &fixture.shared;
     let session = feed.id();
-    shared
-        .state
-        .store()
-        .local(|sql| {
-            sql.execute(
-                "INSERT INTO queued_messages (session, position, text, parked)
-             VALUES (?1, 1, 'legacy queued prompt', 0)",
-                [session.to_string()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    followup::name_legacy(shared, session).unwrap();
+    followup::push(shared, session, &Message::text("queued prompt"), None).unwrap();
     followup::publish(shared, &feed);
     let id = feed.detail().queue[0].prompt_id.unwrap();
-    followup::name_legacy(shared, session).unwrap();
-    followup::publish(shared, &feed);
-    assert_eq!(feed.detail().queue[0].prompt_id, Some(id));
 
-    open::send(
-        shared,
-        session,
-        Message::text("legacy queued prompt"),
-        (ensemblr_core::followup::SendHow::Queue, Some(id)),
-    )
-    .await
-    .unwrap();
-    assert!(followup::recorded(shared, session, id).unwrap());
+    let again = || {
+        let how = (ensemblr_core::followup::SendHow::Queue, Some(id));
+        open::send(shared, session, Message::text("queued prompt"), how)
+    };
+    again().await.unwrap();
+    assert!(!followup::recorded(shared, session, id).unwrap());
+    assert_eq!(feed.detail().queue.len(), 1, "the row has it");
     followup::send_now(shared, session, id).await.unwrap();
+    assert!(followup::recorded(shared, session, id).unwrap());
+    again().await.unwrap();
     assert_eq!(
         feed.detail().queue,
         [] as [ensemblr_protocol::QueuedMessage; 0]
@@ -849,5 +838,227 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
     );
     assert_eq!(sends(&journal), 1);
     assert!(followup::recorded(shared, session, prompt).unwrap());
+    shared.close();
+}
+
+/// An unacknowledged written Steer stays recorded and cannot be sent again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_written_steer_with_a_lost_reply_is_never_retried() {
+    use ensemblr_core::followup::SendHow;
+    for queued in [false, true] {
+        let (fixture, feed, journal) =
+            session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        open::send(
+            shared,
+            session,
+            Message::text("initial"),
+            (SendHow::Queue, None),
+        )
+        .await
+        .unwrap();
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("written once");
+        if queued {
+            followup::push(shared, session, &message, Some(id)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        journal.lose_next_reply();
+        let result = if queued {
+            followup::send_now(shared, session, id).await
+        } else {
+            open::send(shared, session, message.clone(), (SendHow::Steer, Some(id))).await
+        };
+        assert!(result.is_err());
+        assert!(followup::recorded(shared, session, id).unwrap());
+        assert!(
+            followup::queued_message(shared, session, id, false)
+                .unwrap()
+                .is_none()
+        );
+        let page = crate::sessions::timeline::read(
+            shared,
+            session,
+            crate::sessions::timeline::Page::Latest,
+            100,
+        )
+        .await
+        .unwrap();
+        let ensemblr_protocol::Response::Timeline { page } = page else {
+            panic!("expected timeline");
+        };
+        assert_eq!(page.entries.iter().filter(|entry| matches!(&entry.kind, ensemblr_core::timeline::EntryKind::UserPrompt { text, .. } if text == "written once")).count(), 1);
+        assert!(page.entries.iter().any(|entry| matches!(
+            entry.kind,
+            ensemblr_core::timeline::EntryKind::Failure { .. }
+        )));
+        let before = journal.calls().len();
+        let _retry = open::send(shared, session, message, (SendHow::Steer, Some(id))).await;
+        assert_eq!(journal.calls().len(), before);
+        followup::resume(shared, session).await.unwrap();
+        assert_eq!(journal.calls().len(), before);
+        shared.close();
+    }
+}
+
+/// A disconnected plan server blocks mode changes and planning turns until it reconnects.
+#[tokio::test(flavor = "multi_thread")]
+async fn planning_requires_a_connected_tool_and_recovers_in_the_same_session() {
+    use ensemblr_core::{followup::SendHow, modes::ModeChange};
+    use ensemblr_protocol::{AgentFailure, Failure};
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    journal.disconnect_plan_tool(true);
+    assert!(matches!(
+        crate::sessions::modes::set(shared, session, ModeChange::Plan(true)).await,
+        Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+    ));
+    journal.disconnect_plan_tool(false);
+    crate::sessions::modes::set(shared, session, ModeChange::Plan(true))
+        .await
+        .unwrap();
+    journal.disconnect_plan_tool(true);
+    let before = sends(&journal);
+    assert!(matches!(
+        open::send(
+            shared,
+            session,
+            Message::text("plan this"),
+            (SendHow::Queue, None)
+        )
+        .await,
+        Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+    ));
+    assert_eq!(sends(&journal), before);
+    journal.disconnect_plan_tool(false);
+    open::send(
+        shared,
+        session,
+        Message::text("plan this"),
+        (SendHow::Queue, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sends(&journal), before + 1);
+    shared.close();
+}
+
+/// A refused first planning message is durable, held, and retryable once in its Session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_first_plan_message_is_kept_in_the_held_queue() {
+    use ensemblr_core::followup::SendHow;
+    use ensemblr_protocol::SessionState;
+    for stop_first in [false, true] {
+        let (fixture, feed, journal) = session_with_script(
+            r#"{"step":"pause","ms":60000}"#,
+            SessionModes {
+                plan: true,
+                ..SessionModes::OFF
+            },
+        )
+        .await;
+        let shared = &fixture.shared;
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("keep the first plan prompt");
+        if stop_first {
+            crate::sessions::edit::interrupt(shared, feed.id())
+                .await
+                .unwrap();
+        }
+        journal.disconnect_plan_tool(true);
+        let result = open::send(
+            shared,
+            feed.id(),
+            message.clone(),
+            (SendHow::Auto, Some(id)),
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(
+            followup::queued_message(shared, feed.id(), id, false).unwrap(),
+            Some(message.clone())
+        );
+        assert!(feed.detail().queue[0].parked);
+        assert_eq!(feed.summary().state, SessionState::Idle);
+        assert_eq!(sends(&journal), 0);
+        journal.disconnect_plan_tool(false);
+        followup::send_now(shared, feed.id(), id).await.unwrap();
+        assert!(
+            followup::queued_message(shared, feed.id(), id, false)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(sends(&journal), 1);
+        shared.close();
+    }
+}
+
+/// Refusing a queued planning turn keeps it held so future drains do not retry it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_queued_plan_message_is_parked_without_an_automatic_retry() {
+    let (fixture, feed, journal) = session_with_script(
+        r#"{"step":"pause","ms":60000}"#,
+        SessionModes {
+            plan: true,
+            ..SessionModes::OFF
+        },
+    )
+    .await;
+    let shared = &fixture.shared;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message::text("keep the queued planning prompt");
+    followup::push(shared, feed.id(), &message, Some(id)).unwrap();
+    followup::publish(shared, &feed);
+    journal.disconnect_plan_tool(true);
+    assert!(followup::send_now(shared, feed.id(), id).await.is_err());
+    assert_eq!(
+        followup::queued_message(shared, feed.id(), id, false).unwrap(),
+        Some(message)
+    );
+    assert!(feed.detail().queue[0].parked);
+    let queries = journal.plan_queries();
+    let commands = shared.sessions.commands(feed.id()).unwrap();
+    commands.send(Command::Drain).await.unwrap();
+    let (done, marked) = oneshot::channel();
+    commands.send(Command::MarkRead { done }).await.unwrap();
+    marked.await.unwrap().unwrap();
+    assert_eq!(journal.plan_queries(), queries);
+    assert_eq!(sends(&journal), 0);
+    shared.close();
+}
+
+/// Stop waits behind an unanswered readiness check, then finishes at its ten-second bound.
+#[tokio::test(start_paused = true)]
+async fn stop_after_an_unanswered_plan_check_finishes_at_the_readiness_deadline() {
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let commands = shared.sessions.commands(session).unwrap();
+    let capacity = commands.capacity();
+    let queries = journal.plan_queries();
+    journal.silence_plan_tool(true);
+    let (done, checked) = oneshot::channel();
+    commands
+        .send(Command::CheckPlanTool { done })
+        .await
+        .unwrap();
+    while journal.plan_queries() == queries || commands.capacity() != capacity {
+        tokio::task::yield_now().await;
+    }
+    let stop = tokio::spawn({
+        let shared = std::sync::Arc::clone(shared);
+        async move { crate::sessions::edit::interrupt(&shared, session).await }
+    });
+    while commands.capacity() == capacity {
+        tokio::task::yield_now().await;
+    }
+    assert!(!stop.is_finished());
+    tokio::time::advance(Duration::from_secs(9)).await;
+    assert!(!stop.is_finished());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(checked.await.unwrap().is_err());
+    stop.await.unwrap().unwrap();
     shared.close();
 }

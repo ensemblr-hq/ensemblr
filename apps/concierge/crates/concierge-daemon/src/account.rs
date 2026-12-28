@@ -19,7 +19,6 @@ mod alias;
 mod away;
 mod keys;
 mod last;
-mod migrate;
 mod push;
 pub(crate) mod reach;
 mod saved;
@@ -44,7 +43,6 @@ use tokio::task::JoinSet;
 
 use keys::Made;
 pub(crate) use keys::{AccountKeys, LOCKED};
-pub(crate) use migrate::migrate;
 use saved::Saved;
 pub(crate) use state::Account;
 pub(crate) use words::explain;

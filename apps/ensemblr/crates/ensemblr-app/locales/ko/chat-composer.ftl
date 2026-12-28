@@ -97,6 +97,9 @@ chat-composer-picture-unkept = 붙여넣은 이미지를 저장하지 못했어�
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = 워크스페이스의 환경을 전환하는 동안에는 첨부할 수 없어요. 전환이 끝나면 다시 시도하세요.
 
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = 이 메시지는 이미 대기열에서 빠졌어요. 초안은 그대로 있어요.
+
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = 턴이 진행 중이에요. 후속 메시지는 턴이 끝난 뒤에 다시 보내거나 '지금 보내기'를 사용해 주세요.
 

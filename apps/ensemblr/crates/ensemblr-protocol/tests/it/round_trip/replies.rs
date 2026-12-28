@@ -3,11 +3,11 @@ use super::*;
 tag_fn! {
     response_tag(response: Response) {
         Response::Done => "done",
+        Response::TakenQueued { .. } => "taken_queued",
         Response::UpdateSnapshot(_) => "update_snapshot",
         Response::UpdateRestart(_) => "update_restart",
         Response::BackgroundOutput(_) => "background_output",
         Response::Status { .. } => "status",
-        Response::Cutover(_) => "cutover",
         Response::Projects { .. } => "projects",
         Response::Project { .. } => "project",
         Response::Branches { .. } => "branches",
@@ -91,15 +91,18 @@ fn every_worktree_response_reads_back_as_it_was_written() {
     );
 }
 
+/// Round-trips one sample of every response variant.
 #[test]
 fn every_response_reads_back_as_it_was_written() {
     check_all(
         &[
             Response::Done,
+            Response::TakenQueued {
+                taken: Taken::You {
+                    message: Message::text("queued"),
+                },
+            },
             Response::Status { status: status() },
-            Response::Cutover(CutoverResponse::Plan {
-                plan: cutover_plan(),
-            }),
             Response::Projects {
                 projects: vec![project_info()],
             },
@@ -353,7 +356,6 @@ tag_fn! {
         Failure::UpdateInProgress => "update_in_progress",
         Failure::Internal => "internal",
         Failure::SettingsChanged => "settings_changed",
-        Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
         Failure::UnknownProject { .. } => "unknown_project",
         Failure::UnknownWorkspace { .. } => "unknown_workspace",
@@ -449,9 +451,6 @@ fn every_early_failure_reads_back_as_it_was_written() {
             },
             Failure::Internal,
             Failure::SettingsChanged,
-            Failure::Cutover(CutoverFailure::WrongChannel {
-                channel: ensemblr_core::product::Channel::Release,
-            }),
             Failure::UnknownProject { project: project() },
             Failure::UnknownWorkspace {
                 workspace: workspace(),
@@ -650,4 +649,16 @@ fn phase_23_request_failures_keep_their_details() {
             detail: None
         }
     );
+}
+
+/// Each word on who else has a message asked for reads back as it was written.
+#[test]
+fn a_queued_message_somebody_else_has_round_trips() {
+    for (taken, by) in [
+        (Taken::Session, "session"),
+        (Taken::Another, "another"),
+        (Taken::Unknown, "unknown"),
+    ] {
+        round_trip(&taken, "by", by);
+    }
 }

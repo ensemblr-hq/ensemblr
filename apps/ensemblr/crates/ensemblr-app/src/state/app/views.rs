@@ -15,7 +15,6 @@ impl AppState {
         if self.view == view {
             return;
         }
-        self.cutover_view_change(view, cx);
         self.view = view;
         self.sync_visible_refresh(cx);
         if view.covers_window() {
@@ -77,11 +76,6 @@ impl AppState {
 
     /// Leaves an overlay for the view under it.
     pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
-        let under = if self.cutover_is_covered() {
-            View::Cutover
-        } else {
-            self.under
-        };
-        self.show(under, cx);
+        self.show(self.under, cx);
     }
 }

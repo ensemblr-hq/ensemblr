@@ -147,6 +147,14 @@ impl Modes {
     }
 }
 
+/// Whether `session`'s record in `shared` has Plan Mode on.
+pub(super) fn plans(shared: &Shared, session: SessionId) -> bool {
+    let records = shared.state.records();
+    records
+        .session(session)
+        .is_some_and(|(_, record)| record.modes.plan)
+}
+
 /// `session`'s facts as its record, its Workspace and config.json in
 /// `shared` have them now. `None` for a Session that isn't recorded. Codex
 /// has no list of trusted read-only tools (Q14), and the annotated ones are
@@ -362,6 +370,11 @@ pub(crate) async fn set(
     session: SessionId,
     change: ModeChange,
 ) -> Result<Response, Failure> {
+    if matches!(change, ModeChange::Plan(true))
+        && let Some(commands) = shared.sessions.commands(session)
+    {
+        super::command(session, &commands, |done| Command::CheckPlanTool { done }).await?;
+    }
     let (record, modes, entries, waiting) = {
         let _serial = shared.agent.plans.serial();
         let (workspace, record) = super::recorded(shared, session)?;

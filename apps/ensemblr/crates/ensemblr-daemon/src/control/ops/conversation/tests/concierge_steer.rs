@@ -357,8 +357,9 @@ fn queued_prompt(world: &World, session: SessionId) -> PromptId {
     feed.detail().queue[0].prompt_id.unwrap()
 }
 
-/// Sends the user's own "Mine." to `session` as `prompt_id`.
-async fn send_plain(world: &World, session: SessionId, prompt_id: PromptId) {
+/// Sends the user's own "Mine." to `session` as `prompt_id`, and answers what
+/// became of it.
+async fn send_plain(world: &World, session: SessionId, prompt_id: PromptId) -> Disposition {
     let commands = world.shared.sessions.commands(session).unwrap();
     let (done, answer) = oneshot::channel();
     let sent = commands
@@ -372,7 +373,7 @@ async fn send_plain(world: &World, session: SessionId, prompt_id: PromptId) {
         })
         .await;
     assert!(sent.is_ok());
-    answer.await.unwrap().unwrap();
+    answer.await.unwrap().unwrap()
 }
 
 #[tokio::test]
@@ -383,13 +384,27 @@ async fn a_plain_send_with_a_queued_rows_prompt_id_takes_no_claim() {
     queue_steer(&world, "task-2", root).await;
     let prompt = queued_prompt(&world, root);
 
-    for session in [other, root] {
-        send_plain(&world, session, prompt).await;
+    assert_eq!(send_plain(&world, other, prompt).await, Disposition::Steer);
+    assert_eq!(route(&world, other), None);
+    let held = prompts_after(&world, other, 2).await;
+    assert_eq!(last_briefed(&held), None, "{held:?}");
 
-        assert_eq!(route(&world, session), None);
-        let held = prompts_after(&world, session, 2).await;
-        assert_eq!(last_briefed(&held), None, "{held:?}");
-    }
+    assert_eq!(send_plain(&world, root, prompt).await, Disposition::Queue);
+    assert_eq!(route(&world, root), None);
+    let feed = world.shared.live.hub.session(root).unwrap();
+    assert_eq!(feed.detail().queue.len(), 1);
+    ops::handle(
+        &world.shared,
+        Request::SendQueued {
+            session: root,
+            prompt_id: prompt,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(route(&world, root), Some("task-2".into()));
+    let held = prompts_after(&world, root, 2).await;
+    assert_eq!(last_briefed(&held), Some("Title task-2".into()), "{held:?}");
     world.close();
 }
 

@@ -400,6 +400,26 @@ pub struct PendingQuestion {
     pub parent_call: Option<String>,
 }
 
+/// Who has a queued message a client asked to edit (`Request::TakeQueued`),
+/// from the daemon's own records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub enum Taken {
+    /// This take, now or from an earlier ask whose answer was lost.
+    You {
+        /// The whole message, attachments and links included.
+        message: Message,
+    },
+    /// The Session: the message was sent.
+    Session,
+    /// Another take, another window's say.
+    Another,
+    /// Nobody the daemon knows of: it restarted since a take, the message was
+    /// removed from the queue, or this take got it too long ago for the daemon
+    /// to still have it.
+    Unknown,
+}
+
 /// A message waiting in a Session's queue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedMessage {

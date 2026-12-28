@@ -50,6 +50,7 @@ use tokio::time::{Instant, sleep_until};
 use super::{FRAME, Hub};
 use crate::outbox::{Delivery, Subscriber};
 use crate::sessions::at_rest;
+use crate::sessions::takes::Takes;
 use crate::state::lock;
 
 /// The most a watcher's pending changes may weigh before it gets a resync
@@ -80,6 +81,8 @@ pub(crate) struct SessionFeed {
     workspace: WorkspaceId,
     /// Serializes editing the queue with a sender's claim.
     pub(crate) queue_claimed: Mutex<bool>,
+    /// The messages taken from its queue to edit, locked after the claim.
+    pub(crate) takes: Mutex<Takes>,
     feed: Mutex<Feed>,
 }
 
@@ -250,6 +253,7 @@ impl SessionFeed {
             id,
             workspace,
             queue_claimed: Mutex::default(),
+            takes: Mutex::default(),
             feed: Mutex::new(Feed {
                 summary,
                 detail,

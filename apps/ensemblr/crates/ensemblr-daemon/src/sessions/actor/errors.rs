@@ -108,7 +108,9 @@ impl Publisher {
             SessionError::Timeout(_) => Failure::HarnessTimedOut {
                 harness: self.harness,
             },
-            SessionError::Exited => Failure::SessionNotRunning { session: self.id },
+            SessionError::Exited | SessionError::Unanswered => {
+                Failure::SessionNotRunning { session: self.id }
+            }
             SessionError::Refused(_) => Failure::Refused,
             _ => Failure::Internal,
         }

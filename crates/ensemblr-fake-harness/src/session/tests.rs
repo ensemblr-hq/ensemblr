@@ -442,6 +442,7 @@ async fn stamps_count_from_the_turns_start_on_the_monotonic_clock() {
     assert!(stamped.windows(2).all(|pair| pair[0] < pair[1]));
 }
 
+/// Reads model, title and the connected control server from the fake Session.
 #[tokio::test(start_paused = true)]
 async fn the_model_and_the_title_come_from_the_script_and_the_message() {
     let mut session = session(TWO_TURNS).await;
@@ -455,7 +456,8 @@ async fn the_model_and_the_title_come_from_the_script_and_the_message() {
     assert_eq!(title.as_deref(), Some("Fix the parser so it"));
     assert_eq!(session.options().models[0].value, "t");
     let servers = session.request_mcp_status().unwrap().await.unwrap();
-    assert_eq!(servers.len(), 0);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "ensemblr");
 }
 
 fn settings() -> SpawnSettings {

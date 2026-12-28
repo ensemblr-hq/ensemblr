@@ -473,8 +473,9 @@ fn sentence_with_reason(sentence: SharedString, detail: Option<&str>) -> SharedS
 /// Dismiss.
 ///
 /// Takes the sentence, the composer's state (for the refusal and Dismiss)
-/// and the app; returns the strip. The text takes the row's width and wraps;
-/// the buttons move under it as soon as they don't fit beside it.
+/// and the app; returns the strip. The text takes the width the triangle and
+/// the buttons leave and wraps in it; its small basis keeps a long sentence on
+/// their row, and the buttons move under it only where it would get narrower.
 pub(super) fn problem(
     problem: SharedString,
     state: &Entity<ComposerState>,
@@ -503,6 +504,7 @@ pub(super) fn problem(
             div()
                 .id("composer-problem-text")
                 .flex_grow(1.)
+                .flex_basis(px(160.))
                 .min_w(px(160.))
                 .child(problem)
                 .when_some(detail, |text, detail| text.tip(Tip::new(detail))),

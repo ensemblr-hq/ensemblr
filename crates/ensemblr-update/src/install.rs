@@ -211,15 +211,29 @@ impl Installed {
         self.verify_contents_at(path, self.marker.backup_digest)
     }
 
+    /// Returns whether rollback `error` occurred after exchange and the original
+    /// now verifies at the install path, allowing relaunch before settlement.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn can_relaunch_after(&self, error: &UpdateError) -> bool {
+        error.after_exchange() && self.verify_original_at_install_path().is_ok()
+    }
+
     /// Rolls back while holding the instance and install locks. A successful
     /// exchange with an I/O failure leaves the marker for startup recovery.
+    /// `backup` must have passed `verify_backup` under `lock`. The candidate
+    /// needs only its recorded identity: it is displaced, never executed.
     pub(crate) fn rollback(
         &self,
         lock: &LockGuard,
         backup: &crate::inspect::CopyStamp,
     ) -> Result<(), UpdateError> {
         self.recheck(lock)?;
-        let candidate = self.verify_installed()?;
+        let candidate = self
+            .marker
+            .new_stamp
+            .as_ref()
+            .ok_or(UpdateError::InstallSuperseded)?
+            .read_again(self.layout.install_path())?;
         if !self.marker.rollback
             || !backup.matches_before_exchange(&self.marker.incoming)
             || !candidate.matches_before_exchange(self.layout.install_path())
@@ -232,12 +246,15 @@ impl Installed {
         };
         lock.arm(&rolling_back)?;
         self.exchange(lock)?;
-        if !backup.matches_after_exchange(self.layout.install_path())? {
-            return Err(UpdateError::InstallSuperseded);
-        }
-        transaction::record_rolled_back(lock, &self.marker)?;
-        lock.clear()?;
-        Ok(())
+        (|| {
+            if !backup.matches_after_exchange(self.layout.install_path())? {
+                return Err(UpdateError::InstallSuperseded);
+            }
+            transaction::record_rolled_back(lock, &self.marker)?;
+            lock.clear()?;
+            Ok(())
+        })()
+        .map_err(|error| UpdateError::AfterExchange(Box::new(error)))
     }
 
     /// Exchanges the installed name and staged name through their directory handles.
@@ -292,8 +309,13 @@ impl Installed {
             .directory
             .child(relative.parent().ok_or(UpdateError::BadInstallPath)?, false)?;
         let installed = self.layout.install_path();
-        let install_parent =
-            std::fs::File::open(installed.parent().ok_or(UpdateError::BadInstallPath)?)?;
+        let installed_parent = installed.parent().ok_or(UpdateError::BadInstallPath)?;
+        let staged_parent = self
+            .marker
+            .incoming
+            .parent()
+            .ok_or(UpdateError::BadInstallPath)?;
+        let install_parent = std::fs::File::open(installed_parent)?;
         let first = relative.file_name().ok_or(UpdateError::BadInstallPath)?;
         let second = installed.file_name().ok_or(UpdateError::BadInstallPath)?;
         if let Err(error) = staged.relocate(
@@ -305,19 +327,10 @@ impl Installed {
             return Err(swap::exchange_error(&self.marker.incoming, error).into());
         }
         swap::sync_pair([
-            (
-                self.marker
-                    .incoming
-                    .parent()
-                    .ok_or(UpdateError::BadInstallPath)?,
-                check_sync(staged.sync()),
-            ),
-            (
-                installed.parent().ok_or(UpdateError::BadInstallPath)?,
-                check_sync(install_parent.sync_all()),
-            ),
-        ])?;
-        Ok(())
+            (staged_parent, check_sync(staged.sync())),
+            (installed_parent, check_sync(install_parent.sync_all())),
+        ])
+        .map_err(|error| UpdateError::AfterExchange(Box::new(error.into())))
     }
 
     /// Removes the displaced copy under `lock` when staging is trusted and its identity matches.

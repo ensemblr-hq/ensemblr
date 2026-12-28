@@ -39,7 +39,6 @@ mod automation;
 mod blob;
 mod chat_tab;
 mod control;
-mod cutover;
 mod dictation;
 mod failure;
 mod fleet;
@@ -93,10 +92,6 @@ pub use control::{
     ControlStatus, ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
     SettingChange, WorkOnIssue,
 };
-pub use cutover::{
-    CutoverApplyProblem, CutoverClaim, CutoverEvidenceProblem, CutoverFailure, CutoverOffer,
-    CutoverRequest, CutoverResource, CutoverResponse, CutoverScanProblem,
-};
 pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, ModelStatus, SpeechModel,
     SpeechModelId, decode_audio, encode_audio,
@@ -147,7 +142,7 @@ pub use session::{
     ContextUsage, ContinueAt, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo,
     NewSession, PendingApproval, PendingQuestion, ProblemKind, QuestionAnswer, QuestionReply,
     QueuedMessage, SessionChange, SessionDetail, SessionProblem, SessionState, SessionSummary,
-    SessionView, SlashCommandInfo, TimelinePage, TimelinePrompt,
+    SessionView, SlashCommandInfo, Taken, TimelinePage, TimelinePrompt,
 };
 pub use terminals::{
     Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,

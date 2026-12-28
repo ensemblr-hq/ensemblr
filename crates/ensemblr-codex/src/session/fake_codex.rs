@@ -30,7 +30,10 @@ const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 /// environment. The `no-turn-start` marker suppresses the confirmation, which
 /// `confirm-turn-start` can release on the next MCP status query. The
 /// `final-error` marker reports an error without completing the turn.
+/// The `die` marker ends the script at the next request, unanswered.
 /// The `ignore-term` marker keeps the script running during termination grace.
+/// The `paged-status` marker puts the control server on the second page of
+/// `mcpServerStatus/list`.
 /// The `drop-lists` marker holds how many `skills/list` requests to leave
 /// unanswered before answering one with a skill, `review`.
 #[expect(
@@ -54,6 +57,7 @@ while IFS= read -r line; do
 	id=$(printf '%s' "$line" | sed -n 's/^{{"id":\([0-9][0-9]*\),"method":.*/\1/p')
 	[ -n "$id" ] || continue
 	method=$(printf '%s' "$line" | sed -n 's/^{{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
+	[ -f "$here/die" ] && exit 0
 	case "$method:$line" in
 	account/read:*) result='{{"account":{{"type":"chatgpt"}}}}' ;;
 	model/list:*) result='{{"data":[]}}' ;;
@@ -109,6 +113,9 @@ while IFS= read -r line; do
 		printf '{{"id":%s,"error":{{"code":-32600,"message":"the active turn can not be steered","data":{{"codexErrorInfo":{{"activeTurnNotSteerable":{{"turnKind":"review"}}}}}}}}}}\n' "$id"
 		continue ;;
 	turn/steer:*) result='{{"turnId":"t2"}}' ;;
+	mcpServerStatus/list:*'"cursor":"2"'*) result='{{"data":[{{"name":"ensemblr","runtimeStatus":"ready","tools":{{}}}}],"nextCursor":null}}' ;;
+	mcpServerStatus/list:*) result='{{}}'
+		if [ -f "$here/paged-status" ]; then result='{{"data":[{{"name":"echo","runtimeStatus":"ready","tools":{{}}}}],"nextCursor":"2"}}'; fi ;;
 	*) result='{{}}' ;;
 	esac
 	printf '{{"id":%s,"result":%s}}\n' "$id" "$result"
@@ -265,6 +272,65 @@ async fn the_sessions_environment_goes_on_top_of_everything_else() {
     let environment = fs::read_to_string(directory.path().join("env")).unwrap();
     assert_eq!(environment.trim(), "unset|set");
     session.stop().await.unwrap();
+}
+
+/// Starts a session, waits for a turn to run, then marks the fake to die on
+/// its next request.
+///
+/// * `directory` - where the fake Codex and its markers live.
+///
+/// Returns the session.
+async fn dying_session(directory: &Path) -> CodexSession {
+    let backend = CodexBackend::new(fake_codex(directory));
+    let mut session = backend
+        .start(&SpawnSettings::new(directory), SessionStart::new_session())
+        .await
+        .unwrap();
+    session.steer("first").await.unwrap();
+    next_replay(&mut session).await;
+    fs::write(directory.join("die"), "").unwrap();
+    session
+}
+
+#[tokio::test]
+async fn a_request_the_process_ended_before_answering_ends_as_exited() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut session = dying_session(directory.path()).await;
+
+    let status = session.request_mcp_status().unwrap().await;
+
+    assert!(matches!(status, Err(SessionError::Exited)), "{status:?}");
+}
+
+#[tokio::test]
+async fn a_live_status_request_reads_every_page() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("paged-status"), "").unwrap();
+    let mut session = CodexBackend::new(fake_codex(directory.path()))
+        .start(
+            &SpawnSettings::new(directory.path()),
+            SessionStart::new_session(),
+        )
+        .await
+        .unwrap();
+
+    let servers = session.request_mcp_status().unwrap().await.unwrap();
+
+    let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+    assert_eq!(names, ["echo", "ensemblr"]);
+}
+
+#[tokio::test]
+async fn a_steer_the_process_ended_before_answering_ends_as_unanswered() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut session = dying_session(directory.path()).await;
+
+    let steered = session.steer("more").await;
+
+    assert!(
+        matches!(steered, Err(SessionError::Unanswered)),
+        "{steered:?}"
+    );
 }
 
 #[tokio::test]

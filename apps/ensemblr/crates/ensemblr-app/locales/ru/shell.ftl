@@ -12,8 +12,6 @@ shell-view-history = История
 # What the breadcrumb calls a view that isn't one Workspace. Case: linear.
 # Same as English.
 shell-view-issues = Задачи
-# What the breadcrumb calls a view that isn't one Workspace. Case: cutover.
-shell-view-cutover = Проверка
 # What the breadcrumb calls a view that isn't one Workspace. Case: settings.
 shell-view-settings = Настройки
 # What the breadcrumb calls a view that isn't one Workspace. Case: onboarding.

@@ -54,7 +54,6 @@ pub mod checkpoint;
 pub mod config;
 pub mod connector;
 pub mod control;
-pub mod cutover;
 pub mod desktop_entry;
 mod diagnostics;
 pub mod env;

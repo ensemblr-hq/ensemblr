@@ -97,6 +97,9 @@ chat-composer-picture-unkept = Impossibile conservare l’immagine incollata.
 # An attachment refused while its Workspace moves to another Environment.
 chat-composer-switching = Non puoi allegare nulla mentre lo spazio di lavoro cambia ambiente. Riprova quando avrà finito.
 
+# Edit on a queued message that has already left the queue.
+chat-composer-queued-gone = Questo messaggio non è più in coda. La bozza resta invariata.
+
 # A message refused because the Workspace blocks follow-ups.
 chat-composer-blocked = C’è un turno in corso. I messaggi successivi aspettano che finisca. Riprova dopo o usa «Invia ora».
 

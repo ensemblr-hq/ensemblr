@@ -8,9 +8,9 @@ use std::cell::Cell;
 use ensemblr_core::timeline::TimelineSeq;
 use gpui::base::Root;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, Pixels,
-    ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext, Window,
-    div, point, px, size,
+    AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, LayoutStats, Modifiers,
+    Pixels, PlatformInput, ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase,
+    VisualTestContext, Window, div, point, px, size,
 };
 
 use ensemblr_client::{SessionChange, TimelinePage};
@@ -18,10 +18,11 @@ use ensemblr_core::paths::Places;
 
 use super::TimelineView;
 use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::window::NEAR;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
 use crate::state::app::AppState;
-use crate::state::chat::timeline::tests::{feed, session, text, timeline, view};
+use crate::state::chat::timeline::tests::{feed, prompt, session, text, timeline, view};
 use crate::state::chat::timeline::{SessionTimeline, TimelineFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, wait_until};
 
@@ -44,6 +45,11 @@ const HEIGHT: f32 = 600.;
 const IN_VIEW: usize = 15;
 const OVERDRAWN: usize = 15;
 
+/// The frames of a test's fling, and how far the wheel turns in each: past a
+/// row, so every frame changes which rows are in view.
+const FLING_FRAMES: u64 = 60;
+const FLING_STEP: f32 = ROW * 2.;
+
 fn fixed(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
     DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
     div().w_full().h(px(ROW)).into_any_element()
@@ -64,16 +70,22 @@ fn draw(cx: &mut VisualTestContext) {
 }
 
 /// Opens `shown` in a window of [`WIDTH`] by [`HEIGHT`] in `cx`, its rows
-/// drawn by `row`, and draws it once. Returns the window and the view.
+/// drawn by `row`, or as the app draws them, and draws it once. Returns the window and the view.
 fn open_view(
     shown: Entity<SessionTimeline>,
-    row: super::RowFn,
+    row: Option<super::RowFn>,
     cx: &mut TestAppContext,
 ) -> (VisualTestContext, Entity<TimelineView>) {
     let made = std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot = made.clone();
     let window = cx.add_window(move |window, cx| {
-        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(row));
+        let view = cx.new(|cx| {
+            let view = TimelineView::new(shown, cx);
+            match row {
+                Some(row) => view.drawing_rows_with(row),
+                None => view,
+            }
+        });
         *slot.borrow_mut() = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -124,20 +136,168 @@ fn top(timeline: &Entity<SessionTimeline>, cx: &VisualTestContext) -> usize {
     })
 }
 
-/// Turns the wheel by `dy` over the middle of the window: up when positive.
-fn wheel(dy: f32, cx: &mut VisualTestContext) {
-    cx.simulate_event(ScrollEvent {
+/// A turn of the wheel by `dy` over the middle of the window: up when
+/// positive.
+fn turn(dy: f32) -> ScrollEvent {
+    ScrollEvent {
         position: point(px(WIDTH / 2.), px(HEIGHT / 2.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
         ..Default::default()
-    });
+    }
+}
+
+/// Turns the wheel by `dy` and draws.
+fn wheel(dy: f32, cx: &mut VisualTestContext) {
+    cx.simulate_event(turn(dy));
     draw(cx);
+}
+
+/// Turns the wheel by `dy` as one frame of a fling: draws only if the event
+/// didn't, since a second frame with no scroll in it would end the run of
+/// scrolled frames gpui-fast moves a layer for.
+///
+/// Nothing a fling counts may hang on the wall clock, or a busy machine counts
+/// otherwise. Motion is reduced, for the bounce and the fade. The turn is a
+/// swipe with the fingers down: gpui-fast then holds hover still until they
+/// lift, where after any other turn it does so for 100 ms only, and a frame
+/// drawn later than that paints its rows again.
+fn flung(dy: f32, cx: &mut VisualTestContext) {
+    let frames = |cx: &mut VisualTestContext| cx.update(|window, _| window.layout_stats().frames);
+    let before = frames(cx);
+    cx.update(|window, cx| {
+        cx.set_reduce_motion(true);
+        let swipe = ScrollEvent {
+            touch_phase: TouchPhase::Started,
+            ..turn(dy)
+        };
+        window.dispatch_event(PlatformInput::Scroll(swipe), cx);
+    });
+    if frames(cx) == before {
+        draw(cx);
+    }
 }
 
 fn entries(seqs: std::ops::RangeInclusive<u64>) -> Vec<ensemblr_core::timeline::TimelineEntry> {
     seqs.map(|seq| text(seq, "a")).collect()
+}
+
+/// Scrolls up through the history [`FLING_STEP`] a frame, as a fling does,
+/// once the view has left the bottom. Returns what drawing it took.
+fn fling(cx: &mut VisualTestContext) -> LayoutStats {
+    wheel(HEIGHT, cx);
+    cx.update(|window, _| window.reset_layout_stats());
+    for _ in 0..FLING_FRAMES {
+        flung(FLING_STEP, cx);
+    }
+    cx.update(|window, _| window.layout_stats())
+}
+
+/// How many frames of `stats` drew the list only by moving its layer.
+/// gpui-fast counts a frame that painted every row of the layer again as
+/// composited too.
+fn moved(stats: &LayoutStats) -> u64 {
+    stats.layer_frames_composited - stats.layer_frames_repainted
+}
+
+/// A conversation of `rows` answers as long and as mixed as real ones: lines,
+/// paragraphs, lists, code and tables.
+fn conversation(rows: u64) -> TimelineFeed {
+    const SENTENCE: &str = "The daemon owns the **behaviour** and the app is a thin client \
+                            of it, so a `Session` keeps working while no window is open. ";
+    let answers = (1..=rows)
+        .map(|seq| {
+            let words = match seq % 5 {
+                0 => "Some **bold** words, `code` and a [link](https://example.com).".to_owned(),
+                1 => SENTENCE.repeat(4),
+                2 => format!("{SENTENCE}\n\n- one\n- two with `code`\n- three"),
+                3 => format!("{SENTENCE}\n\n```rust\nfn main() {{}}\n```\n\n{SENTENCE}"),
+                _ => format!("{SENTENCE}\n\n| Crate | Holds |\n| --- | --- |\n| core | domain |"),
+            };
+            text(seq, &words)
+        })
+        .collect();
+    view(answers, Vec::new(), false)
+}
+
+#[gpui::test]
+fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=500), Vec::new(), false), cx);
+    let mut cx = open(&shown, cx);
+    let before = top(&shown, &cx);
+
+    let stats = fling(&mut cx);
+
+    assert!(before - top(&shown, &cx) > 20, "the fling crossed rows");
+    assert!(
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {FLING_FRAMES} frames moved the rows",
+        moved(&stats)
+    );
+}
+
+/// Drawing a row asks the timeline for its parsed text, which must not count
+/// as a change of the timeline: its view would render every row in view again
+/// on each frame. The window has no `Root`, so no text joins a selection, and
+/// what the selection costs a fling
+/// ([`a_fling_through_a_conversation_moves_what_it_drew`]) stays out of it.
+#[gpui::test]
+fn a_fling_leaves_the_markdown_rows_it_drew_alone(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, conversation(400), cx);
+    cx.update(gpui_component::init);
+    let timeline = shown.clone();
+    let window = cx.add_window(|_, cx| TimelineView::new(timeline, cx));
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    cx.run_until_parked();
+    draw(&mut cx);
+    let before = top(&shown, &cx);
+
+    let stats = fling(&mut cx);
+
+    assert!(before - top(&shown, &cx) > 5, "the fling crossed rows");
+    assert!(
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
+    );
+    assert!(
+        stats.views_built < stats.frames * 10,
+        "{} views built in {} frames",
+        stats.views_built,
+        stats.frames
+    );
+}
+
+/// Text that can be selected keeps part of a fling's frames from being
+/// moved. gpui-base orders the texts of a window by a frame that painted all
+/// of them, and when a new one joins while the layer holds others unpainted,
+/// it asks for one whole refresh (`finish_registrations`), after which
+/// gpui-fast paints the rows in view again.
+#[gpui::test]
+fn a_fling_through_a_conversation_moves_what_it_drew(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, conversation(400), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, _view) = open_view(shown.clone(), None, cx);
+    cx.run_until_parked();
+    draw(&mut cx);
+    let before = top(&shown, &cx);
+
+    let stats = fling(&mut cx);
+
+    assert!(before - top(&shown, &cx) > 5, "the fling crossed rows");
+    assert!(
+        moved(&stats) > FLING_FRAMES / 4,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
+    );
 }
 
 #[gpui::test]
@@ -155,6 +315,68 @@ fn only_the_rows_in_view_are_rendered(cx: &mut TestAppContext) {
     assert!(
         drawn <= IN_VIEW + 2 * OVERDRAWN + 2,
         "{drawn} of 500 rows drawn for {IN_VIEW} in view"
+    );
+}
+
+#[gpui::test]
+fn a_fling_asks_for_the_older_page_at_the_same_distance_from_the_top(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(101..=400), Vec::new(), true), cx);
+    let mut cx = open(&shown, cx);
+    let asked =
+        |cx: &VisualTestContext| shown.read_with(cx, |timeline, _| timeline.awaits_older_page());
+    for _ in 0..200 {
+        if asked(&cx) {
+            break;
+        }
+        flung(FLING_STEP, &mut cx);
+    }
+
+    assert!(asked(&cx), "the older page is asked for");
+    let top = top(&shown, &cx);
+    assert!(
+        (NEAR - 4..=NEAR + 1).contains(&top),
+        "asked with row {top} at the top"
+    );
+}
+
+#[gpui::test]
+fn the_rail_marks_the_prompt_at_the_top_while_flinging(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    let every_tenth = (1..=200)
+        .map(|seq| match seq % 10 {
+            1 => prompt(seq, "Go on."),
+            _ => text(seq, "a"),
+        })
+        .collect();
+    feed(&shown, view(every_tenth, Vec::new(), false), cx);
+    cx.update(gpui_component::init);
+    let (mut cx, view) = open_view(shown.clone(), Some(fixed), cx);
+    cx.run_until_parked();
+    draw(&mut cx);
+    let marked =
+        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.rail().read(cx).marked());
+    wheel(HEIGHT, &mut cx);
+    cx.update(|window, _| window.reset_layout_stats());
+    let mut wrong = Vec::new();
+    for step in [FLING_STEP, -FLING_STEP / 2.] {
+        for _ in 0..FLING_FRAMES / 2 {
+            flung(step, &mut cx);
+            let row = top(&shown, &cx);
+            let mark = marked(&mut cx);
+            if mark != Some(row / 10) {
+                wrong.push((row, mark));
+            }
+        }
+    }
+
+    assert_eq!(wrong, Vec::new(), "(row at the top, prompt marked)");
+    let stats = cx.update(|window, _| window.layout_stats());
+    assert!(
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
     );
 }
 
@@ -412,7 +634,7 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     cx.update(|cx| theme::init_with(theme::Look::Ensemblr, cx));
     let list = shown.read_with(cx, |timeline, _| timeline.list().clone());
-    let (mut cx, view) = open_view(shown, by_density, cx);
+    let (mut cx, view) = open_view(shown, Some(by_density), cx);
     let cx = &mut cx;
     let seen = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.0))
@@ -442,7 +664,7 @@ fn a_language_change_lays_the_lines_out_again(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=5), Vec::new(), false), cx);
     cx.update(gpui_component::init);
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
-    let (mut cx, view) = open_view(shown, by_density, cx);
+    let (mut cx, view) = open_view(shown, Some(by_density), cx);
     let cx = &mut cx;
     let epoch = |cx: &mut VisualTestContext| {
         view.read_with(cx, |view, _| view.built_from.map(|from| from.4.1))
@@ -498,7 +720,7 @@ fn expanded_changes(
 
     cx.update(gpui_component::init);
     let state = shown.clone();
-    let (mut cx, view) = open_view(shown, fixed, cx);
+    let (mut cx, view) = open_view(shown, Some(fixed), cx);
     cx.run_until_parked();
     draw(&mut cx);
     (state, view, cx)
@@ -669,7 +891,7 @@ fn child_write(written: &[&str], cx: &mut TestAppContext) -> ChildTimeline {
         })),
         cx,
     );
-    let (cx, view) = open_view(shown, fixed, cx);
+    let (cx, view) = open_view(shown, Some(fixed), cx);
     ChildTimeline {
         fake,
         _runtime: runtime,
