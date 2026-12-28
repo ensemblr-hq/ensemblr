@@ -42,7 +42,7 @@ impl Actor {
             return Ok(Disposition::Start);
         }
         if let Some(prompt_id) = prompt_id
-            && followup::queued_message(&self.out.shared, self.out.id, prompt_id, false)?.is_some()
+            && self.retries_held(prompt_id, &message)?
         {
             return self.send_claimed(prompt_id, continued_by, &admitted).await;
         }
@@ -210,6 +210,31 @@ impl Actor {
                 .await;
         }
         Err(Failure::CommandUnavailable { command })
+    }
+
+    /// Whether a send of `message` as `prompt_id` is the Retry of the user's
+    /// own held message: the queue holds that very message under the id, and
+    /// no Concierge Task's claim waits on it.
+    ///
+    /// Returns an error when the queue can't be read.
+    fn retries_held(&self, prompt_id: PromptId, message: &Message) -> Result<bool, Failure> {
+        let held = self
+            .out
+            .feed
+            .detail()
+            .queue
+            .iter()
+            .any(|row| row.prompt_id == Some(prompt_id) && row.parked);
+        Ok(held
+            && !self
+                .out
+                .shared
+                .control
+                .bridge
+                .started
+                .holds(self.out.id, prompt_id)
+            && followup::queued_message(&self.out.shared, self.out.id, prompt_id, false)?.as_ref()
+                == Some(message))
     }
 
     /// `prompt_id` if it names the claimed message being delivered, so a

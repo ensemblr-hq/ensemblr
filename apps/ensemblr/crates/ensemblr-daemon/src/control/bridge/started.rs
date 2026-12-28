@@ -107,6 +107,11 @@ impl Started {
         lock(&self.waiting).insert((root, prompt), claim);
     }
 
+    /// Whether a claim waits for `prompt` of `root`.
+    pub(crate) fn holds(&self, root: SessionId, prompt: PromptId) -> bool {
+        lock(&self.waiting).contains_key(&(root, prompt))
+    }
+
     /// Takes back the claim held for `prompt` of `root`, if one is.
     pub(crate) fn release(&self, root: SessionId, prompt: PromptId) -> Option<Claim> {
         lock(&self.waiting).remove(&(root, prompt))

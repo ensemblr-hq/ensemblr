@@ -633,6 +633,65 @@ async fn session() -> (
     session_with_script(r#"{"step":"text","literal":"Hello."}"#, SessionModes::OFF).await
 }
 
+/// Retrying the user's held message sends it alone: a Concierge Task's row
+/// queued beside it stays, with its claim.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_of_a_held_message_leaves_a_concierge_tasks_row_and_claim() {
+    use ensemblr_control::{LeaseId, Origin, OriginKind};
+    use ensemblr_core::{control::Lineage, followup::SendHow};
+    let (fixture, feed, journal) = session_with_script(
+        r#"{"step":"pause","ms":60000}"#,
+        SessionModes {
+            plan: true,
+            ..SessionModes::OFF
+        },
+    )
+    .await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let own = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let task = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message::text("mine");
+    journal.disconnect_plan_tool(true);
+    let refused = open::send(shared, session, message.clone(), (SendHow::Auto, Some(own))).await;
+    assert!(refused.is_err());
+    followup::push(shared, session, &Message::text("the task's"), Some(task)).unwrap();
+    followup::publish(shared, &feed);
+    let origin = Origin {
+        kind: OriginKind::Concierge {
+            task: "task-1".to_owned(),
+            title: "Title".to_owned(),
+            lease: LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
+        },
+        workspace: None,
+        lineage: Lineage::ROOT,
+        has_chat_tab: false,
+        spelling: ensemblr_policy::Spelling::Mcp,
+    };
+    let claim = crate::control::bridge::claim(&origin, ensemblr_policy::Spelling::Mcp).unwrap();
+    shared.control.bridge.started.hold(session, task, claim);
+    journal.disconnect_plan_tool(false);
+
+    open::send(shared, session, message, (SendHow::Auto, Some(own)))
+        .await
+        .unwrap();
+
+    assert_eq!(sends(&journal), 1);
+    assert!(
+        followup::queued_message(shared, session, own, false)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        followup::queued_message(shared, session, task, false)
+            .unwrap()
+            .is_some()
+    );
+    assert!(shared.control.bridge.started.holds(session, task));
+    shared.close();
+}
+
 /// Opens a fake Session using the supplied Harness script and `modes`.
 async fn session_with_script(
     source: &str,
