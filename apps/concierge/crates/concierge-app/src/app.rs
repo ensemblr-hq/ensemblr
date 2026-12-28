@@ -359,8 +359,8 @@ fn open_first(startup: Startup, mut opened: Opened, cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(received) = opened.next().await {
             cx.update(|cx| {
-                clipboard::clear_old(cx);
                 on_command(received, cx);
+                clipboard::clear_old(cx);
             });
         }
     })

@@ -24,9 +24,11 @@ pub const KEPT_IN: &str = "concierge/pasted";
 const MAX_SAME_NAME: u32 = 1000;
 
 /// Where every app may put files that are soon gone.
-const TEMPORARY: [&str; 4] = [
+const TEMPORARY: [&str; 6] = [
     "/private/var/folders",
     "/var/folders",
+    "/private/var/tmp",
+    "/var/tmp",
     "/private/tmp",
     "/tmp",
 ];
@@ -169,6 +171,7 @@ mod tests {
         for passing in [
             "/private/var/folders/w1/x/T/TemporaryItems/IMG_1.jpeg",
             "/tmp/shot.png",
+            "/private/var/tmp/export.pdf",
             "/Users/me/Library/Containers/com.apple.Photos/Data/tmp/IMG_1.heic",
             "/Users/me/Library/Group Containers/group.chat/IMG_1.jpeg",
             "/Users/me/Library/Caches/app/preview.pdf",

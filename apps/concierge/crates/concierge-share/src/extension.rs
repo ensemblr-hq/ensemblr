@@ -298,11 +298,12 @@ fn file_path(url: &str) -> Result<PathBuf, String> {
 }
 
 /// `file`, or a copy the app keeps when it may be gone before the message is
-/// sent. A folder goes as it is, since only files are copied.
+/// sent. A folder goes as it is, and so does anything else that is no plain
+/// file: reading a pipe could take forever.
 fn lasting(file: PathBuf) -> Result<PathBuf, String> {
     home()
         .and_then(|home| {
-            if keep::is_passing(&file, &home) && !file.is_dir() {
+            if keep::is_passing(&file, &home) && fs::metadata(&file)?.is_file() {
                 keep::copy(&file, &kept_in(&home))
             } else {
                 Ok(file)
