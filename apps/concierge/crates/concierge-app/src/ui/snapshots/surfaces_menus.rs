@@ -130,7 +130,7 @@ fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
             opened.click(477., 791.);
             opened.hover(477., 729.);
         }
-        Scene::AttachFolder => opened.click(835., 791.),
+        Scene::AttachFolder => opened.click_probed("task-attach-folder"),
         Scene::FolderChip => opened.click(580., 791.),
         _ => opened.click(580., 750.),
     }
@@ -176,7 +176,7 @@ fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
         Scene::AutomationProject => opened.click(915., 459.),
         Scene::AutomationAddFolder => opened.click(917., 524.),
         Scene::AutomationFolderChip => opened.click(410., 562.),
-        Scene::AutomationAccess => opened.click(910., 697.),
+        Scene::AutomationAccess => opened.click_probed("automation-access"),
         _ => opened.click(937., 771.),
     }
     opened

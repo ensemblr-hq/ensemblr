@@ -274,6 +274,7 @@ impl AutomationView {
             Button::new("automation-access")
                 .dense()
                 .outline()
+                .probe("automation-access")
                 .label(labels::access_level(current)),
             Anchor::TopLeft,
             !editable,

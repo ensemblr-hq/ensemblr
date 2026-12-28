@@ -146,6 +146,15 @@ impl Render for Pickers {
     }
 }
 
+/// How tall the menus' window is for the language on screen: the guide's
+/// pictures are English, and longer words need more lines.
+fn pickers_height() -> f32 {
+    match ensemblr_lang::current() {
+        ensemblr_lang::Language::English => 420.,
+        _ => 500.,
+    }
+}
+
 /// Screenshots both menus into `path`, in the theme `mode` picks.
 /// `during_session`: as they show while Claude uses the computer. A
 /// `harness` other than Claude Code shows them for a Task that holds no
@@ -172,7 +181,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, harness: Harness, path:
         cx.refresh_windows();
     });
     let window = cx
-        .open_window(size(px(780.), px(420.)), |window, cx| {
+        .open_window(size(px(780.), px(pickers_height())), |window, cx| {
             let access = PopupMenu::build(window, cx, |menu, window, cx| {
                 let items = access_items(AccessLevel::HomeAccess, &held);
                 access_menu(
