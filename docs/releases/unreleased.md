@@ -34,6 +34,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 ## Fixes in Ensemblr
 
 - Flinging through a long conversation redraws fewer messages.
+- Moving a Workspace back to a computer it left puts the ignored files that computer had kept, such as an edited `.env`, into the Workspace again. They used to be deleted.
 - **Restart** asks before it stops a Shell when you typed a line while a command was running, also right after that command ended.
 - If the reply to a Steer is lost, the message stays in the timeline, marked as failed, and isn't sent twice. Retrying a message whose reply was lost doesn't send it twice either.
 - Editing a queued message puts it back in your draft with its attachments and links, even if the connection drops while you do it. If the message was already sent, your draft doesn't change.

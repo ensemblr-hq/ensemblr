@@ -172,6 +172,8 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
 /// made one at a time and the file is opened without following a link: a
 /// worktree's branch can commit a link where a folder or the file goes, and
 /// writing through it would land outside `root` (`InvalidInput`, `ELOOP`).
+/// `from` is opened before any directory is made, so a source that can't be
+/// read leaves nothing behind.
 pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::new(
@@ -179,13 +181,15 @@ pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result
             format!("{} names no file", relative.display()),
         ));
     };
-    let to = crate::context_files::dir_inside(root, parent, 0o777)?.join(name);
+    let to = || crate::context_files::dir_inside(root, parent, 0o777).map(|dir| dir.join(name));
     let metadata = fs::symlink_metadata(from)?;
     if metadata.file_type().is_symlink() {
-        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+        let target = fs::read_link(from)?;
+        return std::os::unix::fs::symlink(target, to()?);
     }
     // `open_plain` refuses a pipe or a device rather than waiting on it.
     let mut source = crate::context_files::open_plain(from)?;
+    let to = to()?;
     let mut out = crate::context_files::create_nofollow(&to)?;
     io::copy(&mut source, &mut out)?;
     out.set_permissions(metadata.permissions())

@@ -47,7 +47,7 @@ pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use head::checked_out_branch;
 pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
 pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
-pub(crate) use restore::restore;
+pub(crate) use restore::{put_back_kept, restore};
 pub(crate) use setup::start as opened;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, forge_labels, issues, pull_requests};
