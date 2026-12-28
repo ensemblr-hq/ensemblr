@@ -19,6 +19,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 - On macOS, a Claude Code Task below Full access can save items in the login keychain.
 - A Codex or Claude Code home you moved with `CODEX_HOME` or `CLAUDE_CONFIG_DIR` is hidden from the other Harnesses' Tasks.
+- A Sandboxed Codex or Pi Task no longer skips a command you ask it to run. It was told that it has no shell, although it can ask you about each command.
 
 ## Changes in Ensemblr
 
