@@ -254,22 +254,18 @@ pub(super) fn segments(endpoint: &str) -> impl Iterator<Item = &str> {
 /// `text` split at each of `cuts` that stands outside every `${…}`, whose `#`,
 /// `?` and `/` belong to the expansion and not to the address around it.
 pub(super) fn split_outside<'a>(text: &'a str, cuts: &[char]) -> Vec<&'a str> {
-    let mut parts = Vec::new();
-    let (mut start, mut depth, mut dollar) = (0, 0_usize, false);
-    for (at, letter) in text.char_indices() {
+    let (mut depth, mut dollar) = (0_usize, false);
+    text.split(move |letter: char| {
+        let mut cut = false;
         match letter {
             '{' if dollar || depth > 0 => depth += 1,
             '}' if depth > 0 => depth -= 1,
-            _ if depth == 0 && cuts.contains(&letter) => {
-                parts.push(&text[start..at]);
-                start = at + letter.len_utf8();
-            }
-            _ => {}
+            _ => cut = depth == 0 && cuts.contains(&letter),
         }
         dollar = letter == '$';
-    }
-    parts.push(&text[start..]);
-    parts
+        cut
+    })
+    .collect()
 }
 
 /// Whether `endpoint` is one that returns a secret: a CI/CD variable or a

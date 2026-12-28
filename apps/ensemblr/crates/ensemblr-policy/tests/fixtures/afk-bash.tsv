@@ -463,3 +463,6 @@ allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 --input ref.json	a tag is no br
 allow	gh api -X PATCH repos/o/r/git/refs/tags/v1 -f sha=abc -F force=true	a tag is no branch
 allow	gh issue close 7 --comment=https://github.com/o/r/pull/12	the address is the comment
 deny	gh api graphql -f query="{ x(a: ${A#b}) { y } } mutation { mergePullRequest(input: {}) { x } }"	a # inside an expansion opens no comment
+deny	gh api graphql -f query=$'# é€\nmutation { a(b: "é\\"€") mergePullRequest(input: {}) { x } }'	multi-byte text in a comment and a string hides no mutation
+deny	gh api graphql -f query='mutation { a(b: """é€""") mergePullRequest(input: {}) { é } }'	multi-byte text around a block string hides no mutation
+deny	glab api 'projects/é€%2F${é#€}/variables?é=€#é'	multi-byte text around each cut of a secret's address

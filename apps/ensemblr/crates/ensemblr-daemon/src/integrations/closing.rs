@@ -255,7 +255,11 @@ async fn look_up(
                 running.spawn(async move { (index, lookup.await) });
             }
             match running.join_next().await {
-                Some(Ok((index, looked))) => found[index] = looked,
+                Some(Ok((index, looked))) => {
+                    if let Some(slot) = found.get_mut(index) {
+                        *slot = looked;
+                    }
+                }
                 Some(Err(error)) => tracing::warn!(%error, "an issue lookup stopped"),
                 None => break,
             }
@@ -356,6 +360,9 @@ pub(crate) async fn close(
 ) -> ClosingIssues {
     let reads = plan.reads.lock().await;
     for (index, issue) in &plan.close {
+        let Some(line) = plan.issues.issues.get_mut(*index) else {
+            continue;
+        };
         let closer = shared.review.merge.closer(issue);
         let mut again = false;
         let done = past_limit(deadline, || {
@@ -363,7 +370,6 @@ pub(crate) async fn close(
             closer.complete_further(shared, issue, &reads, retry)
         })
         .await;
-        let line = &mut plan.issues.issues[*index];
         (line.fate, line.reason) = match done {
             Ok(IssueCloseOut::AlreadyDone) => (ClosingFate::AlreadyDone, None),
             Ok(_) => (ClosingFate::Completes, None),

@@ -211,7 +211,8 @@ fn names_mutation(call: &ApiCall<'_>, mutations: &[&str]) -> bool {
 
 /// The GraphQL `query` with each of its strings and comments blanked: a
 /// mutation's name in one is no field. A comment is read as one before a quote
-/// in it could open a string. A shell's `${…}` is kept as it is: its `#` opens
+/// in it could open a string. A length that splits a character leaves the rest
+/// unblanked, so that a mutation in it is still refused. A shell's `${…}` is kept as it is: its `#` opens
 /// no comment.
 fn graphql_code(query: &str) -> String {
     let mut code = String::with_capacity(query.len());
@@ -225,8 +226,12 @@ fn graphql_code(query: &str) -> String {
             }
             _ => (first.len_utf8(), false),
         };
-        code.push_str(if blank { " " } else { &rest[..read] });
-        rest = &rest[read..];
+        let Some((head, tail)) = rest.split_at_checked(read) else {
+            code.push_str(rest);
+            break;
+        };
+        code.push_str(if blank { " " } else { head });
+        rest = tail;
     }
     code
 }
@@ -240,15 +245,19 @@ fn string_length(text: &str) -> usize {
     } else {
         "\""
     };
-    let mut letters = text.char_indices().skip(quote.len());
-    while let Some((at, letter)) = letters.next() {
-        if letter == '\\' {
-            letters.next();
-        } else if text[at..].starts_with(quote) {
-            return at + quote.len();
+    let mut letters = text.get(quote.len()..).unwrap_or_default().chars();
+    loop {
+        if let Some(after) = letters.as_str().strip_prefix(quote) {
+            return text.len() - after.len();
+        }
+        match letters.next() {
+            Some('\\') => {
+                letters.next();
+            }
+            Some(_) => {}
+            None => return text.len(),
         }
     }
-    text.len()
 }
 
 /// Whether a GraphQL call hides its query from the line: a request body or the

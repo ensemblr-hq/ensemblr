@@ -78,7 +78,7 @@ fn readable(description: &str) -> &str {
         }
         end += line.len();
     }
-    &description[..end]
+    description.get(..end).unwrap_or_default()
 }
 
 /// Returns how many quote and list markers `line` starts with.
@@ -183,20 +183,17 @@ fn is_comment(html: &str) -> bool {
 /// Appends the words and marks of `text` to `tokens`.
 fn tokenize<'a>(text: &'a str, tokens: &mut Vec<Token<'a>>) {
     for chunk in text.split_whitespace() {
-        let mut start = 0;
-        for (at, mark) in chunk.match_indices([',', '&', ':']) {
-            if at > start {
-                tokens.push(Token::Word(&chunk[start..at]));
+        for piece in chunk.split_inclusive([',', '&', ':']) {
+            let word = piece.trim_end_matches([',', '&', ':']);
+            if !word.is_empty() {
+                tokens.push(Token::Word(word));
             }
-            tokens.push(match mark {
-                "," => Token::Comma,
-                "&" => Token::Ampersand,
-                _ => Token::Colon,
-            });
-            start = at + mark.len();
-        }
-        if start < chunk.len() {
-            tokens.push(Token::Word(&chunk[start..]));
+            match piece.strip_prefix(word) {
+                Some(",") => tokens.push(Token::Comma),
+                Some("&") => tokens.push(Token::Ampersand),
+                Some(":") => tokens.push(Token::Colon),
+                _ => {}
+            }
         }
     }
 }

@@ -41,6 +41,14 @@ fn a_line_may_list_several_references() {
 }
 
 #[test]
+fn multi_byte_words_beside_a_mark_are_cut_whole() {
+    assert_eq!(found("Closes: PS-1,PS-2"), ["PS-1", "PS-2"]);
+    for text in ["Closes é€,PS-1", "Closes PS-1&é€", "é€:Closes PS-1"] {
+        assert!(found(text).is_empty(), "{text}");
+    }
+}
+
+#[test]
 fn each_line_of_a_paragraph_stands_alone() {
     for text in [
         "Closes PS-1\nCloses PS-2",
