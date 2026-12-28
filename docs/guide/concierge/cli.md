@@ -124,7 +124,7 @@ These change a Task that exists. A higher Access level or a Grant switched on wa
 | Flag or argument | Meaning |
 | --- | --- |
 | `FILE` | A file to attach or a link to share. Repeat for more. |
-| `--text TEXT` | Text to share. Text piped to stdin is shared too, but only when you name no file and no `--text`. |
+| `--text TEXT` | Text to share. Text piped to stdin is used only when you give neither `--text` nor a file or link. |
 | `--task TASK` | Put it in this Task's Composer. |
 | `--new` | Put it in a new Chat's Composer. Cannot be combined with `--task`. |
 
