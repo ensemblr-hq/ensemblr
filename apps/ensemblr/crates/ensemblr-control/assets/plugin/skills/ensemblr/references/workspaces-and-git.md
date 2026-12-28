@@ -66,7 +66,7 @@ A Workspace follows one branch, its Owned branch, and Ensemblr tracks the reques
 
 A pull request from another repository gives the Workspace a branch of its own at the request's head, pushed and reviewed in the Project's own repository. While that branch carries commits its base lacks, merge the base into it: don't rebase, squash or force-push it. Only the user can agree to run a stranger's request, in the app's Create Workspace from…; `ensemblr_create_workspace` refuses it, so ask them and don't fetch the branch yourself. In a fork, a bare `gh` or `glab` may act on the parent, so pass `--repo` (`-R` for `glab`).
 
-A Workspace's pull request is its branch's. After you push to it, or leave review comments, the Checks panel is where the user looks. Once it merges, Ensemblr does the close-out: the Workspace's card moves to done, its linked issue closes, the local base branch fast-forwards (`git.update_base_after_merge`), and the Workspace is archived if `git.archive_after_merge` says so. `ensemblr_set_workspace_status` moves the card by hand; sub-agents don't.
+A Workspace's pull request is its branch's. After you push to it, or leave review comments, the Checks panel is where the user looks. Once it merges, Ensemblr does the close-out: the Workspace's card moves to done, its linked issue closes, as do the issues that closing lines in the description name (`Closes ENG-2`, within the Issue links or below the linked issue), the local base branch fast-forwards (`git.update_base_after_merge`), and the Workspace is archived if `git.archive_after_merge` says so. `ensemblr_set_workspace_status` moves the card by hand; sub-agents don't.
 
 ## The compute queue
 

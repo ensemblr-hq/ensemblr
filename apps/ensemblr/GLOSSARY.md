@@ -258,8 +258,12 @@ The mark a user puts on a file in Changes once they have read it. It holds only 
 _Avoid_: Seen, Reviewed
 
 **Close-out**:
-What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
+What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the issues its closing lines name close, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
 _Avoid_: Cleanup, Post-merge
+
+**Closing line**:
+A line of a pull request's description that holds only a closing keyword, such as `Closes`, and Tracker issues. A merge completes each of them that the repository's Issue links name or that is a sub-issue of the linked issue (ADR 0300).
+_Avoid_: Magic word, Closing keyword (the keyword alone)
 
 ### Forges
 

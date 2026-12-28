@@ -1,6 +1,6 @@
 # A pickup can hand all its ready issues to one Session
 
-Amends [ADR 0275](0275-an-automation-can-pick-up-ready-issues-and-start-a-session-for-each.md). Amended by [ADR 0290](0290-a-pickups-workspace-gets-a-name-of-its-own.md): a batch's Workspace adds its folder's name.
+Amends [ADR 0275](0275-an-automation-can-pick-up-ready-issues-and-start-a-session-for-each.md). Amended by [ADR 0290](0290-a-pickups-workspace-gets-a-name-of-its-own.md): a batch's Workspace adds its folder's name. Amended by [ADR 0300](0300-a-merge-closes-the-issues-its-closing-lines-name.md): a merge completes the issues the request's closing lines name, so the close-out completing none of a batch's issues, below, holds only without such lines.
 
 A pickup opens a Workspace and a Session for each ready issue. That suits building, where every issue ends in a change of its own. Triage changes no code, and it reads the issues against each other: which ones repeat, which belong together. Ten issues in triage opened ten Workspaces, and none of their Sessions saw the other nine.
 
