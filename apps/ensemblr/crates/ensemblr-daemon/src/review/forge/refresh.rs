@@ -516,7 +516,7 @@ async fn apply(
 }
 
 /// Records `snapshot` for `workspace` in `shared` and closes out a merge that
-/// the log recorded open.
+/// the log recorded open, with the description this read shows.
 fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     let (linked, mut recorded) = shared.review.records.read(workspace, |state| {
         state.pr.as_ref().map_or((false, None), |record| {

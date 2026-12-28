@@ -171,14 +171,17 @@ async fn the_linked_issue_is_left_out_however_it_is_written_and_repeats_count_on
     assert_eq!(fates(&planned), [("ENG-2", Completes)]);
 }
 
+/// Returns a closing line for each of `ENG-n`, `n` among `numbers`.
+fn closing_keys(numbers: std::ops::RangeInclusive<u32>) -> String {
+    let lines: Vec<String> = numbers.map(|n| format!("Closes ENG-{n}")).collect();
+    lines.join("\n") + "\n"
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_25_references_count_and_the_others_are_named_up_to_100() {
     let (_fake, fixture) = acme().await;
     let shared = &fixture.shared;
-    let text: String = (101..=125)
-        .map(|n| format!("Closes ENG-{n}\n"))
-        .chain(["Closes ENG-2\n".to_owned()])
-        .collect();
+    let text = closing_keys(101..=125) + "Closes ENG-2\n";
 
     let planned = plan(shared, &scope(&fixture, None), &text).await;
 
@@ -191,7 +194,7 @@ async fn only_25_references_count_and_the_others_are_named_up_to_100() {
     assert_eq!(planned.issues.issues[25].fate, OverLimit);
     assert_eq!(planned.issues.unnamed, 0);
 
-    let many: String = (101..=220).map(|n| format!("Closes ENG-{n}\n")).collect();
+    let many = closing_keys(101..=220);
     let planned = plan(shared, &scope(&fixture, None), &many).await;
     assert_eq!(planned.issues.issues.len(), 100);
     assert_eq!(planned.issues.unnamed, 20);

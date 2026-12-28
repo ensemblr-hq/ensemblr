@@ -138,30 +138,30 @@ type Line<'a> = Option<Vec<Token<'a>>>;
 /// comment spoils the line it is on.
 fn lines(paragraph: &Node) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
-    let mut line = Some(Vec::new());
+    let mut current = Some(Vec::new());
     for node in paragraph.children().into_iter().flatten() {
         match node {
             Node::Text(text) => {
                 for (index, part) in text.value.split(['\n', '\r']).enumerate() {
                     if index > 0 {
-                        lines.push(std::mem::replace(&mut line, Some(Vec::new())));
+                        lines.push(current.replace(Vec::new()));
                     }
-                    if let Some(tokens) = line.as_mut() {
+                    if let Some(tokens) = current.as_mut() {
                         tokenize(part, tokens);
                     }
                 }
             }
-            Node::Break(_) => lines.push(std::mem::replace(&mut line, Some(Vec::new()))),
+            Node::Break(_) => lines.push(current.replace(Vec::new())),
             Node::Link(link) => {
-                if let Some(tokens) = line.as_mut() {
+                if let Some(tokens) = current.as_mut() {
                     tokens.push(Token::Link(&link.url));
                 }
             }
             Node::Html(html) if is_comment(&html.value) => {}
-            _ => line = None,
+            _ => current = None,
         }
     }
-    lines.push(line);
+    lines.push(current);
     lines
 }
 
@@ -205,7 +205,10 @@ fn closing_line(line: &Line<'_>) -> Option<Vec<Reference>> {
     let mut found = Vec::new();
     loop {
         let (token, after) = rest.split_first()?;
-        found.extend(reference(*token, after.is_empty())?);
+        match reference(*token, after.is_empty())? {
+            Named::Issue(issue) => found.push(issue),
+            Named::Forge => {}
+        }
         if after.is_empty() {
             return Some(found);
         }
@@ -242,10 +245,17 @@ fn separator<'t, 'a>(tokens: &'t [Token<'a>]) -> Option<&'t [Token<'a>]> {
     }
 }
 
-/// Returns what `token` names: `Some(None)` for a forge reference, which is
-/// dropped, and `None` for anything that is no reference. The last token of a
-/// line may end with one full stop.
-fn reference(token: Token<'_>, last: bool) -> Option<Option<Reference>> {
+/// What a word or a link of a closing line names.
+enum Named {
+    /// A tracker issue.
+    Issue(Reference),
+    /// The forge's own reference, which it closes itself.
+    Forge,
+}
+
+/// Returns what `token` names, `None` for anything that is no reference. The
+/// last token of a line may end with one full stop.
+fn reference(token: Token<'_>, last: bool) -> Option<Named> {
     match token {
         Token::Link(url) => page(url),
         Token::Word(word) => {
@@ -255,25 +265,25 @@ fn reference(token: Token<'_>, last: bool) -> Option<Option<Reference>> {
                 word
             };
             if is_forge(word) {
-                Some(None)
+                Some(Named::Forge)
             } else {
-                key(word).map(Some)
+                key(word).map(Named::Issue)
             }
         }
-        _ => None,
+        Token::Comma | Token::Ampersand | Token::Colon => None,
     }
 }
 
 /// Returns what the link to `url` names.
-fn page(url: &str) -> Option<Option<Reference>> {
+fn page(url: &str) -> Option<Named> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return None;
     }
     if parse_issue_url(url).is_some() || parse_change_url(url).is_some() {
-        return Some(None);
+        return Some(Named::Forge);
     }
     let page = url.split(['?', '#']).next().unwrap_or(url);
-    Some(Some(Reference::Page(page.to_owned())))
+    Some(Named::Issue(Reference::Page(page.to_owned())))
 }
 
 /// Returns whether `word` is `#12`, `!12` or `owner/repository#12`.

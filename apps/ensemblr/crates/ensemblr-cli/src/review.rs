@@ -681,7 +681,7 @@ mod tests {
                 number: 7,
                 issue: IssueCloseOut::Failed,
                 unconnected,
-                further: Default::default(),
+                further: ClosingIssues::default(),
                 base: LocalBaseSync::UpToDate,
                 archived: false,
             })

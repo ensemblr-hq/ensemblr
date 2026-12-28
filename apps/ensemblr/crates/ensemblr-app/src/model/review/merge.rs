@@ -193,7 +193,7 @@ pub(crate) mod testing {
             after: AfterMerge {
                 card_done: true,
                 issue: None,
-                further: Default::default(),
+                further: ensemblr_core::review::closing::ClosingIssues::default(),
                 base: BaseBranch::new("main").ok(),
                 base_sync: BaseSyncPlan::FastForward,
                 archive: false,

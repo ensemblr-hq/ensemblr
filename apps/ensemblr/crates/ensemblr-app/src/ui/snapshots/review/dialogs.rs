@@ -1,6 +1,7 @@
 //! The merge and discard dialogs and Go to File.
 
 use ensemblr_client::{DiscardPreview, DiscardScope, DiscardToken, FileMatch, IndexState};
+use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::merge::{
     Blocker, GitlabMergePolicy, MergePreview, ProjectMergeMethod, SquashOption,
 };
@@ -135,7 +136,7 @@ fn merge_unconnected(
             number: 482,
             issue: IssueCloseOut::Failed,
             unconnected: Some(tracker),
-            further: Default::default(),
+            further: ClosingIssues::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         },

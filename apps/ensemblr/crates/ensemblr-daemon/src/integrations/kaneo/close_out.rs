@@ -85,7 +85,7 @@ async fn close(
         })
         .collect::<Vec<_>>();
     let target = KaneoStates::completed(&states).ok_or(Failure::Unsupported)?;
-    let completed: ensemblr_kaneo::model::Task = call::request(
+    let completed: Task = call::request(
         shared,
         account,
         "PATCH",
