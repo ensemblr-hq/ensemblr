@@ -2,7 +2,9 @@
 
 The Nix package includes the daemon, CLI and app. Nix manages its updates.
 Use the flake's `release` branch to follow the latest published release.
-Releases also include an x86_64 AppImage for each app.
+Releases also include an x86_64 AppImage for each app, and DMGs of each app
+for Apple silicon and Intel Macs. The `ensemblr-hq/homebrew-tap` casks install
+those DMGs. The flake's packages are Linux only.
 
 Local developer builds use checkout-specific scratch directories and the
 `ensemblr-local` keyring service. Run `just ensemblr-app` to try one.
@@ -53,6 +55,11 @@ For Home Manager, add the repository as an input and import its named module:
 daemon and app on their current binaries. The new store path takes effect when
 each process next starts.
 
+On a server with no display, set `programs.ensemblr.headless = true`. It
+installs the `ensemblr-headless` package, which holds the daemon and the CLI
+with no app, so `ui.autostart` must stay off. Enable lingering for the user,
+or the daemon stops when the last login ends.
+
 On NixOS, the other Machines in a Fleet reach this one only once its firewall
 lets the Fleet's port through, and a Home Manager module can't open it. Add
 `ensemblr.nixosModules.ensemblr` to the system configuration and set
@@ -60,11 +67,12 @@ lets the Fleet's port through, and a Home Manager module can't open it. Add
 Release channel's port. Set `programs.ensemblr.fleet.port` as well when the
 Environment's Fleet settings move it.
 
-Each Workspace gets one port, `ENSEMBLR_PORT`, for its dev servers. It comes
-from 41000-41999 unless the Home Manager module sets
+Each Workspace gets ten ports in a row for its dev servers, and
+`ENSEMBLR_PORT` is the first. They come from 41000-41999 unless the Home
+Manager module sets
 `programs.ensemblr.portRange = { from = 50000; to = 50999; };`, which hands
 the daemon `ENSEMBLR_PORT_RANGE`. New Workspaces get ports from that range,
-and a Workspace keeps the port it already has. To reach those dev servers from
+and a Workspace keeps the ports it already has. To reach those dev servers from
 other devices on NixOS, set `programs.ensemblr.portRange.openFirewall = true;`
 in the system module, with the same `from` and `to`. Without them it opens
 41000-41999.
@@ -87,7 +95,7 @@ Use `x64` for the Intel artifacts. Both apps require macOS 14 or later.
 Ensemblr uses `dev.ensemblr.app` and Concierge uses `dev.ensemblr.concierge`.
 The only accepted build channel is `release`.
 The bundled CLI is `Contents/MacOS/ensemblr-cli`. If you added your own
-symlink for the `ensemblr` command, point it to that file after updating.
+symlink for the `ensemblr` command, replace it with a shell alias to that file.
 
 Without `APPLE_SIGNING_IDENTITY`, `just ensemblr-bundle` signs ad hoc for a
 local test. The ad hoc bundle still has the Release identity and uses the
@@ -144,8 +152,14 @@ git remote set-url origin git@github.com:ensemblr-hq/ensemblr.git
 
 ## Release gate
 
-Run the gate from the exact pushed commit that will receive the
-`v<version>` tag shared by Ensemblr and Concierge:
+Run the gate from the exact commit that will receive the `v<version>` tag
+shared by Ensemblr and Concierge. It has to be on `master`, pushed and checked
+out with a clean tree, with `version` in `Cargo.toml` bumped and the release
+notes in `docs/releases/v<version>.md`. Until then the notes are in
+`docs/releases/unreleased.md`: rename that file to `v<version>.md`, put the
+version in place of each `<version>` and delete the comment at its top.
+
+The gate:
 
 1. `just signoff` and `just mac-signoff` pass on that commit. `just check`
    covers both applications; CI still compiles nothing.
@@ -161,5 +175,6 @@ Run the gate from the exact pushed commit that will receive the
 
 After both signoffs pass, run `just release` to push the tag. GitHub Actions
 builds both apps and creates a draft release. Check the draft's notes and
-assets, then run `just release-publish` to verify the uploaded assets and
-publish the release.
+assets, then run `just release-publish`. It verifies the uploaded assets,
+publishes the release as Latest, moves the flake's `release` branch to the tag
+and bumps the Homebrew casks.
