@@ -14,6 +14,8 @@ failures-incompatible = El servicio en segundo plano tiene otra versión. Cierra
 failures-agent-process = Un agente inició Ensemblr. Los agentes llegan a Ensemblr mediante sus herramientas de control, no mediante su socket.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr no pudo iniciar su servicio en segundo plano. Consulta el motivo en su registro.
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr no pudo preparar una copia privada de su AppImage en { $path }. ({ $reason })
 
 # Toast: the Harness refused a request.
 failures-refused = El ejecutor rechazó la solicitud.

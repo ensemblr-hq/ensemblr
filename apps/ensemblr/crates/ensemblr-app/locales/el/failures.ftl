@@ -14,6 +14,8 @@ failures-incompatible = Το daemon που εκτελείται είναι άλ�
 failures-agent-process = Ένας πράκτορας εκκίνησε το Ensemblr. Οι πράκτορες επικοινωνούν με το Ensemblr μέσω των εργαλείων ελέγχου του, όχι μέσω του socket του.
 # Toast: the daemon could not be started.
 failures-daemon-start = Το Ensemblr δεν μπόρεσε να ξεκινήσει το daemon του. Η καταγραφή του εξηγεί γιατί.
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Το Ensemblr δεν μπόρεσε να ετοιμάσει ιδιωτικό αντίγραφο του AppImage του στο { $path }. ({ $reason })
 
 # Toast: the Harness refused a request.
 failures-refused = Το Harness απέρριψε το αίτημα.

@@ -14,6 +14,8 @@ failures-incompatible = 正在运行的守护进程版本不同。请退出 Ense
 failures-agent-process = 有智能体启动了 Ensemblr。智能体应通过控制工具访问 Ensemblr，而不是通过它的套接字。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr 无法启动守护进程。请查看守护进程日志。
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr 无法在 { $path } 中准备其 AppImage 的专用副本。（{ $reason }）
 
 # Toast: the Harness refused a request.
 failures-refused = 智能体程序拒绝了该请求。

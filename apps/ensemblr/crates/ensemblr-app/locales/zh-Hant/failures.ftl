@@ -14,6 +14,8 @@ failures-incompatible = 背景服務程式的版本不同。請結束 Ensemblr �
 failures-agent-process = 有代理程式啟動了 Ensemblr。代理程式應透過控制工具存取 Ensemblr，而不是透過它的 socket。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr 無法啟動背景服務程式。請在記錄中查看原因。
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr 無法在 { $path } 中準備其 AppImage 的專用副本。（{ $reason }）
 
 # Toast: the Harness refused a request.
 failures-refused = 代理程式執行工具拒絕了要求。
