@@ -1,8 +1,8 @@
 # Sending files, links and text to Concierge on Linux
 
-Other apps can send files, links and text to Concierge. Whichever way they come in, the Share picker opens: pick a Task, or start a new one, and Concierge opens it in the Main window with what you sent in the Composer. Files become Attachments, and text and links go into the message field. Nothing reaches Claude until you press Send.
+Other apps can send files, links and text to Concierge. The Share picker opens: pick a Task, or start a new one, and Concierge opens it in the Main window with what you sent in the Composer. A [command](#the-terminal) that names the Task or asks for a new Chat skips the picker. Files become Attachments, and text and links go into the message field. Nothing reaches an agent until you press Send.
 
-What comes in is treated as untrusted. Concierge keeps at most 20 files and the first 100,000 bytes of text, drops control characters and characters that show nothing, and never sends anything by itself. ADR 0039 has the details.
+What comes in is treated as untrusted. Concierge keeps at most 20 files, 20 links of at most 8 KiB each and the first 100,000 bytes of text, drops control characters and characters that show nothing, and never sends anything by itself. ADR 0039 has the details.
 
 ## The Share picker
 
@@ -94,7 +94,7 @@ concierge share --new photo.png           # straight into a new Chat
 concierge share --task 0190f0e2 notes.md  # straight into a Task, by the start of its id
 ```
 
-`concierge share` starts the app if it isn't running. It reads stdin whenever stdin isn't a terminal. With `--task` or `--new` it skips the picker; the message still waits in the Composer for you to send it. From the AppImage, run `EnsemblrConcierge-<version>-x86_64.AppImage cli share …`.
+`concierge share` starts the app if it isn't running. It reads stdin when you give it no files, links or `--text` and stdin isn't a terminal. With `--task` or `--new` it skips the picker; the message still waits in the Composer for you to send it. From the AppImage, run `EnsemblrConcierge-<version>-x86_64.AppImage cli share …`.
 
 `concierge-app` takes the same things directly, for scripts and launchers: `concierge-app --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE | URL ...]`. Files and links given without `--share` are shared too, which is how desktops pass them.
 

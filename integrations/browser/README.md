@@ -1,10 +1,11 @@
 # Send to Concierge: browser extension
 
 A WebExtension for Firefox and Chromium. Right-click a page, a link, an image
-or selected text and choose "Send to Concierge". The extension passes what you
+or selected text and choose "Send page to Concierge", "Send link to Concierge",
+"Send image to Concierge" or "Send selection to Concierge". The extension passes what you
 clicked to a native messaging host, `concierge browser-host`, which hands it to
 the Linux app the way `concierge share` does, and the Share picker opens.
-Nothing reaches Claude until you press Send in the Task's Composer (ADR 0039).
+Nothing reaches an agent until you press Send in the Task's Composer (ADR 0039).
 
 The extension requests three permissions: `contextMenus`, `nativeMessaging`
 and `activeTab`. The browser grants `activeTab` for the tab you right-click,
@@ -32,8 +33,8 @@ host/firefox/dev.ensemblr.concierge.json     only when built with hostPath
 host/chromium/dev.ensemblr.concierge.json    only when built with hostPath
 ```
 
-The extension version is the workspace version in `Cargo.toml`. The package's
-install check fails if a manifest differs.
+The package sets the extension version to the workspace version in
+`Cargo.toml`, whatever the manifests here say.
 
 ## Fixed ids
 
@@ -74,6 +75,9 @@ The home-manager module installs it for the browsers in
 `programs.concierge.share.browsers`. The host itself is
 `libexec/concierge/browser-host` in the main package.
 
+Browsers installed as a snap or a Flatpak can't start native messaging hosts,
+so the extension can't reach Concierge from them.
+
 ## Host contract
 
 On each click the extension calls
@@ -82,13 +86,16 @@ empty fields are left out.
 
 | Menu | Message |
 | --- | --- |
-| page | `{"kind":"page","url":<tab url>,"title":<tab title>}` |
+| page | `{"kind":"page","url":<page url>,"title":<tab title>}` |
 | link | `{"kind":"link","url":<link url>,"title":<link text>}`. Only Firefox provides the link text. |
 | image | `{"kind":"image","url":<image url>,"title":<tab title>}`. The URL is sent, not the image bytes. |
-| selection | `{"kind":"selection","text":<selected text>,"url":<tab url>,"title":<tab title>}` |
+| selection | `{"kind":"selection","text":<selected text>,"url":<page url>,"title":<tab title>}` |
 
-URLs are plain strings. `file:`, `data:`, `javascript:`, `about:` and `chrome:`
-URLs are passed on unchanged, and the host decides what to accept.
+URLs are plain strings, and the extension passes every one on unchanged. The
+host takes only `scheme://` URLs of up to 8 KiB, and refuses `file:` and
+`concierge:` ones, so `data:`, `javascript:` and `about:` URLs are left out.
+With nothing else to share, it replies with an error. Selected text is still
+shared without its page's URL.
 
 The host replies `{"ok":true}` or `{"ok":false,"error":"..."}`. On an error
 reply, or when the call throws because the host is not installed, the

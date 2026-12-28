@@ -1,6 +1,8 @@
-# Installing Concierge on Linux
+# Installing on Linux
 
-Concierge on Linux is a daemon that runs in the background as a systemd user unit, the app `concierge-app` that owns the tray icon, the Main window and the Quick panel, and the terminal client `concierge`. The daemon starts Claude Code for every Task, so `claude` has to be installed and logged in (`claude /login`) on your login shell's `PATH`.
+This page covers Concierge first, then [Ensemblr's AppImage](#ensemblrs-appimage) and [Ensemblr on a server](#ensemblr-on-a-server-with-no-display). For Ensemblr's Nix package on a desktop, see the [Ensemblr guide](guide/ensemblr/README.md#linux).
+
+Concierge on Linux is a daemon that runs in the background as a systemd user unit, the app `concierge-app` that owns the tray icon, the Main window and the Quick panel, and the terminal client `concierge`. The daemon starts the Task's Harness, Claude Code, Codex or Pi, so at least one of them has to be installed and signed in, on your login shell's `PATH`.
 
 There are two ways to install it: the Nix flake, with or without home-manager, and the AppImage for everyone else.
 
@@ -26,7 +28,7 @@ Both GitHub inputs above work without credentials. You can also use a local chec
 
 To select Concierge explicitly on the release channel, use `github:ensemblr-hq/ensemblr/release#concierge`. For Ensemblr, use `github:ensemblr-hq/ensemblr/release#ensemblr` or import `homeManagerModules.ensemblr`. The examples below follow `master`. Add `/release` after the repository name to follow the last release.
 
-The flake has these packages for `x86_64-linux` and `aarch64-linux`:
+The flake has these Concierge packages for `x86_64-linux` and `aarch64-linux`. It also has `ensemblr`, `ensemblr-headless`, `ensemblr-daemon`, `ensemblr-cli`, `ensemblr-app` and `concierge-server`.
 
 | Package | What it holds |
 | --- | --- |
@@ -75,7 +77,7 @@ With `enable = true`, the module installs the package, starts the daemon at logi
 | --- | --- | --- |
 | `programs.concierge.package` | this flake's `concierge` | The package to install and run. |
 | `programs.concierge.logLevel` | `"info"` | What the daemon logs to the journal, as `CONCIERGE_LOG`: `debug`, or `info,concierge_daemon=debug` for the daemon alone. |
-| `programs.concierge.daemon.shell` | `null` | The login shell the daemon reads `PATH` from to find `claude`. When unset, the daemon uses the `SHELL` systemd gives it, which is the shell from your user account. |
+| `programs.concierge.daemon.shell` | `null` | The login shell the daemon reads `PATH` from to find the Harnesses. When unset, the daemon uses the `SHELL` systemd gives it, which is the shell from your user account. |
 | `programs.concierge.daemon.extraPath` | `[ ]` | Packages added to the end of the daemon's `PATH`, for tools your login shell doesn't put on it. |
 | `programs.concierge.daemon.environment` | `{ }` | More environment variables for the daemon, such as `CONCIERGE_WEBHOOK_PORT`. systemd expands `%` specifiers in them, so write a literal `%` as `%%`. |
 | `programs.concierge.ui.autostart` | `true` | Whether to start the app with the graphical session. Settings › General in the app shows this, but only this option changes it. |
@@ -112,7 +114,7 @@ The daemon and `concierge` run as they are. The app draws with Vulkan, and a Nix
 
 ## AppImage
 
-The AppImage needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40. It holds the app, the daemon, the terminal client and the helpers the daemon starts. It leaves the Vulkan loader and the GPU drivers to the distribution.
+The AppImage needs an x86_64 distribution with glibc 2.39 or later, such as Ubuntu 24.04, Debian 13 or Fedora 40. It holds the app, the daemon, the terminal client and the helpers the daemon starts. It leaves the Vulkan loader and the GPU drivers to the distribution. Check [what the distribution has to provide](#what-the-distribution-has-to-provide) first: without FUSE, a plain start fails.
 
 ### Install
 
@@ -125,7 +127,9 @@ The AppImage needs an x86_64 distribution with glibc 2.39 or later, such as Ubun
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move those directories when they are set.
 
-Every start checks those files and rewrites them when the AppImage has moved or is a different version. It doesn't restart a daemon that is already running, because that would stop its Tasks; the new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. If something else already installed Concierge's unit or desktop entries, such as home-manager or `just daemon-start`, the AppImage leaves them alone.
+Every start checks those files and rewrites them when the AppImage has moved or is a different version. It doesn't restart a daemon that is already running, because that would stop its Tasks; the new daemon takes over at your next login, or when you run `systemctl --user restart concierge-daemon`. If something else already installed Concierge's unit or desktop entries, such as home-manager or `just daemon-start`, the AppImage leaves them alone. An older AppImage also leaves a newer one's installation alone while the newer file is still there; `--install` replaces it.
+
+The AppImage updates itself. When a version is ready, choose **Restart to update** in the notice or in Settings › General. The update replaces the file in place, so its name keeps the old version number. To stop checks and downloads, turn off **Automatic updates** there.
 
 To keep the app from opening at login, turn off Open at login in Settings › General. That removes the autostart entry, and later starts don't put it back until you turn the switch on again. Removing the entry in your desktop's autostart settings works the same way, and so does an entry your desktop turned off with `Hidden=true` or `X-GNOME-Autostart-enabled=false`. The daemon still starts at login either way, so Automations keep running.
 
@@ -137,10 +141,10 @@ The AppImage also runs the daemon and the terminal client: `EnsemblrConcierge-<v
 
 - **FUSE.** Install FUSE first. The AppImage mounts itself with `fusermount3` from the `fuse3` package, which Ubuntu 24.04 and Fedora install by default. If FUSE is unavailable, start either app and its CLI with `APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1`. The runtime unpacks into a shared directory with a predictable name in `/tmp`. On a computer shared with other people, set `TMPDIR` to a private directory you own. `NO_CLEANUP=1` keeps an app or CLI exit from deleting files the other still needs. Unpacked copies show a download link when an update is available. Concierge's login entry and daemon unit preserve extract mode when installed from an unpacked copy. The unit uses `KillMode=control-group` so systemd can stop the runtime, the daemon, and their children.
 - **Vulkan.** The app draws with Vulkan, so it needs the distribution's Vulkan loader (`libvulkan1` on Ubuntu, `vulkan-loader` on Fedora) and a Vulkan driver for the GPU.
-- **The X11 and Wayland client libraries**: `libxcb`, `libX11` and `libwayland-client`, which every graphical desktop installs. The AppImage doesn't bundle them.
+- **The X11 and Wayland client libraries and fonts**: `libxcb`, `libX11`, `libwayland-client`, fontconfig and freetype, which graphical desktops install. The AppImage doesn't bundle them.
 - **PipeWire.** Computer use takes screenshots through PipeWire and uses the distribution's `libpipewire-0.3`, which the AppImage doesn't bundle. Every desktop with the ScreenCast portal has it; on a machine without it, install `libpipewire-0.3-0t64` (Ubuntu) or `pipewire-libs` (Fedora).
 - **bubblewrap**, for Tasks below Full access: `bwrap` on the login shell's `PATH` or in `/usr/bin` (`bubblewrap` on Ubuntu and Fedora). Ubuntu 24.04 also needs unprivileged user namespaces allowed for it; see ADR 0016.
-- **Claude Code.** `claude` on your login shell's `PATH`, logged in with `claude /login`.
+- **A Harness.** Claude Code, Codex or Pi on your login shell's `PATH`, signed in. For Claude Code, run `claude /login`.
 
 Follow the daemon with `journalctl --user -u concierge-daemon -f`.
 
@@ -152,7 +156,9 @@ Check the download against `SHA256SUMS`, make it executable and start it. There 
 
 Ensemblr keeps its database in `$XDG_DATA_HOME/dev.ensemblr.app` (default `~/.local/share/dev.ensemblr.app`). The 0.2 AppImage uninstaller removes its own `ensemblr` folder beside it.
 
-Ensemblr needs the same host libraries and FUSE as Concierge. Install whichever agent CLIs you use. If FUSE is unavailable, use the fallback above. For both apps, only a login entry written by an unpacked app sets the two extract variables. Ensemblr unpacks each daemon into a private cache folder. The AppImage runtime removes its unpacked files on a normal exit. Once a later daemon starts serving, it clears leftover extraction folders more than an hour old and keeps its own.
+Read the daemon's log with `Ensemblr-<version>-x86_64.AppImage cli daemon logs`. To remove Ensemblr, turn off Open at login, quit the app, run the AppImage with `cli daemon stop` and delete the file. Its data stays in the folder above, its settings in `~/.config/ensemblr` and your repositories in `~/Ensemblr`.
+
+Ensemblr needs the same host libraries and FUSE as Concierge. Install whichever agent CLIs you use. If FUSE is unavailable, use the fallback above. For both apps, a login entry written by an unpacked app sets the two extract variables. So do Concierge's other desktop entries and its daemon unit. Ensemblr unpacks each daemon into a private cache folder. The AppImage runtime removes its unpacked files on a normal exit. Once a later daemon starts serving, it clears leftover extraction folders more than an hour old and keeps its own.
 
 The release AppImage updates itself where supported. To build it from source on x86-64 Linux with Docker, run `just ensemblr-appimage-docker`. For developers, `just ensemblr-appimage-smoke` starts a renamed copy in a clean `ubuntu:24.04` container under a virtual display, mounted (FUSE, when the host supports it), unpacked with `APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1` and unpacked with `--appimage-extract-and-run`. The app has to stay up for 20 seconds and start one daemon that keeps the AppImage path and mount location without passing on the runtime's launch flags. When the app is killed, that daemon has to keep its PID, run from files that still exist, and answer a connect-only `cli --socket` call on the same socket.
 
@@ -173,7 +179,12 @@ programs.ensemblr = {
 
 The package becomes `ensemblr-headless`, the module starts no `ensemblr-ui` service, and `ui.autostart` defaults to off. Turning it on with `headless` set fails the evaluation.
 
-Without `nix`, or without home-manager, `nix profile install github:ensemblr-hq/ensemblr#ensemblr-headless` installs the same two programs.
+Without home-manager, install the same two programs into your profile and enable the unit the package ships:
+
+```sh
+nix profile install github:ensemblr-hq/ensemblr#ensemblr-headless
+systemctl --user enable --now ~/.nix-profile/lib/systemd/user/ensemblr-daemon.service
+```
 
 ### Keep the daemon running after you log out
 
