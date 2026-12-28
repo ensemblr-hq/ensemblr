@@ -50,6 +50,83 @@ fn keygen(directory: &Path, name: &str, passphrase: &str) -> PathBuf {
     key
 }
 
+/// Starts `sshd` from `directory`, retrying ports supplied by `port` after bind races.
+/// Returns its child and port only after that child reports listening and stays alive.
+/// Panics on other startup failures or if the shared patience deadline expires.
+async fn listen(sshd: &Path, directory: &Path, mut port: impl FnMut() -> u16) -> (Child, u16) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let port = port();
+        let log = tempfile::NamedTempFile::new_in(directory).unwrap();
+        let mut child = Command::new(sshd)
+            .args(["-D", "-e", "-p", &port.to_string(), "-f"])
+            .arg(directory.join("sshd_config"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(log.reopen().unwrap()))
+            .spawn()
+            .unwrap();
+        loop {
+            let status = child.try_wait().unwrap();
+            let output = fs::read_to_string(log.path()).unwrap();
+            if let Some(status) = status {
+                assert!(
+                    output.contains("Address already in use"),
+                    "sshd exited {status}: {output}"
+                );
+                break;
+            }
+            if output.contains(&format!("Server listening on 127.0.0.1 port {port}."))
+                && TcpStream::connect(("127.0.0.1", port)).await.is_ok()
+                && child.try_wait().unwrap().is_none()
+            {
+                return (child, port);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("sshd never listened on {port}: {output}");
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "sshd could not claim a port"
+        );
+    }
+}
+
+/// Picks an ephemeral loopback port; the listener must still claim it itself.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// A different listener must not make a failed sshd look ready.
+#[tokio::test]
+async fn sshd_retries_a_port_held_by_another_listener() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let mut first = true;
+    let (mut child, port) = listen(&find("sshd").unwrap(), world.dir(), || {
+        if std::mem::take(&mut first) {
+            world.port
+        } else {
+            free_port()
+        }
+    })
+    .await;
+    let running = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_ne!(port, world.port);
+    assert!(running);
+}
+
 /// One `sshd`, its keys and the client's files, all in `directory`.
 pub(crate) struct World {
     /// Short, so `ssh`'s control sockets would fit macOS's 104 bytes.
@@ -94,15 +171,10 @@ impl World {
             .map(|name| fs::read_to_string(dir.join(name)).unwrap())
             .collect::<String>();
         fs::write(dir.join("authorized_keys"), authorized).unwrap();
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
         fs::write(
             dir.join("sshd_config"),
             format!(
-                "Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
+                "ListenAddress 127.0.0.1\nHostKey {}\nAuthorizedKeysFile {}\n\
                  PidFile {}\nUsePAM no\nStrictModes no\nPasswordAuthentication no\n\
                  KbdInteractiveAuthentication no\nPubkeyAuthentication yes\n",
                 host_key.display(),
@@ -116,14 +188,7 @@ impl World {
             "Host *\n  StrictHostKeyChecking accept-new\n  GlobalKnownHostsFile /dev/null\n",
         )
         .unwrap();
-        let sshd = Command::new(sshd)
-            .args(["-D", "-e", "-f"])
-            .arg(dir.join("sshd_config"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
+        let (sshd, port) = listen(&sshd, dir, free_port).await;
         let user = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout)
             .unwrap()
             .trim()
@@ -136,13 +201,7 @@ impl World {
             key,
             passphrase_key,
         };
-        for _ in 0..200 {
-            if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-                return Some(world);
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-        panic!("sshd never listened on {port}");
+        Some(world)
     }
 
     /// Returns the folder that holds all the world's files.

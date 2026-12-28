@@ -194,3 +194,30 @@ async fn no_other_task_reaches_pis_home_below_full_access() {
     let extension = format!("read:{}", world.pi_extension().display());
     world.expect(&extension, ONLY_FULL).await;
 }
+
+/// A lock held outside Linux is hidden, so Pi can acquire and release its own.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_existing_pi_trust_lock_is_private_and_removable() {
+    let world = world!();
+    let places = world.pi_places();
+    let lock = world.pi_home().join("trust.json.lock");
+    write_file(&lock.join("outside"), "held");
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+    ] {
+        assert!(
+            !world
+                .tries_in(level, &places, &format!("read:{}/outside", lock.display()))
+                .await
+        );
+        assert!(
+            world
+                .tries_in(level, &places, &format!("lock:{}", lock.display()))
+                .await
+        );
+        assert_eq!(fs::read_to_string(lock.join("outside")).unwrap(), "held");
+    }
+}

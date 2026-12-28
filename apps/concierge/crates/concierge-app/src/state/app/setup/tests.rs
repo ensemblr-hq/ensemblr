@@ -252,9 +252,10 @@ fn signing_in_asks_the_daemon_for_the_chosen_account_and_checks_again(cx: &mut T
     });
 }
 
-/// The daemon as it answers once `claude` went after it was found.
+/// Uses `cx` to verify the localized failure when a discovered Harness cannot start.
 #[gpui::test]
 fn a_sign_in_that_cannot_start_says_why_in_the_users_language(cx: &mut TestAppContext) {
+    let _language = ensemblr_lang::serial();
     let check = setup_check(&claude("logged_out"), "missing");
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("check_setup") => json!({"ok": {"type": "setup", "check": check}}),

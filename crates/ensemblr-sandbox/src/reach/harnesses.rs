@@ -87,7 +87,6 @@ impl Builder {
         {
             self.show(session, Show::Write);
         }
-        // Its file tools have no business there.
         if let Some(real) = self.real(&pi) {
             self.editable.set(real, false);
         }
@@ -97,13 +96,20 @@ impl Builder {
     /// sandbox can make it. Seatbelt allows it by name; bubblewrap builds
     /// the directory around it entry by entry, so one made there lands in
     /// the sandbox's own tmpfs. A link there is left out, so it can't make
-    /// whatever it points at writable.
+    /// whatever it points at writable. Linux omits existing locks from the
+    /// private parent tmpfs so Pi can create and remove a fresh directory;
+    /// binding even an empty directory would make its mount point unremovable.
     fn room(&mut self, path: &Path) {
         if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
             return;
         }
         if self.real(path).is_some() {
-            self.show(path, Show::Write);
+            let show = if cfg!(target_os = "linux") {
+                Show::Omit
+            } else {
+                Show::Write
+            };
+            self.show(path, show);
         } else if let Some(would_be) = self.would_be(path) {
             self.editable.set(&would_be, false);
             self.shown.set(would_be, Show::Write);

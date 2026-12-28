@@ -356,3 +356,24 @@ fn a_pi_task_cannot_gain_project_configuration_either() {
     assert!(claude.protected().contains(&home.folder.join(".pi")));
     assert!(claude.protected().contains(&home.home.join("scratch/.pi")));
 }
+
+/// Existing locks are omitted on Linux and writable by name on Seatbelt.
+#[test]
+fn existing_pi_locks_follow_the_platform_lock_policy() {
+    let home = Fixture::new(&PI_FILES);
+    for name in ["auth.json.lock", "settings.json.lock", "trust.json.lock"] {
+        std::fs::create_dir(home.home.join(".pi/agent").join(name)).unwrap();
+    }
+    let reach = Fixture::reach_in(AccessLevel::Sandboxed, &home.pi_places());
+    for name in ["auth.json.lock", "settings.json.lock", "trust.json.lock"] {
+        assert_eq!(
+            home.shown(&reach, &format!(".pi/agent/{name}")),
+            if cfg!(target_os = "linux") {
+                Show::Omit
+            } else {
+                Show::Write
+            }
+        );
+    }
+    assert_eq!(home.shown(&reach, ".pi/agent/trust.json"), Show::Read);
+}
