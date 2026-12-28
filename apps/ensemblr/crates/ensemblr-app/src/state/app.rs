@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, DaemonStatus, Dial, Notice, ProjectInfo, WorkspaceSummary,
-    WorkspacesEvent, connect_or_start_for_desktop, daemon_program,
+    WorkspacesEvent, connect_or_start, daemon_program,
 };
 use ensemblr_core::paths::Places;
 use ensemblr_core::queue::JobOwner;
@@ -833,9 +833,7 @@ async fn subscribe(
     ClientError,
 > {
     let client = match route {
-        Route::Own(places) => {
-            connect_or_start_for_desktop(places, CLIENT_NAME, &daemon_program()).await?
-        }
+        Route::Own(places) => connect_or_start(places, CLIENT_NAME, &daemon_program()).await?,
         Route::Dialed(dial) => Client::dial(Arc::clone(dial), CLIENT_NAME).await?,
     };
     let status = client.status().await.ok();

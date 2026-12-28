@@ -80,36 +80,19 @@ pub async fn connect_or_start(
     name: &str,
     daemon: &Path,
 ) -> Result<Client, ClientError> {
-    connect_local(places, name, daemon, false, user_unit(daemon).as_ref()).await
-}
-
-/// Connects the local desktop client `name` at `places`, launching `daemon`
-/// when needed, and opts in to the one-time legacy cutover offer.
-/// Read the offer with [`Client::take_cutover_review_pending`].
-///
-/// # Errors
-///
-/// The same connection and launch errors as [`connect_or_start`].
-pub async fn connect_or_start_for_desktop(
-    places: &Places,
-    name: &str,
-    daemon: &Path,
-) -> Result<Client, ClientError> {
-    connect_local(places, name, daemon, true, user_unit(daemon).as_ref()).await
+    connect_local(places, name, daemon, user_unit(daemon).as_ref()).await
 }
 
 /// Connects client `name` at `places`, starting `daemon`, or the systemd user
-/// `unit` that runs it, as needed and retaining its cutover opt-in. Returns
-/// the client or the launch or dial failure.
+/// `unit` that runs it, as needed. Returns the client or the launch or dial
+/// failure.
 async fn connect_local(
     places: &Places,
     name: &str,
     daemon: &Path,
-    offer_cutover_review: bool,
     unit: Option<&Unit>,
 ) -> Result<Client, ClientError> {
-    let connect =
-        || Client::connect_local(places.socket.clone(), name.to_owned(), offer_cutover_review);
+    let connect = || Client::connect(places.socket.clone(), name.to_owned());
     if !Product::built().is_release_build() {
         local_places::check(
             places,
