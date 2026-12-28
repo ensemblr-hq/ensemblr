@@ -113,3 +113,19 @@ fn a_cache_linked_into_a_private_system_directory_opens_no_secret_or_harness_hom
         }
     }
 }
+
+/// The deeper cache is covered first, while its parent still shows.
+#[test]
+fn a_cache_linked_below_another_in_a_secret_is_closed_with_it() {
+    let home = home(&[]);
+    let (_other, other) = outside(&["ssh/cache/deep/key"]);
+    link(&home, ".ssh", &other.join("ssh"));
+    link(&home, ".cache", &other.join("ssh/cache/deep"));
+    link(&home, ".npm", &other.join("ssh/cache"));
+
+    for level in BELOW_FULL {
+        let reach = home.reach(level, None);
+
+        assert!(!reach.shows(&other.join("ssh/cache/deep/key")), "{level}");
+    }
+}

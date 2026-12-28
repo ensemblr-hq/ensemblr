@@ -498,8 +498,13 @@ impl Builder {
     /// open. A path that a later rule hides itself keeps that rule. Call it
     /// once everything hidden on purpose is, and before the Task's own
     /// directories are shown.
+    ///
+    /// A directory is judged before what is below it: a cover still standing
+    /// above another would pass for a parent that shows.
     fn keep_hidden(&mut self) {
-        for path in mem::take(&mut self.covered) {
+        let mut covered = mem::take(&mut self.covered);
+        covered.sort();
+        for path in covered {
             let show = self.shown.get(&path);
             let hidden = matches!(show, Show::Omit | Show::Empty);
             let cache = show == Show::Cache;
