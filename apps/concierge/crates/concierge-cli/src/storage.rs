@@ -312,10 +312,8 @@ mod tests {
         clean: Clean,
     }
 
-    /// Parses `clean` with `flags`.
-    ///
-    /// Args:
-    ///     flags: the command's flags.
+    /// Parses `clean` with the command's `flags`. Returns the parsed command,
+    /// or why the flags don't parse.
     fn parsed(flags: &[&str]) -> Result<Clean, clap::Error> {
         Line::try_parse_from(std::iter::once("clean").chain(flags.iter().copied()))
             .map(|line| line.clean)

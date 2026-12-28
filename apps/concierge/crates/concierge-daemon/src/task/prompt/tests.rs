@@ -582,9 +582,10 @@ fn each_harness_is_told_what_its_level_reaches() {
     let reach = [
         (
             AccessLevel::Sandboxed,
-            "Files only in the Scratch and any Project directory, shell commands outside the \
-             level, web search only where the model's provider runs it, and opening a page from \
-             this computer fails because of the sandbox, not because the site is down.",
+            "The Task reaches files only in the Scratch and, in a Project, that Project's own \
+             directory. Running commands isn't part of this level. Web search works only where \
+             the model's provider runs it. Opening a page from this computer fails because of \
+             the sandbox. That doesn't mean the site is down.",
         ),
         (
             AccessLevel::FolderAccess,

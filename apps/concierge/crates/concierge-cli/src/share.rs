@@ -72,17 +72,10 @@ enum Handed {
 
 /// `concierge share`: shares `arguments` and `text`, or what is piped in
 /// when neither is given, with the Task `task` names, a new Chat, or
-/// whichever the user picks.
-///
-/// Args:
-///     socket: the daemon's socket, asked only for a Task named by the start
-///         of its id.
-///     task: the Task to share with.
-///     new: whether to share with a new Chat.
-///     text: the text of `--text`.
-///     arguments: the files and links named on the command line.
-///
-/// Returns: success once the app has the Share.
+/// whichever the user picks. `text` is that of `--text`, `arguments` the files
+/// and links named on the command line, and `new` shares with a new Chat. The
+/// daemon at `socket` is asked only for a Task named by the start of its id.
+/// Returns once the app has the Share.
 ///
 /// # Errors
 ///
@@ -127,22 +120,16 @@ pub(crate) async fn share(
 }
 
 /// The Share the command line makes: the files and links of `arguments` and
-/// the `text`, or what is piped in when neither is given.
+/// the `text`, or what is `piped` in (stdin, when it isn't a terminal) when
+/// neither is given. Relative arguments are read against `cwd`. The Share may
+/// be empty.
 ///
-/// Args:
-///     arguments: files and links, relative ones against `cwd`.
-///     text: the text of `--text`.
-///     cwd: the working directory.
-///     piped: stdin, when it isn't a terminal.
-///
-/// Returns: the Share, which may be empty.
+/// Piped text is the Share only when nothing else is, so a loop that shares
+/// one file at a time doesn't swallow the rest of its own input.
 ///
 /// # Errors
 ///
 /// An argument or a file can't be shared, or stdin can't be read.
-///
-/// Remarks: piped text is the Share only when nothing else is, so a loop that
-/// shares one file at a time doesn't swallow the rest of its own input.
 fn gathered(
     arguments: &[String],
     text: Option<&str>,
@@ -285,12 +272,8 @@ fn check_files(files: &[PathBuf]) -> Result<(), CliError> {
     Ok(())
 }
 
-/// What `piped` holds, read no further than a Share keeps.
-///
-/// Args:
-///     piped: stdin.
-///
-/// Returns: its text, with bytes that aren't UTF-8 replaced.
+/// The text `piped` (stdin) holds, read no further than a Share keeps, with
+/// bytes that aren't UTF-8 replaced.
 ///
 /// # Errors
 ///

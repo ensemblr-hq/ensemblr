@@ -307,10 +307,9 @@ pub(crate) fn run(request: Request) -> ExitCode {
 }
 
 /// Run as the UI starts: installs the AppImage when it isn't installed
-/// yet, or brings the installation up to date.
-///
-/// Returns: the reason it failed, or `None`. The window words the notice
-/// around it once the user's language is loaded.
+/// yet, or brings the installation up to date. Returns the reason it failed,
+/// or `None`; the window words the notice around it once the user's language
+/// is loaded.
 pub(crate) fn on_start() -> Option<String> {
     let outcome = AppImage::from_env().and_then(|appimage| {
         let Some(appimage) = appimage else {

@@ -210,12 +210,8 @@ pub(crate) fn run() -> ExitCode {
 }
 
 /// The notice for an AppImage that couldn't install itself, in the language
-/// on screen, so call it once [`crate::language::start`] ran.
-///
-/// Args:
-///     reason: why the install failed.
-///
-/// Returns: the notice.
+/// on screen, so call it once [`crate::language::start`] ran. `reason` says
+/// why the install failed. Returns the notice.
 pub(crate) fn install_notice(reason: &str) -> String {
     crate::words::tr_with(
         "app-couldnt-set-up-start-at-login",
