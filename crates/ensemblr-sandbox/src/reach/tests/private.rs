@@ -129,3 +129,20 @@ fn a_cache_linked_below_another_in_a_secret_is_closed_with_it() {
         assert!(!reach.shows(&other.join("ssh/cache/deep/key")), "{level}");
     }
 }
+
+#[test]
+fn a_cache_linked_into_a_harness_home_that_is_a_private_system_directory_stays_closed() {
+    let home = home(&[]);
+    let (_other, other) = outside(&["npm/entry"]);
+    link(&home, ".npm", &other.join("npm"));
+    let places = Places {
+        codex_home: Some(PathBuf::from("/tmp")),
+        ..home.places(None, Vec::new())
+    };
+
+    for level in BELOW_FULL {
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+        assert!(!reach.shows(&other.join("npm/entry")), "{level}");
+    }
+}
