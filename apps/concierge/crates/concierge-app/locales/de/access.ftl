@@ -11,10 +11,10 @@ access-never-ask-detail =
 access-never-ask-confirm = „Nie fragen“ verwenden
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = Eine Änderung stoppt { $agent } in dieser Aufgabe; Ihre nächste Nachricht startet ihn mit der neuen Stufe erneut.
+access-change-note = Eine niedrigere Stufe stoppt { $agent } in dieser Aufgabe sofort; eine höhere wartet, bis der Turn endet. Ihre nächste Nachricht startet ihn mit der neuen Stufe erneut.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = Ein Wechsel stoppt { $agent } in dieser Aufgabe; Ihre nächste Nachricht startet ihn damit erneut.
+access-grant-change-note = Ausschalten stoppt { $agent } in dieser Aufgabe sofort; Einschalten wartet, bis der Turn endet. Ihre nächste Nachricht startet ihn erneut.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = Nicht, solange eine Aufgabe Ihren Computer nutzt.
@@ -25,6 +25,8 @@ access-grant-needs-top = Erfordert { $level }.
 # A Grant below its floor, when a higher level also works. $level is an Access level name.
 access-grant-needs-higher = Erfordert { $level } oder höher.
 
+# A Grant only Claude Code can use, in a Task on another agent.
+access-grant-needs-claude-code = Erfordert Claude Code.
 # What the Browser control Grant does. $agent is the agent's name.
 access-grant-browser = { $agent } nutzt Ihren echten, angemeldeten Browser.
 

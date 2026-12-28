@@ -19,8 +19,8 @@ use crate::ui::never_ask::confirm_never_ask;
 use ensemblr_ui::settings_parts::choices::brief_choice;
 
 use crate::model::grants::{
-    access_change_note, access_items, access_row, approval_row, grant_change_note, grant_items,
-    grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
+    access_change_note, access_items, access_row, approval_row, bar_by_harness, grant_change_note,
+    grant_items, grants_row, hold_back_grants, hold_back_levels, reach_label, widens_approval,
 };
 use crate::state::task::TaskModel;
 use crate::ui::access::{SUBMENU_WIDTH, access_rows, grant_rows, held_back as held_back_note};
@@ -210,6 +210,7 @@ fn grants_submenu(model: &Entity<TaskModel>, cx: &App) -> Menu {
     if task.held_back(cx) {
         items = hold_back_grants(items);
     }
+    items = bar_by_harness(items, task.harness());
     let switching: Vec<Grant> = Grant::ALL
         .into_iter()
         .filter(|grant| task.is_switching(*grant))

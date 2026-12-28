@@ -287,3 +287,6 @@ app-theres-nothing-to-share = 沒有可分享的內容。
 
 # What the Share picker says when the shortcut found no selected text and the clipboard is empty.
 app-no-text-is-selected-and-the-clipboard = 未選取文字，剪貼簿也沒有文字。
+
+# Notice when the AppImage couldn't install itself as the app started. { $reason } is the system's own error, in English.
+app-couldnt-set-up-start-at-login = 無法將 Concierge 設定為登入時開啟。請在終端機使用 --install 執行 AppImage 以重試。（{ $reason }）

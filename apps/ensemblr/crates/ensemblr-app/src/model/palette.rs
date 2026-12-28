@@ -18,6 +18,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
 
+use crate::command::review::ReviewCommand;
 use crate::command::{self, Availability, CommandId, Ctx, DisabledReason, availability, menus};
 use crate::model::workspaces::Store;
 use crate::strings::palette as words;
@@ -287,7 +288,12 @@ pub(crate) fn match_commands(query: &str, ctx: &Ctx, scorer: &mut Scorer) -> Vec
             if matches!(id, CommandId::Activity(_)) && !availability.is_live() {
                 return None;
             }
-            let label = words::command(id);
+            let label = match (id, ctx.review.forge) {
+                (CommandId::Review(ReviewCommand::OpenOnGithub), Some(forge)) => {
+                    crate::strings::review::open_on(Some(forge))
+                }
+                _ => words::command(id),
+            };
             let (score, hits) = if pattern.atoms.is_empty() {
                 (0, Vec::new())
             } else {
@@ -620,6 +626,7 @@ impl Requests {
 mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_client::settings::{FilesIndex, Hit, MatchedOn, PaletteResults};
+    use ensemblr_core::forge::Forge;
 
     use super::{
         Group, Item, Line, Pick, Requests, Scorer, Sources, lines, match_commands, remembered,
@@ -655,6 +662,25 @@ mod tests {
                 Line::Row(_) => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn open_on_the_forge_names_the_selected_projects_forge() {
+        let labels = |forge| {
+            let mut ctx = ctx();
+            ctx.review.forge = forge;
+            match_commands("open on", &ctx, &mut Scorer::default())
+                .into_iter()
+                .map(|(_, row)| row.label)
+                .collect::<Vec<_>>()
+        };
+        for (forge, said) in [
+            (Some(Forge::Github), "Open on GitHub"),
+            (Some(Forge::Gitlab), "Open on GitLab"),
+            (None, "Open on Forge"),
+        ] {
+            assert!(labels(forge).iter().any(|label| label == said), "{said}");
+        }
     }
 
     #[test]

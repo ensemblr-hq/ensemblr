@@ -28,7 +28,7 @@ connectors-unsupported = Η υπηρεσία παρασκηνίου του Conci
 connectors-others = Άλλα Connectors
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = Η αλλαγή ενός σταματά τον { $agent } σε αυτήν την εργασία· το επόμενο μήνυμά σας τον ξεκινά ξανά με αυτήν.
+connectors-task-note = Η διεύρυνση της πρόσβασης των Connectors περιμένει να τελειώσει ο γύρος· κάθε άλλη αλλαγή σταματά αμέσως τον { $agent } σε αυτήν την εργασία. Το επόμενο μήνυμά σας τον ξεκινά ξανά.
 
 # The Automation editor's Connectors section.
 connectors-automation-line = Ό,τι παίρνει κάθε εκτέλεση. Απενεργοποιήστε τα Άλλα Connectors για να περιορίσετε μια εκτέλεση σε όσα χρειάζεται.

@@ -1,6 +1,6 @@
 [package]
 name = "ensemblr-server"
-description = "The Sync server Concierge's and Ensemblr's Machines sign in to: Accounts, their Machines, their logs, blobs, turns and run requests"
+description = "The Sync server Concierge's Machines sign in to: Accounts, their Machines, their logs, blobs, turns and run requests"
 # The server releases on its own `server-v<version>` tags, apart from the
 # app's `v<version>` tags (ADR 0065), so it keeps a version of its own.
 version = "0.3.0"
@@ -61,7 +61,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 # `testing`: a server for other crates' tests, Concierge's compatibility
-# tests and Ensemblr's daemon's (phase 16).
+# tests among them.
 tempfile = { workspace = true, optional = true }
 tokio-tungstenite = { workspace = true, optional = true }
 tokio-util = { workspace = true, features = ["io"] }

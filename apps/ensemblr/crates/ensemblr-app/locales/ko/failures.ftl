@@ -14,6 +14,8 @@ failures-incompatible = 실행 중인 데몬의 버전이 달라요. Ensemblr를
 failures-agent-process = 에이전트가 Ensemblr를 시작했습니다. 에이전트는 소켓이 아니라 제어 도구를 통해 Ensemblr에 접근합니다.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr가 데몬을 시작하지 못했어요. 데몬 로그를 확인해 주세요.
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr가 { $path }에 AppImage의 전용 사본을 준비하지 못했어요. ({ $reason })
 
 # Toast: the Harness refused a request.
 failures-refused = 하네스가 요청을 거부했어요.

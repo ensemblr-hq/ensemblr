@@ -28,7 +28,7 @@ connectors-unsupported = El servicio de Concierge en segundo plano es anterior a
 connectors-others = Otros conectores
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = Al cambiarlo, { $agent } se detiene en esta tarea. Tu próximo mensaje lo reinicia con la nueva configuración.
+connectors-task-note = Abrir más los conectores espera a que termine el turno; cualquier otro cambio detiene a { $agent } en esta tarea al instante. Tu próximo mensaje lo reinicia.
 
 # The Automation editor's Connectors section.
 connectors-automation-line = Conectores de cada ejecución. Desactiva «Otros conectores» para limitar la ejecución a los que necesita.

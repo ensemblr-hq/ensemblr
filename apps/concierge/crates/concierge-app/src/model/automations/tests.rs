@@ -490,6 +490,36 @@ fn a_run_shows_the_state_the_daemon_resolved_and_the_title_its_task_has_now() {
 }
 
 #[test]
+fn every_run_state_is_worded_from_the_catalogue() {
+    let _language = ensemblr_lang::serial();
+    let worded = || RUN_STATES.map(state_label);
+
+    assert_eq!(
+        worded(),
+        [
+            "Running",
+            "Awaiting approval",
+            "Awaiting answer",
+            "Completed",
+            "Failed",
+            "Interrupted",
+        ]
+    );
+    ensemblr_lang::set(ensemblr_lang::Language::German);
+    assert_eq!(
+        worded(),
+        [
+            "Läuft",
+            "Wartet auf Freigabe",
+            "Wartet auf Antwort",
+            "Abgeschlossen",
+            "Fehlgeschlagen",
+            "Unterbrochen",
+        ]
+    );
+}
+
+#[test]
 fn a_run_whose_task_was_deleted_stays_in_history_and_opens_nothing() {
     let mut tasks = TaskList::default();
     tasks.reset(vec![TaskInfo {

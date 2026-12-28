@@ -2,7 +2,7 @@
 //! [`Access`], and saying whether this machine can provide each one
 //! (ADR 0008, ADR 0022).
 
-use concierge_core::{Access, AccessLevel, Grant, GrantNeedsHigherAccess};
+use concierge_core::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Harness};
 use concierge_protocol::{Failure, FailureKind, GrantAvailability, GrantStatus};
 use ensemblr_claude::Cli;
 
@@ -11,6 +11,22 @@ use crate::computer_use::Broker;
 /// What a Task below the floor of a Grant is told.
 pub(crate) fn refused(error: GrantNeedsHigherAccess) -> Failure {
     Failure::new(FailureKind::GrantNeedsHigherAccess, error.to_string())
+}
+
+/// Refuses a Grant a Task on `harness` can't use.
+///
+/// # Errors
+///
+/// [`FailureKind::InvalidRequest`] for the first such Grant in `grants`,
+/// naming the Harness it needs.
+pub(crate) fn require_working(grants: &[Grant], harness: Harness) -> Result<(), Failure> {
+    match grants.iter().find(|grant| !grant.works_on(harness)) {
+        None => Ok(()),
+        Some(grant) => Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("{grant} needs Claude Code, and this Task runs on {harness}."),
+        )),
+    }
 }
 
 /// The Access of a new Task at `level` that holds `grants`. Every Access the

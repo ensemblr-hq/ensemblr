@@ -35,7 +35,7 @@ const CONFIG_VARIABLE: &str = "CONCIERGE_SERVER_CONFIG";
 /// The variable that picks what gets logged.
 const LOG_VARIABLE: &str = "CONCIERGE_SERVER_LOG";
 
-/// The Sync server Concierge's and Ensemblr's Machines sign in to.
+/// The Sync server Concierge's Machines sign in to.
 #[derive(Debug, Parser)]
 #[command(name = "concierge-server", version)]
 struct Cli {

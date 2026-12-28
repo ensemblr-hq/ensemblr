@@ -9,6 +9,7 @@
 //! the row and thread actions in the panels' own menus
 //! ([`ReviewPlace`]).
 
+use ensemblr_core::forge::Forge;
 use ensemblr_core::review::pr::PrPill;
 use gpui::{Action, actions};
 
@@ -252,6 +253,8 @@ pub(crate) struct Facts {
     pub(crate) pr: Option<PrPill>,
     /// How many files it changed; `None` before the daemon counted.
     pub(crate) files: Option<u32>,
+    /// The forge of its Project; `None` with none, or before the daemon said.
+    pub(crate) forge: Option<Forge>,
 }
 
 impl Facts {
@@ -261,6 +264,10 @@ impl Facts {
         Self {
             pr: summary.and_then(|summary| summary.pr),
             files: summary.and_then(|summary| summary.changes.as_ref().map(|totals| totals.files)),
+            forge: summary
+                .and_then(|summary| app.store().project(summary.project))
+                .and_then(|project| project.forge.as_ref())
+                .map(|forge| forge.forge),
         }
     }
 }

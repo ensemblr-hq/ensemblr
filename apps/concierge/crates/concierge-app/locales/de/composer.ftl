@@ -13,7 +13,11 @@ composer-send = Senden
 composer-placeholder = Fragen an { $agent } stellen. „/“ für Befehle, „@“ für Dateien.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = Ordner lassen sich nur an die Aufgabe anhängen. Verwenden Sie dazu die Ordnerschaltfläche oben.
+composer-attachments-no-folders = Ordner lassen sich nur an die Aufgabe anhängen. Verwenden Sie dazu das + unter dem Eingabefeld.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = Ordner lassen sich nur an die Aufgabe anhängen. Öffnen Sie eine Aufgabe im Hauptfenster und hängen Sie den Ordner dort an.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = Eine Nachricht nimmt höchstens { $max } Anhänge auf.
 

@@ -307,8 +307,9 @@ pub(crate) fn run(request: Request) -> ExitCode {
 }
 
 /// Run as the UI starts: installs the AppImage when it isn't installed
-/// yet, or brings the installation up to date. A message for the user when
-/// that failed.
+/// yet, or brings the installation up to date. Returns the reason it failed,
+/// or `None`; the window words the notice around it once the user's language
+/// is loaded.
 pub(crate) fn on_start() -> Option<String> {
     let outcome = AppImage::from_env().and_then(|appimage| {
         let Some(appimage) = appimage else {
@@ -348,10 +349,7 @@ pub(crate) fn on_start() -> Option<String> {
         }
         Err(error) => {
             tracing::error!(%error, "couldn't install the AppImage");
-            Some(format!(
-                "Concierge couldn't set itself up to start at login: {error}. Run the AppImage \
-                 with --install in a terminal to try again."
-            ))
+            Some(error.to_string())
         }
     }
 }

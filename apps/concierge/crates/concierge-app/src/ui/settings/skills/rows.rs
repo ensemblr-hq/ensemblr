@@ -109,7 +109,11 @@ pub(super) fn concierge_row(
                         .child(skill.name.clone()),
                 )
                 .when(!skill.description.is_empty(), |words| {
-                    words.child(note(skill.description.clone(), cx).line_clamp(DESCRIPTION_LINES))
+                    words.child(
+                        note(skill.description.clone(), cx)
+                            .line_clamp(DESCRIPTION_LINES)
+                            .text_ellipsis(),
+                    )
                 })
                 .children(lives),
         )
@@ -249,7 +253,11 @@ fn own_row(skill: &HarnessSkill, home: Option<&Path>, cx: &App) -> AnyElement {
                 .description
                 .clone()
                 .filter(|description| !description.is_empty())
-                .map(|description| note(description, cx).line_clamp(DESCRIPTION_LINES)),
+                .map(|description| {
+                    note(description, cx)
+                        .line_clamp(DESCRIPTION_LINES)
+                        .text_ellipsis()
+                }),
         )
         .into_any_element()
 }

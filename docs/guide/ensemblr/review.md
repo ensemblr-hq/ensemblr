@@ -163,9 +163,9 @@ A thread's buttons depend on who wrote it:
 
 A resolved thread collapses to one line. Yours or an agent's says **Resolved by** whoever resolved it and has **Reopen**; a forge thread says **Resolved**. A comment whose line has moved out from under it is marked **Outdated**. Ensemblr relocates a comment when the file changes around it.
 
-A forge thread's right-click menu in a diff has **Add to Chat** and **Open on Forge**.
+A forge thread's right-click menu in a diff has **Add to Chat** and **Open on GitHub** or **Open on GitLab**.
 
-![A GitHub reviewer's thread on a diff with its menu: Add to Chat and Open on Forge](images/review-diff-thread-menu.png)
+![A GitHub reviewer's thread on a diff with its menu: Add to Chat and Open on GitHub](images/review-diff-thread-menu.png)
 
 **Reply** opens a dialog that quotes the comment. **Delete** asks first, since the replies go with the comment.
 

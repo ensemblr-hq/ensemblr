@@ -358,6 +358,13 @@ automations-history-runs-failed = Δεν ήταν δυνατή η ανάγνωσ
 automations-history-try-again = Επανάληψη
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Οι εκτελέσεις εμφανίζονται εδώ μόλις αποθηκευτεί ο αυτοματισμός.
+# A Run's state, in the tag beside its title in the Run history.
+automations-run-state-running = Εκτελείται
+automations-run-state-awaiting-approval = Αναμονή έγκρισης
+automations-run-state-awaiting-answer = Αναμονή απάντησης
+automations-run-state-completed = Ολοκληρώθηκε
+automations-run-state-failed = Απέτυχε
+automations-run-state-interrupted = Διακόπηκε
 
 # A schedule that runs every few minutes, all day. $step is the number of minutes.
 automations-words-minutes = { $step ->

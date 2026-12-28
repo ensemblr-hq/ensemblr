@@ -15,7 +15,7 @@ moving-checking = 移動できるものを { $machine } とこのコンピュー
 # The check itself failed.
 moving-check-failed = このワークスペースをチェックできませんでした。
 # What stays behind.
-moving-stays = ターミナル、実行中のプロセス、gitignore されたファイルはここに残ります。
+moving-stays = 開いているターミナルは閉じます。git が無視するファイルは移動されず、このコンピュータから削除されます。ただし .context は移動し、「コピーするファイル」の対象はここのアーカイブに残ります。
 # The confirm button.
 moving-confirm = { $machine } に移動
 # The confirm button before a target is checked.

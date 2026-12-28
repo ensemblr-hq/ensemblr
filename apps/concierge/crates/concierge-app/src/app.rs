@@ -101,7 +101,8 @@ struct Startup {
     quick_panel: Option<Received>,
     /// What the launch shares, or `--share-selection`.
     share: Option<Received>,
-    /// Why the AppImage couldn't install itself, for the Main window.
+    /// Why the AppImage couldn't install itself, worded by
+    /// [`install_notice`] for the Main window.
     /// Always `None` on macOS.
     install_problem: Option<String>,
 }
@@ -208,6 +209,16 @@ pub(crate) fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The notice for an AppImage that couldn't install itself, in the language
+/// on screen, so call it once [`crate::language::start`] ran. `reason` says
+/// why the install failed. Returns the notice.
+pub(crate) fn install_notice(reason: &str) -> String {
+    crate::words::tr_with(
+        "app-couldnt-set-up-start-at-login",
+        &[("reason", reason.into())],
+    )
+}
+
 /// Starts the app in `cx`: its globals, menus, tray, windows and services.
 /// `io` runs the client, `startup` says what to open, `commands` brings what
 /// later launches ask for and `opened` what macOS has the app open. macOS says
@@ -263,8 +274,8 @@ fn start(
         app.keep_prompts_in(automation::prompts_directory());
         app.set_single_instance(single_instance, cx);
         app.set_hotkey_requests(hotkey_requests);
-        if let Some(problem) = startup.install_problem.take() {
-            app.report(problem, cx);
+        if let Some(reason) = startup.install_problem.take() {
+            app.report(install_notice(&reason), cx);
         }
         app.supervise(Supervisor::system(), cx);
         app.connect(cx);
@@ -958,27 +969,4 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::{self, Read};
-
-    use super::{MAX_STDIN_SHARE, read_share_json};
-
-    #[test]
-    fn a_share_on_stdin_over_the_cap_is_called_too_large() {
-        let over = io::repeat(b' ').take(MAX_STDIN_SHARE + 1);
-        assert_eq!(
-            read_share_json(over),
-            Err("the Share on stdin is larger than 4 MiB".to_owned())
-        );
-    }
-
-    #[test]
-    fn a_share_on_stdin_at_the_cap_is_parsed() {
-        let padding = usize::try_from(MAX_STDIN_SHARE).unwrap() - 2;
-        let at_cap = format!("{{}}{}", " ".repeat(padding));
-        assert_eq!(
-            read_share_json(at_cap.as_bytes()),
-            Ok(serde_json::json!({}))
-        );
-    }
-}
+mod tests;

@@ -5,8 +5,8 @@
 //! The directories a pass works in are often ones an agent can write in,
 //! so a file it reads is opened without following a link, and a file it
 //! makes is new, under a name with random digits, readable by the user
-//! alone. Each app names its temporary files with a prefix of its own
-//! (`.concierge-sync.`, `.ensemblr-sync.`), so neither sweeps the other's.
+//! alone. The caller names its temporary files with a prefix
+//! (`.concierge-sync.`), so that it sweeps only its own.
 
 use std::fs::{self, DirBuilder, File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom, Write};

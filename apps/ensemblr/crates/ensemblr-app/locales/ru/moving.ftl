@@ -15,7 +15,7 @@ moving-checking = Проверяем в обеих системах, что мо
 # The check itself failed.
 moving-check-failed = Не удалось проверить это рабочее пространство.
 # What stays behind.
-moving-stays = Терминалы, запущенные процессы и файлы из gitignore остаются здесь.
+moving-stays = Открытые терминалы закроются. Файлы, которые git игнорирует, не переносятся и удаляются на этом компьютере, кроме .context, который переносится, и тех, что подпадают под «Файлы для копирования»: они останутся здесь в архиве.
 # The confirm button.
 moving-confirm = Перенести в { $machine }
 # The confirm button before a target is checked.

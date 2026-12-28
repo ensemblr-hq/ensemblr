@@ -672,6 +672,79 @@ async fn messages_sent_while_claude_starts_are_all_answered() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_refused_resume_fails_the_task_with_claude_codes_reason() {
+    let scenario = format!("{HANDSHAKE}{REPLY}");
+    let mut harness = Harness::with(&Fake {
+        scenario: &scenario,
+        other_account: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    drop(subscription);
+
+    harness.stop().await;
+    harness.restart();
+    let client = harness.client().await;
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "second", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    let Some(Update::TurnFinished {
+        outcome: TurnOutcome::Failed { message },
+    }) = updates.last()
+    else {
+        panic!("{updates:?}");
+    };
+    assert!(
+        message.contains("Failed to resume session: This session was started with another account"),
+        "{message}"
+    );
+    assert!(!message.contains("the other way"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_refused_after_a_taken_id_is_the_only_reason_shown() {
+    let harness = Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        other_account: true,
+        id_in_use: true,
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+
+    client
+        .send_message(task.id, "first", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    let Some(Update::TurnFinished {
+        outcome: TurnOutcome::Failed { message },
+    }) = updates.last()
+    else {
+        panic!("{updates:?}");
+    };
+    assert!(
+        message.contains("Failed to resume session: This session was started with another account"),
+        "{message}"
+    );
+    assert!(!message.contains("the other way"), "{message}");
+    assert!(!message.contains("already in use"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_session_claude_cannot_resume_starts_over_under_the_same_id() {
     let scenario = format!("{HANDSHAKE}{REPLY}");
     let mut harness = Harness::with(&Fake {

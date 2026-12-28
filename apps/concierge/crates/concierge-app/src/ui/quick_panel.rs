@@ -91,9 +91,6 @@ const AROUND_ABOVE: f32 = 2. * 1. + 2. * 12.;
 /// composer, so the answer still fits under it on screen.
 const BOX_SHARE: f32 = 0.25;
 
-/// The display's height when it isn't known.
-const DISPLAY_FALLBACK: f32 = 900.;
-
 /// The lines the box starts with, before it measures the display.
 const START_ROWS: usize = 8;
 
@@ -412,9 +409,7 @@ impl QuickPanel {
     /// Lets the box grow to [`BOX_SHARE`] of the display it floats
     /// on, then scroll inside; it shrinks back with its text.
     fn fit_rows(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
-        let display = window.display(cx).map_or(DISPLAY_FALLBACK, |display| {
-            f32::from(display.bounds().size.height)
-        });
+        let display = f32::from(overlay::display_height(window, cx));
         let rows = grow_rows(display * BOX_SHARE, f32::from(window.line_height()));
         self.max_rows.set(rows, &self.composer, cx);
     }

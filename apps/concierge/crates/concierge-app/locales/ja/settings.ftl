@@ -700,6 +700,9 @@ settings-connectors-technical = 技術的な詳細
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = 前回の接続時、ツールは提供されませんでした。
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = 接続するとツールが表示されます。
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = ツール · { $count }
 
@@ -784,11 +787,17 @@ settings-hotkeys-change-in-desktop = デスクトップのキーボード設定�
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = 別のアプリがすでにこのキーを使っています。クイックパネルは、引き続きメニューバーのアイコンから開けます。
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = 別のアプリがすでにこのキーを使っています。
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = グローバルショートカット
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = これらのキーはデスクトップが管理します。Concierge の実行中は、どのアプリからでも使えます。
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = これらのキーは Concierge が設定します。実行中は、どのアプリからでも使えます。
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = メッセージの送信キー

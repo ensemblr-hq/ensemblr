@@ -7,7 +7,8 @@
 use std::path::Path;
 
 use ensemblr_ui::source_scan::{
-    OFF_THE_RAMP, STATE_GLYPHS, calls_in, code_of, off_scale_helpers, rust_files,
+    OFF_THE_RAMP, STATE_GLYPHS, calls_in, clamps_without_ellipsis, code_of, off_scale_helpers,
+    rust_files,
 };
 
 /// Ensemblr's views, each with its source before its own tests.
@@ -187,45 +188,16 @@ fn the_scan_finds_a_size_and_a_gap_off_their_scales() {
     );
 }
 
-/// Each `.line_clamp(..)` in `code` whose chain has no `.text_ellipsis()`
-/// before its next child: the text would stop mid-word.
-fn clamps_without_ellipsis(code: &str) -> Vec<usize> {
-    code.match_indices(".line_clamp(")
-        .filter(|(at, _)| {
-            let rest = &code[*at..];
-            let chain = rest
-                .find(".child(")
-                .or_else(|| rest.find(';'))
-                .map_or(rest, |end| &rest[..end]);
-            !chain.contains(".text_ellipsis()")
-        })
-        .map(|(at, _)| code[..at].lines().count())
-        .collect()
-}
-
 #[test]
 fn every_clamped_text_ends_with_an_ellipsis() {
     let misses: Vec<String> = views()
         .into_iter()
-        .flat_map(|(file, code)| {
-            clamps_without_ellipsis(&code)
-                .into_iter()
-                .map(move |line| format!("{file}:{line}"))
-        })
+        .flat_map(|(file, code)| clamps_without_ellipsis(&file, &code))
         .collect();
     assert!(
         misses.is_empty(),
         "clamped text that stops mid-word; add .text_ellipsis():\n{}",
         misses.join("\n")
-    );
-}
-
-#[test]
-fn the_scan_finds_a_clamp_without_its_ellipsis() {
-    assert_eq!(clamps_without_ellipsis("div().line_clamp(2).child(t)"), [1]);
-    assert_eq!(
-        clamps_without_ellipsis("div().line_clamp(2).text_ellipsis().child(t)"),
-        Vec::<usize>::new()
     );
 }
 

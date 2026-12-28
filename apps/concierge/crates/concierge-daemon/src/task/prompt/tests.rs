@@ -576,3 +576,50 @@ fn every_task_is_told_how_a_chart_block_draws_a_chart() {
         );
     }
 }
+
+#[test]
+fn each_harness_is_told_what_its_level_reaches() {
+    let reach = [
+        (
+            AccessLevel::Sandboxed,
+            "The Task reaches files only in the Scratch and, in a Project, that Project's own \
+             directory and Memory. Running commands isn't part of this level. Web search works only where \
+             the model's provider runs it. Opening a page from this computer fails because of \
+             the sandbox. That doesn't mean the site is down.",
+        ),
+        (
+            AccessLevel::FolderAccess,
+            "A contained shell, the Task's Folders, and the network through an allowlist.",
+        ),
+        (
+            AccessLevel::HomeAccess,
+            "The home directory except secrets, a contained shell, and open network.",
+        ),
+        (
+            AccessLevel::FullAccess,
+            "It acts as the user, with no containment.",
+        ),
+    ];
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        for (level, sentence) in reach {
+            let task = task(1, level).with_harness(harness);
+            let prompt = system_prompt(&task, None, scratch(), client());
+            assert!(prompt.contains(sentence), "{harness:?} {level:?}: {prompt}");
+        }
+    }
+}
+
+#[test]
+fn a_task_on_another_harness_is_not_told_it_has_the_browser() {
+    for harness in [Harness::Codex, Harness::Pi] {
+        let held = task(1, AccessLevel::FullAccess)
+            .with_grant(Grant::BrowserControl)
+            .unwrap()
+            .with_harness(harness);
+
+        let prompt = system_prompt(&held, None, scratch(), client());
+
+        assert!(prompt.contains("- Grants: none"), "{harness}: {prompt}");
+        assert!(!prompt.contains("logged-in browser"), "{harness}: {prompt}");
+    }
+}

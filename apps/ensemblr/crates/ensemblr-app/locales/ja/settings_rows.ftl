@@ -37,7 +37,7 @@ settings-rows-pane-experimental = 開発中の機能。
 settings-rows-pane-repo-environment = このプロジェクトの変数（共有分と自分用）。
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = このプロジェクトのエージェントが受け取るシークレット。
+settings-rows-pane-repo-secrets = このプロジェクトのターミナル、スクリプト、計算キューのジョブが受け取るシークレット。
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = このリポジトリに属する Linear と Kaneo の課題を選びます。ボードのバックログと「新規ワークスペース」には、それだけが表示されます。
@@ -388,8 +388,8 @@ settings-rows-environment-bad-name = 名前に使えるのは英字、数字、�
 # A name already in the list.
 settings-rows-environment-already-set = その変数はすでに設定されています。値は、その変数の行で変更してください。
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = シークレットのようです。シークレットは config.json ではなくキーリングに保存します。キーリングが使えるようになったら追加できます。
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = シークレットのようです。シークレットは config.json に保存できません。プロジェクトの設定の「シークレット」で、「シークレット行」に追加してください。
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = その変数は、Ensemblr がすべてのワークスペースで設定します。

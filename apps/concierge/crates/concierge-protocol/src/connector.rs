@@ -145,9 +145,10 @@ pub struct ConnectorChangeSpec {
 
 /// Changes what `scope` says about Connectors (ADR 0056). With
 /// `replace`, everything it said before goes first, so `changes` is all
-/// it says afterwards. A change for a Task stops its `claude`, winding
-/// down a turn in progress, and the next message starts it again with
-/// the new Connectors, as a Grant change does; a change to the
+/// it says afterwards. For a Task, a change that only opens Connectors up
+/// waits for the turn to end, and any other change stops its agent at
+/// once. The next message starts the agent again with the new
+/// Connectors. A change to the
 /// defaults, a Project or an Automation applies from the next time a
 /// Task's `claude` starts. A name that can't be a Connector's fails
 /// with [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest),

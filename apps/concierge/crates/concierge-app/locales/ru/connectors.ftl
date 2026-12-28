@@ -28,7 +28,7 @@ connectors-unsupported = Фоновая служба Concierge старше эт
 connectors-others = Остальные коннекторы
 
 # The Task's Connectors popover, under the list. $agent is Claude Code or Codex.
-connectors-task-note = При смене любого из них { $agent } останавливается в этой задаче; ваше следующее сообщение запустит его снова с новыми настройками.
+connectors-task-note = Расширение доступа к коннекторам ждёт окончания хода, а любое другое изменение сразу останавливает { $agent } в этой задаче. Ваше следующее сообщение запустит его снова.
 
 # The Automation editor's Connectors section.
 connectors-automation-line = Что получает каждый запуск. Выключите остальные коннекторы, чтобы ограничить запуск нужными.

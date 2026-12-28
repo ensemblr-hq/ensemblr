@@ -39,10 +39,9 @@ The approval card's shape: `attention_card` (`rounded_xl`, border, surface,
   while the tab's summary hasn't arrived.
 - Line 2: why Ensemblr asks, in 14 secondary. Each kind has one sentence: a
   control write under Approval required, a peer, a frontier model (it costs
-  more, and an approval lasts for the Workspace until Ensemblr restarts), a
-  settings change.
+  more, and an approval lasts for the Workspace until Ensemblr restarts).
 - What the call names, on the sunken step, when there is something to
-  name. A peer's title and the settings sections are in the text face. An
+  name. A peer's title is in the text face. An
   op the app has no words for is in mono, because it is a code.
 - Footer: the tab it came from in 12 secondary on the left, then Decline
   (outline) and Approve (the one primary), right-aligned, small.
@@ -81,8 +80,7 @@ The `design-taste-frontend` app-screen rules, applied by eye to the
 snapshots; its HTML inspector can't run on a GPUI view. What it found and
 what changed:
 
-1. Monospace on prose. The first renders set a peer's title and the
-   settings sections in mono, which reads as code; mono is for IDs and code
+1. Monospace on prose. The first renders set a peer's title in mono, which reads as code; mono is for IDs and code
    only. Prose is in the text face now, and mono stays for an op the app
    can't name.
 2. "Asked from Review the diff" ran the tab's title into the sentence. The
@@ -106,7 +104,7 @@ design language measured.
 ## Scenes
 
 `confirm-control-write`, `confirm-peer`, `confirm-frontier`,
-`confirm-settings-two` (two waiting), `confirm-terminal` (a Workspace's
+`confirm-terminal` (a Workspace's
 terminal asks) and `confirm-other-tab` (another tab's confirmation over the
 tab in front), each at the five sizes, light and dark, Linux and Mac
 chrome. Each renders twice the same.

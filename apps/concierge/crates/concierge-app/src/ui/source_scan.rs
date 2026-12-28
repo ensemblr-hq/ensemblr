@@ -174,6 +174,21 @@ fn every_icon_is_set_at_a_size_for_its_context() {
 }
 
 #[test]
+fn every_clamped_text_ends_with_an_ellipsis() {
+    let misses: Vec<String> = views()
+        .iter()
+        .flat_map(|(file, source)| {
+            ensemblr_ui::source_scan::clamps_without_ellipsis(&file.display().to_string(), source)
+        })
+        .collect();
+    assert!(
+        misses.is_empty(),
+        "clamped text that stops mid-word; add .text_ellipsis():\n{}",
+        misses.join("\n")
+    );
+}
+
+#[test]
 fn no_view_frames_a_scroller() {
     let misses: Vec<String> = views()
         .iter()

@@ -474,9 +474,10 @@ pub enum Request {
         #[serde(with = "wire::approval_mode")]
         approval_mode: ApprovalMode,
     },
-    /// Changes a Task's Access level. Its `claude` stops, winding down a
-    /// turn in progress, and the next message starts it again at the new
-    /// level, resuming the same Claude Code session.
+    /// Changes a Task's Access level. A lower level stops its agent at once,
+    /// winding down a turn in progress; a higher one waits for the turn to
+    /// end. The next message starts the agent again at the new level,
+    /// resuming the same session.
     SetAccessLevel {
         /// The Task.
         #[serde(with = "wire::id")]
@@ -485,11 +486,12 @@ pub enum Request {
         #[serde(with = "wire::access_level")]
         access: AccessLevel,
     },
-    /// Switches a Grant on or off for a Task. Like an Access level change,
-    /// its `claude` stops, winding down a turn in progress, and the next
-    /// message starts it again with the new Grants. Switching on a Grant the
-    /// Task's Access level doesn't permit fails with
-    /// [`FailureKind::GrantNeedsHigherAccess`].
+    /// Switches a Grant on or off for a Task. Switching one off stops its
+    /// agent at once; switching one on waits for the turn to end. The next
+    /// message starts the agent again with the new Grants. Switching on a
+    /// Grant the Task's Access level doesn't permit fails with
+    /// [`FailureKind::GrantNeedsHigherAccess`], and one its Harness can't use
+    /// with [`FailureKind::InvalidRequest`].
     SetGrant {
         /// The Task.
         #[serde(with = "wire::id")]

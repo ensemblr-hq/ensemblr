@@ -5,10 +5,8 @@
 
 use ensemblr_client::{ConfirmationKind, ControlFailure};
 use ensemblr_core::HarnessId;
-use ensemblr_core::config::spec::SettingId;
 use ensemblr_lang::Msg;
 
-use crate::strings::control_calls::SETTINGS_GROUPS;
 use crate::strings::sidebar::harness;
 use crate::strings::{msg, tr, tr_with};
 
@@ -55,9 +53,6 @@ pub(crate) fn title(asker: Asker, kind: &ConfirmationKind) -> String {
             "control-title-frontier",
             &[("who", who.into()), ("model", model.as_str().into())],
         ),
-        ConfirmationKind::AppSettings { .. } => {
-            tr_with("control-title-settings", &[("who", who.into())])
-        }
     }
 }
 
@@ -67,74 +62,23 @@ pub(crate) fn why(kind: &ConfirmationKind) -> &'static str {
         ConfirmationKind::ControlWrite { .. } => tr("control-why-write"),
         ConfirmationKind::Peer { .. } => tr("control-why-peer"),
         ConfirmationKind::Frontier { .. } => tr("control-why-frontier"),
-        ConfirmationKind::AppSettings { .. } => tr("control-why-settings"),
     }
 }
 
 /// What the call names, shown on the sunken step under the reason, if
-/// anything: a peer's title, the settings sections, an op this module has
+/// anything: a peer's title, an op this module has
 /// no words for (in mono: it is a code).
 pub(crate) fn detail(kind: &ConfirmationKind) -> Option<String> {
     match kind {
         ConfirmationKind::ControlWrite { op } if !known(op) => Some(op.clone()),
         ConfirmationKind::ControlWrite { .. } | ConfirmationKind::Frontier { .. } => None,
         ConfirmationKind::Peer { title } => title.clone(),
-        ConfirmationKind::AppSettings { changes, .. } if !changes.is_empty() => None,
-        ConfirmationKind::AppSettings { sections, .. } => Some(
-            sections
-                .iter()
-                .map(|section| section_name(section))
-                .collect::<Vec<_>>()
-                .join(", "),
-        ),
     }
 }
 
 /// The line that says which tab asked, when it isn't the one in front.
 pub(crate) fn from_tab(tab: &str) -> String {
     tr_with("control-from-tab", &[("tab", tab.into())])
-}
-
-/// Each setting a settings change sets, as Settings names it, and the value
-/// it would take: one row each on the card.
-pub(crate) fn setting_changes(kind: &ConfirmationKind) -> Vec<(String, String)> {
-    let ConfirmationKind::AppSettings { changes, .. } = kind else {
-        return Vec::new();
-    };
-    changes
-        .iter()
-        .map(|change| {
-            let id = SettingId::from_key(&change.key);
-            let label = id.map_or_else(
-                || change.key.clone(),
-                |id| crate::strings::settings_rows::label(id).to_owned(),
-            );
-            (label, setting_value(id, change.value.as_ref()))
-        })
-        .collect()
-}
-
-/// A setting's new value in words: a choice by its name, a switch On or
-/// Off, `None` its default.
-fn setting_value(id: Option<SettingId>, value: Option<&serde_json::Value>) -> String {
-    match value {
-        None => tr("control-value-default").to_owned(),
-        Some(serde_json::Value::Bool(on)) => if *on {
-            tr("control-value-on")
-        } else {
-            tr("control-value-off")
-        }
-        .to_owned(),
-        Some(serde_json::Value::String(text)) => {
-            let named = id.map_or("", |id| crate::strings::settings_rows::option(id, text));
-            if named.is_empty() {
-                text.clone()
-            } else {
-                named.to_owned()
-            }
-        }
-        Some(other) => other.to_string(),
-    }
 }
 
 /// What an action reaches, where the card can say it: a merge's branch
@@ -162,13 +106,6 @@ pub(crate) fn approve(kind: &ConfirmationKind) -> String {
         ConfirmationKind::ControlWrite { op } if op == "mergePullRequest" => {
             tr("control-approve-merge").to_owned()
         }
-        ConfirmationKind::AppSettings { changes, .. } if changes.len() == 1 => {
-            tr("control-approve-change-setting").to_owned()
-        }
-        ConfirmationKind::AppSettings { changes, .. } if changes.len() > 1 => tr_with(
-            "control-approve-change-settings",
-            &[("count", changes.len().into())],
-        ),
         _ => APPROVE.to_string(),
     }
 }
@@ -246,14 +183,6 @@ fn known(op: &str) -> bool {
     ACTIONS.iter().any(|(name, _)| *name == op)
 }
 
-/// A settings section, as Settings names it; an unknown one by its key.
-fn section_name(section: &str) -> &str {
-    SETTINGS_GROUPS
-        .iter()
-        .find(|(name, _)| *name == section)
-        .map_or(section, |(_, label)| label.get())
-}
-
 #[cfg(test)]
 mod tests {
     use ensemblr_client::ConfirmationKind;
@@ -279,34 +208,6 @@ mod tests {
             "An agent in a terminal wants to change something in this Workspace"
         );
         assert_eq!(detail(&unknown).as_deref(), Some("somethingNew"));
-        let settings = ConfirmationKind::AppSettings {
-            sections: vec!["models".to_owned(), "git".to_owned()],
-            changes: Vec::new(),
-        };
-        assert_eq!(detail(&settings).as_deref(), Some("Models, Git"));
-    }
-
-    #[test]
-    fn a_settings_change_names_each_setting_and_its_new_value() {
-        use ensemblr_client::SettingChange;
-        let kind = ConfirmationKind::AppSettings {
-            sections: vec!["git".to_owned()],
-            changes: vec![
-                SettingChange {
-                    key: "app.git.deleteLocalBranchOnArchive".to_owned(),
-                    value: Some(serde_json::Value::Bool(false)),
-                },
-                SettingChange {
-                    key: "app.made.up".to_owned(),
-                    value: None,
-                },
-            ],
-        };
-        assert_eq!(detail(&kind), None);
-        let rows = super::setting_changes(&kind);
-        assert_eq!(rows[0].1, "Off");
-        assert_eq!(rows[1], ("app.made.up".to_owned(), "Default".to_owned()));
-        assert_eq!(super::approve(&kind), "Change 2 settings");
     }
 
     #[test]

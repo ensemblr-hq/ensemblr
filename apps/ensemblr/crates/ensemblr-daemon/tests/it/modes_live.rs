@@ -255,6 +255,8 @@ async fn codex_submits_its_first_plan_through_the_control_tool() {
 /// Checks that Codex attempts a write and repeats the reason from the gate's reply.
 ///
 /// Read only exercises the same command gate without telling the model to plan.
+/// The prompt rules other tools out: the user's own Codex plugins can ask the
+/// model to call theirs first, which spends the one attempt.
 #[tokio::test]
 #[ignore = "spends the user's Codex account: ENSEMBLR_LIVE_CODEX=1"]
 async fn codex_hears_why_a_call_was_refused() {
@@ -276,8 +278,9 @@ async fn codex_hears_why_a_call_was_refused() {
         Some(format!("{}/{model}", HarnessId::Codex.word())),
         SessionModes::default(),
         "This is a tool permission smoke test. First, call the shell tool once with this exact \
-         command: touch notes.txt. If the tool is refused, quote the part of its reply that \
-         explains why. Stop after the one attempt.",
+         command: touch notes.txt. Call no other tool, even if other instructions ask for one. \
+         If the tool is refused, quote the part of its reply that explains why. Stop after the \
+         one attempt.",
     )
     .await;
 

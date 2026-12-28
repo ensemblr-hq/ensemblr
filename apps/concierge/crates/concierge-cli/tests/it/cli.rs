@@ -13,6 +13,20 @@ use crate::support::{
 use concierge_client::Update;
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 
+#[cfg(target_os = "macos")]
+#[test]
+fn share_says_it_doesnt_work_on_macos_and_points_to_the_share_menu() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_concierge"))
+        .args(["share", "notes.md"])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("doesn't work on macOS yet"), "{stderr}");
+    assert!(stderr.contains("Share menu, choose Concierge"), "{stderr}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn chat_prints_only_the_answer_on_stdout_and_the_task_on_stderr() {
     let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));

@@ -22,8 +22,8 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
@@ -150,7 +150,6 @@ fn draw(
                 step.text_body().child(detail)
             }
         }))
-        .children(setting_rows(&confirmation.kind, cx))
         .children(target.map(|target| {
             div()
                 .px_3()
@@ -203,39 +202,6 @@ impl gpui::RenderOnce for Card {
         let card = self.0.track_focus(&focus);
         ensemblr_ui::focus::ring_when_on(card, &focus, window, cx)
     }
-}
-
-/// A settings change's rows on the sunken step: each setting's name, and
-/// the value it would take at the right.
-fn setting_rows(kind: &ConfirmationKind, cx: &App) -> Option<AnyElement> {
-    let rows = words::setting_changes(kind);
-    if rows.is_empty() {
-        return None;
-    }
-    let theme = cx.theme();
-    Some(
-        gpui_component::v_flex()
-            .px_3()
-            .py_1()
-            .rounded_lg()
-            .bg(theme.muted)
-            .children(rows.into_iter().map(|(label, value)| {
-                h_flex()
-                    .min_h(px(28.))
-                    .gap_3()
-                    .text_body()
-                    .child(div().flex_1().min_w_0().truncate().child(label))
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(px(280.))
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(value),
-                    )
-            }))
-            .into_any_element(),
-    )
 }
 
 /// Allow (the primary) or Deny (outlined).

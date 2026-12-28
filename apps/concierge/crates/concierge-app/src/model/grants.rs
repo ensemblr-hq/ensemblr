@@ -142,8 +142,33 @@ pub(crate) fn hold_back_grants(items: Vec<GrantItem>) -> Vec<GrantItem> {
         .collect()
 }
 
-/// What `grant` lets the agent of `harness` do.
+/// `items` for a Task on `harness`: a Grant it can't use says why and can't
+/// be switched on. One that is on, from before that rule, still can be
+/// switched off. Settings and the Automation editor don't go through here,
+/// because the Harness they stand for can change later.
+pub(crate) fn bar_by_harness(items: Vec<GrantItem>, harness: Harness) -> Vec<GrantItem> {
+    items
+        .into_iter()
+        .map(|item| {
+            if item.grant.works_on(harness) {
+                item
+            } else {
+                GrantItem {
+                    enabled: item.on,
+                    note: describe_grant(item.grant, harness),
+                    ..item
+                }
+            }
+        })
+        .collect()
+}
+
+/// What `grant` lets the agent of `harness` do, or what it needs where that
+/// agent can't use it.
 pub(crate) fn describe_grant(grant: Grant, harness: Harness) -> String {
+    if !grant.works_on(harness) {
+        return tr("access-grant-needs-claude-code").into();
+    }
     let agent = harness.agent();
     let args = [("agent", agent.into())];
     match grant {
@@ -349,7 +374,9 @@ mod tests {
     use concierge_client::{GrantAvailability, GrantStatus};
     use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness};
 
-    use super::{GrantStatuses, access_items, grant_items, grants_label};
+    use super::{
+        GrantStatuses, access_items, bar_by_harness, grant_items, grants_label, hold_back_grants,
+    };
 
     fn available() -> GrantStatuses {
         GrantStatuses::new(
@@ -425,6 +452,53 @@ mod tests {
         );
 
         assert!(items.iter().all(|item| item.enabled));
+    }
+
+    #[test]
+    fn browser_control_in_a_codex_or_pi_task_is_greyed_out_and_needs_claude_code() {
+        for harness in [Harness::Codex, Harness::Pi] {
+            for level in super::LEVELS {
+                let items = bar_by_harness(
+                    grant_items(level, &[], &GrantStatuses::default(), harness),
+                    harness,
+                );
+
+                let browser = item(&items, Grant::BrowserControl);
+                assert!(!browser.enabled, "{harness} {level}");
+                assert_eq!(browser.note, "Needs Claude Code.", "{harness} {level}");
+                assert_eq!(
+                    item(&items, Grant::ComputerUse).enabled,
+                    level == AccessLevel::FullAccess
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_codex_task_that_already_holds_browser_control_can_switch_it_off() {
+        let held = [Grant::BrowserControl];
+        let items = bar_by_harness(
+            hold_back_grants(grant_items(
+                AccessLevel::FullAccess,
+                &held,
+                &available(),
+                Harness::Codex,
+            )),
+            Harness::Codex,
+        );
+
+        let browser = item(&items, Grant::BrowserControl);
+        assert!(browser.on && browser.enabled);
+        assert_eq!(browser.note, "Needs Claude Code.");
+    }
+
+    #[test]
+    fn a_default_for_new_tasks_stays_offered_and_says_what_it_needs() {
+        let items = grant_items(AccessLevel::FullAccess, &[], &available(), Harness::Codex);
+
+        let browser = item(&items, Grant::BrowserControl);
+        assert!(browser.enabled);
+        assert_eq!(browser.note, "Needs Claude Code.");
     }
 
     #[test]
@@ -521,7 +595,7 @@ mod tests {
 
     #[test]
     fn during_a_session_only_what_narrows_a_task_can_be_chosen() {
-        let grants = super::hold_back_grants(grant_items(
+        let grants = hold_back_grants(grant_items(
             AccessLevel::FullAccess,
             &[Grant::BrowserControl],
             &available(),

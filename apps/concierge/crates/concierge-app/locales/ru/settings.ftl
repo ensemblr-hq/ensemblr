@@ -723,6 +723,9 @@ settings-connectors-technical = Технические подробности
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = При последнем подключении он не предложил инструментов.
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = Инструменты появятся, когда он подключится.
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = Инструменты · { $count }
 
@@ -807,11 +810,17 @@ settings-hotkeys-change-in-desktop = Измените это в настройк
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = Эти клавиши уже использует другое приложение. Быструю панель по-прежнему можно открыть из значка в строке меню.
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = Эти клавиши уже использует другое приложение.
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = Глобальные сочетания
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = Эти клавиши принадлежат вашему рабочему столу. Они работают из любого приложения, пока работает Concierge.
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = Эти клавиши назначает Concierge. Они работают из любого приложения, пока он запущен.
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = Отправлять сообщения клавишей

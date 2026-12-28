@@ -31,6 +31,10 @@ use gpui::{
 use crate::app::APP_ID;
 use crate::ui::window_frame;
 
+/// The display height an overlay takes while the platform hasn't said which
+/// display it is on.
+const DISPLAY_FALLBACK: f32 = 900.;
+
 /// The name GPUI gives the Wayland backend.
 #[cfg(target_os = "linux")]
 const WAYLAND: &str = "Wayland";
@@ -156,6 +160,14 @@ pub(crate) fn resize(
         return;
     }
     window.resize(size);
+}
+
+/// How tall the display `window` is on, or a common height while the
+/// platform hasn't said.
+pub(crate) fn display_height(window: &Window, cx: &App) -> Pixels {
+    window
+        .display(cx)
+        .map_or(px(DISPLAY_FALLBACK), |display| display.bounds().size.height)
 }
 
 /// The display an overlay opens on: the one the pointer is on, on macOS,

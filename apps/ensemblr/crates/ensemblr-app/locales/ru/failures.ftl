@@ -14,6 +14,8 @@ failures-incompatible = Запущен демон другой версии. З�
 failures-agent-process = Агент запустил Ensemblr. Агенты обращаются к Ensemblr через его инструменты управления, а не через сокет.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr не смог запустить свой демон. Причина указана в его логе.
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr не смог подготовить отдельную копию своего AppImage в { $path }. ({ $reason })
 
 # Toast: the Harness refused a request.
 failures-refused = Харнесс отклонил запрос.

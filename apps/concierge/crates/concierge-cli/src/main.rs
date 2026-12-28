@@ -150,7 +150,8 @@ enum Command {
         /// Put it in a new Chat's Composer.
         #[arg(long)]
         new: bool,
-        /// Text to share. Text piped to stdin is shared too.
+        /// Text to share. Text piped to stdin is used only when neither --text
+        /// nor a file or link is given.
         #[arg(long, value_name = "TEXT")]
         text: Option<String>,
         /// Files to attach, or links to share.

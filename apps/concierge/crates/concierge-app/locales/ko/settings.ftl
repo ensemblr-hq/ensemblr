@@ -688,6 +688,9 @@ settings-connectors-technical = 기술 상세 정보
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = 마지막으로 연결했을 때 제공한 도구가 없어요.
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = 연결되면 도구가 표시돼요.
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = 도구 · { $count }개
 
@@ -772,11 +775,17 @@ settings-hotkeys-change-in-desktop = 데스크톱의 키보드 설정에서 바�
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = 다른 앱이 이 단축키를 이미 사용하고 있어요. 메뉴 막대 아이콘에서 빠른 패널을 열 수 있어요.
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = 다른 앱이 이 단축키를 이미 사용하고 있어요.
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = 전역 단축키
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = 데스크톱에서 관리하는 단축키예요. Concierge가 실행 중일 때 모든 앱에서 사용할 수 있어요.
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = Concierge가 설정하는 단축키예요. 실행 중일 때 모든 앱에서 사용할 수 있어요.
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = 메시지 보내기 키

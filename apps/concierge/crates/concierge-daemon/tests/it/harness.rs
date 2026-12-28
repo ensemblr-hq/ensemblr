@@ -16,10 +16,12 @@ use std::path::PathBuf;
 
 use crate::support::{Fake, HANDSHAKE, Harness, turn, turn_finished, updates_until};
 use concierge_client::{
-    Author, Client, ClientError, EntryKind, FailureKind, PermissionAnswer, TaskInfo, TriggerSpec,
-    TurnOutcome, Update,
+    Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
+    TaskInfo, TriggerSpec, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness};
+use concierge_core::{Access, AccessLevel, ApprovalMode, Grant, Harness as TaskHarness};
+use concierge_event::{Event, TaskActivity, TaskEvent};
+use concierge_store::Store;
 use ensemblr_pi::EXTENSION;
 
 fn harness() -> Harness {
@@ -676,4 +678,311 @@ async fn concierges_pi_extension_is_written_again_before_pi_starts_when_it_chang
 
     assert_eq!(outcome, TurnOutcome::Completed);
     assert_eq!(fs::read_to_string(&extension).unwrap(), EXTENSION);
+}
+
+/// What `task` holds now, as a client lists it.
+async fn held_grants(client: &Client, task: &TaskInfo) -> Vec<Grant> {
+    client
+        .list_tasks(false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|listed| listed.id == task.id)
+        .unwrap()
+        .grants
+}
+
+/// The Grants each Grant entry in the history of `task` says were switched on
+/// and off, newest first.
+async fn grant_switches(client: &Client, task: &TaskInfo) -> Vec<(Vec<Grant>, Vec<Grant>)> {
+    client
+        .history(task.id, None, 100)
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .filter_map(|entry| match entry.kind {
+            EntryKind::GrantsChanged {
+                switched_on,
+                switched_off,
+            } => Some((switched_on, switched_off)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Puts a first message for `task` from another Machine into the store of the
+/// daemon of `harness`, past the daemon: it is there, and still on its way to
+/// the Task.
+fn first_message_from_elsewhere(harness: &Harness, task: &TaskInfo) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut elsewhere = Store::open(directory.path().join("concierge.db")).unwrap();
+    elsewhere
+        .append(Event::from(TaskActivity::Message {
+            task: task.id,
+            author: concierge_event::Author::User,
+            text: "count the files".to_owned(),
+            attachments: Vec::new(),
+            mentions: Vec::new(),
+            subagent: None,
+        }))
+        .unwrap();
+    let events = elsewhere
+        .reader()
+        .unwrap()
+        .own_events_after(0, usize::MAX, usize::MAX)
+        .unwrap();
+    Store::open(harness.data().join("concierge.db"))
+        .unwrap()
+        .ingest(events)
+        .unwrap();
+}
+
+/// A daemon with Codex and a Codex Task that holds the Grants of `access`, as
+/// an older version could leave it. Answers the daemon, restarted on that
+/// store, and the Task.
+async fn codex_task_holding(access: Access) -> (Harness, TaskInfo) {
+    let mut harness = with_codex();
+    let task = codex_task(&harness.client().await).await;
+    harness.stop().await;
+    Store::open(harness.data().join("concierge.db"))
+        .unwrap()
+        .append(Event::Task(TaskEvent::AccessChanged {
+            task: task.id,
+            access,
+        }))
+        .unwrap();
+    harness.restart();
+    (harness, task)
+}
+
+/// Full access with both Grants switched on.
+fn every_grant() -> Access {
+    Grant::ALL
+        .into_iter()
+        .fold(Access::new(AccessLevel::FullAccess), |access, grant| {
+            access.with_grant(grant).unwrap()
+        })
+}
+
+/// Whether `error` is the daemon saying that Browser control needs Claude Code.
+fn needs_claude_code(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Daemon(failure)
+            if failure.kind == FailureKind::InvalidRequest
+                && failure.message.contains("Claude Code")
+    )
+}
+
+/// Creates a Task on `harness` at Full access with `grants`.
+async fn create_with(
+    client: &Client,
+    harness: TaskHarness,
+    grants: Option<Vec<Grant>>,
+) -> Result<TaskInfo, ClientError> {
+    client
+        .create_task_on(
+            Some(harness),
+            Some(AccessLevel::FullAccess),
+            Some(ApprovalMode::Ask),
+            None,
+            Vec::new(),
+            grants,
+        )
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_control_is_refused_for_a_codex_task_at_creation_and_later() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = codex_task(&client).await;
+
+    let switched = client
+        .set_grant(task.id, Grant::BrowserControl, true)
+        .await
+        .unwrap_err();
+    let created = create_with(
+        &client,
+        TaskHarness::Codex,
+        Some(vec![Grant::BrowserControl]),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(needs_claude_code(&switched), "{switched:?}");
+    assert!(needs_claude_code(&created), "{created:?}");
+    assert_eq!(held_grants(&client, &task).await, Vec::<Grant>::new());
+    assert_eq!(client.list_tasks(false).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_control_an_older_version_left_on_a_codex_task_only_switches_off() {
+    let access = Access::new(AccessLevel::FolderAccess)
+        .with_grant(Grant::BrowserControl)
+        .unwrap();
+    let (harness, task) = codex_task_holding(access).await;
+    let client = harness.client().await;
+    assert_eq!(held_grants(&client, &task).await, [Grant::BrowserControl]);
+
+    let refused = client
+        .set_grant(task.id, Grant::BrowserControl, true)
+        .await
+        .unwrap_err();
+    client
+        .set_grant(task.id, Grant::BrowserControl, false)
+        .await
+        .unwrap();
+
+    assert!(needs_claude_code(&refused), "{refused:?}");
+    assert_eq!(held_grants(&client, &task).await, Vec::<Grant>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_whose_grant_cannot_be_switched_off_leaves_the_task_where_it_was() {
+    let access = Access::new(AccessLevel::FolderAccess)
+        .with_grant(Grant::BrowserControl)
+        .unwrap();
+    let (harness, task) = codex_task_holding(access).await;
+    let client = harness.client().await;
+    rusqlite::Connection::open(harness.data().join("concierge.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_access BEFORE INSERT ON events
+             WHEN CAST(NEW.payload AS TEXT) LIKE '%access_changed%'
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    client
+        .set_harness(task.id, TaskHarness::ClaudeCode)
+        .await
+        .unwrap_err();
+
+    let listed = client.list_tasks(false).await.unwrap();
+    assert_eq!(listed[0].harness, TaskHarness::Codex);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_default_browser_control_is_left_off_a_codex_task_and_stays_the_default() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let mut defaults = client.new_task_defaults().await.unwrap().defaults;
+    defaults.access = AccessLevel::FullAccess;
+    defaults.grants = vec![Grant::BrowserControl];
+    client.set_new_task_defaults(defaults).await.unwrap();
+
+    let codex = create_with(&client, TaskHarness::Codex, None)
+        .await
+        .unwrap();
+    let claude = create_with(&client, TaskHarness::ClaudeCode, None)
+        .await
+        .unwrap();
+
+    assert_eq!(codex.grants, Vec::<Grant>::new());
+    assert_eq!(claude.grants, [Grant::BrowserControl]);
+    assert_eq!(
+        client.new_task_defaults().await.unwrap().defaults.grants,
+        [Grant::BrowserControl]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_moved_to_codex_and_back_has_lost_browser_control_and_its_history_says_so() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = create_with(&client, TaskHarness::ClaudeCode, Some(Grant::ALL.to_vec()))
+        .await
+        .unwrap();
+
+    client
+        .set_harness(task.id, TaskHarness::Codex)
+        .await
+        .unwrap();
+    let on_codex = held_grants(&client, &task).await;
+    client
+        .set_harness(task.id, TaskHarness::ClaudeCode)
+        .await
+        .unwrap();
+
+    assert_eq!(on_codex, [Grant::ComputerUse]);
+    assert_eq!(held_grants(&client, &task).await, [Grant::ComputerUse]);
+    let lost = (Vec::new(), vec![Grant::BrowserControl]);
+    assert_eq!(
+        grant_switches(&client, &task).await,
+        std::slice::from_ref(&lost)
+    );
+
+    client
+        .set_grant(task.id, Grant::BrowserControl, true)
+        .await
+        .unwrap();
+
+    let regained = (vec![Grant::BrowserControl], Vec::new());
+    assert_eq!(grant_switches(&client, &task).await, [regained, lost]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_codex_task_moved_to_claude_code_does_not_gain_browser_control() {
+    let (harness, task) = codex_task_holding(every_grant()).await;
+    let client = harness.client().await;
+
+    client
+        .set_harness(task.id, TaskHarness::ClaudeCode)
+        .await
+        .unwrap();
+
+    assert_eq!(held_grants(&client, &task).await, [Grant::ComputerUse]);
+    assert_eq!(
+        grant_switches(&client, &task).await.first(),
+        Some(&(Vec::new(), vec![Grant::BrowserControl]))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_that_lost_to_a_first_message_from_elsewhere_leaves_the_grants_alone() {
+    let harness = with_codex();
+    let client = harness.client().await;
+    let task = create_with(&client, TaskHarness::ClaudeCode, Some(Grant::ALL.to_vec()))
+        .await
+        .unwrap();
+    first_message_from_elsewhere(&harness, &task);
+
+    let refused = client
+        .set_harness(task.id, TaskHarness::Codex)
+        .await
+        .unwrap_err();
+
+    assert!(
+        refused.to_string().contains("stays on Claude Code"),
+        "{refused}"
+    );
+    assert_eq!(held_grants(&client, &task).await, Grant::ALL);
+    assert_eq!(grant_switches(&client, &task).await, Vec::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automations_run_on_codex_starts_without_browser_control() {
+    let harness = codex_only_ready();
+    let client = harness.client().await;
+    let spec = AutomationSpec {
+        grants: vec![Grant::BrowserControl],
+        ..automation("Receipts", TriggerSpec::TerminalCommand)
+    };
+    let automation = client.create_automation(spec).await.unwrap();
+
+    let run = started_run(&client, automation.id).await;
+
+    let started = client
+        .list_tasks(false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|task| task.id == run.task)
+        .unwrap();
+    assert_eq!(
+        (started.harness, started.grants),
+        (TaskHarness::Codex, Vec::new())
+    );
 }

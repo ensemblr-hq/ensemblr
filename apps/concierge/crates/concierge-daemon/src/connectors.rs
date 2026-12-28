@@ -7,8 +7,9 @@
 //! The catalog and the defaults are this Machine's, kept beside the log;
 //! what a Project, an Automation or a Task says is in the log and travels
 //! with it. A change to the defaults, a Project or an Automation applies
-//! from the next `claude` a Task starts; a change to a Task stops its
-//! `claude`, as a Grant change does, and the next message starts it again.
+//! from the next `claude` a Task starts. A change to a Task that only opens
+//! Connectors up waits for the turn to end; any other stops its `claude` at
+//! once, as ADR 0083 says.
 
 mod applies;
 mod fold;
@@ -512,9 +513,14 @@ pub(crate) fn changed(
     changes.iter().fold(start, ConnectorChoices::changed)
 }
 
-/// Changes what `scope` says about Connectors. A Task's own change goes
-/// through its actor, which stops its `claude`; the rest applies from the
-/// next `claude` a Task starts.
+/// Changes what `scope` says about Connectors: `specs` are the changes,
+/// and `replace` drops what the scope said before. A Task's own change goes
+/// through its actor in `registry`: a narrowing one stops its `claude` at
+/// once, and a widening one waits for the turn at work. The rest applies from
+/// the next `claude` a Task starts.
+///
+/// A change to a Project waits for a deletion of one, so that nothing lands
+/// in a Project while its deletion is recorded.
 ///
 /// # Errors
 ///
@@ -534,7 +540,6 @@ pub(crate) async fn set(
     }
     let shared = &registry.shared;
     let _writing = shared.connectors.lock().await;
-    // Nothing lands in a Project while its deletion is recorded.
     let _projects = shared.project_deletions.read().await;
     let current = shared
         .store

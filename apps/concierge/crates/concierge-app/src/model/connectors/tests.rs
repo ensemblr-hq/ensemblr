@@ -3,11 +3,13 @@ use concierge_client::{
     ConnectorsReport, Failure, FailureKind, NamedConnectorSetting,
 };
 use concierge_core::{ConnectorKind, ConnectorSetting};
+use ensemblr_lang::Msg;
 
 use super::{
-    CODEX_SIGN_IN, COULDNT_CONNECT, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count,
-    change_subject, count_label, followed, is_unsupported, origin, others_choice, own, title,
-    unsaid, warning, warns, with_change,
+    CODEX_SIGN_IN, COULDNT_CONNECT, ConnectorRow, OFFERED_NONE, PROGRAM_WARNING,
+    TOOLS_ONCE_CONNECTED, all_said, allowed_count, change_subject, count_label, empty_tools_note,
+    followed, is_unsupported, origin, others_choice, own, title, tools_label, unsaid, warning,
+    warns, with_change,
 };
 use crate::model::connectors::ensemblr::WARNING as ENSEMBLR_WARNING;
 use crate::model::diagnostics::status::Tone;
@@ -430,4 +432,51 @@ fn other_connectors_shows_a_setting_only_the_cli_makes_as_a_third_choice() {
         others_choice(Some(ConnectorSetting::Allowed)),
         (2, Some(ConnectorSetting::Allowed))
     );
+}
+
+#[test]
+fn only_a_connected_connector_without_tools_says_that_it_offered_none() {
+    for (status, note) in [
+        (ConnectorStatus::Connected, OFFERED_NONE),
+        (ConnectorStatus::NeedsSignIn, TOOLS_ONCE_CONNECTED),
+        (ConnectorStatus::Failed, TOOLS_ONCE_CONNECTED),
+        (ConnectorStatus::Starting, TOOLS_ONCE_CONNECTED),
+        (ConnectorStatus::Disabled, TOOLS_ONCE_CONNECTED),
+    ] {
+        let connector = ConnectorInfo {
+            status,
+            ..info(
+                "linear",
+                ConnectorKind::OnlineService,
+                ConnectorSetting::Allowed,
+            )
+        };
+
+        assert_eq!(
+            empty_tools_note(&connector).map(Msg::get),
+            Some(note.get()),
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
+fn a_connector_that_kept_its_tools_shows_them_and_their_number_while_down() {
+    let failed = ConnectorInfo {
+        status: ConnectorStatus::Failed,
+        tools: vec![ConnectorTool {
+            name: "list_issues".to_owned(),
+            description: None,
+            read_only: true,
+            destructive: false,
+        }],
+        ..info(
+            "linear",
+            ConnectorKind::OnlineService,
+            ConnectorSetting::Allowed,
+        )
+    };
+
+    assert!(empty_tools_note(&failed).is_none());
+    assert_eq!(tools_label(&failed).as_deref(), Some("1 tool"));
 }

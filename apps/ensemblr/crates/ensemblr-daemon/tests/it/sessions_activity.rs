@@ -154,7 +154,7 @@ done
 "#;
 
 /// Installs one fixture Harness and opens a Workspace for the activity requests.
-async fn world(name: &str, script: &str) -> (Fixture, InProcess, WorkspaceId) {
+pub(crate) async fn world(name: &str, script: &str) -> (Fixture, InProcess, WorkspaceId) {
     let fixture = Fixture::new();
     let bin = fixture.temp.path().join("bin");
     let program = bin.join(name);
@@ -187,7 +187,7 @@ async fn world(name: &str, script: &str) -> (Fixture, InProcess, WorkspaceId) {
 }
 
 /// Starts a Session in `workspace` on `model` with the given first prompt.
-async fn start(
+pub(crate) async fn start(
     daemon: &InProcess,
     workspace: WorkspaceId,
     model: &str,
@@ -240,7 +240,7 @@ async fn marked(path: &Path) {
 }
 
 /// Reads the latest entries for `session` through the public timeline request.
-async fn entries(daemon: &InProcess, session: SessionId) -> Vec<TimelineEntry> {
+pub(crate) async fn entries(daemon: &InProcess, session: SessionId) -> Vec<TimelineEntry> {
     let response = daemon
         .request(Request::ReadTimeline {
             session,

@@ -23,6 +23,9 @@ fn any() -> &'static str {
 }
 
 /// What a request that failed says, in a toast.
+///
+/// `error` is the request's failure. Returns its sentence, in the language on
+/// screen.
 pub(crate) fn of(error: &ClientError) -> String {
     match error {
         ClientError::Unreachable { .. }
@@ -34,7 +37,13 @@ pub(crate) fn of(error: &ClientError) -> String {
         ClientError::Unroutable(_) => tr("failures-unroutable").to_owned(),
         ClientError::Incompatible { .. } => tr("failures-incompatible").to_owned(),
         ClientError::AgentProcess => tr("failures-agent-process").to_owned(),
-        ClientError::AppImageCache { .. } => error.to_string(),
+        ClientError::AppImageCache { path, source } => tr_with(
+            "failures-appimage-cache",
+            &[
+                ("path", path.display().to_string().into()),
+                ("reason", source.to_string().into()),
+            ],
+        ),
         ClientError::LocalPlaces(_)
         | ClientError::LocalKeyring(_)
         | ClientError::Spawn { .. }
@@ -547,7 +556,24 @@ mod tests {
     use ensemblr_client::{Failure, FleetFailure, GitCommand, MoveFailure};
     use ensemblr_core::{BranchName, HarnessId, NameProblem, SessionId, WorkspaceId};
 
-    use super::{any, refused};
+    use super::{any, of, refused};
+
+    #[test]
+    fn an_appimage_without_a_private_copy_says_so_in_the_language_on_screen() {
+        let error = ensemblr_client::ClientError::AppImageCache {
+            path: PathBuf::from("/home/you/.cache"),
+            source: std::io::ErrorKind::PermissionDenied.into(),
+        };
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::German);
+        let said = of(&error);
+
+        assert!(
+            said.starts_with("Ensemblr konnte unter /home/you/.cache"),
+            "{said}"
+        );
+        assert!(said.ends_with("(permission denied)"), "{said}");
+    }
 
     /// Checks that each sample failure renders its own localized text.
     #[test]

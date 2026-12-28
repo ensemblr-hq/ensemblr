@@ -718,6 +718,9 @@ settings-connectors-technical = Technische Details
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = Beim letzten Verbinden hat er keine Werkzeuge angeboten.
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = Seine Werkzeuge erscheinen, sobald er verbunden ist.
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = Werkzeuge · { $count }
 
@@ -804,11 +807,17 @@ settings-hotkeys-change-in-desktop = Ändern Sie es in den Tastatureinstellungen
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = Eine andere App nutzt diese Tasten bereits. Das Schnellfenster öffnet sich weiterhin über das Menüleistensymbol.
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = Eine andere App nutzt diese Tasten bereits.
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = Globale Tastenkürzel
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = Ihr Desktop verwaltet diese Tasten. Sie funktionieren in jeder App, solange Concierge läuft.
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = Concierge legt diese Tasten fest. Sie funktionieren in jeder App, solange Concierge läuft.
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = Nachrichten senden mit

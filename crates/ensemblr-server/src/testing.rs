@@ -1,6 +1,6 @@
 //! A server started in this process, in a temporary directory, and what a
-//! test asks it: the server's own tests, Concierge's compatibility tests
-//! and Ensemblr's daemon's (phase 16). Behind the `testing` feature; never
+//! test asks it: the server's own tests and Concierge's compatibility tests.
+//! Behind the `testing` feature; never
 //! in a release build. It signs in through a [`RecordingMailer`], runs on a
 //! [`ManualClock`] and reaches nothing but loopback. A [`Network`] stands
 //! between a server and the daemons that reach it, to stall it; an

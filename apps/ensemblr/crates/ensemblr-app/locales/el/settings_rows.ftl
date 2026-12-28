@@ -37,7 +37,7 @@ settings-rows-pane-experimental = Λειτουργίες που ακόμη δι�
 settings-rows-pane-repo-environment = Οι μεταβλητές αυτού του έργου, κοινές και δικές σας.
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = Τα μυστικά που παίρνουν οι πράκτορες αυτού του έργου.
+settings-rows-pane-repo-secrets = Τα μυστικά που παίρνουν τα τερματικά, τα σενάρια και οι διεργασίες της ουράς υπολογισμών αυτού του έργου.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = Επιλέξτε ποια ζητήματα Linear και Kaneo ανήκουν σε αυτό το αποθετήριο. Οι εκκρεμότητες του πίνακα και ο «Νέος χώρος εργασίας» δείχνουν μόνο αυτά.
@@ -390,8 +390,8 @@ settings-rows-environment-bad-name = Ένα όνομα έχει μόνο γρά�
 # A name already in the list.
 settings-rows-environment-already-set = Αυτή η μεταβλητή είναι ήδη ορισμένη. Αλλάξτε την τιμή της στη δική της γραμμή.
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = Αυτό μοιάζει με μυστικό. Τα μυστικά πηγαίνουν στο θησαυροφυλάκιο κλειδιών, όχι στο config.json· θα μπορούν να προστεθούν μόλις υπάρξει.
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = Αυτό μοιάζει με μυστικό και τα μυστικά δεν μπαίνουν στο config.json. Προσθέστε το στις ρυθμίσεις του έργου, στα «Μυστικά», στις «Γραμμές μυστικών».
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Αυτήν την ορίζει το Ensemblr σε κάθε χώρο εργασίας.

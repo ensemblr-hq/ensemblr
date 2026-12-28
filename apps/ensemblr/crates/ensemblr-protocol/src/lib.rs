@@ -90,7 +90,7 @@ pub use chat_tab::{
 pub use control::{
     ConciergeNotification, ConfirmationKind, ControlFailure, ControlRequest, ControlResponse,
     ControlStatus, ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
-    SettingChange, WorkOnIssue,
+    WorkOnIssue,
 };
 pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, ModelStatus, SpeechModel,

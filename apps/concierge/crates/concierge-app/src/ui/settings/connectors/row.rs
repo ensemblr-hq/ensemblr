@@ -21,7 +21,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
-use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
+use crate::model::connectors::{ConnectorRow, SETTINGS, empty_tools_note, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{
@@ -233,9 +233,9 @@ fn details(
             .when_some(raw, |line, raw| line.tip(raw.clone()))
     });
     let warning = warning(info, info.default).map(|text| warning_line(text, cx));
-    let toggle = expanded.then(|| tools_toggle(info, state, cx));
+    let toggle = (expanded && row.tools.is_some()).then(|| tools_toggle(info, state, cx));
     let tools = expanded.then(|| tools(row, info, state, cx));
-    if reason.is_none() && warning.is_none() && toggle.is_none() {
+    if reason.is_none() && warning.is_none() && tools.is_none() {
         return None;
     }
     Some(
@@ -262,13 +262,13 @@ fn details(
 /// block drawn under the opened row.
 fn tools(row: &ConnectorRow, info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let technical = state.model.read(cx).shows_technical(&info.name);
-    let listed = if info.tools.is_empty() {
-        vec![note(msg("settings-connectors-no-tools").get(), cx).into_any_element()]
-    } else {
-        info.tools
+    let listed = match empty_tools_note(info) {
+        Some(line) => vec![note(line.get(), cx).into_any_element()],
+        None => info
+            .tools
             .iter()
             .map(|tool| tool_row(tool, technical, cx))
-            .collect()
+            .collect(),
     };
     let has_details = row.location.is_some() || !info.tools.is_empty();
     v_flex()

@@ -14,8 +14,6 @@ control-title-write = { $who }が次の操作の許可を求めています：{ 
 control-title-peer = { $who }がピアの会話を開始しようとしています
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }が { $model } を使おうとしています
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who }が Ensemblr の設定を変更しようとしています
 
 # Why Ensemblr asks, under the title.
 control-why-write = このワークスペースでは、エージェントが何かを変更する前に確認します。
@@ -24,8 +22,6 @@ control-why-peer = ピアは同じチェックアウトで動くもう 1 つの�
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     これはフロンティアモデルで、コストが高くなります。承認すると、Ensemblr が再起動するまで、このワークスペースのエージェントはこれを使えます。
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = エージェントが設定を変更する前に、Ensemblr は必ず確認します。
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = タブ「{ $tab }」から
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = マージ
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = 設定を変更
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = { $count }件の設定を変更
 
 # The permission card's primary answer; keep it short.
 control-allow = 許可
@@ -49,13 +41,6 @@ control-deny = 拒否
 
 # The answer didn't reach the daemon.
 control-not-sent = 回答を送信できませんでした。もう一度お試しください。
-
-# A setting's new value: its default.
-control-value-default = 既定
-# A switch's new value.
-control-value-on = オン
-# A switch's new value.
-control-value-off = オフ
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = このワークスペース内の何かを変更する

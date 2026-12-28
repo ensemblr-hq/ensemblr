@@ -652,7 +652,7 @@ pub(crate) fn run_rows(runs: &[RunInfo], tasks: &TaskList, now: u64) -> Vec<RunR
                 title,
                 started: relative(run.started, now),
                 cause: cause_label(run.cause),
-                state: run.state.label(),
+                state: state_label(run.state),
                 tone: tone(run.state),
             }
         })
@@ -666,6 +666,29 @@ pub(crate) fn run_deletion_note(automation: &str) -> String {
         "automations-run-deletion-note",
         &[("automation", automation.into())],
     )
+}
+
+/// Every state a Run can be in. The history's column of state tags is as wide
+/// as the widest of their words.
+pub(crate) const RUN_STATES: [RunState; 6] = [
+    RunState::Running,
+    RunState::AwaitingApproval,
+    RunState::AwaitingAnswer,
+    RunState::Completed,
+    RunState::Failed,
+    RunState::Interrupted,
+];
+
+/// What the Run history calls a Run in `state`.
+pub(crate) fn state_label(state: RunState) -> &'static str {
+    match state {
+        RunState::Running => tr("automations-run-state-running"),
+        RunState::AwaitingApproval => tr("automations-run-state-awaiting-approval"),
+        RunState::AwaitingAnswer => tr("automations-run-state-awaiting-answer"),
+        RunState::Completed => tr("automations-run-state-completed"),
+        RunState::Failed => tr("automations-run-state-failed"),
+        RunState::Interrupted => tr("automations-run-state-interrupted"),
+    }
 }
 
 /// The colour of a Run's mark.

@@ -70,9 +70,17 @@ enum Handed {
     Opened,
 }
 
-/// `concierge share`: shares `arguments` and `text`, plus stdin when it is a
-/// pipe, with the Task `task` names, a new Chat, or whichever the user
-/// picks.
+/// `concierge share`: shares `arguments` and `text`, or what is piped in
+/// when neither is given, with the Task `task` names, a new Chat, or
+/// whichever the user picks. `text` is that of `--text`, `arguments` the files
+/// and links named on the command line, and `new` shares with a new Chat. The
+/// daemon at `socket` is asked only for a Task named by the start of its id.
+/// Returns once the app has the Share.
+///
+/// # Errors
+///
+/// The command doesn't run on this platform, there is nothing to share, a
+/// file can't be shared, the Task isn't found or the app refuses.
 pub(crate) async fn share(
     socket: Option<PathBuf>,
     task: Option<TaskRef>,
@@ -82,26 +90,17 @@ pub(crate) async fn share(
 ) -> Result<ExitCode, CliError> {
     if cfg!(not(target_os = "linux")) {
         return Err(CliError::Usage(
-            "sharing works with Concierge's Linux app; the Mac app gets it later".to_owned(),
+            "`concierge share` doesn't work on macOS yet; in an app's Share menu, choose \
+             Concierge"
+                .to_owned(),
         ));
     }
     let cwd = env::current_dir().map_err(|error| {
         CliError::Usage(format!("couldn't read the working directory: {error}"))
     })?;
-    let mut shared = Share::new();
-    for argument in &arguments {
-        let one = Share::from_argument(argument, &cwd)
-            .map_err(|error| CliError::Usage(error.to_string()))?;
-        shared = shared.merged(one);
-    }
-    check_files(shared.files())?;
-    // Piped text is the Share only when nothing else is, so a loop that
-    // shares one file at a time doesn't swallow the rest of its own input.
-    let reads_stdin = arguments.is_empty() && text.is_none() && !io::stdin().is_terminal();
-    shared = shared.with_text(text.as_deref().unwrap_or_default());
-    if reads_stdin {
-        shared = shared.with_text(&piped_text()?);
-    }
+    let stdin = io::stdin();
+    let piped = (!stdin.is_terminal()).then(|| stdin.lock());
+    let shared = gathered(&arguments, text.as_deref(), &cwd, piped)?;
     if shared.is_empty() {
         return Err(CliError::Usage(
             "nothing to share: name a file, or pass --text or pipe text in".to_owned(),
@@ -118,6 +117,39 @@ pub(crate) async fn share(
     }
     eprintln!("{}", said(handed, target));
     Ok(ExitCode::SUCCESS)
+}
+
+/// The Share the command line makes: the files and links of `arguments` and
+/// the `text`, or what is `piped` in (stdin, when it isn't a terminal) when
+/// neither is given. Relative arguments are read against `cwd`. The Share may
+/// be empty.
+///
+/// Piped text is the Share only when nothing else is, so a loop that shares
+/// one file at a time doesn't swallow the rest of its own input.
+///
+/// # Errors
+///
+/// An argument or a file can't be shared, or stdin can't be read.
+fn gathered(
+    arguments: &[String],
+    text: Option<&str>,
+    cwd: &Path,
+    piped: Option<impl io::Read>,
+) -> Result<Share, CliError> {
+    let mut shared = Share::new();
+    for argument in arguments {
+        let one = Share::from_argument(argument, cwd)
+            .map_err(|error| CliError::Usage(error.to_string()))?;
+        shared = shared.merged(one);
+    }
+    check_files(shared.files())?;
+    shared = shared.with_text(text.unwrap_or_default());
+    match piped {
+        Some(piped) if arguments.is_empty() && text.is_none() => {
+            Ok(shared.with_text(&piped_text(piped)?))
+        }
+        _ => Ok(shared),
+    }
 }
 
 /// `concierge browser-host`: the native messaging host the browser
@@ -240,12 +272,16 @@ fn check_files(files: &[PathBuf]) -> Result<(), CliError> {
     Ok(())
 }
 
-/// What stdin holds, read no further than a Share keeps.
-fn piped_text() -> Result<String, CliError> {
+/// The text `piped` (stdin) holds, read no further than a Share keeps, with
+/// bytes that aren't UTF-8 replaced.
+///
+/// # Errors
+///
+/// `piped` can't be read.
+fn piped_text(piped: impl io::Read) -> Result<String, CliError> {
     let mut bytes = Vec::new();
     let limit = u64::try_from(MAX_SHARED_TEXT).unwrap_or(u64::MAX) + 4;
-    io::stdin()
-        .lock()
+    piped
         .take(limit)
         .read_to_end(&mut bytes)
         .map_err(CliError::Stdin)?;
@@ -473,8 +509,31 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Target, appimage_command, browser_share, check_files, payload, read_message, write_message,
+        Target, appimage_command, browser_share, check_files, gathered, payload, read_message,
+        write_message,
     };
+
+    #[test]
+    fn piped_text_is_shared_only_when_nothing_is_named() {
+        let cwd = Path::new("/nowhere");
+        let link = ["https://a.example/x".to_owned()];
+        let share = |arguments: &[String], text: Option<&str>| {
+            gathered(arguments, text, cwd, Some(Cursor::new(b"piped words"))).unwrap()
+        };
+
+        assert_eq!(share(&[], None).text(), "piped words");
+        assert_eq!(share(&[], Some("named")).text(), "named");
+        assert_eq!(share(&link, None).text(), "");
+        assert_eq!(share(&link, None).links(), link);
+
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("notes.txt");
+        std::fs::write(&file, "on disk").unwrap();
+        let shared = share(&[file.display().to_string()], None);
+        assert_eq!(shared.files(), [file]);
+        assert_eq!(shared.text(), "");
+        assert_eq!(shared.links(), [] as [String; 0]);
+    }
 
     #[test]
     fn sharing_from_an_unpacking_appimage_starts_the_app_from_its_own_extraction() {

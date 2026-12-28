@@ -207,9 +207,10 @@ impl TaskModel {
         );
     }
 
-    /// Changes the Task's Access level. The daemon stops its `claude`,
-    /// switches off the Grants the new level doesn't permit, and says so in
-    /// the history; a level it can't provide here is refused, and the
+    /// Changes the Task's Access level to `access`; `cx` sends the request. A
+    /// lower level stops the agent at once, switches off the Grants it doesn't
+    /// permit and says so in the history. A higher one lets a turn at work
+    /// finish first. A level the daemon can't provide here is refused, and the
     /// refusal shows under the history.
     pub(crate) fn set_access_level(&mut self, access: AccessLevel, cx: &mut Context<'_, Self>) {
         let current = self.info.as_ref().map(|info| info.access);

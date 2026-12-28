@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
+use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, resume_refused, session_not_found};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
     McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
@@ -1136,9 +1136,94 @@ async fn a_replayed_prompt_names_the_last_message_before_it_as_its_branch_point(
     assert_eq!(points, [None, Some("answer-1".to_owned())]);
 }
 
+/// Returns the fake `claude`'s refusal to resume another account's session:
+/// its `result` line and the reason in it.
+fn other_account_refusal() -> (&'static str, String) {
+    let line = include_str!("fixtures/resume-other-account.jsonl").trim();
+    let result: Value = serde_json::from_str(line).unwrap();
+    (line, result["errors"][0].as_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn a_refused_resume_of_another_accounts_session_ends_with_claude_codes_reason() {
+    let (stdout, reason) = other_account_refusal();
+    let said_twice = format!("stderr {reason}\nstderr a warning about connectors\n");
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    for stderr in [said_twice.as_str(), ""] {
+        let fake = Fake::new(&format!("> {stdout}\n{stderr}exit 1\n"));
+
+        let refused = fake.backend().start(&fake.settings(), start).await;
+
+        let Err(refused) = refused else {
+            panic!("{refused:?}")
+        };
+        assert!(resume_refused(&refused), "{refused:?}");
+        assert!(!session_not_found(&refused), "{refused:?}");
+        assert!(
+            refused.to_string().ends_with(&format!("{reason})")),
+            "{refused}"
+        );
+        let StartError::Exited { stderr, .. } = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(stderr.matches(&reason).count(), 1, "{stderr}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_among_several_errors_is_the_one_the_message_ends_with() {
+    let (stdout, reason) = other_account_refusal();
+    let mut result: Value = serde_json::from_str(stdout).unwrap();
+    result["errors"] = serde_json::json!([
+        format!("{reason}\na note after the refusal"),
+        "a hook failed to run"
+    ]);
+    let fake = Fake::new(&format!("> {result}\nexit 1\n"));
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let refused = fake.backend().start(&fake.settings(), start).await;
+
+    let Err(refused) = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(resume_refused(&refused), "{refused:?}");
+    assert!(
+        refused.to_string().ends_with(&format!("{reason})")),
+        "{refused}"
+    );
+    let StartError::Exited { stderr, .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(stderr.contains("a hook failed to run"), "{stderr}");
+}
+
+#[tokio::test]
+async fn a_refusal_printed_only_on_stderr_is_still_the_line_the_message_ends_with() {
+    let (_, reason) = other_account_refusal();
+    let fake = Fake::new(&format!(
+        "stderr {reason}\nstderr a warning about connectors\nexit 1\n"
+    ));
+    let start = SessionStart::Resume(SessionStart::new_session().session_id());
+
+    let refused = fake.backend().start(&fake.settings(), start).await;
+
+    let Err(refused) = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(resume_refused(&refused), "{refused:?}");
+    assert!(
+        refused.to_string().ends_with(&format!("{reason})")),
+        "{refused}"
+    );
+    let StartError::Exited { stderr, .. } = refused else {
+        panic!("{refused:?}")
+    };
+    assert!(stderr.contains("a warning about connectors"), "{stderr}");
+}
+
 #[tokio::test]
 async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
-    // What Claude Code 2.1.309 wrote for `--resume` of an id it never saw.
     let stdout = include_str!("fixtures/resume-not-found.jsonl").trim();
     let stderr = include_str!("fixtures/resume-not-found.stderr").trim();
     let fake = Fake::new(&format!("> {stdout}\nstderr {stderr}\nexit 1\n"));
@@ -1156,6 +1241,7 @@ async fn resuming_a_conversation_claude_code_doesnt_have_fails_as_not_found() {
         panic!("{failed:?}")
     };
     assert!(!session_not_found(&failed), "{failed:?}");
+    assert!(!resume_refused(&failed), "{failed:?}");
     assert!(!session_not_found(&StartError::NotLoggedIn));
 }
 

@@ -229,12 +229,11 @@ fn attachments_are_kept_once_and_folders_are_turned_away(cx: &mut TestAppContext
             cx,
         );
     });
-    // Which paths are folders is looked up off the UI thread.
     cx.run_until_parked();
     composer.read_with(cx, |composer, cx| {
         assert_eq!(composer.attachments(), [report.clone(), notes.clone()]);
         assert_eq!(composer.problem(), Some(NO_FOLDERS.get()));
-        // Attachments alone are enough to send.
+        assert!(NO_FOLDERS.get().contains("+ under the composer"));
         assert!(composer.can_send(cx));
     });
 

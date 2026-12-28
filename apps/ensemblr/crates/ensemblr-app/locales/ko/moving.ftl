@@ -15,7 +15,7 @@ moving-checking = { $machine } 및 이 기기에서 이동할 수 있는 항목�
 # The check itself failed.
 moving-check-failed = 이 워크스페이스를 확인할 수 없어요.
 # What stays behind.
-moving-stays = 터미널, 실행 중인 프로세스, Git이 무시하는 파일은 이 기기에 남아요.
+moving-stays = 열려 있는 터미널은 닫혀요. Git이 무시하는 파일은 이동하지 않고 이 컴퓨터에서 삭제돼요. 다만 .context는 함께 이동하고, ‘복사할 파일’에 해당하는 파일은 이 컴퓨터의 보관본에 남아요.
 # The confirm button.
 moving-confirm = { $machine }(으)로 이동
 # The confirm button before a target is checked.

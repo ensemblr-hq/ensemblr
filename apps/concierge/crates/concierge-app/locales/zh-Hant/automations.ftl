@@ -351,6 +351,13 @@ automations-history-runs-failed = 無法讀取執行記錄。
 automations-history-try-again = 重試
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = 儲存自動化後，執行記錄會顯示在這裡。
+# A Run's state, in the tag beside its title in the Run history.
+automations-run-state-running = 執行中
+automations-run-state-awaiting-approval = 等待核准
+automations-run-state-awaiting-answer = 等待回答
+automations-run-state-completed = 已完成
+automations-run-state-failed = 失敗
+automations-run-state-interrupted = 已中斷
 
 # A schedule that runs every few minutes, all day. $step is the number of minutes.
 automations-words-minutes = { $step ->

@@ -193,7 +193,7 @@ fn run(
 
 /// Returns Automation `automation`'s Runs, newest first. The fourth of Weekly
 /// receipts lost its Task since, so its row stays, muted, and opens nothing.
-/// None waits for approval: that tag runs under the title.
+/// The fifth still waits for approval.
 pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
     match automation {
         1 => vec![
@@ -225,6 +225,7 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                     Some(RunOutcome::Interrupted),
                 )
             },
+            run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
         ],
         3 => vec![
             run(

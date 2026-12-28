@@ -14,6 +14,8 @@ failures-incompatible = 実行中のデーモンは別のバージョンです�
 failures-agent-process = エージェントが Ensemblr を起動しました。エージェントはソケットではなく、制御ツールを通じて Ensemblr を操作します。
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr はデーモンを起動できませんでした。理由はログに記録されています。
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr は { $path } に AppImage の専用コピーを準備できませんでした。（{ $reason }）
 
 # Toast: the Harness refused a request.
 failures-refused = ハーネスがリクエストを拒否しました。

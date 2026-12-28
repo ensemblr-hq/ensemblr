@@ -317,6 +317,7 @@ impl SharePicker {
                 div()
                     .text_color(cx.theme().foreground.opacity(0.85))
                     .line_clamp(3)
+                    .text_ellipsis()
                     .child(text)
             }))
             .children(left_out_note(share).map(|note| {

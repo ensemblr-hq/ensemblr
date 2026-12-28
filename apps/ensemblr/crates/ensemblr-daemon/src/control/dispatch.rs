@@ -4,8 +4,9 @@
 //! and then, from a new look, whether what the call names is still the
 //! caller's, runs `super::ops::run`, and settles or refunds the spend.
 //!
-//! AFK approves a control write and a settings change at the confirmation
-//! only. A non-blocking call's confirmations end with its deadline (ADR 0175).
+//! AFK approves a control write at the confirmation only. A settings change
+//! raises no card and runs only on Concierge's one-use approval, AFK or not.
+//! A non-blocking call's confirmations end with its deadline (ADR 0175).
 //! A call dropped while it waits on the user withdraws its confirmation and
 //! refunds its spend; one dropped while its handler runs keeps the spend,
 //! since its effect may have landed.

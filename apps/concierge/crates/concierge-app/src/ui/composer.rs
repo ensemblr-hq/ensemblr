@@ -471,7 +471,7 @@ impl Composer {
     }
 
     /// The box: Attachments, the text field, a problem or dictation's
-    /// status, and the buttons.
+    /// status, and the buttons, read through `cx`. A long problem wraps.
     fn field_box(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let view = cx.entity().downgrade();
@@ -514,7 +514,13 @@ impl Composer {
                     .text_body()
                     .text_color(cx.theme().danger)
                     .child(Icon::new(IconName::CircleAlert).small())
-                    .child(div().flex_1().child(problem))
+                    .child(
+                        div()
+                            .debug_selector(|| "composer-problem".to_owned())
+                            .flex_1()
+                            .min_w_0()
+                            .child(problem),
+                    )
             }))
             .children(voice)
             .child(self.buttons(cx))

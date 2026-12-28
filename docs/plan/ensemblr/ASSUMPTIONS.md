@@ -4973,3 +4973,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Known limits:** `app_fling_frame_p99` is unmeasured. With motion on, Concierge's counts in a test window differ from run to run.
 - **How to undo:** revert the `fix(ensemblr)` commit.
 - **ADR:** none.
+
+### 2026-12-28 · A thread's menu and the palette name the forge (PS-468)
+
+- **Decision:** chosen without the user: **Open on the forge** reads Open on GitHub or Open on GitLab in a thread's menu, which takes the pull request's forge, and in the command palette, which takes the selected Workspace's Project. The menu bar and the shortcuts list keep **Open on Forge**.
+- **Why:** both are built when they open, so the neutral label of the entry above isn't needed there.
+- **How to undo:** revert the `fix` commit for PS-468.
+- **ADR:** none.

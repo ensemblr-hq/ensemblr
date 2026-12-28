@@ -766,9 +766,12 @@ async fn reopen(
     Ok(actor::spawn(shared, &spawn, started, feed))
 }
 
-/// Starts `backend` the way `way` says. A resume that fails is
-/// `resume_failed`: `not_found` when the Harness has no such conversation,
-/// `refused` otherwise. It never falls back to a new conversation.
+/// Starts `backend` in `workspace` with `settings` the way `way` says, and
+/// returns the running session. A resume that fails is `resume_failed`:
+/// `not_found` when the Harness has no such conversation, `refused` otherwise.
+/// It never falls back to a new conversation. After a new start that failed,
+/// the failure is that start's, unless Claude Code refused to resume another
+/// account's session: its reason is then the failure.
 async fn resume(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -788,6 +791,9 @@ async fn resume(
                 .start(settings, SessionStart::Resume(id.to_base()))
                 .await
                 .map_err(|resumed| {
+                    if ensemblr_claude::resume_refused(&resumed) {
+                        return resume_failed(shared, workspace, backend, &resumed);
+                    }
                     tracing::warn!(harness = harness.word(), %resumed, "a Harness couldn't resume after a failed start");
                     start_failed(shared, workspace, harness, &new)
                 }),

@@ -12,7 +12,7 @@ use gpui_component::tag::Tag;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::AutomationView;
-use crate::model::automations::{RunRow, Tone, run_rows};
+use crate::model::automations::{RUN_STATES, RunRow, Tone, run_rows, state_label};
 use crate::state::app::AppState;
 use crate::ui::keyboard::Reach as _;
 use crate::ui::parts::{brand, muted, now_ms};
@@ -93,6 +93,9 @@ impl AutomationView {
             .into_any_element()
     }
 
+    /// The history's row `index` for `row`, drawn through `cx`. A click opens
+    /// the Run's Task. A deleted Run has nothing to open: it takes no pointer,
+    /// hover or click.
     fn run_row(&self, index: usize, row: RunRow, cx: &Context<'_, Self>) -> AnyElement {
         let model = self.model.clone();
         let task = row.task;
@@ -109,12 +112,13 @@ impl AutomationView {
             .gap_3()
             .px_2()
             .rounded_md()
-            .child(state_tag(row.state, row.tone, cx))
+            .child(state_column(index, row.state, row.tone, cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .debug_selector(move || format!("run-title-{index}"))
                     .text_body()
                     .text_color(title_color)
                     .font_weight(FontWeight::MEDIUM)
@@ -130,7 +134,6 @@ impl AutomationView {
                         &[("cause", row.cause.into()), ("started", row.started.into())],
                     )),
             );
-        // A deleted Run has nothing to open: no pointer, no hover, no click.
         if deleted {
             return line.into_any_element();
         }
@@ -143,8 +146,30 @@ impl AutomationView {
     }
 }
 
-/// How a Run is going, as a small tag.
-fn state_tag(state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
+/// The state column of the history's row `index`: the tag of `state`,
+/// coloured for `tone`.
+///
+/// Every state's tag is laid out in it, none shown and none with a height, so
+/// the column is as wide as the widest one in the language on screen. The
+/// titles beside it then start in one place, whichever states the history
+/// shows, and stay there when a Run's state changes.
+fn state_column(index: usize, state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
+    let widths = RUN_STATES.map(|other| {
+        div()
+            .h(px(0.))
+            .overflow_hidden()
+            .invisible()
+            .child(state_tag(state_label(other), tone, cx))
+    });
+    v_flex().flex_none().items_start().children(widths).child(
+        div()
+            .debug_selector(move || format!("run-state-{index}"))
+            .child(state_tag(state, tone, cx)),
+    )
+}
+
+/// How a Run is going, as a small tag saying `state`, coloured for `tone`.
+fn state_tag(state: &'static str, tone: Tone, cx: &App) -> Tag {
     let accent = brand(cx);
     let tag = match tone {
         Tone::Good => Tag::success().outline(),
@@ -153,10 +178,5 @@ fn state_tag(state: &'static str, tone: Tone, cx: &App) -> impl IntoElement {
         Tone::Attention => Tag::custom(accent.opacity(0.14), accent, accent.opacity(0.4)),
         Tone::Neutral => Tag::secondary().outline(),
     };
-    // A column as wide as the longest state, with each tag only as wide as
-    // its word, so the titles beside them line up.
-    h_flex()
-        .w(px(88.))
-        .flex_none()
-        .child(tag.child(state).xsmall().text_small().rounded_full())
+    tag.child(state).xsmall().text_small().rounded_full()
 }

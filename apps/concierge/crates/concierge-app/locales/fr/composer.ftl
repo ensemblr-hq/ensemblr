@@ -13,7 +13,11 @@ composer-send = Envoyer
 composer-placeholder = Demandez à { $agent }. / pour les commandes, @ pour les fichiers.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = Un dossier ne peut pas accompagner un message. Joignez-le plutôt à la tâche avec le bouton Dossier en haut.
+composer-attachments-no-folders = Un dossier ne peut pas accompagner un message. Joignez-le plutôt à la tâche avec le + sous la zone de saisie.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = Un dossier ne peut pas accompagner un message. Ouvrez une tâche dans la fenêtre principale et joignez-le là.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = Un message accepte { $max } pièces jointes au plus.
 

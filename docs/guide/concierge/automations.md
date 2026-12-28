@@ -18,7 +18,7 @@ A new Automation starts at the **Folder access** Access level and the **Ask** Ap
 
 ![The Access level menu of an Automation, open with Folder access ticked, under its Project and Folders](images/automations-access-menu.png)
 
-The **Approval mode** menu offers **Ask**, **Auto** and **Never ask**. The **Grants** section below it switches on **Browser control** and **Computer use** where the Access level allows them.
+The **Approval mode** menu offers **Ask**, **Auto** and **Never ask**. The **Grants** section below it switches on **Browser control** and **Computer use** where the Access level allows them. Browser control works only in Claude Code, so a Run on Codex or Pi starts without it.
 
 ![The Approval mode menu open on an Automation, with the Grants section behind it](images/automations-approval-grants.png)
 
@@ -250,7 +250,7 @@ A Run stays in the history after you delete its Task. It then reads **Task delet
 
 If the history can't be read it says **Couldn't read the Runs.** with **Try again**. A new Automation says **Runs show up here once the Automation is saved.**
 
-![The Runs tab with Running, Completed, Failed and Interrupted Runs](images/automations-run-history.png)
+![The Runs tab with Runs that are running, completed, failed, interrupted and awaiting approval](images/automations-run-history.png)
 
 On the command line, `concierge automation runs <automation>` lists the latest 20 Runs, newest first: Task id, when, cause, status and title. A deleted Automation's Runs can still be listed if you give its whole id.
 
@@ -301,7 +301,7 @@ For syncing, Accounts, Machines and the Sync server, see [Accounts and Machines]
 | `--read-only DIR` | Make a Folder Read only for each Run, one of the Automation's or its Project's. Repeat it. |
 | `--access LEVEL` | The Access level. `create` uses Folder access unless you name one. |
 | `--ask`, `--auto`, `--never-ask` | The Approval mode. `create` uses Ask unless you name one. `--never-ask` asks you to confirm, and `--yes` confirms without asking, as a script must. |
-| `--grant NAME` | Switch a Grant on: `browser-control` or `computer-use`. Repeat it. |
+| `--grant NAME` | Switch a Grant on: `browser-control` or `computer-use`. Repeat it. A Run on Codex or Pi starts without `browser-control`. |
 | `--connector NAME` | Limit each Run to this Connector. Repeat it. Every other Connector is Off for the Automation. |
 | `--unseen` | With `--connector`, accept a name this computer hasn't seen, for a Connector of another Machine. |
 | `--machine MACHINE` | Run on this Machine of the Account. Repeat it. A new Automation runs on this Machine alone unless you name others. |

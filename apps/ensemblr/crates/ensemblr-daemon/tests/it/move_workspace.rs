@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::support::sessions::{ended, eventually};
-use crate::support::{git, git_ok, git_out};
+use crate::support::{archive_folder, git, git_ok, git_out};
 use ensemblr_client::move_workspace::{
     FinishedArrival, MoveError, MoveStep, finish_pending, move_workspace,
 };
@@ -184,6 +184,48 @@ async fn a_moved_workspace_arrives_whole_and_its_session_resumes() {
         Some(target.environment)
     );
     drop(listed);
+    pair.source.shutdown().await;
+    pair.target.shutdown().await;
+}
+
+/// What git ignores stays behind: a file that Files to copy covers is kept in
+/// the source's archive, and any other is gone from both computers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_leaves_ignored_files_behind_and_keeps_only_the_files_to_copy() {
+    let pair = Pair::new("").await;
+    let (source, target) = (&pair.source, &pair.target);
+    let (summary, _session, _follow) = pair.worked(false).await;
+    pair.share_origin();
+    let worktree = source.fixture.worktree(&summary);
+    std::fs::write(
+        source.fixture.root.join(".git/info/exclude"),
+        ".env\nsecret.local\n",
+    )
+    .unwrap();
+    std::fs::write(worktree.join(".env"), "KEPT=1\n").unwrap();
+    std::fs::write(worktree.join("secret.local"), "lost\n").unwrap();
+
+    let moved = move_workspace(
+        &source.client,
+        summary.id,
+        &target.client,
+        target.environment,
+        &KEEP_GOING,
+        |_| {},
+    )
+    .await
+    .unwrap();
+
+    let there = target.fixture.worktree(&moved);
+    assert!(!there.join(".env").exists());
+    assert!(!there.join("secret.local").exists());
+    assert!(!worktree.exists());
+    let folder = archive_folder(&source.fixture);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("files/.env")).unwrap(),
+        "KEPT=1\n"
+    );
+    assert!(!folder.join("files/secret.local").exists());
     pair.source.shutdown().await;
     pair.target.shutdown().await;
 }

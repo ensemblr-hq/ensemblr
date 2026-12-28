@@ -14,6 +14,8 @@ failures-incompatible = The daemon running is another version. Quit Ensemblr and
 failures-agent-process = An agent started Ensemblr, and agents reach Ensemblr through its control tools, not its socket.
 # Toast: the daemon could not be started.
 failures-daemon-start = Ensemblr couldn't start its daemon. Its log says why.
+# The AppImage couldn't prepare its private copy. { $path } is a directory, { $reason } the system's own error.
+failures-appimage-cache = Ensemblr couldn't prepare a private copy of its AppImage under { $path }. ({ $reason })
 
 # Toast: the Harness refused a request.
 failures-refused = The Harness refused the request.

@@ -421,8 +421,9 @@ impl Task {
 pub enum AccessLevelChange {
     /// The Task already has that Access level. Nothing restarts.
     Unchanged,
-    /// Stop the Task's `claude` and start it again at the new level,
-    /// resuming the same Claude Code session.
+    /// Start the Task's `claude` again at the new level, resuming the same
+    /// Claude Code session: at once for a lower level, after the turn for a
+    /// higher one (ADR 0083).
     Restart(Restart),
 }
 

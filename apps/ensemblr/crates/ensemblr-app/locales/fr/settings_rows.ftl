@@ -37,7 +37,7 @@ settings-rows-pane-experimental = Des fonctionnalités encore en chantier.
 settings-rows-pane-repo-environment = Les variables de ce projet, partagées et personnelles.
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = Les secrets que reçoivent les agents de ce projet.
+settings-rows-pane-repo-secrets = Les secrets que reçoivent les terminaux, les scripts et les tâches de la file de calcul de ce projet.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = Choisissez les tickets Linear et Kaneo qui concernent ce dépôt. Le backlog du tableau et « Nouvel espace de travail » n'affichent que ceux-là.
@@ -398,8 +398,8 @@ settings-rows-environment-bad-name = Un nom ne contient que des lettres, des chi
 # A name already in the list.
 settings-rows-environment-already-set = Cette variable est déjà définie. Modifiez sa valeur dans sa propre ligne.
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = On dirait un secret. Les secrets vont dans le trousseau, pas dans config.json ; vous pourrez les ajouter dès qu'il sera disponible.
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = On dirait un secret, et les secrets ne vont pas dans config.json. Ajoutez-le dans les réglages du projet, sous « Secrets », dans « Lignes de secret ».
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Ensemblr définit celle-ci dans chaque espace de travail.

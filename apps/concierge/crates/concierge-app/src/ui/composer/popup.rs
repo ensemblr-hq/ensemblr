@@ -199,8 +199,9 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         )
 }
 
-/// What the file popup shows with nothing to pick: a spinner while the
-/// first search runs, why it failed, or that nothing matched.
+/// What the file popup shows with nothing to pick, in `cx`'s colours: a
+/// spinner while `searching`, the first search, then why it `failed`, or that
+/// nothing matched.
 fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
     let row = h_flex()
         .gap_2()
@@ -218,7 +219,7 @@ fn empty_row(searching: bool, failed: Option<&str>, cx: &App) -> AnyElement {
         (false, Some(failed)) => row
             .text_color(cx.theme().danger)
             .child(Icon::new(IconName::CircleAlert).small())
-            .child(div().flex_1().child(failed.to_owned())),
+            .child(div().flex_1().min_w_0().child(failed.to_owned())),
         (false, None) => row.child(tr("composer-popup-no-files")),
     }
     .into_any_element()

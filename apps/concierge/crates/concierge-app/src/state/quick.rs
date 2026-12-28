@@ -19,7 +19,7 @@ use concierge_client::Author;
 use concierge_core::{AccountChoice, Harness, TaskId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 
-use crate::model::attachments::Attachments;
+use crate::model::attachments::{Attachments, NO_FOLDERS_QUICK};
 use crate::model::draft::{Draft, DraftFor, took_edit};
 use crate::model::placement::Accounts;
 use crate::model::quick::{Answer, Phase};
@@ -131,6 +131,7 @@ impl QuickPanelState {
                 .iter()
                 .map(|path| (false, path.clone()))
                 .collect(),
+            NO_FOLDERS_QUICK,
         );
         cx.notify();
         draft
@@ -298,7 +299,7 @@ impl QuickPanelState {
             let looked_up = looked_up.await;
             let _gone = this.update(cx, |this, cx| {
                 this.looking_up -= 1;
-                this.attachments.add(looked_up);
+                this.attachments.add(looked_up, NO_FOLDERS_QUICK);
                 this.save(cx);
                 cx.notify();
             });

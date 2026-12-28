@@ -209,8 +209,7 @@ pub struct ServerInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_file: Option<u64>,
     /// The apps whose Machines the server keeps apart. Empty from a server
-    /// before 0.2.0, which hands every Machine of an Account every event:
-    /// Ensemblr doesn't sync with one.
+    /// before 0.2.0, which hands every Machine of an Account every event.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<App>,
     /// Whether the server takes a thing it removed for good back into the
@@ -345,7 +344,7 @@ pub struct MachineInfo {
     /// When the server last heard from it, in milliseconds since the Unix
     /// epoch.
     pub last_seen: i64,
-    /// The app it runs, so each app's Settings can label the other's.
+    /// The app it runs, so Settings can label another app's Machine.
     #[serde(default, skip_serializing_if = "App::is_concierge")]
     pub app: App,
 }

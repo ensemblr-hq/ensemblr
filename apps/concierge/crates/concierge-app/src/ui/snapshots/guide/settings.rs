@@ -28,6 +28,8 @@ enum Scene {
     RemoveOrphans,
     RemoveFromServer,
     OwnSkills,
+    /// Skills whose descriptions are longer than their rows show.
+    LongSkills,
     MoveSkill,
     SaveSkill,
 }
@@ -94,14 +96,31 @@ fn with_own_skills() -> SkillsList {
     }
 }
 
-/// Settings' Skills with [`with_own_skills`] listed, both Harnesses opened.
-fn own_skills(mode: ThemeMode) -> Opened {
+/// [`with_own_skills`], each description longer than its row shows.
+fn with_long_descriptions() -> SkillsList {
+    let longer = |description: &str| format!("{description} ").repeat(12);
+    let mut list = with_own_skills();
+    for skill in &mut list.concierge {
+        skill.description = longer(&skill.description);
+    }
+    for skill in list
+        .harnesses
+        .iter_mut()
+        .flat_map(|harness| &mut harness.skills)
+    {
+        skill.description = skill.description.as_deref().map(longer);
+    }
+    list
+}
+
+/// Settings' Skills with `skills` listed, both Harnesses opened.
+fn own_skills(mode: ThemeMode, skills: SkillsList) -> Opened {
     let mut opened = open_skills(mode, false);
     opened.in_window(|main, _, cx| {
         let settings = main.read(cx).settings_view().cloned().unwrap();
         let model = settings.read(cx).skills_model().cloned().unwrap();
         model.update(cx, |model, cx| {
-            model.show_list(with_own_skills(), cx);
+            model.show_list(skills, cx);
             model.toggle(Harness::ClaudeCode, cx);
             model.toggle(Harness::Codex, cx);
         });
@@ -179,7 +198,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             opened.click_for_dialog(REMOVE_FROM_SERVER.0, REMOVE_FROM_SERVER.1);
             opened
         }
-        Scene::OwnSkills => own_skills(mode),
+        Scene::OwnSkills => own_skills(mode, with_own_skills()),
+        Scene::LongSkills => own_skills(mode, with_long_descriptions()),
         Scene::MoveSkill => moving_skill(mode),
         Scene::SaveSkill => unsaved_skill(mode),
     };
@@ -200,6 +220,7 @@ pub(in crate::ui::snapshots) fn render_the_guide_settings() {
             (Scene::RemoveOrphans, "guide-settings-remove-orphans"),
             (Scene::RemoveFromServer, "guide-settings-remove-from-server"),
             (Scene::OwnSkills, "guide-settings-own-skills"),
+            (Scene::LongSkills, "settings-skills-long-description"),
             (Scene::MoveSkill, "guide-settings-move-skill"),
             (Scene::SaveSkill, "guide-settings-save-skill"),
         ],

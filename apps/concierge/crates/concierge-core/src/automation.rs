@@ -123,10 +123,11 @@ impl TaskDefinition {
     }
 
     /// A Task on `harness` set up from this definition, its Folders' modes
-    /// included.
+    /// included. A Grant `harness` can't use is left off.
     #[must_use]
     pub fn to_task(&self, id: TaskId, session: SessionId, harness: Harness) -> Task {
-        let task = Task::new(id, session, self.access, self.approval_mode).with_harness(harness);
+        let access = self.access.working_on(harness);
+        let task = Task::new(id, session, access, self.approval_mode).with_harness(harness);
         let task = match self.project {
             Some(project) => task.in_project(project),
             None => task,
@@ -674,6 +675,17 @@ mod tests {
     }
 
     #[test]
+    fn a_runs_task_holds_only_the_grants_its_harness_can_use() {
+        let definition = definition();
+
+        let claude = definition.to_task(ids().task, ids().session, Harness::ClaudeCode);
+        let codex = definition.to_task(ids().task, ids().session, Harness::Codex);
+
+        assert!(claude.access().grants().contains(Grant::BrowserControl));
+        assert!(codex.access().grants().is_empty());
+    }
+
+    #[test]
     fn a_runs_task_reaches_its_projects_linked_ensemblr_projects() {
         let web = crate::EnsemblrProject::new("web", "Website").unwrap();
         let project = crate::Project::new(
@@ -726,7 +738,10 @@ mod tests {
         assert_eq!(task.session(), ids().session);
         assert_eq!(task.project(), automation.definition().project());
         assert_eq!(task.own_folders(), automation.definition().folders());
-        assert_eq!(task.access(), automation.definition().access());
+        assert_eq!(
+            task.access(),
+            automation.definition().access().working_on(ids().harness)
+        );
         assert_eq!(task.approval_mode(), ApprovalMode::Auto);
     }
 

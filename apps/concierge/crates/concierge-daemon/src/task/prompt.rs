@@ -182,7 +182,13 @@ fn values(
         || "none".to_owned(),
         |project| format!("{} (id {})", quoted(project.name().as_str()), project.id()),
     );
-    let grants: Vec<&str> = task.access().grants().iter().map(grant).collect();
+    let grants: Vec<&str> = task
+        .access()
+        .working_on(task.harness())
+        .grants()
+        .iter()
+        .map(grant)
+        .collect();
     let grants = if grants.is_empty() {
         "none".to_owned()
     } else {
@@ -274,11 +280,17 @@ fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String>
     }
 }
 
-/// What `level` lets the Task reach.
+/// What `level` lets the Task reach, in words true on every Harness: Codex
+/// and Pi can ask to run a command at Sandboxed, and only a provider that
+/// searches on its own servers gives a search there. Returns the sentences for
+/// `level`, the Task's Access level.
 const fn reach(level: AccessLevel) -> &'static str {
     match level {
         AccessLevel::Sandboxed => {
-            "No shell, files only in the Scratch, and the web only through search and fetch."
+            "The Task reaches files only in the Scratch and, in a Project, that Project's own \
+             directory and Memory. Running commands isn't part of this level. Web search works only where \
+             the model's provider runs it. Opening a page from this computer fails because of \
+             the sandbox. That doesn't mean the site is down."
         }
         AccessLevel::FolderAccess => {
             "A contained shell, the Task's Folders, and the network through an allowlist."

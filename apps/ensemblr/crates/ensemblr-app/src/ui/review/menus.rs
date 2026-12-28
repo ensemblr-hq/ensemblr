@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
-use gpui::{App, Context, Entity, Pixels, Point, Window};
+use gpui::{App, Context, Entity, Pixels, Point, SharedString, Window};
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName};
 
@@ -20,6 +20,7 @@ use super::commands::{keep_open, on_file, on_thread};
 use crate::command::menus::{Entry, entries};
 use crate::command::review::{ReviewCommand, ReviewPlace};
 use crate::command::{CommandId, Ctx, MenuPlace, action, availability};
+use crate::model::review::checks::forge_of;
 use crate::state::layout::SavedLayout;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::commands::label;
@@ -78,15 +79,20 @@ fn items(
     rows.build(menu, window, cx)
 }
 
-/// `command`'s item in `place`'s menu.
+/// `command`'s item in `place`'s menu. Keep preview tab open shows no chord:
+/// its chord keeps the preview in front, not this row.
 fn row(command: ReviewCommand, place: ReviewPlace, ctx: &Ctx, pick: &Pick, on: bool) -> Row {
     let pick = Rc::clone(pick);
     let id = CommandId::Review(command);
-    let row = Row::new(item_label(command, on))
+    let label = if command == ReviewCommand::OpenOnGithub {
+        crate::strings::review::open_on(ctx.review.forge).into()
+    } else {
+        SharedString::from(item_label(command, on))
+    };
+    let row = Row::new(label)
         .icon_opt(icon(command, place))
         .disabled(!availability(id, ctx).is_live())
         .on_click(move |_, window, cx| pick(command, window, cx));
-    // Its chord keeps the preview in front, not this row: it shows none.
     let row = if command == ReviewCommand::KeepPreviewTabOpen {
         row
     } else {
@@ -271,7 +277,8 @@ pub(crate) fn thread(
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
-    let ctx = ctx(review, cx);
+    let mut ctx = ctx(review, cx);
+    ctx.review.forge = forge_of(review.read(cx).shown().checks.as_deref());
     let github = matches!(thread, ThreadRef::Github(_));
     let resolved = match &thread {
         ThreadRef::Local(id) => review

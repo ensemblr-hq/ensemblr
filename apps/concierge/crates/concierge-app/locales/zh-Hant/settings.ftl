@@ -688,6 +688,9 @@ settings-connectors-technical = 技術細節
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = 上次連線時未提供工具。
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = 連線後會顯示它的工具。
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = 工具 · { $count }
 
@@ -772,11 +775,17 @@ settings-hotkeys-change-in-desktop = 請在桌面環境的鍵盤設定中變更�
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = 其他應用程式已使用這組快速鍵。仍可從選單列圖示開啟快速面板。
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = 其他應用程式已使用這組快速鍵。
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = 全域快速鍵
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = 這些快速鍵由桌面環境管理。Concierge 執行時，可在任何應用程式中使用。
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = 這些快速鍵由 Concierge 設定。Concierge 執行時，可在任何應用程式中使用。
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = 傳送訊息的按鍵

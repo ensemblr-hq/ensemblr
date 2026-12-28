@@ -201,6 +201,12 @@ fn with_ensemblr(
 /// `settings` describe, in the sandbox of its level that shows what
 /// `reachable` holds, with its Programs on this computer run on the host
 /// as `plan` gives them. The error is a message for the user.
+///
+/// Codex's state directory is made first: Bubblewrap shows only what exists.
+/// Where `plan` overrides a Connector's definition, the launch carries a
+/// probe, so that the catalog learns the Connector's own definition afresh
+/// in the background once this `claude` has started it: what `claude` itself
+/// reports is Concierge's.
 async fn contained(
     shared: &Shared,
     task: &Task,
@@ -208,7 +214,6 @@ async fn contained(
     plan: Plan,
     mut reachable: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
-    // Bubblewrap shows only what exists.
     if settings.state_directory.is_some() {
         shared
             .layout
@@ -227,7 +232,7 @@ async fn contained(
     let prepared = sandbox::enter(
         shared,
         task.access().level(),
-        task.access().grants(),
+        task.access().working_on(task.harness()).grants(),
         reachable,
         &plan,
         servers.as_ref(),
@@ -235,8 +240,6 @@ async fn contained(
     )
     .await?;
     let mut connectors = Launched::new(&plan, settings.working_directory.clone(), hosted);
-    // The catalog learns their own definitions afresh in the background
-    // once this `claude` has started them: it reports Concierge's.
     if !connectors.reporter.overridden.is_empty() {
         connectors.probe = Some(probed);
     }
@@ -411,6 +414,9 @@ fn unsandboxed(
 /// inline. Its allowed Programs on this computer run on the host, as below
 /// Full access: the sandbox would keep Apple Events from them (ADR 0185).
 /// The error is a message for the user.
+///
+/// The launch carries a probe only when a Program is hosted, for the reason
+/// [`contained`] gives; Concierge's Computer use server needs none.
 async fn guarded(
     shared: &Shared,
     task: &Task,
@@ -433,14 +439,13 @@ async fn guarded(
     let prepared = sandbox::enter(
         shared,
         AccessLevel::FullAccess,
-        task.access().grants(),
+        task.access().working_on(task.harness()).grants(),
         places,
         &plan,
         servers.as_ref(),
         &mut settings,
     )
     .await?;
-    // As in `contained`; Concierge's Computer use server needs no probe.
     let probe = (!hosted.is_empty()).then_some(probed);
     let mut connectors = Launched::new(
         &plan,

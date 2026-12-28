@@ -22,7 +22,7 @@ client = [
   "dep:ureq",
 ]
 
-# Phase 16, Builder B: the file mechanics both daemons share, moved from
+# Phase 16, Builder B: the file mechanics moved out of
 # Concierge's daemon (no-follow opens, temporary files, transcript parts).
 files = ["dep:getrandom", "dep:rustix"]
 

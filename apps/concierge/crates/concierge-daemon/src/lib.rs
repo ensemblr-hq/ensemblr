@@ -55,9 +55,10 @@
 //!   doesn't reach, inside a bubblewrap sandbox that shows only what it
 //!   does and reaches the network through a proxy the daemon runs. MCP
 //!   servers and hooks share that sandbox; one that fails to start leaves a
-//!   notice in the Task's history naming the exception to add. Changing the
-//!   level stops `claude`, and the next message resumes the same Claude
-//!   Code session inside the new sandbox.
+//!   notice in the Task's history naming the exception to add. A lower level
+//!   stops `claude` at once and a higher one lets a turn at work finish
+//!   (ADR 0083); the next message resumes the same Claude Code session inside
+//!   the new sandbox.
 //!
 //! - A Task at Full access that holds Computer use gets the
 //!   `concierge-computer-use-mcp` server through `--mcp-config`. It

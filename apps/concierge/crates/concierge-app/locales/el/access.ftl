@@ -11,10 +11,10 @@ access-never-ask-detail =
 access-never-ask-confirm = Χρήση Χωρίς ερώτηση
 
 # The Access level picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-change-note = Η αλλαγή σταματά τον { $agent } σε αυτήν την εργασία· το επόμενο μήνυμά σας τον ξεκινά ξανά στο νέο επίπεδο.
+access-change-note = Ένα χαμηλότερο επίπεδο σταματά αμέσως τον { $agent } σε αυτήν την εργασία· ένα υψηλότερο περιμένει να τελειώσει ο γύρος. Το επόμενο μήνυμά σας τον ξεκινά ξανά στο νέο επίπεδο.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = Η εναλλαγή μιας άδειας σταματά τον { $agent } σε αυτήν την εργασία· το επόμενο μήνυμά σας τον ξεκινά ξανά με αυτήν.
+access-grant-change-note = Η απενεργοποίηση μιας άδειας σταματά αμέσως τον { $agent } σε αυτήν την εργασία· η ενεργοποίηση περιμένει να τελειώσει ο γύρος. Το επόμενο μήνυμά σας τον ξεκινά ξανά.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = Όχι ενώ μια εργασία χρησιμοποιεί τον υπολογιστή σας.
@@ -25,6 +25,8 @@ access-grant-needs-top = Απαιτεί { $level }.
 # A Grant below its floor, when a higher level also works. $level is an Access level name.
 access-grant-needs-higher = Απαιτεί { $level } ή υψηλότερο.
 
+# A Grant only Claude Code can use, in a Task on another agent.
+access-grant-needs-claude-code = Απαιτεί το Claude Code.
 # What the Browser control Grant does. $agent is the agent's name.
 access-grant-browser = Ο { $agent } χρησιμοποιεί το πραγματικό πρόγραμμα περιήγησής σας, όπου έχετε συνδεθεί.
 

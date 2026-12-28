@@ -14,8 +14,6 @@ control-title-write = { $who } хочет { $action }
 control-title-peer = { $who } хочет начать диалог с равным агентом
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } хочет использовать { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } хочет изменить настройки Ensemblr
 
 # Why Ensemblr asks, under the title.
 control-why-write = Это рабочее пространство спрашивает, прежде чем агент что-либо в нём изменит.
@@ -24,8 +22,6 @@ control-why-peer = Равный агент работает в том же ра�
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     Это модель высшего класса, она стоит дороже. Если вы разрешите, агенты этого пространства смогут использовать её до перезапуска Ensemblr.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Ensemblr всегда спрашивает, прежде чем агент изменит его настройки.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = Из вкладки «{ $tab }»
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = Влить
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Изменить настройку
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = Изменить настройки ({ $count })
 
 # The permission card's primary answer; keep it short.
 control-allow = Разрешить
@@ -49,13 +41,6 @@ control-deny = Отклонить
 
 # The answer didn't reach the daemon.
 control-not-sent = Не удалось отправить ответ. Повторите попытку.
-
-# A setting's new value: its default.
-control-value-default = По умолчанию
-# A switch's new value.
-control-value-on = Вкл.
-# A switch's new value.
-control-value-off = Выкл.
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = изменить что-то в этом рабочем пространстве

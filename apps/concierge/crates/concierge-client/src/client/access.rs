@@ -126,9 +126,10 @@ impl Client {
         .await
     }
 
-    /// Switches `grant` on or off for `task`. Its `claude` stops, and the
-    /// next message starts it again with the new Grants, resuming the same
-    /// Claude Code session.
+    /// Switches `grant` on or off for `task`. Switching one off stops the
+    /// agent at once; switching one on waits for the turn to end. The next
+    /// message starts the agent again with the new Grants, resuming the same
+    /// session.
     ///
     /// # Errors
     ///
@@ -232,9 +233,9 @@ impl Client {
         )
     }
 
-    /// Changes `task`'s Access level. Its `claude` stops, and the next
-    /// message starts it again at the new level, resuming the same Claude
-    /// Code session.
+    /// Changes `task`'s Access level. A lower level stops the agent at once;
+    /// a higher one waits for the turn to end. The next message starts the
+    /// agent again at the new level, resuming the same session.
     ///
     /// # Errors
     ///
