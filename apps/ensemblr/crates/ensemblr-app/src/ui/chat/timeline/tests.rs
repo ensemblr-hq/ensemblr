@@ -183,7 +183,6 @@ fn fling(cx: &mut VisualTestContext) -> (u64, u64) {
     }
     let stats = cx.update(|window, _| window.layout_stats());
     let (composited, repainted) = (stats.layer_frames_composited, stats.layer_frames_repainted);
-    eprintln!("fling of {FLING_FRAMES} frames: {composited} composited, {repainted} repainted");
     (composited, repainted)
 }
 
@@ -199,7 +198,7 @@ fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestA
     assert!(before - top(&shown, &cx) > 20, "the fling crossed rows");
     assert!(
         composited > repainted,
-        "{composited} frames composited, {repainted} repainted"
+        "fling of {FLING_FRAMES} frames: {composited} composited, {repainted} repainted"
     );
 }
 
@@ -226,7 +225,7 @@ fn a_fling_through_markdown_rows_moves_what_it_drew(cx: &mut TestAppContext) {
     assert!(before - top(&shown, &cx) > 5, "the fling crossed rows");
     assert!(
         composited > repainted,
-        "{composited} frames composited, {repainted} repainted"
+        "fling of {FLING_FRAMES} frames: {composited} composited, {repainted} repainted"
     );
 }
 
