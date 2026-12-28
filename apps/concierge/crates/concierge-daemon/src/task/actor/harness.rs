@@ -13,18 +13,22 @@ use crate::task::record;
 
 impl Actor {
     /// Moves the Task to `harness`, on the model and thinking level a new
-    /// Task on it starts with. Once the change is recorded and has won, the
-    /// Grants that don't work on both Harnesses are switched off.
+    /// Task on it starts with. The Grants that don't work on both Harnesses
+    /// are switched off in two steps: those idle on the Harness the Task is
+    /// on before the change is recorded, and those that don't work on
+    /// `harness` once the change is recorded and has won. So a write that
+    /// fails never leaves active a Grant that was idle before the move.
     ///
     /// Another Machine's first message may be in the store already and still
     /// on its way to this actor. The fold then kept the Harness, and so does
-    /// the Task here.
+    /// the Task here, without the Grants that were idle anyway.
     ///
     /// # Errors
     ///
     /// Refused in a Task another Account started, once the conversation has
     /// started or a message is on its way, and for a Harness this Machine
-    /// doesn't have. Fails when the store can't be read or written. A change
+    /// doesn't have. Fails when the store can't be read or written: the Task
+    /// stays where it is when its idle Grants can't be switched off. A change
     /// of Harness that was recorded stands even when recording the lost
     /// Grants failed.
     pub(super) async fn set_harness(&mut self, harness: Harness) -> Result<(), Failure> {
@@ -44,6 +48,7 @@ impl Actor {
         let (model, level) =
             remembered::model::for_new_task_on(&self.shared.store, &self.shared.offered, harness)
                 .await?;
+        self.drop_grants_not_working_on(self.task.harness()).await?;
         let task = self.task.id();
         self.record(vec![
             TaskEvent::HarnessChanged {
@@ -63,35 +68,26 @@ impl Actor {
             return Err(self.fixed_harness());
         }
         tracing::info!(%task, %harness, "the Task moved to another Harness before its first message");
-        let left = self.task.harness();
         self.task = self
             .task
             .clone()
             .with_harness(harness)
             .with_model(model)
             .with_thinking_level(level);
-        let dropped = self.drop_idle_grants(left).await;
+        let dropped = self.drop_grants_not_working_on(harness).await;
         self.harness_switched().await;
         dropped
     }
 
-    /// Switches off, and records, the Grants that don't work on both `left`,
-    /// the Harness the Task was on, and the one it is on now. So neither a
-    /// move away nor a move to Claude Code switches a Grant on: one that sat
-    /// idle on a Codex or Pi Task, from an older version, is dropped too.
-    /// Records nothing when no Grant is lost.
+    /// Switches off, and records, the Task's Grants that don't work on
+    /// `harness`. Records nothing when no Grant is lost.
     ///
     /// # Errors
     ///
     /// What recording the Task's Access fails with. The Task then still
-    /// holds the Grants, and the next change of Harness drops them.
-    async fn drop_idle_grants(&mut self, left: Harness) -> Result<(), Failure> {
-        let kept = self
-            .task
-            .access()
-            .working_on(left)
-            .working_on(self.task.harness())
-            .grants();
+    /// holds the Grants.
+    async fn drop_grants_not_working_on(&mut self, harness: Harness) -> Result<(), Failure> {
+        let kept = self.task.access().working_on(harness).grants();
         let task = self
             .task
             .access()

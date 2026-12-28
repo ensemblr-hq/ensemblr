@@ -840,6 +840,31 @@ async fn browser_control_an_older_version_left_on_a_codex_task_only_switches_off
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_move_whose_grant_cannot_be_switched_off_leaves_the_task_where_it_was() {
+    let access = Access::new(AccessLevel::FolderAccess)
+        .with_grant(Grant::BrowserControl)
+        .unwrap();
+    let (harness, task) = codex_task_holding(access).await;
+    let client = harness.client().await;
+    rusqlite::Connection::open(harness.data().join("concierge.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_access BEFORE INSERT ON events
+             WHEN CAST(NEW.payload AS TEXT) LIKE '%access_changed%'
+             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        )
+        .unwrap();
+
+    client
+        .set_harness(task.id, TaskHarness::ClaudeCode)
+        .await
+        .unwrap_err();
+
+    let listed = client.list_tasks(false).await.unwrap();
+    assert_eq!(listed[0].harness, TaskHarness::Codex);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_default_browser_control_is_left_off_a_codex_task_and_stays_the_default() {
     let harness = with_codex();
     let client = harness.client().await;
