@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,7 +32,17 @@ const MISSING_BATCH: usize = 500;
 pub(super) struct Outgoing {
     pub(super) hash: BlobHash,
     pub(super) size: u64,
-    pub(super) path: PathBuf,
+    /// The directory the file is under, which a Task may write in.
+    pub(super) root: PathBuf,
+    /// Where the file is under [`Outgoing::root`].
+    pub(super) relative: PathBuf,
+}
+
+impl Outgoing {
+    /// Where the file is, to name it.
+    fn path(&self) -> PathBuf {
+        self.root.join(&self.relative)
+    }
 }
 
 /// What came of sending one file, encrypted.
@@ -158,7 +168,12 @@ async fn seal_all(
 }
 
 /// Seals `file` again into a file in `directory`, uploads it as the blob
-/// `seal` names, and removes it.
+/// `seal` names, and removes it, however the upload went. Returns what came
+/// of it.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the server can't be used.
 async fn upload(
     server: &ServerSession,
     keys: &Arc<AccountKeys>,
@@ -177,38 +192,48 @@ async fn upload(
                 .await
         }
         Err(reason) => {
-            tracing::debug!(path = %file.path.display(), reason, "left a file for the next pass");
+            tracing::debug!(path = %file.path().display(), reason, "left a file for the next pass");
             let _ = tokio::fs::remove_file(&temporary).await;
             return Ok(Sealed::Left);
         }
     };
-    // The sealed copy is done with either way.
     let _ = tokio::fs::remove_file(&temporary).await;
     match put {
         Ok(()) => Ok(Sealed::Stored(seal)),
-        Err(error) => Ok(refusal(&error, &file.path)?),
+        Err(error) => Ok(refusal(&error, &file.path())?),
     }
+}
+
+/// The bytes of `file`, read from its root without following a link.
+///
+/// # Errors
+///
+/// What opening or reading it failed with.
+fn read_below(file: &Outgoing) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    disk::open_below(&file.root, &file.relative)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// The seal of `file` under `account`, and its encrypted bytes, or `None`
 /// when it can't be read or no longer holds what [`Outgoing::hash`] says.
 fn seal_file(account: &AccountKey, file: &Outgoing) -> Option<(BlobSeal, Vec<u8>)> {
-    let bytes = match fs::read(&file.path) {
+    let bytes = match read_below(file) {
         Ok(bytes) => bytes,
         Err(error) => {
-            tracing::warn!(path = %file.path.display(), %error, "couldn't read a file to send it");
+            tracing::warn!(path = %file.path().display(), %error, "couldn't read a file to send it");
             return None;
         }
     };
     if BlobHash::of(&bytes) != file.hash {
-        tracing::debug!(path = %file.path.display(), "a file changed since it was read; the next pass sends it");
+        tracing::debug!(path = %file.path().display(), "a file changed since it was read; the next pass sends it");
         return None;
     }
     let key = blob_key(account, file.hash.as_bytes());
     let sealed = match key.seal(&bytes) {
         Ok(sealed) => sealed,
         Err(error) => {
-            tracing::warn!(path = %file.path.display(), %error, "couldn't encrypt a file to send it");
+            tracing::warn!(path = %file.path().display(), %error, "couldn't encrypt a file to send it");
             return None;
         }
     };
@@ -356,4 +381,31 @@ pub(in crate::sync) async fn missing(
         );
     }
     Ok(missing)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use concierge_event::BlobHash;
+    use ensemblr_crypto::AccountKey;
+
+    use super::{Outgoing, seal_file};
+
+    #[test]
+    fn a_file_is_not_sealed_through_a_directory_swapped_for_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret"), "mine").unwrap();
+        symlink(outside.path(), root.path().join("sub")).unwrap();
+        let outgoing = Outgoing {
+            hash: BlobHash::of(b"mine"),
+            size: 4,
+            root: root.path().to_owned(),
+            relative: "sub/secret".into(),
+        };
+
+        assert!(seal_file(&AccountKey::from_bytes([1; 32]), &outgoing).is_none());
+    }
 }

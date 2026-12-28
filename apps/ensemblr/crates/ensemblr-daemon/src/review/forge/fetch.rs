@@ -71,6 +71,26 @@ pub(in crate::review) async fn pr_view(
     }
 }
 
+/// Returns pull request `number` of `repo`, whichever branch it is on; `None`
+/// when `gh` shows none by it. `dir` is the checkout `gh` runs in.
+///
+/// # Errors
+///
+/// The forge CLI's failure.
+pub(in crate::review) async fn pr_by_number(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    number: u64,
+) -> Result<Option<PrSnapshot>, Failure> {
+    match repo.forge.forge {
+        Forge::Github => github::fetch::view(config, dir, repo, &number.to_string()).await,
+        Forge::Gitlab => gitlab::fetch::by_number(config, repo, number)
+            .await
+            .map(Some),
+    }
+}
+
 /// Reads pull request `number`'s checks; with `required`, only those
 /// branch protection requires. `head` pins GitLab reads to the snapshot commit.
 ///

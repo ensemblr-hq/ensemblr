@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_codex::CodexBackend;
+use ensemblr_harness::TOOL_GATE_HOLD;
 use ensemblr_pi::PiBackend;
 
 use super::Shared;
@@ -23,6 +24,16 @@ impl Shared {
     pub(crate) fn with_chat_idle(self, after: Option<Duration>) -> Self {
         Self {
             chat_idle: after.unwrap_or(self.chat_idle),
+            ..self
+        }
+    }
+
+    /// This refusing a held call after `after`, if that is given, and never
+    /// later than [`TOOL_GATE_HOLD`].
+    #[must_use]
+    pub(crate) fn with_tool_gate_hold(self, after: Option<Duration>) -> Self {
+        Self {
+            tool_gate_hold: after.map_or(self.tool_gate_hold, |after| after.min(TOOL_GATE_HOLD)),
             ..self
         }
     }

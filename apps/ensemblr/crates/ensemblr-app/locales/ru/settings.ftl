@@ -111,7 +111,7 @@ settings-root-unmanaged-content = { $entries ->
     [many] В этой папке уже есть { $entries } посторонних элементов. Выберите пустую папку или ту, которую раньше использовал Ensemblr.
    *[other] В этой папке уже есть { $entries } посторонних элемента. Выберите пустую папку или ту, которую раньше использовал Ensemblr.
 }
-settings-root-forbidden = Эта папка принадлежит Ensemblr 0.2 или Concierge. Выберите другую.
+settings-root-forbidden = Эта папка принадлежит другому приложению, например Concierge. Выберите другую.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Проект пока остаётся в этой системе: gh не установлен.

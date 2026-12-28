@@ -10,6 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use ensemblr_client::{ChecksView, ChecksWant, Client, NewComment, ReviewView};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::anchor::{Placement, Side};
+use ensemblr_core::review::closing::{ClosingFate, ClosingIssues, ClosingReason, MAX_CLOSING};
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::patch::file_patch;
@@ -489,27 +490,89 @@ async fn merge(
     Ok(ExitCode::SUCCESS)
 }
 
-/// What `ensemblr merge` prints of `outcome`: one line, saying of an issue left
-/// open for want of an account which tracker's. Returns it.
+/// What `ensemblr merge` prints of `outcome`: a line saying of an issue left
+/// open for want of an account which tracker's, and one for each fate of the
+/// further issues. Returns them.
 fn merge_said(outcome: &MergeOutcome) -> String {
     match outcome {
         MergeOutcome::Merged {
             number,
             issue,
             unconnected,
+            further,
             base,
             archived,
-        } => format!(
-            "Merged #{number}. Issue: {issue:?}{}. Base: {base:?}. {}\n",
-            unconnected.map_or(String::new(), |tracker| format!(
-                " (no {tracker:?} account connected for it)"
-            )),
-            if *archived { "Archived." } else { "Kept." }
-        ),
+        } => {
+            let mut said = format!(
+                "Merged #{number}. Issue: {issue:?}{}. Base: {base:?}. {}\n",
+                unconnected.map_or(String::new(), |tracker| format!(
+                    " (no {tracker:?} account connected for it)"
+                )),
+                if *archived { "Archived." } else { "Kept." }
+            );
+            said.push_str(&further_lines(further, "Also closed"));
+            said
+        }
         MergeOutcome::Queued { number } => format!("#{number} is in the merge queue.\n"),
     }
 }
 
+/// Returns a line for each fate among `further`, the ones that close under
+/// `closes`; why an issue stays open is named with it.
+fn further_lines(further: &ClosingIssues, closes: &str) -> String {
+    let stays = |reason: &str| format!("stays open ({reason})");
+    let fates = [
+        (ClosingFate::Completes, closes.to_owned()),
+        (ClosingFate::AlreadyDone, "already done".to_owned()),
+        (
+            ClosingFate::OutOfScope,
+            stays("not in the repository's Issue links"),
+        ),
+        (
+            ClosingFate::OverLimit,
+            stays(&format!("over the limit of {MAX_CLOSING}")),
+        ),
+        (ClosingFate::Ambiguous, stays("in more than one account")),
+        (ClosingFate::NotFound, stays("not found")),
+    ];
+    let failed = further.failures().into_iter().map(|(reason, names)| {
+        let said = stays(&format!("couldn't be read or closed{}", why(reason)));
+        (said, names)
+    });
+    let lines = fates
+        .into_iter()
+        .map(|(fate, said)| (said, further.names(fate)))
+        .chain(failed);
+    let mut text = String::new();
+    for (said, names) in lines {
+        if !names.is_empty() {
+            let names: Vec<String> = names.into_iter().map(visible).collect();
+            let _infallible = writeln!(text, "{said}: {}", names.join(", "));
+        }
+    }
+    if further.unnamed > 0 {
+        let _infallible = writeln!(text, "stays open: {} more not named", further.unnamed);
+    }
+    text
+}
+
+/// Returns what follows "couldn't be read or closed" for `reason`.
+fn why(reason: Option<ClosingReason>) -> &'static str {
+    match reason {
+        Some(ClosingReason::NotConnected) => ": no single connected account matches it",
+        Some(ClosingReason::SignInAgain) => ": the account has to sign in again",
+        Some(ClosingReason::Refused) => ": the tracker refused access",
+        Some(ClosingReason::RateLimited) => ": the tracker is limiting requests",
+        Some(ClosingReason::Unreachable) => ": the tracker couldn't be reached",
+        Some(ClosingReason::Rejected) => ": the tracker didn't take the change",
+        Some(ClosingReason::NoDoneState) => ": its tracker has no done state to move it to",
+        Some(ClosingReason::TimedOut) => ": the merge ran out of time for it",
+        Some(ClosingReason::Unknown) | None => "; see the daemon's log",
+    }
+}
+
+/// Returns what `ensemblr merge` prints of `preview` before it asks for
+/// `--yes`.
 fn preview_lines(preview: &MergePreview) -> String {
     let mut text = format!(
         "#{} {}\n{} into {}\n",
@@ -552,14 +615,16 @@ fn preview_lines(preview: &MergePreview) -> String {
         after.base_sync,
         if after.archive { "archived" } else { "kept" }
     );
+    text.push_str(&further_lines(&after.further, "also closes"));
     text
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{at_line, comment_lines, merge_said};
+    use super::{at_line, comment_lines, further_lines, merge_said};
     use ensemblr_client::ReviewView;
     use ensemblr_core::review::TodoId;
+    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues, ClosingReason};
     use ensemblr_core::review::merge::{
         IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
     };
@@ -593,12 +658,74 @@ mod tests {
     }
 
     #[test]
+    fn a_merge_names_each_of_25_further_issues_and_why_one_stays_open() {
+        let issues = (1..=25)
+            .map(|n| ClosingIssue {
+                name: format!("PS-{n}"),
+                url: None,
+                fate: match n {
+                    1 => ClosingFate::OutOfScope,
+                    2 => ClosingFate::Failed,
+                    _ => ClosingFate::Completes,
+                },
+                reason: None,
+            })
+            .collect();
+        let further = ClosingIssues { issues, unnamed: 1 };
+
+        let said = merge_said(&MergeOutcome::Merged {
+            number: 7,
+            issue: IssueCloseOut::Closed,
+            unconnected: None,
+            further: further.clone(),
+            base: LocalBaseSync::UpToDate,
+            archived: false,
+        });
+        let planned = further_lines(&further, "also closes");
+
+        let closed: Vec<String> = (3..=25).map(|n| format!("PS-{n}")).collect();
+        assert!(said.contains(&format!("Also closed: {}\n", closed.join(", "))));
+        assert!(said.contains("stays open (not in the repository's Issue links): PS-1\n"));
+        assert!(
+            said.contains("stays open (couldn't be read or closed; see the daemon's log): PS-2\n")
+        );
+        assert!(said.contains("stays open: 1 more not named\n"));
+        assert!(planned.starts_with("also closes: PS-3, "));
+    }
+
+    #[test]
+    fn a_failed_further_issue_is_named_with_its_reason() {
+        let issues = [
+            ("PS-1", ClosingReason::Refused),
+            ("PS-2", ClosingReason::TimedOut),
+            ("PS-3", ClosingReason::Refused),
+        ]
+        .map(|(name, reason)| ClosingIssue {
+            name: name.to_owned(),
+            url: None,
+            fate: ClosingFate::Failed,
+            reason: Some(reason),
+        });
+        let further = ClosingIssues {
+            issues: issues.into(),
+            unnamed: 0,
+        };
+
+        assert_eq!(
+            further_lines(&further, "also closes"),
+            "stays open (couldn't be read or closed: the tracker refused access): PS-1, PS-3\n\
+             stays open (couldn't be read or closed: the merge ran out of time for it): PS-2\n"
+        );
+    }
+
+    #[test]
     fn a_merge_tells_an_unconnected_tracker_from_a_close_that_failed() {
         let said = |unconnected| {
             merge_said(&MergeOutcome::Merged {
                 number: 7,
                 issue: IssueCloseOut::Failed,
                 unconnected,
+                further: ClosingIssues::default(),
                 base: LocalBaseSync::UpToDate,
                 archived: false,
             })

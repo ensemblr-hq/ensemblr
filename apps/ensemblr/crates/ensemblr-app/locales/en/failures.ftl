@@ -77,7 +77,7 @@ failures-not-a-repository = { $path } isn't a git repository.
 failures-not-repository-root = Open the checkout's root instead: { $root }.
 failures-path-exists = { $path } exists already.
 failures-settings-unparseable = { $path } doesn't parse.
-failures-forbidden-place = { $path } belongs to Ensemblr 0.2 or Concierge.
+failures-forbidden-place = { $path } belongs to another app, such as Concierge.
 
 # Toast: git, GitHub, branches and names.
 # $forge is the forge whose CLI failed: github, gitlab or other.

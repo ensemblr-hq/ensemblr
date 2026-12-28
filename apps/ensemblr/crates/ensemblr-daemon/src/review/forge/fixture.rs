@@ -307,6 +307,21 @@ impl World {
     }
 
     /// The Project's checkout.
+    /// Makes `body` the description of the pull request on the branch, open
+    /// and merged.
+    pub(in crate::review) fn describe(&self, body: &str) {
+        for name in [
+            format!("pr-{}.json", self.branch),
+            format!("pr-{}.merged.json", self.branch),
+        ] {
+            let path = self.gh.join(&name);
+            let mut pr: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            pr["body"] = body.into();
+            self.write(&name, &pr.to_string());
+        }
+    }
+
     pub(in crate::review) fn root(&self) -> PathBuf {
         fs::canonicalize(self.temp.path().join("src/demo")).unwrap()
     }

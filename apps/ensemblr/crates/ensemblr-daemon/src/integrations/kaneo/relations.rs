@@ -3,6 +3,7 @@ use super::{Arc, Failure, KaneoAccountId, Shared, cache, call};
 use crate::control::ops::workspace::trackers::Parent;
 use ensemblr_kaneo::model::TaskRelation;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Reads the relations naming `task` as the child of a `subtask`, oldest
 /// first, through `account` in `shared`.
@@ -25,6 +26,29 @@ async fn above(
         .retain(|relation| relation.relation_type == "subtask" && relation.target_task_id == task);
     relations.sort_by(|a, b| a.created_at.cmp(&b.created_at));
     Ok(relations)
+}
+
+/// Returns the sub-tasks of `parent`, read through `account` in `shared`.
+/// # Errors
+/// Returns the REST failure.
+pub(super) async fn children(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    parent: &str,
+) -> Result<HashSet<String>, Failure> {
+    let relations: Vec<TaskRelation> = call::request(
+        shared,
+        account,
+        "GET",
+        &format!("/task-relation/{}", call::segment(parent)),
+        None,
+    )
+    .await?;
+    Ok(relations
+        .into_iter()
+        .filter(|relation| relation.relation_type == "subtask" && relation.source_task_id == parent)
+        .map(|relation| relation.target_task_id)
+        .collect())
 }
 
 /// Returns the parent of `task` read through `account` in `shared`, naming it

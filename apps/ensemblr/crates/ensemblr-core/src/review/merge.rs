@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::CommitId;
+use super::closing::ClosingIssues;
 use super::pr::{Check, CheckState, PrRef, PrState, failed};
 use crate::{BaseBranch, RepoPath, Source, Tracker};
 
@@ -130,6 +131,9 @@ pub struct AfterMerge {
     pub card_done: bool,
     /// The issue that closes, if any.
     pub issue: Option<LinkedIssue>,
+    /// The other issues the description's closing lines name (ADR 0300).
+    #[serde(default, skip_serializing_if = "ClosingIssues::is_empty")]
+    pub further: ClosingIssues,
     /// The local Base branch.
     pub base: Option<BaseBranch>,
     /// What becomes of it.
@@ -248,6 +252,9 @@ pub enum MergeOutcome {
         /// Why `issue` failed, when no account reached it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unconnected: Option<UnconnectedTracker>,
+        /// The other issues the description's closing lines name (ADR 0300).
+        #[serde(default, skip_serializing_if = "ClosingIssues::is_empty")]
+        further: ClosingIssues,
         /// The local Base branch.
         base: LocalBaseSync,
         /// Whether the Workspace was archived.

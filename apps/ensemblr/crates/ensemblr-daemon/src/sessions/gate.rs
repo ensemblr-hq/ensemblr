@@ -64,7 +64,8 @@ impl Actor {
                 self.submit_plan(request, title, plan, parent_call).await;
             }
             Gate::AskFirst { .. } => {
-                let deadline = Instant::now() + self.out.shared.config.tool_gate_hold;
+                let hold = request.hold_left(self.out.shared.config.tool_gate_hold);
+                let deadline = Instant::now() + hold;
                 self.ask_first(request, parent_call, Some(deadline)).await;
             }
         }
@@ -96,9 +97,9 @@ impl Actor {
             .cloned()
     }
 
-    /// Refuses `request` with `refusal`, recording its code under `parent_call`
-    /// and steering the message to Codex. The Unvouched message already names
-    /// the tool, using the hook's display name when supplied.
+    /// Refuses `request` with `refusal`, recording its code and the
+    /// [`recorded_tool`] name under `parent_call` and steering the message to
+    /// Codex. Codex's Unvouched message already names the tool.
     pub(super) async fn refuse(
         &mut self,
         request: PermissionRequest,
@@ -108,14 +109,15 @@ impl Actor {
         let Refusal { code, message } = refusal;
         self.answer_gate(&request.id, PermissionDecision::deny(message.as_str()))
             .await;
+        let name = recorded_tool(self.out.harness, &request);
         let kind = EntryKind::ToolRefused {
             request: request.id.as_str().to_owned(),
-            tool: request.tool_name.clone(),
+            tool: name.clone(),
             reason: code,
         };
         self.out.record(kind, parent_call).await;
         let tool = (self.out.harness != HarnessId::Codex || code != RefuseReason::Unvouched)
-            .then_some(request.tool_name.as_str());
+            .then_some(name.as_str());
         self.tell_model(tool, &message).await;
     }
 
@@ -211,6 +213,23 @@ impl Actor {
     }
 }
 
+/// The name the timeline and a steered message give the tool of `request`, a
+/// call refused on `harness`.
+///
+/// On Codex that is the name its hook reported, cleaned for display, since
+/// `request.tool_name` is then the gate's stand-in for every MCP call. The
+/// gate never judges by the reported name. Without one, and on every other
+/// Harness, it is `tool_name`.
+fn recorded_tool(harness: HarnessId, request: &PermissionRequest) -> String {
+    request
+        .display_name
+        .as_deref()
+        .filter(|_| harness == HarnessId::Codex)
+        .map(ensemblr_policy::codex_tool_label)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| request.tool_name.clone())
+}
+
 /// The gate's verdict on `request` from a Session with `facts` working in
 /// `worktree` (with the `root` worktree when that is a Child worktree). A
 /// Session the snapshot doesn't hold is refused: the gate couldn't judge it.
@@ -283,7 +302,7 @@ mod tests {
     use ensemblr_policy::Gate;
     use serde_json::{Map, json};
 
-    use super::{scratch_on_disk, verdict};
+    use super::{recorded_tool, scratch_on_disk, verdict};
     use crate::sessions::modes::Facts;
 
     fn write() -> PermissionRequest {
@@ -358,6 +377,36 @@ mod tests {
         assert_eq!(refusal.code, RefuseReason::Unvouched);
         assert!(refusal.message.contains(name), "{}", refusal.message);
         assert!(!refusal.message.contains("Codex MCP tool"));
+    }
+
+    /// Returns a request as the Codex hook hands on an MCP call that
+    /// reported `name`.
+    fn codex_mcp(name: Option<&str>) -> PermissionRequest {
+        PermissionRequest {
+            tool_name: "Codex MCP tool".to_owned(),
+            display_name: name.map(str::to_owned),
+            ..write()
+        }
+    }
+
+    #[test]
+    fn a_recorded_codex_name_is_cleaned_and_falls_back_to_the_gates_own() {
+        let hostile = format!("mcp__a__b`\n\u{1b}{}", "c".repeat(400));
+
+        let cleaned = recorded_tool(HarnessId::Codex, &codex_mcp(Some(&hostile)));
+
+        assert!(cleaned.starts_with("mcp__a__bccc"), "{cleaned}");
+        assert!(cleaned.chars().count() <= 256, "{}", cleaned.len());
+        assert!(!cleaned.contains(|c: char| c.is_control() || c == '`'));
+        for unnamed in [None, Some(""), Some("`\n")] {
+            let recorded = recorded_tool(HarnessId::Codex, &codex_mcp(unnamed));
+            assert_eq!(recorded, "Codex MCP tool", "{unnamed:?}");
+        }
+        let claude = PermissionRequest {
+            display_name: Some("Save a file".to_owned()),
+            ..write()
+        };
+        assert_eq!(recorded_tool(HarnessId::ClaudeCode, &claude), "Write");
     }
 
     #[test]

@@ -97,6 +97,9 @@ pub(super) fn close(pending: &Mutex<Pending>) {
 
 /// Keeps the inputs of open permission requests, so an answer can repeat
 /// them, and forgets the ones Claude Code withdraws.
+///
+/// Questions are answered like a permission request. An answer carries its
+/// own input; an allow without one runs the tool as Claude asked.
 fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
     match event {
         Event::PermissionRequest(request) => {
@@ -106,8 +109,6 @@ fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
             };
             lock(pending).permissions.insert(request.id.clone(), asked);
         }
-        // Answered like a permission request. An answer carries its own
-        // input; an allow without one runs the tool as Claude asked.
         Event::Question(request) => {
             let asked = AskedPermission {
                 input: Value::Object(request.input.clone()),
@@ -119,7 +120,9 @@ fn track_permissions(pending: &Mutex<Pending>, event: &Event) {
             lock(pending).gates.insert(request.id.clone());
         }
         Event::PermissionCancelled(id) => {
-            lock(pending).permissions.remove(id);
+            let mut pending = lock(pending);
+            pending.permissions.remove(id);
+            pending.gates.remove(id);
         }
         _ => {}
     }
@@ -172,22 +175,18 @@ fn queue(stdin: &mpsc::WeakUnboundedSender<String>, line: String) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use ensemblr_harness::{Event, PermissionRequest, PermissionRequestId};
     use serde_json::{Map, Value, json};
     use tokio::sync::mpsc;
 
-    use super::{refuse_undelivered, turn_down};
+    use super::{Pending, lock, refuse_undelivered, track_permissions, turn_down};
     use crate::control::ControlRequest;
 
-    fn refusal(line: &str) -> Value {
-        let answer: Value = serde_json::from_str(line).unwrap();
-        answer["response"]["response"].clone()
-    }
-
-    #[test]
-    fn a_gate_nobody_is_left_to_answer_is_refused() {
-        let (stdin, mut written) = mpsc::unbounded_channel();
-        let gate = Event::ToolGate(PermissionRequest {
+    /// The hook's call `h-1`.
+    fn gate() -> Event {
+        Event::ToolGate(PermissionRequest {
             id: PermissionRequestId::new("h-1".to_owned()),
             tool_name: "Read".to_owned(),
             input: json!({}),
@@ -198,9 +197,30 @@ mod tests {
             blocked_path: None,
             agent_id: None,
             extra: Map::new(),
-        });
+        })
+    }
 
-        refuse_undelivered(&stdin.downgrade(), &gate);
+    /// The body of the answer written as `line`.
+    fn refusal(line: &str) -> Value {
+        let answer: Value = serde_json::from_str(line).unwrap();
+        answer["response"]["response"].clone()
+    }
+
+    #[test]
+    fn a_cancelled_gate_is_forgotten() {
+        let pending = Mutex::new(Pending::default());
+        let cancelled = Event::PermissionCancelled(PermissionRequestId::new("h-1".to_owned()));
+
+        track_permissions(&pending, &gate());
+        track_permissions(&pending, &cancelled);
+
+        assert!(lock(&pending).gates.is_empty());
+    }
+
+    #[test]
+    fn a_gate_nobody_is_left_to_answer_is_refused() {
+        let (stdin, mut written) = mpsc::unbounded_channel();
+        refuse_undelivered(&stdin.downgrade(), &gate());
         refuse_undelivered(&stdin.downgrade(), &Event::Unknown(json!({})));
 
         let answer = refusal(&written.try_recv().unwrap());

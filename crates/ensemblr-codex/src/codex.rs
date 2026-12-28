@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, RunOptions,
-    Wrapper, ask, wrapped_command,
+    Wrapper, apply_environment, ask, wrapped_command,
 };
 use tokio::process::Command;
 
@@ -19,6 +19,23 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// The binary's name.
 const PROGRAM: &str = "codex";
+
+/// The shell Codex runs hooks with when the account's is none it knows.
+const FALLBACK_SHELL: &str = if cfg!(target_os = "macos") {
+    "/bin/zsh"
+} else {
+    "bash"
+};
+
+/// Of the `account`'s shell, the one Codex runs hooks with.
+fn shell_for(account: Option<PathBuf>) -> PathBuf {
+    account
+        .filter(|shell| {
+            let name = shell.file_stem().and_then(std::ffi::OsStr::to_str);
+            matches!(name, Some("zsh" | "bash" | "sh")) && shell.is_file()
+        })
+        .unwrap_or_else(|| PathBuf::from(FALLBACK_SHELL))
+}
 
 /// The oldest Codex release both apps support: the first whose `hooks/list`
 /// reports a thread's own hooks, which Ensemblr's gate needs (ADR 0224).
@@ -100,6 +117,26 @@ impl Codex {
     /// go to `codex`.
     pub(crate) fn command_through(&self, wrapper: Option<&Wrapper>) -> Command {
         wrapped_command(&self.program, &self.environment, wrapper, &[])
+    }
+
+    /// The shell Codex runs a hook with, as a command through `wrapper` with
+    /// the environment Codex's own process gets, `overrides` included. Codex
+    /// takes the account's shell when it is zsh, bash or sh, and else the
+    /// platform's, whatever `SHELL` says (`codex-rs/shell-command`'s
+    /// `default_user_shell`).
+    pub(crate) fn hook_shell(
+        &self,
+        wrapper: Option<&Wrapper>,
+        overrides: &[(OsString, Option<OsString>)],
+    ) -> Command {
+        let account = nix::unistd::User::from_uid(nix::unistd::Uid::current())
+            .ok()
+            .flatten()
+            .map(|user| user.shell);
+        let shell = shell_for(account);
+        let mut command = wrapped_command(&shell, &self.environment, wrapper, &[]);
+        apply_environment(&mut command, overrides);
+        command
     }
 
     /// The version `codex --version` reports, such as `codex-cli 0.163.0`.
@@ -192,10 +229,11 @@ fn parse_version(text: &str) -> Option<CliVersion> {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
 
     use ensemblr_harness::{CliVersion, LoginStatus};
 
-    use super::{Codex, TESTED_VERSIONS, parse_version};
+    use super::{Codex, FALLBACK_SHELL, TESTED_VERSIONS, parse_version, shell_for};
 
     #[test]
     fn codex_never_gets_the_appimage_runtimes_variables() {
@@ -329,5 +367,18 @@ mod tests {
     #[test]
     fn a_sign_in_waits_fifteen_minutes() {
         assert_eq!(super::SIGN_IN_TIMEOUT, std::time::Duration::from_mins(15));
+    }
+
+    #[test]
+    fn a_hook_runs_in_the_accounts_shell_only_when_codex_knows_it() {
+        assert_eq!(shell_for(Some("/bin/sh".into())), PathBuf::from("/bin/sh"));
+        let accounts = [
+            Some("/usr/bin/fish".into()),
+            Some("/nonexistent/zsh".into()),
+            None,
+        ];
+        for account in accounts {
+            assert_eq!(shell_for(account), PathBuf::from(FALLBACK_SHELL));
+        }
     }
 }

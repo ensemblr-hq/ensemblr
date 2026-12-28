@@ -32,8 +32,8 @@ access-grant-browser = { $agent } 会使用你真实且已登录的浏览器。
 # What the Computer use Grant does. $agent is the agent's name.
 access-grant-computer = 每轮获得你的允许后，{ $agent } 可以查看屏幕并操作鼠标和键盘。
 
-# What the Sandboxed Access level allows. "Scratch" is a glossary term.
-access-level-sandboxed = 无法使用 Shell，只能访问任务暂存区内的文件。
+# What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
+access-level-sandboxed = 只能访问任务暂存区，以及所属项目的目录和记忆中的文件。
 
 # What the Folder access level allows.
 access-level-folder = 可使用受限的 Shell，并访问附加的文件夹。

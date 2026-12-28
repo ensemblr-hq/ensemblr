@@ -1,6 +1,7 @@
 //! A Harness asking before it uses a tool, and the user's answer.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -29,6 +30,15 @@ impl fmt::Display for PermissionRequestId {
         f.write_str(&self.0)
     }
 }
+
+/// The key of a [`PermissionRequest::extra`] that names, for a file of a
+/// patch, the call that patch came from. Codex runs a patch typed into its
+/// shell under the command's own call id.
+pub const PATCH_CALL: &str = "patch_call";
+
+/// The key in [`PermissionRequest::extra`] for how many seconds a call had
+/// already waited when it was handed on, while its Harness's clock for it ran.
+pub const WAITED_SECS: &str = "waited_secs";
 
 /// Claude wants to use a tool and needs the user's answer first: the
 /// control protocol's `can_use_tool` request.
@@ -59,6 +69,16 @@ pub struct PermissionRequest {
     /// Everything else in the request, such as Claude Code's suggested
     /// permission rules.
     pub extra: Map<String, Value>,
+}
+
+impl PermissionRequest {
+    /// How much of `hold`, the time a call may wait for its answer, is left
+    /// for this one: what it already waited ([`WAITED_SECS`]) is taken off.
+    #[must_use]
+    pub fn hold_left(&self, hold: Duration) -> Duration {
+        let waited = self.extra.get(WAITED_SECS).and_then(Value::as_u64);
+        hold.saturating_sub(Duration::from_secs(waited.unwrap_or(0)))
+    }
 }
 
 /// The user's answer to a [`PermissionRequest`].
@@ -94,6 +114,44 @@ impl PermissionDecision {
         Self::Deny {
             message: message.into(),
             interrupt: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use serde_json::{Map, Value, json};
+
+    use super::{PermissionRequest, PermissionRequestId, WAITED_SECS};
+
+    #[test]
+    fn a_call_that_already_waited_is_held_that_much_shorter() {
+        let hour = Duration::from_hours(1);
+        for (waited, left) in [
+            (None, hour),
+            (Some(60), Duration::from_mins(59)),
+            (Some(7200), Duration::ZERO),
+        ] {
+            let extra: Map<String, Value> = waited
+                .map(|secs| (WAITED_SECS.to_owned(), json!(secs)))
+                .into_iter()
+                .collect();
+            let request = PermissionRequest {
+                id: PermissionRequestId::new("1".to_owned()),
+                tool_name: "Bash".to_owned(),
+                input: Value::Null,
+                tool_use_id: None,
+                display_name: None,
+                description: None,
+                decision_reason: None,
+                blocked_path: None,
+                agent_id: None,
+                extra,
+            };
+
+            assert_eq!(request.hold_left(hour), left, "{waited:?}");
         }
     }
 }

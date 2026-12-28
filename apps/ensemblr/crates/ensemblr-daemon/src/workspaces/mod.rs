@@ -47,7 +47,7 @@ pub(crate) use create::{Allocated, allocate, arrived, choosing_port};
 pub(crate) use head::checked_out_branch;
 pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
 pub(crate) use record::{change, insert, publish, publish_all, record, record_events};
-pub(crate) use restore::restore;
+pub(crate) use restore::{put_back_kept, restore};
 pub(crate) use setup::start as opened;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, forge_labels, issues, pull_requests};
@@ -116,6 +116,41 @@ fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
             None => git_dir.clone(),
         };
     Some((git_dir, common_dir))
+}
+
+/// Adds `line` to the `info/exclude` of the repository the worktree at
+/// `folder` belongs to, which every worktree of it shares, unless it is there.
+///
+/// # Errors
+///
+/// `NotFound` for a folder with no git directory, and what reading or writing
+/// the file failed with.
+fn exclude(folder: &Path, line: &str) -> std::io::Result<()> {
+    let (_, common) = git_dirs(folder)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no git directory"))?;
+    let file = common.join("info").join("exclude");
+    let current = match std::fs::read(&file) {
+        Ok(current) => current,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    if current
+        .split(|&byte| byte == b'\n')
+        .any(|there| there.trim_ascii() == line.as_bytes())
+    {
+        return Ok(());
+    }
+    std::fs::create_dir_all(common.join("info"))?;
+    let separator = if current.is_empty() || current.ends_with(b"\n") {
+        ""
+    } else {
+        "\n"
+    };
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)?;
+    std::io::Write::write_all(&mut out, format!("{separator}{line}\n").as_bytes())
 }
 
 /// Whether `path` holds a git checkout: its `.git` leads to a git

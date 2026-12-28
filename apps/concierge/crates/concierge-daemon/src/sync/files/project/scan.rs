@@ -266,6 +266,7 @@ fn memory_files(memory: &Path) -> Listed {
 
 /// What a read of a Project's two places found, before any file is hashed.
 pub(super) struct Listing {
+    places: Places,
     directory: Listed,
     memory: Listed,
 }
@@ -280,7 +281,11 @@ pub(super) fn list(places: &Places) -> Listing {
     let memory = memory_files(&places.memory);
     disk::sweep(&directory.leftovers);
     disk::sweep(&memory.leftovers);
-    Listing { directory, memory }
+    Listing {
+        places: places.clone(),
+        directory,
+        memory,
+    }
 }
 
 impl Listing {
@@ -328,7 +333,8 @@ impl Listing {
             memory_conclusive: self.memory.is_conclusive(),
         };
         for (key, entry) in self.files() {
-            scanned.take(key, entry, &cache);
+            let root = self.places.root(&key);
+            scanned.take(root, key, entry, &cache);
         }
         scanned
     }
@@ -348,14 +354,17 @@ pub(super) struct Scanned {
 }
 
 impl Scanned {
-    fn take(&mut self, key: Key, entry: &Entry, cache: &HashMap<PathBuf, KnownHash>) {
+    /// Notes the file of `entry`, which is `key`'s and under `root`, with its
+    /// hash: the one `cache` remembers when it looks as it did, else read
+    /// without following a link below `root`.
+    fn take(&mut self, root: &Path, key: Key, entry: &Entry, cache: &HashMap<PathBuf, KnownHash>) {
         let stamp = Stamp::of(&entry.metadata);
         let cached = cache.get(&entry.path);
         let hash = match cached {
             Some(known) if known.size == stamp.size && known.mtime_nanos == stamp.mtime_nanos => {
                 known.hash
             }
-            _ => match disk::hash_file(&entry.path) {
+            _ => match disk::hash_below(root, &entry.relative) {
                 Ok(hash) => hash,
                 Err(error) => {
                     tracing::warn!(path = %entry.path.display(), %error, "couldn't read a Project file to sync it");

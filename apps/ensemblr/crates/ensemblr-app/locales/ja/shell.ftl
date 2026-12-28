@@ -111,7 +111,7 @@ shell-down-stopped = Ensemblr デーモンは起動直後に停止しました�
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr はデーモンを実行できませんでした。インストールされているか確認してから再試行してください。
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = デーモンはこのフォルダを使いません。別の Ensemblr チャンネル、Ensemblr 0.2、または Concierge のフォルダです。
+shell-down-forbidden-place = デーモンはこのフォルダを使いません。Concierge など、別のアプリのフォルダです。
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = デーモンのソケットを置く場所に、ソケット以外のものがあります。
 # What to do when something else sits where the daemon's socket goes.

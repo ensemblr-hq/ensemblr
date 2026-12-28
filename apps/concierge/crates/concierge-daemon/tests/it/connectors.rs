@@ -6,6 +6,8 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
+use crate::approval::{INIT, RESULT, asked, until_asked};
+use crate::gate::{hook, hooked, native, turn};
 use crate::support::refused_as;
 use crate::support::say;
 use std::fs;
@@ -1168,4 +1170,76 @@ async fn an_automation_with_a_name_no_connector_can_have_is_not_made_or_changed(
         client.list_automations().await.unwrap()[0].spec.name,
         automation.spec.name
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_set_to_ask_first_asks_once_at_the_hook_even_in_never_ask() {
+    let tool = "mcp__plugin_hm_mailspring__send_draft";
+    let input = serde_json::json!({"draft": "d1"});
+    let scenario = turn(&[hook(1, tool, &input), native(1, tool, &input)]);
+    let harness = Harness::start(HANDSHAKE);
+    let client = harness.client().await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(
+                Some("plugin:hm:mailspring"),
+                Some(ConnectorSetting::AskFirst),
+            )],
+        )
+        .await
+        .unwrap();
+    let task = client.create_task(ApprovalMode::NeverAsk).await.unwrap().id;
+    harness.play(&format!("{HANDSHAKE}{scenario}"));
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "send it", Vec::new())
+        .await
+        .unwrap();
+
+    until_asked(&mut subscription, "hook-1").await;
+    client
+        .answer_permission(task, "hook-1", PermissionAnswer::Allow)
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(asked(&updates), Vec::<&PermissionPrompt>::new());
+    assert_eq!(hooked(&harness, 1), "continue");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_that_is_off_is_refused_at_the_hook() {
+    let call = hook(2, "mcp__linear__list_issues", &serde_json::json!({}));
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}<\nsleep 1\n{INIT}\n{call}{RESULT}\n"),
+        mcp_status: Some(STATUS),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    client
+        .set_connectors(
+            ConnectorScope::Defaults,
+            false,
+            vec![change(None, Some(ConnectorSetting::Off))],
+        )
+        .await
+        .unwrap();
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    client
+        .send_message(task, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    learned(&client).await;
+    client
+        .send_message(task, "now call it", Vec::new())
+        .await
+        .unwrap();
+    let updates = updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(asked(&updates), Vec::<&PermissionPrompt>::new());
+    assert_eq!(hooked(&harness, 2), "deny");
 }

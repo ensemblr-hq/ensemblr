@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::anchor::Anchor;
+use super::closing::ClosingIssues;
 use super::comment::{Comment, CommentAuthor, Reply, Resolution};
 use super::merge::{IssueCloseOut, LocalBaseSync, UnconnectedTracker};
 use super::pr::{PrRef, PrState};
@@ -126,6 +127,9 @@ pub enum ReviewEvent {
         /// Why the issue failed, when no account reached it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unconnected: Option<UnconnectedTracker>,
+        /// The other issues the description's closing lines name (ADR 0300).
+        #[serde(default, skip_serializing_if = "ClosingIssues::is_empty")]
+        further: ClosingIssues,
         /// What became of the local Base branch.
         base: LocalBaseSync,
         /// Whether the Workspace was archived.
@@ -150,6 +154,9 @@ pub struct CloseOut {
     /// Why the issue failed, when no account reached it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unconnected: Option<UnconnectedTracker>,
+    /// The other issues the description's closing lines name (ADR 0300).
+    #[serde(default, skip_serializing_if = "ClosingIssues::is_empty")]
+    pub further: ClosingIssues,
     /// What became of the local Base branch.
     pub base: LocalBaseSync,
     /// Whether the Workspace was archived.
@@ -279,12 +286,14 @@ impl ReviewState {
                 number,
                 issue,
                 unconnected,
+                further,
                 base,
                 archived,
             } => {
                 self.closed_out.entry(*number).or_insert_with(|| CloseOut {
                     issue: *issue,
                     unconnected: *unconnected,
+                    further: further.clone(),
                     base: base.clone(),
                     archived: *archived,
                 });
@@ -303,6 +312,7 @@ impl ReviewState {
 mod tests {
     use super::{ReviewEvent, ReviewState};
     use crate::review::anchor::{Anchor, Side};
+    use crate::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
     use crate::review::comment::CommentAuthor;
     use crate::review::merge::{IssueCloseOut, LocalBaseSync};
     use crate::review::pr::{PrRef, PrState};
@@ -420,6 +430,7 @@ mod tests {
             number: 7,
             issue: IssueCloseOut::Closed,
             unconnected: None,
+            further: ClosingIssues::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         };
@@ -489,5 +500,47 @@ mod tests {
 
         assert_eq!(read.issue, IssueCloseOut::Deferred);
         assert_eq!(read.unconnected, None);
+        assert!(read.further.is_empty());
+    }
+
+    /// Verifies a record from before the closing lines were read still reads,
+    /// and that a close-out naming no further issue is written as before.
+    #[test]
+    fn a_close_out_without_further_issues_reads_and_writes_as_before() {
+        let old = r#"{"review":"closed_out","number":7,"issue":"closed","base":{"outcome":"up_to_date"},"archived":false}"#;
+
+        let read: ReviewEvent = serde_json::from_str(old).unwrap();
+
+        let ReviewEvent::ClosedOut { further, .. } = &read else {
+            panic!("expected a close-out, got {read:?}");
+        };
+        assert!(further.is_empty());
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+    }
+
+    #[test]
+    fn a_close_out_keeps_the_further_issues_it_names() {
+        let further = ClosingIssues {
+            issues: vec![ClosingIssue {
+                name: "PS-2".to_owned(),
+                url: None,
+                fate: ClosingFate::NotFound,
+                reason: None,
+            }],
+            unnamed: 3,
+        };
+        let event = ReviewEvent::ClosedOut {
+            number: 7,
+            issue: IssueCloseOut::Closed,
+            unconnected: None,
+            further: further.clone(),
+            base: LocalBaseSync::UpToDate,
+            archived: false,
+        };
+        let json = serde_json::to_string(&event).unwrap();
+
+        let state = fold(&[serde_json::from_str(&json).unwrap()]);
+
+        assert_eq!(state.closed_out[&7].further, further);
     }
 }

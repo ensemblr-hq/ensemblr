@@ -67,6 +67,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
         mandatory_read_only: Vec::new(),
         private: vec![data.to_owned()],
         programs: Vec::new(),
+        harness_program: None,
         working_directory: places.scratch.clone(),
         session: None,
         earlier: Vec::new(),

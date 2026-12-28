@@ -15,6 +15,8 @@ A Task's Outputs come from two places. Shell commands write files and no event s
 - A file a shell command writes outside the Scratch is not an Output. Claude is asked to keep its files in the Scratch, so this mostly affects files the user asked for somewhere else.
 - Outside the Scratch, created or changed is a best guess. The daemon reads the call before Claude Code runs it whenever Claude Code asks permission first, which it does for every write the user's own rules don't already allow. A write those rules let through at once can run before the daemon reads the call, and then a new file counts as changed. A file a file tool wrote and something later deleted stays in the list.
 
+  Update (ADR 0299): Claude Code now waits for the daemon at its `PreToolUse` hook before every write, rules of the user's own included, so those rules no longer let a write run ahead of the daemon. Created or changed stays a best guess.
+
   Update (ADR 0057): the Outputs list now leaves out a file that is gone, wherever it was, and a file in a hidden folder is a Work file, kept apart from the Outputs.
 - Inside the Scratch, Outputs reach clients when the turn ends rather than as each file is written.
 - The Scratch path is part of every `claude`'s arguments and system prompt, so a warm spare (`WarmSpare`) only fits the Task whose Scratch it was started with. The daemon doesn't use spares yet; whoever adds them has to start one for a known Task.

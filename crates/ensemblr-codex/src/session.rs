@@ -1,6 +1,7 @@
 //! [`CodexBackend`]: the [`Backend`] over the user's `codex app-server`.
 
 mod activity;
+mod ending;
 #[cfg(test)]
 mod fake_codex;
 mod mcp;
@@ -30,11 +31,13 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::codex::Codex;
-use crate::gate::{self, Relay};
+use crate::gate::{self, FAILURE_POLICY_SINCE, Relay, probe};
 use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use activity::Activity;
+pub use ending::thread_not_found;
+use ending::{exited, thread_refused};
 use mcp::{MAX_STATUS_PAGES, list_mcp_servers, status_pages};
 use pipes::{Waiter, Waiting};
 
@@ -309,6 +312,10 @@ async fn start_session(
         Ok(()) => check_gate(&mut session).await,
         Err(step) => Err(step),
     };
+    let started = match started {
+        Ok(()) => probe_gate(&mut session, codex, settings).await,
+        Err(step) => Err(step),
+    };
     match started {
         Ok(()) => {
             session.open_activity(opening.reopens()).await;
@@ -337,6 +344,16 @@ impl From<SessionError> for Step {
     }
 }
 
+/// Starts `codex`'s app-server for a session under `id` with `settings`, in a
+/// process group of its own, so stopping a session also stops the commands and
+/// MCP servers Codex started, as for `claude`. The caller's environment stands
+/// over everything else (phase 6, D1). A gate is opened before the process, so
+/// one that can't open fails the start. Returns the attached session, with no
+/// thread yet.
+///
+/// # Errors
+///
+/// Why the gate or the process couldn't be set up.
 async fn spawn(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
@@ -357,15 +374,13 @@ async fn spawn(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // A group of its own, so stopping a session also stops the
-        // commands and MCP servers Codex started, as for `claude`.
         .process_group(0)
         .kill_on_drop(true);
-    // The caller's word stands over everything above (phase 6, D1).
     apply_environment(&mut command, &settings.environment);
-    // Before the process, so a gate that can't open fails the start.
     let gate = if settings.gate_tool_calls {
-        Some(Relay::open().map_err(spawn_error)?)
+        let blocks = settings.gate_fails_closed && blocks_on_failure(codex).await?;
+        let parent = settings.state_directory.as_deref();
+        Some(Relay::open(parent, blocks).map_err(spawn_error)?)
     } else {
         None
     };
@@ -377,6 +392,23 @@ async fn spawn(
     let mut session = CodexSession::attach(process, stdout, id, translator);
     session.gate = gate;
     Ok(session)
+}
+
+/// Whether `codex` takes `onFailure: block` for the hook of a session that
+/// has to fail closed.
+///
+/// # Errors
+///
+/// A startup error when Codex doesn't say its version: assuming an older one
+/// would run a call whose hook fails.
+async fn blocks_on_failure(codex: &Codex) -> Result<bool, StartError> {
+    match codex.version().await {
+        Ok(version) => Ok(version >= FAILURE_POLICY_SINCE),
+        Err(error) => Err(StartError::Handshake(SessionError::Refused(format!(
+            "Codex didn't say its version, which a session that checks every command needs: \
+             {error}"
+        )))),
+    }
 }
 
 /// The flags that keep Codex's databases and logs in `directory`, the
@@ -563,56 +595,25 @@ async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
     ))))
 }
 
-/// How a refused `thread/start`, `thread/resume` or `thread/fork` fails
-/// the start: only Codex's answer that it has no such thread, for one it
-/// `reopens`, is a missing session, which [`thread_not_found`] tells
-/// apart. Anything else, a bad configuration say, fails the start with
-/// Codex's message, so nothing reads it as leave to start the Task's
-/// conversation over.
-fn thread_refused(reopens: bool, error: SessionError) -> Step {
-    match error {
-        SessionError::Refused(why) if reopens && says_not_found(&why) => Step::Exited(Some(why)),
-        error => error.into(),
-    }
-}
-
-/// Codex 0.163's word for a thread it has no rollout of.
-const NOT_FOUND: &str = "no rollout found for thread id";
-
-fn says_not_found(why: &str) -> bool {
-    why.contains(NOT_FOUND)
-}
-
-/// Whether `error` is Codex saying it has no thread to resume, rather than
-/// failing to start for another reason. Only then may a Task start a new
-/// thread in its place.
-#[must_use]
-pub fn thread_not_found(error: &StartError) -> bool {
-    match error {
-        StartError::Exited { stderr, .. } => stderr.lines().last().is_some_and(says_not_found),
-        _ => false,
-    }
-}
-
-/// The start error for a process that ended, or is ended now, before the
-/// session started; `why` is Codex's own word for it, which goes last so
-/// the error's summary quotes it.
-async fn exited(mut session: CodexSession, why: Option<String>) -> StartError {
-    match session.stop().await {
-        Ok(Exit { code, stderr }) => exited_with(code, stderr, why),
-        Err(error) => StartError::Handshake(error),
-    }
-}
-
-/// [`StartError::Exited`] with Codex's own word last, if it gave one.
-fn exited_with(code: Option<i32>, mut stderr: String, why: Option<String>) -> StartError {
-    if let Some(why) = why {
-        if !stderr.is_empty() && !stderr.ends_with('\n') {
-            stderr.push('\n');
-        }
-        stderr.push_str(&why);
-    }
-    StartError::Exited { code, stderr }
+/// Runs the hook of a `session` that has to fail closed once, through the
+/// shell and the wrapper Codex will run it with, before any message.
+///
+/// # Errors
+///
+/// A startup error saying why the hook can't be relied on.
+async fn probe_gate(
+    session: &mut CodexSession,
+    codex: &Codex,
+    settings: &SpawnSettings,
+) -> Result<(), Step> {
+    let Some(relay) = session.gate.as_mut().filter(|_| settings.gate_fails_closed) else {
+        return Ok(());
+    };
+    let mut shell = codex.hook_shell(settings.wrapper.as_ref(), &settings.environment);
+    shell.current_dir(&settings.working_directory);
+    probe::run(relay, shell, probe::SHELL_FLAG, probe::PROBE_WAIT)
+        .await
+        .map_err(|why| Step::Failed(StartError::Handshake(SessionError::Refused(why))))
 }
 
 /// A running `codex app-server` and the thread it holds.

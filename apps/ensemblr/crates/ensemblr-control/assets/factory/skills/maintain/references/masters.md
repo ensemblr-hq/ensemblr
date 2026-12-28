@@ -62,7 +62,7 @@ A run that dies before step 7 leaves the marker on the sub-issues. Archiving its
 - **Build** in the index's order, in this one Workspace. Note each sub-issue's commits in `$RUN/log.md`.
 - **Before delivery** read every listed sub-issue again, past the cache. A closed one is left out and the rest goes on. A changed one counts as a change of the request.
 - **A person closed the master**, seen at delivery or on the blocked path: the run stops as for any closed issue. Park its open sub-issues that are still where your take left them, and name them in the report.
-- **Closing lines**: one for the master and one for each sub-issue that is listed and built.
+- **Closing lines**: one for the master and one for each sub-issue that is listed and built, each on a line of its own. A merge closes at most 25 issues besides the Workspace's own.
 - **The delivery comment** goes on the master alone.
 
 ### Leaving a sub-issue out

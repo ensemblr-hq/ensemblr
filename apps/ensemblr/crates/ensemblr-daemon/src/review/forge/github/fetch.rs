@@ -146,6 +146,32 @@ pub(in crate::review) async fn repo_view(
     read(parse::repo(&json), ReviewGh::RepoView)
 }
 
+/// Returns the pull request `gh pr view selector` shows in `repo`, run in the
+/// checkout `dir` as `config` says: `selector` is a branch or a number. `None`
+/// when there is none, or its head is in another repository.
+///
+/// # Errors
+///
+/// Returns the GitHub CLI failure or a failure to parse its output.
+pub(in crate::review) async fn view(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    selector: &str,
+) -> Result<Option<PrSnapshot>, Failure> {
+    let slug = repo.target();
+    let args = ["pr", "view", selector, "--repo", &slug, "--json", PR_FIELDS];
+    let ran = run::gh(config, Some(dir), args, ReviewGh::PrView).await?;
+    if !ran.succeeded() && ran.stderr.contains("no pull requests found") {
+        return Ok(None);
+    }
+    let json = output(ran, ReviewGh::PrView)?;
+    if parse::is_cross_repository(&json) {
+        return Ok(None);
+    }
+    read(parse::pull_request(&json), ReviewGh::PrView).map(Some)
+}
+
 /// Reads `branch`'s pull request for `repo` using the GitHub CLI from `config`
 /// in `dir`. Returns `None` when the branch has no matching pull request.
 ///
@@ -165,25 +191,9 @@ pub(in crate::review) async fn pr_view(
     repo: &Repo,
     branch: &BranchName,
 ) -> Result<Option<PrSnapshot>, Failure> {
-    let slug = repo.target();
-    let args = [
-        "pr",
-        "view",
-        branch.as_str(),
-        "--repo",
-        &slug,
-        "--json",
-        PR_FIELDS,
-    ];
-    let ran = run::gh(config, Some(dir), args, ReviewGh::PrView).await?;
-    if !ran.succeeded() && ran.stderr.contains("no pull requests found") {
+    let Some(snapshot) = view(config, dir, repo, branch.as_str()).await? else {
         return Ok(None);
-    }
-    let json = output(ran, ReviewGh::PrView)?;
-    if parse::is_cross_repository(&json) {
-        return Ok(None);
-    }
-    let snapshot = read(parse::pull_request(&json), ReviewGh::PrView)?;
+    };
     if snapshot.pr.head != *branch {
         return Ok(None);
     }

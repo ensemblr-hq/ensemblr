@@ -74,7 +74,7 @@ failures-not-a-repository = { $path } no es un repositorio de Git.
 failures-not-repository-root = Abre la raíz de la copia de trabajo: { $root }.
 failures-path-exists = { $path } ya existe.
 failures-settings-unparseable = No se pudo interpretar { $path }.
-failures-forbidden-place = { $path } pertenece a Ensemblr 0.2 o a Concierge.
+failures-forbidden-place = { $path } pertenece a otra aplicación, como Concierge.
 failures-forge-cli-unavailable = { $forge ->
     [gitlab] glab, la CLI de GitLab, no está instalada o falta iniciar sesión.
    *[other] gh, la CLI de GitHub, no está instalada o falta iniciar sesión.

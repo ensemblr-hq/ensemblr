@@ -87,6 +87,7 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
         mandatory_read_only: Vec::new(),
         private: Vec::new(),
         programs: env::split_paths(&path).collect(),
+        harness_program: Some(codex.clone()),
         working_directory: scratch.clone(),
         session: None,
         earlier: Vec::new(),

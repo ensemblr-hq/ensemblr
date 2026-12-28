@@ -323,9 +323,12 @@ test-live-claude:
     CONCIERGE_LIVE_CLAUDE=1 cargo nextest run -p ensemblr-claude --locked --test live --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
-# Smoke-test ensemblr-codex against the installed, signed-in codex.
+# Smoke-test ensemblr-codex against the installed, signed-in codex, then
+# Codex Tasks through the daemon, a command at every Access level included.
 test-live-codex:
     CONCIERGE_LIVE_CODEX=1 cargo nextest run -p ensemblr-codex --locked --test live --no-capture
+    cargo build -p ensemblr-sandbox --locked --bin concierge-sandbox-init
+    CONCIERGE_LIVE_CODEX=1 cargo nextest run -p concierge-daemon --locked --test it -E 'test(/^live_codex::/)' --no-capture
 
 # Uses the real API on your account, so `check` and CI never run it.
 # Smoke-test ensemblr-pi against the installed pi and its providers, then a

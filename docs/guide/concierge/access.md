@@ -24,7 +24,7 @@ A Task has exactly one Access level. There are four, from the narrowest to the w
 
 | Level | What the list says | What it allows |
 | --- | --- | --- |
-| **Sandboxed** | No shell, files only in the Task's Scratch. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
+| **Sandboxed** | Files only in the Task's Scratch and its Project's own directory and Memory. | Files only in the Task's Scratch, its Project directory and its Project's Memory. Claude Code gets no shell. Codex and Pi can ask to run a shell command, which runs in the same sandbox if you allow it. Web search works where the model's provider runs it, as with Claude and Codex. Opening a web page fails unless its host is one the level reaches. |
 | **Folder access** | A contained shell and the attached Folders. | A shell inside a sandbox, with read and write access to the Task's attached Folders, or only read access to a Read only one. Network goes through an allowlist. |
 | **Home access** | Your home directory except secrets, and open network. | Reading and writing in your home directory, except secrets and what [runs later](#what-runs-later), a shell inside a sandbox, open network. |
 | **Full access** | Acts as you, with no containment. | The agent acts as you. Nothing is sandboxed, unless the Task has paths to keep read only (see below). |
@@ -40,6 +40,10 @@ Three things reach past the sandbox:
 ### What every level below Full access shares
 
 Every level reads the system's programs and configuration, your tools, and your settings in `~/.config`. It writes to the agent's own session files, the Task's Scratch, the Project directory and the Project's Memory. Folder access adds the Task's Folders. Home access adds your home directory.
+
+Concierge keeps each Folder at its real path. If a Folder, or a folder above it, has since been replaced with a link, the Task doesn't start below Full access and says so. Detach the Folder and attach it again.
+
+An agent installed with npm needs more than the folder on your `PATH`: its `package.json` and its dependencies are above it. So below Full access, a Task also reads the outermost `node_modules` folder around the program of the agent it runs, and nothing else of the folder npm installed into. For a global install that is every package installed there. For an agent installed globally with pnpm 11 it reads pnpm's `global/v11` and `store/v11/links` folders, unless one of them is a link. The Task can't change what it reads this way, unless you attach that `node_modules` folder, or a folder inside it, as a Folder. Other programs on your `PATH`, and other agents you have installed, add nothing.
 
 Concierge keeps these out of every level below Full access:
 
@@ -135,7 +139,21 @@ The Approval mode decides whether a Task stops to ask before it acts inside its 
 | **Auto** | Anything inside the Access level goes ahead without asking, except a permanent delete Concierge recognizes. |
 | **Never ask** | Doesn't stop to ask, except for Connectors set to **Ask first** and a change to Ensemblr's settings. Anything inside the Access level goes ahead, permanent deletes included. Anything outside it is refused. |
 
-Concierge decides about the calls the agent passes on to it. Pi passes on every call. Claude Code and Codex apply their own rules and yours first: a tool or command that your Claude Code settings allow, or a command that your rules in `~/.codex/rules` allow, runs without a prompt in every mode, deletes included. A Connector set to **Ask first** still asks. The Access level still limits what it reaches.
+Concierge decides before the agent runs a call, so the mode holds even for a tool or command your own Claude Code settings or your rules in `~/.codex/rules` allow. Reading a file with the agent's own tool is a read and goes ahead. Running `ls` in a shell is a shell command, so **Ask** asks about it. A tool or command your own rules deny stays denied.
+
+Some calls never reach Concierge, so no mode stops them:
+
+- a command a Claude Code skill runs while it loads;
+- Claude Code's tools other than its shell, file writing and MCP, which follow Claude Code's own rules;
+- in Codex, what the agent types into a shell it already started, such as a later command in a running `bash`, a delete included;
+- a call to a Codex plugin or app tool that Codex sends no approval request for;
+- a call that another `PreToolUse` hook of yours rewrites after Concierge judged it.
+
+The Access level still limits what any of these reach.
+
+A shell command, file write or MCP call of a Claude Code Task, and a shell command of a Codex Task, is refused if you haven't answered within 23 hours. Other calls, such as a Codex patch or any call of a Pi Task, wait until you answer. Stopping the agent refuses a waiting call of either kind.
+
+A Codex Task needs Codex 0.166 or later. Each time Codex starts, Concierge first checks that it can ask about a command from inside the Task's sandbox. If it can't, the Task fails and says why, since Codex would otherwise run commands without asking.
 
 For the calls Concierge decides about:
 

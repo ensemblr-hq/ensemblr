@@ -7,10 +7,12 @@ use std::process::{Command, Stdio};
 
 use clap::Subcommand;
 use ensemblr_base::same_name;
-use ensemblr_client::ClientError;
 use ensemblr_client::integrations::{LinearAccountInfo, LinearScriptKind, TrackerAccountState};
+use ensemblr_client::{ClientError, own_executable};
 use ensemblr_core::appimage::scrub_launch;
 
+#[cfg(target_os = "macos")]
+use crate::bundle::mac_bundle;
 use crate::render::{error_chain, visible};
 use crate::{CliError, Target, json, out};
 
@@ -162,7 +164,7 @@ fn show_app(shown: bool) -> Result<(), CliError> {
         return Ok(());
     }
 
-    let executable = std::env::current_exe()
+    let executable = own_executable()
         .map_err(|error| CliError::Failed(format!("couldn't locate the Ensemblr CLI: {error}")))?;
 
     #[cfg(target_os = "macos")]
@@ -252,17 +254,6 @@ fn show_linux_app(executable: &Path) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Returns the enclosing app bundle for a CLI executable under `Contents/MacOS`.
-/// Both macOS bundle layouts are activated through Launch Services.
-#[cfg(target_os = "macos")]
-fn mac_bundle(executable: &Path) -> Option<&Path> {
-    let macos = executable.parent().filter(|path| path.ends_with("MacOS"))?;
-    let contents = macos.parent().filter(|path| path.ends_with("Contents"))?;
-    contents
-        .parent()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "app"))
-}
-
 /// Starts the app `command` in its own process group with no inherited terminal streams.
 fn spawn_app(mut command: Command) -> Result<(), CliError> {
     command
@@ -344,22 +335,6 @@ mod tests {
     use ensemblr_core::integrations::{LinearAccountId, LinearOrganizationId};
 
     use super::{named, table};
-
-    /// Checks the bundle path used for activation and the unbundled fallback.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn mac_linear_open_targets_the_app_bundle_containing_the_cli() {
-        use std::path::Path;
-
-        let bundle = Path::new("/Applications/Ensemblr Preview.app");
-        for cli in ["ensemblr-cli", "ensemblr"] {
-            assert_eq!(
-                super::mac_bundle(&bundle.join("Contents/MacOS").join(cli)),
-                Some(bundle)
-            );
-        }
-        assert_eq!(super::mac_bundle(Path::new("/bin/ensemblr")), None);
-    }
 
     /// A connected Linear account for the tests: `id` makes its account id,
     /// `name` is its organization's name and `key` both its organization id

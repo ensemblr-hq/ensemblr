@@ -73,7 +73,7 @@ failures-not-a-repository = { $path } は git リポジトリではありませ�
 failures-not-repository-root = 代わりにチェックアウトのルートを開いてください：{ $root }。
 failures-path-exists = { $path } はすでに存在します。
 failures-settings-unparseable = { $path } を解析できません。
-failures-forbidden-place = { $path } は Ensemblr 0.2 または Concierge のものです。
+failures-forbidden-place = { $path } は Concierge など、別のアプリのものです。
 
 failures-git-failed = git が失敗しました。出力はデーモンのログにあります。
 failures-branch-not-found = ブランチ { $branch } はありません。

@@ -2716,6 +2716,7 @@ dependencies = [
  "ensemblr-base",
  "ensemblr-harness",
  "nix",
+ "rustix",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2751,6 +2752,7 @@ dependencies = [
  "chrono",
  "ensemblr-base",
  "ensemblr-event",
+ "markdown",
  "rustix",
  "serde",
  "serde_json",
@@ -3104,6 +3106,8 @@ name = "ensemblr-sandbox"
 version = "0.3.5"
 dependencies = [
  "ensemblr-base",
+ "ensemblr-codex",
+ "ensemblr-harness",
  "ensemblr-pi",
  "getrandom 0.4.3",
  "libc",

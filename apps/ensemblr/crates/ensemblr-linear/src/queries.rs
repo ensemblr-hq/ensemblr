@@ -96,7 +96,7 @@ pub const ISSUE_LOOKUP: Operation = Operation {
     document: concat!(
         "query IssueLookup($id: String!) { issue(id: $id) { ",
         issue_fields!(),
-        " archivedAt trashed } }"
+        " parent { id identifier } archivedAt trashed } }"
     ),
 };
 

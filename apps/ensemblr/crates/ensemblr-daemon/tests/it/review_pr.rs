@@ -12,6 +12,7 @@ use crate::support::review::{
 };
 use crate::support::{Fixture, git, git_out};
 use ensemblr_core::review::CommitId;
+use ensemblr_core::review::closing::ClosingFate;
 use ensemblr_core::review::merge::{Blocker, MergeMethod, MergeOutcome};
 use ensemblr_core::review::pr::{PrPill, PrState};
 use ensemblr_protocol::{
@@ -491,6 +492,42 @@ async fn both_forges_link_once_and_reject_a_stale_merge_head() {
             "{case:?}: {answer:?}"
         );
         assert!(!case.merge_called(&fixture), "{case:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_merged_requests_closing_lines_reach_the_close_out_on_both_forges() {
+    use crate::support::gitlab_review::Case;
+    for case in [Case::Github, Case::Gitlab] {
+        let fixture = Fixture::new();
+        let daemon = case.open(&fixture);
+        let (created, head) = pushed(&fixture, &daemon, SourceRequest::DefaultBranch).await;
+        case.request(&fixture, created.branch.as_str(), &head, false, false);
+        case.describe(&fixture, "Closes ENG-9");
+
+        let answer = review(
+            &daemon,
+            ReviewRequest::MergePullRequest {
+                workspace: created.id,
+                method: MergeMethod::Squash,
+                override_checks: false,
+                expected_head: CommitId::from_str(&head).unwrap(),
+            },
+        )
+        .await;
+
+        let Ok(ReviewResponse::Merged {
+            outcome: MergeOutcome::Merged { further, .. },
+        }) = answer
+        else {
+            panic!("{case:?}: {answer:?}");
+        };
+        let named: Vec<_> = further
+            .issues
+            .iter()
+            .map(|i| (i.name.as_str(), i.fate))
+            .collect();
+        assert_eq!(named, [("ENG-9", ClosingFate::NotFound)], "{case:?}");
     }
 }
 

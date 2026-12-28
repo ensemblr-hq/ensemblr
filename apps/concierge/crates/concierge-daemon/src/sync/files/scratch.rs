@@ -25,6 +25,7 @@ use crate::registry::Shared;
 use crate::sync::ServerSession;
 use crate::task::outputs::scan_for_sync;
 use ensemblr_sync::files::case::Placed;
+use ensemblr_sync::files::parts::Staged;
 
 /// How many files one `ScratchStored` event lists at most.
 const EVENT_FILES: usize = 500;
@@ -71,6 +72,8 @@ impl Local {
 /// What a scan of the Scratch found, against what the cache remembers.
 #[derive(Debug, Default)]
 struct Scan {
+    /// The Scratch that was listed.
+    root: PathBuf,
     files: Vec<Local>,
     /// Files the cache remembers that are gone, relative to the Scratch.
     /// Empty when the scan didn't read every file: it can't say. A file
@@ -119,7 +122,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
             Some(known) if known.size == stamp.size && known.mtime_nanos == stamp.mtime_nanos => {
                 known.hash
             }
-            _ => match disk::hash_file(&file.path) {
+            _ => match disk::hash_below(scratch, relative) {
                 Ok(hash) => hash,
                 Err(error) => {
                     tracing::warn!(path = %file.path.display(), %error, "couldn't read a Scratch file to sync it");
@@ -154,6 +157,7 @@ fn scan(scratch: &Path, cache: Vec<KnownHash>) -> Scan {
         Vec::new()
     };
     Scan {
+        root: scratch.to_owned(),
         files,
         removed,
         unread,
@@ -315,7 +319,8 @@ async fn send_changes(
         .map(|(_, local)| Outgoing {
             hash: local.hash,
             size: local.stamp.size,
-            path: local.path.clone(),
+            root: found.root.clone(),
+            relative: local.relative.clone(),
         })
         .collect();
     let sent = if outgoing.is_empty() {
@@ -401,6 +406,7 @@ enum Brought {
 /// A [`FilesError`] when what is there can't be checked, or the fetch fails.
 async fn bring(
     server: &ServerSession,
+    data: &Path,
     task: TaskId,
     scratch: &Path,
     relative: &Path,
@@ -415,7 +421,7 @@ async fn bring(
             Brought::Unread
         });
     }
-    fetch_file(server, task, scratch, relative, blob)
+    fetch_file(server, data, task, scratch, relative, blob)
         .await
         .map(Brought::Fetched)
 }
@@ -494,8 +500,16 @@ async fn bring_down(
                     tracing::info!(path = %entry.path.display(), "left a Scratch file out: another file here has the same name in other letters");
                     continue;
                 }
-                let brought =
-                    bring(server, task, scratch, &entry.path, &blob, here.is_some()).await;
+                let brought = bring(
+                    server,
+                    shared.layout.data(),
+                    task,
+                    scratch,
+                    &entry.path,
+                    &blob,
+                    here.is_some(),
+                )
+                .await;
                 match brought {
                     Ok(Brought::Held) => {}
                     Ok(Brought::Unread) => {
@@ -518,7 +532,7 @@ async fn bring_down(
             }
             FileContent::Removed => {
                 if let Some((_, local)) = here {
-                    remove_file(local.path.clone()).await?;
+                    remove_file(scratch.to_owned(), local.relative.clone()).await?;
                 }
             }
             FileContent::TooLarge { .. } => {}
@@ -546,30 +560,43 @@ async fn held(
         let path = disk::place_inside(&scratch, &relative)?;
         Ok((!gone(&path)).then(|| {
             fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file())
-                && disk::hash_file(&path).is_ok_and(|held| held == hash)
+                && disk::hash_below(&scratch, &relative).is_ok_and(|held| held == hash)
         }))
     })
     .await?
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.
+/// The download waits in the staging directory under `data`, so nothing is
+/// written in the Scratch, which the Task writes in too, until the file is
+/// whole; then it is put there without following a link.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the file may not be put there, or can't be fetched
+/// or written.
 pub(super) async fn fetch_file(
     server: &ServerSession,
+    data: &Path,
     task: TaskId,
     scratch: &Path,
     relative: &Path,
     blob: &BlobRef,
 ) -> Result<KnownHash, FilesError> {
-    let destination = {
-        let (scratch, relative) = (scratch.to_owned(), relative.to_owned());
-        disk::blocking(move || disk::place_inside(&scratch, &relative)).await??
+    let (destination, staging) = {
+        let (scratch, relative, data) = (scratch.to_owned(), relative.to_owned(), data.to_owned());
+        disk::blocking(move || {
+            let destination = disk::place_inside(&scratch, &relative)?;
+            Ok::<_, FilesError>((destination, disk::staging(&data)?))
+        })
+        .await??
     };
-    blobs::fetch_sealed(server, blob, Some(task), &destination).await?;
+    let mut staged = Staged::default();
+    let fetched = staged.add(disk::temporary_in(&staging));
+    blobs::fetch_sealed(server, blob, Some(task), &fetched).await?;
     let stamp = {
-        let looked = destination.clone();
-        disk::blocking(move || fs::symlink_metadata(&looked).map(|metadata| Stamp::of(&metadata)))
-            .await?
-            .map_err(|error| FilesError::disk("look at", &destination, error))?
+        let (scratch, relative) = (scratch.to_owned(), relative.to_owned());
+        disk::blocking(move || disk::install_staged(&fetched, &scratch, &relative)).await??
     };
     Ok(KnownHash {
         path: destination,
@@ -579,13 +606,19 @@ pub(super) async fn fetch_file(
     })
 }
 
-/// Removes the file at `path`, which the log says was removed. One that is
-/// gone already is what was wanted, and one that can't be removed is left.
-async fn remove_file(path: PathBuf) -> Result<(), FilesError> {
-    disk::blocking(move || match fs::remove_file(&path) {
+/// Removes the file at `relative` in the Scratch at `scratch`, which the log
+/// says was removed. One that is gone already is what was wanted, and one
+/// that can't be removed, such as one a link now leads to, is left.
+///
+/// # Errors
+///
+/// A [`FilesError`] when the daemon is stopping.
+async fn remove_file(scratch: PathBuf, relative: PathBuf) -> Result<(), FilesError> {
+    disk::blocking(move || match disk::remove_below(&scratch, &relative) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => {
+            let path = scratch.join(relative);
             tracing::warn!(path = %path.display(), %error, "couldn't remove a Scratch file the log says was removed");
         }
     })
@@ -604,7 +637,7 @@ mod tests {
     use concierge_store::{KnownHash, ScratchEntry};
     use uuid::Uuid;
 
-    use super::{Local, Plan, Scan, plan, scan};
+    use super::{Local, Plan, Scan, plan, remove_file, scan};
     use crate::sync::files::disk::{Stamp, nanos};
 
     fn entry(path: &str, content: FileContent) -> (PathBuf, ScratchEntry) {
@@ -650,6 +683,7 @@ mod tests {
     /// gone. Returns it.
     fn scan_of(files: Vec<Local>, removed: &[&str]) -> Scan {
         Scan {
+            root: PathBuf::from("/scratch"),
             files,
             removed: removed.iter().map(PathBuf::from).collect(),
             unread: Vec::new(),
@@ -875,5 +909,19 @@ mod tests {
         // Where case doesn't matter, `Report.md` is the file that is there.
         let ignores_case = scratch.join("Report.md").exists();
         assert_eq!(found.removed.is_empty(), ignores_case);
+    }
+
+    #[tokio::test]
+    async fn a_removal_the_log_names_doesnt_go_through_a_swapped_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret"), "mine").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("sub")).unwrap();
+
+        remove_file(root.path().to_owned(), PathBuf::from("sub/secret"))
+            .await
+            .unwrap();
+
+        assert!(outside.path().join("secret").exists());
     }
 }

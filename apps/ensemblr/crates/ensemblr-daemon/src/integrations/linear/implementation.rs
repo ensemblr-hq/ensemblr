@@ -1,13 +1,15 @@
 //! Linear's implementation wraps its existing account, cache and API modules.
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::closing::{Named, PlanReads, Scope};
 use crate::integrations::tracker::{
     AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
     TrackerAccounts,
 };
 use crate::integrations::trackers::ready::{Ask, Ready};
-use crate::review::merge::Closing;
+use crate::review::merge::{Closing, Further};
 use crate::shared::Shared;
 use ensemblr_core::integrations::{IssueCapabilities, TrackerAccountRef};
+use ensemblr_core::review::closing::Reference;
 use ensemblr_core::review::merge::LinkedIssue;
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_core::{SessionId, Tracker};
@@ -247,9 +249,29 @@ impl TrackerAccounts for Implementation {
             .await
         })
     }
+    /// Returns what `reference` names here, each with whether `scope` takes it.
+    fn named<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        reference: &'a Reference,
+        scope: &'a Scope,
+    ) -> Answer<'a, Result<Vec<Named>, Failure>> {
+        Box::pin(super::closing::named(shared, reference, scope))
+    }
+
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
         Box::pin(super::close_out::complete(shared, issue))
+    }
+    /// Completes the further `issue` in `shared`, saying why one stays open.
+    fn finish<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+        _reads: &'a PlanReads,
+        _retry: bool,
+    ) -> Further<'a> {
+        Box::pin(super::close_out::finish(shared, issue))
     }
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.
     fn directive(

@@ -91,6 +91,11 @@ pub struct Config {
     /// the next message resumes its session (ADR 0168). `None` is ten
     /// minutes; tests use a shorter wait.
     pub chat_idle: Option<Duration>,
+    /// How long a call the hook holds for the user waits before the daemon
+    /// refuses it. `None`, or longer than
+    /// [`TOOL_GATE_HOLD`](ensemblr_harness::TOOL_GATE_HOLD), is that; tests
+    /// use a shorter wait.
+    pub tool_gate_hold: Option<Duration>,
     /// Where the daemon's log goes, which its diagnostics report. The
     /// library doesn't set logging up; the binary does and says where.
     pub log: LogSink,
@@ -353,6 +358,7 @@ impl Config {
             turn_renewal: None,
             held_retry: None,
             chat_idle: None,
+            tool_gate_hold: None,
             log: LogSink::Stderr,
             terminal_client: None,
             login_path: None,
@@ -546,6 +552,16 @@ impl Config {
         }
     }
 
+    /// This configuration refusing a held call after `after`, not after
+    /// [`TOOL_GATE_HOLD`](ensemblr_harness::TOOL_GATE_HOLD).
+    #[must_use]
+    pub fn with_tool_gate_hold(self, after: Duration) -> Self {
+        Self {
+            tool_gate_hold: Some(after),
+            ..self
+        }
+    }
+
     /// This configuration with Computer use running as `setup` says.
     #[must_use]
     pub fn with_computer_use(self, setup: ComputerUseSetup) -> Self {
@@ -593,6 +609,7 @@ impl Config {
 }
 
 impl fmt::Debug for Config {
+    /// Writes the configuration's settings to `f`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
             .field("socket", &self.socket)
@@ -612,6 +629,7 @@ impl fmt::Debug for Config {
             .field("turn_renewal", &self.turn_renewal)
             .field("held_retry", &self.held_retry)
             .field("chat_idle", &self.chat_idle)
+            .field("tool_gate_hold", &self.tool_gate_hold)
             .field("ensemblr_renewal", &self.ensemblr_renewal)
             .field("log", &self.log)
             .field("trash", &self.trash)

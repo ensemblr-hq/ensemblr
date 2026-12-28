@@ -9,7 +9,6 @@
 //! writes to it.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
@@ -22,7 +21,7 @@ use concierge_store::{Reader, Thing};
 use uuid::Uuid;
 
 use crate::folder;
-use crate::memory;
+use crate::memory::{self, open_plain};
 use crate::registry::{OUTPUTS_PATIENCE, Registry, internal, unknown_task};
 use crate::remembered;
 use crate::sync::files::{self, Listing};
@@ -433,9 +432,20 @@ fn project_name(name: String) -> Result<Name, Failure> {
 const PREVIEW_LIMIT: usize = 16 * 1024;
 
 /// The start of the file at `path`: at most [`PREVIEW_LIMIT`] bytes, cut
-/// back to a character boundary, with a file that isn't there as empty.
+/// back to a character boundary, with a file that isn't there as empty. The
+/// file is in a directory a Task writes in, so a link in its place isn't
+/// followed to what the client is then sent.
+///
+/// One byte past the limit is read, which says whether the file goes on. A
+/// cut that splits a character drops that stub; bytes that were never UTF-8
+/// are replaced.
+///
+/// # Errors
+///
+/// When there is something at `path` that isn't a plain file, or it can't be
+/// read.
 fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
-    let file = match File::open(path) {
+    let file = match open_plain(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(InstructionsPreview {
@@ -446,14 +456,11 @@ fn read_preview(path: &Path) -> io::Result<InstructionsPreview> {
         Err(error) => return Err(error),
     };
     let mut bytes = Vec::new();
-    // One byte past the limit says whether the file goes on.
     file.take(PREVIEW_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
     let truncated = bytes.len() > PREVIEW_LIMIT;
     bytes.truncate(PREVIEW_LIMIT);
     if truncated {
-        // The cut may have split a character: drop that stub, but keep
-        // replacing bytes that were never UTF-8.
         bytes.truncate(whole_characters(&bytes));
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -505,6 +512,17 @@ mod tests {
         let file = directory.path().join("CLAUDE.md");
         std::fs::write(&file, bytes).unwrap();
         read_preview(&file).unwrap()
+    }
+
+    #[test]
+    fn a_link_in_the_instructions_place_is_not_previewed() {
+        let directory = tempfile::tempdir().unwrap();
+        let secret = directory.path().join("secret");
+        std::fs::write(&secret, "key").unwrap();
+        let file = directory.path().join("CLAUDE.md");
+        std::os::unix::fs::symlink(&secret, &file).unwrap();
+
+        assert!(read_preview(&file).is_err());
     }
 
     #[test]

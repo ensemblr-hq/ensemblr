@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Seek as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -239,14 +239,11 @@ impl<'a> Pass<'a> {
             if !self.unchanged(state, key).await? {
                 return Ok(());
             }
-            let path = self.places.path(key);
-            disk::blocking({
-                let path = path.clone();
-                move || match fs::remove_file(&path) {
-                    Ok(()) => Ok(()),
-                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(FilesError::disk("remove", &path, error)),
-                }
+            let (root, relative) = (self.places.root(key).to_owned(), key.path.clone());
+            disk::blocking(move || match disk::remove_below(&root, &relative) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(FilesError::disk("remove", &root.join(&relative), error)),
             })
             .await??;
             self.wrote(key);
@@ -260,11 +257,8 @@ impl<'a> Pass<'a> {
         let (root, relative) = (self.places.root(key).to_owned(), key.path.clone());
         let (destination, stamp) = disk::blocking(move || {
             let destination = disk::place_inside(&root, &relative)?;
-            disk::install_copy(&staged, &destination)
-                .map_err(|error| FilesError::disk("write", &destination, error))?;
-            let metadata = fs::symlink_metadata(&destination)
-                .map_err(|error| FilesError::disk("look at", &destination, error))?;
-            Ok::<_, FilesError>((destination, Stamp::of(&metadata)))
+            let stamp = disk::install_staged(&staged, &root, &relative)?;
+            Ok::<_, FilesError>((destination, stamp))
         })
         .await??;
         self.remember(destination, stamp, hash);
@@ -308,7 +302,8 @@ impl<'a> Pass<'a> {
         let outgoing = Outgoing {
             hash: here.hash,
             size: found.stamp.size,
-            path: self.places.path(key),
+            root: self.places.root(key).to_owned(),
+            relative: key.path.clone(),
         };
         let Some(content) = self.send_file(outgoing).await? else {
             self.changes.left_unsent = true;
@@ -411,8 +406,10 @@ impl Pass<'_> {
             None => None,
         };
         let merged = {
-            let (path, log_file) = (path.clone(), log_file.clone());
-            disk::blocking(move || merge_files(base_file.as_deref(), &path, &log_file)).await?
+            let (root, path) = (self.places.root(key).to_owned(), path.clone());
+            let log_file = log_file.clone();
+            disk::blocking(move || merge_files(&root, base_file.as_deref(), &path, &log_file))
+                .await?
         };
         match merged {
             Merged::Clean(text) => {
@@ -445,13 +442,11 @@ impl Pass<'_> {
     ) -> Result<(), FilesError> {
         let hash = BlobHash::of(&text);
         let stamp = {
-            let path = path.to_owned();
+            let (root, relative) = (self.places.root(key).to_owned(), key.path.clone());
             disk::blocking(move || {
-                disk::write_whole(&path, &text)
-                    .map_err(|error| FilesError::disk("write", &path, error))?;
-                let metadata = fs::symlink_metadata(&path)
-                    .map_err(|error| FilesError::disk("look at", &path, error))?;
-                Ok::<_, FilesError>(Stamp::of(&metadata))
+                disk::install_below(&mut text.as_slice(), &root, &relative)
+                    .map(|metadata| Stamp::of(&metadata))
+                    .map_err(|error| FilesError::disk("write", &root.join(&relative), error))
             })
             .await??
         };
@@ -464,7 +459,8 @@ impl Pass<'_> {
         let outgoing = Outgoing {
             hash,
             size: stamp.size,
-            path: path.to_owned(),
+            root: self.places.root(key).to_owned(),
+            relative: key.path.clone(),
         };
         let Some(content) = self.send_file(outgoing).await? else {
             self.changes.left_unsent = true;
@@ -506,15 +502,10 @@ impl Pass<'_> {
                 if self.keep_copy(key, &name, &path).await? == Kept::NoRoom {
                     return Ok(());
                 }
-                let (target, source) = (path.clone(), log_file.to_owned());
-                let stamp = disk::blocking(move || {
-                    disk::install_copy(&source, &target)
-                        .map_err(|error| FilesError::disk("write", &target, error))?;
-                    let metadata = fs::symlink_metadata(&target)
-                        .map_err(|error| FilesError::disk("look at", &target, error))?;
-                    Ok::<_, FilesError>(Stamp::of(&metadata))
-                })
-                .await??;
+                let (root, relative) = (self.places.root(key).to_owned(), key.path.clone());
+                let source = log_file.to_owned();
+                let stamp = disk::blocking(move || disk::install_staged(&source, &root, &relative))
+                    .await??;
                 self.wrote(key);
                 self.remember(path, stamp, logged);
                 self.agree(key, Some(logged), false);
@@ -531,7 +522,8 @@ impl Pass<'_> {
                 let outgoing = Outgoing {
                     hash: here.hash,
                     size: found.stamp.size,
-                    path: path.clone(),
+                    root: self.places.root(key).to_owned(),
+                    relative: key.path.clone(),
                 };
                 let Some(content) = self.send_file(outgoing).await? else {
                     self.changes.left_unsent = true;
@@ -622,21 +614,32 @@ fn as_seen(seen: Option<Stamp>, now: io::Result<fs::Metadata>) -> io::Result<boo
 
 /// Copies the file at `source` beside the file at `relative` under `root`,
 /// named for the Machine `name`, unless a copy with the same bytes is there
-/// already. Blocks.
+/// already. `source` is a file under `root` or one the daemon staged.
+/// Nothing is read or written through a link under `root`. Blocks.
+///
+/// # Errors
+///
+/// A [`FilesError`] when `source` can't be read or the copy can't be written.
 fn copy_beside(
     root: &Path,
     relative: &Path,
     name: &str,
     source: &Path,
 ) -> Result<Kept, FilesError> {
+    let unread = |error| FilesError::disk("read", source, error);
+    let mut from = disk::open_source(root, source).map_err(unread)?;
+    let hash = disk::hash_open(&mut from).map_err(unread)?;
     for attempt in 0..MAX_COPIES {
         let copy = merge::conflict_copy(relative, name, attempt);
         let destination = disk::place_inside(root, &copy)?;
         match fs::symlink_metadata(&destination) {
-            Ok(_) if same_bytes(source, &destination) => return Ok(Kept::Present),
+            Ok(_) if disk::hash_below(root, &copy).is_ok_and(|held| held == hash) => {
+                return Ok(Kept::Present);
+            }
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                disk::install_copy(source, &destination)
+                from.rewind().map_err(unread)?;
+                disk::install_below(&mut from, root, &copy)
                     .map_err(|error| FilesError::disk("write", &destination, error))?;
                 return Ok(Kept::Saved);
             }
@@ -646,20 +649,13 @@ fn copy_beside(
     Ok(Kept::NoRoom)
 }
 
-/// Whether the files at `a` and `b` hold the same bytes. Blocks.
-fn same_bytes(a: &Path, b: &Path) -> bool {
-    match (disk::hash_file(a), disk::hash_file(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
-}
-
 /// Merges the base (when there is one), the file `here` and the log's
 /// version. A version too large, or one that can't be read, is a conflict.
-/// Blocks.
-fn merge_files(base: Option<&Path>, here: &Path, log: &Path) -> Merged {
+/// `root` is the directory `here` is under, which nothing is read through a
+/// link of. Blocks.
+fn merge_files(root: &Path, base: Option<&Path>, here: &Path, log: &Path) -> Merged {
     let read = |path: &Path| -> Option<Vec<u8>> {
-        let mut file = disk::open_nofollow(path).ok()?;
+        let mut file = disk::open_source(root, path).ok()?;
         if file.metadata().ok()?.len() > MAX_MERGE_BYTES {
             return None;
         }
@@ -701,11 +697,16 @@ mod tests {
         fs::write(&log, "one\ntwo\nthree\nFOUR\n").unwrap();
 
         assert_eq!(
-            merge_files(Some(&base), &here, &log),
+            merge_files(root.path(), Some(&base), &here, &log),
             Merged::Clean(b"ONE\ntwo\nthree\nFOUR\n".to_vec())
         );
         assert_eq!(
-            merge_files(Some(&base), &here, &root.path().join("missing")),
+            merge_files(
+                root.path(),
+                Some(&base),
+                &here,
+                &root.path().join("missing")
+            ),
             Merged::Conflict
         );
     }
@@ -772,6 +773,29 @@ mod tests {
         assert!(
             !as_seen(None, fs::symlink_metadata(&path)).unwrap(),
             "a file that wasn't there and is now"
+        );
+    }
+
+    #[test]
+    fn nothing_is_merged_or_copied_from_behind_a_directory_swapped_for_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let log = outside.path().join("log");
+        fs::write(&log, "theirs\n").unwrap();
+        fs::write(outside.path().join("secret"), "mine\n").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("sub")).unwrap();
+        let here = root.path().join("sub/secret");
+
+        assert_eq!(
+            merge_files(root.path(), None, &here, &log),
+            Merged::Conflict
+        );
+        assert!(copy_beside(root.path(), "a.md".as_ref(), "Studio", &here).is_err());
+        assert!(
+            !root
+                .path()
+                .join(conflict_copy("a.md".as_ref(), "Studio", 0))
+                .exists()
         );
     }
 }

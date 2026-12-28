@@ -45,13 +45,24 @@ const START_PATIENCE: Duration = Duration::from_secs(10);
 /// How often it tries to connect meanwhile.
 const START_RETRY: Duration = Duration::from_millis(20);
 
+/// This process's executable, with a symbolic link it was started through
+/// followed to the file, so what was installed with it is beside it. macOS
+/// answers the link's own path; Linux answers the file's already. A link
+/// that can't be resolved is answered as it is.
+///
+/// # Errors
+///
+/// When the system can't say what this process runs.
+pub fn own_executable() -> io::Result<PathBuf> {
+    std::env::current_exe().map(|exe| std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
 /// The daemon's program: `ensemblr-daemon` beside this process's own
-/// executable. Only release builds fall back to `ensemblr-daemon` on `PATH`.
+/// executable ([`own_executable`]). Only release builds fall back to
+/// `ensemblr-daemon` on `PATH`.
 #[must_use]
 pub fn daemon_program() -> PathBuf {
-    let sibling = std::env::current_exe()
-        .ok()
-        .map(|exe| exe.with_file_name(DAEMON));
+    let sibling = own_executable().ok().map(|exe| exe.with_file_name(DAEMON));
     if !Product::built().is_release_build() {
         return sibling.unwrap_or_else(|| PathBuf::from(".").join(DAEMON));
     }

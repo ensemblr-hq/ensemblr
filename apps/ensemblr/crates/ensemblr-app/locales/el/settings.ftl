@@ -108,7 +108,7 @@ settings-root-unmanaged-content = { $entries ->
     [one] Αυτός ο φάκελος περιέχει ήδη { $entries } άλλο στοιχείο. Επιλέξτε κενό φάκελο ή έναν που χρησιμοποίησε ήδη το Ensemblr.
    *[other] Αυτός ο φάκελος περιέχει ήδη { $entries } άλλα στοιχεία. Επιλέξτε κενό φάκελο ή έναν που χρησιμοποίησε ήδη το Ensemblr.
 }
-settings-root-forbidden = Αυτός ο φάκελος ανήκει στο Ensemblr 0.2 ή στο Concierge. Επιλέξτε άλλον.
+settings-root-forbidden = Αυτός ο φάκελος ανήκει σε άλλη εφαρμογή, όπως το Concierge. Επιλέξτε διαφορετικό.
 
 # A notice: why a new Project wasn't published to GitHub.
 settings-notice-publish-gh-missing = Το έργο μένει προς το παρόν σε αυτόν τον υπολογιστή: το gh δεν είναι εγκατεστημένο.

@@ -1,6 +1,6 @@
 # Linear and Kaneo are Tracker accounts behind one seam
 
-Amended by [ADR 0255](0255-shared-tracker-account-fields-keep-linears-wire-form.md) for shared account fields and wire compatibility.
+Amended by [ADR 0255](0255-shared-tracker-account-fields-keep-linears-wire-form.md) for shared account fields and wire compatibility. Amended by [ADR 0300](0300-a-merge-closes-the-issues-its-closing-lines-name.md): the seam also finds the issues a closing line names.
 
 Amends [ADR 0111](0111-the-control-layer-moves-into-the-daemon-and-keeps-its-tools-origins-and-guardrails.md) for the agent tools and [ADR 0238](0238-refresh-linear-while-it-is-visible.md) for the view it refreshes.
 

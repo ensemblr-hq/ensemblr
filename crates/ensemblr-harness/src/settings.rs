@@ -90,6 +90,13 @@ pub struct SpawnSettings {
     /// Pi ignores it: its extension already asks about every call. `false`,
     /// the default, registers no hook.
     pub gate_tool_calls: bool,
+    /// With [`SpawnSettings::gate_tool_calls`], on Codex, which runs a call
+    /// whose hook fails: a call whose hook can't run must not go on (ADR
+    /// 0299). The session starts only once the hook was run through the
+    /// wrapper, and a Codex new enough is asked to block on a failing hook.
+    /// The other Harnesses ignore it. `false`, the default, starts without
+    /// either check.
+    pub gate_fails_closed: bool,
     /// Whether the Harness keeps its own sub-agents: Claude Code's `Agent`
     /// and `Task`, Codex's multi-agent feature. `true`, the default,
     /// changes nothing; `false` takes them away, so a Session delegates
@@ -106,6 +113,8 @@ pub struct SpawnSettings {
 }
 
 impl fmt::Debug for SpawnSettings {
+    /// Writes the settings to `formatter` with the system prompt and the
+    /// settings JSON redacted, as they may hold what a log mustn't.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let append_system_prompt = self.append_system_prompt.as_ref().map(|_| "<redacted>");
         let settings = self.settings.as_ref().map(|_| "<redacted>");
@@ -130,6 +139,7 @@ impl fmt::Debug for SpawnSettings {
             .field("environment", &environment)
             .field("setting_sources", &self.setting_sources)
             .field("gate_tool_calls", &self.gate_tool_calls)
+            .field("gate_fails_closed", &self.gate_fails_closed)
             .field("native_subagents", &self.native_subagents)
             .field("native_plan_mode", &self.native_plan_mode)
             .field("extensions", &self.extensions)
@@ -211,6 +221,7 @@ impl SpawnSettings {
             environment: Vec::new(),
             setting_sources: None,
             gate_tool_calls: false,
+            gate_fails_closed: false,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),

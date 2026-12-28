@@ -1,7 +1,10 @@
 //! The merge and discard dialogs and Go to File.
 
 use ensemblr_client::{DiscardPreview, DiscardScope, DiscardToken, FileMatch, IndexState};
-use ensemblr_core::review::merge::{Blocker, GitlabMergePolicy, ProjectMergeMethod, SquashOption};
+use ensemblr_core::review::closing::ClosingIssues;
+use ensemblr_core::review::merge::{
+    Blocker, GitlabMergePolicy, MergePreview, ProjectMergeMethod, SquashOption,
+};
 use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, UnconnectedTracker};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_ui::title_bar::Chrome;
@@ -20,6 +23,21 @@ pub(super) fn merge(
     cx: &mut App,
     blockers: Vec<Blocker>,
 ) -> AnyView {
+    merge_changed(chrome, w, cx, blockers, |_| {})
+}
+
+/// Returns the scene of [`merge`] with `blockers`, in `chrome` and `w` through
+/// `cx`, with what `change` makes of the preview.
+///
+/// The dialog counts the checks the panel behind it lists, and opens as the
+/// app opens it, once the window's root exists to hold it.
+pub(super) fn merge_changed(
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+    blockers: Vec<Blocker>,
+    change: impl FnOnce(&mut MergePreview),
+) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
     let pill = if blockers.is_empty() {
         PrPill::Ready
@@ -28,14 +46,12 @@ pub(super) fn merge(
     };
     let checks = data::checks(pill);
     let mut preview = crate::model::review::merge::testing::preview(blockers);
-    // The dialog counts the checks the panel behind it lists.
     if let Some(pr) = &checks.pr {
         preview.checks.clone_from(&pr.checks);
     }
+    change(&mut preview);
     review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
-    // After the window's root exists: a dialog lives on it. It opens as the
-    // app opens it, so it sits and looks as it does there.
     w.defer(cx, move |window, cx| {
         crate::ui::review::dialogs::show_merge(&dialog, window, cx);
     });
@@ -121,6 +137,7 @@ fn merge_unconnected(
             number: 482,
             issue: IssueCloseOut::Failed,
             unconnected: Some(tracker),
+            further: ClosingIssues::default(),
             base: LocalBaseSync::FastForwarded,
             archived: false,
         },

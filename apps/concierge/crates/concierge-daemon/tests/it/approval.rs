@@ -19,10 +19,11 @@ use concierge_core::{AccessLevel, ApprovalMode, AskReason, TaskId};
 use serde_json::{Value, json};
 
 /// Claude Code's first line of a turn.
-const INIT: &str = r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}"#;
+pub(crate) const INIT: &str =
+    r#"> {"type":"system","subtype":"init","session_id":"{{session_id}}"}"#;
 
 /// Claude Code's last line of a turn.
-const RESULT: &str = r#"> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}"#;
+pub(crate) const RESULT: &str = r#"> {"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"{{session_id}}"}"#;
 
 /// A request to run `command` in Bash, as `perm-{n}` for the call
 /// `call-{n}`.
@@ -53,7 +54,7 @@ fn subagent_asks_to_run(n: usize, command: &str, agent: &str) -> String {
 
 /// Claude starts a Subagent with the `Agent` call `call`, and Claude Code
 /// says it runs as `id`, in the background.
-fn subagent_starts(call: &str, id: &str) -> String {
+pub(crate) fn subagent_starts(call: &str, id: &str) -> String {
     format!(
         r#"> {{"type":"assistant","message":{{"id":"m-{call}","content":[{{"type":"tool_use","id":"{call}","name":"Agent","input":{{"description":"Tidy up","subagent_type":"general-purpose","prompt":"Do it"}}}}]}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
 > {{"type":"system","subtype":"task_started","task_id":"{id}","tool_use_id":"{call}","description":"Tidy up","subagent_type":"general-purpose","task_type":"local_agent","session_id":"{{{{session_id}}}}"}}
@@ -63,7 +64,7 @@ fn subagent_starts(call: &str, id: &str) -> String {
 
 /// The result of `call` that only says its Subagent `id` went on in the
 /// background.
-fn subagent_launched(call: &str, id: &str) -> String {
+pub(crate) fn subagent_launched(call: &str, id: &str) -> String {
     format!(
         r#"> {{"type":"user","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{call}","content":[{{"type":"text","text":"Async agent launched successfully.\nagentId: {id}"}}]}}]}},"tool_use_result":{{"isAsync":true,"status":"async_launched","agentId":"{id}"}},"session_id":"{{{{session_id}}}}","parent_tool_use_id":null}}
 "#
@@ -71,7 +72,7 @@ fn subagent_launched(call: &str, id: &str) -> String {
 }
 
 /// Claude Code says the Subagent `id` of `call` ended.
-fn subagent_ended(call: &str, id: &str) -> String {
+pub(crate) fn subagent_ended(call: &str, id: &str) -> String {
     format!(
         r#"> {{"type":"system","subtype":"task_notification","task_id":"{id}","tool_use_id":"{call}","status":"completed","summary":"Tidied up","session_id":"{{{{session_id}}}}"}}
 "#
@@ -132,7 +133,8 @@ fn behavior(harness: &Harness, request: &str) -> String {
         .to_owned()
 }
 
-fn asked(updates: &[Update]) -> Vec<&PermissionPrompt> {
+/// The prompts `updates` raised, in order.
+pub(crate) fn asked(updates: &[Update]) -> Vec<&PermissionPrompt> {
     updates
         .iter()
         .filter_map(|update| match update {
@@ -143,7 +145,7 @@ fn asked(updates: &[Update]) -> Vec<&PermissionPrompt> {
 }
 
 /// Every update up to the prompt of `request`, and that prompt.
-async fn until_asked(
+pub(crate) async fn until_asked(
     subscription: &mut TaskSubscription,
     request: &str,
 ) -> (Vec<Update>, PermissionPrompt) {

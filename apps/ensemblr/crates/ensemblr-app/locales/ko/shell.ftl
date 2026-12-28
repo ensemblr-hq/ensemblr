@@ -112,7 +112,7 @@ shell-down-stopped = Ensemblr 데몬이 시작 도중에 중지됐어요.
 # What to do when Ensemblr couldn't run the daemon at all.
 shell-down-not-run = Ensemblr가 데몬을 실행하지 못했어요. 설치 여부를 확인한 뒤 다시 시도하세요.
 # The no-daemon screen's headline when the daemon refused the folder it was given.
-shell-down-forbidden-place = 다른 Ensemblr 채널, Ensemblr 0.2 또는 Concierge에서 사용하는 폴더라 데몬이 사용할 수 없어요.
+shell-down-forbidden-place = Concierge 같은 다른 앱에서 사용하는 폴더라 데몬이 사용할 수 없어요.
 # The no-daemon screen's headline when something else sits where the daemon's socket goes.
 shell-down-socket-occupied = 데몬 소켓 위치에 다른 항목이 있어요.
 # What to do when something else sits where the daemon's socket goes.

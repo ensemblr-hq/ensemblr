@@ -126,6 +126,59 @@ review-dialogs-blocker-not-open = Er ist nicht offen.
 # A line in the merge summary: the issue the pull request closes. $url is the issue's address.
 review-dialogs-closes = Schließt { $url }.
 
+# A line in the merge summary: further issues the merge also closes. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closes = Schließt außerdem { $names }.
+
+# A sentence in the post-merge toast: the further issues that were closed. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closed = Außerdem geschlossen: { $names }.
+
+# The merge summary and toast: further issues that were completed or canceled already. $names is a comma-separated list.
+review-dialogs-closing-already-done = Bereits erledigt: { $names }.
+
+# The merge summary and toast: further issues left open because the repository's Issue links don't take them. $names is a comma-separated list.
+review-dialogs-closing-out-of-scope = Nicht in der Auswahl dieses Repositorys unter { settings-pane-issues }, daher offen gelassen: { $names }.
+
+# The merge summary and toast: further issues past the limit. $limit is the limit, $names a comma-separated list.
+review-dialogs-closing-over-limit = Über dem Limit von { $limit } Issues, daher offen gelassen: { $names }.
+
+# The merge summary and toast: keys more than one connected account knows. $names is a comma-separated list.
+review-dialogs-closing-ambiguous = In mehr als einem verbundenen Konto vorhanden, daher offen gelassen: { $names }.
+
+# The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
+review-dialogs-closing-not-found = In keinem verbundenen Konto gefunden: { $names }.
+
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-unread = Ließ sich nicht prüfen, daher offen gelassen: { $names }. { $reason ->
+    [not-connected] Sie passen nicht zu genau einem verbundenen Konto.
+    [sign-in] Melden Sie sich beim Konto des Trackers erneut an.
+    [refused] Der Issue-Tracker hat den Zugriff verweigert.
+    [rate-limited] Der Issue-Tracker begrenzt Anfragen.
+    [unreachable] Der Issue-Tracker war nicht erreichbar.
+    [rejected] Der Issue-Tracker hat die Änderung nicht angenommen.
+    [no-done-state] Es gibt keinen Erledigt-Status, in den sie verschoben werden können.
+    [timed-out] Die Zeit dafür war abgelaufen.
+   *[other] Das Log von Ensemblr nennt den Grund.
+}
+
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
+review-dialogs-closing-failed = Ließ sich nicht schließen: { $names }. { $reason ->
+    [not-connected] Sie passen nicht zu genau einem verbundenen Konto.
+    [sign-in] Melden Sie sich beim Konto des Trackers erneut an.
+    [refused] Der Issue-Tracker hat den Zugriff verweigert.
+    [rate-limited] Der Issue-Tracker begrenzt Anfragen.
+    [unreachable] Der Issue-Tracker war nicht erreichbar.
+    [rejected] Der Issue-Tracker hat die Änderung nicht angenommen.
+    [no-done-state] Es gibt keinen Erledigt-Status, in den sie verschoben werden können.
+    [timed-out] Die Zeit dafür war abgelaufen.
+   *[other] Das Log von Ensemblr nennt den Grund.
+}
+
+# The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
+review-dialogs-closing-unnamed = { $count ->
+    [one] { $count } weiteres Issue bleibt offen.
+   *[other] { $count } weitere Issues bleiben offen.
+}
+
 # The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
 review-dialogs-base-fast-forward = Lokaler { $base } wird vorgespult.
 

@@ -240,8 +240,8 @@ mod tests {
     }
 
     /// Returns settings with every field set. `codex_apps` is read by Codex
-    /// alone and `extensions` by Pi alone; `gate_tool_calls` goes in the
-    /// initialize request, not the command line; `native_subagents` keeps the
+    /// alone, as is `gate_fails_closed`, and `extensions` by Pi alone;
+    /// `gate_tool_calls` goes in the initialize request, not the command line; `native_subagents` keeps the
     /// default, Claude Code's own sub-agents.
     fn everything_set() -> SpawnSettings {
         SpawnSettings {
@@ -262,6 +262,7 @@ mod tests {
             environment: vec![("ENSEMBLR_CONTROL_TOKEN".into(), None)],
             setting_sources: None,
             gate_tool_calls: true,
+            gate_fails_closed: true,
             native_subagents: true,
             native_plan_mode: true,
             extensions: Vec::new(),

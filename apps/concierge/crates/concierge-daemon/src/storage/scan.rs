@@ -14,10 +14,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use concierge_core::{Harness, OutputChange, ProjectId, TaskId};
+use concierge_core::{Harness, OutputChange, Project, ProjectId, Task, TaskId};
 use concierge_protocol::{StorageItem, StorageItemKind, StorageReport, StorageTotals, TaskStorage};
 use ensemblr_sandbox::{ATTACHMENTS, claude_projects_entry};
 
+use super::guard;
 use super::inventory::{Inventory, Known};
 use super::measure::{measure, measure_database};
 use crate::layout::Layout;
@@ -128,6 +129,15 @@ fn date(task: &TaskStorage) -> u64 {
     task.deleted.unwrap_or(task.last_activity)
 }
 
+/// The paths of the Folders of `task` and of its `project`.
+fn folders(task: &Task, project: Option<&Project>) -> Vec<PathBuf> {
+    task.own_folders()
+        .iter()
+        .chain(project.into_iter().flat_map(Project::folders))
+        .map(|folder| folder.path().to_owned())
+        .collect()
+}
+
 /// `known`'s Scratch, Outputs and Claude Code, Codex or Pi files, with
 /// what each removable one of them may be removed from added to
 /// `removable`. An Output may be moved to the trash from the Task's
@@ -178,7 +188,9 @@ fn task(
     items.extend(pi_item(known, &inventory.pi_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
-            StorageItemKind::Output { .. } => roots.clone(),
+            StorageItemKind::Output { .. } => {
+                guard::unswapped(&roots, &folders(&known.task, project))
+            }
             StorageItemKind::Scratch { .. } => vec![layout.scratches()],
             StorageItemKind::WorkFolder => vec![scratch.clone()],
             StorageItemKind::ClaudeCode => vec![layout.claude_projects()],

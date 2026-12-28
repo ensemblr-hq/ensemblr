@@ -30,6 +30,7 @@
 //! `verdict<TAB>command<TAB>why`.
 
 mod afk;
+mod afk_api;
 mod ensemblr_cli;
 mod glab_words;
 mod harness;

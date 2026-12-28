@@ -71,7 +71,7 @@ failures-not-a-repository = { $path } 不是 Git 仓库。
 failures-not-repository-root = 请打开检出副本的根目录：{ $root }。
 failures-path-exists = { $path } 已存在。
 failures-settings-unparseable = 无法解析 { $path }。
-failures-forbidden-place = { $path } 属于 Ensemblr 0.2 或 Concierge。
+failures-forbidden-place = { $path } 属于其他应用，例如 Concierge。
 # Toast: git, GitHub, branches and names.
 # $forge is the forge whose CLI failed: github, gitlab or other.
 failures-forge-cli-unavailable = { $forge ->

@@ -80,6 +80,13 @@ impl Actor {
         }
     }
 
+    /// Holds the queue, in its order, until the user resumes it: what waited
+    /// for a run to end stays in it with the rest.
+    pub(super) fn hold_queue(&mut self) {
+        self.after_stop.clear();
+        self.out.park();
+    }
+
     /// Sends what waited for the stopped run to end, oldest first, until one
     /// starts a turn; the rest wait for that one. If one fails, the queue is
     /// held in its order and nothing more is sent until the user resumes it.
@@ -93,8 +100,7 @@ impl Actor {
             self.say_undelivered(&result).await;
             if let Err(failure) = result {
                 tracing::warn!(session = %self.out.id, ?failure, "couldn't send a message that waited for a stopped run");
-                self.out.park();
-                self.after_stop.clear();
+                self.hold_queue();
             }
             if self.out.turn_open {
                 return;

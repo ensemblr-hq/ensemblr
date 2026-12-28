@@ -3,10 +3,14 @@
 //! file, and the directory is synced so the rename reaches the disk too
 //! (fsync(2): syncing a file doesn't sync its directory entry).
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
+
+/// What the name of a staged file starts with. A crash midway leaves one
+/// behind.
+pub const STAGED_PREFIX: &str = ".replacing.";
 
 /// Replaces `path` with `bytes`, through a new file with `mode` staged
 /// beside it. A reader meanwhile sees the old file or the new one, never
@@ -34,27 +38,82 @@ pub fn write_replacing_from(
     bytes: &[u8],
     mode: u32,
 ) -> io::Result<()> {
-    let temporary = staging.join(format!(".replacing.{}", uuid::Uuid::new_v4().simple()));
-    let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(error);
-    }
+    replace(staging, path, mode, |file| file.write_all(bytes))
+}
+
+/// [`write_replacing`] of everything `source` reads to `path`, which gets
+/// `permissions` as they are, whatever the umask. A copy that stops midway
+/// leaves `path` as it was. With `durable`, the bytes reach the disk before
+/// the rename. The directory is never synced here: a caller that copies many
+/// files syncs each directory once.
+///
+/// # Errors
+///
+/// What reading `source`, or writing, syncing or renaming the new file,
+/// failed with. No staged file is left behind.
+pub fn copy_replacing(
+    source: &mut impl io::Read,
+    path: &Path,
+    permissions: Permissions,
+    durable: bool,
+) -> io::Result<()> {
+    stage(directory_of(path), path, 0o600, durable, |file| {
+        io::copy(source, file)?;
+        file.set_permissions(permissions)
+    })
+}
+
+/// [`stage`] with the new file synced, then syncs the directories.
+///
+/// # Errors
+///
+/// As [`stage`], and what syncing a directory failed with.
+fn replace(
+    staging: &Path,
+    path: &Path,
+    mode: u32,
+    contents: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    stage(staging, path, mode, true, contents)?;
     let directory = directory_of(path);
     File::open(directory)?.sync_all()?;
     if staging != directory {
         File::open(staging)?.sync_all()?;
     }
     Ok(())
+}
+
+/// Stages a new file with `mode` in `staging`, lets `contents` write it,
+/// syncs it when `sync`, and renames it over `path`.
+///
+/// # Errors
+///
+/// What creating, writing, syncing or renaming the file failed with. The
+/// staged file is removed then.
+fn stage(
+    staging: &Path,
+    path: &Path,
+    mode: u32,
+    sync: bool,
+    contents: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let temporary = staging.join(format!("{STAGED_PREFIX}{}", uuid::Uuid::new_v4().simple()));
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&temporary)?;
+        contents(&mut file)?;
+        if sync {
+            file.sync_all()?;
+        }
+        fs::rename(&temporary, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// The directory `path` is in, `.` for a bare name. Returns it.
@@ -87,7 +146,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("record.json");
         fs::write(&path, "old").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
 
         write_replacing(&path, b"new", 0o600).unwrap();
 

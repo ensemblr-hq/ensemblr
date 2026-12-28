@@ -48,7 +48,7 @@ use tokio::time::Instant;
 pub(crate) use actions::retarget;
 pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(crate) use refresh::current;
-pub(in crate::review) use refresh::{forget_repo, refresh, refresh_in, repo};
+pub(in crate::review) use refresh::{by_number, forget_repo, refresh, refresh_in, repo};
 
 use crate::git::RequestCommits;
 use crate::outbox::{ConnectionId, Subscriber};

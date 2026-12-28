@@ -128,6 +128,31 @@ impl Case {
         )
     }
 
+    /// Makes every answer of `fixture`'s fake forge that shows the request's
+    /// description show `body`.
+    pub(crate) fn describe(self, fixture: &Fixture, body: &str) {
+        let written = if self == Self::Github {
+            "It does things."
+        } else {
+            "Fix login."
+        };
+        let mut folders = vec![fixture.temp.path().to_owned()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if entry.file_type().unwrap().is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|kind| kind == "json") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    if text.contains(written) {
+                        std::fs::write(&path, text.replace(written, body)).unwrap();
+                    }
+                }
+            }
+        }
+    }
+
     /// Seeds request and check reads for `branch` at `head`; returns no value.
     pub(crate) fn request(
         self,

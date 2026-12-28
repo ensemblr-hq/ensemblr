@@ -18,6 +18,8 @@
 
 mod agent;
 mod automation;
+#[cfg(target_os = "macos")]
+mod bundle;
 mod config;
 mod daemon;
 mod fleet;
@@ -203,6 +205,8 @@ pub(crate) enum CliError {
 
 /// Parses the command and returns its exit status.
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    bundle::rejoin_bundle();
     let mut raw = std::env::args_os().skip(1);
     if raw
         .next()

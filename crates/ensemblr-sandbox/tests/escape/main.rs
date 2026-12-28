@@ -19,7 +19,7 @@ use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::exit;
+use std::process::{Command, exit};
 use std::time::Duration;
 
 use ensemblr_base::AccessLevel;
@@ -81,6 +81,9 @@ fn probe() {
         "pair" => pair(),
         "signal" => signal(target),
         "unix" => UnixStream::connect(target).is_ok(),
+        "start" => Command::new(target)
+            .status()
+            .is_ok_and(|status| status.success()),
         "tcp" => {
             TcpStream::connect_timeout(&target.parse().unwrap(), Duration::from_secs(2)).is_ok()
         }
@@ -117,12 +120,15 @@ macro_rules! world {
     };
 }
 
+mod codex_gate;
 #[cfg(target_os = "macos")]
 mod keychain;
 mod moved;
 mod network;
+mod npm;
 mod pi;
 mod read_only;
+mod swap;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ssh_keys_are_out_of_reach_below_full_access() {
@@ -193,6 +199,21 @@ async fn the_scratch_and_claude_codes_state_are_writable_at_every_level() {
         "every write landed"
     );
     assert_eq!(lines(&current), 4, "every transcript line landed");
+}
+
+/// `NixOS` and nix-darwin put the user's programs, their shell included, behind
+/// `/run/current-system`. On macOS `/run` is a link as well, so the profile has
+/// to allow the link where it really is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_reached_through_a_link_in_run_starts_at_every_level() {
+    let program = Path::new("/run/current-system/sw/bin/sh");
+    if !program.exists() {
+        return;
+    }
+    let world = world!();
+    world
+        .expect(&format!("start:{}", program.display()), ALL)
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

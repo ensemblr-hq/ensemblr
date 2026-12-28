@@ -16,7 +16,7 @@ use ensemblr_ui::settings_parts::CONTROL_WIDTH;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, px,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
@@ -180,6 +180,7 @@ impl AutomationView {
             Button::new("automation-project")
                 .dense()
                 .outline()
+                .probe("automation-project")
                 .icon(Lucide::Box)
                 .max_w_full()
                 .label(shown),
@@ -200,6 +201,7 @@ impl AutomationView {
         let button = Button::new("add-folder")
             .dense()
             .outline()
+            .probe("automation-add-folder")
             .icon(IconName::Plus)
             .label(tr("automations-add-folder"));
         attach_menu_button(button, !editable, Anchor::TopLeft, move |mode, _, cx| {
@@ -274,6 +276,7 @@ impl AutomationView {
             Button::new("automation-access")
                 .dense()
                 .outline()
+                .probe("automation-access")
                 .label(labels::access_level(current)),
             Anchor::TopLeft,
             !editable,
@@ -373,7 +376,11 @@ impl Chip<'_> {
             .text_small()
             .text_color(cx.theme().secondary_foreground)
             .tip(tooltip.clone())
-            .child(self.mode_button((mode_id, index), model, editable, cx))
+            .child(
+                div()
+                    .probe(format!("{mode_id}-{index}"))
+                    .child(self.mode_button((mode_id, index), model, editable, cx)),
+            )
             .child(file_name(self.folder))
             .children(removable.then(|| {
                 let model = model.clone();

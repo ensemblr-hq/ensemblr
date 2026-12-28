@@ -433,6 +433,8 @@ fn stored(task: concierge_core::TaskId, files: Vec<(&str, FileContent)>) -> Even
     })
 }
 
+/// The codec refuses such a path when an event is read, so none reaches the
+/// store from another Machine; the file layer refuses it as well.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_path_that_climbs_out_of_the_scratch_is_never_written() {
     let server = Server::start().await;
@@ -446,11 +448,10 @@ async fn a_path_that_climbs_out_of_the_scratch_is_never_written() {
         .join("scratch")
         .join("escaped.md");
 
-    // The codec refuses such a path when an event is read, so none reaches
-    // the store from another Machine; the file layer refuses it as well.
     for path in ["../escaped.md", "/etc/escaped.md", "a/../../escaped.md"] {
         let refused = scratch::fetch_file(
             &studio.server,
+            studio.shared.layout.data(),
             task.id(),
             &studio.scratch(task.id()),
             &PathBuf::from(path),

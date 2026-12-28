@@ -34,6 +34,9 @@ seccompiler.workspace = true
 rustix = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
+# The escape tests run Codex's tool approval hook inside the sandbox.
+ensemblr-codex.workspace = true
+ensemblr-harness.workspace = true
 ensemblr-pi.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

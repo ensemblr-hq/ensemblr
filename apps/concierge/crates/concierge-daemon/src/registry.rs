@@ -156,6 +156,9 @@ pub(crate) struct Shared {
     /// How long a Chat's Harness runs with nothing to do before it stops
     /// (ADR 0168).
     pub(crate) chat_idle: Duration,
+    /// How long a call the hook holds for the user waits before the daemon
+    /// refuses it.
+    pub(crate) tool_gate_hold: Duration,
 }
 
 /// Every Task the daemon knows. A Task's actor starts the first time a

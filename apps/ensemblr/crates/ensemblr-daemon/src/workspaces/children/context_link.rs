@@ -2,10 +2,9 @@
 //! (ADR 0249): what a child writes there is the Workspace's, at the root's
 //! path, and nothing moves when the child ends.
 
-use std::io::Write as _;
 use std::path::Path;
 
-use super::super::{create, git_dirs};
+use super::super::create;
 
 /// The line of the repository's `info/exclude` that keeps the link out of
 /// git: a `.context/` pattern matches only a directory, never a link.
@@ -35,7 +34,7 @@ pub(super) fn link(root: &Path, folder: &Path) -> std::io::Result<()> {
         create::write_context_ignore(root)?;
     }
     let target = std::fs::canonicalize(root)?.join(".context");
-    exclude(folder)?;
+    super::super::exclude(folder, EXCLUDE_LINE)?;
     std::os::unix::fs::symlink(target, link)?;
     crate::context_files::trust_context_link(folder, root)
 }
@@ -55,31 +54,4 @@ pub(super) fn trust(root: &Path, folder: &Path) {
     {
         tracing::warn!(%error, folder = %folder.display(), "a Child worktree's .context isn't the root's link");
     }
-}
-
-/// Adds [`EXCLUDE_LINE`] to the `info/exclude` of the repository `folder`
-/// belongs to, which every worktree of it shares, unless it is there.
-fn exclude(folder: &Path) -> std::io::Result<()> {
-    let (_, common) = git_dirs(folder).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "the child has no git directory",
-        )
-    })?;
-    let file = common.join("info").join("exclude");
-    let current = std::fs::read_to_string(&file).unwrap_or_default();
-    if current.lines().any(|line| line.trim() == EXCLUDE_LINE) {
-        return Ok(());
-    }
-    std::fs::create_dir_all(common.join("info"))?;
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)?;
-    let separator = if current.is_empty() || current.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    writeln!(out, "{separator}{EXCLUDE_LINE}")
 }

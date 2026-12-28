@@ -263,6 +263,22 @@ pub(in crate::review) async fn repo_view(
     Ok(repo)
 }
 
+/// Returns merge request `number` of `repo`, read as `config` says, with what
+/// its own page holds; approvals are left out.
+///
+/// # Errors
+///
+/// Returns typed endpoint or parse errors.
+pub(in crate::review) async fn by_number(
+    config: &Config,
+    repo: &Repo,
+    number: u64,
+) -> Result<PrSnapshot, Failure> {
+    let path = mr_path(repo, number);
+    let raw = get(config, repo, &path, ReviewGlab::MergeRequest).await?;
+    parse::pull_request(&raw).ok_or_else(|| failure(ReviewGlab::MergeRequest, None))
+}
+
 /// Reads `branch`'s newest matching MR in `repo` using `config` and checkout `dir`.
 /// Finished requests must belong to this branch's history; forks are excluded.
 ///

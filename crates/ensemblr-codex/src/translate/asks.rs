@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
-    Event, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
+    Event, PATCH_CALL, PermissionDecision, PermissionRequest, PermissionRequestId, QUESTION_TOOL,
     QuestionRequest, SessionError, mcp_tool_prefix,
 };
 use serde_json::{Map, Value, json};
@@ -59,6 +59,13 @@ enum Kind {
 }
 
 impl Translator {
+    /// Turns Codex's request `id` for `method`, with `params`, into what the
+    /// daemon is asked, pushed to `out`.
+    ///
+    /// A file change asked about before Codex said what it changes could
+    /// delete anything under its root, so it is asked as a delete, which the
+    /// daemon never lets through unasked. Holding it for the item could wait
+    /// forever: a request for a root may have no item.
     pub(super) fn server_request(
         &mut self,
         id: &Value,
@@ -85,14 +92,11 @@ impl Translator {
                     .into_iter()
                     .flatten()
                     .map(|(call, tool, input)| {
-                        permission(tool, input.clone(), Some(call.clone()), reason)
+                        let mut asked = permission(tool, input.clone(), Some(call.clone()), reason);
+                        asked.extra.insert(PATCH_CALL.to_owned(), item.into());
+                        asked
                     })
                     .collect();
-                // Asked before Codex said what it changes, so it could
-                // delete anything under its root: asked as a delete, which
-                // the daemon never lets through unasked. Holding it for the
-                // item could wait forever: a request for a root may have
-                // no item.
                 let asked = if asked.is_empty() {
                     let root = params
                         .get("grantRoot")

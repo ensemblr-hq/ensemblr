@@ -39,6 +39,32 @@ pub(crate) enum Until {
     Detached,
 }
 
+/// Puts `prompt` in `waiting`, in the place of the one with its request id
+/// if one waits. Clears `asking`, the request on screen, when that one comes
+/// back with other choices, so the question is put again. Returns whether
+/// `prompt` is a new one.
+fn queue(
+    waiting: &mut VecDeque<PermissionPrompt>,
+    asking: &mut Option<String>,
+    prompt: PermissionPrompt,
+) -> bool {
+    if let Some(each) = waiting
+        .iter_mut()
+        .find(|each| each.request == prompt.request)
+    {
+        if asking.as_ref() == Some(&prompt.request)
+            && render::question(each) != render::question(&prompt)
+        {
+            *asking = None;
+        }
+        *each = prompt;
+        false
+    } else {
+        waiting.push_back(prompt);
+        true
+    }
+}
+
 /// The entries of `history` after `seen`, or all of it without one.
 ///
 /// `chat` prints nothing from before its own message, so a history read again
@@ -513,8 +539,14 @@ impl<'a> Follow<'a> {
 
 /// Asking the user about permission requests and Claude's Questions.
 impl Follow<'_> {
+    /// Takes in `prompt`, a permission request that waits. A new one is
+    /// printed where nothing can be typed; one sent again, with what approval
+    /// says of its call now, replaces the one that waits.
     fn prompt_arrived(&mut self, prompt: PermissionPrompt) {
-        if self.terminal.is_none() {
+        let printed = self.terminal.is_none().then(|| prompt.clone());
+        if queue(&mut self.prompts, &mut self.asking, prompt)
+            && let Some(prompt) = printed
+        {
             self.end_line();
             eprintln!(
                 "{}\nWaiting for approval: answer it in Concierge, or with `concierge attach {}` in a terminal.",
@@ -522,7 +554,6 @@ impl Follow<'_> {
                 self.subscription.task()
             );
         }
-        self.prompts.push_back(prompt);
     }
 
     fn question_arrived(&mut self, prompt: QuestionPrompt) {

@@ -85,6 +85,10 @@ pub struct Places {
     /// Where the user's programs are: the directories of the login shell's
     /// `PATH` and the one `claude` itself is in. Every level can read them.
     pub programs: Vec<PathBuf>,
+    /// The program of the Harness the Task runs on, where it was found. Only
+    /// this one brings the packages around it, when npm or pnpm installed it
+    /// (ADR 0298).
+    pub harness_program: Option<PathBuf>,
     /// Where the harness runs. For Claude Code, its entry in
     /// `~/.claude/projects`, the one [`claude_projects_entry`] names, is
     /// writable; the daemon makes it first, since a missing one isn't shown.

@@ -13,9 +13,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use ensemblr_sync::files::below;
+pub(super) use ensemblr_sync::files::below::{hash_below, open_below, remove_below};
 use ensemblr_sync::files::disk::{self as shared, Unplaceable};
 pub(super) use ensemblr_sync::files::disk::{
-    Stamp, copy_range, create_private, hash_file, nanos, open_nofollow, private_directory, sweep,
+    Stamp, copy_range, create_private, hash_open, nanos, open_nofollow, private_directory, sweep,
 };
 
 use super::error::FilesError;
@@ -68,11 +70,40 @@ pub(super) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     shared::write_whole(path, bytes, TEMPORARY_PREFIX)
 }
 
-/// Copies the file at `source`, which isn't followed if it is a link, to
-/// `destination` through a new temporary file beside `destination` that is
-/// renamed into place.
-pub(super) fn install_copy(source: &Path, destination: &Path) -> io::Result<()> {
-    shared::install_copy(source, destination, TEMPORARY_PREFIX)
+/// Puts what `source` reads at `relative` below `root`, under
+/// [`TEMPORARY_PREFIX`] until it is whole. No link on the way is followed, so
+/// a directory swapped for one takes nothing. Returns the metadata of the
+/// file as installed.
+pub(super) fn install_below(
+    source: &mut impl io::Read,
+    root: &Path,
+    relative: &Path,
+) -> io::Result<fs::Metadata> {
+    below::install_below(source, root, relative, TEMPORARY_PREFIX)
+}
+
+/// Puts a copy of the file at `source`, which the daemon staged or made, at
+/// `relative` below `root`, as [`install_below`] does. Returns what the
+/// installed file's stamp is.
+pub(super) fn install_staged(
+    source: &Path,
+    root: &Path,
+    relative: &Path,
+) -> Result<Stamp, FilesError> {
+    open_nofollow(source)
+        .and_then(|mut from| install_below(&mut from, root, relative))
+        .map(|metadata| Stamp::of(&metadata))
+        .map_err(|error| FilesError::disk("write", &root.join(relative), error))
+}
+
+/// The file at `source`, opened for reading. One below `root`, a directory a
+/// Task writes in, is reached from `root` without following a link; any other
+/// is one the daemon staged.
+pub(super) fn open_source(root: &Path, source: &Path) -> io::Result<fs::File> {
+    match source.strip_prefix(root) {
+        Ok(relative) => open_below(root, relative),
+        Err(_) => open_nofollow(source),
+    }
 }
 
 /// Where `relative` is under `root`, ready for a file to be put there:

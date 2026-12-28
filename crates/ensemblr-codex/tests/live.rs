@@ -251,8 +251,11 @@ fn scratch_home(codex: &Codex) -> tempfile::TempDir {
     home
 }
 
+/// The rule keeps Codex's own approval request away, and the gate still
+/// sees the call.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
+async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate_and_a_printing_zsh_keeps_the_refusal()
+ {
     if !enabled() {
         eprintln!("skipped: set CONCIERGE_LIVE_CODEX=1 to run against the installed codex");
         return;
@@ -260,11 +263,18 @@ async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
     let codex = Codex::locate().await.expect("codex is installed");
     let home = scratch_home(&codex);
     let directory = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join(".zshenv"), "echo Welcome\n").unwrap();
     let settings = SpawnSettings {
         model: Some(model()),
         effort: Some(ThinkingLevel::Low),
+        state_directory: Some(state.path().to_owned()),
         gate_tool_calls: true,
-        environment: vec![("CODEX_HOME".into(), Some(home.path().into()))],
+        gate_fails_closed: true,
+        environment: vec![
+            ("CODEX_HOME".into(), Some(home.path().into())),
+            ("ZDOTDIR".into(), Some(home.path().into())),
+        ],
         ..SpawnSettings::new(directory.path())
     };
     let mut session = CodexBackend::new(codex)
@@ -290,6 +300,5 @@ async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
         turn.gated
     );
     assert!(!directory.path().join("x").exists());
-    // The rule kept Codex's own approval request away.
     assert_eq!(turn.asked, Vec::<String>::new());
 }

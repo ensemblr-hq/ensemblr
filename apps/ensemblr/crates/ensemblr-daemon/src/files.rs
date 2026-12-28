@@ -6,6 +6,7 @@
 
 pub(crate) mod index;
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -167,34 +168,127 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
     total
 }
 
+/// The folders a copy whose originals are then removed wrote into, each to be
+/// synced once when it ends.
+#[derive(Debug, Default)]
+pub(crate) struct Unsynced(BTreeSet<PathBuf>);
+
+impl Unsynced {
+    /// Adds `folder`, under `root`, with every folder from it up to `root` and
+    /// the two above: each may hold the entry of one the copy made, and a
+    /// Project's first archive makes its folder as well as `root`.
+    pub(crate) fn note(&mut self, root: &Path, folder: &Path) {
+        self.0.insert(folder.to_owned());
+        let Ok(base) = fs::canonicalize(root) else {
+            return;
+        };
+        let above = folder.ancestors().take_while(|dir| dir.starts_with(&base));
+        self.0.extend(above.map(Path::to_owned));
+        self.0
+            .extend(base.ancestors().skip(1).take(2).map(Path::to_owned));
+    }
+
+    /// Syncs every folder noted, so that what was renamed or linked into them
+    /// is on the disk.
+    ///
+    /// # Errors
+    ///
+    /// What opening or syncing a folder failed with.
+    pub(crate) fn sync(self) -> io::Result<()> {
+        self.0
+            .iter()
+            .try_for_each(|folder| File::open(folder)?.sync_all())
+    }
+}
+
 /// Copies the file or symlink at `from` to `relative` under `root`, keeping
-/// its mode; a symlink is copied as a symlink. `relative`'s directories are
-/// made one at a time and the file is opened without following a link: a
-/// worktree's branch can commit a link where a folder or the file goes, and
-/// writing through it would land outside `root` (`InvalidInput`, `ELOOP`).
-pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
+/// its mode; a symlink is copied as a symlink, and one already there with the
+/// same target, byte for byte, counts as copied. `relative`'s directories are
+/// made one at a time and no link is followed: a worktree's branch can commit
+/// a link where a folder or the file goes, and writing through it would land
+/// outside `root` (`InvalidInput`, `ELOOP`). `from` is opened before any
+/// directory is made, so a source that can't be read leaves nothing behind. A
+/// pipe or a device is refused rather than waited on.
+///
+/// With `unsynced`, for a copy whose original is then removed, the file's
+/// bytes are synced and its folders noted there.
+///
+/// # Errors
+///
+/// What reading `from` or writing the copy failed with.
+pub(crate) fn copy_file(
+    from: &Path,
+    root: &Path,
+    relative: &Path,
+    unsynced: Option<&mut Unsynced>,
+) -> io::Result<()> {
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("{} names no file", relative.display()),
         ));
     };
-    let to = crate::context_files::dir_inside(root, parent, 0o777)?.join(name);
+    let folder = || crate::context_files::dir_inside(root, parent, 0o777);
     let metadata = fs::symlink_metadata(from)?;
-    if metadata.file_type().is_symlink() {
-        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+    let folder = if metadata.file_type().is_symlink() {
+        let (target, folder) = (fs::read_link(from)?, folder()?);
+        let to = folder.join(name);
+        if !fs::read_link(&to).is_ok_and(|there| there.as_os_str() == target.as_os_str()) {
+            std::os::unix::fs::symlink(target, to)?;
+        }
+        folder
+    } else {
+        let mut source = crate::context_files::open_plain(from)?;
+        let folder = folder()?;
+        let durable = unsynced.is_some();
+        publish(
+            &mut source,
+            &folder.join(name),
+            metadata.permissions(),
+            durable,
+        )?;
+        folder
+    };
+    if let Some(unsynced) = unsynced {
+        unsynced.note(root, &folder);
     }
-    // `open_plain` refuses a pipe or a device rather than waiting on it.
-    let mut source = crate::context_files::open_plain(from)?;
-    let mut out = crate::context_files::create_nofollow(&to)?;
-    io::copy(&mut source, &mut out)?;
-    out.set_permissions(metadata.permissions())
+    Ok(())
+}
+
+/// Puts everything `source` reads at `to` with `permissions`, whole or not at
+/// all: written beside `to` and renamed over it, so a copy that stops midway
+/// leaves no cut-off file for a retry to take for another one. With `durable`,
+/// the bytes reach the disk before the rename. Anything at `to` but a regular
+/// file is refused.
+///
+/// # Errors
+///
+/// What reading `source` or writing `to` failed with.
+pub(crate) fn publish(
+    source: &mut impl io::Read,
+    to: &Path,
+    permissions: fs::Permissions,
+    durable: bool,
+) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok_and(|there| !there.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is no regular file", to.display()),
+        ));
+    }
+    ensemblr_host::replace::copy_replacing(source, to, permissions, durable)
 }
 
 /// Copies the tree at `from` into `relative` under `root`, which it makes,
-/// file by file as [`copy_file`] does, never entering a link. A missing
-/// `from` copies nothing; a pipe, a socket or a device is skipped.
+/// file by file as [`copy_file`] does, never entering a link, and syncs it: an
+/// archive and a Restore remove the original afterwards. A missing `from`
+/// copies nothing; a pipe, a socket or a device is skipped.
+///
+/// # Errors
+///
+/// What reading `from`, or writing or syncing the copy, failed with.
 pub(crate) fn copy_tree(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
+    let mut unsynced = Unsynced::default();
     let mut pending = vec![from.to_owned()];
     while let Some(next) = pending.pop() {
         let metadata = match fs::symlink_metadata(&next) {
@@ -204,17 +298,18 @@ pub(crate) fn copy_tree(from: &Path, root: &Path, relative: &Path) -> io::Result
         };
         let target = relative.join(next.strip_prefix(from).unwrap_or(&next));
         if metadata.is_dir() {
-            crate::context_files::dir_inside(root, &target, 0o777)?;
+            let made = crate::context_files::dir_inside(root, &target, 0o777)?;
+            unsynced.note(root, &made);
             for entry in fs::read_dir(&next)? {
                 pending.push(entry?.path());
             }
         } else if metadata.is_file() || metadata.is_symlink() {
-            copy_file(&next, root, &target)?;
+            copy_file(&next, root, &target, Some(&mut unsynced))?;
         } else {
             tracing::info!(path = %next.display(), "not a file, a folder or a link; not copied");
         }
     }
-    Ok(())
+    unsynced.sync()
 }
 
 /// Every file and symlink under `root`, relative to it, for copying back
@@ -329,7 +424,32 @@ mod tests {
             files_under(&temp.path().join("to")).unwrap(),
             [std::path::PathBuf::from("note.md")]
         );
-        assert!(copy_file(&from.join("pipe"), temp.path(), std::path::Path::new("p")).is_err());
+        assert!(
+            copy_file(
+                &from.join("pipe"),
+                temp.path(),
+                std::path::Path::new("p"),
+                None
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_tree_with_a_link_copies_again_over_itself() {
+        let temp = tempfile::tempdir().unwrap();
+        let (from, root) = (temp.path().join("from"), temp.path().join("root"));
+        for dir in [&from, &root] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink("elsewhere", from.join("link")).unwrap();
+
+        for _ in 0..2 {
+            copy_tree(&from, &root, std::path::Path::new(".context")).unwrap();
+        }
+
+        let copied = fs::read_link(root.join(".context/link")).unwrap();
+        assert_eq!(copied, std::path::Path::new("elsewhere"));
     }
 
     #[test]
@@ -345,15 +465,22 @@ mod tests {
         }
         fs::write(from.join("local.env"), "secret").unwrap();
         fs::write(outside.join("precious"), "kept").unwrap();
-        // A branch that commits `config` and `.context` as links out of the worktree.
         std::os::unix::fs::symlink(&outside, root.join("config")).unwrap();
         std::os::unix::fs::symlink(&outside, root.join(".context")).unwrap();
         std::os::unix::fs::symlink(outside.join("precious"), root.join("precious")).unwrap();
 
         let relative = std::path::Path::new;
-        assert!(copy_file(&from.join("local.env"), &root, relative("config/local.env")).is_err());
+        assert!(
+            copy_file(
+                &from.join("local.env"),
+                &root,
+                relative("config/local.env"),
+                None
+            )
+            .is_err()
+        );
         assert!(copy_tree(&from, &root, relative(".context")).is_err());
-        assert!(copy_file(&from.join("local.env"), &root, relative("precious")).is_err());
+        assert!(copy_file(&from.join("local.env"), &root, relative("precious"), None).is_err());
 
         let mut left: Vec<_> = fs::read_dir(&outside)
             .unwrap()
@@ -400,5 +527,46 @@ mod tests {
         );
         assert_eq!(read_small_text(&big, 5), None);
         assert_eq!(read_small_text(&temp.path().join("missing"), 5), None);
+    }
+
+    #[test]
+    fn a_copy_whose_original_goes_notes_every_folder_it_wrote_into_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let (from, root) = (temp.path().join("from"), temp.path().join("root"));
+        fs::create_dir_all(from.join("a/b")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(from.join("a/b/one"), "1").unwrap();
+        std::os::unix::fs::symlink("one", from.join("a/b/link")).unwrap();
+        let mut unsynced = super::Unsynced::default();
+
+        for name in ["a/b/one", "a/b/link"] {
+            let relative = std::path::Path::new(name);
+            copy_file(&from.join(name), &root, relative, Some(&mut unsynced)).unwrap();
+        }
+
+        let root = fs::canonicalize(&root).unwrap();
+        let folders = [
+            root.parent().unwrap().parent().unwrap(),
+            root.parent().unwrap(),
+            &root,
+            &root.join("a"),
+            &root.join("a/b"),
+        ];
+        assert!(unsynced.0.iter().eq(folders), "{:?}", unsynced.0);
+        unsynced.sync().unwrap();
+    }
+
+    #[test]
+    fn a_link_that_differs_by_a_trailing_slash_is_not_taken_for_copied() {
+        let temp = tempfile::tempdir().unwrap();
+        let (from, root) = (temp.path().join("from"), temp.path().join("root"));
+        for dir in [&from, &root] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink("config/", from.join("link")).unwrap();
+        std::os::unix::fs::symlink("config", root.join("link")).unwrap();
+        let relative = std::path::Path::new("link");
+
+        assert!(copy_file(&from.join("link"), &root, relative, None).is_err());
     }
 }

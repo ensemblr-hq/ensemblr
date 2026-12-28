@@ -20,6 +20,7 @@
 //! `LOCAL_V11`. Nothing here
 //! polls (ADR 0108): data refreshes when something asks for it.
 
+pub(crate) mod closing;
 pub(crate) mod export;
 pub(crate) mod feed;
 pub(crate) mod infisical;

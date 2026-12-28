@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::forge::Forge;
 use ensemblr_core::review::anchor::{Anchor, Placement, Side};
+use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
 use ensemblr_core::review::comment::{Comment, CommentAuthor, Document};
 use ensemblr_core::review::hunks::HunkSpan;
 use ensemblr_core::review::merge::{
@@ -285,6 +286,19 @@ const fn request_tag_rest(request: &ReviewRequest) -> &'static str {
         ReviewRequest::MarkReady { .. } => "mark_ready",
         ReviewRequest::PreviewMerge { .. } => "preview_merge",
         ReviewRequest::MergePullRequest { .. } => "merge_pull_request",
+    }
+}
+
+/// Returns one named further issue, of each shape a message carries.
+fn further() -> ClosingIssues {
+    ClosingIssues {
+        issues: vec![ClosingIssue {
+            name: "ENG-2".to_owned(),
+            url: Some("https://linear.app/acme/issue/ENG-2".to_owned()),
+            fate: ClosingFate::OutOfScope,
+            reason: None,
+        }],
+        unnamed: 1,
     }
 }
 
@@ -660,6 +674,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
         after: AfterMerge {
             card_done: true,
             issue: None,
+            further: further(),
             base: None,
             base_sync: BaseSyncPlan::FastForward,
             archive: false,
@@ -733,6 +748,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
                     number: 7,
                     issue: IssueCloseOut::Deferred,
                     unconnected: None,
+                    further: further(),
                     base: LocalBaseSync::Blocked {
                         detail: Some("error: Your local changes would be overwritten".to_owned()),
                     },
@@ -917,40 +933,6 @@ fn every_review_failure_reads_back_as_it_was_written() {
         "code",
         failure_tag,
     );
-}
-
-/// The name each `gh` command goes by on the wire.
-const fn gh_name(command: ReviewGh) -> &'static str {
-    match command {
-        ReviewGh::PrView => "pr_view",
-        ReviewGh::PrChecks => "pr_checks",
-        ReviewGh::PrMerge => "pr_merge",
-        ReviewGh::PrReady => "pr_ready",
-        ReviewGh::PrEdit => "pr_edit",
-        ReviewGh::IssueClose => "issue_close",
-        ReviewGh::ApiGraphql => "api_graphql",
-        ReviewGh::ApiDeployments => "api_deployments",
-        ReviewGh::RepoView => "repo_view",
-    }
-}
-
-#[test]
-fn every_gh_command_reads_back_by_its_name() {
-    for command in [
-        ReviewGh::PrView,
-        ReviewGh::PrChecks,
-        ReviewGh::PrMerge,
-        ReviewGh::PrReady,
-        ReviewGh::PrEdit,
-        ReviewGh::IssueClose,
-        ReviewGh::ApiGraphql,
-        ReviewGh::ApiDeployments,
-        ReviewGh::RepoView,
-    ] {
-        let json = serde_json::to_value(command).unwrap();
-        assert_eq!(json, gh_name(command));
-        assert_eq!(serde_json::from_value::<ReviewGh>(json).unwrap(), command);
-    }
 }
 
 #[test]

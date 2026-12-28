@@ -370,8 +370,7 @@ impl Layout {
     /// Task put a file of that name there, leaves the Task to run without
     /// one.
     pub(crate) async fn prepare_scratch(&self, task: TaskId) -> io::Result<PathBuf> {
-        let scratch = self.scratch(task);
-        private_directory(&scratch).await?;
+        let scratch = prepared(self.scratch(task)).await?;
         if let Err(error) = private_directory(&self.work_folder(task)).await {
             tracing::warn!(%task, %error, "couldn't make the Scratch's work folder");
         }
@@ -379,18 +378,26 @@ impl Layout {
     }
 
     /// Makes `project`'s Instructions file, empty, if it isn't there, and
-    /// returns it. Whatever it already says stays.
+    /// returns it. Whatever it already says stays. Only a new file is made, so
+    /// a link a Task left there is never written through.
+    ///
+    /// # Errors
+    ///
+    /// When the Project's directory or the file can't be made.
     pub(crate) async fn prepare_instructions(&self, project: &Project) -> io::Result<PathBuf> {
         let file = self
             .prepare_project(project)
             .await?
             .join(Instructions::FILE_NAME);
-        OpenOptions::new()
-            .append(true)
-            .create(true)
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
             .open(&file)
-            .await?;
-        Ok(file)
+            .await
+        {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+            _ => Ok(file),
+        }
     }
 }
 
@@ -403,8 +410,24 @@ async fn private_directory(directory: &Path) -> io::Result<()> {
         .await
 }
 
-/// [`private_directory`], then `directory` itself.
+/// Fails when `directory`, one the daemon makes for a Task, is a link: a
+/// Task that could write around it put the link there, so nothing may be
+/// written through it or shown where it leads.
+pub(crate) fn refuse_link(directory: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_symlink()) {
+        return Err(io::Error::other(format!(
+            "{} is a link where Concierge made a folder. Delete the link, then send the \
+             message again.",
+            directory.display()
+        )));
+    }
+    Ok(())
+}
+
+/// [`private_directory`], then `directory` itself, unless it is a link
+/// ([`refuse_link`]).
 async fn prepared(directory: PathBuf) -> io::Result<PathBuf> {
+    refuse_link(&directory)?;
     private_directory(&directory).await?;
     Ok(directory)
 }
@@ -635,6 +658,19 @@ mod tests {
         }
         assert_eq!(again, instructions);
         assert_eq!(fs::read_to_string(&again).unwrap(), "Answer in German.");
+    }
+
+    #[tokio::test]
+    async fn a_link_left_where_the_instructions_go_is_not_written_through() {
+        let data = tempfile::tempdir().unwrap();
+        let layout = layout(data.path());
+        let directory = layout.prepare_project(&project()).await.unwrap();
+        let outside = data.path().join("outside");
+        std::os::unix::fs::symlink(&outside, directory.join("CLAUDE.md")).unwrap();
+
+        layout.prepare_instructions(&project()).await.unwrap();
+
+        assert!(!outside.exists());
     }
 
     #[tokio::test]

@@ -129,6 +129,7 @@ fn places(root: &Path, id: &str) -> Places {
         mandatory_read_only: Vec::new(),
         private: vec![data],
         programs: env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect(),
+        harness_program: None,
         working_directory: scratch,
         session: None,
         earlier: Vec::new(),
@@ -159,7 +160,10 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
     let id = session_id();
     let root = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(root.path()).unwrap();
-    let places = places(&root, &id);
+    let places = Places {
+        harness_program: Some(pi.clone()),
+        ..places(&root, &id)
+    };
     let _remove = Remove(places.pi_session.clone().unwrap());
     let (session, extension, scratch) = (
         places.pi_session.clone().unwrap(),

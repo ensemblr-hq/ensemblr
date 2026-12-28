@@ -35,7 +35,19 @@ const SECRET_MASK: &str = "••••••••••••••••";
 
 impl AutomationView {
     /// The kinds to choose from, as one segmented control, and the settings
-    /// of the chosen one.
+    /// of the chosen one of `draft`, off unless `editable`.
+    ///
+    /// The control wraps, since a language with long names would otherwise
+    /// run off the page. Each segment but the first then has a left edge of
+    /// its own, over its neighbour's right one, so the one that starts a row
+    /// is closed too.
+    ///
+    /// The chosen kind is raised, as the group's own selected style is too
+    /// faint to find, in dark above all. Nothing here is boxed, so it all
+    /// starts where the heading's words do, as the rows in a group do. The
+    /// five kinds don't fit a narrow column, so they scroll, and since the
+    /// scroll box clips, its edge sits a ring's width outside them, so a
+    /// focused one keeps its ring.
     pub(super) fn trigger_section(
         &self,
         draft: &AutomationDraft,
@@ -48,21 +60,26 @@ impl AutomationView {
             .id()
             .and_then(|id| self.app.read(cx).automations().get(id).cloned());
         let model = self.model.clone();
-        // The chosen kind is raised: the group's own selected style is too
-        // faint to find, in dark above all.
         let (tint, ink) = ensemblr_ui::parts::picked_segment(cx);
         let kinds = ButtonGroup::new("trigger-kinds")
             .outline()
+            .flex_wrap()
             .disabled(!editable)
-            .children(TriggerKind::ALL.into_iter().map(|kind| {
-                Button::new(("trigger-kind", kind as usize))
-                    .icon(trigger_icon(kind))
-                    .label(kind.label())
-                    .selected(kind == draft.trigger)
-                    .when(kind == draft.trigger, |chosen| {
-                        chosen.bg(tint).text_color(ink)
-                    })
-            }))
+            .children(
+                TriggerKind::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, kind)| {
+                        Button::new(("trigger-kind", kind as usize))
+                            .when(index > 0, |segment| segment.border_l_1().ml(px(-1.)))
+                            .icon(trigger_icon(kind))
+                            .label(kind.label())
+                            .selected(kind == draft.trigger)
+                            .when(kind == draft.trigger, |chosen| {
+                                chosen.bg(tint).text_color(ink)
+                            })
+                    }),
+            )
             .on_click(move |chosen: &Vec<usize>, _, cx| {
                 let Some(kind) = chosen
                     .first()
@@ -85,17 +102,12 @@ impl AutomationView {
             Some(tr("automations-trigger-line")),
             v_flex()
                 .gap_4()
-                // Nothing here is boxed, so it all starts where the
-                // heading's words do, as the rows in a group do.
                 .px(px(ensemblr_ui::space::CARD))
-                // The five kinds don't fit a narrow column: they scroll.
                 .child(
                     div()
                         .id("trigger-kinds-scroll")
                         .min_w_0()
                         .overflow_x_scroll()
-                        // The scroll box clips: its edge sits a ring's width
-                        // outside the kinds, so a focused one keeps its ring.
                         .m(px(-RING_ROOM))
                         .child(div().flex_none().p(px(RING_ROOM)).child(kinds)),
                 )

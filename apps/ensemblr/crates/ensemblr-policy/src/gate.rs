@@ -614,9 +614,11 @@ pub fn in_scratch(worktree: &Path, root: Option<&Path>, target: &Path) -> bool {
 /// The most characters of a Codex tool name to quote in a refusal.
 const MAX_CODEX_TOOL_LABEL: usize = 256;
 
-/// Returns a bounded label for an external `name`, omitting control characters
-/// and backticks that could break the quoted name in the refusal.
-fn codex_tool_label(name: &str) -> String {
+/// Returns a bounded label for `name`, a tool name from outside Ensemblr,
+/// for display only: its first 256 characters without control characters and
+/// without backticks, which could break the quoted name in a refusal.
+#[must_use]
+pub fn codex_tool_label(name: &str) -> String {
     name.chars()
         .take(MAX_CODEX_TOOL_LABEL)
         .filter(|character| !character.is_control() && *character != '`')

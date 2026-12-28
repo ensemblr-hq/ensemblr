@@ -79,6 +79,7 @@ impl Fixture {
             mandatory_read_only: Vec::new(),
             private: Vec::new(),
             programs: Vec::new(),
+            harness_program: None,
             working_directory: self.project.clone(),
             session: session.map(str::to_owned),
             earlier: vec![self.home.join("left")],
@@ -792,6 +793,9 @@ fn connectors_ports_join_the_exceptions_ports_once_in_order_at_every_level() {
 
 mod memory;
 mod moved;
+mod npm;
 mod pi;
+mod planted;
 mod private;
 mod read_only;
+mod swapped;
