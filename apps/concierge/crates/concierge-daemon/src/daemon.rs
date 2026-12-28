@@ -179,6 +179,7 @@ impl Daemon {
         .with_turn_renewal(config.turn_renewal)
         .with_held_retry(config.held_retry)
         .with_chat_idle(config.chat_idle)
+        .with_tool_gate_hold(config.tool_gate_hold)
         .with_ensemblr(ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
         shared.updates = local_updates;

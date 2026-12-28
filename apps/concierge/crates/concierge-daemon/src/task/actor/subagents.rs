@@ -14,7 +14,7 @@ use std::time::Duration;
 use concierge_event::TaskActivity;
 use concierge_protocol::Update;
 use ensemblr_harness::{
-    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock,
+    AssistantMessage, BackgroundEnded, BackgroundOutcome, BackgroundStarted, ContentBlock, STOPPED,
     UserMessage, starts_subagent,
 };
 use tokio::time::{Instant, timeout_at};
@@ -328,6 +328,8 @@ impl Actor {
         if self.subagents.running.is_empty() {
             return;
         }
+        self.refuse_held(STOPPED, |waiting| waiting.agent.is_some())
+            .await;
         let deadline = Instant::now() + WIND_DOWN;
         let spared = matches!(
             &self.session,

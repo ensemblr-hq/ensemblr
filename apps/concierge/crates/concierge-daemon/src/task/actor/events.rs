@@ -47,7 +47,8 @@ impl Actor {
             ClaudeEvent::System(message) if message.is_compact_boundary() => {
                 self.measure_compaction(&message);
             }
-            ClaudeEvent::PermissionRequest(request) => self.on_permission(request).await,
+            ClaudeEvent::PermissionRequest(request) => self.on_permission(request, None).await,
+            ClaudeEvent::ToolGate(request) => self.on_tool_gate(request).await,
             ClaudeEvent::Question(request) => self.on_question(request),
             ClaudeEvent::PermissionCancelled(id) => {
                 if let Some(index) = self.prompts.iter().position(|waiting| waiting.id == id) {
@@ -92,22 +93,30 @@ impl Actor {
         }
     }
 
+    /// Takes in `message`: a replay of one the user sent, or the results of
+    /// Claude's tool calls, which use up their allowances.
+    ///
+    /// A replay records nothing, since the send recorded the message already.
+    /// It only says Claude took it, with everything written before it, so the
+    /// next start resumes the session, unless the Harness refused it and may
+    /// keep none yet.
     async fn on_user(&mut self, message: UserMessage) {
         let task = self.task.id();
         if message.is_replay() {
-            // The send recorded the user's message already; its replay only
-            // says Claude took it, with everything written before it.
             if message.parent_tool_use_id.is_none() {
                 self.turn.replayed(&text_of(&message));
                 self.turn.started = true;
-                // Taken, so the next start resumes the session; unless
-                // the Harness refused it, and may keep no session yet.
                 if message.was_kept() {
                     self.conversation_reached(Conversation::Resumable);
                 }
                 self.settle_status();
             }
             return;
+        }
+        for block in &message.message.content {
+            if let ContentBlock::ToolResult { tool_use_id, .. } = block {
+                self.allowances.remove(tool_use_id);
+            }
         }
         let activities = self.without_launches(&message, record::user_activities(task, &message));
         let mut activities = self.with_refusals(activities);
@@ -263,6 +272,7 @@ impl Actor {
             self.queued.clear();
         }
         self.withdraw_turn_prompts().await;
+        self.end_turn_allowances();
         self.subagents.turn_ended(interrupted);
         let failed = matches!(outcome, TurnOutcome::Failed { .. });
         self.finish_turn(outcome).await;
@@ -272,10 +282,16 @@ impl Actor {
         self.restart_if_stale().await;
     }
 
-    pub(super) async fn on_permission(&mut self, request: PermissionRequest) {
-        // A Connector new to this `claude` that is Off for the Task loaded
-        // all the same; its calls are refused whatever the Approval mode
-        // (ADR 0056).
+    /// Decides about `request`, from the hook when `held_until` says until
+    /// when it may be held, or else the Harness's own permission request. A
+    /// call to a Connector that is Off is refused either way: one new to this
+    /// `claude` loaded all the same, so its calls are refused whatever the
+    /// Approval mode (ADR 0056).
+    pub(super) async fn on_permission(
+        &mut self,
+        request: PermissionRequest,
+        held_until: Option<Instant>,
+    ) {
         if let Some(name) = self.connectors.turned_off(&request.tool_name) {
             let message = format!(
                 "The Connector \"{}\" is off for this Task, so its tools can't be used here.",
@@ -285,7 +301,7 @@ impl Actor {
                 .await;
             return;
         }
-        self.decide_permission(request).await;
+        self.decide_permission(request, held_until).await;
     }
 
     /// Claude asks the user Questions. Unlike a tool call they wait for the

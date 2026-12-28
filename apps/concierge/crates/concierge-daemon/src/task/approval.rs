@@ -81,7 +81,7 @@ impl Sorted {
 /// tool named for deleting is a permanent delete unless the user allowed
 /// it. Anything else is sorted as [`kind_of`] sorts it.
 pub(crate) fn sort(tool: &str, input: &Value, context: &Context<'_>) -> Sorted {
-    if tool == "Bash" {
+    if runs_commands(tool) {
         let command = input.get("command").and_then(Value::as_str).unwrap_or("");
         let scratch = fs::canonicalize(context.scratch).ok();
         let inside = |target: &Option<paths::Target>| match (target, &scratch) {
@@ -107,6 +107,24 @@ pub(crate) fn sort(tool: &str, input: &Value, context: &Context<'_>) -> Sorted {
     }
 }
 
+/// Whether the Harness's hook decides about a call of `tool` with `input`: a
+/// shell command, a write or an MCP call. Anything else goes on to the
+/// Harness's own rules, so reads, Questions and the commands a Skill runs as it
+/// loads work as they did. `Monitor` counts only when it runs a command; it
+/// can watch a WebSocket instead.
+pub(crate) fn judged_at_hook(tool: &str, input: &Value) -> bool {
+    match tool {
+        "Monitor" => input.get("command").is_some(),
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => true,
+        _ => runs_commands(tool) || tool.starts_with("mcp__"),
+    }
+}
+
+/// Whether `tool` runs the shell command in its `command` argument.
+fn runs_commands(tool: &str) -> bool {
+    matches!(tool, "Bash" | "Monitor" | "PowerShell")
+}
+
 /// Whether a prompt about a delete by `deleter` may offer "Allow for the
 /// rest of this Task". A script the reader couldn't read is never allowed
 /// that way: the next one could delete anything.
@@ -129,7 +147,7 @@ const DELETING_WORDS: [&str; 9] = [
 /// included. Claude Code's own rules deny Bash there; one that gets past
 /// them asks in Ask and Auto, and Never ask refuses it.
 pub(crate) fn action(tool: &str, kind: ActionKind, level: AccessLevel) -> Action {
-    let shell = matches!(kind, ActionKind::ShellCommand) || tool == "Bash";
+    let shell = matches!(kind, ActionKind::ShellCommand) || runs_commands(tool);
     if level == AccessLevel::Sandboxed && shell {
         Action::outside(kind)
     } else {
@@ -138,7 +156,9 @@ pub(crate) fn action(tool: &str, kind: ActionKind, level: AccessLevel) -> Action
 }
 
 /// What a call of `tool` does, wherever it runs. [`sort`] reads a shell
-/// command itself.
+/// command itself. Reading files and the web, planning and delegating change
+/// nothing by themselves; a Subagent's own tool calls are asked about
+/// separately.
 ///
 /// Claude Code's own tools are sorted by what they do. Anything else, an
 /// MCP tool or a tool this list doesn't know yet, counts as an outbound
@@ -148,13 +168,11 @@ pub(crate) fn action(tool: &str, kind: ActionKind, level: AccessLevel) -> Action
 /// ([`UNKNOWN_MCP_TOOL`]): it could be any of its server's.
 fn kind_of(tool: &str) -> ActionKind {
     match tool {
-        // Reading files and the web, planning and delegating change nothing
-        // by themselves; a subagent's own tool calls are asked about
-        // separately.
         "Read" | "Glob" | "Grep" | "LS" | "NotebookRead" | "WebFetch" | "WebSearch"
         | "TodoWrite" | "Task" | "Agent" | "ExitPlanMode" => ActionKind::Read,
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::Write,
-        "Bash" | "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
+        "BashOutput" | "KillBash" | "KillShell" => ActionKind::ShellCommand,
+        shell if runs_commands(shell) => ActionKind::ShellCommand,
         mcp if mcp.starts_with("mcp__")
             && (sounds_deleting(mcp) || mcp.ends_with(UNKNOWN_MCP_TOOL)) =>
         {

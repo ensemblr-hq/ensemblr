@@ -68,11 +68,11 @@ impl Actor {
         }
     }
 
-    /// Answers `event` with a refusal when it is a call or a question of the
-    /// agent's own while the Stop holds. Returns whether it did.
+    /// Answers `event` with a refusal when it is a call, the hook's included,
+    /// or a question of the agent's own while the Stop holds. Returns whether it did.
     async fn refused_by_stop(&mut self, event: &ClaudeEvent) -> bool {
         match event {
-            ClaudeEvent::PermissionRequest(request)
+            ClaudeEvent::PermissionRequest(request) | ClaudeEvent::ToolGate(request)
                 if self.stop_hold.refuses(request.agent_id.as_deref()) =>
             {
                 self.refuse_unasked(&request.id, request.tool_use_id.clone(), STOPPED)

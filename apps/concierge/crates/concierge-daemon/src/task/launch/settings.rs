@@ -39,6 +39,8 @@ pub(super) struct Places<'a> {
 ///   client and the Run.
 /// - The daemon decides approval requests, so Claude asks wherever the user's rules
 ///   leave a decision open, regardless of their default mode.
+/// - Claude Code also asks through its `PreToolUse` hook before every call, so
+///   what the user's own rules allow is decided by the Task too (ADR 0299).
 /// - A Codex Task below Full access keeps its databases and logs in a
 ///   directory of its own, since its sandbox doesn't show those in Codex's
 ///   home; at Full access it uses the user's (ADR 0087).
@@ -71,6 +73,7 @@ pub(super) fn settings(
             surroundings,
         )),
         permission_mode: Some(PermissionMode::Default),
+        gate_tool_calls: task.harness() == Harness::ClaudeCode,
         chrome: task
             .access()
             .working_on(task.harness())

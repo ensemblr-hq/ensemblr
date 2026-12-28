@@ -12,6 +12,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 ## Changes in Concierge
 
+- A Claude Code Task asks before a shell command, write or MCP call that your own Claude Code rules allow. In **Ask** that includes commands like `ls`, and in **Auto** a permanent delete. **Never ask** adds no question. A call still unanswered after 23 hours is refused.
 - On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
 - If detaching a Folder, from a Task or its Project, takes it away from a working Task, the agent stops at once and the history offers **Continue**.
 
