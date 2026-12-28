@@ -137,7 +137,21 @@ The Approval mode decides whether a Task stops to ask before it acts inside its 
 | **Auto** | Anything inside the Access level goes ahead without asking, except a permanent delete Concierge recognizes. |
 | **Never ask** | Doesn't stop to ask, except for Connectors set to **Ask first** and a change to Ensemblr's settings. Anything inside the Access level goes ahead, permanent deletes included. Anything outside it is refused. |
 
-Concierge decides about the calls the agent passes on to it. Pi passes on every call. Claude Code and Codex apply their own rules and yours first: a tool or command that your Claude Code settings allow, or a command that your rules in `~/.codex/rules` allow, runs without a prompt in every mode, deletes included. A Connector set to **Ask first** still asks. The Access level still limits what it reaches.
+Concierge decides before the agent runs a call, so the mode holds even for a tool or command your own Claude Code settings or your rules in `~/.codex/rules` allow. Reading a file with the agent's own tool is a read and goes ahead. Running `ls` in a shell is a shell command, so **Ask** asks about it. A tool or command your own rules deny stays denied.
+
+Some calls never reach Concierge, so no mode stops them:
+
+- a command a Claude Code skill runs while it loads;
+- Claude Code's tools other than its shell, file writing and MCP, which follow Claude Code's own rules;
+- in Codex, what the agent types into a shell it already started, such as a later command in a running `bash`, a delete included;
+- a call to a Codex plugin or app tool that Codex sends no approval request for;
+- a call that another `PreToolUse` hook of yours rewrites after Concierge judged it.
+
+The Access level still limits what any of these reach.
+
+A call that waits for your answer is refused after 23 hours, and stopping the agent refuses it too.
+
+A Codex Task needs Codex 0.166 or later. Each time Codex starts, Concierge first checks that it can ask about a command from inside the Task's sandbox. If it can't, the Task fails and says why, since Codex would otherwise run commands without asking.
 
 For the calls Concierge decides about:
 

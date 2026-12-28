@@ -51,6 +51,8 @@ This replaces the part of ADR 0004 that runs MCP servers in the sandbox with no 
 - A Connector's host passes on its own port, so an Online service on port 8443 works at Folder access. ADR 0017's rule that only ports 80 and 443 leave below Home access still holds for every other host.
 - The catalog learns a new server from the first `claude` that loads it, a probe included. Until then the sandbox doesn't get its host or port, and a new Program runs inside the sandbox as before.
 - A server new to a running `claude` that a rule of the user's own allows is called without the daemon being asked, so the Task's Off or Ask first reaches it only from the next `claude`.
+
+  Update ([ADR 0299](0299-the-task-decides-about-a-tool-call-before-the-harness-runs-it.md)): the daemon now decides about every MCP call at Claude Code's `PreToolUse` hook, so the Task's Off or Ask first reaches a new server as soon as it is settled. The `deniedMcpServers` entries and `ask` rules stay.
 - Computer use's server stays in the list once a Task with the Grant has reported it, since only Concierge ever defines it.
 - Connectors exist per Machine. A Project or an Automation that names a Connector another Machine doesn't have changes nothing there.
 - Claude Code doesn't document `mcp_status` or `deniedMcpServers` as stable. A version that drops them shows no new Connectors and turns none off, and the daemon logs it once per `claude`.

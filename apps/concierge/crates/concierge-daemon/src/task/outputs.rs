@@ -9,10 +9,9 @@
 //! Outside the Scratch only Claude Code's file tools are seen. A call to
 //! Write, Edit, `MultiEdit` or `NotebookEdit` names its file, and when it
 //! succeeds that file is an Output. It was created or changed depending on
-//! whether it existed when the daemon read the call. Claude Code asks
-//! before a write unless the user's own rules allow it, so that's before
-//! the write happens; a call their rules let through at once can be read
-//! after it ran, and a new file then counts as changed.
+//! whether it existed when the daemon read the call. Claude Code waits for
+//! the daemon at its hook before a write (ADR 0299), so that's before the
+//! write happens.
 //!
 //! Only the Scratch is listed: the Project's directory is shared by every
 //! Task in the Project, and Folders can be too large to read on every turn.
