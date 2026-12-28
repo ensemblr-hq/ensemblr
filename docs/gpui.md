@@ -1063,6 +1063,22 @@ retained mode asks of a view:
   gpui-pre 0.3.12 does too. A path now breaks after a `/` or a `-`; 0.3.8
   broke between words and otherwise anywhere.
 
+gpui-fast moves a scrolled layer only while nothing else changes:
+
+- An entity updated inside a wheel event's dispatch, notified or not, counts
+  as a change, and the rows are painted again. A scroll handler reads its
+  entity and updates it only when something drawn changes; the timeline notes
+  its rows in view in a `RefCell`. A notify deferred until after the event,
+  as gpui-component's `MessageScrollerState` does it, measured no different.
+- A layer is made after consecutive frames that scrolled. A redraw between
+  two wheel events, one for every row scrolled past, say, keeps it from being
+  made (the prompt rail did this).
+- A test counts `layer_frames_composited` and `layer_frames_repainted` in
+  `Window::layout_stats`. A test window draws by itself after an event, so
+  draw only if `layout_stats().frames` didn't move. Reduce motion where a
+  bounce or a fade is on screen: they run on the wall clock, and the counts
+  then differ from run to run.
+
 ## Rows wider than their pane
 
 A `Button` doesn't shrink, so a row of them wider than its pane runs past
