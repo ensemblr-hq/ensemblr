@@ -536,7 +536,12 @@ mod tests {
                 Some("git.acme.dev:8443"),
             ),
         ] {
-            let [Fix::SignIn { ways, copy, host, .. }] = fixes.as_slice() else {
+            let [
+                Fix::SignIn {
+                    ways, copy, host, ..
+                },
+            ] = fixes.as_slice()
+            else {
                 panic!("one Sign-in, not {fixes:?}");
             };
             assert_eq!(copy, command);
