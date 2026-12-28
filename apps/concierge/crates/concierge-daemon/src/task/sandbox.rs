@@ -15,7 +15,7 @@ use std::env;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use concierge_core::{AccessLevel, Grants};
+use concierge_core::{AccessLevel, Grants, Harness};
 use ensemblr_harness::{SpawnSettings, Wrapper};
 use ensemblr_sandbox::{
     ATTACHMENTS, Config, HostedPrograms, Places, Prepared, Reach, Sandbox, Unavailable,
@@ -93,6 +93,11 @@ pub(crate) async fn enter(
     // Claude Code would make it on its first write; the sandbox only shows
     // it writable if it's already there.
     let transcripts = claude_projects_entry(&places.home, &places.working_directory);
+    if places.harness == Harness::ClaudeCode && level != AccessLevel::FullAccess {
+        crate::layout::refuse_link(&transcripts).map_err(|error| {
+            format!("Couldn't make Claude Code's directory for this conversation. ({error})")
+        })?;
+    }
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)

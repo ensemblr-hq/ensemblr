@@ -370,8 +370,7 @@ impl Layout {
     /// Task put a file of that name there, leaves the Task to run without
     /// one.
     pub(crate) async fn prepare_scratch(&self, task: TaskId) -> io::Result<PathBuf> {
-        let scratch = self.scratch(task);
-        private_directory(&scratch).await?;
+        let scratch = prepared(self.scratch(task)).await?;
         if let Err(error) = private_directory(&self.work_folder(task)).await {
             tracing::warn!(%task, %error, "couldn't make the Scratch's work folder");
         }
@@ -403,8 +402,24 @@ async fn private_directory(directory: &Path) -> io::Result<()> {
         .await
 }
 
-/// [`private_directory`], then `directory` itself.
+/// Fails when `directory`, one the daemon makes for a Task, is a link: a
+/// Task that could write around it put the link there, so nothing may be
+/// written through it or shown where it leads.
+pub(crate) fn refuse_link(directory: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_symlink()) {
+        return Err(io::Error::other(format!(
+            "{} is a link where Concierge made a folder. Delete the link, then send the \
+             message again.",
+            directory.display()
+        )));
+    }
+    Ok(())
+}
+
+/// [`private_directory`], then `directory` itself, unless it is a link
+/// ([`refuse_link`]).
 async fn prepared(directory: PathBuf) -> io::Result<PathBuf> {
+    refuse_link(&directory)?;
     private_directory(&directory).await?;
     Ok(directory)
 }

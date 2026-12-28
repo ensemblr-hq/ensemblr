@@ -40,6 +40,7 @@ impl Reach {
             exceptions: Vec::new(),
             protected: Vec::new(),
             read_only: builder.read_only,
+            rooms: Vec::new(),
             network: NetworkPolicy::Open,
             connector_hosts: Vec::new(),
             ports: Vec::new(),
@@ -98,10 +99,14 @@ impl Builder {
             return;
         }
         let full = level == AccessLevel::FullAccess;
-        let found: Vec<(bool, PathBuf)> = places
+        let restricted: Vec<&PathBuf> = places
             .read_only
             .iter()
             .chain(&places.mandatory_read_only)
+            .filter(|path| full || !self.leads_into_hidden(path, places))
+            .collect();
+        let found: Vec<(bool, PathBuf)> = restricted
+            .into_iter()
             .filter_map(|path| Some((places.folders.contains(path), self.real(path)?)))
             .collect();
         let folders: Vec<PathBuf> = found

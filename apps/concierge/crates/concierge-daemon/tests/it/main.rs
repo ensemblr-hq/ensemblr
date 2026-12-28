@@ -59,6 +59,7 @@ mod spare;
 mod storage;
 mod subagents;
 mod support;
+mod swapped_places;
 mod sync;
 mod sync_files;
 mod sync_harness;
