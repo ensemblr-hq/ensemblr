@@ -12,7 +12,7 @@ ADR 0072 lets a working Task keep a Project's Folder until its next message, bec
 
 A Folder the Task still has, which this Machine has mapped elsewhere or not at all since the agent started, isn't taken by a detach. That change waits for the next message.
 
-The Project dialog counts from the records, which is all the app has, so it can count a Task whose turn would go on.
+The Project dialog counts by where this Machine has the Folders now, which the app gets with each Project and Task. It doesn't know what a running agent was started with, so its count can differ from the turns that stop.
 
 **Changes of mode and level still compare records.** A Folder made read only, or a lower Access level, stops the turn as ADR 0083 and ADR 0093 say. Judging them by what the agent was started with would need its level and Grants kept too, which is a second comparison for no case anyone has hit.
 

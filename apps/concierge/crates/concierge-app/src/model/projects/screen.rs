@@ -4,12 +4,14 @@
 //! detaching a Folder says. The view draws them.
 
 use std::cmp::Reverse;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::slice;
 
 use concierge_client::{AutomationInfo, ProjectInfo, ProjectOutput, TaskInfo};
 use concierge_core::{FolderMode, MEMORY_INDEX, ProjectId, TaskId, capitalised, detach_takes_away};
 
 use crate::model::automations::{AutomationList, relative};
+use crate::model::folders::reachable;
 use crate::model::tasks::{self, TaskList};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -196,8 +198,15 @@ pub(crate) struct Detaching {
 }
 
 /// Whether detaching `folder` from `project` takes anything from `task`, by
-/// the rule the daemon stops a turn on ([`detach_takes_away`]).
+/// the rule the daemon stops a turn on ([`detach_takes_away`]), judged where
+/// this Machine has the Folders now ([`reachable`]). A Folder it doesn't have
+/// here takes nothing and holds nothing.
 fn loses(task: &TaskInfo, project: &ProjectInfo, folder: &Path) -> bool {
+    let places = [project.places.as_slice(), &task.places].concat();
+    let here = |held: &PathBuf| reachable(slice::from_ref(held), &places).pop();
+    let Some(taken) = here(&folder.to_path_buf()) else {
+        return false;
+    };
     let mode = |held: &Path| {
         let mut marks = task.read_only.iter().chain(&project.read_only);
         FolderMode::read_only_if(marks.any(|mark| mark.as_path() == held))
@@ -207,8 +216,10 @@ fn loses(task: &TaskInfo, project: &ProjectInfo, folder: &Path) -> bool {
         .folders
         .iter()
         .chain(shared)
-        .map(|held| (held.as_path(), mode(held)));
-    detach_takes_away(folder, mode(folder), task.access, left)
+        .filter_map(|held| Some((here(held)?, mode(held))))
+        .collect::<Vec<_>>();
+    let left = left.iter().map(|(here, mode)| (here.as_path(), *mode));
+    detach_takes_away(&taken, mode(folder), task.access, left)
 }
 
 /// The question before detaching `folder` from `project`, whose Tasks are
