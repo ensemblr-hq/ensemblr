@@ -462,7 +462,9 @@ pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePul
 }
 
 /// What the agent reads of a merge by `method` that came out as `outcome`: of
-/// an issue left open for want of an account, `unconnected` names the tracker.
+/// an issue left open for want of an account, `unconnected` names the tracker,
+/// and `furtherIssues` says what became of each issue the description's
+/// closing lines name, `furtherUnnamed` counting those past the named ones.
 fn merged_answer(
     method: ensemblr_core::review::merge::MergeMethod,
     outcome: MergeOutcome,
@@ -472,6 +474,7 @@ fn merged_answer(
             number,
             issue,
             unconnected,
+            further,
             base,
             ..
         } => json!({
@@ -480,6 +483,8 @@ fn merged_answer(
             "prNumber": number,
             "closeOut": issue,
             "unconnected": unconnected,
+            "furtherIssues": further.issues,
+            "furtherUnnamed": further.unnamed,
             "base": base,
         }),
         MergeOutcome::Queued { number } => json!({
@@ -504,6 +509,7 @@ fn merge_failed(failure: &Failure) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::review::closing::{ClosingFate, ClosingIssue, ClosingIssues};
     use std::path::PathBuf;
 
     use ensemblr_control::envelope::Code;
@@ -517,6 +523,37 @@ mod tests {
     use ensemblr_core::review::merge::{
         IssueCloseOut, LocalBaseSync, MergeMethod, MergeOutcome, UnconnectedTracker,
     };
+
+    #[test]
+    fn an_agents_merge_names_every_further_issue_with_its_fate() {
+        let outcome = MergeOutcome::Merged {
+            number: 7,
+            issue: IssueCloseOut::Closed,
+            unconnected: None,
+            further: ClosingIssues {
+                issues: vec![ClosingIssue {
+                    name: "ENG-2".to_owned(),
+                    url: Some("https://linear.app/acme/issue/ENG-2".to_owned()),
+                    fate: ClosingFate::OutOfScope,
+                }],
+                unnamed: 3,
+            },
+            base: LocalBaseSync::UpToDate,
+            archived: false,
+        };
+
+        let answer = merged_answer(MergeMethod::Squash, outcome);
+
+        assert_eq!(
+            answer["furtherIssues"],
+            serde_json::json!([{
+                "name": "ENG-2",
+                "url": "https://linear.app/acme/issue/ENG-2",
+                "fate": "out_of_scope",
+            }])
+        );
+        assert_eq!(answer["furtherUnnamed"], 3);
+    }
 
     #[test]
     fn an_agents_merge_tells_an_unconnected_tracker_from_a_close_that_failed() {

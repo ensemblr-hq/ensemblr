@@ -12,6 +12,7 @@
 
 pub(crate) mod agents;
 pub(crate) mod checks;
+pub(crate) mod closing;
 pub(crate) mod dialogs;
 pub(crate) mod panel;
 pub(crate) mod said;

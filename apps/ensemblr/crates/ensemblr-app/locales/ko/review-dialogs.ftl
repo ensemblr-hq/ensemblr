@@ -107,6 +107,38 @@ review-dialogs-blocker-not-open = 열린 풀 리퀘스트가 아니에요.
 # A line in the merge summary: the issue the pull request closes. $url is the issue's address.
 review-dialogs-closes = { $url } 이슈를 닫아요.
 
+# A line in the merge summary: further issues the merge also closes. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closes = { $names } 이슈도 닫아요.
+
+# A sentence in the post-merge toast: the further issues that were closed. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closed = { $names } 이슈도 닫았어요.
+
+# The merge summary and toast: further issues that were completed or canceled already. $names is a comma-separated list.
+review-dialogs-closing-already-done = 이미 완료됨: { $names }.
+
+# The merge summary and toast: further issues left open because the repository's Issue links don't take them. $names is a comma-separated list.
+review-dialogs-closing-out-of-scope = 이 저장소의 { settings-pane-issues } 선택에 없어 열린 상태로 둬요: { $names }.
+
+# The merge summary and toast: further issues past the limit. $limit is the limit, $names a comma-separated list.
+review-dialogs-closing-over-limit = 한도 { $limit }개를 넘어 열린 상태로 둬요: { $names }.
+
+# The merge summary and toast: keys more than one connected account knows. $names is a comma-separated list.
+review-dialogs-closing-ambiguous = 연결된 계정 두 곳 이상에 있어 열린 상태로 둬요: { $names }.
+
+# The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
+review-dialogs-closing-not-found = 연결된 계정에서 찾지 못했어요: { $names }.
+
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
+review-dialogs-closing-unread = 확인하지 못해 열린 상태로 둬요: { $names }.
+
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
+review-dialogs-closing-failed = 닫지 못한 이슈: { $names }. Ensemblr 로그에서 원인을 확인하세요.
+
+# The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
+review-dialogs-closing-unnamed = { $count ->
+   *[other] 이슈 { $count }개가 더 열린 상태로 남아요.
+}
+
 # The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
 review-dialogs-base-fast-forward = 로컬 { $base } 브랜치를 패스트포워드해요.
 

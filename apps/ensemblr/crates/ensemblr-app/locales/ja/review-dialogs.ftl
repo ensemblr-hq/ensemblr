@@ -109,6 +109,38 @@ review-dialogs-blocker-not-open = オープンではありません。
 # A line in the merge summary: the issue the pull request closes. $url is the issue's address.
 review-dialogs-closes = { $url } をクローズします。
 
+# A line in the merge summary: further issues the merge also closes. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closes = { $names } もクローズします。
+
+# A sentence in the post-merge toast: the further issues that were closed. $names is a comma-separated list of issue keys.
+review-dialogs-closing-closed = { $names } もクローズしました。
+
+# The merge summary and toast: further issues that were completed or canceled already. $names is a comma-separated list.
+review-dialogs-closing-already-done = 完了済み：{ $names }。
+
+# The merge summary and toast: further issues left open because the repository's Issue links don't take them. $names is a comma-separated list.
+review-dialogs-closing-out-of-scope = このリポジトリの「{ settings-pane-issues }」の選択外のため、オープンのままです：{ $names }。
+
+# The merge summary and toast: further issues past the limit. $limit is the limit, $names a comma-separated list.
+review-dialogs-closing-over-limit = 上限の { $limit } 件を超えるため、オープンのままです：{ $names }。
+
+# The merge summary and toast: keys more than one connected account knows. $names is a comma-separated list.
+review-dialogs-closing-ambiguous = 接続中の複数のアカウントにあるため、オープンのままです：{ $names }。
+
+# The merge summary and toast: keys or pages no connected account knows. $names is a comma-separated list.
+review-dialogs-closing-not-found = 接続中のアカウントに見つかりません：{ $names }。
+
+# The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list.
+review-dialogs-closing-unread = 確認できないため、オープンのままです：{ $names }。
+
+# A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list.
+review-dialogs-closing-failed = クローズできませんでした：{ $names }。理由は Ensemblr のログにあります。
+
+# The merge summary and toast: how many further issues past the named ones stay open. $count is the number.
+review-dialogs-closing-unnamed = { $count ->
+   *[other] ほかに { $count } 件の課題がオープンのままです。
+}
+
 # The merge summary on the local base branch: it will be fast-forwarded. $base is the branch name.
 review-dialogs-base-fast-forward = ローカルの { $base } を早送りします。
 

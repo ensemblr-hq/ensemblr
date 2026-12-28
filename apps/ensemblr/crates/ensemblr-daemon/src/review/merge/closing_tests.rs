@@ -20,7 +20,7 @@ use ensemblr_kaneo::fake::FakeKaneo;
 use ensemblr_linear::fake::{FakeLinear, Issue, org};
 use serde_json::json;
 
-use super::{Closing, LinkedIssueCloser, close_out, merge};
+use super::{Closing, LinkedIssueCloser, close_out, merge, preview};
 use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::integrations::kaneo::tests::{connect, fake as kaneo_fake};
 use crate::integrations::linear::tests::sign_in;
@@ -278,6 +278,22 @@ async fn merged(world: &World) -> ClosingIssues {
         panic!("{outcome:?}");
     };
     further
+}
+
+#[tokio::test]
+async fn the_preview_names_the_further_issues_and_closes_nothing() {
+    let world = World::new().await;
+    world.describe("Closes ENG-9");
+
+    let preview = preview(&world.shared, world.workspace).await.unwrap();
+
+    assert_eq!(fates(&preview.after.further), [("ENG-9", NotFound)]);
+    let recorded = world
+        .shared
+        .review
+        .records
+        .read(world.workspace, |state| state.closed_out.len());
+    assert_eq!(recorded, 0);
 }
 
 #[tokio::test]
