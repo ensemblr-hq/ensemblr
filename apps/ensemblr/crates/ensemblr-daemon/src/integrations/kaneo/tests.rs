@@ -241,8 +241,7 @@ async fn priorities_follow_the_common_scale() {
 /// Verifies an account whose server failed the spec check fails a close-out,
 /// with no notice that it is missing.
 #[tokio::test]
-async fn a_close_out_on_a_server_that_failed_the_spec_check_fails_and_reports_no_missing_account()
-{
+async fn a_close_out_on_a_server_that_failed_the_spec_check_fails_and_reports_no_missing_account() {
     let fake = fake().await;
     let fixture = Fixture::with_config(|_| {}).await;
     let shared = &fixture.shared;

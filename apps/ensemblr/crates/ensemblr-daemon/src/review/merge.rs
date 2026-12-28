@@ -28,8 +28,9 @@ use std::time::Duration;
 
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::events::CloseOut;
-use ensemblr_core::review::merge::{UnconnectedTracker, 
+use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
+    UnconnectedTracker,
 };
 use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
 use ensemblr_core::{Tracker, WorkspaceId};

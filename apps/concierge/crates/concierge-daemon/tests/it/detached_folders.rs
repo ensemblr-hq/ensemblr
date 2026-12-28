@@ -302,7 +302,13 @@ async fn a_folder_this_machine_has_inside_another_stays_with_its_detach() {
     let camera = directory(&harness, "Camera");
     let task = task(&client, AccessLevel::FullAccess, None, Some(&photos)).await;
     client.attach_folder(task, &camera).await.unwrap();
-    map(&client, task, &camera, &directory(&harness, "Photos/Camera")).await;
+    map(
+        &client,
+        task,
+        &camera,
+        &directory(&harness, "Photos/Camera"),
+    )
+    .await;
     let mut subscription = gated_turn(&harness, &client, task, &gate).await;
 
     client.detach_folder(task, &camera).await.unwrap();

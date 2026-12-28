@@ -726,7 +726,10 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0]["input"]["stateId"], "team-a-done");
 
-    assert_eq!(complete(shared, &issue).await, Ok(IssueCloseOut::AlreadyDone));
+    assert_eq!(
+        complete(shared, &issue).await,
+        Ok(IssueCloseOut::AlreadyDone)
+    );
     let mutations = fake
         .requests()
         .iter()

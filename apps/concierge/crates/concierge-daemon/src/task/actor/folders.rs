@@ -19,8 +19,7 @@ use std::slice;
 use std::sync::Arc;
 
 use concierge_core::{
-    AccessLevel, ConnectorChoices, Folder, FolderMode, Project, ProjectId, Task,
-    detach_takes_away,
+    AccessLevel, ConnectorChoices, Folder, FolderMode, Project, ProjectId, Task, detach_takes_away,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, WaitingChange};
@@ -322,8 +321,7 @@ impl Actor {
             Some("the Task's linked Ensemblr Projects changed".to_owned())
         } else if connectors {
             Some("the Task's Connectors changed".to_owned())
-        } else if let Some(reason) =
-            narrowing(&self.task, &fresh.task, &folders, project.as_ref())
+        } else if let Some(reason) = narrowing(&self.task, &fresh.task, &folders, project.as_ref())
         {
             Some(reason)
         } else {

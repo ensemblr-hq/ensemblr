@@ -87,7 +87,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
-    let given = given(task, project.as_ref(), &folders)?;
+    let given = given(task, project.as_ref(), &folders);
     let level = task.access().level();
     runs_sandboxed(
         level,
@@ -151,18 +151,12 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
             read_only,
         )
     };
-    if level == AccessLevel::FullAccess {
-        return with_ensemblr(
-            guarded(shared, task, settings, plan, reachable).await,
-            ensemblr,
-            given,
-        );
-    }
-    with_ensemblr(
-        contained(shared, task, settings, plan, reachable).await,
-        ensemblr,
-        given,
-    )
+    let launch = if level == AccessLevel::FullAccess {
+        guarded(shared, task, settings, plan, reachable).await
+    } else {
+        contained(shared, task, settings, plan, reachable).await
+    };
+    with_ensemblr(launch, ensemblr, given)
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
@@ -195,10 +189,10 @@ async fn connect_ensemblr(
 fn with_ensemblr(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
-    folders: Vec<Given>,
+    folders: Result<Vec<Given>, String>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
-    launch.folders = folders;
+    launch.folders = folders?;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.ensemblr = attachment.token.map(Box::new);

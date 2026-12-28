@@ -3,7 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::{FolderMode, AccessLevel, Folder, Grant, Harness, Project, Task, WorkingDirectory};
+use concierge_core::{
+    AccessLevel, Folder, FolderMode, Grant, Harness, Project, Task, WorkingDirectory,
+};
 use ensemblr_harness::{PermissionMode, SpawnSettings};
 
 use crate::sync::files::FolderMap;
