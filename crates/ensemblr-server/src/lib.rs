@@ -1,7 +1,6 @@
-//! The Sync server an Account's Machines sign in to (ADR 0065), Concierge's
-//! and Ensemblr's alike. The crate moved from Concierge's side in phase 16;
-//! its binary is still `concierge-server`, and keeps that name until the
-//! cutover.
+//! The Sync server a Concierge Account's Machines sign in to (ADR 0065).
+//! The crate moved from Concierge's side in phase 16; its binary is still
+//! `concierge-server`, and keeps that name until the cutover.
 //!
 //! One binary, with its data in SQLite. It speaks plain HTTP for a reverse
 //! proxy to put TLS in front of, and listens on loopback unless its config

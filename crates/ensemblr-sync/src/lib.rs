@@ -2,13 +2,13 @@
 //!
 //! [`wire`] holds what goes over the network: JSON bodies for the server's
 //! HTTP API under `/v1/`, and the messages it pushes down each Machine's
-//! WebSocket. The server (`ensemblr-server`) and each app's daemon build on
-//! them, so the API has one definition. Each app's own protocol stays
-//! between its daemon and its clients.
+//! WebSocket. The server (`ensemblr-server`) and Concierge's daemon build on
+//! them, so the API has one definition. The daemon's own protocol stays
+//! between it and its clients.
 //!
 //! With the `client` feature, the crate also holds a daemon's client for
 //! that API. The server leaves the feature off and gets the types alone.
-//! With the `files` feature, it holds the file mechanics both daemons use
+//! With the `files` feature, it holds the file mechanics the daemon uses
 //! to move a Harness's transcript and a folder of files through blobs
 //! (phase 16).
 //!
