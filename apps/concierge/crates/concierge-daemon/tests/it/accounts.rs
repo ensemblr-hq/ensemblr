@@ -13,11 +13,8 @@ use std::time::Duration;
 
 use crate::support::server::{Server, open};
 use crate::support::{HANDSHAKE, Harness, REPLY, this, turn_finished, until, updates_until};
-use concierge_client::{AccountEntry, Client, ClientError, FailureKind};
-use concierge_core::{ApprovalMode, EmailAddress, ProjectId, SignInCode};
-use concierge_store::Store;
-use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::SignInRequest;
+use concierge_client::{Client, ClientError, FailureKind};
+use concierge_core::{ApprovalMode, ProjectId};
 use tokio::time::sleep;
 
 const ADA: &str = "ada@example.com";
@@ -37,16 +34,6 @@ async fn project_named(client: &Client, project: ProjectId, name: &str) {
         (project_name(client, project).await.as_deref() == Some(name)).then_some(())
     })
     .await;
-}
-
-/// The Account `client`'s daemon has on `server`.
-async fn on(client: &Client, server: &Server) -> AccountEntry {
-    let status = client.accounts().await.unwrap();
-    status
-        .accounts
-        .into_iter()
-        .find(|account| account.server == server.address())
-        .unwrap()
 }
 
 /// A turn that answers at once.
@@ -220,67 +207,6 @@ async fn only_one_code_waits_at_a_time_and_a_server_gets_one_account() {
     // Another server is fine.
     one.sign_in(&client, ADA).await;
     assert_eq!(client.accounts().await.unwrap().accounts.len(), 2);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_account_a_daemon_from_before_kept_moves_in_with_its_machine_id() {
-    let server = Server::start(open()).await;
-    let mut harness = Harness::start("");
-    let other = Harness::start("");
-    let other = other.client().await;
-    server.sign_in(&other, ADA).await;
-    harness.client().await;
-    harness.stop().await;
-
-    // What a daemon from before several Accounts left: its store's Machine
-    // id signed in to the server, and the token in `account.json`.
-    let machine = Store::open(harness.data().join("concierge.db"))
-        .unwrap()
-        .machine();
-    let address = ServerAddress::parse(&server.address()).unwrap();
-    let sync = SyncClient::new(address);
-    let email = EmailAddress::parse(ADA).unwrap();
-    sync.request_code(&email).await.unwrap();
-    let signed = sync
-        .sign_in(&SignInRequest {
-            email,
-            code: SignInCode::parse(&server.code(ADA)).unwrap(),
-            machine,
-            machine_name: "old".to_owned(),
-            new_account_keys: None,
-        })
-        .await
-        .unwrap();
-    let legacy = serde_json::json!({
-        "server": server.address(),
-        "email": ADA,
-        "account": signed.account.id.to_string(),
-        "token": signed.token,
-    });
-    fs::write(
-        harness.data().join("account.json"),
-        serde_json::to_vec(&legacy).unwrap(),
-    )
-    .unwrap();
-
-    harness.restart();
-    let client = harness.client().await;
-    let account = on(&client, &server).await;
-    assert_eq!(this(&account), machine);
-    assert!(!harness.data().join("account.json").exists());
-    // `account.json` held no Account key, so the Machine is locked: it
-    // syncs nothing until it signs in again with the Recovery key
-    // (ADR 0098).
-    let keys = client.account_keys().await.unwrap();
-    assert!(keys[0].locked, "{keys:?}");
-    assert!(
-        account
-            .problem
-            .as_deref()
-            .is_some_and(|problem| problem.contains("Recovery key")),
-        "{account:?}"
-    );
-    drop(other);
 }
 
 #[tokio::test(flavor = "multi_thread")]

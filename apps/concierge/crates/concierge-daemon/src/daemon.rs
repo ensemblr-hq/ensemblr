@@ -451,8 +451,7 @@ fn open_store(
         path: database.clone(),
         source,
     };
-    let mut store = Store::open(&database).map_err(store_error)?;
-    crate::account::migrate(layout, &mut store);
+    let store = Store::open(&database).map_err(store_error)?;
     StoreHandle::from_store(store, Some(data_lock)).map_err(store_error)
 }
 
