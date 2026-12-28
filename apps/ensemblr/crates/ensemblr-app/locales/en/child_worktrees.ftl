@@ -41,7 +41,7 @@ child-worktrees-mark-merged = Merged into the root
 child-worktrees-mark-discarded = Discarded
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = Its Sessions close and its worktree is removed. The work stays in git as a snapshot ref, so nothing is lost.
+child-worktrees-discard-body = Its Sessions close and its worktree is removed. The work stays in git as a snapshot ref. Files git ignores aren't in it and are deleted.
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = New chat in a child worktree

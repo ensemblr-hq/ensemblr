@@ -41,7 +41,7 @@ child-worktrees-mark-merged = Влит в корневой
 child-worktrees-mark-discarded = Удалён
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = Его сессии закроются, а worktree будет удалён. Работа останется в git как ссылка-снимок, так что ничего не потеряется.
+child-worktrees-discard-body = Его сессии закроются, а worktree будет удалён. Работа останется в git как ссылка-снимок. Файлы, которые git игнорирует, в неё не входят и будут удалены.
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Новый чат в дочернем worktree

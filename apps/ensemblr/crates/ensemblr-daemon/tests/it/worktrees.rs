@@ -353,6 +353,23 @@ async fn discarding_keeps_the_work_under_a_ref_and_removes_the_child() {
 }
 
 #[tokio::test]
+async fn discarding_a_child_that_holds_only_an_ignored_file_leaves_it_out_of_the_snapshot() {
+    let world = world().await;
+    fs::write(world.fixture.root.join(".git/info/exclude"), "*.db\n").unwrap();
+    let (summary, folder) = world.cut("feature").await;
+    fs::write(folder.join("local.db"), "rows\n").unwrap();
+
+    let Response::WorktreeDiscarded { snapshot_ref } = world.discard(summary.id).await.unwrap()
+    else {
+        panic!("DiscardWorktree answered something else");
+    };
+
+    let files = snapshot_files(&world.root, &snapshot_ref);
+    assert!(!files.lines().any(|file| file == "local.db"), "{files}");
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
 async fn archiving_a_workspace_discards_its_live_children_first() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;

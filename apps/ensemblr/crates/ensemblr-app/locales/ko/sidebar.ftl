@@ -48,7 +48,7 @@ sidebar-rename-note = 이 워크스페이스가 만든 브랜치도 새 이름�
 # The archive dialog's title.
 sidebar-archive-title = { $name } 워크스페이스를 보관할까요?
 # Its body.
-sidebar-archive-body = 워크트리를 제거해요. 작업 내용은 기록에 남아 복원할 수 있어요.
+sidebar-archive-body = 워크트리를 제거해요. 작업 내용은 기록에 남아 복원할 수 있어요. Git이 무시하는 파일은 .context와 ‘복사할 파일’에 해당하는 파일을 빼고 삭제돼요.
 # Its button.
 sidebar-archive = 보관
 # The delete dialog's title.

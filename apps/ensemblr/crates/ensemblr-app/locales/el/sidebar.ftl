@@ -48,7 +48,7 @@ sidebar-rename-note = Ένας κλάδος που δημιούργησε αυτ
 # The archive dialog's title.
 sidebar-archive-title = Αρχειοθέτηση του { $name };
 # Its body.
-sidebar-archive-body = Το worktree του αφαιρείται· το Ιστορικό κρατά τη δουλειά του για επαναφορά.
+sidebar-archive-body = Το worktree του αφαιρείται· το Ιστορικό κρατά τη δουλειά του για επαναφορά. Τα αρχεία που αγνοεί το git διαγράφονται, εκτός από το .context και όσα καλύπτονται από τα «Αρχεία προς αντιγραφή».
 # Its button.
 sidebar-archive = Αρχειοθέτηση
 # The delete dialog's title.

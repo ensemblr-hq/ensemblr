@@ -41,7 +41,7 @@ child-worktrees-mark-merged = 已合并回根工作树
 child-worktrees-mark-discarded = 已丢弃
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = 此操作会关闭其中的会话并移除工作树。工作内容会以快照引用保留在 Git 中，不会丢失。
+child-worktrees-discard-body = 此操作会关闭其中的会话并移除工作树。工作内容会以快照引用保留在 Git 中。Git 忽略的文件不在其中，会被删除。
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = 在子工作树中开始新聊天

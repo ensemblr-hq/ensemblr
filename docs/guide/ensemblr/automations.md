@@ -199,7 +199,7 @@ One block can triage an issue and another can build it. The other block must hav
 
 ### When a pickup's Workspace is archived
 
-About 30 seconds after a Session is done, its pickup reads the trackers once more, without starting an agent. The row then says **checked for archive**. If none of the Workspace's issues is still marked ready for that pickup, Ensemblr archives the Workspace. Handed on, parked and closed all count as no longer marked. A batch with one issue still marked stays whole.
+About 30 seconds after a Session is done, its pickup reads the trackers once more, without starting an agent. The row then says **checked for archive**. If none of the Workspace's issues is still marked ready for that pickup, Ensemblr archives the Workspace, which deletes the files git ignores, except `.context/` and those that **Files to copy** covers. Handed on, parked and closed all count as no longer marked. A batch with one issue still marked stays whole.
 
 The Workspace stays if:
 

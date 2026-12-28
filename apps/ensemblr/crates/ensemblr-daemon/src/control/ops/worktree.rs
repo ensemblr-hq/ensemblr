@@ -156,7 +156,8 @@ async fn discard(shared: &Shared, origin: &Origin, text: &str) -> Reply {
         "name": name,
         "rootBranch": root_branch,
         "snapshotRef": snapshot,
-        "message": "Discarded. Its work is kept under `snapshotRef` in git if you need it back.",
+        "message": "Discarded. Its work is kept under `snapshotRef` in git if you need it back. \
+                    Files git ignores aren't in it and were deleted with the folder.",
     }))
 }
 

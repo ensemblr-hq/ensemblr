@@ -39,7 +39,7 @@ Sub-agents that write run beside each other in one checkout and trip over each o
 - Tell the sub-agent to commit in its child before it reports. Only commits merge.
 - Merge children back one at a time with `{tool:merge_worktree}`, and re-run the checks on your branch after each one.
 - A merge that conflicts changes nothing. Send the child's agent a follow-up with `{tool:send_follow_up}` to merge your branch into its own and resolve the files named, then merge again.
-- `{tool:list_worktrees}` shows each child's branch, how far it is ahead of and behind yours, and its uncommitted files. `{tool:discard_worktree}` drops one you no longer need; its work is kept as a snapshot ref.
+- `{tool:list_worktrees}` shows each child's branch, how far it is ahead of and behind yours, and its uncommitted files. `{tool:discard_worktree}` drops one you no longer need; its work is kept as a snapshot ref, and files git ignores are deleted.
 - To start more sub-agents in a child that is still live, pass its id as `worktree`.
 
 ### Your answer

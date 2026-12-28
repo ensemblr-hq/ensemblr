@@ -273,7 +273,7 @@ See [CLI](cli.md) for the rest of the client.
 
 ## Move a Workspace
 
-A Workspace changes Environment only when you ask. A Move sends the Workspace's files, unpushed commits and Sessions to another Environment. The Workspace then lives there, and the copy left behind is archived.
+A Workspace changes Environment only when you ask. A Move sends the Workspace's files, unpushed commits and Sessions to another Environment. The Workspace then lives there, and the copy left behind is archived. That deletes the files git ignores there, except `.context/` and those that **Files to copy** covers.
 
 ![The Move dialog with Studio server chosen, Build box unreachable and about 120 MB to move](images/environments-move-dialog.png)
 

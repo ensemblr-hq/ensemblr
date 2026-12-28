@@ -231,7 +231,7 @@ pub struct MergeWorktree {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DiscardWorktree {
     /// The Child worktree to throw away, from `list_worktrees`; its work
-    /// stays under a snapshot ref.
+    /// stays under a snapshot ref, and files git ignores are deleted.
     pub worktree_id: String,
 }
 

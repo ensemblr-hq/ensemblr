@@ -41,7 +41,7 @@ child-worktrees-mark-merged = ルートにマージ済み
 child-worktrees-mark-discarded = 破棄済み
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = セッションは閉じられ、ワークツリーは削除されます。作業内容はスナップショット参照として git に残るため、失われるものはありません。
+child-worktrees-discard-body = セッションは閉じられ、ワークツリーは削除されます。作業内容はスナップショット参照として git に残ります。git が無視するファイルはそこに含まれず、削除されます。
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = 子ワークツリーで新規チャット

@@ -91,7 +91,7 @@ Lists your Workspace's Child worktrees, in every state: `{worktrees}`, each `{wo
 Merges the Child worktree `worktreeId` back into your Workspace's root worktree, then closes its Sessions, stops its terminals and removes its folder and branch. Answers `{commit, filesChanged}`. It changes nothing and answers a refusal when the child's Sessions are still working, its folder has uncommitted changes, it holds nothing the root lacks, the merge conflicts, or the root worktree has uncommitted changes the merge would touch. Only an Orchestrator may call it.
 
 ## discardWorktree
-Throws the Child worktree `worktreeId` away: closes its Sessions, stops its terminals, removes its folder and branch, and keeps its work under a snapshot ref that the answer names as `{snapshotRef}`. Only an Orchestrator may call it.
+Throws the Child worktree `worktreeId` away: closes its Sessions, stops its terminals, removes its folder and branch, and keeps its work under a snapshot ref that the answer names as `{snapshotRef}`. Files git ignores are not in the snapshot and are deleted with the folder. Only an Orchestrator may call it.
 
 ## listTabs
 Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, each `{chatTabId, agentSessionId, title, subAgent, running, closed}`. `{tool:focus_tab}` brings one to the front.
