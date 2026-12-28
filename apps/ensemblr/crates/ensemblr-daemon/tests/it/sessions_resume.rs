@@ -4,14 +4,20 @@
 //! fresh, and a Harness that picks its own ids has its id recorded before
 //! the first message, so the restart resumes it.
 
+use std::time::Duration;
+
+use crate::sessions_activity::{entries, start, world};
 use crate::support;
+use crate::support::PATIENCE;
 use crate::support::sessions::{World, fake, prompts};
 use ensemblr_client::{ClientError, Failure, ResumeProblem, SessionState};
-use ensemblr_core::followup::Disposition;
-use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::Message;
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_harness::SessionStart;
+use ensemblr_protocol::Request;
 
 /// The Harness's id for `session`'s conversation when the daemon picks it.
 fn own(session: SessionId) -> ensemblr_base::SessionId {
@@ -127,6 +133,105 @@ async fn archiving_stops_a_sessions_harness_and_restoring_resumes_it() {
     );
     assert_started_new_then_resumed(&journal, session);
     world.shutdown().await;
+}
+
+/// What the fake `claude` prints to refuse another account's session.
+const OTHER_ACCOUNT: &str =
+    include_str!("../../../../../../crates/ensemblr-claude/tests/fixtures/resume-other-account.jsonl");
+
+/// A fake `claude` that answers each prompt, takes each session id once and
+/// refuses `--resume` with the `refusal` file beside it. With a `replays` file
+/// there too, it replays each prompt, so the daemon knows it kept it.
+const REFUSING_CLAUDE: &str = r#"#!/bin/sh
+case "$1" in
+  --version) echo '2.1.358'; exit 0 ;;
+  --help) exit 0 ;;
+  auth) echo '{"loggedIn":true}'; exit 0 ;;
+esac
+here=$(dirname "$0")
+session=
+for argument in "$@"; do
+    case "$argument" in
+        --resume=*) cat "$here/refusal"; exit 1 ;;
+        --session-id=*) session=${argument#*=} ;;
+    esac
+done
+if [ -f "$here/taken-$session" ]; then
+    echo "Error: Session ID $session is already in use." >&2
+    exit 1
+fi
+while IFS= read -r line; do
+    case "$line" in
+        *'"type":"user"'*)
+            touch "$here/taken-$session"
+            [ -f "$here/replays" ] && printf '{"isReplay":true,%s\n' "${line#?}"
+            printf '%s\n%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]},"session_id":"s","uuid":"a1"}' \
+                '{"type":"result","subtype":"success","is_error":false,"result":"done","duration_ms":1,"num_turns":1,"usage":{}}' ;;
+        *)
+            id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+            [ -n "$id" ] && printf '{"type":"control_response","response":{"request_id":"%s","subtype":"success","response":{}}}\n' "$id" ;;
+    esac
+done
+"#;
+
+/// Claude Code refusing to resume another account's session reaches the user as
+/// a refused resume carrying its reason, whether the daemon resumes the
+/// conversation at once or, never having heard it was kept, tries its id as a
+/// new one first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_claude_resume_fails_with_claude_codes_reason() {
+    for replays in [true, false] {
+        let (fixture, daemon, workspace) = world("claude", REFUSING_CLAUDE).await;
+        let bin = fixture.temp.path().join("bin");
+        std::fs::write(bin.join("refusal"), OTHER_ACCOUNT).unwrap();
+        if replays {
+            std::fs::write(bin.join("replays"), "").unwrap();
+        }
+        let session = start(&daemon, workspace, "claude-code/opus", "work")
+            .await
+            .id;
+        tokio::time::timeout(PATIENCE, async {
+            while !entries(&daemon, session)
+                .await
+                .iter()
+                .any(|entry| matches!(entry.kind, EntryKind::Text { .. }))
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        daemon
+            .request(Request::RestartHarness { session })
+            .await
+            .unwrap();
+
+        let refused = daemon
+            .request(Request::SendMessage {
+                session,
+                message: Message::text("again"),
+                how: SendHow::default(),
+                prompt_id: None,
+            })
+            .await;
+
+        let Err(Failure::ResumeFailed {
+            harness: HarnessId::ClaudeCode,
+            reason: ResumeProblem::Refused,
+            detail: Some(detail),
+        }) = refused
+        else {
+            panic!("replays {replays}: {refused:?}")
+        };
+        assert!(
+            detail
+                .text
+                .contains("This session was started with another account"),
+            "replays {replays}: {}",
+            detail.text
+        );
+        daemon.close();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

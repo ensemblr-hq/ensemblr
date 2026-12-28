@@ -36,6 +36,10 @@ use pipes::Pending;
 /// `SessionStart` hooks run first, and a user can have slow ones.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a start that failed waits for the rest of stdout: something
+/// `claude` left running can hold the pipe open.
+const REPORT_WAIT: Duration = Duration::from_secs(1);
+
 /// How long Claude Code gets to answer any other control request.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -219,7 +223,10 @@ async fn start_session(
             Ok(session)
         }
         Err(SessionError::Exited) => match session.stop().await {
-            Ok(Exit { code, stderr }) => Err(StartError::Exited { code, stderr }),
+            Ok(Exit { code, stderr }) => Err(StartError::Exited {
+                code,
+                stderr: with_reasons_last(stderr, &session.reported_errors().await),
+            }),
             Err(error) => Err(StartError::Handshake(error)),
         },
         Err(error) => Err(StartError::Handshake(error)),
@@ -253,6 +260,23 @@ pub struct CliSession {
 }
 
 impl CliSession {
+    /// Returns the errors of the failed `result`s still unread from a process
+    /// that has exited, waiting at most [`REPORT_WAIT`] for the last of them.
+    async fn reported_errors(&mut self) -> Vec<String> {
+        let mut errors = Vec::new();
+        let _cut_short = tokio::time::timeout(REPORT_WAIT, async {
+            while let Some(event) = self.events.recv().await {
+                if let Event::Result(result) = event
+                    && result.is_error
+                {
+                    errors.extend(result.errors);
+                }
+            }
+        })
+        .await;
+        errors
+    }
+
     /// Creates a Session from the attached process, its pipes, id, capabilities,
     /// and initialization request. The stdout reader keeps a weak stdin sender
     /// so the Session controls its lifetime.
@@ -677,6 +701,37 @@ impl Drop for Forget {
         lock(&self.pending).controls.remove(&self.id);
     }
 }
+
+/// Returns `stderr` with `reasons`, the errors of the `result` Claude Code
+/// printed before it exited, as its last lines and no earlier. An error's
+/// message ends with that last line, so a warning `claude` printed after the
+/// reason, or a reason it printed only on stdout, doesn't hide why.
+fn with_reasons_last(stderr: String, reasons: &[String]) -> String {
+    if reasons.is_empty() {
+        return stderr;
+    }
+    stderr
+        .lines()
+        .filter(|line| !reasons.iter().any(|reason| reason == line))
+        .chain(reasons.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Whether `error` is Claude Code refusing to resume a session another
+/// account or API key started, so starting it any other way under the same
+/// id can't help. The reason in the error says how the user can continue.
+///
+/// Claude Code 2.1.341 and later print `Failed to resume session: This
+/// session was started with …` and exit 1
+/// (`tests/fixtures/resume-other-account.jsonl`).
+#[must_use]
+pub fn resume_refused(error: &StartError) -> bool {
+    matches!(error, StartError::Exited { stderr, .. } if stderr.contains(OTHER_SIGN_IN))
+}
+
+/// How Claude Code starts its reason for that refusal.
+const OTHER_SIGN_IN: &str = "This session was started with";
 
 /// Whether `error` is Claude Code saying it has no conversation to resume
 /// under the id `--resume` named, rather than failing to start for another
