@@ -252,7 +252,8 @@ fn scratch_home(codex: &Codex) -> tempfile::TempDir {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
+async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate_and_a_printing_zsh_keeps_the_refusal()
+ {
     if !enabled() {
         eprintln!("skipped: set CONCIERGE_LIVE_CODEX=1 to run against the installed codex");
         return;
@@ -261,7 +262,6 @@ async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
     let home = scratch_home(&codex);
     let directory = tempfile::tempdir().unwrap();
     let state = tempfile::tempdir().unwrap();
-    // A zsh that prints as it starts, which must not drop the refusal.
     std::fs::write(home.path().join(".zshenv"), "echo Welcome\n").unwrap();
     let settings = SpawnSettings {
         model: Some(model()),

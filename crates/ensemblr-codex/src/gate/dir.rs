@@ -102,13 +102,19 @@ impl RelayDir {
     ///
     /// When the queue is no longer the FIFO it was made as.
     pub(super) fn open_queue(&self) -> io::Result<(pipe::Receiver, pipe::Sender)> {
-        let end = |flags: OFlags| -> io::Result<File> {
-            let handle = openat(&self.root, QUEUE, flags | NO_WAIT, FileMode::empty())?;
-            Ok(File::from(handle))
-        };
-        let receiver = pipe::Receiver::from_file(end(OFlags::RDONLY)?)?;
-        let keep_open = pipe::Sender::from_file(end(OFlags::WRONLY)?)?;
+        let receiver = pipe::Receiver::from_file(self.queue_end(OFlags::RDONLY)?)?;
+        let keep_open = pipe::Sender::from_file(self.queue_end(OFlags::WRONLY)?)?;
         Ok((receiver, keep_open))
+    }
+
+    /// Opens one end of the queue, for reading or writing as `access` says.
+    ///
+    /// # Errors
+    ///
+    /// When there is no queue to open.
+    fn queue_end(&self, access: OFlags) -> io::Result<File> {
+        let handle = openat(&self.root, QUEUE, access | NO_WAIT, FileMode::empty())?;
+        Ok(File::from(handle))
     }
 
     /// Opens the call directory `name`, which has to be a directory of this
@@ -161,7 +167,8 @@ fn unlink(directory: &OwnedFd, name: &str, flags: AtFlags) {
 
 impl CallDir {
     /// Reads the hook's input: a regular file of at most [`MAX_REQUEST`]
-    /// bytes, holding JSON.
+    /// bytes, holding JSON. It is read through that limit rather than sized
+    /// first, as it can grow after a check.
     ///
     /// # Errors
     ///
@@ -175,7 +182,6 @@ impl CallDir {
                 "the hook's input isn't a file",
             ));
         }
-        // Read through a limit, not sized first: the file can grow after a check.
         let mut bytes = Vec::new();
         file.take(MAX_REQUEST + 1).read_to_end(&mut bytes)?;
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_REQUEST {

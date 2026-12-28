@@ -99,13 +99,16 @@ fn command_approval(id: u32, label: &str, script: &str) -> String {
 /// How the hook recorded as `label` ended: its exit status and what it said
 /// on stderr.
 fn hooked(harness: &Harness, label: &str) -> (i32, String) {
-    let read = |end: &str| {
-        fs::read_to_string(harness.directory.path().join(format!("hook-{label}.{end}"))).unwrap()
-    };
     (
-        read("status").trim().parse().unwrap(),
-        read("err").trim().to_owned(),
+        recorded(harness, label, "status").parse().unwrap(),
+        recorded(harness, label, "err"),
     )
+}
+
+/// What the run of the hook `label` left in its file ending in `end`.
+fn recorded(harness: &Harness, label: &str, end: &str) -> String {
+    let file = harness.directory.path().join(format!("hook-{label}.{end}"));
+    fs::read_to_string(file).unwrap().trim().to_owned()
 }
 
 /// What the server request `id` was answered.

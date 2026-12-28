@@ -341,6 +341,16 @@ impl From<SessionError> for Step {
     }
 }
 
+/// Starts `codex`'s app-server for a session under `id` with `settings`, in a
+/// process group of its own, so stopping a session also stops the commands and
+/// MCP servers Codex started, as for `claude`. The caller's environment stands
+/// over everything else (phase 6, D1). A gate is opened before the process, so
+/// one that can't open fails the start. Returns the attached session, with no
+/// thread yet.
+///
+/// # Errors
+///
+/// Why the gate or the process couldn't be set up.
 async fn spawn(
     codex: &Codex,
     ledger: Option<Arc<dyn GroupLedger>>,
@@ -361,13 +371,9 @@ async fn spawn(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // A group of its own, so stopping a session also stops the
-        // commands and MCP servers Codex started, as for `claude`.
         .process_group(0)
         .kill_on_drop(true);
-    // The caller's word stands over everything above (phase 6, D1).
     apply_environment(&mut command, &settings.environment);
-    // Before the process, so a gate that can't open fails the start.
     let gate = if settings.gate_tool_calls {
         let blocks = settings.gate_fails_closed
             && codex

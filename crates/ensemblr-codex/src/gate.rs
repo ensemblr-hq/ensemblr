@@ -419,11 +419,11 @@ fn call_line(directory: &Path, line: &str) -> Option<(String, String)> {
     (token_ok && path.parent() == Some(directory)).then(|| (name.to_owned(), token.to_owned()))
 }
 
-/// Writes `line` to the call's answer FIFO, then removes the call. Gives up
-/// after [`ANSWER_WAIT`], and the script then refuses the call itself.
+/// Writes `line` to the call's answer FIFO, which the script opens right after
+/// posting the call, then removes the call. Gives up after [`ANSWER_WAIT`], and
+/// the script then refuses the call itself.
 async fn reply(call: CallDir, line: String) {
     let deadline = Instant::now() + ANSWER_WAIT;
-    // The script opens the FIFO right after posting the call.
     let sender = loop {
         match call.answer() {
             Ok(sender) => break Some(sender),
