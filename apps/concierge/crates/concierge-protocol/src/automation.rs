@@ -221,7 +221,8 @@ pub enum RunState {
 }
 
 impl RunState {
-    /// What clients call it.
+    /// What the command line calls it, in English. The app words it from its
+    /// catalogue.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

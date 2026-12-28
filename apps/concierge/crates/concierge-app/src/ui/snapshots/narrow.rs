@@ -9,15 +9,20 @@
 use super::open_main_window;
 use std::path::Path;
 
+use ensemblr_lang::Language;
+
 use concierge_client::{Author, EntryKind, TaskInfo, TaskListEvent, TaskStatus, Update};
 use concierge_core::{ConnectorSetting, Harness};
 use gpui::{px, size};
 use gpui_component::ThemeMode;
 
+use super::automation_fixtures::runs;
 use super::connectors::scoped;
 use super::{
-    automations, entry, headless_app, projects, show_the_open_task, task_id, task_state, tasks,
+    automation_id, automations, entry, headless_app, projects, show_the_open_task, task_id,
+    task_state, tasks,
 };
+use crate::model::automations::tabs::AutomationTab;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::TaskFeed;
 
@@ -148,6 +153,37 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     super::save(&image, path);
 }
 
+/// Writes the Run history of the first fixture Automation, with a Run in
+/// most states and one long title, to `path`: in a window `width` wide, in
+/// `language` and `mode`'s theme.
+fn render_run_history((width, language): (f32, Language), mode: ThemeMode, path: &Path) {
+    let _restore = ensemblr_lang::serial();
+    ensemblr_lang::set(language);
+    let (mut cx, app, _runtime) = headless_app();
+    cx.update(|cx| {
+        app.update(cx, |app, cx| {
+            app.show_connected();
+            let mut listed = tasks();
+            for task in &mut listed {
+                if task.id == task_id(2) {
+                    task.title = Some(LONG_PROMPT.to_owned());
+                }
+            }
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(listed)), cx);
+            app.projects_loaded(projects(), cx);
+            app.automations_loaded(automations(), cx);
+            app.runs_loaded(automation_id(1), runs(1), cx);
+            app.show_automation_tab(automation_id(1), AutomationTab::Runs, cx);
+            app.select_automation(automation_id(1), cx);
+        });
+    });
+    let (main, window) = open_main_window(&mut cx, &app, size(px(width), px(640.)), mode);
+    cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+    let image = cx.capture_screenshot(window).unwrap();
+    super::save(&image, path);
+}
+
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,
@@ -197,5 +233,13 @@ pub(super) fn render_the_task_in_narrow_windows() {
             ),
         ],
         render,
+    );
+    super::render_scenes(
+        &[
+            ((960., Language::English), "narrow-run-history"),
+            ((LEAST_WIDTH, Language::English), "narrowest-run-history"),
+            ((LEAST_WIDTH, Language::Russian), "narrowest-run-history-ru"),
+        ],
+        render_run_history,
     );
 }

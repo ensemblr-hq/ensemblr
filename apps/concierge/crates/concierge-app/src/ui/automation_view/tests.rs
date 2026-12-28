@@ -1,10 +1,13 @@
 use crate::state::automation::tests::automation_id;
-use concierge_client::{AutomationInfo, AutomationSpec, TriggerSpec};
+use concierge_client::{
+    AutomationInfo, AutomationSpec, RunCause, RunInfo, TaskStatus, TriggerSpec,
+};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
 use super::{AutomationView, bind_keys};
+use crate::model::automations::RUN_STATES;
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
@@ -386,4 +389,71 @@ fn the_terminal_commands_button_copies_it(cx: &mut TestAppContext) {
         .update(|_, cx| cx.read_from_clipboard())
         .and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("concierge run receipts"));
+}
+
+/// One Run of the test Automation per state a Run can be in, each with a
+/// title too long for its row.
+fn a_run_in_every_state() -> Vec<RunInfo> {
+    RUN_STATES
+        .into_iter()
+        .enumerate()
+        .map(|(index, state)| RunInfo {
+            id: format!("0190f0e2-6c1e-7b1a-9f00-0000000004{index:02}")
+                .parse()
+                .unwrap(),
+            automation: automation_id(),
+            task: format!("0190f0e2-6c1e-7b1a-9f00-0000000005{index:02}")
+                .parse()
+                .unwrap(),
+            cause: RunCause::Schedule,
+            started: 0,
+            title: Some("Sort the receipts of the whole quarter ".repeat(6)),
+            task_deleted: false,
+            status: TaskStatus::Idle,
+            outcome: None,
+            state,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn every_state_tag_is_whole_and_the_titles_start_in_one_line(cx: &mut TestAppContext) {
+    let _language = ensemblr_lang::serial();
+    let (view, _model, _app, cx, _runtime) = editor(
+        Some(receipts("Receipts", "Sort them")),
+        |app, cx| {
+            app.runs_loaded(automation_id(), a_run_in_every_state(), cx);
+            app.show_automation_tab(automation_id(), AutomationTab::Runs, cx);
+        },
+        cx,
+    );
+    cx.simulate_resize(size(px(700.), px(900.)));
+
+    for language in ensemblr_lang::Language::ALL {
+        ensemblr_lang::set(language);
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        let mut starts = Vec::new();
+        for index in 0..RUN_STATES.len() {
+            let tag = bounds(cx, format!("run-state-{index}"));
+            let title = bounds(cx, format!("run-title-{index}"));
+            assert!(
+                tag.right() < title.left(),
+                "{language:?} {index}: {tag:?} {title:?}"
+            );
+            starts.push(title.left());
+        }
+        assert!(
+            starts.windows(2).all(|pair| pair[0] == pair[1]),
+            "{language:?}: {starts:?}"
+        );
+    }
+}
+
+/// Where the element the test calls `name` was last drawn.
+fn bounds(cx: &mut VisualTestContext, name: String) -> gpui::Bounds<gpui::Pixels> {
+    cx.debug_bounds(name.leak()).unwrap()
 }

@@ -362,6 +362,13 @@ automations-history-runs-failed = Impossibile leggere le esecuzioni.
 automations-history-try-again = Riprova
 # What the history says while the Automation isn't saved.
 automations-history-not-saved = Le esecuzioni compaiono qui dopo aver salvato l’automazione.
+# A Run's state, in the tag beside its title in the Run history.
+automations-run-state-running = In esecuzione
+automations-run-state-awaiting-approval = In attesa di approvazione
+automations-run-state-awaiting-answer = In attesa di risposta
+automations-run-state-completed = Completata
+automations-run-state-failed = Non riuscita
+automations-run-state-interrupted = Interrotta
 
 # A schedule that runs every few minutes, all day. $step is the number of minutes.
 automations-words-minutes = { $step ->

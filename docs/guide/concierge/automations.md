@@ -250,7 +250,7 @@ A Run stays in the history after you delete its Task. It then reads **Task delet
 
 If the history can't be read it says **Couldn't read the Runs.** with **Try again**. A new Automation says **Runs show up here once the Automation is saved.**
 
-![The Runs tab with Running, Completed, Failed and Interrupted Runs](images/automations-run-history.png)
+![The Runs tab with Runs that are running, completed, failed, interrupted and awaiting approval](images/automations-run-history.png)
 
 On the command line, `concierge automation runs <automation>` lists the latest 20 Runs, newest first: Task id, when, cause, status and title. A deleted Automation's Runs can still be listed if you give its whole id.
 
