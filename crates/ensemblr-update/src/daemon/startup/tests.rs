@@ -640,6 +640,33 @@ fn a_persistent_candidate_read_failure_before_exchange_keeps_serving() {
     assert!(matches!(owner.snapshot().state, UpdateState::Failed { .. }));
 }
 
+/// Startup refuses an unrecorded probation attempt and can retry once the marker is writable.
+#[test]
+fn probation_requires_a_durable_attempt_before_serving() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let (_scratch, installed, owner, _) = fixture(true);
+    let before = fs::read(installed.layout.marker()).unwrap();
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+    let result = owner.prepare_start(|| true);
+    fs::set_permissions(
+        installed.layout.staging(),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(matches!(result, Err(UpdateError::Io(_))));
+    assert!(owner.gate().probation.is_none());
+    assert_eq!(fs::read(installed.layout.marker()).unwrap(), before);
+    assert!(owner.prepare_start(|| true).unwrap().is_none());
+    assert!(attempt(&installed).is_some());
+    assert!(owner.gate().probation.is_some());
+}
+
 /// A failed stamp read of the restored original leaves rollback history pending.
 #[test]
 fn unreadable_original_stamp_preserves_rollback_history() {
