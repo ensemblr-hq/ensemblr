@@ -525,6 +525,14 @@ mod tests {
         assert_eq!(share(&[], Some("named")).text(), "named");
         assert_eq!(share(&link, None).text(), "");
         assert_eq!(share(&link, None).links(), link);
+
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("notes.txt");
+        std::fs::write(&file, "on disk").unwrap();
+        let shared = share(&[file.display().to_string()], None);
+        assert_eq!(shared.files(), [file]);
+        assert_eq!(shared.text(), "");
+        assert!(shared.links().is_empty());
     }
 
     #[test]
