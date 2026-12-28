@@ -1,7 +1,7 @@
 //! The snapshots of Computer use's consent prompt and overlay, and of the Access level and Grant menus.
 
 use crate::model::grants::{
-    GrantStatuses, access_change_note, access_items, grant_change_note, grant_items,
+    GrantStatuses, bar_by_harness, access_change_note, access_items, grant_change_note, grant_items,
     hold_back_grants, hold_back_levels,
 };
 use crate::state::computer_use::{ComputerUseHost, HostFeed};
@@ -98,19 +98,26 @@ impl Render for Pickers {
 }
 
 /// Screenshots both menus into `path`, in the theme `mode` picks.
-/// `during_session`: as they show while Claude uses the computer.
-fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
+/// `during_session`: as they show while Claude uses the computer. A
+/// `harness` other than Claude Code shows them for a Task that holds no
+/// Grant, before the daemon has said which ones work here.
+fn render_pickers(mode: ThemeMode, during_session: bool, harness: Harness, path: &Path) {
     let (mut cx, _app, _runtime) = headless_app();
-    let held = [Grant::BrowserControl];
-    let statuses = GrantStatuses::new(
-        Grant::ALL
-            .into_iter()
-            .map(|grant| GrantStatus {
-                grant,
-                availability: GrantAvailability::Available,
-            })
-            .collect(),
-    );
+    let (held, statuses) = match harness {
+        Harness::ClaudeCode => (
+            vec![Grant::BrowserControl],
+            GrantStatuses::new(
+                Grant::ALL
+                    .into_iter()
+                    .map(|grant| GrantStatus {
+                        grant,
+                        availability: GrantAvailability::Available,
+                    })
+                    .collect(),
+            ),
+        ),
+        Harness::Codex | Harness::Pi => (Vec::new(), GrantStatuses::default()),
+    };
     cx.update(|cx| {
         Theme::change(mode, None, cx);
         cx.refresh_windows();
@@ -127,7 +134,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                     } else {
                         items
                     },
-                    Some(access_change_note(Harness::ClaudeCode).into()),
+                    Some(access_change_note(harness).into()),
                     false,
                     |_, _| {},
                     window,
@@ -135,21 +142,19 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
                 )
             });
             let grants = PopupMenu::build(window, cx, |menu, window, cx| {
-                let items = grant_items(
-                    AccessLevel::HomeAccess,
-                    &held,
-                    &statuses,
-                    Harness::ClaudeCode,
-                );
+                let items = grant_items(AccessLevel::HomeAccess, &held, &statuses, harness);
                 grant_menu(
                     menu,
                     SUBMENU_WIDTH,
-                    if during_session {
-                        hold_back_grants(items)
-                    } else {
-                        items
-                    },
-                    Some(grant_change_note(Harness::ClaudeCode).into()),
+                    bar_by_harness(
+                        if during_session {
+                            hold_back_grants(items)
+                        } else {
+                            items
+                        },
+                        harness,
+                    ),
+                    Some(grant_change_note(harness).into()),
                     |_| false,
                     |_, _, _| {},
                     window,
@@ -174,16 +179,14 @@ pub(super) fn render_grants_and_computer_use() {
     let directory = super::directory();
     fs::create_dir_all(&directory).unwrap();
     for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_pickers(
-            mode,
-            false,
-            &directory.join(format!("grant-pickers-{suffix}.png")),
-        );
-        render_pickers(
-            mode,
-            true,
-            &directory.join(format!("grant-pickers-session-{suffix}.png")),
-        );
+        for (during_session, harness, name) in [
+            (false, Harness::ClaudeCode, "grant-pickers"),
+            (true, Harness::ClaudeCode, "grant-pickers-session"),
+            (false, Harness::Codex, "grant-pickers-codex"),
+        ] {
+            let path = directory.join(format!("{name}-{suffix}.png"));
+            render_pickers(mode, during_session, harness, &path);
+        }
         for (scene, name) in [
             (ComputerUse::Consent, "computer-use-consent"),
             (ComputerUse::Overlay, "computer-use-overlay"),

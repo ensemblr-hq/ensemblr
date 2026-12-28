@@ -25,6 +25,8 @@ access-grant-needs-top = Nécessite « { $level } ».
 # A Grant below its floor, when a higher level also works. $level is an Access level name.
 access-grant-needs-higher = Nécessite « { $level } » ou plus.
 
+# A Grant only Claude Code can use, in a Task on another agent.
+access-grant-needs-claude-code = Nécessite Claude Code.
 # What the Browser control Grant does. $agent is the agent's name.
 access-grant-browser = { $agent } utilise votre navigateur avec votre session ouverte.
 

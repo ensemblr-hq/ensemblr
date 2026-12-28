@@ -24,6 +24,8 @@ access-grant-needs-top = 需要{ $level }。
 # A Grant below its floor, when a higher level also works. $level is an Access level name.
 access-grant-needs-higher = 需要{ $level }或更高的访问级别。
 
+# A Grant only Claude Code can use, in a Task on another agent.
+access-grant-needs-claude-code = 需要 Claude Code。
 # What the Browser control Grant does. $agent is the agent's name.
 access-grant-browser = { $agent } 会使用你真实且已登录的浏览器。
 

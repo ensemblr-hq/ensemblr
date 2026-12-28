@@ -72,6 +72,7 @@ impl Actor {
             return Ok(());
         }
         if enabled {
+            grants::require_working(&[grant], self.task.harness())?;
             self.shared.computer_use.refuse_widening()?;
         }
         let task = if enabled {
@@ -134,7 +135,7 @@ impl Actor {
     }
 
     /// Records the Access level and Grants of `task` as they now are.
-    async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
+    pub(in super::super) async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
         self.record(vec![
             TaskEvent::AccessChanged {
                 task: task.id(),

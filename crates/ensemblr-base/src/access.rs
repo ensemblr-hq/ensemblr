@@ -1,6 +1,7 @@
 //! How far a Task can reach, and the Grants that reach past it (ADR 0004,
 //! ADR 0008).
 
+use crate::Harness;
 use std::error::Error;
 use std::fmt;
 
@@ -45,6 +46,16 @@ impl Grant {
         match self {
             Self::BrowserControl => AccessLevel::FolderAccess,
             Self::ComputerUse => AccessLevel::FullAccess,
+        }
+    }
+
+    /// Whether a Task on `harness` can use this Grant. Browser control is
+    /// Claude Code's `--chrome`, which no other Harness has.
+    #[must_use]
+    pub const fn works_on(self, harness: Harness) -> bool {
+        match self {
+            Self::BrowserControl => matches!(harness, Harness::ClaudeCode),
+            Self::ComputerUse => true,
         }
     }
 }
@@ -208,6 +219,19 @@ impl Access {
         }
     }
 
+    /// This Access with only the Grants a Task on `harness` can use.
+    #[must_use]
+    pub fn working_on(self, harness: Harness) -> Self {
+        Self {
+            grants: self
+                .grants
+                .iter()
+                .filter(|grant| grant.works_on(harness))
+                .collect(),
+            ..self
+        }
+    }
+
     /// This Access moved to `level`.
     ///
     /// Raising the level keeps every Grant. Lowering it switches off the
@@ -262,12 +286,32 @@ impl Error for GrantNeedsHigherAccess {}
 #[cfg(test)]
 mod tests {
     use super::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
+    use crate::Harness;
 
     #[test]
     fn access_levels_order_from_least_to_most_reach() {
         assert!(AccessLevel::Sandboxed < AccessLevel::FolderAccess);
         assert!(AccessLevel::FolderAccess < AccessLevel::HomeAccess);
         assert!(AccessLevel::HomeAccess < AccessLevel::FullAccess);
+    }
+
+    #[test]
+    fn browser_control_works_only_on_claude_code() {
+        let both = Access::new(AccessLevel::FullAccess)
+            .with_grant(Grant::BrowserControl)
+            .unwrap()
+            .with_grant(Grant::ComputerUse)
+            .unwrap();
+
+        assert_eq!(both.working_on(Harness::ClaudeCode), both);
+        for harness in [Harness::Codex, Harness::Pi] {
+            assert!(!Grant::BrowserControl.works_on(harness));
+            assert!(Grant::ComputerUse.works_on(harness));
+            assert_eq!(
+                both.working_on(harness),
+                both.without_grant(Grant::BrowserControl)
+            );
+        }
     }
 
     #[test]

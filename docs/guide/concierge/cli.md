@@ -65,7 +65,7 @@ The CLI prints `Task <id>` to stderr when it starts a new Task. If another Machi
 | `--read-only DIR` | Make a Folder Read only for the new Task: one given with `--folder`, or one of its Project's. Repeat for more. Without `--project`, each one must also be given with `--folder`. |
 | `--access LEVEL` | The new Task's Access level: `sandboxed`, `folder`, `home` or `full`. Without it, the default for new Tasks. |
 | `--harness NAME` | The Harness the new Task runs on for its whole life: `claude-code`, `codex` or `pi`. Without it, the default for new Tasks. |
-| `--grant GRANT` | Switch a Grant on for the new Task: `browser-control` or `computer-use`. Repeat for more. The Access level must permit it: Browser control needs Folder access or higher, Computer use needs Full access. |
+| `--grant GRANT` | Switch a Grant on for the new Task: `browser-control` or `computer-use`. Repeat for more. The Access level must permit it: Browser control needs Folder access or higher, Computer use needs Full access. Browser control also needs Claude Code, so `--harness codex` or `--harness pi` with it is refused. |
 | `--no-grants` | Start with no Grants, whatever the defaults say. Cannot be combined with `--grant`. |
 | `--auto` | Approval mode Auto: act without asking, except before a permanent delete. |
 | `--ask` | Approval mode Ask: ask before each write, shell command and outbound action. |
@@ -113,7 +113,7 @@ These change a Task that exists. A higher Access level or a Grant switched on wa
 | --- | --- |
 | `concierge mode TASK MODE [--yes]` | Change the Approval mode. `MODE` is `ask`, `auto` or `never-ask`. Never ask asks for the same confirmation as `chat`, and `--yes` confirms it. |
 | `concierge access TASK LEVEL` | Change the Access level: `sandboxed`, `folder`, `home` or `full`. The Task's agent starts again at the new level with the next message and resumes where it left off. |
-| `concierge grant TASK GRANT STATE` | Switch a Grant on or off. `GRANT` is `browser-control` or `computer-use`. `STATE` is `on` or `off`. |
+| `concierge grant TASK GRANT STATE` | Switch a Grant on or off. `GRANT` is `browser-control` or `computer-use`. `STATE` is `on` or `off`. Switching `browser-control` on is refused in a Codex or Pi Task, which needs Claude Code for it. |
 | `concierge grants` | Show whether each Grant can work on this machine. |
 | `concierge computer-use stop TASK` | Stop the Task's Computer use session for the rest of its turn. The next turn asks for consent again. |
 
@@ -218,7 +218,7 @@ See [Automations](automations.md) for Triggers, Runs and Run machines.
 | `--access LEVEL` | Each Run's Access level: `sandboxed`, `folder`, `home` or `full`. Folder access when making one, unless named. |
 | `--auto`, `--ask`, `--never-ask` | Each Run's Approval mode. Ask is the default for a new Automation. Never ask asks you to confirm first. |
 | `--yes` | Confirm Never ask without being asked. Needs `--never-ask`. |
-| `--grant GRANT` | Switch a Grant on for each Run: `browser-control` or `computer-use`. Repeat for more. |
+| `--grant GRANT` | Switch a Grant on for each Run: `browser-control` or `computer-use`. Repeat for more. A Run on Codex or Pi starts without `browser-control`. |
 | `--connector NAME` | Let each Run use only this Connector, by its name or title as `concierge connectors` shows. Repeat for more. Every other Connector is Off for the Automation. This replaces everything the Automation says about Connectors. Without it, `create` leaves its Runs following the defaults and `edit` leaves its Connectors as they are. |
 | `--unseen` | Take a `--connector` name this computer has not seen, for a Connector of another Machine. Without it, such a name is refused as a typo. |
 | `--machine MACHINE` | Run it on this Machine of the Account: its name, its id or the start of its id, as `concierge account` shows. Repeat for more. A new Automation runs on this Machine alone unless named. On `edit`, the Machines named replace its own. |
@@ -268,7 +268,7 @@ See [Automations](automations.md) for Triggers, Runs and Run machines.
 | `--access LEVEL` | The Access level new Tasks start at: `sandboxed`, `folder`, `home` or `full`. |
 | `--auto`, `--ask`, `--never-ask` | The Approval mode new Tasks start in. Never ask asks you to confirm first. |
 | `--yes` | Confirm Never ask without being asked. Needs `--never-ask`. |
-| `--grant GRANT` | Switch a Grant on for new Tasks, replacing the Grants they start with now. Repeat for more. |
+| `--grant GRANT` | Switch a Grant on for new Tasks, replacing the Grants they start with now. Repeat for more. A new Codex or Pi Task starts without `browser-control`. |
 | `--no-grants` | New Tasks start with no Grants. Cannot be combined with `--grant`. |
 | `--follow-last STATE` | `on` or `off`: whether switching a Task's Access level or Approval mode makes it the default for new Tasks too. |
 | `--model MODEL` | The model new Tasks start on, as `claude` names it (such as `opus`), or `default` for Claude Code's own pick. |

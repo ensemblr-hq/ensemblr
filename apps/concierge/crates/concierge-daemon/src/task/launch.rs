@@ -227,7 +227,7 @@ async fn contained(
     let prepared = sandbox::enter(
         shared,
         task.access().level(),
-        task.access().grants(),
+        task.access().working_on(task.harness()).grants(),
         reachable,
         &plan,
         servers.as_ref(),
@@ -433,7 +433,7 @@ async fn guarded(
     let prepared = sandbox::enter(
         shared,
         AccessLevel::FullAccess,
-        task.access().grants(),
+        task.access().working_on(task.harness()).grants(),
         places,
         &plan,
         servers.as_ref(),

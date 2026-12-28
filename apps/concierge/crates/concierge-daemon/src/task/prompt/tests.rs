@@ -607,3 +607,18 @@ fn each_harness_is_told_what_its_level_reaches() {
         }
     }
 }
+
+#[test]
+fn a_task_on_another_harness_is_not_told_it_has_the_browser() {
+    for harness in [Harness::Codex, Harness::Pi] {
+        let held = task(1, AccessLevel::FullAccess)
+            .with_grant(Grant::BrowserControl)
+            .unwrap()
+            .with_harness(harness);
+
+        let prompt = system_prompt(&held, None, scratch(), client());
+
+        assert!(prompt.contains("- Grants: none"), "{harness}: {prompt}");
+        assert!(!prompt.contains("logged-in browser"), "{harness}: {prompt}");
+    }
+}

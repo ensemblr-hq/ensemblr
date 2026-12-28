@@ -69,7 +69,11 @@ pub(super) fn settings(
             surroundings,
         )),
         permission_mode: Some(PermissionMode::Default),
-        chrome: task.access().grants().contains(Grant::BrowserControl),
+        chrome: task
+            .access()
+            .working_on(task.harness())
+            .grants()
+            .contains(Grant::BrowserControl),
         model: task.model().map(ToString::to_string),
         effort: task.thinking_level(),
         state_directory: places

@@ -285,7 +285,8 @@ impl Registry {
     /// default for new Tasks, or Claude Code where that isn't installed; one
     /// named that isn't installed is refused (ADR 0087). Grants left
     /// `None` are the default Grants its level permits; `Some`, even an
-    /// empty list, are exactly those. A default level this machine can't
+    /// empty list, are exactly those. A Grant the Harness can't use is left
+    /// off when it is a default and refused when it is named. A default level this machine can't
     /// sandbox fails like an explicit one: it is never widened. `account`
     /// left `None` is the Default Account; in a Project, only the
     /// Project's is taken (ADR 0097).
@@ -301,9 +302,10 @@ impl Registry {
             account,
         } = new;
         let harness = remembered::harness_for_new_task(&self.shared, harness).await?;
+        grants::require_working(grants.as_deref().unwrap_or_default(), harness)?;
         let (access, approval_mode, grants) =
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
-        let access = grants::access_with(access, &grants)?;
+        let access = grants::access_with(access, &grants)?.working_on(harness);
         self.shared.require_sandbox(access.level())?;
         let (model, thinking_level) =
             remembered::model::for_new_task_on(&self.shared.store, &self.shared.offered, harness)

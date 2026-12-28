@@ -182,7 +182,13 @@ fn values(
         || "none".to_owned(),
         |project| format!("{} (id {})", quoted(project.name().as_str()), project.id()),
     );
-    let grants: Vec<&str> = task.access().grants().iter().map(grant).collect();
+    let grants: Vec<&str> = task
+        .access()
+        .working_on(task.harness())
+        .grants()
+        .iter()
+        .map(grant)
+        .collect();
     let grants = if grants.is_empty() {
         "none".to_owned()
     } else {
