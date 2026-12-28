@@ -1,6 +1,6 @@
-//! The Changes tab's tools at the tab strip's end: the grouping toggle,
-//! then the source menu while All changes shows, or a chip naming the
-//! source picked that goes back to All changes.
+//! The Changes tab's tools: the grouping toggle, then the source menu while
+//! All changes shows, or a chip naming the source picked that goes back to
+//! All changes.
 
 use ensemblr_client::DiscardScope;
 use ensemblr_core::review::DiffSource;
@@ -17,7 +17,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex};
 
-use super::super::{menus, worktree_picker};
+use super::super::{menus, parts, worktree_picker};
 use super::ChangesTab;
 use crate::command::review::ReviewCommand;
 use crate::model::review::changes::Grouping;
@@ -27,9 +27,9 @@ use crate::strings::review::panel as words;
 /// The widest the source chip grows before its label is cut.
 const CHIP_MOST: f32 = 160.;
 
-/// The tools for the tab strip's end while Changes shows; none before a
-/// Workspace shows.
-pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
+/// The tools while Changes shows, `floating` or in the tab strip; none before
+/// a Workspace shows.
+pub(crate) fn tools(tab: &Entity<ChangesTab>, floating: bool, cx: &App) -> Option<AnyElement> {
     let review = tab.read(cx).review.clone();
     let state = review.read(cx);
     let workspace = state.shown().workspace?;
@@ -37,7 +37,7 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
     let source_tool = if source == DiffSource::AllChanges {
         source_menu(&review, workspace, cx).into_any_element()
     } else {
-        chip(&review, workspace, source, cx)
+        chip(&review, workspace, source, floating, cx)
     };
     Some(
         h_flex()
@@ -47,6 +47,7 @@ pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
                 "changes-worktree",
                 &review,
                 workspace,
+                floating,
                 cx,
             ))
             .child(grouping_toggle(&review, workspace, grouping))
@@ -102,13 +103,15 @@ fn grouping_toggle(
 
 /// The chip for `source`, the one picked other than All changes for the
 /// `workspace` `review` shows, drawn with `cx`: its short name, a click going
-/// back to All changes. It is the one tool that gives way when the strip runs
-/// short, its name cut rather than the tabs before it. Its probe names the
-/// source, so a scene can tell which one it picked.
+/// back to All changes. It and the worktree picker are the tools that give
+/// way in a narrow panel, their names cut. Its probe names the source, so a
+/// scene can tell which one it picked. `floating`, the tools' surface has
+/// the one edge.
 fn chip(
     review: &Entity<ReviewState>,
     workspace: ensemblr_core::WorkspaceId,
     source: DiffSource,
+    floating: bool,
     cx: &App,
 ) -> AnyElement {
     let (label, mono, probe): (SharedString, bool, &str) = match source {
@@ -126,7 +129,7 @@ fn chip(
     let mono_font = cx.theme().mono_font_family.clone();
     let button = Button::new("changes-source")
         .probe(probe)
-        .outline()
+        .map(|chip| parts::tool_edge(chip, floating))
         .dense()
         .max_w_full()
         .icon(Icon::new(IconName::Close).size_3())

@@ -25,7 +25,7 @@ pub(crate) const RIGHT_MAX: f32 = 960.;
 
 /// The widest the right panel opens by itself: past it the chat column
 /// gets the room. A drag still widens it, up to [`RIGHT_MAX`].
-const RIGHT_DEFAULT_MAX: f32 = 560.;
+pub(crate) const RIGHT_DEFAULT_MAX: f32 = 560.;
 
 /// From this window width the right panel takes 40% instead of 30%.
 const RIGHT_WIDE_FROM: f32 = 1920.;

@@ -131,6 +131,8 @@ pub(crate) struct MainWindow {
     /// request (phase 10), and the right panel that shows them.
     review: Entity<ReviewState>,
     right_panel: Entity<RightPanel>,
+    /// The right panel's width as this window last gave it.
+    right_width: Option<f32>,
     /// The welcome screen's lockup, its own view so it reads the window's
     /// scale.
     lockup: Entity<Lockup>,
@@ -226,6 +228,7 @@ impl MainWindow {
             dock,
             review,
             right_panel,
+            right_width: None,
             lockup: cx.new(|_| Lockup),
             focus,
             areas: Areas {
@@ -319,6 +322,18 @@ impl MainWindow {
                 || chat_is_empty(app),
         );
         (regions, workspace)
+    }
+
+    /// Tells the right panel it is `width` wide before it draws, so its tabs
+    /// and tools never lay out for the width before this one; nothing while
+    /// it is closed. Only a new width is written: a write in every draw would
+    /// draw the panel in every frame.
+    fn size_right_panel(&mut self, width: Option<f32>, cx: &mut Context<'_, Self>) {
+        if let Some(width) = width.filter(|_| self.right_width != width) {
+            self.right_width = Some(width);
+            self.right_panel
+                .update(cx, |panel, cx| panel.resized(width, cx));
+        }
     }
 
     /// The regions F6 can reach now, in order.
@@ -438,6 +453,9 @@ impl MainWindow {
     /// and the dock under both. Over the open Workspace while it is busy, a
     /// cover; over its centre while its worktree is gone, a banner.
     ///
+    /// The dock is a tab group after the right panel's content, which is one
+    /// too, so Tab leaves the panel for the dock.
+    ///
     /// Open, the dock takes the height it was dragged to, else its share of the
     /// panel, never so much that the timeline runs under its least (the design
     /// language, §3.1).
@@ -510,6 +528,8 @@ impl MainWindow {
                         .child(
                             panels::hairline(div(), Side::Top, window, cx)
                                 .track_focus(self.areas.of(Area::Dock))
+                                .tab_index(1)
+                                .tab_group()
                                 .size_full()
                                 .child(region(self.dock.clone())),
                         )
@@ -584,6 +604,7 @@ impl Render for MainWindow {
         }
         self.check_cutover(window, cx);
         let (regions, workspace) = self.regions(window, cx);
+        self.size_right_panel(regions.right_panel, cx);
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
         let root = v_flex()
             .size_full()

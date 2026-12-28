@@ -90,7 +90,7 @@ fn the_picker_shows_on_both_tabs_only_while_a_child_is_live(cx: &mut TestAppCont
     let (app, review) = offline(cx);
     let id = workspace_id(1);
     let shown = |cx: &mut TestAppContext, button: &'static str| {
-        cx.update(|cx| picker(button, &review, id, cx).is_some())
+        cx.update(|cx| picker(button, &review, id, false, cx).is_some())
     };
     for tab in [PanelTab::Changes, PanelTab::AllFiles] {
         review.update(cx, |review, cx| {

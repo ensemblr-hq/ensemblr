@@ -34,7 +34,7 @@ const SELECTED: u128 = 1;
 /// The Main window on the selected Workspace with every region open: its
 /// chat tabs and a Session's transcript, the right panel on Changes and
 /// the dock on a Shell.
-pub(super) fn every_region(
+pub(in crate::ui) fn every_region(
     cx: &mut TestAppContext,
 ) -> (Entity<AppState>, Entity<MainWindow>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -154,6 +154,15 @@ fn tab_and_shift_tab_reach_every_region_of_the_main_window(cx: &mut TestAppConte
             "Tab never reached the {region}; it reached {places:?}"
         );
     }
+    let below: Vec<&str> = places
+        .iter()
+        .map(String::as_str)
+        .filter(|place| matches!(*place, "right panel" | "dock"))
+        .collect();
+    assert!(
+        below.is_sorted_by_key(|place| *place == "dock"),
+        "Tab leaves the panel's content for the dock: {below:?}"
+    );
 }
 
 #[gpui::test]

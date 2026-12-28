@@ -11,7 +11,8 @@
 //! picture taller than the surface, shrunk to fit, the merge
 //! dialog with and without blockers, the discard dialog, the conflict
 //! view, Go to File and the empty Changes tab, at every size, light and
-//! dark, in both chromes, from fixture data alone.
+//! dark, in both chromes, from fixture data alone. `panel_widths` holds the
+//! panel at set widths.
 //!
 //! The diff, Markdown and conflict scenes show their code surface in a
 //! preview tab of the chat tab strip, as Open Diff does (phase 10's
@@ -26,6 +27,7 @@ pub(super) mod activity;
 mod agents;
 mod code;
 mod dialogs;
+pub(super) mod panel_widths;
 mod panels;
 
 use self::agents::{
@@ -39,8 +41,8 @@ use self::dialogs::{
     merge_preparing,
 };
 use self::panels::{
-    agents_working, changes, changes_empty, changes_folders, checks, files, files_empty_folder,
-    files_icons, missing_worktree,
+    agents_working, changes, changes_empty, changes_folders, checks, files, files_empty,
+    files_empty_folder, files_icons, loading, missing_worktree,
 };
 use super::{Chromes, Scene, fixtures, scene};
 use crate::model::layout;
@@ -116,9 +118,24 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-files", files),
         scene("review-files-empty-folder", files_empty_folder),
         scene("review-files-icons", files_icons),
+        scene("review-files-empty", files_empty),
+        scene("review-files-loading", |c, w, cx| {
+            loading(PanelTab::AllFiles, c, w, cx)
+        }),
         scene("review-changes", changes),
         scene("review-changes-folders", changes_folders),
         scene("review-changes-empty", changes_empty),
+        scene("review-changes-loading", |c, w, cx| {
+            loading(PanelTab::Changes, c, w, cx)
+        }),
+        scene("review-checks-loading", |c, w, cx| {
+            loading(PanelTab::Checks, c, w, cx)
+        }),
+        scene("review-checks-no-forge", |c, w, cx| {
+            let git = data::checks(PrPill::Ready).git;
+            let view = ensemblr_client::ChecksView::default();
+            checks(c, w, cx, ensemblr_client::ChecksView { git, ..view })
+        }),
         scene("review-checks-running", |c, w, cx| {
             checks(c, w, cx, data::checks(PrPill::Checking))
         }),
@@ -180,6 +197,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-go-to-file-no-match", go_to_file_no_match),
     ];
     scenes.extend(gitlab_scenes());
+    scenes.extend(panel_widths::scenes());
     scenes
 }
 
@@ -213,6 +231,29 @@ fn window_of(
     window: &mut Window,
     cx: &mut App,
 ) -> (Entity<MainWindow>, Entity<ReviewState>) {
+    let (main, review) = unfed(app, chrome, panel, tab, window, cx);
+    let workspace = workspace_id(fixtures::SELECTED);
+    review.update(cx, |review, cx| {
+        review.receive_changes(data::changes(), cx);
+        review.receive_review(Box::new(data::review()), cx);
+        review.receive_commits(data::commits(), cx);
+        for listing in data::listings() {
+            review.receive_listing(workspace, listing, 0, cx);
+        }
+    });
+    (main, review)
+}
+
+/// [`window_of`] before the daemon has answered: All files, Changes and
+/// Checks still load.
+fn unfed(
+    app: AppState,
+    chrome: Chrome,
+    panel: bool,
+    tab: PanelTab,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<MainWindow>, Entity<ReviewState>) {
     let app = cx.new(|_| app);
     let fits = both_fit(window);
     let layout = cx.new(|_| Layout::in_memory());
@@ -229,12 +270,6 @@ fn window_of(
     let review = main.read(cx).review().clone();
     let workspace = workspace_id(fixtures::SELECTED);
     review.update(cx, |review, cx| {
-        review.receive_changes(data::changes(), cx);
-        review.receive_review(Box::new(data::review()), cx);
-        review.receive_commits(data::commits(), cx);
-        for listing in data::listings() {
-            review.receive_listing(workspace, listing, 0, cx);
-        }
         review.update_view(workspace, |view| view.tab = tab, cx);
     });
     (main, review)

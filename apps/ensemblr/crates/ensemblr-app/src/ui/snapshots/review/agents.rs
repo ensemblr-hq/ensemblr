@@ -133,7 +133,7 @@ pub(super) fn agents(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     agents_window(false, chrome, w, cx)
 }
 
-/// The same with the closed agents shown by the toggle at the strip's end.
+/// The same with the closed agents shown by the tab's toggle.
 pub(super) fn agents_closed(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     agents_window(true, chrome, w, cx)
 }

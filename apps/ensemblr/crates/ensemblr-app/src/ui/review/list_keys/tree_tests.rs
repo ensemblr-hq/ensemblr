@@ -76,7 +76,7 @@ pub(super) fn files_of(
 }
 
 /// Where the open menu drew.
-fn open_menu_bounds() -> Option<gpui::Bounds<gpui::Pixels>> {
+pub(in crate::ui::review) fn open_menu_bounds() -> Option<gpui::Bounds<gpui::Pixels>> {
     ensemblr_ui::probe::bounds("open-menu")
 }
 

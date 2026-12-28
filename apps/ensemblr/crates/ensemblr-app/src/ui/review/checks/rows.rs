@@ -130,7 +130,7 @@ pub(super) fn button(
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
 }
 
-/// The tools for the tab strip's end while Checks shows.
+/// The tools while Checks shows.
 pub(crate) fn tools(tab: &Entity<ChecksTab>, cx: &App) -> Option<AnyElement> {
     head::tools(&tab.read(cx).review, cx)
 }

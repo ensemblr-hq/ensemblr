@@ -315,6 +315,8 @@ pub(crate) struct ReviewState {
     list_focus: Option<PanelTab>,
     /// The preview a changed-file step asked to take the keyboard on its next draw.
     diff_focus: Option<Preview>,
+    /// The shown tab's tools float over the top of its content.
+    tools_float: bool,
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
@@ -371,6 +373,7 @@ impl ReviewState {
             reveal: None,
             list_focus: None,
             diff_focus: None,
+            tools_float: false,
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
@@ -624,6 +627,19 @@ impl ReviewState {
     /// Clears the keyboard request after the shown list takes it.
     pub(crate) fn clear_list_focus(&mut self) {
         self.list_focus = None;
+    }
+
+    /// Whether the shown tab's tools float over the top of its content, so
+    /// the content starts below them (ADR 0291).
+    pub(crate) const fn tools_float(&self) -> bool {
+        self.tools_float
+    }
+
+    /// Notes whether the shown tab's tools `float`, as the panel lays them
+    /// out in `cx`.
+    pub(crate) fn set_tools_float(&mut self, float: bool, cx: &mut Context<'_, Self>) {
+        self.tools_float = float;
+        cx.notify();
     }
 
     /// The code surface's toggles.
