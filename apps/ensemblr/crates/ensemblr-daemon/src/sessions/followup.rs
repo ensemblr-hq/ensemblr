@@ -204,28 +204,32 @@ pub(super) fn drop_claims(
 }
 
 /// Drops `session`'s queue and its rows' claims; how many messages went
-/// with it.
+/// with it, each prompt id counted once as the queue shows it.
+///
+/// # Errors
+///
+/// A store failure.
 pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure> {
-    let mut dropped = 0;
     let mut removed = Vec::new();
     shared
         .state
         .store()
         .local(|sql| {
             removed = read(sql, session)?;
-            dropped = sql.execute(
+            sql.execute(
                 "DELETE FROM queued_messages WHERE session = ?1",
                 [session.to_string()],
             )?;
             Ok(())
         })
         .map_err(|error| workspaces::internal(&error))?;
+    let dropped = u32::try_from(removed.len()).unwrap_or(u32::MAX);
     drop_claims(
         shared,
         session,
         removed.into_iter().filter_map(|row| row.prompt_id),
     );
-    Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
+    Ok(dropped)
 }
 
 /// `EditQueue`: `queue` replaces the queue of `session`, held as it was, but only

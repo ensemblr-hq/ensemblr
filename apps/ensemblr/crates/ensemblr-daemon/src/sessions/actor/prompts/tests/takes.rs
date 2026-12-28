@@ -169,10 +169,11 @@ fn rows(shared: &Shared, session: SessionId) -> i64 {
 }
 
 /// A release that queued a message twice under one id left two rows: they
-/// show as one, and an edit, a removal and a delivery each end both.
+/// show as one, and an edit, a removal, a delivery and a close each end both.
+/// Closing counts one message.
 #[tokio::test(flavor = "multi_thread")]
 async fn rows_an_older_release_doubled_go_together() {
-    for way in ["take", "remove", "deliver"] {
+    for way in ["take", "remove", "deliver", "close"] {
         let (fixture, feed, journal) = session().await;
         let shared = &fixture.shared;
         let (session, id) = (feed.id(), prompt());
@@ -194,6 +195,10 @@ async fn rows_an_older_release_doubled_go_together() {
             }
             "remove" => {
                 followup::edit(shared, session, (&[], &[]), &[id]).unwrap();
+            }
+            "close" => {
+                let closed = crate::sessions::edit::close(shared, session).await;
+                assert_eq!(closed, Ok(Response::Closed { dropped: 1 }));
             }
             _ => {
                 followup::resume(shared, session).await.unwrap();
