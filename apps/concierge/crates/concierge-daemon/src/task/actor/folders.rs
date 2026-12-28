@@ -232,14 +232,15 @@ impl Actor {
     }
 
     /// What [`lost`] finds of the running `claude`'s Folders in `now`, the
-    /// Task as it is after the detach of `detached`. Folders that can't be
-    /// read count as gone.
+    /// Task as it is after the detach of `detached`. Places that can't be
+    /// read count as gone, and `detached` is then the one to name.
     async fn lost(&mut self, now: &Task, detached: &Folder) -> Option<Folder> {
         let (attached, left) = given_now(&self.shared, now)
             .await
             .unwrap_or_else(|error| {
                 tracing::warn!(task = %now.id(), %error, "couldn't read the Task's Folders; counting them as detached");
-                (Vec::new(), Vec::new())
+                let held = self.folders.iter().map(|given| given.folder.clone()).collect();
+                (held, Vec::new())
             });
         let level = now.access().level();
         lost(&self.folders, level, &left, &attached, detached).cloned()
