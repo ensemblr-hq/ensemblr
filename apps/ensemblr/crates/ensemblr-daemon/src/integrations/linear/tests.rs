@@ -707,6 +707,29 @@ fn linked(organization: &str, issue: &str, identifier: &str, team: &str) -> Link
     }
 }
 
+#[tokio::test]
+async fn a_close_out_that_cant_read_the_accounts_fails_and_reports_no_missing_account() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            Ok(sql.execute_batch("ALTER TABLE linear_accounts RENAME COLUMN url_key TO gone")?)
+        })
+        .unwrap();
+    let mut feed = follow(shared);
+    let issue = linked("org-a", "a-1", "ENG-1", "team-a");
+
+    assert_eq!(complete(shared, &issue).await, Ok(IssueCloseOut::Failed));
+    assert!(
+        !notices(&mut feed)
+            .iter()
+            .any(|notice| matches!(notice, IntegrationsNotice::LinearCloseOutSkipped { .. }))
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations() {
     let (fake, fixture) = world().await;

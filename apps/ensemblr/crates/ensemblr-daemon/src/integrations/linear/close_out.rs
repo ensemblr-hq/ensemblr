@@ -3,7 +3,8 @@
 //! team's completed state, Done if there is one; one completed or
 //! canceled already is left alone. It runs outside the agent policy: the
 //! merge is the human's decision (0.2-ADR 0082). No account here for the
-//! organization: nothing moves, and a notice says so.
+//! organization: nothing moves, and a notice says so. Accounts that can't be
+//! read are a failure, not a missing account.
 
 use std::sync::Arc;
 
@@ -30,7 +31,14 @@ pub(super) async fn complete(
     let Tracker::Linear(reference) = &issue.tracker else {
         return Ok(IssueCloseOut::Failed);
     };
-    let Some(account) = accounts::by_organization(shared, &reference.organization)
+    let found = match accounts::try_by_organization(shared, &reference.organization) {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read the Linear accounts, so the linked issue stays open");
+            return Ok(IssueCloseOut::Failed);
+        }
+    };
+    let Some(account) = found
         .filter(|account| !account.reconnect)
         .map(|account| account.id)
     else {

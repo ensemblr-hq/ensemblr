@@ -68,18 +68,34 @@ fn selected(
         }),
     }
 }
-/// Returns whether `organization` in `shared` has no account to pick and one
-/// whose server failed the spec check.
-pub(super) fn refused(shared: &Shared, organization: &str) -> bool {
-    let states: Vec<KaneoAccountState> = accounts::all(shared)
+/// Returns the one account in `shared` that reaches `organization` and can be
+/// used, or `None` when there is no such account or more than one.
+///
+/// # Errors
+/// Returns Internal when the accounts can't be read, and the spec refusal when
+/// none can be used and one's server failed the spec check.
+pub(super) fn account_in(
+    shared: &Shared,
+    organization: &str,
+) -> Result<Option<KaneoAccountId>, Failure> {
+    let rows = accounts::try_all(shared).map_err(|error| {
+        tracing::warn!(%error, "couldn't read Kaneo accounts");
+        Failure::Internal
+    })?;
+    let (ready, unready): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .filter(|a| a.organizations.iter().any(|o| o.id == organization))
-        .map(|a| a.state)
-        .collect();
-    !states.iter().any(usable)
-        && states
+        .partition(|a| usable(&a.state));
+    match ready.as_slice() {
+        [row] => Ok(Some(row.id)),
+        [] if unready
             .iter()
-            .any(|state| matches!(state, KaneoAccountState::SpecRefused { .. }))
+            .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. })) =>
+        {
+            Err(problem::shared_failure(TrackerProblem::SpecRefused))
+        }
+        _ => Ok(None),
+    }
 }
 /// Returns whether `state` permits account selection and cached project reach.
 fn usable(state: &KaneoAccountState) -> bool {
@@ -113,19 +129,10 @@ impl TrackerAccounts for Implementation {
         let Tracker::Kaneo(reference) = issue else {
             return None;
         };
-        let accounts = accounts::all(shared)
-            .into_iter()
-            .filter(|a| {
-                usable(&a.state)
-                    && a.organizations
-                        .iter()
-                        .any(|o| o.id == reference.organization.as_str())
-            })
-            .collect::<Vec<_>>();
-        match accounts.as_slice() {
-            [row] => Some(row.id.into()),
-            _ => None,
-        }
+        account_in(shared, reference.organization.as_str())
+            .ok()
+            .flatten()
+            .map(Into::into)
     }
     /// Refreshes accounts in `shared` for `scope`, honoring `force`, and returns freshness.
     fn refresh<'a>(

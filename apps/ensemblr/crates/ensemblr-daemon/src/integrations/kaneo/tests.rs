@@ -273,6 +273,44 @@ async fn a_close_out_on_a_server_that_failed_the_spec_check_fails_and_reports_no
     );
 }
 
+/// Verifies accounts that can't be read fail a close-out, with no notice
+/// that one is missing.
+#[tokio::test]
+async fn a_close_out_that_cant_read_the_accounts_fails_and_reports_no_missing_account() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    connect(shared, &fake).await;
+    shared
+        .state
+        .store()
+        .local(|sql| Ok(sql.execute_batch("UPDATE kaneo_accounts SET info = 'broken'")?))
+        .unwrap();
+    let mut received = crate::integrations::linear::tests::follow(shared);
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        Ok(IssueCloseOut::Failed)
+    );
+    assert!(
+        !crate::integrations::linear::tests::notices(&mut received)
+            .iter()
+            .any(|notice| matches!(
+                notice,
+                ensemblr_protocol::IntegrationsNotice::KaneoCloseOutSkipped { .. }
+            ))
+    );
+}
+
 /// Verifies spec rejection installs no account and later full sync rechecks the contract.
 #[tokio::test]
 async fn spec_is_checked_on_connect_and_full_sync() {

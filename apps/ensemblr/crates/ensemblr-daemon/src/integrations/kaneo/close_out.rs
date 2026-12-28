@@ -1,6 +1,5 @@
 //! Close-out alone may select a final column after a merge.
-use super::{Arc, Failure, Implementation, KaneoAccountId, Shared, cache, call, changed, reads};
-use crate::integrations::tracker::TrackerAccounts as _;
+use super::{Arc, Failure, KaneoAccountId, Shared, cache, call, changed, reads};
 use ensemblr_core::{
     Tracker,
     integrations::{KaneoColumn, KaneoStates},
@@ -12,7 +11,8 @@ use ensemblr_protocol::IntegrationsNotice;
 ///
 /// # Errors
 /// [`UnconnectedTracker::Kaneo`] when no account, or more than one, matches
-/// the issue. An account whose server failed the spec check is a failure.
+/// the issue. Accounts that can't be read, or an account whose server failed
+/// the spec check, are a failure.
 pub(super) async fn complete(
     shared: &Arc<Shared>,
     linked: &LinkedIssue,
@@ -20,23 +20,22 @@ pub(super) async fn complete(
     let Tracker::Kaneo(reference) = &linked.tracker else {
         return Ok(IssueCloseOut::Failed);
     };
-    let Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(account)) =
-        Implementation.account_for(shared, &linked.tracker)
-    else {
-        if super::implementation::refused(shared, reference.organization.as_str()) {
-            tracing::warn!(
-                "the linked issue's Kaneo server failed the spec check, so it stays open"
+    let account = match super::implementation::account_in(shared, reference.organization.as_str()) {
+        Ok(Some(account)) => account,
+        Ok(None) => {
+            super::super::feed::notice(
+                shared,
+                None,
+                IntegrationsNotice::KaneoCloseOutSkipped {
+                    organization: reference.organization.clone(),
+                },
             );
+            return Err(UnconnectedTracker::Kaneo);
+        }
+        Err(failure) => {
+            tracing::warn!(%failure, "couldn't pick a Kaneo account, so the linked issue stays open");
             return Ok(IssueCloseOut::Failed);
         }
-        super::super::feed::notice(
-            shared,
-            None,
-            IntegrationsNotice::KaneoCloseOutSkipped {
-                organization: reference.organization.clone(),
-            },
-        );
-        return Err(UnconnectedTracker::Kaneo);
     };
     Ok(close(shared, account, reference.issue.as_str())
         .await
