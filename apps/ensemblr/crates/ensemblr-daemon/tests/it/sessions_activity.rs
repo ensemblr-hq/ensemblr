@@ -15,14 +15,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::support::{Fixture, add_project, create, new_workspace};
-use ensemblr_core::followup::SendHow;
-use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::followup::{Disposition, SendHow};
+use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::timeline::{BackgroundPhase, EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_harness::BackgroundOutcome;
 use ensemblr_protocol::{
-    Failure, GoalChange, NewSession, Request, Response, SessionState, SourceRequest,
+    AgentFailure, Failure, GoalChange, NewSession, Request, Response, SessionState, SourceRequest,
+    Taken,
 };
 
 const CODEX: &str = r#"#!/bin/sh
@@ -407,6 +408,98 @@ async fn claude_clear_works_with_a_pending_plan() {
         assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
         daemon.close();
     }
+}
+
+/// Sends `text` to `session` through `daemon` as `id`, following `how`, and
+/// returns the daemon's answer.
+async fn send_as(
+    daemon: &InProcess,
+    session: SessionId,
+    (text, how): (&str, SendHow),
+    id: PromptId,
+) -> Result<Response, Failure> {
+    daemon
+        .request(Request::SendMessage {
+            session,
+            message: Message::text(text),
+            how,
+            prompt_id: Some(id),
+        })
+        .await
+}
+
+/// How often the fixture in `bin` was told to interrupt.
+fn interrupts(bin: &Path) -> usize {
+    fs::read_to_string(bin.join("interrupts")).map_or(0, |told| told.lines().count())
+}
+
+/// A Clear under the prompt id of a message taken back to edit is refused, and
+/// the running turn goes on.
+#[tokio::test]
+async fn claude_clear_under_a_taken_prompt_id_is_refused() {
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["release-interrupt"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    send_as(&daemon, session, ("later", SendHow::Queue), id)
+        .await
+        .unwrap();
+    let take = TakeId::from_uuid(uuid::Uuid::now_v7());
+    let answer = daemon
+        .request(Request::TakeQueued {
+            session,
+            prompt_id: id,
+            take,
+        })
+        .await;
+    let message = Message::text("later");
+    let taken = Taken::You { message };
+    assert_eq!(answer, Ok(Response::TakenQueued { taken }));
+
+    let sent = send_as(&daemon, session, ("/goal clear", SendHow::Auto), id).await;
+
+    let taken = AgentFailure::QueuedMessageTaken { session };
+    assert_eq!(sent, Err(Failure::Agent(taken)));
+    assert_eq!(interrupts(&bin), 0);
+    daemon.close();
+}
+
+/// A Clear sent again during a later turn, its answer lost, answers again
+/// without a second interrupt or a second Clear.
+#[tokio::test]
+async fn claude_clear_sent_again_under_its_id_runs_once() {
+    let (_fixture, daemon, bin, session) = running(CLAUDE, &["release-interrupt"]).await;
+    shell_run(&daemon, session, "Shell").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let clear = || send_as(&daemon, session, ("/goal clear", SendHow::Auto), id);
+    let started = Ok(Response::Sent {
+        disposition: Disposition::Start,
+    });
+    assert_eq!(clear().await, started);
+    marked(&bin.join("cleared")).await;
+    tokio::time::timeout(PATIENCE, async {
+        loop {
+            let state = daemon
+                .request(Request::ReopenSession { session })
+                .await
+                .unwrap();
+            if matches!(state, Response::Session { summary } if summary.state != SessionState::Running)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let next = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let more = send_as(&daemon, session, ("more work", SendHow::Auto), next).await;
+    assert_eq!(more, started);
+
+    assert_eq!(clear().await, started);
+
+    assert_eq!(interrupts(&bin), 1);
+    assert_eq!(fs::read_to_string(bin.join("clears")).unwrap(), "clear\n");
+    daemon.close();
 }
 
 /// A Clear reply waits for dispatch and returns the typed failure on Harness exit.

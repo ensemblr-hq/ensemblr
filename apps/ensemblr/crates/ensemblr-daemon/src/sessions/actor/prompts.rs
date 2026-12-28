@@ -24,7 +24,8 @@ use crate::store::TimelineRow;
 impl Actor {
     /// Delivers `message` with its prompt id and optional reset provenance,
     /// following the user's follow-up behaviour unless `how` asks otherwise.
-    /// One sent again under its id isn't delivered twice ([`Self::sent_before`]).
+    /// The caller answers for one sent again under its id
+    /// ([`Self::sent_before`]).
     pub(super) async fn message(
         &mut self,
         message: Message,
@@ -38,11 +39,6 @@ impl Actor {
             .updates
             .admit()
             .ok_or(Failure::UpdateInProgress)?;
-        if let Some(prompt_id) = prompt_id
-            && let Some(disposition) = self.sent_before(prompt_id)?
-        {
-            return Ok(disposition);
-        }
         if let Some(result) = self.composer_goal(&message, prompt_id, &admitted).await {
             return result;
         }
@@ -64,7 +60,7 @@ impl Actor {
     ///
     /// [`AgentFailure::QueuedMessageTaken`] when it was taken out of the queue
     /// to edit, or a store failure.
-    fn sent_before(&self, prompt_id: PromptId) -> Result<Option<Disposition>, Failure> {
+    pub(super) fn sent_before(&self, prompt_id: PromptId) -> Result<Option<Disposition>, Failure> {
         let session = self.out.id;
         if followup::recorded(&self.out.shared, session, prompt_id)? {
             return Ok(Some(Disposition::Start));

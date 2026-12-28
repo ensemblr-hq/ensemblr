@@ -469,9 +469,10 @@ impl Actor {
     }
 
     /// Handles a prompt command and replies to its sender, deferring a goal
-    /// clear with its prompt id while a turn is active. A `claim` is
-    /// committed when the message reaches the Harness, whether or not its
-    /// sender still waits.
+    /// clear with its prompt id while a turn is active. One sent again under
+    /// its id is answered before that ([`Actor::sent_before`]), so it neither
+    /// interrupts nor runs twice. A `claim` is committed when the message
+    /// reaches the Harness, whether or not its sender still waits.
     async fn send_command(
         &mut self,
         message: Message,
@@ -491,7 +492,10 @@ impl Actor {
             return;
         }
         self.out.disarm_reset();
-        if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
+        let before = prompt_id.and_then(|id| self.sent_before(id).transpose());
+        if let Some(result) = before {
+            let _gone = done.send(result);
+        } else if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
             let Some(admitted) = self.out.shared.updates.admit() else {
                 let _gone = done.send(Err(Failure::UpdateInProgress));
                 return;
