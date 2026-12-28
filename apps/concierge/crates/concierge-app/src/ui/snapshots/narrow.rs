@@ -51,6 +51,7 @@ struct Scene {
 }
 
 impl Scene {
+    /// The plain window `width` wide, with every switch off.
     const fn at(width: f32) -> Self {
         Self {
             width,
@@ -184,6 +185,8 @@ fn render_run_history((width, language): (f32, Language), mode: ThemeMode, path:
     super::save(&image, path);
 }
 
+/// Renders every scene of the narrow windows and of the Run history into
+/// `target/ui-snapshots`, in both themes.
 #[cfg_attr(test, test)]
 #[cfg_attr(
     test,

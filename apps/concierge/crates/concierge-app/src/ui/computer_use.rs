@@ -37,6 +37,11 @@ pub(crate) const PROMPT_HEIGHT: f32 = 232.;
 /// The room a tall consent prompt leaves under it on the display.
 const PROMPT_BOTTOM_MARGIN: f32 = 24.;
 
+/// The most the consent prompt grows, whatever the display says. On X11 GPUI
+/// reports one screen for every monitor, so a height capped by it alone can
+/// put the buttons below a shorter monitor.
+const PROMPT_MAX_HEIGHT: f32 = 640.;
+
 /// The overlay's size: a bar across the top of the screen.
 pub(crate) const OVERLAY_WIDTH: f32 = 640.;
 pub(crate) const OVERLAY_HEIGHT: f32 = 56.;
@@ -122,6 +127,10 @@ fn show(cx: &mut App) {
     }
 }
 
+/// Opens the consent prompt for `task`'s question `request`, answered
+/// through `host`, on the display `cx` picks. Closing the prompt, where the
+/// desktop gives it a close button, is a no. Returns its window, or `None`,
+/// logged, when the platform can't open one.
 fn open_prompt(
     host: &Entity<ComputerUseHost>,
     task: TaskId,
@@ -137,8 +146,6 @@ fn open_prompt(
         fallback: Fallback::AboveUnfocused,
     };
     let opened = overlay::open(&options, cx, |window, cx| {
-        // Closing the prompt, where the desktop gives it a close button,
-        // is a no.
         let (closing, refused) = (host.clone(), request.to_owned());
         window.on_window_should_close(cx, move |_, cx| {
             closing.update(cx, |host, cx| host.answer(task, &refused, false, cx));
@@ -215,6 +222,8 @@ pub(crate) struct ConsentPrompt {
 }
 
 impl ConsentPrompt {
+    /// The prompt for `task`'s question `request`, answered through `host`,
+    /// redrawn through `cx` whenever `host` changes.
     pub(crate) fn new(
         host: Entity<ComputerUseHost>,
         task: TaskId,
@@ -239,8 +248,9 @@ impl ConsentPrompt {
         self.height
     }
 
-    /// Makes `window` as tall as the question, up to what the display holds
-    /// below its top edge, once the text has been laid out. `cx` asks for it.
+    /// Makes `window` as tall as the question, once the text has been laid
+    /// out: up to what the display holds below its top edge, and never more
+    /// than [`PROMPT_MAX_HEIGHT`]. `cx` asks for it.
     ///
     /// The window is resized on its next frame, not in this one: the first
     /// draw comes before a Wayland compositor's first configure, which would
@@ -251,7 +261,8 @@ impl ConsentPrompt {
         let Some(text) = self.scroll.bounds_for_item(0) else {
             return;
         };
-        let most = overlay::display_height(window, cx) - self.top - px(PROMPT_BOTTOM_MARGIN);
+        let most = (overlay::display_height(window, cx) - self.top - px(PROMPT_BOTTOM_MARGIN))
+            .min(px(PROMPT_MAX_HEIGHT));
         let height = prompt_height(
             window.viewport_size().height,
             self.scroll.bounds().size.height,
@@ -276,7 +287,8 @@ impl ConsentPrompt {
 impl Render for ConsentPrompt {
     /// Draws the question in `window` through `cx`. Its text is as tall as
     /// it is, and scrolls where the window can't be, so that the buttons under
-    /// it always show.
+    /// it always show. The window is fitted after each layout; a prompt just
+    /// answered is gone with its window, so there is nothing left to fit.
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let host = self.host.read(cx);
         let answering = host.model().is_answering(&self.request);
@@ -296,7 +308,6 @@ impl Render for ConsentPrompt {
         let view = cx.entity().downgrade();
         v_flex()
             .on_children_prepainted(move |_, window, cx| {
-                // A prompt just answered is gone with its window.
                 let _gone = view.update(cx, |this, cx| this.fit(window, cx));
             })
             .id("computer-use-consent")
@@ -335,7 +346,14 @@ impl ConsentPrompt {
                 h_flex()
                     .gap_2()
                     .child(Icon::new(IconName::Eye).medium().text_color(brand(cx)))
-                    .child(div().text_heading().child(consent_question(harness))),
+                    .child(
+                        div()
+                            .debug_selector(|| "computer-use-title".to_owned())
+                            .flex_1()
+                            .min_w_0()
+                            .text_heading()
+                            .child(consent_question(harness)),
+                    ),
             )
             .child(div().text_body().child(consent_body(&title, harness)))
             .child(muted(
@@ -473,7 +491,10 @@ mod tests {
     use serde_json::json;
     use tokio::runtime::Runtime;
 
-    use super::{ConsentPrompt, PROMPT_HEIGHT, PROMPT_WIDTH, Windows, prompt_height, start};
+    use super::{
+        ConsentPrompt, PROMPT_HEIGHT, PROMPT_MAX_HEIGHT, PROMPT_WIDTH, Windows, prompt_height,
+        start,
+    };
     use crate::runtime::{self, Io};
     use crate::state::app::{AppState, ListFeed};
     use crate::state::computer_use::{ComputerUseHost, HostFeed};
@@ -598,18 +619,21 @@ mod tests {
         (cx, host, prompt)
     }
 
-    /// Draws until the prompt has settled on a height, gives the window that
-    /// height, as the platform would, and returns it.
-    fn settle(cx: &mut VisualTestContext, prompt: &Entity<ConsentPrompt>) -> Pixels {
+    /// Draws until the prompt has settled, and returns how tall its window
+    /// is. Each pass runs what the prompt asked of the next frame and then
+    /// reports the window's new size, as the platform would, so only the
+    /// prompt's own resize changes the height.
+    fn settle(cx: &mut VisualTestContext) -> Pixels {
         for _ in 0..3 {
             cx.run_until_parked();
-            cx.update(|window, cx| {
+            let asked = cx.update(|window, cx| {
                 let _drawn = window.draw(cx);
+                window.simulate_next_frame(cx);
+                window.bounds().size
             });
-            let height = prompt.read_with(cx, |prompt, _| prompt.fitted_height());
-            cx.simulate_resize(size(px(PROMPT_WIDTH), height));
+            cx.simulate_resize(asked);
         }
-        prompt.read_with(cx, |prompt, _| prompt.fitted_height())
+        cx.update(|window, _| window.viewport_size().height)
     }
 
     /// How tall the prompt's text is, and how much of it shows.
@@ -642,13 +666,13 @@ mod tests {
     #[gpui::test]
     fn the_prompt_grows_for_an_error_and_shrinks_when_it_goes(cx: &mut TestAppContext) {
         let (cx, host, prompt) = prompt(cx);
-        let asking = settle(cx, &prompt);
+        let asking = settle(cx);
         assert_buttons_show(cx, asking);
 
         host.update(cx, |host, cx| {
             host.show_failure(TASK.parse().unwrap(), "the daemon went away", cx);
         });
-        let failed = settle(cx, &prompt);
+        let failed = settle(cx);
 
         assert!(failed > asking + px(10.), "{asking:?}, then {failed:?}");
         let (text, shown) = text_and_shown(cx, &prompt);
@@ -659,7 +683,7 @@ mod tests {
         assert_buttons_show(cx, failed);
 
         host.update(cx, |host, cx| host.receive(registered(), cx));
-        let cleared = settle(cx, &prompt);
+        let cleared = settle(cx);
 
         assert_eq!(cleared, asking);
     }
@@ -675,11 +699,16 @@ mod tests {
                 host.show_failure(TASK.parse().unwrap(), "the daemon went away", cx);
             });
 
-            let height = settle(cx, &prompt);
+            let height = settle(cx);
 
             let (text, shown) = text_and_shown(cx, &prompt);
             assert!(text <= shown + 1., "{language:?}: {text} in {shown}");
             assert_buttons_show(cx, height);
+            let title = cx.debug_bounds("computer-use-title").unwrap();
+            assert!(
+                title.right() <= px(PROMPT_WIDTH - 24.),
+                "{language:?}: the title fits its row, {title:?}"
+            );
         }
     }
 
@@ -691,13 +720,11 @@ mod tests {
             host.show_failure(TASK.parse().unwrap(), &reason, cx);
         });
 
-        let height = settle(cx, &prompt);
+        let height = settle(cx);
 
         let display = cx.update(|window, cx| window.display(cx).unwrap().bounds().size.height);
-        assert!(
-            height > px(PROMPT_HEIGHT) && height < display * 0.82,
-            "{height:?}"
-        );
+        assert!(display * 0.82 > px(PROMPT_MAX_HEIGHT), "{display:?}");
+        assert_eq!(height, px(PROMPT_MAX_HEIGHT));
         let (text, shown) = text_and_shown(cx, &prompt);
         assert!(text > shown + 100., "the text scrolls: {text} in {shown}");
         assert_buttons_show(cx, height);

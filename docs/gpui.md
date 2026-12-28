@@ -1137,8 +1137,10 @@ much shows and `handle.bounds_for_item(0)` is its first child, so the window's
 height plus the difference is the height that shows it all. That takes no sum
 of paddings, which are in rems. `concierge-app`'s `ui/computer_use.rs` sizes
 the Computer use question this way. Give the window that height on its next
-frame (`Window::on_next_frame`), and remember what you asked for: a test
-window, or a compositor that refuses, never takes the new size.
+frame (`Window::on_next_frame`), and remember what you asked for: a compositor
+that refuses never takes the new size. A test window only moves its bounds, so
+a test drives the resize with `Window::simulate_next_frame` and then
+`simulate_resize(window.bounds().size)`.
 
 On Wayland, a resize made during a window's first draw is lost. GPUI draws in
 `open_window`, before the compositor's first configure, and that configure
@@ -1147,7 +1149,8 @@ sets the size the window opened with again. Next-frame callbacks run after it.
 On Linux `Window::resize` keeps the top edge: X11 changes only the size, and a
 layer surface anchored to the top stays there. An X11 display's `bounds()` are
 the whole X screen, every monitor together, so a height capped by them can
-still reach past one monitor.
+still reach past one monitor. The Computer use question also has a fixed limit
+of its own for that.
 
 `Window::refresh` does nothing while the window draws, so a canvas can't
 call it from its prepaint to have the next frame use what it measured.
