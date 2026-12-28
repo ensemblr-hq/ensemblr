@@ -4885,32 +4885,39 @@ The user asked for "software factories": a Workspace whose agents each work in a
 ### 2026-12-28 · Queued-message edits and input waiting in the Dock (PS-415)
 
 - **Decision:** chosen while the user was away:
-  - Each click on Edit is a take with an id of its own. The daemon remembers a Session's latest 32 takes in memory and answers who has the message; the app asks again under the same id after a reconnect.
+  - Each click on Edit is a take with an id of its own. The daemon answers who has the message, and the app asks again under the same id after a reconnect. Which take got each message is kept in memory for as long as the daemon runs; of the messages themselves, only a Session's latest 32 are. A winner that asks again after that gets "unknown" and uses its own copy.
+  - A take on a closed Session is refused only while the queue still has the message, so the app drops its copy on that refusal, as on `TurnRunning`.
+  - A long sentence in the composer's strip wraps beside its buttons rather than pushing them onto lines of their own.
   - When the daemon doesn't know, the app's copy goes to the composer, even if another window may have the text too.
   - A second click on Edit while the first waits for its answer does nothing.
   - A line submitted while a foreground job owns the terminal is held for as long as the job runs. Its five seconds start when the shell is first seen back, by the query or the poller. A line submitted to the shell keeps five seconds from submission.
-- **Why:** prompt ownership belongs to the daemon, and what it already knows is enough.
-- **Known limits:** a daemon restart forgets the takes, and quitting the app drops a message still on its way back. The terminal's wait ends five seconds after the shell is back, or after submission for shell input.
-- **How to undo:** `sessions::takes` in the daemon, `model::chat::take` and `state::chat::takes` in the app, and `Terminal::has_foreground_job`, `Inner::foreground` and `Inner::foreground_loop`.
+- **Why:** prompt ownership belongs to the daemon, and what it already knows is enough. A retry after a lost answer must not give two windows the same message.
+- **Known limits:** a daemon restart forgets the takes, and quitting the app drops a message still on its way back. Edit on a failed prompt doesn't ask the daemon, so its text can be in two drafts. The terminal's wait ends five seconds after the shell is back, or after submission for shell input.
+- **How to undo:** `sessions::takes` in the daemon, `model::chat::take`, `state::chat::takes` and `problem` in `ui/chat/composer/parts.rs` in the app, and `Terminal::has_foreground_job`, `Inner::foreground` and `Inner::foreground_loop`.
 - **ADR:** 0294 for the takes, none for the terminal.
 
-### 2026-12-28 · A lost reply, and Send under a queued row's id (PS-415)
+### 2026-12-28 · A lost reply, and a message sent twice (PS-415)
 
 - **Decision:** chosen while the user was away:
   - A lost reply to a written Steer is `Unanswered`: the message is kept and never resent. Other lost replies end as an exit.
-  - A plain Send under a queued row's id gets no special case. It follows the follow-up setting, and the row is dropped as already sent when its turn comes.
+  - A Send under a prompt id the daemon knows delivers nothing: a recorded one is answered as started, a queued one as queued whatever the follow-up setting asked for, and one that an edit took is refused with `queued_message_taken`.
+  - Rows doubled by an older release show as one, the first, and go together. They aren't cleaned up at startup.
 - **Why:** a message that may have reached the agent must not be sent twice, and every sender gets the same rule from the daemon.
-- **Known limits:** Retry clicked after a lost answer, before the queue shows that it has the message, sends it under the same id. It is delivered once.
-- **How to undo:** `SessionError::after_write`, and `Actor::follow_up` in the daemon's `sessions/actor/prompts.rs`.
-- **ADR:** none.
+- **Known limits:** a daemon restart forgets the takes. Retry after another window removed the message sends it.
+- **How to undo:** `SessionError::after_write`, `Actor::sent_before` in the daemon's `sessions/actor/prompts.rs`, `sessions/takes.rs`, and `read`, `insert` and `row` in `sessions/followup.rs`.
+- **ADR:** 0294.
 
 ### 2026-12-28 · A failed update check keeps recovery possible (PS-415)
 
-- **Decision:** the update's record is kept on a read failure that doesn't prove the backup missing, permission failures included.
-- **Why:** an unreadable copy has not been shown to be invalid.
-- **Known limits:** a permanent permission problem has to be fixed before recovery finishes.
-- **How to undo:** the error guard and `recover_failed_candidate` in `crates/ensemblr-update/src/daemon/startup.rs`.
-- **ADR:** 0293.
+- **Decision:** chosen while the user was away:
+  - The update's record is kept on a read failure that doesn't prove the backup missing, permission failures included.
+  - A recovery failure before the exchange isn't fatal: the daemon serves and tries again on a later start. An unwritable probation record is the exception and stops startup.
+  - The exchange itself marks the failures that happen after it, so startup never infers an exchange from an unreadable candidate.
+  - Once the original verifies at the install path again it is relaunched, after a failed exec too, even if writing the history or clearing the record fails.
+- **Why:** an unreadable copy has not been shown to be invalid, a bookkeeping failure must not keep both apps down, and an unrecorded attempt could not trigger a rollback after a crash in the same boot.
+- **Known limits:** a permanent permission problem has to be fixed before recovery finishes. The permission-based test fixtures skip when run as root. No live update was performed. A second exec can still fail for an independent reason.
+- **How to undo:** `recover_failed_candidate` and `rollback_or_relaunch` in `crates/ensemblr-update/src/daemon/startup.rs`, and `can_relaunch_after` in `crates/ensemblr-update/src/install.rs`.
+- **ADR:** 0293, amending 0220.
 
 ### 2026-12-28 · Every Pi store lock is isolated the same way on Linux (PS-415)
 
@@ -4922,10 +4929,10 @@ The user asked for "software factories": a Workspace whose agents each work in a
 
 ### 2026-12-28 · Test-only language changes get no captures (PS-415)
 
-- **Decision:** the localized sign-in tests were run and the tests' language setters audited; no scene was captured.
+- **Decision:** the localized sign-in tests were run and no scene was captured. A source scan now fails a test that sets the language without the shared guard.
 - **Why:** only tests gained serial guards. No rendered code or catalogue changed.
-- **Known limits:** no fresh visual verdict for the unchanged screens.
-- **How to undo:** capture the sign-in scenes during the root's verification.
+- **Known limits:** no fresh visual verdict for the unchanged screens. The scan reads attributed tests and direct qualified calls, not generated code or macro aliases.
+- **How to undo:** delete `crates/ensemblr-ui/src/source_scan/tests/language.rs`, and capture the sign-in scenes.
 - **ADR:** none.
 
 ### 2026-12-28 · What goes with the cutover (PS-439)
