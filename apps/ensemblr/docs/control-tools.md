@@ -352,11 +352,11 @@ Merges the Child worktree `worktreeId` back into your Workspace's root worktree,
 
 Op `discardWorktree`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Throws the Child worktree `worktreeId` away: closes its Sessions, stops its terminals, removes its folder and branch, and keeps its work under a snapshot ref that the answer names as `{snapshotRef}`. Only an Orchestrator may call it.
+Throws the Child worktree `worktreeId` away: closes its Sessions, stops its terminals, removes its folder and branch, and keeps its work under a snapshot ref that the answer names as `{snapshotRef}`. Files git ignores are not in the snapshot and are deleted with the folder. Only an Orchestrator may call it.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `worktreeId` | string | yes | The Child worktree to throw away, from `list_worktrees`; its work stays under a snapshot ref. |
+| `worktreeId` | string | yes | The Child worktree to throw away, from `list_worktrees`; its work stays under a snapshot ref, and files git ignores are deleted. |
 
 ### `ensemblr_list_tabs`
 

@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = Один шаблон �
 settings-rows-labels-auto-run-after-setup-description = Скрипты запуска рабочего пространства стартуют после завершения его настройки.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = Диагностика также показывает протокол, сырые проверки и лог.
+settings-rows-labels-developer-mode-description = Диагностика также показывает версию протокола.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Микрофон в поле ввода. Речь превращается в текст в этой системе.

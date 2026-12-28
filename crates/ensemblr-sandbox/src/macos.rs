@@ -26,11 +26,14 @@
 //! ADR 0093).
 //!
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
-//! reads and writes it where it lies, in `~/.claude`. So here the sandbox
-//! reaches the keychain's services and the login keychain's file, which it
-//! must also write when Claude Code refreshes its login; the rest of
-//! `~/Library/Keychains` stays out of reach. What the keychain's own access
-//! rules let the `security` command read, the sandbox can read (ADR 0055).
+//! reads and writes it where it lies, in `~/.claude`. So here a Claude Code
+//! Task's sandbox reaches the keychain's services and the login keychain's
+//! file, and may read the name macOS gives the copy that replaces the file,
+//! without which `security` can't save an item (ADR 0296). The rest of
+//! `~/Library/Keychains` stays out of reach. What the keychain's own
+//! access rules let the `security` command read, that sandbox can read
+//! (ADR 0055). Codex and Pi keep their sign-in in files, so their sandboxes
+//! don't open the keychain's file at all (ADR 0296).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -61,6 +64,16 @@ const KEYCHAINS: &str = "Library/Keychains";
 /// The login keychain's file in [`KEYCHAINS`]. The `security` command
 /// replaces it with a copy it wrote beside it, named after it.
 const LOGIN_KEYCHAIN: &str = "login.keychain-db";
+
+/// The `sysctl` macOS's C library reads to name the copy a file is replaced
+/// with: `<file>.sb-<id>-<random>`. When it can't, `security` fails to save
+/// an item with `Operation not permitted`. Reading it gives that id alone,
+/// the same for every program, and changes nothing.
+const COPY_NAME: &str = "security.mac.sandbox.sentinel";
+
+/// The end of the copy's name, `.sb-<id>-<random>`, as a regular expression:
+/// none for the file itself.
+const COPY_SUFFIX: &str = r"(\.sb-[0-9A-Za-z]+-[0-9A-Za-z]+)?";
 
 /// Where `claude` inside the sandbox finds the init: its own path without
 /// links, which the profile lets the sandbox read and run. Seatbelt has no
@@ -386,8 +399,10 @@ pub(crate) fn profile(
     );
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
-    let login = keychain(&mut profile, reach.home());
-    reached.extend([settings, servers, temporary, login, init.to_owned()]);
+    let login =
+        (reach.harness() == Harness::ClaudeCode).then(|| keychain(&mut profile, reach.home()));
+    reached.extend([settings, servers, temporary, init.to_owned()]);
+    reached.extend(login);
     decided.extend(reached.iter().cloned());
     for path in reach.protected() {
         deny(&mut profile, "file-write*", "subpath", path)?;
@@ -403,9 +418,11 @@ pub(crate) fn profile(
     Ok(profile)
 }
 
-/// The rules that let the `security` command read and update the login
-/// keychain under `home`: its file, the copies `security` writes beside it
-/// and the lock files there. Returns the file's path.
+/// The rules that let `security` read and save items in the login keychain
+/// under `home`: for its file, the copies `security` writes beside it, how
+/// those are named ([`COPY_NAME`]), and the lock files there. Only a Claude
+/// Code Task's profile gets them, since only Claude Code keeps its sign-in
+/// there (ADR 0296). Returns the file's path.
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
@@ -415,8 +432,9 @@ fn keychain(profile: &mut String, home: &Path) -> PathBuf {
         let name = regex_escape(LOGIN_KEYCHAIN);
         let _ = writeln!(
             profile,
-            "(allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
-             (allow file-read* file-write* (regex #\"^{directory}/{name}\"))"
+            "(allow sysctl-read (sysctl-name \"{COPY_NAME}\"))\n\
+             (allow file-read* (regex #\"^{directory}/\\.fl[0-9A-F]+$\"))\n\
+             (allow file-read* file-write* (regex #\"^{directory}/{name}{COPY_SUFFIX}$\"))"
         );
     } else {
         tracing::warn!(

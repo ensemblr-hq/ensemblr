@@ -26,8 +26,9 @@
 //!
 //! Shapes were checked against Pi 1.3.0 in live recordings
 //! (`tests/fixtures/`, redacted) and its RPC documentation. Pi 1.7.0
-//! passed both apps' live recipes using a scripted local model. Pi 1.12.0
-//! passed them with the installed sign-in, including a sandboxed Task.
+//! passed both apps' live recipes using a scripted local model. Pi 1.11.0
+//! and 1.12.0 passed them with the installed sign-in, including a sandboxed
+//! Task.
 //! [`TESTED_VERSIONS`] is the range the daemon warns outside of. A live
 //! smoke test runs against the installed `pi` with `CONCIERGE_LIVE_PI=1`;
 //! see `tests/live.rs`. It and every other live Pi test take their model

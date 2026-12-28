@@ -211,14 +211,22 @@ projects-detach-question = „{ $folder }“ vom Projekt „{ $project }“ lös
 projects-detach-losing-none = Noch keine Aufgabe im Projekt hat ihn, und neue bekommen ihn nicht.
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = Die Aufgabe des Projekts verliert den Zugriff darauf.
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = Die { $count } Aufgaben des Projekts verlieren den Zugriff darauf.
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = Sie arbeitet gerade und behält den Ordner bis zu ihrer nächsten Nachricht.
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = Eine davon arbeitet gerade und behält ihn bis zu ihrer nächsten Nachricht.
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy } davon arbeiten gerade und behalten ihn bis zu ihrer nächsten Nachricht.
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = Keine Aufgabe im Projekt verliert den Zugriff darauf.
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = Eine der Aufgaben des Projekts verliert den Zugriff darauf.
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = { $count } der Aufgaben des Projekts verlieren den Zugriff darauf.
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = Sie arbeitet gerade und wird sofort angehalten.
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = Eine davon arbeitet gerade und wird sofort angehalten.
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = { $busy } davon arbeiten gerade und werden sofort angehalten.
 # What happens to the files.
 projects-detach-nothing-deleted = Nichts wird gelöscht: Der Ordner und seine Dateien bleiben, wo sie sind.
 

@@ -10,6 +10,10 @@ open-in-copy-path = Αντιγραφή διαδρομής
 open-in-refresh = Νέα αναζήτηση εφαρμογών
 # What the menu says when no editor, terminal or file manager was found.
 open-in-none-found = Δεν βρέθηκε επεξεργαστής, τερματικό ή διαχειριστής αρχείων
+# The menu of a Workspace on another computer the app has no SSH details for.
+open-in-no-ssh = Δεν υπάρχουν στοιχεία SSH για τον υπολογιστή του
+# The same with SSH details, and no editor here that can use them.
+open-in-no-remote-editor = Κανένας επεξεργαστής εδώ δεν το ανοίγει μέσω SSH
 # The toast after Copy path.
 open-in-copied = Η διαδρομή του χώρου εργασίας αντιγράφηκε.
 # The toast when Copy path runs for a Workspace whose folder the app hasn't heard yet.

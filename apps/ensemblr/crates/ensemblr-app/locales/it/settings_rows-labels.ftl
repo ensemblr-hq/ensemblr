@@ -263,7 +263,7 @@ settings-rows-labels-queue-exempt-patterns-description = Un pattern di comando p
 settings-rows-labels-auto-run-after-setup-description = Gli script di esecuzione dello spazio di lavoro partono al termine della configurazione.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = La diagnostica mostra anche il protocollo, i controlli non elaborati e il log.
+settings-rows-labels-developer-mode-description = La diagnostica mostra anche la versione del protocollo.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Il microfono nel campo di composizione. La voce viene trasformata in testo su questo computer.

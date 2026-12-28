@@ -90,6 +90,8 @@ async fn archiving_keeps_the_work_and_restoring_puts_it_back_unstaged() {
     fs::create_dir_all(worktree.join(".context/plans")).unwrap();
     fs::write(worktree.join(".context/plans/p.md"), "plan\n").unwrap();
     fs::write(worktree.join(".env.local"), "SECRET=mine\n").unwrap();
+    fs::write(fixture.root.join(".git/info/exclude"), "*.db\n").unwrap();
+    fs::write(worktree.join("local.db"), "rows\n").unwrap();
     let tip = git_out(&worktree, &["rev-parse", "HEAD"]);
     let snapshot = format!("refs/ensemblr/archived/{}", summary.id);
 
@@ -161,6 +163,7 @@ async fn archiving_keeps_the_work_and_restoring_puts_it_back_unstaged() {
         fs::read_to_string(worktree.join(".env.local")).unwrap(),
         "SECRET=mine\n"
     );
+    assert!(!worktree.join("local.db").exists());
     assert_eq!(
         setup_done(&daemon, summary.id).await,
         ensemblr_protocol::SetupState::Succeeded

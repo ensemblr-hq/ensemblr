@@ -39,7 +39,7 @@ pub(super) use self::code::conflict;
 use self::code::{diff_split, diff_toggles, diff_unified, diff_whole, markdown, picture};
 use self::dialogs::{
     discard, go_to_file, go_to_file_no_match, merge, merge_gitlab, merge_gitlab_queued,
-    merge_preparing,
+    merge_preparing, merge_unconnected_kaneo, merge_unconnected_linear,
 };
 use self::panels::{
     agents_working, changes, changes_empty, changes_folders, checks, files, files_empty,
@@ -183,6 +183,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-conflict", conflict),
         scene("review-merge", |c, w, cx| merge(c, w, cx, Vec::new())),
         scene("review-merge-preparing", merge_preparing),
+        scene("review-merge-issue-linear", merge_unconnected_linear),
+        scene("review-merge-issue-kaneo", merge_unconnected_kaneo),
         scene("review-merge-blocked", |c, w, cx| {
             merge(
                 c,

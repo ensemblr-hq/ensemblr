@@ -380,6 +380,11 @@ pub enum Fix {
         ways: Vec<Step>,
         /// The command for the user to copy when it fails.
         copy: String,
+        /// The host a GitLab sign-in is for, unquoted. `None` for every
+        /// other program, where no Project names a host, and from a daemon
+        /// older than this field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
 }
 

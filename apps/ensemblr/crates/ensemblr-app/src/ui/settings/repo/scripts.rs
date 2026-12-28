@@ -469,6 +469,7 @@ impl ScriptsPane {
             description.get(),
             layered_control(
                 &shown,
+                words::SCRIPT_SHARED,
                 field(command_input(input, off, cx), LIFECYCLE_WIDTH),
                 LIFECYCLE_WIDTH,
                 cx,

@@ -22,6 +22,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
+use ensemblr_core::forge::Forge;
+
 use crate::command::fixes::{RunInTerminal, StartFix, StopFix};
 use crate::model::fix_row::{Choice, HostSignIn, Plan};
 use crate::state::prefs::Prefs;
@@ -88,13 +90,15 @@ fn terminal_hosts(hosts: &[HostSignIn], key: &str, cx: &App) -> AnyElement {
                     .min_w_0()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
-                    .child(words::sign_in_host(&sign_in.host)),
+                    .child(words::sign_in_host(
+                        sign_in.host.as_deref().unwrap_or(Forge::Gitlab.name()),
+                    )),
             )
             .when(runnable, |head| {
                 head.child(
                     Button::new(SharedString::from(format!(
                         "{key}-terminal-{}",
-                        sign_in.host
+                        sign_in.command
                     )))
                     .outline()
                     .dense()
@@ -111,7 +115,7 @@ fn terminal_hosts(hosts: &[HostSignIn], key: &str, cx: &App) -> AnyElement {
                 )
             });
         v_flex().gap_1().child(head).child(command_chip(
-            SharedString::from(format!("{key}-sign-in-{}", sign_in.host)),
+            SharedString::from(format!("{key}-sign-in-{}", sign_in.command)),
             sign_in.command.clone(),
             cx,
         ))

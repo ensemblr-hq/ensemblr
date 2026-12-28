@@ -210,14 +210,22 @@ projects-detach-question = Scollegare «{ $folder }» da «{ $project }»?
 projects-detach-losing-none = Nessuna attività attuale o futura del progetto avrà accesso alla cartella.
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = L’attività del progetto perderà l’accesso alla cartella.
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = Le { $count } attività del progetto perderanno l’accesso alla cartella.
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = L’attività è in corso e conserva la cartella fino al prossimo messaggio.
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = Un’attività è in corso e conserva la cartella fino al prossimo messaggio.
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy } attività sono in corso e conservano la cartella fino al prossimo messaggio.
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = Nessuna attività del progetto perderà l’accesso alla cartella.
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = Una delle attività del progetto perderà l’accesso alla cartella.
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = { $count } delle attività del progetto perderanno l’accesso alla cartella.
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = L’attività è in corso e viene interrotta subito.
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = Un’attività è in corso e viene interrotta subito.
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = { $busy } attività sono in corso e vengono interrotte subito.
 # What happens to the files.
 projects-detach-nothing-deleted = Non viene eliminato nulla: la cartella e i suoi file restano al loro posto.
 

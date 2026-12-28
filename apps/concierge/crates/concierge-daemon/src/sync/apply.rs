@@ -68,7 +68,7 @@ pub(super) async fn ingested(
                 }
             }
         }
-        modes_changed(registry, before.as_deref(), sorted.moded).await;
+        modes_changed(registry, before.as_deref(), sorted.moded, &sorted.detached).await;
         shared.publish_projects();
     }
     if ingested.automations_changed || ingested.runs_changed {
@@ -95,8 +95,11 @@ struct Sorted {
     touched: BTreeMap<TaskId, Touch>,
     /// The Projects it changed.
     projects: BTreeSet<ProjectId>,
-    /// The Project Folders whose mode it may have changed, each once.
+    /// The Project Folders whose mode it may have changed, or that it may
+    /// have detached, each once.
     moded: Vec<(ProjectId, Folder)>,
+    /// Those among `moded` it detached, even if it attached them again.
+    detached: Vec<(ProjectId, Folder)>,
 }
 
 impl Sorted {
@@ -126,6 +129,8 @@ impl Sorted {
         sorted
     }
 
+    /// Takes note of the Project `event` is about, and of a Folder whose
+    /// mode it may have changed or that it detached.
     fn project_event(&mut self, event: &Event) {
         let Event::Project(event) = event else {
             return;
@@ -133,12 +138,16 @@ impl Sorted {
         if let Some(project) = project_of(event) {
             self.projects.insert(project);
         }
+        if let ProjectEvent::FolderDetached { project, folder } = event {
+            self.detached.push((*project, folder.clone()));
+        }
         if let ProjectEvent::FolderModeChanged {
             project, folder, ..
         }
         | ProjectEvent::FolderAttached {
             project, folder, ..
-        } = event
+        }
+        | ProjectEvent::FolderDetached { project, folder } = event
         {
             let touched = (*project, folder.clone());
             if !self.moded.contains(&touched) {
@@ -148,19 +157,22 @@ impl Sorted {
     }
 }
 
-/// Another Machine made a Project's Folder read only, or read and write
-/// again: its Tasks here stop or wait as for a change here. Only where the
-/// batch leaves each of `moded` counts, against where it was `before`.
+/// Another Machine made a Project's Folder read only or read and write again,
+/// or detached it: its Tasks here stop or wait as for a change here. Where the
+/// batch leaves each of `moded` counts, against where it was `before`, and each
+/// of `detached` counts whatever the batch leaves.
 async fn modes_changed(
     registry: &Registry,
     before: Option<&[Project]>,
     moded: Vec<(ProjectId, Folder)>,
+    detached: &[(ProjectId, Folder)],
 ) {
     if moded.is_empty() {
         return;
     }
     let after = projects_now(registry).await;
-    for (project, folder, before, after) in mode_changes(before, after.as_deref(), moded) {
+    let changes = mode_changes(before, after.as_deref(), moded, detached);
+    for (project, folder, before, after) in changes {
         registry
             .project_folder_mode_changed(project, &folder, before, after)
             .await;
@@ -184,20 +196,24 @@ pub(super) async fn projects_now(registry: &Registry) -> Option<Vec<Project>> {
     }
 }
 
-/// A Project's Folder whose mode a batch changed: the Project, the Folder,
+/// A Project's Folder a batch changed: the Project, the Folder,
 /// its mode before and its mode after.
-type ModeChange = (ProjectId, Folder, FolderMode, FolderMode);
+type ModeChange = (ProjectId, Folder, FolderMode, Option<FolderMode>);
 
-/// The Folders among `touched` whose mode differs between `before` and
-/// `after`, the Projects before and after a batch. A Folder its Project
-/// didn't have on both sides was attached or detached, which isn't a change
-/// of mode. Without `before`, a Folder counts as having been read and
-/// write, so a read-only one still stops a turn. An unreadable `after`
-/// narrows every touched Folder to read only.
+/// The Folders among `touched` whose mode differs between `before` and `after`,
+/// the Projects before and after a batch. One its Project didn't have `before`
+/// was attached, which changes nothing; one it no longer has `after` was
+/// detached, and gets no mode there. Without `before`, a Folder counts as
+/// having been read and write, so a read-only one still stops a turn. An
+/// unreadable `after` narrows every touched Folder to read only.
+///
+/// One in `detached` that is there again `after` is detached first all the
+/// same: the detach forgot every Machine's place for it (ADR 0076).
 fn mode_changes(
     before: Option<&[Project]>,
     after: Option<&[Project]>,
     touched: Vec<(ProjectId, Folder)>,
+    detached: &[(ProjectId, Folder)],
 ) -> Vec<ModeChange> {
     touched
         .into_iter()
@@ -210,10 +226,16 @@ fn mode_changes(
                 None => FolderMode::ReadAndWrite,
             };
             let is = match after {
-                Some(after) => mode_in(after, project, &folder)?,
-                None => FolderMode::ReadOnly,
+                Some(after) => mode_in(after, project, &folder),
+                None => Some(FolderMode::ReadOnly),
             };
-            (was != is).then_some((project, folder, was, is))
+            Some((project, folder, was, is))
+        })
+        .flat_map(|(project, folder, was, is)| {
+            let again = is.is_some() && detached.contains(&(project, folder.clone()));
+            let gone = again.then(|| (project, folder.clone(), was, None));
+            let changed = (is != Some(was)).then_some((project, folder, was, is));
+            gone.into_iter().chain(changed)
         })
         .collect()
 }
@@ -367,6 +389,8 @@ mod tests {
         )
     }
 
+    /// Photos went read only and back; Notes was attached again read only by
+    /// another Machine; Taxes is new.
     #[test]
     fn a_batch_changes_a_folders_mode_only_where_it_leaves_it_against_where_it_was() {
         let photos = Folder::new("/home/me/Photos").unwrap();
@@ -376,8 +400,6 @@ mod tests {
             (&photos, FolderMode::ReadAndWrite),
             (&notes, FolderMode::ReadAndWrite),
         ])];
-        // Photos went read only and back; Notes was attached again read only
-        // by another Machine; Taxes is new.
         let taxes = Folder::new("/home/me/Taxes").unwrap();
         let after = [album(&[
             (&photos, FolderMode::ReadAndWrite),
@@ -386,14 +408,32 @@ mod tests {
         ])];
         let touched = vec![(id, photos), (id, notes.clone()), (id, taxes)];
 
-        let changes = mode_changes(Some(&before), Some(&after), touched.clone());
-        let unknown = mode_changes(None, Some(&after), touched);
+        let changes = mode_changes(Some(&before), Some(&after), touched.clone(), &[]);
+        let unknown = mode_changes(None, Some(&after), touched, &[]);
 
         assert_eq!(
             changes,
-            [(id, notes, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+            [(
+                id,
+                notes,
+                FolderMode::ReadAndWrite,
+                Some(FolderMode::ReadOnly)
+            )]
         );
         assert_eq!(unknown.len(), 2, "{unknown:?}");
+    }
+
+    #[test]
+    fn a_folder_a_project_no_longer_has_was_detached() {
+        let photos = Folder::new("/home/me/Photos").unwrap();
+        let before = [album(&[(&photos, FolderMode::ReadOnly)])];
+        let after = [album(&[])];
+        let id = before[0].id();
+
+        assert_eq!(
+            mode_changes(Some(&before), Some(&after), vec![(id, photos.clone())], &[]),
+            [(id, photos, FolderMode::ReadOnly, None)]
+        );
     }
 
     #[test]
@@ -402,8 +442,13 @@ mod tests {
         let project = album(&[(&folder, FolderMode::ReadAndWrite)]);
         let id = project.id();
         assert_eq!(
-            mode_changes(Some(&[project]), None, vec![(id, folder.clone())]),
-            [(id, folder, FolderMode::ReadAndWrite, FolderMode::ReadOnly)]
+            mode_changes(Some(&[project]), None, vec![(id, folder.clone())], &[]),
+            [(
+                id,
+                folder,
+                FolderMode::ReadAndWrite,
+                Some(FolderMode::ReadOnly)
+            )]
         );
     }
 

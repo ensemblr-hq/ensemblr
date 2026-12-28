@@ -24,11 +24,13 @@ use crate::shared::Shared;
 struct Counting(AtomicUsize);
 
 impl LinkedIssueCloser for Counting {
+    /// Counts the call and returns a closed issue, whatever `_shared` and
+    /// `_issue` are.
     fn complete<'a>(&'a self, _shared: &'a Arc<Shared>, _issue: &'a LinkedIssue) -> Closing<'a> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Box::pin(async {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            IssueCloseOut::Closed
+            Ok(IssueCloseOut::Closed)
         })
     }
 }
@@ -79,6 +81,7 @@ async fn the_close_out_runs_once_under_two_merges_and_a_monitor_observation() {
                 MergeOutcome::Merged {
                     number: NUMBER,
                     issue: IssueCloseOut::Closed,
+                    unconnected: None,
                     base: LocalBaseSync::FastForwarded,
                     archived: false,
                 }

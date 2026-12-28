@@ -23,7 +23,7 @@ use ensemblr_protocol::{
 use serde_json::json;
 
 /// Returns a fully seeded REST fake with a single organization, project and open issue.
-async fn fake() -> FakeKaneo {
+pub(crate) async fn fake() -> FakeKaneo {
     let fake = FakeKaneo::start().await.unwrap();
     fake.sign_in_to(json!({"id":"user","name":"User","email":"user@example.test","image":null,"role":null,"managedProfileFields":[]}));
     fake.seed(ensemblr_kaneo::model::Organization {
@@ -85,7 +85,7 @@ async fn connect_as(
     }
 }
 /// Connects `fake` through the public integration request on `shared`, returning the local identity.
-async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
+pub(crate) async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
     connect_as(shared, fake, KaneoCredentialKind::ApiKey).await
 }
 /// Connects `fake` on `shared` with a browser session token that expires in an
@@ -198,12 +198,12 @@ async fn kaneo_account_contract() {
     };
     assert_eq!(
         implementation.close_out(shared, &linked).await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(
         implementation.close_out(shared, &linked).await,
-        IssueCloseOut::AlreadyDone
+        Ok(IssueCloseOut::AlreadyDone)
     );
     assert!(
         fake.requests()
@@ -238,6 +238,79 @@ async fn priorities_follow_the_common_scale() {
         assert_eq!(detail.wire.unwrap().issue.priority, expected);
     }
 }
+/// Verifies an account whose server failed the spec check fails a close-out,
+/// with no notice that it is missing.
+#[tokio::test]
+async fn a_close_out_on_a_server_that_failed_the_spec_check_fails_and_reports_no_missing_account() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    fake.drop_operation("GET", "/task/{id}");
+    assert!(sync::refresh(shared, account, true).await.is_err());
+    let mut received = crate::integrations::linear::tests::follow(shared);
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        Ok(IssueCloseOut::Failed)
+    );
+    assert!(
+        !crate::integrations::linear::tests::notices(&mut received)
+            .iter()
+            .any(|notice| matches!(
+                notice,
+                ensemblr_protocol::IntegrationsNotice::KaneoCloseOutSkipped { .. }
+            ))
+    );
+}
+
+/// Verifies accounts that can't be read fail a close-out, with no notice
+/// that one is missing.
+#[tokio::test]
+async fn a_close_out_that_cant_read_the_accounts_fails_and_reports_no_missing_account() {
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    connect(shared, &fake).await;
+    shared
+        .state
+        .store()
+        .local(|sql| Ok(sql.execute_batch("UPDATE kaneo_accounts SET info = 'broken'")?))
+        .unwrap();
+    let mut received = crate::integrations::linear::tests::follow(shared);
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        Ok(IssueCloseOut::Failed)
+    );
+    assert!(
+        !crate::integrations::linear::tests::notices(&mut received)
+            .iter()
+            .any(|notice| matches!(
+                notice,
+                ensemblr_protocol::IntegrationsNotice::KaneoCloseOutSkipped { .. }
+            ))
+    );
+}
+
 /// Verifies spec rejection installs no account and later full sync rechecks the contract.
 #[tokio::test]
 async fn spec_is_checked_on_connect_and_full_sync() {
@@ -643,7 +716,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
     };
     assert_eq!(
         Implementation.close_out(shared, &linked).await,
-        IssueCloseOut::Failed
+        Err(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
     );
     assert!(
         crate::integrations::linear::tests::notices(&mut received)
@@ -861,4 +934,85 @@ async fn a_kaneo_issue_is_ready_by_its_own_status_in_whatever_project_it_is() {
     assert_eq!(ready("org", "archived").await, Some(false));
     fake.set("/task/issue", task("unread", "ready"));
     assert_eq!(ready("org", "ready").await, None);
+}
+
+#[tokio::test]
+async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let (first, second) = (fake().await, fake().await);
+    connect(shared, &first).await;
+    connect(shared, &second).await;
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(Implementation.accounts(shared).len(), 2);
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        Err(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
+    );
+}
+
+#[tokio::test]
+async fn a_column_is_closed_and_skipped_by_being_final_and_never_by_its_name() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let fake = fake().await;
+    let column = |id: &str, name: &str, is_final: bool| {
+        json!({"id":id,"projectId":"project","name":name,"slug":id,"position":0,
+            "isFinal":is_final,"createdAt":"x","updatedAt":"x"})
+    };
+    fake.set(
+        "/column/project",
+        json!([
+            column("done", "Done", false),
+            column("shipped", "Shipped", true)
+        ]),
+    );
+    fake.set(
+        "/task/issue",
+        json!({"id":"issue","projectId":"project","number":1,"title":"Fix the bug",
+            "status":"done","priority":"high","createdAt":"2026-01-01"}),
+    );
+    let account = connect(shared, &fake).await;
+
+    let request = R::IssueMetadata {
+        account: Some(account.into()),
+        force: true,
+    };
+    let answer = crate::integrations::handle(shared, request).await.unwrap();
+    let Response::Integrations(IntegrationsResponse::IssueMetadata { metadata }) = answer else {
+        panic!("expected the metadata")
+    };
+    let closed: Vec<(&str, bool)> = metadata.containers[0]
+        .states
+        .iter()
+        .map(|state| (state.name.as_str(), state.closed))
+        .collect();
+    assert_eq!(closed, [("Done", false), ("Shipped", true)]);
+
+    let links = crate::integrations::links::Links {
+        kaneo: Some(vec![crate::integrations::links::tests::container(
+            "project",
+        )]),
+        ..Default::default()
+    };
+    let ask = crate::integrations::trackers::ready::Ask {
+        marker: "Done",
+        links: &links,
+    };
+    let found = ready::ready(shared, &ask).await;
+    let picked: Vec<&str> = found
+        .issues
+        .iter()
+        .map(|issue| issue.identifier.as_str())
+        .collect();
+    assert_eq!(picked, ["KAN-1"]);
 }

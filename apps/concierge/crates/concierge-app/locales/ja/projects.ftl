@@ -205,14 +205,22 @@ projects-detach-question = 「{ $project }」から「{ $folder }」を外しま
 projects-detach-losing-none = プロジェクト内のタスクにはまだ渡されておらず、新しいタスクにも渡されなくなります。
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = プロジェクトのタスクは、これにアクセスできなくなります。
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = プロジェクトの{ $count }件のタスクは、これにアクセスできなくなります。
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 作業中のため、次のメッセージまではフォルダを使い続けます。
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = 1 件が作業中で、次のメッセージまでは使い続けます。
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy }件が作業中で、次のメッセージまでは使い続けます。
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = プロジェクトのどのタスクも、アクセスは失われません。
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = プロジェクトのタスクのうち1件は、これにアクセスできなくなります。
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = プロジェクトのタスクのうち{ $count }件は、これにアクセスできなくなります。
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = 作業中のため、すぐに停止します。
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = 1 件が作業中で、すぐに停止します。
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = { $busy }件が作業中で、すぐに停止します。
 # What happens to the files.
 projects-detach-nothing-deleted = 何も削除されません。フォルダとファイルはそのまま残ります。
 

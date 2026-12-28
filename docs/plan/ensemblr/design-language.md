@@ -12,7 +12,7 @@ says, §3.7 and §6 say so and why.
 
 Sources: ADRs 0063, 0108, 0115, 0116; phase files 07, 08, 15 (09 for the mono font);
 `apps/ensemblr/GLOSSARY.md`; `docs/gpui.md`; the look both apps share in `crates/ensemblr-ui/src/`
-(`window_frame.rs`, `window_frame/stacked.rs`, `background_blur.rs`, `theme.rs`, `theme.json`,
+(`window_frame.rs`, `background_blur.rs`, `theme.rs`, `theme.json`,
 `parts.rs`; from phase 7 also `title_bar.rs` and `chrome.rs`); Concierge's
 `apps/concierge/crates/concierge-app/src/ui/main_window.rs`, `ui/main_window/title_bar.rs` and
 `ui/composer.rs`; 0.2's `ux-conventions.md` and `docs/guide/04-08, 11, 13` for behaviour only
@@ -128,9 +128,8 @@ The mechanism is Concierge's, shared rather than copied (§6 Q1):
 - **macOS.** The window server blurs behind the whole transparent window through
   `CGSSetWindowBackgroundBlurRadius` at radius 40, as Concierge does (ADR 0063): GPUI's `Blurred`
   background (`NSVisualEffectView` vibrancy) draws no blur on macOS 27. With Reduce transparency on,
-  `available` is false and the chrome paints opaque. Metal adds alpha instead of compositing it, so
-  the panel over the chrome goes through `over_chrome`; a light panel on light chrome has no thinner
-  fill and stays opaque on macOS, exactly as in Concierge.
+  `available` is false and the chrome paints opaque. Metal composites alpha as
+  Linux's renderer does, so the content panel takes the same fill on both.
 
 **Where text sits on blurred material, and why it stays readable.** Worst cases computed with the
 backdrop a uniform black, white or mid-grey window (the blur averages detail but cannot lighten a
@@ -602,7 +601,7 @@ missing stats are a dash; every swatch is the mark itself.
 ## 6. Open questions, with recommended defaults
 
 1. **Share Concierge's chrome code, don't copy it.** Settled in phase 7 (its Q1): `window_frame`,
-   `background_blur`, `over_chrome` and the dialog dim were already in `ensemblr-ui`; phase 7 adds
+   `background_blur` and the dialog dim were already in `ensemblr-ui`; phase 7 adds
    the title band (`title_bar.rs`) and the content panel and raised controls (`chrome.rs`) there,
    and Concierge draws through them with the same pixels. `ensemblr-desktop` holds only the tray,
    open at login and the single instance.

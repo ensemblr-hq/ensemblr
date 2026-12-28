@@ -20,7 +20,7 @@ The row under the Composer shows the Task's Access level and Approval mode, then
 
 ![The menu over the Composer with Access Level, Approval Mode and Grants](images/tasks-reach-menu.png)
 
-Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one.
+Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one. If a detach takes a Folder away from a working Task, the agent stops at once, and the history offers **Continue**.
 
 ![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
 
@@ -249,7 +249,7 @@ If the Task you have open is deleted, its view says "This Task was deleted" and 
 
 ## The Task header
 
-Some changes give a Task more: a higher Access level, a Grant, a Connector that asks less, a move into a Project, or a Folder made Read and write again. Made while a turn is running, such a change waits for the turn to end, and a line under the header says so, for example "Switches to Full access when this turn ends." The opposite change stops the agent at once, and the history offers **Continue**. A Folder you attach or detach counts from your next message, and a turn already running keeps the Folders it had.
+Some changes give a Task more: a higher Access level, a Grant, a Connector that asks less, a move into a Project, or a Folder made Read and write again. Made while a turn is running, such a change waits for the turn to end, and a line under the header says so, for example "Switches to Full access when this turn ends." The opposite change stops the agent at once, and the history offers **Continue**. A Folder you attach counts from your next message, and a turn already running goes on without it. Detaching a Folder from a working Task stops the agent at once, unless the Task still has it another way or is at Sandboxed.
 
 ![A line under the header saying the Task switches to Full access when this turn ends](images/tasks-waiting-line.png)
 

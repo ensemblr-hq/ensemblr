@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = { $key } 在多个 Linear 组织中代表团队，�
 pickup-skip-project-ambiguous = { $key } 在多个 Kaneo 组织中代表项目，因此已跳过。请从列表中选择正确的项目。
 pickup-forge-unknown = 无法识别该仓库的代码托管平台。如果只使用 Linear 或 Kaneo，请设置 git.forge = "none"。
 pickup-skip-unknown-link = 已连接的 { $tracker } 账户中没有 { $name }，因此不会从中接手事项。
-pickup-skip-unknown-marker = 不存在名为 { $marker } 的状态或标签（{ $trackers }），因此没有就绪的事项。
+pickup-skip-unknown-marker = 不存在名为 { $marker } 的标签或未关闭状态（{ $trackers }），因此没有就绪的事项。
 
 pickup-form-add-title = 添加事项自动接手
 # $name is the pickup.
@@ -130,7 +130,7 @@ pickup-choices-no-team = 请先指定团队。
 pickup-choices-no-project = 请先指定项目。
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = 不自动接手 { $tracker } 事项：在“{ settings-pane-issues }”中未选择任何内容。
-pickup-choices-no-status = { $tracker } 中没有此名称的状态。
+pickup-choices-no-status = { $tracker } 中没有此名称的未关闭状态。
 pickup-choices-no-label = { $tracker } 中没有此名称的标签。
 # $teams is a list of team or project keys.
 pickup-choices-partly = 并非所有团队都有：{ $teams } 中缺少此项。

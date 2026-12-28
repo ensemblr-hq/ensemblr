@@ -7,7 +7,8 @@
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{
-    Check, CheckId, Fact, Fix, FixKind, FixRun, Program, Step, Way, harness_sign_in_ways,
+    Check, CheckId, CheckState, Fact, Fix, FixKind, FixRun, Program, Step, Way,
+    harness_sign_in_ways,
 };
 
 use crate::strings::fixes as words;
@@ -31,8 +32,8 @@ pub(crate) struct Choice {
 /// to run in a terminal (ADR 0242).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HostSignIn {
-    /// The host, such as `gitlab.com`.
-    pub(crate) host: String,
+    /// The host, such as `gitlab.com`; `None` where no Project names one.
+    pub(crate) host: Option<String>,
     /// The command that signs in to it, to type in a terminal or copy.
     pub(crate) command: String,
 }
@@ -79,15 +80,8 @@ fn is_for(check: CheckId, run: &FixRun) -> bool {
     }
 }
 
-/// The host a `glab auth login --hostname <host>` command signs in to.
-fn host_of(command: &str) -> Option<&str> {
-    let mut words = command.split_whitespace();
-    words.find(|word| *word == "--hostname")?;
-    words.next()
-}
-
-/// The hosts `check` offers a terminal sign-in for, one per Sign-in whose
-/// way is a [`Way::Terminal`]: empty for any other check.
+/// The terminal sign-ins `check` offers, one per Sign-in whose way is a
+/// [`Way::Terminal`], in the daemon's order: empty for any other check.
 pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
     check
         .fixes
@@ -97,12 +91,32 @@ pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
                 program: Program::Glab,
                 ways,
                 copy,
-            } if ways.iter().any(|step| step.way == Way::Terminal) => {
-                host_of(copy).map(|host| HostSignIn {
-                    host: host.to_owned(),
-                    command: copy.clone(),
-                })
-            }
+                host,
+            } if ways.iter().any(|step| step.way == Way::Terminal) => Some(HostSignIn {
+                host: host.clone(),
+                command: copy.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The commands `check`'s row shows for the user to run themselves, where no
+/// button or terminal row of its own stands in for them: one per fix that has
+/// one, a GitLab check's one per host. They stay while the check runs again,
+/// and a check that passed or was never run has none. Returns them in the
+/// daemon's order.
+pub(crate) fn commands(check: &Check) -> Vec<&str> {
+    if matches!(check.state, CheckState::Passed | CheckState::Pending) {
+        return Vec::new();
+    }
+    check
+        .fixes
+        .iter()
+        .filter_map(|fix| match fix {
+            Fix::Copy { command }
+            | Fix::Install { copy: command, .. }
+            | Fix::SignIn { copy: command, .. } => Some(command.as_str()),
             _ => None,
         })
         .collect()
@@ -120,6 +134,7 @@ fn offered(check: &Check) -> Option<(Program, FixKind, &[Step], &str)> {
             program,
             ways,
             copy,
+            ..
         } => Some((*program, FixKind::SignIn, ways.as_slice(), copy.as_str())),
         _ => None,
     })
@@ -215,7 +230,7 @@ pub(crate) fn account(check: &Check) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::setup::{CheckState, Role, RunState};
+    use ensemblr_core::setup::{Role, RunState};
 
     use super::testing::{run, step};
     use super::*;
@@ -324,13 +339,13 @@ mod tests {
             CheckId::GlabSignedIn,
             state(hosts),
             Role::Optional,
-            hosts.iter().map(|host| glab_sign_in(host)).collect(),
+            hosts.iter().map(|host| glab_sign_in(Some(host))).collect(),
         )
     }
 
     #[test]
     fn glab_signed_out_offers_one_terminal_sign_in_per_host() {
-        let check = glab_signed_out(&["gitlab.com", "git.acme.dev"]);
+        let check = glab_signed_out(&["gitlab.com", "git.acme.dev:8443"]);
 
         let Plan::Terminal { hosts } = plan(&check, &[], true) else {
             panic!("a signed-out glab offers terminal sign-ins");
@@ -340,12 +355,12 @@ mod tests {
             hosts,
             [
                 HostSignIn {
-                    host: "gitlab.com".to_owned(),
-                    command: "glab auth login --hostname gitlab.com --web".to_owned(),
+                    host: Some("gitlab.com".to_owned()),
+                    command: "glab auth login --hostname 'gitlab.com'".to_owned(),
                 },
                 HostSignIn {
-                    host: "git.acme.dev".to_owned(),
-                    command: "glab auth login --hostname git.acme.dev --web".to_owned(),
+                    host: Some("git.acme.dev:8443".to_owned()),
+                    command: "glab auth login --hostname 'git.acme.dev:8443'".to_owned(),
                 },
             ]
         );
@@ -359,20 +374,43 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_without_a_hostname_offers_no_terminal_row() {
-        let fix = Fix::SignIn {
-            program: Program::Glab,
-            ways: vec![step(Way::Terminal, "glab auth login", "glab")],
-            copy: "glab auth login".to_owned(),
-        };
+    fn another_environment_shows_every_hosts_command_and_keeps_them_while_checking() {
+        let mut check = glab_signed_out(&["gitlab.com", "git.acme.dev:8443"]);
+        for state in [check.state.clone(), CheckState::Running] {
+            check.state = state;
+
+            assert_eq!(plan(&check, &[], false), Plan::Taken);
+            assert_eq!(
+                commands(&check),
+                [
+                    "glab auth login --hostname 'gitlab.com'",
+                    "glab auth login --hostname 'git.acme.dev:8443'",
+                ]
+            );
+        }
+        check.state = CheckState::Passed;
+        assert_eq!(commands(&check), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_sign_in_with_no_host_still_offers_its_terminal_row() {
         let check = check(
             CheckId::GlabSignedIn,
-            CheckState::Pending,
+            CheckState::Running,
             Role::Optional,
-            vec![fix],
+            vec![testing::glab_sign_in(None)],
         );
 
-        assert_eq!(terminal_hosts(&check), Vec::new());
+        let Plan::Terminal { hosts } = plan(&check, &[], true) else {
+            panic!("a sign-in with no host runs in a terminal too");
+        };
+        assert_eq!(
+            hosts,
+            [HostSignIn {
+                host: None,
+                command: "glab auth login".to_owned(),
+            }]
+        );
     }
 
     #[test]

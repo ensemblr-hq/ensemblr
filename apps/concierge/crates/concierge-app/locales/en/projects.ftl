@@ -207,14 +207,22 @@ projects-detach-question = Detach “{ $folder }” from “{ $project }”?
 projects-detach-losing-none = No Task in the Project has it yet, and new ones won't get it.
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = The Project's Task loses access to it.
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = The Project's { $count } Tasks lose access to it.
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = It's working now and keeps the Folder until its next message.
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = One of them is working now and keeps it until its next message.
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = { $busy } of them are working now and keep it until their next message.
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = No Task in the Project loses access to it.
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = One of the Project's Tasks loses access to it.
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = { $count } of the Project's Tasks lose access to it.
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = It's working now and stops at once.
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = One of them is working now and stops at once.
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = { $busy } of them are working now and stop at once.
 # What happens to the files.
 projects-detach-nothing-deleted = Nothing is deleted: the folder and its files stay where they are.
 

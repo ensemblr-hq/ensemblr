@@ -41,7 +41,7 @@ child-worktrees-mark-merged = Έγινε merge στο βασικό
 child-worktrees-mark-discarded = Απορρίφθηκε
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = Οι συνεδρίες του κλείνουν και το worktree του αφαιρείται. Η εργασία παραμένει στο git ως αναφορά στιγμιότυπου, γι' αυτό δεν χάνεται τίποτα.
+child-worktrees-discard-body = Οι συνεδρίες του κλείνουν και το worktree του αφαιρείται. Η εργασία παραμένει στο git ως αναφορά στιγμιότυπου. Τα αρχεία που αγνοεί το git δεν περιλαμβάνονται και διαγράφονται.
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Νέα συνομιλία σε θυγατρικό worktree

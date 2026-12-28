@@ -2,6 +2,8 @@
 
 Amended by ADR 0090: `ProjectMemory` lists the Memory the daemon keeps for every Harness, and the Memory tab opens and deletes its files. The text below is kept as the record of the earlier decision.
 
+Amended by ADR 0297: detaching a Project's Folder stops a working Task at once. The text below is kept as the record of the earlier decision.
+
 Projects had no screen of their own. The sidebar row folded open to show the Project's Tasks, and its menu held Rename, Instructions, Connectors…, Attach Folder and Delete…. Nothing in the app could detach a Project Folder, list the Outputs of a whole Project, list a Project's Automations, or show its Memory (THE-294).
 
 ## Decision

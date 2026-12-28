@@ -160,12 +160,12 @@ One marker serves every tracker the repository uses. Case and surrounding spaces
 
 | Tracker | `issues` names | Details |
 | --- | --- | --- |
-| Linear | a workflow status | Never one that is completed or canceled. |
+| Linear | a workflow status | Never one that is completed, canceled or duplicate. |
 | Kaneo | a column, by name or slug | Never a final column or an archived task. `planned` means tasks on no column yet. |
 | GitHub | a label | Open issues of the repository, read with `gh`. |
 | GitLab | a label | Open issues of the project, read with `glab`. |
 
-Assigned issues are picked up too. If no searched tracker has the marker and no issue was found, the run says there is no status or label of that name.
+Assigned issues are picked up too. If no searched tracker has the marker and no issue was found, the run says there is no label or open status of that name.
 
 ### Which issues it takes
 
@@ -199,7 +199,7 @@ One block can triage an issue and another can build it. The other block must hav
 
 ### When a pickup's Workspace is archived
 
-About 30 seconds after a Session is done, its pickup reads the trackers once more, without starting an agent. The row then says **checked for archive**. If none of the Workspace's issues is still marked ready for that pickup, Ensemblr archives the Workspace. Handed on, parked and closed all count as no longer marked. A batch with one issue still marked stays whole.
+About 30 seconds after a Session is done, its pickup reads the trackers once more, without starting an agent. The row then says **checked for archive**. If none of the Workspace's issues is still marked ready for that pickup, Ensemblr archives the Workspace, which deletes the files git ignores, except `.context/` and those that **Files to copy** covers. Handed on, parked and closed all count as no longer marked. A batch with one issue still marked stays whole.
 
 The Workspace stays if:
 
@@ -219,7 +219,7 @@ The block also has to be on and unchanged, on the Machine that runs automations.
 
 ![The Add an issue pickup dialog](images/automations-add-pickup.png)
 
-The dialog asks for a **Name** (only when adding), the **Ready status**, **Ready label** or **Ready status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **Take ready issues together**.
+The dialog asks for a **Name** (only when adding), the **Ready status**, **Ready label** or **Ready status or label** with a **Choose** menu, the **Prompt**, **Every** (starts at `15m`), **At most** and **Take ready issues together**. **Choose** lists open statuses only: no completed, canceled or duplicate Linear status and no final Kaneo column. Labels are listed as before. A saved marker that names a closed status keeps its text, and a line under the field says so, as in **Linear has no open status with this name.**
 
 ![The Edit dialog of a pickup with Take ready issues together on](images/automations-edit-pickup.png)
 

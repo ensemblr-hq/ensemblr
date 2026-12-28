@@ -47,7 +47,7 @@ sidebar-rename-note = A branch this Workspace made follows the new name.
 # The archive dialog's title.
 sidebar-archive-title = Archive { $name }?
 # Its body.
-sidebar-archive-body = Its worktree is removed; History keeps its work to restore.
+sidebar-archive-body = Its worktree is removed; History keeps its work to restore. Files git ignores are deleted, except .context and those that Files to copy covers.
 # Its button.
 sidebar-archive = Archive
 # The delete dialog's title.

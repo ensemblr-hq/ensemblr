@@ -97,6 +97,9 @@ pub(super) fn forge_row(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
     )
 }
 
+/// The command the fixtures run before a Workspace is archived.
+const ARCHIVE_SCRIPT: &str = "just clean";
+
 /// The Git pane.
 fn git(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     pane(Pane::RepoGit, Merge::Idle, chrome, window, cx)
@@ -319,7 +322,11 @@ pub(super) fn checkout() -> RepoSettingsView {
             vec![layer(Committed, json!(SETUP_SCRIPT))],
             None,
         ),
-        key(RepoKey::ArchiveScript, Vec::new(), None),
+        key(
+            RepoKey::ArchiveScript,
+            vec![layer(Committed, json!(ARCHIVE_SCRIPT))],
+            None,
+        ),
         key(RepoKey::RunMode, Vec::new(), Some(json!("concurrent"))),
         key(RepoKey::AutoRunAfterSetup, Vec::new(), Some(json!(false))),
         RepoKeyView {
@@ -352,6 +359,7 @@ pub(super) fn checkout() -> RepoSettingsView {
         keys,
         scripts: Scripts {
             setup: Some(SETUP_SCRIPT.to_owned()),
+            archive: Some(ARCHIVE_SCRIPT.to_owned()),
             ..parsed.settings.scripts
         },
         infisical: parsed.settings.infisical,

@@ -306,12 +306,12 @@ impl Index {
         true
     }
 
-    /// The paths matching `query`, best first, at most `limit`, and how far
-    /// the index is.
-    fn search(&self, query: &str, limit: usize) -> (Vec<FileMatch>, IndexState) {
+    /// The paths matching `query`, best first, at most `limit`, folders among
+    /// them when `folders` says so, and how far the index is.
+    fn search(&self, query: &str, limit: usize, folders: bool) -> (Vec<FileMatch>, IndexState) {
         let inner = lock(&self.inner);
         (
-            inner.tree.search(query, limit),
+            inner.tree.search(query, limit, folders),
             inner.tree.state(inner.walking),
         )
     }
@@ -326,9 +326,9 @@ pub(crate) fn warm(shared: &Arc<Shared>, workspace: WorkspaceId) {
     }
 }
 
-/// `workspace`'s files and folders matching `query`, best first, at most
-/// `limit`, and how far its index is. An empty query answers the top of
-/// the tree.
+/// `workspace`'s files matching `query`, and its folders when `folders` says
+/// so, best first, at most `limit`, and how far its index is. An empty query
+/// answers the top of the tree.
 ///
 /// # Errors
 ///
@@ -338,6 +338,7 @@ pub(crate) async fn search(
     workspace: WorkspaceId,
     query: &str,
     limit: u16,
+    folders: bool,
 ) -> Result<(Vec<FileMatch>, IndexState), Failure> {
     let root = crate::workspaces::live_worktree(shared, workspace)?;
     let query = query.to_owned();
@@ -350,7 +351,7 @@ pub(crate) async fn search(
             walked.fill(0);
             Arc::new(walked)
         });
-        index.search(&query, limit)
+        index.search(&query, limit, folders)
     })
     .await
     .map_err(|error| crate::workspaces::internal(&error))
@@ -373,7 +374,7 @@ mod tests {
     /// The paths `index` holds, as an empty search lists them.
     fn names(index: &Index) -> Vec<PathBuf> {
         index
-            .search("", 100)
+            .search("", 100, true)
             .0
             .into_iter()
             .map(|found| found.path)
@@ -383,7 +384,7 @@ mod tests {
     /// Waits until `index`'s walk ended.
     async fn ready(index: &Index) {
         let built = tokio::time::timeout(crate::PATIENCE, async {
-            while index.search("", 1).1 != IndexState::Ready {
+            while index.search("", 1, true).1 != IndexState::Ready {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
@@ -486,7 +487,7 @@ mod tests {
         fs::write(root.join("src/lib.rs"), "").unwrap();
         let index = Index::new(root.clone(), 100);
         index.fill(0);
-        assert_eq!(index.search("", 10).1, IndexState::Ready);
+        assert_eq!(index.search("", 10, true).1, IndexState::Ready);
         assert_eq!(
             names(&index),
             [PathBuf::from("src"), PathBuf::from("src/lib.rs")]
@@ -584,7 +585,7 @@ mod tests {
         }
         let index = Index::new(temp.path().to_owned(), 3);
         index.fill(0);
-        let (found, state) = index.search("", 10);
+        let (found, state) = index.search("", 10, true);
         assert_eq!(found.len(), 3);
         assert_eq!(state, IndexState::Capped { cap: 3 });
     }

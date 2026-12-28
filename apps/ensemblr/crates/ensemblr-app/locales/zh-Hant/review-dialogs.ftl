@@ -164,8 +164,14 @@ review-dialogs-issue-closed = 相關議題已關閉。
 # A sentence in the post-merge toast: the linked issue was already done.
 review-dialogs-issue-already-done = 相關議題已完成。
 
-# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
-review-dialogs-issue-deferred = 連線至 Linear 後會關閉相關議題。
+# A sentence in the post-merge toast: the issue stayed open, with no reason on record (an old merge).
+review-dialogs-issue-deferred = 相關議題仍維持開啟。
+
+# A sentence in the post-merge toast: the Linear issue stayed open because its account isn't connected.
+review-dialogs-issue-unconnected-linear = 相關的 Linear 議題仍維持開啟：沒有為它連線的 Linear 帳號。
+
+# A sentence in the post-merge toast: the Kaneo issue stayed open because no account, or more than one, matches it.
+review-dialogs-issue-unconnected-kaneo = 相關的 Kaneo 議題仍維持開啟：沒有唯一符合的已連線 Kaneo 帳號。
 
 # A sentence in the post-merge toast: the issue couldn't be closed.
 review-dialogs-issue-failed = 無法關閉相關議題。請查看 Ensemblr 的記錄。

@@ -48,7 +48,7 @@ sidebar-rename-note = Une branche créée par cet espace de travail suit le nouv
 # The archive dialog's title.
 sidebar-archive-title = Archiver { $name } ?
 # Its body.
-sidebar-archive-body = Son worktree est supprimé ; l'historique conserve son travail pour le restaurer.
+sidebar-archive-body = Son worktree est supprimé ; l'historique conserve son travail pour le restaurer. Les fichiers ignorés par git sont supprimés, sauf .context et ceux que couvre « Fichiers à copier ».
 # Its button.
 sidebar-archive = Archiver
 # The delete dialog's title.

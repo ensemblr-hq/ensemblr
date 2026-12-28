@@ -193,14 +193,22 @@ projects-detach-question = 要從「{ $project }」卸下「{ $folder }」嗎？
 projects-detach-losing-none = 此專案目前沒有任務可存取此資料夾，新任務也無法存取。
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = 此專案的任務將失去資料夾的存取權。
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = 此專案的 { $count } 個任務將失去資料夾的存取權。
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = 任務正在進行，可繼續存取資料夾，直到收到下一則訊息。
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = 其中一個任務正在進行，可繼續存取資料夾，直到收到下一則訊息。
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = 其中 { $busy } 個任務正在進行，可繼續存取資料夾，直到收到各自的下一則訊息。
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = 此專案沒有任務會失去資料夾的存取權。
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = 此專案有一個任務將失去資料夾的存取權。
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = 此專案有 { $count } 個任務將失去資料夾的存取權。
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = 任務正在進行，將立即停止。
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = 其中一個任務正在進行，將立即停止。
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = 其中 { $busy } 個任務正在進行，將立即停止。
 # What happens to the files.
 projects-detach-nothing-deleted = 資料夾和檔案都會保留在原處。
 

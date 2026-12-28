@@ -74,6 +74,7 @@ use crate::options;
 use crate::registry::{Shared, unknown_task};
 use crate::sync::turns::Lease;
 use crate::task::Sandboxed;
+use crate::task::launch::Given;
 use crate::task::record::Senders;
 use answers::Answers;
 use begin::{Preparing, next_prepared};
@@ -248,6 +249,7 @@ fn prepare_actor(
         computer_use: None,
         failed_servers: Vec::new(),
         connectors,
+        folders: Vec::new(),
         mcp_status: McpStatus::default(),
         stale: Stale::default(),
         waiting_told: Vec::new(),
@@ -325,6 +327,8 @@ struct Started {
     notices: Vec<String>,
     /// What it was started with for its Connectors.
     connectors: Launched,
+    /// The Folders it was started with, as this Machine has them.
+    folders: Vec<Given>,
     /// The model it was started with, `None` for the default.
     model: Option<String>,
     /// The thinking level it was started with, `None` for the default.
@@ -579,6 +583,8 @@ struct Actor {
     failed_servers: Vec<String>,
     /// What the running `claude` was started with for its Connectors.
     connectors: Launched,
+    /// The Folders it was started with, as this Machine has them (ADR 0297).
+    folders: Vec<Given>,
     /// Where the running `claude` stands with the report of its MCP
     /// servers.
     mcp_status: McpStatus,

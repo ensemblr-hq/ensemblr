@@ -125,9 +125,23 @@ pub(crate) fn get(shared: &Shared, id: LinearAccountId) -> Option<Row> {
     .flatten()
 }
 
-/// The account of `organization`.
+/// The account of `organization`, none too when the accounts can't be read.
 pub(crate) fn by_organization(shared: &Shared, organization: &LinearOrganizationId) -> Option<Row> {
-    read(shared, |db| {
+    try_by_organization(shared, organization).unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the Linear accounts");
+        None
+    })
+}
+
+/// The account of `organization` in `shared`, without hiding a failed read.
+///
+/// # Errors
+/// Returns a database or decoding failure.
+pub(crate) fn try_by_organization(
+    shared: &Shared,
+    organization: &LinearOrganizationId,
+) -> Result<Option<Row>, StoreError> {
+    shared.state.store().read(|db| {
         Ok(db
             .query_row(
                 &format!("SELECT {COLUMNS} FROM linear_accounts WHERE organization_id = ?1"),
@@ -136,7 +150,6 @@ pub(crate) fn by_organization(shared: &Shared, organization: &LinearOrganization
             )
             .optional()?)
     })
-    .flatten()
 }
 
 /// Returns the gate that keeps operations on `account` from crossing a

@@ -198,7 +198,10 @@ fn values(
         "This Task:".to_owned(),
         format!("- Task id: {}", task.id()),
         format!("- Project: {project}"),
-        format!("- Access level: {level}. {}", reach(level)),
+        format!(
+            "- Access level: {level}. {}",
+            reach(level, mode, task.harness())
+        ),
         format!("- Approval mode: {mode}. {}", approval(mode)),
         format!("- Grants: {grants}"),
         format!("- Scratch: {}", scratch.display()),
@@ -280,25 +283,38 @@ fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String>
     }
 }
 
-/// What `level` lets the Task reach, in words true on every Harness: Codex
-/// and Pi can ask to run a command at Sandboxed, and only a provider that
-/// searches on its own servers gives a search there. Returns the sentences for
-/// `level`, the Task's Access level.
-const fn reach(level: AccessLevel) -> &'static str {
+/// What `level` lets a Task on `harness` in `mode` reach, as the sentences of
+/// its Access level line. At Sandboxed only Codex and Pi keep a shell tool,
+/// whose every command the user is asked about unless `mode` is Never ask,
+/// which refuses it (ADR 0087): told that running commands isn't part of the
+/// level, some models skip the commands they were asked to run. Only a
+/// provider that searches on its own servers gives a search there.
+fn reach(level: AccessLevel, mode: ApprovalMode, harness: Harness) -> String {
     match level {
         AccessLevel::Sandboxed => {
-            "The Task reaches files only in the Scratch and, in a Project, that Project's own \
-             directory and Memory. Running commands isn't part of this level. Web search works only where \
-             the model's provider runs it. Opening a page from this computer fails because of \
-             the sandbox. That doesn't mean the site is down."
+            let asks = matches!(harness, Harness::Codex | Harness::Pi)
+                && matches!(mode, ApprovalMode::Ask | ApprovalMode::Auto);
+            let commands = if asks {
+                "It has a contained shell, where Concierge asks the user about each command when \
+                 you call it."
+            } else {
+                "Running commands isn't part of this level."
+            };
+            format!(
+                "The Task reaches files only in the Scratch and, in a Project, that Project's own \
+                 directory and Memory. {commands} Web search works only where the model's provider \
+                 runs it. Opening a page from this computer fails because of the sandbox. That \
+                 doesn't mean the site is down."
+            )
         }
         AccessLevel::FolderAccess => {
             "A contained shell, the Task's Folders, and the network through an allowlist."
+                .to_owned()
         }
         AccessLevel::HomeAccess => {
-            "The home directory except secrets, a contained shell, and open network."
+            "The home directory except secrets, a contained shell, and open network.".to_owned()
         }
-        AccessLevel::FullAccess => "It acts as the user, with no containment.",
+        AccessLevel::FullAccess => "It acts as the user, with no containment.".to_owned(),
     }
 }
 

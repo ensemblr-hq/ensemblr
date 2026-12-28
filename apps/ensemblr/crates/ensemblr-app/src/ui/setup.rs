@@ -142,6 +142,28 @@ fn command_block(command: &str, key: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// One block per command of `commands`, the line over the first saying what
+/// to do after. `key` names the row and `cx` gives the theme. Returns the
+/// blocks.
+fn command_blocks(commands: &[&str], key: &str, cx: &App) -> Vec<AnyElement> {
+    commands
+        .iter()
+        .enumerate()
+        .map(|(n, command)| {
+            if n == 0 {
+                command_block(command, key, cx)
+            } else {
+                command_chip(
+                    SharedString::from(format!("{key}-fix-command-{n}")),
+                    (*command).to_owned(),
+                    cx,
+                )
+                .into_any_element()
+            }
+        })
+        .collect()
+}
+
 /// The Installs and Sign-ins the daemon runs, as the report the wizard
 /// follows says.
 pub(crate) fn runs(cx: &App) -> Vec<FixRun> {
@@ -314,13 +336,8 @@ fn what_next(
         })
         .children(models_unreadable_hint(check, cx))
         .children(fix_controls::controls_with(&plan, &key, inline, cx))
-        .when(failing && !replaced, |column| {
-            column.children(check.fixes.iter().find_map(|fix| match fix {
-                Fix::Copy { command }
-                | Fix::Install { copy: command, .. }
-                | Fix::SignIn { copy: command, .. } => Some(command_block(command, &key, cx)),
-                _ => None,
-            }))
+        .when(!replaced, |column| {
+            column.children(command_blocks(&fix_row::commands(check), &key, cx))
         })
         .when(!apart.is_empty(), |column| {
             column.child(h_flex().flex_wrap().gap_2().pt_0p5().children(apart))

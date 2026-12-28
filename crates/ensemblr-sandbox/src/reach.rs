@@ -22,6 +22,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::iter;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
@@ -174,6 +175,15 @@ impl Reach {
         matches!(self.shown.get(path), Show::Read | Show::Write | Show::Cache)
     }
 
+    /// The reach of a sandbox for a Task in `places` at `level`, with the
+    /// MCP servers' exceptions of `config`. Its rules go on in an order
+    /// where a later one for the same path wins.
+    ///
+    /// The Harness's own state goes on after the secrets, which hold `~/.codex`
+    /// and `~/.pi` out of every other Task's reach; Codex's and Pi's state are
+    /// in the daemon's data directory, like the Scratch. What is read only and
+    /// protected goes on last, so it wins over the home directory, the
+    /// workspace and the exceptions.
     fn build(level: AccessLevel, places: &Places, config: &Config) -> Self {
         let mut builder = Builder::new(&places.home);
         builder.system();
@@ -185,22 +195,16 @@ impl Reach {
         builder.startup(level, places, config);
         builder.relative(SECRETS, Show::Omit);
         builder.relative(PLATFORM_SECRETS, Show::Omit);
-        // After the secrets, which hold `~/.codex` and `~/.pi` out of every
-        // other Task's reach.
         match places.harness {
             Harness::ClaudeCode => {}
             Harness::Codex => builder.codex_state(places),
             Harness::Pi => builder.pi_state(places),
         }
-        if places.harness != Harness::Pi {
-            // Wherever `PI_CODING_AGENT_DIR` put it.
-            let pi = builder.pi_home(places);
-            builder.show(&pi, Show::Omit);
-        }
+        builder.hide_other_homes(places);
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
-        // Each in the daemon's data directory, like the Scratch.
+        builder.keep_hidden();
         match (places.harness, &places.codex_state, &places.pi_extension) {
             (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
@@ -209,8 +213,6 @@ impl Reach {
         builder.knowledge(places);
         builder.workspace(level, places);
         builder.exceptions(config);
-        // After the home directory, the workspace and the exceptions, so
-        // it wins over each of them.
         builder.read_only(level, places);
         builder.protect(level, places);
         Self {
@@ -434,6 +436,9 @@ struct Builder {
     /// Read-only Folders that were writable before [`Builder::read_only`],
     /// in path order.
     read_only: Vec<PathBuf>,
+    /// What [`Builder::cover`] showed, links resolved, for
+    /// [`Builder::keep_hidden`].
+    covered: Vec<PathBuf>,
 }
 
 impl Builder {
@@ -445,6 +450,7 @@ impl Builder {
             exceptions: Vec::new(),
             protected: Vec::new(),
             read_only: Vec::new(),
+            covered: Vec::new(),
         }
     }
 
@@ -463,13 +469,67 @@ impl Builder {
     /// Shows `path` as `show` if it exists, and otherwise leaves out the
     /// path it would be, so its directory is built entry by entry and a
     /// sandbox that makes it makes it in a tmpfs of its own.
+    ///
+    /// A cover protects a path and never opens one. Where `path` is a link to
+    /// what a rule hides, or to the home directory or above it, the target
+    /// stays as it was. A rule that hides it later is
+    /// [`Builder::keep_hidden`]'s to see to. A [`Show::Cache`] may lead into
+    /// a private system directory, but not to the whole of one.
     fn cover(&mut self, path: &Path, show: Show) {
-        if self.real(path).is_some() {
-            self.show(path, show);
+        if let Some(real) = self.real(path) {
+            let cache = show == Show::Cache;
+            if matches!(show, Show::Omit | Show::Empty) {
+                self.show(path, show);
+            } else if !(self.hides(&real, cache)
+                || cache && private_system(&real)
+                || self.holds_home(path))
+            {
+                self.show(path, show);
+                self.covered.push(real);
+            }
         } else if let Some(would_be) = self.would_be(path) {
             self.editable.set(&would_be, false);
             self.shown.set(would_be, Show::Omit);
         }
+    }
+
+    /// Takes back each [`Builder::cover`] whose target a later rule for a
+    /// directory around it hid, since the cover's deeper rule would keep it
+    /// open. A path that a later rule hides itself keeps that rule. Call it
+    /// once everything hidden on purpose is, and before the Task's own
+    /// directories are shown.
+    ///
+    /// A directory is judged before what is below it: a cover still standing
+    /// above another would pass for a parent that shows.
+    fn keep_hidden(&mut self) {
+        let mut covered = mem::take(&mut self.covered);
+        covered.sort();
+        for path in covered {
+            let show = self.shown.get(&path);
+            let hidden = matches!(show, Show::Omit | Show::Empty);
+            let cache = show == Show::Cache;
+            if !hidden
+                && path
+                    .parent()
+                    .is_some_and(|parent| self.hides(parent, cache))
+            {
+                self.shown.remove(&path);
+            }
+        }
+    }
+
+    /// Whether a rule keeps `path` out. A private system directory counts as
+    /// open only while its rule is still [`Show::Empty`]: a later one hid it on
+    /// purpose. One that holds the home directory hides nothing of the user's.
+    /// For one of the home's caches (`cache`) none does: a cache the user keeps
+    /// below one is theirs, while what a cloned repository links there isn't.
+    fn hides(&self, path: &Path, cache: bool) -> bool {
+        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        self.shown.rule_over(path).is_some_and(|(rule, show)| {
+            let open =
+                show == Show::Empty && private_system(rule) && (cache || home.starts_with(rule));
+            matches!(show, Show::Omit | Show::Empty) && !open
+        })
     }
 
     /// Shows each of `relative`, under the home directory, as `show`.
@@ -737,6 +797,13 @@ impl Builder {
             self.protected.push(path);
         }
     }
+}
+
+/// Whether `path` is one of the [`PRIVATE_SYSTEM`] directories itself.
+fn private_system(path: &Path) -> bool {
+    PRIVATE_SYSTEM
+        .iter()
+        .any(|directory| path == Path::new(directory))
 }
 
 #[cfg(test)]

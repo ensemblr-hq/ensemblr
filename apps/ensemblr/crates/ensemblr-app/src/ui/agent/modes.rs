@@ -246,7 +246,7 @@ fn open_plan(composer: &Entity<ComposerState>, window: AnyWindowHandle, cx: &mut
 ///
 /// Deferring through `cx` lets the window become available after the click
 /// and lets the chat tabs follow the selection before the preview is emitted.
-fn open_file(
+pub(crate) fn open_file(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
     path: &str,

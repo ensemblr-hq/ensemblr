@@ -86,7 +86,7 @@ pickup-skip-team-ambiguous = { $key } is a team in more than one Linear organiza
 pickup-skip-project-ambiguous = More than one Kaneo organization has a Kaneo project { $key }, so it is skipped. Pick the Kaneo project from the list to name the right one.
 pickup-forge-unknown = Couldn’t identify the repository’s forge. If you only use Linear or Kaneo, set git.forge = "none".
 pickup-skip-unknown-link = No connected { $tracker } account has { $name }, so no issue is picked up from it.
-pickup-skip-unknown-marker = There is no status or label called { $marker } ({ $trackers }), so no issue is ready.
+pickup-skip-unknown-marker = There is no label or open status called { $marker } ({ $trackers }), so no issue is ready.
 
 pickup-form-add-title = Add an issue pickup
 # $name is the pickup.
@@ -135,7 +135,7 @@ pickup-choices-no-team = Name a team first.
 pickup-choices-no-project = Name a Kaneo project first.
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = No { $tracker } issues are picked up: nothing is picked under { settings-pane-issues }.
-pickup-choices-no-status = { $tracker } has no status with this name.
+pickup-choices-no-status = { $tracker } has no open status with this name.
 pickup-choices-no-label = { $tracker } has no label with this name.
 # $teams is a list of Linear team keys.
 pickup-choices-partly = Not in every team: missing in { $teams }.

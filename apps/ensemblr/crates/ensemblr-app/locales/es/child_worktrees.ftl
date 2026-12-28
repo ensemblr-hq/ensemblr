@@ -41,7 +41,7 @@ child-worktrees-mark-merged = Fusionado con la raíz
 child-worktrees-mark-discarded = Descartado
 
 # The confirm before a discard: what happens to the work.
-child-worktrees-discard-body = Se cierran sus sesiones y se elimina su árbol de trabajo. Git conserva el trabajo en una referencia para que puedas recuperarlo.
+child-worktrees-discard-body = Se cierran sus sesiones y se elimina su árbol de trabajo. Git conserva el trabajo en una referencia. Los archivos que git ignora no van en ella y se eliminan.
 
 # The new chat's dialog: its title.
 child-worktrees-new-chat-title = Nuevo chat en un árbol de trabajo secundario

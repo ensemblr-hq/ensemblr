@@ -152,8 +152,14 @@ review-dialogs-issue-closed = 연결된 이슈가 닫혔어요.
 # A sentence in the post-merge toast: the linked issue was already done.
 review-dialogs-issue-already-done = 연결된 이슈가 이미 완료됐어요.
 
-# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
-review-dialogs-issue-deferred = Linear에 연결하면 연결된 Linear 이슈를 닫아요.
+# A sentence in the post-merge toast: the issue stayed open, with no reason on record (an old merge).
+review-dialogs-issue-deferred = 연결된 이슈는 열린 상태로 남았어요.
+
+# A sentence in the post-merge toast: the Linear issue stayed open because its account isn't connected.
+review-dialogs-issue-unconnected-linear = 연결된 Linear 이슈는 열린 상태로 남았어요. 이 이슈에 연결된 Linear 계정이 없어요.
+
+# A sentence in the post-merge toast: the Kaneo issue stayed open because no account, or more than one, matches it.
+review-dialogs-issue-unconnected-kaneo = 연결된 Kaneo 이슈는 열린 상태로 남았어요. 일치하는 연결된 Kaneo 계정이 하나가 아니에요.
 
 # A sentence in the post-merge toast: the issue couldn't be closed.
 review-dialogs-issue-failed = 이슈를 닫지 못했어요. Ensemblr 로그에서 원인을 확인하세요.

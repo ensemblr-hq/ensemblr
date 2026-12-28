@@ -1,5 +1,7 @@
 # Seatbelt sandboxes Tasks on macOS, and the proxy listens on a loopback port
 
+Amended by ADR 0296: only a Claude Code Task's sandbox opens the login keychain. The text below is kept as the record of the earlier decision.
+
 ADR 0004 picked Seatbelt (`sandbox-exec`) for macOS. The Linux sandbox that ADR 0016, 0017, 0018 and 0054 describe leans on namespaces: bubblewrap builds a file system out of mounts, shows a directory empty or under a layer of its own, gives the sandbox an empty network that `concierge-sandbox-init` bridges to the proxy, and pins every directory above a protected entry by making it a mount point. Seatbelt has none of that. It is a policy: for each operation on a path, a socket or a system service, a rule allows or denies it. The process sees the machine's real file system and network, minus what the rules deny. Phase 13 (THE-248) has to get the same guarantees out of rules.
 
 ## Decision

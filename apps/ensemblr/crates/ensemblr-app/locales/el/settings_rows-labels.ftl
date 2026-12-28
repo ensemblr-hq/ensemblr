@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = Ένα μοτίβο ε�
 settings-rows-labels-auto-run-after-setup-description = Τα σενάρια εκτέλεσης ενός χώρου εργασίας ξεκινούν μόλις τελειώσει η εγκατάστασή του.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = Τα διαγνωστικά δείχνουν επίσης το πρωτόκολλο, τους ακατέργαστους ελέγχους και το αρχείο καταγραφής.
+settings-rows-labels-developer-mode-description = Τα διαγνωστικά δείχνουν επίσης την έκδοση του πρωτοκόλλου.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Το μικρόφωνο στο πεδίο σύνθεσης. Η ομιλία μετατρέπεται σε κείμενο σε αυτόν τον υπολογιστή.

@@ -32,6 +32,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("settings-git-forges-github-only", git_github_only),
         scene("settings-git-forges-gitlab-token", git_gitlab_token),
         scene("settings-git-forges-none", git_none),
+        scene(
+            "settings-git-forges-gitlab-signed-out",
+            git_gitlab_signed_out,
+        ),
         scene("settings-diagnostics-forges-both", diagnostics_both),
         scene(
             "settings-diagnostics-forges-github-only",
@@ -191,6 +195,20 @@ fn gitlab_token_only() -> Vec<Check> {
     )]);
     let rows = gh_absent().into_iter().chain(gitlab).collect();
     unused(rows, [CheckId::GhInstalled, CheckId::GhSignedIn])
+}
+
+/// Git with `gh` ready and `glab` signed out of two hosts, with a Workspace
+/// selected: each host's Run in a terminal and command.
+fn git_gitlab_signed_out(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let hosts = ["gitlab.com", "git.acme.dev:8443"];
+    let signed_out = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        glab_signed_out(&hosts),
+        (true, &hosts),
+    );
+    let rows = gh_ready().into_iter().chain(signed_out).collect();
+    settings_with(Pane::Git, report(rows), chrome, window, cx)
 }
 
 /// Git with both forges ready.

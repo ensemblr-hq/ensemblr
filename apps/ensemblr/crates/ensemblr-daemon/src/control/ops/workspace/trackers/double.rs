@@ -409,9 +409,9 @@ impl TrackerAccounts for Double {
         _shared: &'a Arc<Shared>,
         _issue: &'a ensemblr_core::review::merge::LinkedIssue,
     ) -> crate::review::merge::Closing<'a> {
-        Box::pin(ready(
+        Box::pin(ready(Ok(
             ensemblr_core::review::merge::IssueCloseOut::NoLinkedIssue,
-        ))
+        )))
     }
     /// Preserves `preamble` for `_session` and `_facts` in `_shared`.
     fn directive(

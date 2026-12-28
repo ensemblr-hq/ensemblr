@@ -7,6 +7,7 @@ use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_client::{Client, ClientError};
 use ensemblr_core::integrations::{LinearIssueId, LinkKind, TrackerKey};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, SetupReport};
+use ensemblr_kaneo::fake::FakeKaneo;
 use ensemblr_linear::fake::{FakeLinear, Issue, org};
 use ensemblr_protocol::{LinkReach, LinkSource, NewWorkspace, SourceRequest};
 
@@ -191,6 +192,24 @@ async fn machine(fake: Option<&FakeLinear>) -> Node {
         }
     })
     .await
+}
+
+/// Connects a fake Kaneo with no project, so no issue on the Backlog, to `node`:
+/// its Kaneo check passes only while no repository links to Kaneo. Returns the
+/// fake, which has to stay alive.
+pub(crate) async fn kaneo_account(node: &Node) -> FakeKaneo {
+    let fake = crate::integrations::kaneo::tests::fake().await;
+    fake.set("/project", serde_json::json!([]));
+    crate::integrations::kaneo::tests::connect(node.shared(), &fake).await;
+    fake
+}
+
+/// Returns the Kaneo check of a connected account that reaches no project `id`
+/// names, as [`container`] links it.
+pub(crate) fn unreached(id: &str) -> CheckState {
+    CheckState::Warning(CheckProblem::KaneoUnreachable {
+        project: container(id).name,
+    })
 }
 
 /// Points the `origin` of the checkout at `root` to `address`.
@@ -520,8 +539,9 @@ async fn a_pick_that_cant_be_read_hides_no_other_and_only_the_file_replaces_it()
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kaneo_pick_and_each_clone_that_has_it_have_setup_look_again() {
     let a = machine(None).await;
+    let _kaneo = kaneo_account(&a).await;
     let mut setup = a.client.subscribe_setup().await.unwrap();
-    let unconnected = CheckState::Warning(CheckProblem::KaneoNotConnected);
+    let missing = unreached("web");
     let (project, root) = a.project(Some(ORIGIN)).await;
     kaneo_stands(&mut setup, &CheckState::Passed).await;
     let web = LinkChange::Add {
@@ -533,9 +553,9 @@ async fn a_kaneo_pick_and_each_clone_that_has_it_have_setup_look_again() {
     };
 
     for (change, stands) in [
-        (web.clone(), &unconnected),
+        (web.clone(), &missing),
         (not_web, &CheckState::Passed),
-        (web, &unconnected),
+        (web, &missing),
     ] {
         a.change(project, LinkTracker::Kaneo, change).await.unwrap();
         kaneo_stands(&mut setup, stands).await;
@@ -544,7 +564,7 @@ async fn a_kaneo_pick_and_each_clone_that_has_it_have_setup_look_again() {
     a.client.remove_project(project).await.unwrap();
     kaneo_stands(&mut setup, &CheckState::Passed).await;
     a.client.add_project(&root).await.unwrap();
-    kaneo_stands(&mut setup, &unconnected).await;
+    kaneo_stands(&mut setup, &missing).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -556,6 +576,7 @@ async fn another_origin_in_a_watched_checkout_changes_the_backlog_and_setup() {
     })
     .await;
     sign_in(a.shared(), &fake, "org").await;
+    let _kaneo = kaneo_account(&a).await;
     a.client.refresh_trackers(true).await.unwrap();
     let (project, root) = a.project(Some(ORIGIN)).await;
     let next = [project_link("next")];
@@ -571,8 +592,7 @@ async fn another_origin_in_a_watched_checkout_changes_the_backlog_and_setup() {
     .await;
     let mut feed = a.client.subscribe_trackers().await.unwrap();
     let mut setup = a.client.subscribe_setup().await.unwrap();
-    let unconnected = CheckState::Warning(CheckProblem::KaneoNotConnected);
-    kaneo_stands(&mut setup, &unconnected).await;
+    kaneo_stands(&mut setup, &unreached("web")).await;
 
     set_origin(&root, OTHER_ORIGIN);
 

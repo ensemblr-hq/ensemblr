@@ -1,9 +1,10 @@
 //! Where a child worktree shows outside the Agents panel (phase 21, part
 //! C2): `title-band-child` (the chat tab's glyph, a sub-agent's header
 //! line and the title band's branch chip), `sidebar-worktrees` and
-//! `board-worktrees` (the count on a row and a card) and
+//! `board-worktrees` (the count on a row and a card),
 //! `timeline-worktree-cards` (the cut, the merge, a refused merge and the
-//! discard as ledger lines).
+//! discard as ledger lines) and `worktree-discard-confirm` (the question
+//! before a discard).
 
 use ensemblr_client::ClientError;
 use ensemblr_client::{
@@ -28,6 +29,7 @@ use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::ui::main_window::MainWindow;
+use crate::ui::review::agents::dialogs::{Pick, confirm_discard};
 
 /// Every scene of this part.
 pub(super) fn scenes() -> Vec<Scene> {
@@ -42,6 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("sidebar-worktrees", sidebar_worktrees),
         scene("board-worktrees", board_worktrees),
         scene("timeline-worktree-cards", timeline_cards),
+        scene("worktree-discard-confirm", discard_confirm),
     ]
 }
 
@@ -111,6 +114,24 @@ fn crowded_with_children() -> AppState {
         vec![child(5, "Redirects", 0), child(6, "Tests", 0)],
     );
     app
+}
+
+/// The question before a child worktree is discarded, over the crowded
+/// window, drawn with `chrome` in `window` and built with `cx`.
+fn discard_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| crowded_with_children());
+    let layout = cx.new(|_| Layout::in_memory());
+    let main = cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx));
+    let review = main.read(cx).review().clone();
+    let pick = Pick {
+        id: child(2, "Docs", 0).id,
+        name: "Docs".to_owned(),
+        branch: "you/fix-the-login-redirect--docs".to_owned(),
+    };
+    window.defer(cx, move |window, cx| {
+        confirm_discard(review, workspace_id(SELECTED), &pick, window, cx);
+    });
+    main.into()
 }
 
 /// The Main window on `app`, drawn with `chrome` in `window` through `cx`.

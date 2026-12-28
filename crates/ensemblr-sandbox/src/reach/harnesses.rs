@@ -5,10 +5,12 @@ use std::fs;
 use std::iter;
 use std::path::{Path, PathBuf};
 
+use ensemblr_base::Harness;
+
 use super::{Builder, Show};
 use crate::lists::{
-    CLAUDE_STATE, CODEX_CONFIGURATION, CODEX_DATABASES, CODEX_HISTORY, CODEX_HOME, PI_HOME,
-    PI_LOCKS, PI_SESSIONS, SQLITE, SQLITE_JOURNALS,
+    CLAUDE_HOME, CLAUDE_STATE, CODEX_CONFIGURATION, CODEX_DATABASES, CODEX_HISTORY, CODEX_HOME,
+    PI_HOME, PI_LOCKS, PI_SESSIONS, SQLITE, SQLITE_JOURNALS,
 };
 use crate::places::Places;
 
@@ -43,24 +45,66 @@ impl Builder {
         }
     }
 
-    /// Where Codex keeps its state: [`Places::codex_home`] if it's absolute
-    /// and doesn't hold the home directory, else `~/.codex`.
-    pub(super) fn codex_home(&self, places: &Places) -> PathBuf {
-        places
-            .codex_home
-            .clone()
-            .filter(|path| path.is_absolute() && !self.holds_home(path))
-            .unwrap_or_else(|| self.home.join(CODEX_HOME))
+    /// Hides the homes of the Harnesses the Task doesn't run on, wherever
+    /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `PI_CODING_AGENT_DIR` put them,
+    /// since each holds a sign-in. The Task's own home is left as it was,
+    /// also where another Harness shares it or has a directory around it.
+    /// Call it after the Task's own Harness's state.
+    pub(super) fn hide_other_homes(&mut self, places: &Places) {
+        let homes = [
+            (Harness::ClaudeCode, self.claude_home(places)),
+            (Harness::Codex, self.codex_home(places)),
+            (Harness::Pi, self.pi_home(places)),
+        ];
+        let (own, others): (Vec<_>, Vec<_>) = homes
+            .into_iter()
+            .partition(|(harness, _)| *harness == places.harness);
+        let own = own
+            .into_iter()
+            .find_map(|(_, home)| self.real(&home))
+            .map(|home| (self.shown.get(&home), self.editable.get(&home), home));
+        for (_, other) in others {
+            let Some(other) = self.real(&other) else {
+                continue;
+            };
+            if own.as_ref().is_some_and(|(.., home)| *home == other) {
+                continue;
+            }
+            self.show(&other, Show::Omit);
+            if let Some((shown, editable, home)) = &own
+                && home.starts_with(&other)
+            {
+                self.shown.set(home, *shown);
+                self.editable.set(home, *editable);
+            }
+        }
     }
 
-    /// Where Pi keeps its state: [`Places::pi_home`] if it's absolute and
-    /// doesn't hold the home directory, else `~/.pi/agent`.
+    /// Where Claude Code keeps its state: [`Places::claude_home`] as
+    /// [`Builder::moved_or`] takes it, else `~/.claude`.
+    fn claude_home(&self, places: &Places) -> PathBuf {
+        self.moved_or(places.claude_home.as_deref(), CLAUDE_HOME)
+    }
+
+    /// Where Codex keeps its state: [`Places::codex_home`] as
+    /// [`Builder::moved_or`] takes it, else `~/.codex`.
+    pub(super) fn codex_home(&self, places: &Places) -> PathBuf {
+        self.moved_or(places.codex_home.as_deref(), CODEX_HOME)
+    }
+
+    /// Where Pi keeps its state: [`Places::pi_home`] as [`Builder::moved_or`]
+    /// takes it, else `~/.pi/agent`.
     pub(super) fn pi_home(&self, places: &Places) -> PathBuf {
-        places
-            .pi_home
-            .clone()
+        self.moved_or(places.pi_home.as_deref(), PI_HOME)
+    }
+
+    /// The directory a variable `moved` a Harness's state to, if it's
+    /// absolute and doesn't hold the home directory, else `default` under
+    /// the home directory.
+    fn moved_or(&self, moved: Option<&Path>, default: &str) -> PathBuf {
+        moved
             .filter(|path| path.is_absolute() && !self.holds_home(path))
-            .unwrap_or_else(|| self.home.join(PI_HOME))
+            .map_or_else(|| self.home.join(default), Path::to_owned)
     }
 
     /// Pi's home is read-only: its login, settings, models, MCP servers,

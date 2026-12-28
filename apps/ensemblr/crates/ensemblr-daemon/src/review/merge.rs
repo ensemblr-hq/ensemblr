@@ -11,7 +11,7 @@
 //! §1.9, §2.8.
 
 mod base_sync;
-mod close_out;
+pub(crate) mod close_out;
 mod gitlab;
 mod preview;
 
@@ -30,6 +30,7 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
     self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
+    UnconnectedTracker,
 };
 use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
 use ensemblr_core::{Tracker, WorkspaceId};
@@ -54,14 +55,17 @@ type Closings = HashMap<(WorkspaceId, u64), watch::Sender<Option<CloseOut>>>;
 #[cfg(test)]
 type Ports = (Arc<dyn LinkedIssueCloser>, Arc<dyn LinkedIssueCloser>);
 
-/// What completing an issue becomes.
-pub(crate) type Closing<'a> = Pin<Box<dyn Future<Output = IssueCloseOut> + Send + 'a>>;
+/// What completing an issue becomes: what happened to it, or the tracker no
+/// account on this Machine reaches it through, which leaves it open.
+pub(crate) type Closing<'a> =
+    Pin<Box<dyn Future<Output = Result<IssueCloseOut, UnconnectedTracker>> + Send + 'a>>;
 
 /// The port the close-out completes a linked issue through: GitHub's here,
 /// Linear's from phase 14, a counting double in tests.
 pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
     /// Completes `issue`: `Closed`, `AlreadyDone` for one done or canceled
-    /// already (left alone), `Deferred`, or `Failed`.
+    /// already (left alone), `Deferred`, or `Failed`. A tracker with no
+    /// account to reach it is the error.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
 }
 
@@ -73,7 +77,7 @@ pub(crate) struct GithubIssueCloser;
 impl LinkedIssueCloser for GithubIssueCloser {
     /// Completes `issue` through `shared` and returns the close-out outcome.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(close_github_issue(&shared.config, issue))
+        Box::pin(async move { Ok(close_github_issue(&shared.config, issue).await) })
     }
 }
 
@@ -381,12 +385,14 @@ async fn merged(
     let closed = close_out(shared, workspace, number, origin).await;
     let closed = closed.unwrap_or(CloseOut {
         issue: IssueCloseOut::Failed,
+        unconnected: None,
         base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
         archived: false,
     });
     MergeOutcome::Merged {
         number,
         issue: closed.issue,
+        unconnected: closed.unconnected,
         base: closed.base,
         archived: closed.archived,
     }

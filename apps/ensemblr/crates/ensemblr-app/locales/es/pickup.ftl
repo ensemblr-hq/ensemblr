@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = { $key } identifica equipos en varias organizacione
 pickup-skip-project-ambiguous = { $key } identifica proyectos en varias organizaciones de Kaneo, así que se omite. Elige el proyecto de la lista para indicar el correcto.
 pickup-forge-unknown = No se pudo identificar la forja del repositorio. Si solo usas Linear o Kaneo, define git.forge = "none".
 pickup-skip-unknown-link = Ninguna cuenta de { $tracker } conectada tiene { $name }, así que no se recoge ninguna incidencia de ahí.
-pickup-skip-unknown-marker = No hay ningún estado ni etiqueta llamados { $marker } ({ $trackers }), así que no hay incidencias listas.
+pickup-skip-unknown-marker = No hay ninguna etiqueta ni ningún estado abierto llamado { $marker } ({ $trackers }), así que no hay incidencias listas.
 
 pickup-form-add-title = Añadir recogida de incidencias
 # $name is the pickup.
@@ -131,7 +131,7 @@ pickup-choices-no-team = Indica primero un equipo de Linear.
 pickup-choices-no-project = Indica primero un proyecto.
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = No se recogen incidencias de { $tracker }: no hay nada elegido en { settings-pane-issues }.
-pickup-choices-no-status = { $tracker } no tiene ningún estado con este nombre.
+pickup-choices-no-status = { $tracker } no tiene ningún estado abierto con este nombre.
 pickup-choices-no-label = { $tracker } no tiene ninguna etiqueta con este nombre.
 # $teams is a list of team or project keys.
 pickup-choices-partly = No está en todos los equipos de Linear: falta en { $teams }.

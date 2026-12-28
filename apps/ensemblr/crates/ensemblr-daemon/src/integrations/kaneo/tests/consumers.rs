@@ -78,7 +78,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
             .closer(&linked)
             .complete(shared, &linked)
             .await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
 }
@@ -124,7 +124,7 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     let closer = shared.review.merge.closer(&linked);
     assert_eq!(
         closer.complete(shared, &linked).await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(consumer_backlog(shared), []);
@@ -199,6 +199,33 @@ async fn repository_setup_reports_kaneo_health() {
     assert_eq!(
         Implementation.check(shared),
         vec![CheckProblem::KaneoSpecRefused]
+    );
+}
+
+/// Verifies Setup says no account is connected until one is, links or not, and counts
+/// an account to connect again though no repository links to Kaneo.
+#[tokio::test]
+async fn setup_tells_no_account_from_one_to_connect_again() {
+    use ensemblr_core::setup::CheckProblem;
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoNotConnected]
+    );
+    write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoNotConnected]
+    );
+    write_settings(&fixture, "");
+    let account = connect(shared, &fake).await;
+    assert_eq!(Implementation.check(shared), vec![]);
+    accounts::state(shared, account, KaneoAccountState::ReconnectRequired).unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoReconnect]
     );
 }
 

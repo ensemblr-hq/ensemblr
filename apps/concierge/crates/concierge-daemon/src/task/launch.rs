@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{AccessLevel, ConnectorName, Harness, Project, Task};
+use concierge_core::{AccessLevel, ConnectorName, Folder, Harness, Project, Task};
 use concierge_protocol::ModelOption;
 use concierge_store::Reader;
 use ensemblr_harness::SpawnSettings;
@@ -24,7 +24,8 @@ use crate::sync::files::{self, FolderMap};
 use crate::task::prompt::{self, EnsemblrRoot, RunOrigin, Surroundings};
 use crate::task::sandbox::{self, Sandboxed};
 
-use self::settings::{Places, read_only_here, settings, working_directory};
+pub(crate) use self::settings::Given;
+use self::settings::{Places, given, read_only_here, settings, working_directory};
 
 /// What a Task's `claude` starts with.
 #[derive(Debug)]
@@ -41,6 +42,8 @@ pub(crate) struct Launch {
     pub(crate) notices: Vec<String>,
     /// What it starts with for its Connectors.
     pub(crate) connectors: Launched,
+    /// The Folders it starts with, as this Machine has them (ADR 0297).
+    pub(crate) folders: Vec<Given>,
     /// The token of its Ensemblr server, while the Ensemblr Connector is on
     /// and Ensemblr runs (ADR 0124). It has to live as long as the process
     /// it was given to: dropping it releases it.
@@ -51,6 +54,13 @@ pub(crate) struct Launch {
 /// Project's directory if they aren't there, prepares its sandbox when it
 /// runs in one, and returns what its `claude` starts with. The error is a
 /// message for the user.
+///
+/// Ensemblr's link is read once, before anything it changes: while Ensemblr is
+/// installed its root is read only (ADR 0093), so the sandbox and the prompt
+/// need it, and with the Bridge its server comes from the same link. The local
+/// refusals that don't depend on what Ensemblr reads come before its token is
+/// minted, so a refused launch mints none. Only Codex reads `codex_apps`, and
+/// only a Codex Task's plan has any (ADR 0096).
 pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, String> {
     let project = read_project(shared, task).await?;
     let folders = read_folders(shared, task).await?;
@@ -72,16 +82,12 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     };
     let index = memory_index(task, memory.as_deref()).await;
     let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
-    // Read once, before anything it changes: while Ensemblr is installed
-    // its root is read only (ADR 0093), so the sandbox and the prompt need
-    // it, and with the Bridge its server comes from the same link.
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
     let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
-    // The local refusals that don't depend on what Ensemblr reads come
-    // before its token is minted, so a refused launch mints none.
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
+    let given = given(task, project.as_ref(), &folders);
     let level = task.access().level();
     runs_sandboxed(
         level,
@@ -97,7 +103,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
-        // `settings` names them.
         read_only: &[],
         ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
             path,
@@ -120,7 +125,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .chain(mandatory_read_only.iter().cloned())
         .collect::<Vec<_>>();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
-    // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
     let mut settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
         ..settings
@@ -133,7 +137,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     }
     if !sandboxed {
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
-        return with_ensemblr(launch, ensemblr);
+        return with_ensemblr(launch, ensemblr, given);
     }
     let reachable = ensemblr_sandbox::Places {
         mandatory_read_only,
@@ -147,16 +151,12 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
             read_only,
         )
     };
-    if level == AccessLevel::FullAccess {
-        return with_ensemblr(
-            guarded(shared, task, settings, plan, reachable).await,
-            ensemblr,
-        );
-    }
-    with_ensemblr(
-        contained(shared, task, settings, plan, reachable).await,
-        ensemblr,
-    )
+    let launch = if level == AccessLevel::FullAccess {
+        guarded(shared, task, settings, plan, reachable).await
+    } else {
+        contained(shared, task, settings, plan, reachable).await
+    };
+    with_ensemblr(launch, ensemblr, given)
 }
 
 /// Mints `task` its token for Ensemblr's server when the Connector is on,
@@ -184,12 +184,15 @@ async fn connect_ensemblr(
     Ok((ensemblr, reads))
 }
 
-/// `launch` holding what it got of the Ensemblr Connector, when it was on.
+/// `launch` holding the `folders` it starts with, and what it got of the
+/// Ensemblr Connector, when it was on.
 fn with_ensemblr(
     launch: Result<Launch, String>,
     attachment: Option<EnsemblrAttachment>,
+    folders: Result<Vec<Given>, String>,
 ) -> Result<Launch, String> {
     let mut launch = launch?;
+    launch.folders = folders?;
     if let Some(attachment) = attachment {
         launch.connectors.ensemblr = Some(attachment.generation);
         launch.ensemblr = attachment.token.map(Box::new);
@@ -250,6 +253,7 @@ async fn contained(
         notices: Vec::new(),
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 
@@ -348,6 +352,23 @@ async fn read_project(shared: &Shared, task: &Task) -> Result<Option<Project>, S
     Ok(Some(project))
 }
 
+/// Every Folder `task` has now, its Project's too, and those of them a Harness
+/// started for it now would be given. The error is a message for the user.
+pub(crate) async fn given_now(
+    shared: &Shared,
+    task: &Task,
+) -> Result<(Vec<Folder>, Vec<Given>), String> {
+    let project = read_project(shared, task).await?;
+    let folders = read_folders(shared, task).await?;
+    let attached = task
+        .folders(project.as_ref())
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .cloned()
+        .collect();
+    Ok((attached, given(task, project.as_ref(), &folders)?))
+}
+
 /// Where this Machine has the Folders `task` reaches, its Project's and its
 /// own (ADR 0076). The error is a message for the user.
 async fn read_folders(shared: &Shared, task: &Task) -> Result<FolderMap, String> {
@@ -403,6 +424,7 @@ fn unsandboxed(
         notices,
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 
@@ -460,6 +482,7 @@ async fn guarded(
         notices,
         connectors,
         ensemblr: None,
+        folders: Vec::new(),
     })
 }
 
@@ -598,6 +621,11 @@ fn reachable(
     ensemblr_sandbox::Places {
         home: shared.layout.home().to_owned(),
         harness: task.harness(),
+        claude_home: shared
+            .backend
+            .as_ref()
+            .and_then(|backend| backend.cli().config_directory())
+            .map(PathBuf::from),
         codex_home: shared
             .codex
             .as_ref()

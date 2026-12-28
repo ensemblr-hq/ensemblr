@@ -2,8 +2,13 @@
 
 use ensemblr_core::integrations::{IssueState, WorkflowState};
 
+/// Linear's workflow types of a status that is done with: the one list of what
+/// is closed, for the pickup's filter and what an agent may not move an issue
+/// to. [`of_linear`] maps each to a terminal state, which is what the apps read.
+pub(crate) const CLOSED_TYPES: [&str; 3] = ["completed", "canceled", "duplicate"];
+
 /// The state of Linear's workflow type `kind`; `None` for one it
-/// doesn't know, which every rule treats as unsafe.
+/// doesn't know, which every rule treats as unsafe. A duplicate is canceled.
 pub(super) fn of_linear(kind: &str) -> Option<IssueState> {
     Some(match kind {
         "triage" => IssueState::Triage,
@@ -11,7 +16,7 @@ pub(super) fn of_linear(kind: &str) -> Option<IssueState> {
         "unstarted" => IssueState::Unstarted,
         "started" => IssueState::Started,
         "completed" => IssueState::Completed,
-        "canceled" => IssueState::Canceled,
+        "canceled" | "duplicate" => IssueState::Canceled,
         _ => return None,
     })
 }
@@ -59,10 +64,13 @@ mod tests {
 
     /// Checks terminal and unknown workflow types; takes no inputs and returns nothing.
     #[test]
-    fn only_completed_and_canceled_are_terminal_and_unknown_types_are_none() {
-        assert!(of_linear("completed").unwrap().is_terminal());
-        assert!(of_linear("canceled").unwrap().is_terminal());
-        assert!(!of_linear("started").unwrap().is_terminal());
+    fn only_the_closed_types_are_terminal_and_unknown_types_are_none() {
+        for kind in CLOSED_TYPES {
+            assert!(of_linear(kind).unwrap().is_terminal(), "{kind}");
+        }
+        for kind in ["triage", "backlog", "unstarted", "started"] {
+            assert!(!of_linear(kind).unwrap().is_terminal(), "{kind}");
+        }
         assert_eq!(of_linear("paused"), None);
     }
 }

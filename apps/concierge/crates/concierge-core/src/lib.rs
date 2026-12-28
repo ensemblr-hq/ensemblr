@@ -80,7 +80,7 @@ pub use ensemblr_base::{
     InvalidHostPattern, InvalidModel, InvalidSignInCode, MAX_MODEL_LENGTH, MachineId, Model,
     ParseIdError, SHARED_SERVICES, SessionId, SignInCode, ThinkingLevel, capitalised, lexical,
 };
-pub use folder::{Folder, FolderMode, RelativePath, marked_paths};
+pub use folder::{Folder, FolderMode, RelativePath, detach_takes_away, marked_paths};
 pub use front_matter::front_matter_value;
 pub use id::{AutomationId, ProjectId, RunId, TaskId};
 pub use memory::{

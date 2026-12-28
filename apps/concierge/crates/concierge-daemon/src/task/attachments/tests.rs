@@ -52,6 +52,7 @@ fn kept(places: &Places, data: &Path) -> Kept {
     let reachable = ensemblr_sandbox::Places {
         home: places.home.clone(),
         harness: Harness::ClaudeCode,
+        claude_home: None,
         codex_home: None,
         codex_state: None,
         pi_home: None,

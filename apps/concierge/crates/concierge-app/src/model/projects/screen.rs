@@ -4,12 +4,14 @@
 //! detaching a Folder says. The view draws them.
 
 use std::cmp::Reverse;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::slice;
 
-use concierge_client::{AutomationInfo, ProjectOutput, TaskInfo};
-use concierge_core::{MEMORY_INDEX, ProjectId, TaskId, capitalised};
+use concierge_client::{AutomationInfo, ProjectInfo, ProjectOutput, TaskInfo};
+use concierge_core::{FolderMode, MEMORY_INDEX, ProjectId, TaskId, capitalised, detach_takes_away};
 
 use crate::model::automations::{AutomationList, relative};
+use crate::model::folders::reachable;
 use crate::model::tasks::{self, TaskList};
 use crate::words::{msg, tr, tr_with};
 use ensemblr_lang::Msg;
@@ -116,7 +118,7 @@ pub(crate) fn summary(folders: usize, tasks: usize, automations: usize) -> Strin
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutputRow {
     /// Where the file is.
-    pub(crate) path: std::path::PathBuf,
+    pub(crate) path: PathBuf,
     /// The Task that made or changed it, when the app still knows it.
     pub(crate) task: Option<TaskId>,
     /// That Task's title.
@@ -195,24 +197,62 @@ pub(crate) struct Detaching {
     pub(crate) description: String,
 }
 
-/// The question before detaching `folder` from the Project called `name`,
-/// whose Tasks are `in_project`: how many lose the Folder, and whether any
-/// of them is on a turn, which keeps it until its next message.
-pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> Detaching {
+/// Whether detaching `folder` from `project` takes anything from `task`, by
+/// the rule the daemon stops a turn on ([`detach_takes_away`]), judged where
+/// this Machine has the Folders now ([`reachable`]). A Folder it doesn't have
+/// here takes nothing and holds nothing.
+fn loses(task: &TaskInfo, project: &ProjectInfo, folder: &Path) -> bool {
+    let places = [project.places.as_slice(), &task.places].concat();
+    let here = |held: &PathBuf| reachable(slice::from_ref(held), &places).pop();
+    let Some(taken) = here(&folder.to_path_buf()) else {
+        return false;
+    };
+    let mode = |held: &Path| {
+        let mut marks = task.read_only.iter().chain(&project.read_only);
+        FolderMode::read_only_if(marks.any(|mark| mark.as_path() == held))
+    };
+    let shared = project.folders.iter().filter(|held| *held != folder);
+    let left = task
+        .folders
+        .iter()
+        .chain(shared)
+        .filter_map(|held| Some((here(held)?, mode(held))))
+        .collect::<Vec<_>>();
+    let left = left.iter().map(|(here, mode)| (here.as_path(), *mode));
+    detach_takes_away(&taken, mode(folder), task.access, left)
+}
+
+/// The question before detaching `folder` from `project`, whose Tasks are
+/// `in_project`: how many of them lose the Folder, and how many of those are
+/// on a turn, which stops at once.
+pub(crate) fn detaching(
+    project: &ProjectInfo,
+    folder: &Path,
+    in_project: &[&TaskInfo],
+) -> Detaching {
     let shown = folder.file_name().map_or_else(
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
-    let busy = in_project
+    let lost: Vec<_> = in_project
         .iter()
-        .filter(|task| task.status.is_busy())
-        .count();
-    let losing = match in_project.len() {
-        0 => tr("projects-detach-losing-none").to_owned(),
-        1 => tr("projects-detach-losing-one").to_owned(),
-        count => tr_with("projects-detach-losing-many", &[("count", count.into())]),
+        .filter(|task| loses(task, project, folder))
+        .collect();
+    let busy = lost.iter().filter(|task| task.status.is_busy()).count();
+    let losing = match (in_project.len(), lost.len()) {
+        (0, _) => tr("projects-detach-losing-none").to_owned(),
+        (_, 0) => tr("projects-detach-losing-nobody").to_owned(),
+        (1, _) => tr("projects-detach-losing-one").to_owned(),
+        (all, count) if count == all => {
+            tr_with("projects-detach-losing-many", &[("count", count.into())])
+        }
+        (_, 1) => tr("projects-detach-losing-some-one").to_owned(),
+        (_, count) => tr_with(
+            "projects-detach-losing-some-many",
+            &[("count", count.into())],
+        ),
     };
-    let keeping = match (in_project.len(), busy) {
+    let stopping = match (lost.len(), busy) {
         (_, 0) => None,
         (1, _) => Some(tr("projects-detach-busy-only").to_owned()),
         (_, 1) => Some(tr("projects-detach-busy-one").to_owned()),
@@ -223,7 +263,7 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
     };
     let description = [
         Some(losing),
-        keeping,
+        stopping,
         Some(tr("projects-detach-nothing-deleted").to_owned()),
     ]
     .into_iter()
@@ -234,7 +274,10 @@ pub(crate) fn detaching(name: &str, folder: &Path, in_project: &[&TaskInfo]) -> 
     Detaching {
         title: tr_with(
             "projects-detach-question",
-            &[("folder", shown.as_str().into()), ("project", name.into())],
+            &[
+                ("folder", shown.as_str().into()),
+                ("project", project.name.as_str().into()),
+            ],
         ),
         description,
     }

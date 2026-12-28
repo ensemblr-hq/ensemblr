@@ -53,7 +53,13 @@ pub(crate) fn newer(check: &Check) -> bool {
 /// (ADR 0139's quiet rule). A service that was connected and broke stays
 /// red: it breaks a feature in use.
 pub(crate) const fn not_connected(state: &CheckState) -> bool {
-    matches!(state, CheckState::Failed(CheckProblem::LinearNotConnected))
+    matches!(
+        state,
+        CheckState::Failed(CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected)
+            | CheckState::Warning(
+                CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
+            )
+    )
 }
 
 /// Whether `check` asks for the user's eye: it failed or warns, and isn't
@@ -417,19 +423,37 @@ mod tests {
         };
         linear(
             &mut report,
-            CheckState::Failed(CheckProblem::LinearNotConnected),
+            CheckState::Warning(CheckProblem::LinearNotConnected),
         );
         let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
         assert_eq!(ids, [CheckId::GhSignedIn, CheckId::Keyring]);
         linear(
             &mut report,
-            CheckState::Failed(CheckProblem::LinearReconnect { count: 1 }),
+            CheckState::Warning(CheckProblem::LinearReconnect { count: 1 }),
         );
         let ids: Vec<CheckId> = attention(&report).iter().map(|check| check.id).collect();
         assert_eq!(
             ids,
-            [CheckId::GhSignedIn, CheckId::Linear, CheckId::Keyring]
+            [CheckId::GhSignedIn, CheckId::Keyring, CheckId::Linear]
         );
+    }
+
+    #[test]
+    fn an_unconnected_tracker_leaves_nothing_to_look_at() {
+        let report = SetupReport {
+            ready: true,
+            checks: [
+                (CheckId::Linear, CheckProblem::LinearNotConnected),
+                (CheckId::Kaneo, CheckProblem::KaneoNotConnected),
+            ]
+            .map(|(id, problem)| {
+                check(id, CheckState::Warning(problem), Role::Optional, Vec::new())
+            })
+            .into(),
+            ..SetupReport::default()
+        };
+
+        assert_eq!(summary(Some(&report)), Summary::Ready { to_look_at: 0 });
     }
 
     #[test]

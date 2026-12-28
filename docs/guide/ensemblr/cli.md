@@ -146,7 +146,7 @@ ensemblr project add --clone ensemblr-hq/ensemblr --json
 | `ensemblr workspace list` | List live Workspaces. |
 | `ensemblr workspace rename <WORKSPACE>` | Rename a Workspace, its branch, or both. |
 | `ensemblr workspace mode <WORKSPACE> <MODE>` | Set the Workspace's Permission mode. |
-| `ensemblr workspace archive <WORKSPACE>` | Remove the worktree and keep the changes and `.context/`. Prints how much space it freed. |
+| `ensemblr workspace archive <WORKSPACE>` | Remove the worktree and keep the changes, `.context/` and the Files to copy. Other ignored files are deleted. Prints how much space it freed. |
 | `ensemblr workspace restore <WORKSPACE>` | Put an archived Workspace's worktree and changes back. |
 | `ensemblr workspace delete <WORKSPACE> --yes` | Delete the Workspace for good: its archive, its worktree and the branch it cut. An adopted branch stays. |
 

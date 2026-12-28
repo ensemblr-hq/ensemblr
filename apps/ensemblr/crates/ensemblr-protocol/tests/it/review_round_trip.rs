@@ -732,6 +732,7 @@ fn every_late_review_response_reads_back_as_it_was_written() {
                 outcome: MergeOutcome::Merged {
                     number: 7,
                     issue: IssueCloseOut::Deferred,
+                    unconnected: None,
                     base: LocalBaseSync::Blocked {
                         detail: Some("error: Your local changes would be overwritten".to_owned()),
                     },

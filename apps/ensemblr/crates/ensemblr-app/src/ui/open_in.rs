@@ -4,7 +4,8 @@
 //!
 //! The button sits in the title band while a Workspace shows. ⌘O opens the
 //! primary; the chevron, a row's Open in… and the palette open the menu,
-//! which `state::open_in` holds so the button draws it whoever opened it.
+//! which `state::open_in` holds. The chevron's hangs under the button; the
+//! Main window draws any other where the pointer was.
 
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -12,13 +13,14 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_client::settings::OpenTarget;
 use ensemblr_core::desktop_entry::TargetKind;
 use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_lang::Msg;
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClipboardItem, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Window, anchored, deferred, div,
-    img, px,
+    IntoElement, ParentElement as _, Pixels, Point, SharedString, Styled as _, Window, anchored,
+    deferred, div, img, px,
 };
 use gpui_component::button::Button;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -27,7 +29,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex};
 
 use crate::command::settings::OpenInTarget;
 use crate::model::open_in::{Entry, entries};
-use crate::model::open_remote::Mode;
+use crate::model::open_remote::{Mode, Remote};
 use crate::state::app::AppState;
 use crate::state::open_in::OpenIn;
 use crate::state::prefs::Prefs;
@@ -78,8 +80,17 @@ fn target_icon(target: &OpenTarget, cx: &App) -> AnyElement {
     }
 }
 
-/// The split button for `workspace`: the primary's icon, which opens it,
-/// and the chevron, which opens the menu.
+/// The split button for `workspace`, from `app`'s Open in: the primary's
+/// icon, which opens it, the chevron, which opens the menu, and that menu
+/// while it is open. `None` where nothing can open the Workspace.
+///
+/// A Workspace on another Environment offers only the editors that can use its
+/// SSH details, and has no button without them. The button shows the primary's
+/// icon, its name in the tooltip, with the corners and the height of the pull
+/// request's band, so the two sit together. With nothing found, the menu says
+/// so and offers to look again, where a launch could only fail. The open menu
+/// closes itself on a press on the chevron before the click lands, so the press
+/// notes that it was open and the click closes it rather than reopening.
 pub(crate) fn button(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
@@ -87,8 +98,6 @@ pub(crate) fn button(
 ) -> Option<AnyElement> {
     let open_in = Prefs::get(cx)?.open_in.clone();
     let state = open_in.read(cx);
-    // A Workspace on another Environment: only the editors that can use its
-    // SSH details, and no button at all without them.
     let (targets, mode) = state.targets_for(workspace, cx);
     if mode == Mode::Hidden {
         return None;
@@ -96,9 +105,8 @@ pub(crate) fn button(
     let primary = crate::model::open_in::primary(&targets, state.primary_id()).cloned();
     let menu = state
         .menu()
-        .filter(|menu| menu.workspace == workspace)
+        .filter(|menu| menu.at.is_none() && menu.workspace == workspace)
         .map(|menu| menu.menu.clone());
-    // The icon says which app; its name is in the tooltip.
     let tooltip: SharedString = primary.as_ref().map_or(words::OPEN_IN.into(), |target| {
         words::open_in(&target.name).into()
     });
@@ -111,7 +119,6 @@ pub(crate) fn button(
         },
         |target| target_icon(target, cx),
     );
-    // The pull request's band's corners, so the two sit together.
     let corner = crate::ui::review::pr_band::corner(cx);
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
         .rounded(corner)
@@ -121,12 +128,10 @@ pub(crate) fn button(
         .on_click({
             let (app, open_in) = (app.clone(), open_in.clone());
             move |_, window, cx| {
-                // With nothing found, the menu says so and offers to look
-                // again, where a launch could only fail.
                 if open_in.read(cx).primary().is_some() {
                     launch(&open_in, workspace, None, None, window, cx);
                 } else {
-                    show_menu(&app, &open_in, workspace, window, cx);
+                    show_button_menu(&app, &open_in, workspace, window, cx);
                 }
             }
         });
@@ -135,9 +140,6 @@ pub(crate) fn button(
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
         .probe("open-in-more")
-        // The open menu closes itself on this press, before the click
-        // lands: note that it was open, so the click closes it rather than
-        // reopening.
         .capture_any_mouse_down({
             let open_in = open_in.clone();
             move |_, _, cx| open_in.update(cx, |open_in, _| open_in.note_press())
@@ -148,7 +150,7 @@ pub(crate) fn button(
                 if open_in.update(cx, |open_in, _| open_in.take_open_at_press()) {
                     open_in.update(cx, OpenIn::close_menu);
                 } else {
-                    show_menu(&app, &open_in, workspace, window, cx);
+                    show_button_menu(&app, &open_in, workspace, window, cx);
                 }
             }
         });
@@ -156,7 +158,7 @@ pub(crate) fn button(
         div()
             .relative()
             .flex_none()
-            // As tall as the pull request's band beside it.
+            .debug_selector(|| "open-in-split".to_owned())
             .child(ensemblr_ui::split_button::split_button(
                 main,
                 chevron,
@@ -179,6 +181,25 @@ pub(crate) fn button(
     )
 }
 
+/// The open menu the title band's button did not open, drawn over everything
+/// where the pointer was, or `None`. The Main window draws it, so every view
+/// shows it.
+pub(crate) fn menu(cx: &App) -> Option<AnyElement> {
+    let open_in = Prefs::get(cx)?.open_in.clone();
+    let shown = open_in.read(cx).menu()?;
+    let (workspace, menu, at) = (shown.workspace, shown.menu.clone(), shown.at?);
+    Some(
+        deferred(
+            anchored()
+                .position(at)
+                .snap_to_window_with_margin(px(ensemblr_ui::menu::EDGE))
+                .child(menu_frame(&open_in, workspace, menu)),
+        )
+        .with_priority(POPUP)
+        .into_any_element(),
+    )
+}
+
 /// The menu inside the key context its number keys live in.
 fn menu_frame(
     open_in: &Entity<OpenIn>,
@@ -188,6 +209,8 @@ fn menu_frame(
     let open_in = open_in.clone();
     div()
         .key_context(MENU_CONTEXT)
+        .probe("open-in-menu")
+        .debug_selector(|| "open-in-menu".to_owned())
         .mt_1()
         .on_action(move |picked: &OpenInTarget, window, cx| {
             cx.stop_propagation();
@@ -205,7 +228,8 @@ fn menu_frame(
         .into_any_element()
 }
 
-/// Opens `workspace`'s Open in menu, with the keyboard in it.
+/// Opens `workspace`'s Open in menu at the pointer, with the keyboard in
+/// it, from `app`'s targets in `open_in`.
 pub(crate) fn show_menu(
     app: &Entity<AppState>,
     open_in: &Entity<OpenIn>,
@@ -213,13 +237,43 @@ pub(crate) fn show_menu(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (targets, primary, remote) = {
+    let at = window.mouse_position();
+    open_menu(app, open_in, workspace, Some(at), window, cx);
+}
+
+/// Opens `workspace`'s Open in menu under the title band's button, with the
+/// keyboard in it, from `app`'s targets in `open_in`.
+fn show_button_menu(
+    app: &Entity<AppState>,
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_menu(app, open_in, workspace, None, window, cx);
+}
+
+/// Builds `workspace`'s menu from `app`'s targets and keeps it in `open_in`
+/// at `at`, with the keyboard in it.
+///
+/// The keyboard goes back to what had it once the menu closes, as the sidebar's
+/// menus give it back; after the dismissal, when the window is free again.
+fn open_menu(
+    app: &Entity<AppState>,
+    open_in: &Entity<OpenIn>,
+    workspace: WorkspaceId,
+    at: Option<Point<Pixels>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (targets, primary, remote, empty) = {
         let state = open_in.read(cx);
         let (targets, mode) = state.targets_for(workspace, cx);
         (
             targets,
             state.primary_id().map(str::to_owned),
-            mode != Mode::Local,
+            matches!(mode, Mode::Remote(_)),
+            empty_line(&app.read(cx).remote_of(workspace), &mode),
         )
     };
     let (app, held) = (app.clone(), open_in.clone());
@@ -229,6 +283,7 @@ pub(crate) fn show_menu(
             open_in: &held,
             workspace,
             remote,
+            empty,
         };
         items(
             menu.min_w(px(MENU_WIDTH)),
@@ -239,9 +294,6 @@ pub(crate) fn show_menu(
             cx,
         )
     });
-    // The keyboard goes back to what had it once the menu closes, as the
-    // sidebar's menus give it back; after the dismissal, when the window is
-    // free again.
     if let Some(back) = window.focused(cx) {
         let handle = window.window_handle();
         cx.subscribe(&menu, move |_, _: &gpui::DismissEvent, cx| {
@@ -253,7 +305,18 @@ pub(crate) fn show_menu(
         .detach();
     }
     menu.focus_handle(cx).focus(window, cx);
-    open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, cx));
+    open_in.update(cx, |open_in, cx| open_in.show_menu(workspace, menu, at, cx));
+}
+
+/// What a menu with no targets says: that nothing was found here, or why
+/// nothing here can open the Workspace at `remote`, which Open in treats as
+/// `mode`.
+fn empty_line(remote: &Remote, mode: &Mode) -> Msg {
+    match (mode, remote) {
+        (Mode::Hidden, Remote::NoSsh) => words::NO_SSH,
+        (Mode::Hidden, _) => words::NO_REMOTE_EDITOR,
+        _ => words::NONE_FOUND,
+    }
 }
 
 /// What a menu is for.
@@ -264,6 +327,8 @@ struct Shown<'a> {
     /// The Workspace is on another Environment: the editors open it over
     /// SSH.
     remote: bool,
+    /// The line that stands for an empty list.
+    empty: Msg,
 }
 
 /// The menu's items: each target with its number, then Copy path and
@@ -280,7 +345,7 @@ fn items(
     let workspace = shown.workspace;
     let mut rows = Menu::new();
     if targets.is_empty() {
-        rows = rows.row(Row::new(words::NONE_FOUND).disabled(true));
+        rows = rows.row(Row::new(shown.empty).disabled(true));
     }
     for entry in entries(targets, primary) {
         rows = match entry {
@@ -477,44 +542,4 @@ pub(crate) fn copy_path(
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_client::settings::OpenTargets;
-    use ensemblr_core::RepoPath;
-    use ensemblr_ui::menu::Menu;
-    use gpui::TestAppContext;
-
-    use super::path_submenu;
-    use crate::model::workspaces::testing::workspace_id;
-    use crate::state::open_in::remote_tests::{app_with_remote_workspace, target};
-    use crate::state::prefs::Prefs;
-
-    #[gpui::test]
-    fn a_file_row_of_a_remote_workspace_no_editor_can_open_has_no_open_in(cx: &mut TestAppContext) {
-        let app = app_with_remote_workspace(cx, None);
-        cx.update(ensemblr_ui::theme::init);
-        cx.update(|cx| Prefs::offline(&app, cx));
-        cx.update(|cx| {
-            let open_in = Prefs::get(cx).map(|prefs| prefs.open_in.clone());
-            let open_in = open_in.expect("Prefs::offline set the global");
-            open_in.update(cx, |open_in, cx| {
-                let targets = vec![target("kate.desktop", false)];
-                open_in.receive(
-                    OpenTargets {
-                        targets,
-                        primary: None,
-                    },
-                    cx,
-                );
-            });
-        });
-        let window = cx.add_empty_window();
-        let path = RepoPath::parse("src/main.rs").expect("a repo path");
-
-        window.update(|window, cx| {
-            let remote = path_submenu(Menu::new(), workspace_id(9), &path, window, cx);
-            let here = path_submenu(Menu::new(), workspace_id(1), &path, window, cx);
-            assert!(remote.is_empty(), "Kate can't open a folder over SSH");
-            assert!(!here.is_empty(), "a Workspace here keeps Open in");
-        });
-    }
-}
+mod tests;

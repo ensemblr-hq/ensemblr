@@ -42,7 +42,7 @@ With neither CLI installed, both forges show **Not installed** with a way to get
 ![The Forges section of Diagnostics with GitHub ready and the unused GitLab CLI dimmed](images/gitlab-diagnostics.png)
 
 - **GitLab CLI** checks that `glab` runs and is recent enough. On macOS with Homebrew, the fix is **Install**, which runs `brew install glab`; otherwise **Open instructions** links to GitLab's install page.
-- **GitLab sign-in** passes when `glab` is signed in to every GitLab host your Projects use (any signed-in host is enough when there are none). For each missing host it gives the command `glab auth login --hostname <host> --web`. **Run in a terminal** opens a Dock terminal in the selected Workspace on this computer with `glab`'s sign-in typed in. With a remote Workspace or none selected, only **Copy** is offered.
+- **GitLab sign-in** passes when `glab` is signed in to every GitLab host your Projects use (any signed-in host is enough when there are none). For each missing host it gives the command `glab auth login --hostname <host>`, or plain `glab auth login` when your Projects name no host. **Run in a terminal** opens a Dock terminal in the selected Workspace on this computer with `glab`'s sign-in typed in. With a remote Workspace or none selected, only **Copy** is offered.
 
 ![The Connect a forge step with GitHub and GitLab sign-in marked Needs fixing, and a sign-in command for each GitLab host](images/gitlab-setup-sign-in.png)
 

@@ -83,6 +83,7 @@ pub(crate) fn claude_sign_in() -> Fix {
         program: Program::Harness(HarnessId::ClaudeCode),
         ways: ensemblr_core::setup::harness_sign_in_ways(HarnessId::ClaudeCode),
         copy: "claude auth login".to_owned(),
+        host: None,
     }
 }
 
@@ -105,6 +106,7 @@ pub(crate) fn codex_sign_in() -> Fix {
         program: Program::Harness(HarnessId::Codex),
         ways: ensemblr_core::setup::harness_sign_in_ways(HarnessId::Codex),
         copy: "codex login".to_owned(),
+        host: None,
     }
 }
 
@@ -150,6 +152,7 @@ pub(crate) fn gh_sign_in() -> Fix {
             "GitHub, in your browser",
         )],
         copy: "gh auth login --hostname github.com".to_owned(),
+        host: None,
     }
 }
 
@@ -173,13 +176,19 @@ pub(crate) fn glab_install(brew: bool) -> Vec<Fix> {
     }
 }
 
-/// Returns the terminal sign-in the daemon offers for the GitLab `host`.
-pub(crate) fn glab_sign_in(host: &str) -> Fix {
-    let command = format!("glab auth login --hostname {host} --web");
+/// Returns the terminal sign-in the daemon offers for the GitLab `host`, or
+/// for whichever host `glab` asks about: a command the user runs in a
+/// terminal, quoted as the daemon sends it.
+pub(crate) fn glab_sign_in(host: Option<&str>) -> Fix {
+    let command = host.map_or_else(
+        || "glab auth login".to_owned(),
+        |host| format!("glab auth login --hostname '{host}'"),
+    );
     Fix::SignIn {
         program: Program::Glab,
         ways: vec![step(Way::Terminal, &command, "GitLab CLI")],
         copy: command,
+        host: host.map(str::to_owned),
     }
 }
 
@@ -233,8 +242,8 @@ pub(crate) fn glab_signed_out(hosts: &[&str]) -> CheckState {
 }
 
 /// The GitLab step's three checks in the states given, each failing one with
-/// the Fixes the daemon offers it: `glab`'s Sign-in once per host of `hosts`
-/// (`brew`: Homebrew is found).
+/// the Fixes the daemon offers it: `glab`'s Sign-in once per host of `hosts`,
+/// or once with no host when `hosts` is empty (`brew`: Homebrew is found).
 pub(crate) fn gitlab(
     git: CheckState,
     installed: CheckState,
@@ -255,7 +264,11 @@ pub(crate) fn gitlab(
         with(
             CheckId::GlabSignedIn,
             signed_in,
-            hosts.iter().map(|host| glab_sign_in(host)).collect(),
+            if hosts.is_empty() {
+                vec![glab_sign_in(None)]
+            } else {
+                hosts.iter().map(|host| glab_sign_in(Some(host))).collect()
+            },
         ),
     ]
 }

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::anchor::Anchor;
 use super::comment::{Comment, CommentAuthor, Reply, Resolution};
-use super::merge::{IssueCloseOut, LocalBaseSync};
+use super::merge::{IssueCloseOut, LocalBaseSync, UnconnectedTracker};
 use super::pr::{PrRef, PrState};
 use super::todo::Todo;
 use super::{CommentId, ContentHash, ReplyId, TodoId, Viewed};
@@ -123,6 +123,9 @@ pub enum ReviewEvent {
         number: u64,
         /// What became of its linked issue.
         issue: IssueCloseOut,
+        /// Why the issue failed, when no account reached it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unconnected: Option<UnconnectedTracker>,
         /// What became of the local Base branch.
         base: LocalBaseSync,
         /// Whether the Workspace was archived.
@@ -144,6 +147,9 @@ pub struct PrRecord {
 pub struct CloseOut {
     /// What became of the linked issue.
     pub issue: IssueCloseOut,
+    /// Why the issue failed, when no account reached it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconnected: Option<UnconnectedTracker>,
     /// What became of the local Base branch.
     pub base: LocalBaseSync,
     /// Whether the Workspace was archived.
@@ -272,11 +278,13 @@ impl ReviewState {
             ReviewEvent::ClosedOut {
                 number,
                 issue,
+                unconnected,
                 base,
                 archived,
             } => {
                 self.closed_out.entry(*number).or_insert_with(|| CloseOut {
                     issue: *issue,
+                    unconnected: *unconnected,
                     base: base.clone(),
                     archived: *archived,
                 });
@@ -411,6 +419,7 @@ mod tests {
         let closed = ReviewEvent::ClosedOut {
             number: 7,
             issue: IssueCloseOut::Closed,
+            unconnected: None,
             base: LocalBaseSync::FastForwarded,
             archived: false,
         };
@@ -468,5 +477,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(json["review"], "todo_removed");
+    }
+
+    /// Verifies a close-out recorded before `unconnected` existed, with the
+    /// value nothing returns any more, still reads.
+    #[test]
+    fn an_old_deferred_close_out_still_reads() {
+        let old = r#"{"issue":"deferred","base":{"outcome":"up_to_date"},"archived":false}"#;
+
+        let read: super::CloseOut = serde_json::from_str(old).unwrap();
+
+        assert_eq!(read.issue, IssueCloseOut::Deferred);
+        assert_eq!(read.unconnected, None);
     }
 }

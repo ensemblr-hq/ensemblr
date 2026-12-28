@@ -71,6 +71,8 @@ pub(crate) fn in_effect(value: &str, provenance: Provenance) -> String {
 
 /// The small label over the user's own field on a layered row.
 pub(crate) const YOUR_OVERRIDE: Msg = msg("repo-settings-your-override");
+/// Over a Setup or Archive field, which writes the shared settings.toml.
+pub(crate) const SCRIPT_SHARED: Msg = msg("repo-settings-script-shared");
 /// The disclosure that lists every layer of a key.
 pub(crate) fn layers_toggle(count: usize, open: bool) -> String {
     if open {

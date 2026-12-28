@@ -48,7 +48,7 @@ sidebar-rename-note = 此工作区创建的分支也会改用新名称。
 # The archive dialog's title.
 sidebar-archive-title = 归档 { $name }？
 # Its body.
-sidebar-archive-body = 工作树将被移除。历史记录会保留工作内容，供日后恢复。
+sidebar-archive-body = 工作树将被移除。历史记录会保留工作内容，供日后恢复。Git 忽略的文件会被删除，但 .context 和“要复制的文件”涵盖的文件除外。
 # Its button.
 sidebar-archive = 归档
 # The delete dialog's title.

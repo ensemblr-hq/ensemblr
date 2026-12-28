@@ -35,7 +35,6 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 
 use self::icons::command_icon;
-use crate::command::review::ShowAllFiles;
 use crate::command::{self, Ctx, DisabledReason};
 use crate::model::chat::TabKey;
 use crate::model::palette::{Group, Item, Line, Pick, Row, remembered};
@@ -44,6 +43,7 @@ use crate::state::layout::Layout;
 use crate::state::palette::Palette;
 use crate::state::prefs::Prefs;
 use crate::strings::{commands, palette as words};
+use crate::ui::agent::modes::open_file;
 use crate::ui::status_mark::workspace_glyph;
 
 /// The input's height.
@@ -265,11 +265,8 @@ fn run(
         Item::Workspace(workspace) => app.update(cx, |app, cx| app.select(*workspace, cx)),
         Item::Project(project) => reveal(*project, app, layout, cx),
         Item::Chat { workspace, session } => open_chat(*workspace, *session, app, cx),
-        Item::File { workspace, .. } => {
-            // shortcut: phase 10's file view has no door the palette can
-            // reach yet; open the path there once `ReviewState` is in reach.
-            app.update(cx, |app, cx| app.select(*workspace, cx));
-            window.dispatch_action(Box::new(ShowAllFiles), cx);
+        Item::File { workspace, path } => {
+            open_file(app, *workspace, path, window.window_handle(), cx);
         }
     }
 }
@@ -637,45 +634,4 @@ pub(crate) fn show(
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::{AppContext as _, TestAppContext};
-
-    use crate::state::app::AppState;
-    use crate::state::layout::Layout;
-    use crate::state::palette::Palette;
-
-    #[gpui::test]
-    fn the_palette_opens_with_its_field_taking_the_keys(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        cx.update(ensemblr_ui::theme::init);
-        let (_, window) = cx.add_window_view(|window, cx| {
-            let body = cx.new(|_| gpui::Empty);
-            gpui::base::Root::new(body, window, cx)
-        });
-        window.run_until_parked();
-        let view = window.update(|window, cx| {
-            let app = cx.new(|_| AppState::offline());
-            let layout = cx.new(|_| Layout::in_memory());
-            let palette = cx.new(|cx| Palette::new(app.clone(), None, cx));
-            super::show(&app, &layout, &palette, window, cx)
-        });
-        window.run_until_parked();
-        window.simulate_input("rename");
-        window.run_until_parked();
-        let typed = window.update(|_, cx| view.read(cx).input.read(cx).value().to_string());
-        assert_eq!(typed, "rename");
-    }
-
-    #[test]
-    fn workspace_rows_take_two_lines_and_the_list_fits_what_shows() {
-        use crate::model::palette::{Group, Item, Line, Row};
-        use crate::model::workspaces::testing::workspace_id;
-        let heading = Line::Heading(Group::Workspaces);
-        let workspace = Line::Row(Row::plain(Item::Workspace(workspace_id(1)), "Fix".into()));
-        assert!(super::line_height(&workspace) > super::line_height(&heading));
-        let lines = vec![heading, workspace];
-        let sum = super::line_height(&lines[0]) + super::line_height(&lines[1]);
-        assert!((super::list_height(&lines) - sum).abs() < f32::EPSILON);
-        assert!((super::list_height(&[]) - super::ROW).abs() < f32::EPSILON);
-    }
-}
+mod tests;

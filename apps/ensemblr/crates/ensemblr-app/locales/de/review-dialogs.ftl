@@ -171,8 +171,14 @@ review-dialogs-issue-closed = Das Issue ist geschlossen.
 # A sentence in the post-merge toast: the linked issue was already done.
 review-dialogs-issue-already-done = Das Issue war schon erledigt.
 
-# A sentence in the post-merge toast: the Linear issue closes after Linear is connected.
-review-dialogs-issue-deferred = Das Linear-Issue wird geschlossen, sobald Linear verbunden ist.
+# A sentence in the post-merge toast: the issue stayed open, with no reason on record (an old merge).
+review-dialogs-issue-deferred = Das Issue blieb offen.
+
+# A sentence in the post-merge toast: the Linear issue stayed open because its account isn't connected.
+review-dialogs-issue-unconnected-linear = Das Linear-Issue blieb offen: Dafür ist kein Linear-Konto verbunden.
+
+# A sentence in the post-merge toast: the Kaneo issue stayed open because no account, or more than one, matches it.
+review-dialogs-issue-unconnected-kaneo = Das Kaneo-Issue blieb offen: Es passt nicht zu genau einem verbundenen Kaneo-Konto.
 
 # A sentence in the post-merge toast: the issue couldn't be closed.
 review-dialogs-issue-failed = Das Issue ließ sich nicht schließen; das Log von Ensemblr nennt den Grund.

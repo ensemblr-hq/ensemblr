@@ -48,7 +48,7 @@ sidebar-rename-note = Si el espacio de trabajo creó una rama, esta también cam
 # The archive dialog's title.
 sidebar-archive-title = ¿Archivar { $name }?
 # Its body.
-sidebar-archive-body = Se quita su árbol de trabajo. El historial conserva su trabajo para que puedas restaurarlo.
+sidebar-archive-body = Se quita su árbol de trabajo. El historial conserva su trabajo para que puedas restaurarlo. Los archivos que git ignora se eliminan, salvo .context y los que cubre «Archivos para copiar».
 # Its button.
 sidebar-archive = Archivar
 # The delete dialog's title.

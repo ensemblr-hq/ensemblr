@@ -1,7 +1,8 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concierge_client::{
-    AutomationInfo, AutomationSpec, ProjectOutput, TaskInfo, TaskStatus, TriggerSpec,
+    AutomationInfo, AutomationSpec, FolderPlace, ProjectInfo, ProjectOutput, TaskInfo, TaskStatus,
+    TriggerSpec,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, OutputChange, TaskId};
 
@@ -168,13 +169,27 @@ fn memory_files_are_named_for_people() {
     assert_eq!(memory_name(Path::new("/m/notes.txt")), "Notes.txt");
 }
 
+/// The Folder attached as `attached`, which this Machine has at `here`.
+fn place(attached: &str, here: Option<&str>) -> FolderPlace {
+    FolderPlace {
+        folder: attached.into(),
+        here: here.map(Into::into),
+        attached_on: None,
+    }
+}
+
+/// The Project `Taxes`, with no Folder left but those a test gives it.
+fn taxes() -> ProjectInfo {
+    crate::model::projects::tests::project(1, "Taxes")
+}
+
 #[test]
 fn detaching_says_who_loses_the_folder_and_that_its_files_stay() {
     let folder = Path::new("/home/ada/Receipts");
     let idle = task(1, Some(1), 10);
     let busy = working(task(2, Some(1), 20));
 
-    let none = detaching("Taxes", folder, &[]);
+    let none = detaching(&taxes(), folder, &[]);
     assert_eq!(none.title, "Detach “Receipts” from “Taxes”?");
     assert_eq!(
         none.description,
@@ -182,18 +197,110 @@ fn detaching_says_who_loses_the_folder_and_that_its_files_stay() {
          folder and its files stay where they are."
     );
 
-    let two = detaching("Taxes", folder, &[&idle, &busy]);
+    let two = detaching(&taxes(), folder, &[&idle, &busy]);
     assert_eq!(
         two.description,
-        "The Project's 2 Tasks lose access to it. One of them is working now and keeps it until \
-         its next message. Nothing is deleted: the folder and its files stay where they are."
+        "The Project's 2 Tasks lose access to it. One of them is working now and stops at \
+         once. Nothing is deleted: the folder and its files stay where they are."
     );
 
-    let one = detaching("Taxes", folder, &[&busy]);
+    let one = detaching(&taxes(), folder, &[&busy]);
     assert!(
         one.description
             .starts_with("The Project's Task loses access to it. It's working now"),
         "{}",
         one.description
     );
+}
+
+#[test]
+fn detaching_counts_only_the_tasks_that_lose_the_folder() {
+    let folder = Path::new("/home/ada/Receipts");
+    let loses = working(task(1, Some(1), 10));
+    let attached_it_too = TaskInfo {
+        folders: vec![folder.to_path_buf()],
+        ..working(task(2, Some(1), 20))
+    };
+    let sandboxed = TaskInfo {
+        access: AccessLevel::Sandboxed,
+        ..working(task(3, Some(1), 30))
+    };
+
+    let some = detaching(&taxes(), folder, &[&loses, &attached_it_too, &sandboxed]);
+    assert_eq!(
+        some.description,
+        "One of the Project's Tasks loses access to it. It's working now and stops at once. \
+         Nothing is deleted: the folder and its files stay where they are."
+    );
+
+    let nobody = detaching(&taxes(), folder, &[&attached_it_too, &sandboxed]);
+    assert_eq!(
+        nobody.description,
+        "No Task in the Project loses access to it. Nothing is deleted: the folder and its \
+         files stay where they are."
+    );
+}
+
+#[test]
+fn detaching_counts_a_task_that_keeps_the_folder_with_less() {
+    let folder = Path::new("/home/ada/Receipts/2026");
+    let read_only_above = TaskInfo {
+        folders: vec![PathBuf::from("/home/ada/Receipts")],
+        read_only: vec![PathBuf::from("/home/ada/Receipts")],
+        ..task(1, Some(1), 10)
+    };
+    let writes_above = TaskInfo {
+        folders: vec![PathBuf::from("/home/ada/Receipts")],
+        ..task(2, Some(1), 20)
+    };
+
+    let words = detaching(&taxes(), folder, &[&read_only_above, &writes_above]);
+
+    assert!(
+        words
+            .description
+            .starts_with("One of the Project's Tasks loses access to it."),
+        "{}",
+        words.description
+    );
+}
+
+/// What the question says about one Task that attached `kept` itself, when
+/// its Project detaches `gone`. Each Folder is given as attached and as this
+/// Machine has it.
+fn question(gone: (&str, Option<&str>), kept: (&str, &str)) -> String {
+    let project = ProjectInfo {
+        folders: vec![gone.0.into()],
+        places: vec![place(gone.0, gone.1)],
+        ..taxes()
+    };
+    let holder = TaskInfo {
+        folders: vec![kept.0.into()],
+        places: vec![place(gone.0, gone.1), place(kept.0, Some(kept.1))],
+        ..task(1, Some(1), 10)
+    };
+    detaching(&project, Path::new(gone.0), &[&holder]).description
+}
+
+#[test]
+fn detaching_judges_the_folders_by_where_this_machine_has_them() {
+    let loses = "The Project's Task loses access to it.";
+    let nobody = "No Task in the Project loses access to it.";
+    let nested_apart = question(
+        ("/home/ada/Photos/Camera", Some("/media/camera")),
+        ("/home/ada/Photos", "/srv/pictures"),
+    );
+    assert!(nested_apart.starts_with(loses), "{nested_apart}");
+
+    let apart_nested = question(
+        ("/home/ada/Camera", Some("/srv/pictures/camera")),
+        ("/home/ada/Photos", "/srv/pictures"),
+    );
+    assert!(apart_nested.starts_with(nobody), "{apart_nested}");
+
+    let not_here = question(
+        ("/home/ada/Camera", None),
+        ("/home/ada/Photos", "/srv/pictures"),
+    );
+    assert!(not_here.starts_with(nobody), "{not_here}");
 }

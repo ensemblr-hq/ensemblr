@@ -23,6 +23,7 @@ pub(crate) use secrets::trailing_notice;
 use ensemblr_client::settings::{RepoFile, RepoSettingsView};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::layers::Provenance;
+use ensemblr_lang::Msg;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{alert, alert_of, note, note_with_code, with_code};
@@ -279,10 +280,17 @@ fn summary(row: &KeyRow) -> Option<String> {
 }
 
 /// A layered key's control, `width` wide: what is in effect and where it
-/// comes from, right over the user's own `field`, labelled Your override,
-/// so an override that doesn't win never reads as the value in use.
-fn layered_control(row: &KeyRow, field: AnyElement, width: f32, cx: &App) -> AnyElement {
-    // Nothing in effect: the field stands alone, with nothing to override.
+/// comes from, right over `field`, labelled `label` for what it writes, so a
+/// value that doesn't win never reads as the one in use.
+///
+/// With nothing in effect the field stands alone, with nothing to override.
+fn layered_control(
+    row: &KeyRow,
+    label: Msg,
+    field: AnyElement,
+    width: f32,
+    cx: &App,
+) -> AnyElement {
     let Some(summary) = summary(row) else {
         return field;
     };
@@ -296,7 +304,7 @@ fn layered_control(row: &KeyRow, field: AnyElement, width: f32, cx: &App) -> Any
                 .pt_1()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(words::YOUR_OVERRIDE),
+                .child(label),
         )
         .child(field)
         .into_any_element()

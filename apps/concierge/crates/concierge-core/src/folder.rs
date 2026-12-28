@@ -5,6 +5,8 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::AccessLevel;
+
 /// A directory on disk that the user has given a Task access to.
 ///
 /// The path is always absolute. Nothing here checks that the directory
@@ -110,6 +112,27 @@ pub fn marked_paths(marks: &[PathBuf], folder: &Path, mode: FolderMode) -> Vec<P
     } else {
         others.collect()
     }
+}
+
+/// Whether detaching `folder`, which a Task reached as `before`, takes
+/// anything from it: its Access `level` reaches Folders, and none of the
+/// Folders it still has, `left` with the mode it reaches each in, holds
+/// `folder` with as much. The deepest of those that hold it decides, as in
+/// the sandbox (ADR 0297). The daemon stops a turn on this and the app counts
+/// the Tasks it would stop.
+#[must_use]
+pub fn detach_takes_away<'a>(
+    folder: &Path,
+    before: FolderMode,
+    level: AccessLevel,
+    left: impl IntoIterator<Item = (&'a Path, FolderMode)>,
+) -> bool {
+    level.reaches_folders()
+        && left
+            .into_iter()
+            .filter(|(held, _)| folder.starts_with(held))
+            .max_by_key(|(held, _)| held.components().count())
+            .is_none_or(|(_, mode)| mode > before)
 }
 
 /// The mode `marks` give `folder`.

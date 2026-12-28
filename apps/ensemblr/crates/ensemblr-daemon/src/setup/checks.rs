@@ -696,9 +696,6 @@ async fn glab_signed_in(shared: &Shared, probe: bool) -> Outcome {
 /// the Kaneo projects `claims`, opening Integrations for repairs. It reads caches
 /// only.
 pub(super) fn kaneo(shared: &Shared, claims: Vec<IssueLink>) -> Outcome {
-    if claims.is_empty() {
-        return Outcome::passed(Vec::new());
-    }
     tracker_outcome(claim_problems(shared, claims).into_iter().next())
 }
 

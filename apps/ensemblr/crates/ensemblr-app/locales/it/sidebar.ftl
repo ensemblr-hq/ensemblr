@@ -48,7 +48,7 @@ sidebar-rename-note = Anche il branch creato da questo spazio di lavoro prende i
 # The archive dialog's title.
 sidebar-archive-title = Archiviare { $name }?
 # Its body.
-sidebar-archive-body = Il worktree viene rimosso. Puoi recuperare il suo lavoro dalla cronologia.
+sidebar-archive-body = Il worktree viene rimosso. Puoi recuperare il suo lavoro dalla cronologia. I file ignorati da Git vengono eliminati, tranne .context e quelli coperti da «File da copiare».
 # Its button.
 sidebar-archive = Archivia
 # The delete dialog's title.

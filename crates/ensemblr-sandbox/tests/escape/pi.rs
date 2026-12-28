@@ -15,7 +15,7 @@ impl World {
     /// settings, models, project trust, a cache, an extension of the user's, the Task's
     /// session directory, made as the daemon makes it, and another session.
     /// Concierge's extension is in the daemon's data directory.
-    fn pi_places(&self) -> Places {
+    pub(crate) fn pi_places(&self) -> Places {
         for (name, contents) in [
             ("auth.json", "{}"),
             ("settings.json", "{}"),

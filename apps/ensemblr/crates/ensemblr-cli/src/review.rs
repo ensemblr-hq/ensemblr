@@ -485,19 +485,29 @@ async fn merge(
     let outcome = client
         .merge_pull_request(workspace, method, admin, preview.head)
         .await?;
-    out(&match outcome {
+    out(&merge_said(&outcome))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What `ensemblr merge` prints of `outcome`: one line, saying of an issue left
+/// open for want of an account which tracker's. Returns it.
+fn merge_said(outcome: &MergeOutcome) -> String {
+    match outcome {
         MergeOutcome::Merged {
             number,
             issue,
+            unconnected,
             base,
             archived,
         } => format!(
-            "Merged #{number}. Issue: {issue:?}. Base: {base:?}. {}\n",
-            if archived { "Archived." } else { "Kept." }
+            "Merged #{number}. Issue: {issue:?}{}. Base: {base:?}. {}\n",
+            unconnected.map_or(String::new(), |tracker| format!(
+                " (no {tracker:?} account connected for it)"
+            )),
+            if *archived { "Archived." } else { "Kept." }
         ),
         MergeOutcome::Queued { number } => format!("#{number} is in the merge queue.\n"),
-    })?;
-    Ok(ExitCode::SUCCESS)
+    }
 }
 
 fn preview_lines(preview: &MergePreview) -> String {
@@ -547,9 +557,12 @@ fn preview_lines(preview: &MergePreview) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{at_line, comment_lines};
+    use super::{at_line, comment_lines, merge_said};
     use ensemblr_client::ReviewView;
     use ensemblr_core::review::TodoId;
+    use ensemblr_core::review::merge::{
+        IssueCloseOut, LocalBaseSync, MergeOutcome, UnconnectedTracker,
+    };
     use ensemblr_core::review::todo::Todo;
 
     #[test]
@@ -577,5 +590,27 @@ mod tests {
             ..ReviewView::default()
         };
         assert!(!comment_lines(&view).contains('\u{1b}'));
+    }
+
+    #[test]
+    fn a_merge_tells_an_unconnected_tracker_from_a_close_that_failed() {
+        let said = |unconnected| {
+            merge_said(&MergeOutcome::Merged {
+                number: 7,
+                issue: IssueCloseOut::Failed,
+                unconnected,
+                base: LocalBaseSync::UpToDate,
+                archived: false,
+            })
+        };
+
+        assert_eq!(
+            said(Some(UnconnectedTracker::Kaneo)),
+            "Merged #7. Issue: Failed (no Kaneo account connected for it). Base: UpToDate. Kept.\n"
+        );
+        assert_eq!(
+            said(None),
+            "Merged #7. Issue: Failed. Base: UpToDate. Kept.\n"
+        );
     }
 }

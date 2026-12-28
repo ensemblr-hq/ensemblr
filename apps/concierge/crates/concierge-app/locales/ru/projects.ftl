@@ -197,14 +197,22 @@ projects-detach-question = Открепить «{ $folder }» от проект�
 projects-detach-losing-none = Ни у одной задачи проекта её пока нет, и новые её не получат.
 # What detaching does to the Project's only Task.
 projects-detach-losing-one = Единственная задача проекта потеряет к ней доступ.
-# What detaching does to the Project's Tasks. $count is how many Tasks.
+# What detaching does when all the Project's Tasks lose the Folder. $count
+# is how many Tasks.
 projects-detach-losing-many = Задачи проекта ({ $count }) потеряют к ней доступ.
-# What happens to the Project's only Task when it is working.
-projects-detach-busy-only = Сейчас она работает и сохранит папку до следующего сообщения.
-# What happens when one of several Tasks is working.
-projects-detach-busy-one = Одна из них сейчас работает и сохранит папку до следующего сообщения.
-# What happens when several Tasks are working. $busy is how many.
-projects-detach-busy-many = Работающих сейчас: { $busy }. Они сохранят папку до следующего сообщения.
+# What detaching does when the Project has Tasks and none of them loses
+# the Folder.
+projects-detach-losing-nobody = Ни одна задача проекта не потеряет к ней доступ.
+# What detaching does when one of several Tasks loses the Folder.
+projects-detach-losing-some-one = Одна из задач проекта потеряет к ней доступ.
+# What detaching does when some Tasks lose the Folder. $count is how many.
+projects-detach-losing-some-many = Задачи проекта, которые потеряют к ней доступ: { $count }.
+# What happens to the only Task that loses the Folder when it is working.
+projects-detach-busy-only = Сейчас она работает и сразу остановится.
+# What happens when one of the Tasks that lose the Folder is working.
+projects-detach-busy-one = Одна из них сейчас работает и сразу остановится.
+# What happens when several of those Tasks are working. $busy is how many.
+projects-detach-busy-many = Работающих сейчас: { $busy }. Они сразу остановятся.
 # What happens to the files.
 projects-detach-nothing-deleted = Ничего не удаляется: папка и её файлы остаются на месте.
 

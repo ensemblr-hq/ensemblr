@@ -83,7 +83,7 @@ pickup-skip-team-ambiguous = { $key } は複数の Linear 組織でチームを�
 pickup-skip-project-ambiguous = { $key } は複数の Kaneo 組織でプロジェクトを指すため、スキップされます。一覧から正しいプロジェクトを選んでください。
 pickup-forge-unknown = リポジトリのフォージを特定できませんでした。Linear または Kaneo だけを使う場合は、git.forge = "none" を設定してください。
 pickup-skip-unknown-link = 接続済みの { $tracker } アカウントに { $name } がないため、そこからは課題に着手しません。
-pickup-skip-unknown-marker = { $marker } というステータスやラベルがないため（{ $trackers }）、準備ができた課題はありません。
+pickup-skip-unknown-marker = { $marker } というラベルも未完了のステータスもないため（{ $trackers }）、準備ができた課題はありません。
 
 pickup-form-add-title = 課題の自動着手を追加
 # $name is the pickup.
@@ -130,7 +130,7 @@ pickup-choices-no-team = 先にチームを指定してください。
 pickup-choices-no-project = 先にプロジェクトを指定してください。
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = { $tracker } の課題には自動着手しません。「{ settings-pane-issues }」で何も選ばれていません。
-pickup-choices-no-status = { $tracker } にこの名前のステータスはありません。
+pickup-choices-no-status = { $tracker } にこの名前の未完了のステータスはありません。
 pickup-choices-no-label = { $tracker } にこの名前のラベルはありません。
 # $teams is a list of team or project keys.
 pickup-choices-partly = すべてのチームには存在しません。{ $teams } にはありません。

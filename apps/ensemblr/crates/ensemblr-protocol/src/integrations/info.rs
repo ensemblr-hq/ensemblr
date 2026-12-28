@@ -265,6 +265,11 @@ pub struct StateChoice {
     pub name: String,
     /// What it means; `None` for a type Ensemblr doesn't know.
     pub state: Option<DomainIssueState>,
+    /// Whether an issue in it is done with, so no pickup starts on it: a
+    /// Linear type that closes, or a final Kaneo column. `false` from a daemon
+    /// older than this field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 /// A project or a label the editor offers.

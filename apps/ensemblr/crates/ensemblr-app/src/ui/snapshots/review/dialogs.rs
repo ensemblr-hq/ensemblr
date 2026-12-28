@@ -2,6 +2,7 @@
 
 use ensemblr_client::{DiscardPreview, DiscardScope, DiscardToken, FileMatch, IndexState};
 use ensemblr_core::review::merge::{Blocker, GitlabMergePolicy, ProjectMergeMethod, SquashOption};
+use ensemblr_core::review::merge::{IssueCloseOut, LocalBaseSync, UnconnectedTracker};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
@@ -82,6 +83,48 @@ pub(super) fn merge_gitlab_queued(chrome: Chrome, w: &mut Window, cx: &mut App) 
     let said = crate::strings::review::dialogs::merged_on(
         &ensemblr_core::review::merge::MergeOutcome::Queued { number: 482 },
         Some(ensemblr_core::forge::Forge::Gitlab),
+    );
+    w.defer(cx, move |window, cx| {
+        window.push_notification(
+            gpui_component::notification::Notification::success(said),
+            cx,
+        );
+    });
+    main.into()
+}
+
+/// The toast of a merge whose linked Linear issue stayed open for want of a
+/// connected account.
+pub(super) fn merge_unconnected_linear(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    merge_unconnected(chrome, w, cx, UnconnectedTracker::Linear)
+}
+
+/// [`merge_unconnected_linear`] for a Kaneo issue.
+pub(super) fn merge_unconnected_kaneo(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    merge_unconnected(chrome, w, cx, UnconnectedTracker::Kaneo)
+}
+
+/// The toast of a merge whose issue of `tracker` stayed open, over the Checks
+/// tab. In `chrome` and `w`, through `cx`.
+fn merge_unconnected(
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+    tracker: UnconnectedTracker,
+) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
+    review.update(cx, |review, cx| {
+        review.receive_checks(Box::new(data::merged()), cx);
+    });
+    let said = crate::strings::review::dialogs::merged_on(
+        &ensemblr_core::review::merge::MergeOutcome::Merged {
+            number: 482,
+            issue: IssueCloseOut::Failed,
+            unconnected: Some(tracker),
+            base: LocalBaseSync::FastForwarded,
+            archived: false,
+        },
+        None,
     );
     w.defer(cx, move |window, cx| {
         window.push_notification(

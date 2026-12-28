@@ -72,6 +72,7 @@ async fn codex_app_server_lists_its_models_inside_a_sandboxed_codex_task() {
     let places = Places {
         home,
         harness: Harness::Codex,
+        claude_home: None,
         codex_home: env::var_os("CODEX_HOME").map(PathBuf::from),
         codex_state: Some(state.clone()),
         pi_home: None,

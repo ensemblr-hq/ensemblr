@@ -268,9 +268,10 @@ fn at_work() -> SessionSummary {
     summary
 }
 
-/// The Linear teams, a Kaneo tracker nobody named and GitHub's labels.
+/// The Linear teams, a Kaneo tracker nobody named and GitHub's labels. Each
+/// team's `Done` is closed, so the menu leaves it out.
 fn sources() -> Sources {
-    Sources {
+    let mut sources = Sources {
         linear: read(vec![table(
             "Acme",
             vec![
@@ -294,7 +295,13 @@ fn sources() -> Sources {
             },
         )),
         ..Sources::default()
+    };
+    let tables = sources.linear.tables.iter_mut();
+    let containers = tables.flat_map(|table| &mut table.metadata.containers);
+    for state in containers.flat_map(|container| &mut container.states) {
+        state.closed = state.name == "Done";
     }
+    sources
 }
 
 /// The scope every scene starts from.

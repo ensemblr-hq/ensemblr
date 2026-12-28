@@ -18,6 +18,10 @@ pub(crate) const REFRESH: Msg = msg("open-in-refresh");
 
 /// When no editor, terminal or file manager was found.
 pub(crate) const NONE_FOUND: Msg = msg("open-in-none-found");
+/// When the Workspace is on a computer the app has no SSH details for.
+pub(crate) const NO_SSH: Msg = msg("open-in-no-ssh");
+/// When no editor here can open the Workspace over SSH.
+pub(crate) const NO_REMOTE_EDITOR: Msg = msg("open-in-no-remote-editor");
 
 /// The toast after Copy path.
 pub(crate) const COPIED: Msg = msg("open-in-copied");

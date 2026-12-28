@@ -48,7 +48,7 @@ sidebar-rename-note = このワークスペースが作ったブランチも新�
 # The archive dialog's title.
 sidebar-archive-title = { $name } をアーカイブしますか？
 # Its body.
-sidebar-archive-body = ワークツリーは削除されますが、作業は履歴に残り、復元できます。
+sidebar-archive-body = ワークツリーは削除されますが、作業は履歴に残り、復元できます。git が無視するファイルは削除されます。ただし .context と「コピーするファイル」の対象は除きます。
 # Its button.
 sidebar-archive = アーカイブ
 # The delete dialog's title.

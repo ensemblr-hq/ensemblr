@@ -32,6 +32,8 @@ repo-settings-in-effect = Ισχύει: { $value } · { $from }
 
 # The small label over the user's own field on a layered row.
 repo-settings-your-override = Η δική σας παράκαμψη
+# Over a Setup or Archive field: it edits the file the repository shares.
+repo-settings-script-shared = Κοινό στο settings.toml
 # The disclosure that hides the list of layers of a key.
 repo-settings-layers-hide = Απόκρυψη προέλευσης
 # The disclosure that lists every layer of a key. $count is the number of layers.

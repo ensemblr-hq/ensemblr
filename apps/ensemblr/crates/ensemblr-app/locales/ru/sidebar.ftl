@@ -48,7 +48,7 @@ sidebar-rename-note = Ветка, созданная этим рабочим п�
 # The archive dialog's title.
 sidebar-archive-title = Архивировать «{ $name }»?
 # Its body.
-sidebar-archive-body = Его worktree будет удалён; история сохранит работу для восстановления.
+sidebar-archive-body = Его worktree будет удалён; история сохранит работу для восстановления. Файлы, которые git игнорирует, будут удалены, кроме .context и тех, что подпадают под «Файлы для копирования».
 # Its button.
 sidebar-archive = Архивировать
 # The delete dialog's title.

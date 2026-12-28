@@ -167,6 +167,15 @@ const ACTIONS: &[(&str, Msg)] = &[
         "linearUpdateIssue",
         msg("control-action-linear-update-issue"),
     ),
+    ("mergeWorktree", msg("control-action-merge-worktree")),
+    ("discardWorktree", msg("control-action-discard-worktree")),
+    (
+        "kaneoCreateComment",
+        msg("control-action-kaneo-create-comment"),
+    ),
+    ("kaneoCreateIssue", msg("control-action-kaneo-create-issue")),
+    ("kaneoUpdateIssue", msg("control-action-kaneo-update-issue")),
+    ("exitPlanMode", msg("control-action-exit-plan-mode")),
 ];
 
 /// What a control write `op` does, as the rest of "wants to …"; an op
@@ -189,6 +198,19 @@ mod tests {
     use ensemblr_core::HarnessId;
 
     use super::{Asker, detail, title};
+
+    #[test]
+    fn every_action_that_can_raise_the_card_has_words() {
+        use ensemblr_control::table::{Access, TOOLS};
+
+        let unnamed: Vec<_> = TOOLS
+            .iter()
+            .filter(|def| matches!(def.gate.access, Access::Write | Access::Plan))
+            .map(|def| def.name)
+            .filter(|op| !super::known(op))
+            .collect();
+        assert!(unnamed.is_empty(), "no words for {unnamed:?}");
+    }
 
     #[test]
     fn each_kind_says_who_asks_for_what() {

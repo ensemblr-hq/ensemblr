@@ -5,15 +5,20 @@ use std::path::{Path, PathBuf};
 
 use ensemblr_base::{AccessLevel, Harness};
 
-use super::{CERTIFICATES, ancestors, codex_roots, full_profile, profile, quote, regex_escape};
+use super::{
+    CERTIFICATES, COPY_NAME, COPY_SUFFIX, ancestors, codex_roots, full_profile, profile, quote,
+    regex_escape,
+};
 use crate::config::{Config, ServerException};
 use crate::places::Places;
 use crate::reach::Reach;
 
+/// A Claude Code Task's places under `home`, with one Folder.
 fn places(home: &Path) -> Places {
     Places {
         home: home.to_owned(),
         harness: Harness::ClaudeCode,
+        claude_home: None,
         codex_home: None,
         codex_state: None,
         pi_home: None,
@@ -274,7 +279,10 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
             keychains.display()
         ),
     );
-    let login = line_of(&profile, r#"/login\.keychain-db"))"#);
+    let login = line_of(
+        &profile,
+        &format!(r#"/login\.keychain-db{COPY_SUFFIX}$"))"#),
+    );
     assert!(hidden < login, "{profile}");
     assert!(
         profile
@@ -284,6 +292,32 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
             .starts_with("(allow file-read* file-write* (regex #\"^"),
         "{profile}"
     );
+    assert!(profile.contains(COPY_NAME), "{profile}");
+}
+
+#[test]
+fn a_codex_or_pi_task_gets_no_rule_that_opens_the_login_keychain() {
+    let (_root, home) = world();
+    fs::create_dir_all(home.join("Library/Keychains")).unwrap();
+    for harness in [Harness::Codex, Harness::Pi] {
+        for level in [
+            AccessLevel::Sandboxed,
+            AccessLevel::FolderAccess,
+            AccessLevel::HomeAccess,
+        ] {
+            let places = Places {
+                harness,
+                ..places(&home)
+            };
+            let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+            let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+
+            assert!(!profile.contains("keychain-db"), "{harness:?} {level}");
+            assert!(!profile.contains(COPY_NAME), "{harness:?} {level}");
+            assert!(profile.contains("com.apple.SecurityServer"), "{harness:?}");
+        }
+    }
 }
 
 /// The places of [`places`] with `Taxes` read-only.

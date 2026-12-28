@@ -48,7 +48,7 @@ sidebar-rename-note = 如果分支由此工作區建立，也會一併重新命�
 # The archive dialog's title.
 sidebar-archive-title = 要封存 { $name } 嗎？
 # Its body.
-sidebar-archive-body = 工作樹會移除，工作成果會保留在歷史記錄中，供你還原。
+sidebar-archive-body = 工作樹會移除，工作成果會保留在歷史記錄中，供你還原。Git 忽略的檔案會被刪除，但 .context 和「要複製的檔案」涵蓋的檔案除外。
 # Its button.
 sidebar-archive = 封存
 # The delete dialog's title.

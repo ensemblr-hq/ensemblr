@@ -9,6 +9,7 @@ mod relay;
 mod seam;
 mod work_on_issue;
 
+use ensemblr_core::review::merge::UnconnectedTracker;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -706,6 +707,29 @@ fn linked(organization: &str, issue: &str, identifier: &str, team: &str) -> Link
     }
 }
 
+#[tokio::test]
+async fn a_close_out_that_cant_read_the_accounts_fails_and_reports_no_missing_account() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    sign_in(shared, &fake, "org-a").await;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            Ok(sql.execute_batch("ALTER TABLE linear_accounts RENAME COLUMN url_key TO gone")?)
+        })
+        .unwrap();
+    let mut feed = follow(shared);
+    let issue = linked("org-a", "a-1", "ENG-1", "team-a");
+
+    assert_eq!(complete(shared, &issue).await, Ok(IssueCloseOut::Failed));
+    assert!(
+        !notices(&mut feed)
+            .iter()
+            .any(|notice| matches!(notice, IntegrationsNotice::LinearCloseOutSkipped { .. }))
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations() {
     let (fake, fixture) = world().await;
@@ -714,7 +738,7 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     let mut feed = follow(shared);
     let issue = linked("org-a", "a-1", "ENG-1", "team-a");
 
-    assert_eq!(complete(shared, &issue).await, IssueCloseOut::Closed);
+    assert_eq!(complete(shared, &issue).await, Ok(IssueCloseOut::Closed));
     assert_eq!(fake.state_of("a-1").as_deref(), Some("completed"));
     let updates: Vec<Value> = fake
         .requests()
@@ -725,7 +749,10 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0]["input"]["stateId"], "team-a-done");
 
-    assert_eq!(complete(shared, &issue).await, IssueCloseOut::AlreadyDone);
+    assert_eq!(
+        complete(shared, &issue).await,
+        Ok(IssueCloseOut::AlreadyDone)
+    );
     let mutations = fake
         .requests()
         .iter()
@@ -733,8 +760,18 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
         .count();
     assert_eq!(mutations, 1, "a done issue is left alone");
 
+    let missing = linked("org-a", "gone", "ENG-9", "team-a");
+    assert_eq!(
+        complete(shared, &missing).await,
+        Ok(IssueCloseOut::Failed),
+        "a close that failed with its account connected is a real failure"
+    );
+
     let elsewhere = linked("org-b", "b-1", "ENG-1", "team-b");
-    assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
+    assert_eq!(
+        complete(shared, &elsewhere).await,
+        Err(UnconnectedTracker::Linear)
+    );
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),
@@ -743,7 +780,11 @@ async fn the_close_out_completes_leaves_done_and_skips_unavailable_organizations
 
     let bolt = sign_in(shared, &fake, "org-b").await;
     tokens::reconnect(shared, bolt);
-    assert_eq!(complete(shared, &elsewhere).await, IssueCloseOut::Failed);
+    assert_eq!(
+        complete(shared, &elsewhere).await,
+        Err(UnconnectedTracker::Linear),
+        "one to connect again counts as not connected"
+    );
     assert!(
         notices(&mut feed).contains(&IntegrationsNotice::LinearCloseOutSkipped {
             organization: LinearOrganizationId::new("org-b"),
