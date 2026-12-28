@@ -452,3 +452,50 @@ fn a_send_whose_answer_was_lost_is_the_rows_once_it_is_listed(cx: &mut TestAppCo
         assert_eq!(toasts(cx), said, "held: {parked}");
     }
 }
+
+/// The send's answer was lost and another window took its row to edit before
+/// this one saw it: Retry is refused, and the prompt goes, the reason in a
+/// toast, so it can't be sent beside the other window's edit.
+#[gpui::test]
+fn a_retry_of_a_message_another_window_took_leaves_no_echo(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    FakeDaemon::allow(cx);
+    let asked = AtomicBool::new(false);
+    let fake = fake(vec![session(5, SessionState::Idle, 0)], move |request| {
+        (request["type"] == "send_message").then(|| {
+            if asked.swap(true, Ordering::Relaxed) {
+                json!({"err": {
+                    "code": "agent",
+                    "problem": "queued_message_taken",
+                    "session": session_id(5),
+                }})
+            } else {
+                crate::state::fake_daemon::done()
+            }
+        })
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let (state, _timeline) = shown_with(Vec::new(), &chat, cx);
+    send(&state, "mine", cx);
+    assert!(matches!(
+        echo_states(&app, cx).as_slice(),
+        [EchoState::Failed(_)]
+    ));
+
+    let echo = cx.update(|_, cx| app.read(cx).chat().echoes_of(key())[0].id);
+    cx.update(|_, cx| {
+        state.update(cx, |state, cx| {
+            state.recover_echo(Recovery::Retry, echo, cx);
+        });
+    });
+    settle(cx, |cx| cx.update(|_, cx| !state.read(cx).is_sending()));
+    cx.run_until_parked();
+
+    let sends = fake.requests("send_message");
+    assert_eq!(sends.len(), 2);
+    assert_eq!(sends[0], sends[1]);
+    assert_eq!(echo_states(&app, cx), []);
+    assert_eq!(toasts(cx), 1);
+}

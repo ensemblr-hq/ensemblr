@@ -50,7 +50,7 @@ impl TabsModel {
             .any(|echo| matches!(echo.state, EchoState::Failed(_)))
             || app.chat().awaits_take(key)
             || app.chat().is_storing(key)
-            || app.chat().unstored.contains_key(&key);
+            || (app.chat().unstored.get(&key)).is_some_and(|(message, _)| !message.is_blank());
         tabs::close_loss(
             session.map(|summary| &summary.state),
             session.map_or(0, |summary| summary.queued),

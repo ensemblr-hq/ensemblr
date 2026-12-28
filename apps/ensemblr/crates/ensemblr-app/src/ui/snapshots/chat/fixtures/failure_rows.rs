@@ -53,6 +53,22 @@ pub(crate) fn notice_rows() -> Vec<Row> {
     errors::notice_entries(2).into_iter().map(alone).collect()
 }
 
+/// The notice that a queued planning message wasn't sent because the plan tool
+/// isn't connected, after a short one in turn 1.
+pub(crate) fn plan_tool_notice_rows() -> Vec<Row> {
+    [
+        SessionNotice::Compacted,
+        SessionNotice::PlanToolDisconnected,
+    ]
+    .into_iter()
+    .zip(2_u64..)
+    .map(|(notice, seq)| {
+        let detail = None;
+        alone(entry(seq, 1, EntryKind::Notice { notice, detail }))
+    })
+    .collect()
+}
+
 /// Eight claude.ai Connectors a Harness reports signed out as it starts,
 /// one notice each in turn 1, from sequence 2.
 pub(crate) fn signed_out_connector_rows() -> Vec<Row> {

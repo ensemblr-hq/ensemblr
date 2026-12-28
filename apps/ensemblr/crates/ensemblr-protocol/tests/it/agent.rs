@@ -233,6 +233,7 @@ fn every_agent_update_and_code_reads_back_under_its_tag() {
     );
     let failures = [
         AgentFailure::PlanReviewPending { session: id(0x71) },
+        AgentFailure::QueuedMessageTaken { session: id(0x71) },
         AgentFailure::TurnsRunning { running: 2 },
         AgentFailure::LinkedDirectoryInvalid {
             path: PathBuf::from("/"),

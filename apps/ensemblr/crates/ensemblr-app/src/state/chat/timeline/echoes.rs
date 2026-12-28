@@ -80,7 +80,7 @@ impl SessionTimeline {
     }
 
     /// Lets go of each echo whose message the queue's row has, saying why it
-    /// waits: one the daemon's refusal says it holds, and a failed one the
+    /// waits: one the daemon's refusal says somebody has, and a failed one the
     /// queue lists, whose answer was lost. The latter waits like any queued
     /// message unless its row is held, and then nothing is said.
     fn hand_over(&mut self) {

@@ -34,16 +34,20 @@ impl Take {
     /// leaves the take waiting for the next reconnect.
     ///
     /// A refusal means this ask took nothing, so the row keeps the message.
-    /// Asked again, only [`Failure::TurnRunning`] says the row is there: after
-    /// any other refusal an earlier ask may have taken it, and the app's copy
-    /// goes back.
+    /// Asked again, only [`Failure::TurnRunning`] and
+    /// [`Failure::SessionClosed`] say the row is there: after any other refusal
+    /// an earlier ask may have taken it, and the app's copy goes back.
     fn settled(&self, answer: &Result<Taken, ClientError>) -> Option<(Message, String)> {
         Some(match answer {
             Ok(Taken::You { message }) => (message.clone(), String::new()),
             Ok(Taken::Session | Taken::Another) => (Message::default(), QUEUED_GONE.to_string()),
             Ok(Taken::Unknown) => (self.copy.clone(), String::new()),
             Err(error @ ClientError::Daemon(failure)) => {
-                let kept = self.asks == 1 || *failure == Failure::TurnRunning;
+                let kept = self.asks == 1
+                    || matches!(
+                        failure,
+                        Failure::TurnRunning | Failure::SessionClosed { .. }
+                    );
                 let message = if kept {
                     Message::default()
                 } else {
@@ -142,7 +146,8 @@ mod tests {
             (1, refused(Failure::TurnRunning), "", false),
             (2, refused(Failure::TurnRunning), "", false),
             (1, refused(closed.clone()), "", false),
-            (2, refused(closed), "mine", false),
+            (2, refused(closed), "", false),
+            (2, refused(Failure::Internal), "mine", false),
             (1, Err(ClientError::Disconnected), "", true),
         ] {
             let said = format!("{answer:?} to ask {asks}");

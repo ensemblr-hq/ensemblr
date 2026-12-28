@@ -24,16 +24,20 @@ Claude Code's `pending` maps to Pending. Codex's `starting`, `notStarted`, or an
 
 **The refusal says who holds the message.** A refused first planning message goes into the Session's queue, which is held, and the Session becomes idle. A queued planning message refused before delivery keeps its row, and the queue is held, so another drain doesn't retry it by itself. Both refusals carry `held: true`: the app drops its own copy at once and says why in a toast, whether or not the queue's update has arrived. A later message that was never queued is refused with `held: false` and stays in the app as a failed prompt with Retry and Edit. Nothing is recorded as a delivered prompt until the existing delivery path commits it.
 
-**Resume asks for the plan tool before it lets the queue go.** A Session that plans and has no tool answers Resume with the refusal, and its queue stays held. A drain has nobody waiting for its answer, so its refusal is recorded in the timeline as a notice, once, since the held queue isn't drained again.
+**Resume asks for the plan tool before it lets the queue go.** A Session that plans and has no tool answers Resume with the refusal, and its queue stays held. A drain has nobody waiting for its answer, so its refusal is recorded in the timeline as a notice, once, since the held queue isn't drained again. A refused Continue at reset records the same notice.
 
-**The daemon says who has a queued message that was taken back to edit.** The app gives each click on Edit an id, and the daemon takes the row out in one step and remembers, in memory, a Session's latest 32 takes. It answers from its own records, in this order:
+**The daemon says who has a queued message that was taken back to edit.** The app gives each click on Edit an id, and the daemon takes the row out in one step. In memory, it remembers which take got each message for as long as it runs, and the messages of a Session's latest 32 takes. It answers from its own records, in this order:
 
 1. This take has the message, now or from an earlier ask: it gets the message, whole.
 2. The timeline has it, as the store says: it was sent.
 3. Another take has it.
-4. None of these: unknown. The daemon restarted since the take, or the message was removed from the queue.
+4. None of these: unknown. The daemon restarted since the take, the message was removed from the queue, or this take has it but more than 32 takes ago.
 
-When the connection loses the answer, the app keeps its copy and asks again under the same id after the reconnect. The message goes to the composer on 1, and the app's copy on 4, so nothing the user typed is lost. The app never works out from the queue or the timeline who has it, because it sees only part of either.
+A closed Session answers in the same order. It refuses only to let go of a message still in its queue.
+
+When the connection loses the answer, the app keeps its copy and asks again under the same id after the reconnect. The message goes to the composer on 1, and the app's copy on 4, so nothing the user typed is lost. The copy also goes there when a later ask is refused for a reason that doesn't say the row is still in the queue. The app never works out from the queue or the timeline who has it, because it sees only part of either.
+
+**A message is in its Session's queue once, and is sent once.** The app sends a message again under the prompt id it had. The daemon looks for that id before it delivers or queues anything: a recorded or queued message is answered as such and stays as it is, and one that a remembered take got is refused with `queued_message_taken`. The app then drops its copy and says the message left the queue. Rows that 0.3.5 or older queued twice under one id show as one and leave the queue together.
 
 For Pi, the launch says whether it gave the process the staged extension and the Session's tools file, and the process's Session keeps that answer. Pi can plan when it did and both files are still there. Files alone prove nothing: an earlier launch may have left them, or a failed write. The check doesn't read the tools file, which lists what the control layer serves that Session: a sub-agent's leaves the plan tool out, and the sub-agent still plans. Missing files refuse planning without recreating them during the check. Pi has no MCP connection report for this extension.
 
@@ -47,4 +51,6 @@ The actor handles commands in order. Stop arriving during this check waits behin
 
 The existing Harness status interface carries the connection information, so no new Harness event is needed. The daemon protocol remains at version 97, which added the refusal and the queue-edit operation. No store version or `EVENT_FORMAT` changes: the notice is a new kind of timeline entry, and a daemon that doesn't know it leaves it out of the page.
 
-A take is forgotten when the daemon restarts. If two windows asked for the same message and one answer was lost, both can then have the text. Neither copy is sent by itself.
+While the daemon runs, one window at most gets a message taken back to edit. A take is forgotten when the daemon restarts. If two windows asked for the same message and one answer was lost, both can then have the text. Neither copy is sent by itself.
+
+A failed prompt whose answer was lost offers Edit as well as Retry, and Edit doesn't ask the daemon. If another window took that message from the queue before this one saw it there, Edit leaves the text in both drafts, and each is sent only when the user sends it.

@@ -400,6 +400,13 @@ pub enum AgentFailure {
         /// `false` leaves it with its sender.
         held: bool,
     },
+    /// The message was sent again under the id of one that was taken out of
+    /// the Session's queue to edit, so it isn't sent or queued.
+    #[error("Session {session}'s message was taken out of its queue to edit")]
+    QueuedMessageTaken {
+        /// The Session.
+        session: SessionId,
+    },
     /// A plan waits for the user's review, so the Session takes no message
     /// until it is decided.
     #[error("Session {session} has a plan waiting for review")]

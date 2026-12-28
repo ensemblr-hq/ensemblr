@@ -196,3 +196,28 @@ fn a_message_taken_after_its_composer_closed_waits_for_the_tab(cx: &mut TestAppC
     let next = composer_with(Vec::new(), &chat, cx);
     settle(cx, |cx| draft(&next, cx) == "first");
 }
+
+/// Words left for a tab in the background, with no message, are nothing its
+/// closing would lose.
+#[gpui::test]
+fn closing_a_tab_that_waits_only_with_words_asks_nothing(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![
+        session(5, SessionState::Idle, 0),
+        session(6, SessionState::Idle, 0),
+    ];
+    let fake = fake(sessions, |_| None);
+    let (app, _runtime) = connected(&fake, 2, cx);
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    let background = TabKey::Session(session_id(6));
+
+    for (text, asks) in [("", false), ("mine", true)] {
+        let message = Message::text(text);
+        app.update(cx, |app, _| {
+            app.chat_mut().keep_unstored(background, message, gone());
+        });
+        let loss = cx.update(|_, cx| tabs.read(cx).close_loss(background, cx));
+        assert_eq!(loss.is_some(), asks, "{text:?}");
+    }
+}

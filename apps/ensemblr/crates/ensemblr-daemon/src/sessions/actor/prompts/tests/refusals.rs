@@ -157,3 +157,47 @@ async fn a_refused_send_now_answers_its_sender_alone() {
     assert_eq!(said(shared, &feed).await, 0);
     shared.close();
 }
+
+/// Continue at reset has nobody to answer either: refused for the plan tool,
+/// it says why in the timeline and its switch goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_continue_at_reset_records_why() {
+    let limited = [
+        r#"{"step":"rate_window","status":"rejected","window":"five_hour","resets_in_s":1}"#,
+        r#"{"step":"failure","kind":"rate_limit"}"#,
+    ];
+    let (fixture, feed, journal) =
+        session_with_script(&limited.join("\n"), SessionModes::OFF).await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let work = Message::text("work");
+    open::send(shared, session, work, (SendHow::Auto, None))
+        .await
+        .unwrap();
+    until(|| matches!(feed.summary().state, SessionState::Failed { .. })).await;
+    crate::sessions::modes::set(shared, session, ModeChange::Plan(true))
+        .await
+        .unwrap();
+    journal.disconnect_plan_tool(true);
+
+    crate::sessions::continue_at_reset(shared, session, true)
+        .await
+        .unwrap();
+    assert!(feed.summary().continue_at.is_some());
+    until(|| feed.summary().continue_at.is_none()).await;
+
+    assert_eq!(said(shared, &feed).await, 1);
+    assert_eq!(sends(&journal), 1);
+    shared.close();
+}
+
+/// Waits until `reached` holds.
+async fn until(reached: impl Fn() -> bool) {
+    tokio::time::timeout(crate::PATIENCE, async {
+        while !reached() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}

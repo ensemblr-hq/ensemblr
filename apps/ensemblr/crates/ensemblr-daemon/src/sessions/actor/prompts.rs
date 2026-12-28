@@ -18,11 +18,13 @@ use super::super::modes;
 use super::{Actor, Publisher, Started, conversation, followup};
 use crate::sessions::normalize;
 use crate::sessions::opening;
+use crate::state::lock;
 use crate::store::TimelineRow;
 
 impl Actor {
     /// Delivers `message` with its prompt id and optional reset provenance,
     /// following the user's follow-up behaviour unless `how` asks otherwise.
+    /// One sent again under its id isn't delivered twice ([`Self::sent_before`]).
     pub(super) async fn message(
         &mut self,
         message: Message,
@@ -37,9 +39,9 @@ impl Actor {
             .admit()
             .ok_or(Failure::UpdateInProgress)?;
         if let Some(prompt_id) = prompt_id
-            && followup::recorded(&self.out.shared, self.out.id, prompt_id)?
+            && let Some(disposition) = self.sent_before(prompt_id)?
         {
-            return Ok(Disposition::Start);
+            return Ok(disposition);
         }
         if let Some(result) = self.composer_goal(&message, prompt_id, &admitted).await {
             return result;
@@ -51,6 +53,29 @@ impl Actor {
         };
         self.follow_up(message, how, prompt_id, continued_by, Some(&admitted))
             .await
+    }
+
+    /// What became of the message sent as `prompt_id` before, whose sender
+    /// may have lost the answer: the timeline or the queue has it. `None` when
+    /// neither does. The queue is read before the takes, since a take ends its
+    /// row before it is remembered.
+    ///
+    /// # Errors
+    ///
+    /// [`AgentFailure::QueuedMessageTaken`] when it was taken out of the queue
+    /// to edit, or a store failure.
+    fn sent_before(&self, prompt_id: PromptId) -> Result<Option<Disposition>, Failure> {
+        let session = self.out.id;
+        if followup::recorded(&self.out.shared, session, prompt_id)? {
+            return Ok(Some(Disposition::Start));
+        }
+        if self.is_queued(prompt_id)? {
+            return Ok(Some(Disposition::Queue));
+        }
+        if lock(&self.out.feed.takes).any(prompt_id) {
+            return Err(Failure::Agent(AgentFailure::QueuedMessageTaken { session }));
+        }
+        Ok(None)
     }
 
     /// Sends `message` with its prompt id and reset provenance through

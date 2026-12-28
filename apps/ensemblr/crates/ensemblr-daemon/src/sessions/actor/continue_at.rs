@@ -337,13 +337,10 @@ impl Actor {
             &message,
         )?;
         let by = self.out.claim_continue(armed)?;
-        self.message(
-            message,
-            ensemblr_core::followup::SendHow::Auto,
-            None,
-            Some(by),
-        )
-        .await
+        let how = ensemblr_core::followup::SendHow::Auto;
+        let result = self.message(message, how, None, Some(by)).await;
+        self.say_undelivered(&result).await;
+        result
     }
 
     /// Applies a reset switch or AFK transition after earlier actor messages.

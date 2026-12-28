@@ -53,7 +53,7 @@ impl Actor {
     }
 
     /// Whether the queue has a message under `prompt_id`.
-    fn is_queued(&self, prompt_id: PromptId) -> Result<bool, Failure> {
+    pub(super) fn is_queued(&self, prompt_id: PromptId) -> Result<bool, Failure> {
         let queued = followup::queued_message(&self.out.shared, self.out.id, prompt_id, false)?;
         Ok(queued.is_some())
     }
@@ -72,9 +72,9 @@ impl Actor {
         }
     }
 
-    /// Records why a queued message with nobody waiting for its answer
-    /// wasn't delivered, when `result` is the plan tool's refusal: its row is
-    /// held, and only the timeline can say so.
+    /// Records why a message with nobody waiting for its answer, a drained
+    /// one or Continue at reset's, wasn't delivered, when `result` is the plan
+    /// tool's refusal: only the timeline can say so.
     pub(super) async fn say_undelivered(&mut self, result: &Result<Disposition, Failure>) {
         if matches!(
             result,
