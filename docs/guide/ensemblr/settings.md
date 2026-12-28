@@ -530,7 +530,7 @@ Setup checks look at what Ensemblr needs. They show in **Diagnostics**, in the s
 | **GitHub CLI** and **GitHub sign-in** | Whether `gh` is installed and signed in to github.com. Pull requests need it. |
 | **GitLab CLI** and **GitLab sign-in** | Whether `glab` 1.122 or later is installed and signed in. Merge requests need it. |
 | **Linear** | Whether a Linear account is connected (**Not connected** if none), or needs signing in again. |
-| **Kaneo** | Whether a Kaneo account is connected. |
+| **Kaneo** | Whether a Kaneo account is connected (**Not connected** if none), or needs signing in again, and whether it reaches the projects your repositories link to. |
 | One check per Harness | Claude Code, Codex and Pi: installed, version readable, signed in, offering a model. |
 
 A check that fails says why and offers one or more fixes as buttons. When you've fixed something outside the app, use the **Check again** icon on the check's line, or **Check all again** for the **Setup** checks.

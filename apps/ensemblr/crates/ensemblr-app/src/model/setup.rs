@@ -55,8 +55,11 @@ pub(crate) fn newer(check: &Check) -> bool {
 pub(crate) const fn not_connected(state: &CheckState) -> bool {
     matches!(
         state,
-        CheckState::Failed(CheckProblem::LinearNotConnected)
-            | CheckState::Warning(CheckProblem::LinearNotConnected)
+        CheckState::Failed(
+            CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
+        ) | CheckState::Warning(
+            CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
+        )
     )
 }
 
@@ -434,6 +437,24 @@ mod tests {
             ids,
             [CheckId::GhSignedIn, CheckId::Keyring, CheckId::Linear]
         );
+    }
+
+    #[test]
+    fn an_unconnected_tracker_leaves_nothing_to_look_at() {
+        let report = SetupReport {
+            ready: true,
+            checks: [
+                (CheckId::Linear, CheckProblem::LinearNotConnected),
+                (CheckId::Kaneo, CheckProblem::KaneoNotConnected),
+            ]
+            .map(|(id, problem)| {
+                crate::model::setup::testing::check(id, CheckState::Warning(problem), Role::Optional, Vec::new())
+            })
+            .into(),
+            ..SetupReport::default()
+        };
+
+        assert_eq!(summary(Some(&report)), Summary::Ready { to_look_at: 0 });
     }
 
     #[test]

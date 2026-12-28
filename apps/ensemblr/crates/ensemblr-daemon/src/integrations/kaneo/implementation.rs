@@ -443,7 +443,9 @@ fn narrowed(shared: &Shared, filter: &IssueFilter, failures: &[AccountFailure], 
 }
 
 /// Returns the advisory Setup problems of `shared`, whose Issue links name the
-/// Kaneo projects `claims`: what to repair first, else each claim nothing reaches.
+/// Kaneo projects `claims`: that no account is connected, else what to repair
+/// first, else each claim nothing reaches. An account to connect again is a
+/// problem whether or not any claim needs it.
 pub(crate) fn claim_problems(shared: &Shared, claims: Vec<IssueLink>) -> Vec<CheckProblem> {
     let accounts = accounts::all(shared);
     if accounts.is_empty() {
@@ -465,12 +467,10 @@ pub(crate) fn claim_problems(shared: &Shared, claims: Vec<IssueLink>) -> Vec<Che
             }),
         })
         .collect();
-    if missing.is_empty() {
-        return missing;
-    }
-    if accounts
-        .iter()
-        .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
+    if !missing.is_empty()
+        && accounts
+            .iter()
+            .any(|a| matches!(a.state, KaneoAccountState::SpecRefused { .. }))
     {
         return vec![CheckProblem::KaneoSpecRefused];
     }

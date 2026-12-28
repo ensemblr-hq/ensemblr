@@ -23,7 +23,7 @@ use ensemblr_protocol::{
 use serde_json::json;
 
 /// Returns a fully seeded REST fake with a single organization, project and open issue.
-async fn fake() -> FakeKaneo {
+pub(crate) async fn fake() -> FakeKaneo {
     let fake = FakeKaneo::start().await.unwrap();
     fake.sign_in_to(json!({"id":"user","name":"User","email":"user@example.test","image":null,"role":null,"managedProfileFields":[]}));
     fake.seed(ensemblr_kaneo::model::Organization {
@@ -85,7 +85,7 @@ async fn connect_as(
     }
 }
 /// Connects `fake` through the public integration request on `shared`, returning the local identity.
-async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
+pub(crate) async fn connect(shared: &Arc<Shared>, fake: &FakeKaneo) -> KaneoAccountId {
     connect_as(shared, fake, KaneoCredentialKind::ApiKey).await
 }
 /// Connects `fake` on `shared` with a browser session token that expires in an

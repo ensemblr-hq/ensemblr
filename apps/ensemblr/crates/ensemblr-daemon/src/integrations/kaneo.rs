@@ -135,7 +135,7 @@ fn changed(shared: &Arc<Shared>) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Applies the user's `patch` to `issue` as `account` through `shared`, returning refreshed detail.
 /// # Errors

@@ -202,6 +202,33 @@ async fn repository_setup_reports_kaneo_health() {
     );
 }
 
+/// Verifies Setup says no account is connected until one is, links or not, and counts
+/// an account to connect again though no repository links to Kaneo.
+#[tokio::test]
+async fn setup_tells_no_account_from_one_to_connect_again() {
+    use ensemblr_core::setup::CheckProblem;
+    let fake = fake().await;
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoNotConnected]
+    );
+    write_settings(&fixture, "[kaneo]\nprojects=['project']\n");
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoNotConnected]
+    );
+    write_settings(&fixture, "");
+    let account = connect(shared, &fake).await;
+    assert_eq!(Implementation.check(shared), vec![]);
+    accounts::state(shared, account, KaneoAccountState::ReconnectRequired).unwrap();
+    assert_eq!(
+        Implementation.check(shared),
+        vec![CheckProblem::KaneoReconnect]
+    );
+}
+
 /// Opens a Session in `workspace` through `shared` and verifies the cached linked-issue moves.
 async fn assert_consumer_directive(shared: &Arc<Shared>, workspace: ensemblr_core::WorkspaceId) {
     let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::now_v7());
