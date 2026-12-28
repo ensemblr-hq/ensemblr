@@ -225,7 +225,7 @@ async fn start_session(
         Err(SessionError::Exited) => match session.stop().await {
             Ok(Exit { code, stderr }) => Err(StartError::Exited {
                 code,
-                stderr: with_reasons_last(stderr, &session.reported_errors().await),
+                stderr: with_reasons_last(&stderr, &session.reported_errors().await),
             }),
             Err(error) => Err(StartError::Handshake(error)),
         },
@@ -708,7 +708,7 @@ impl Drop for Forget {
 /// reason, or a reason it printed only on stdout, doesn't hide why. A refusal
 /// to resume another sign-in's session goes last of all, wherever `claude`
 /// printed it: it says how to continue.
-fn with_reasons_last(stderr: String, reasons: &[String]) -> String {
+fn with_reasons_last(stderr: &str, reasons: &[String]) -> String {
     let (refusals, others): (Vec<&str>, Vec<&str>) = stderr
         .lines()
         .filter(|line| !reasons.iter().any(|reason| reason == line))
