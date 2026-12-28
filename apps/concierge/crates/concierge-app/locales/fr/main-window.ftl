@@ -340,7 +340,7 @@ main-window-task-unpin = Désépingler
 # A Task menu's item that pins the Task.
 main-window-task-pin = Épingler
 # A Task menu's item that opens its Project's directory in the file manager.
-main-window-task-open-project-directory = Ouvrir le dossier du projet
+main-window-task-open-project-directory = Ouvrir le répertoire du projet
 # The Move to Project submenu's disabled item when there are no Projects.
 main-window-task-no-projects = Aucun projet pour l’instant
 # The Move to Project submenu's item that takes the Task out of its Project.
@@ -421,4 +421,4 @@ main-window-skew-incompatible-equal-title = Redémarrez Concierge pour que les v
 # The header's menu entry for the Task's own scratch folder.
 main-window-place-scratch = Brouillon
 # The header's menu entry for the Project's own folder.
-main-window-place-project-directory = Dossier du projet
+main-window-place-project-directory = Répertoire du projet

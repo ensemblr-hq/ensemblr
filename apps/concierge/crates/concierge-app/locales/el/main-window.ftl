@@ -339,7 +339,7 @@ main-window-task-unpin = Ξεκαρφίτσωμα
 # A Task menu's item that pins the Task.
 main-window-task-pin = Καρφίτσωμα
 # A Task menu's item that opens its Project's directory in the file manager.
-main-window-task-open-project-directory = Άνοιγμα φακέλου έργου
+main-window-task-open-project-directory = Άνοιγμα καταλόγου έργου
 # The Move to Project submenu's disabled item when there are no Projects.
 main-window-task-no-projects = Κανένα έργο ακόμα
 # The Move to Project submenu's item that takes the Task out of its Project.
@@ -422,4 +422,4 @@ main-window-skew-incompatible-equal-title = Επανεκκινήστε το Conc
 # The header's menu entry for the Task's own scratch folder.
 main-window-place-scratch = Πρόχειρος χώρος
 # The header's menu entry for the Project's own folder.
-main-window-place-project-directory = Φάκελος έργου
+main-window-place-project-directory = Κατάλογος έργου

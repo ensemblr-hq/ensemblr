@@ -340,7 +340,7 @@ main-window-task-unpin = Открепить
 # A Task menu's item that pins the Task.
 main-window-task-pin = Закрепить
 # A Task menu's item that opens its Project's directory in the file manager.
-main-window-task-open-project-directory = Открыть папку проекта
+main-window-task-open-project-directory = Открыть каталог проекта
 # The Move to Project submenu's disabled item when there are no Projects.
 main-window-task-no-projects = Проектов пока нет
 # The Move to Project submenu's item that takes the Task out of its Project.
@@ -430,7 +430,7 @@ main-window-skew-incompatible-older-detail = Текущие задачи ост�
 main-window-skew-incompatible-equal-title = Перезапустите Concierge, чтобы версии совпали.
 
 # The header's menu entry for the Project's own folder.
-main-window-place-project-directory = Папка проекта
+main-window-place-project-directory = Каталог проекта
 
 # The header's menu entry for the Task's own scratch folder.
 main-window-place-scratch = Черновики
