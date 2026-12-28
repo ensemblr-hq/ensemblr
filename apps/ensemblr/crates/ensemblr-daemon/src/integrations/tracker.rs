@@ -535,7 +535,7 @@ impl TrackerAccounts for TrackerRegistry {
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
         match Self::tracker(&issue.tracker) {
             Some(implementation) => implementation.close_out(shared, issue),
-            None => Box::pin(async { ensemblr_core::review::merge::IssueCloseOut::Failed }),
+            None => Box::pin(async { Ok(ensemblr_core::review::merge::IssueCloseOut::Failed) }),
         }
     }
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.

@@ -162,7 +162,7 @@ async fn terminal_contract(case: Case) {
         let linked = case.linked();
         assert_eq!(
             implementation.close_out(shared, &linked).await,
-            IssueCloseOut::AlreadyDone
+            Ok(IssueCloseOut::AlreadyDone)
         );
         assert!(
             fake.requests()
@@ -269,7 +269,7 @@ impl crate::review::merge::LinkedIssueCloser for NamedCloser {
         _issue: &'a LinkedIssue,
     ) -> crate::review::merge::Closing<'a> {
         let outcome = self.0;
-        Box::pin(async move { outcome })
+        Box::pin(async move { Ok(outcome) })
     }
 }
 
@@ -306,7 +306,7 @@ async fn the_registry_routes_each_linked_issue_to_its_closer() {
             gitlab.clone(),
             accounts.clone(),
         );
-        assert_eq!(closer.complete(&fixture.shared, &issue).await, expected);
+        assert_eq!(closer.complete(&fixture.shared, &issue).await, Ok(expected));
     }
 }
 

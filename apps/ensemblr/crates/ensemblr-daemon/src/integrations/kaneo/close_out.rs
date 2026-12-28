@@ -4,17 +4,31 @@ use crate::integrations::tracker::TrackerAccounts as _;
 use ensemblr_core::{
     Tracker,
     integrations::{KaneoColumn, KaneoStates},
-    review::merge::{IssueCloseOut, LinkedIssue},
+    review::merge::{IssueCloseOut, LinkedIssue, UnconnectedTracker},
 };
 use ensemblr_protocol::IntegrationsNotice;
-/// Completes `linked` through `shared`, leaving a final issue alone and reporting absent accounts.
-pub(super) async fn complete(shared: &Arc<Shared>, linked: &LinkedIssue) -> IssueCloseOut {
+/// Completes `linked` through `shared`, leaving a final issue alone and
+/// reporting absent accounts.
+///
+/// # Errors
+/// [`UnconnectedTracker::Kaneo`] when no account, or more than one, matches
+/// the issue. An account whose server failed the spec check is a failure.
+pub(super) async fn complete(
+    shared: &Arc<Shared>,
+    linked: &LinkedIssue,
+) -> Result<IssueCloseOut, UnconnectedTracker> {
     let Tracker::Kaneo(reference) = &linked.tracker else {
-        return IssueCloseOut::Failed;
+        return Ok(IssueCloseOut::Failed);
     };
     let Some(ensemblr_core::integrations::TrackerAccountRef::Kaneo(account)) =
         Implementation.account_for(shared, &linked.tracker)
     else {
+        if super::implementation::refused(shared, reference.organization.as_str()) {
+            tracing::warn!(
+                "the linked issue's Kaneo server failed the spec check, so it stays open"
+            );
+            return Ok(IssueCloseOut::Failed);
+        }
         super::super::feed::notice(
             shared,
             None,
@@ -22,11 +36,14 @@ pub(super) async fn complete(shared: &Arc<Shared>, linked: &LinkedIssue) -> Issu
                 organization: reference.organization.clone(),
             },
         );
-        return IssueCloseOut::Failed;
+        return Err(UnconnectedTracker::Kaneo);
     };
-    close(shared, account, reference.issue.as_str())
+    Ok(close(shared, account, reference.issue.as_str())
         .await
-        .unwrap_or(IssueCloseOut::Failed)
+        .unwrap_or_else(|failure| {
+            tracing::warn!(%failure, "couldn't complete the linked Kaneo issue");
+            IssueCloseOut::Failed
+        }))
 }
 /// Moves `id` as `account` in `shared` to its first final column.
 /// # Errors

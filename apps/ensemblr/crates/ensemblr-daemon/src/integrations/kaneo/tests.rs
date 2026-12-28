@@ -198,12 +198,12 @@ async fn kaneo_account_contract() {
     };
     assert_eq!(
         implementation.close_out(shared, &linked).await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(
         implementation.close_out(shared, &linked).await,
-        IssueCloseOut::AlreadyDone
+        Ok(IssueCloseOut::AlreadyDone)
     );
     assert!(
         fake.requests()
@@ -238,6 +238,42 @@ async fn priorities_follow_the_common_scale() {
         assert_eq!(detail.wire.unwrap().issue.priority, expected);
     }
 }
+/// Verifies an account whose server failed the spec check fails a close-out,
+/// with no notice that it is missing.
+#[tokio::test]
+async fn a_close_out_on_a_server_that_failed_the_spec_check_fails_and_reports_no_missing_account()
+{
+    let fake = fake().await;
+    let fixture = Fixture::with_config(|_| {}).await;
+    let shared = &fixture.shared;
+    let account = connect(shared, &fake).await;
+    fake.drop_operation("GET", "/task/{id}");
+    assert!(sync::refresh(shared, account, true).await.is_err());
+    let mut received = crate::integrations::linear::tests::follow(shared);
+    let linked = LinkedIssue {
+        url: "http://example.test/issue".into(),
+        tracker: Tracker::Kaneo(Box::new(KaneoIssueRef {
+            organization: KaneoOrganizationId::new("org"),
+            issue: KaneoIssueId::new("issue"),
+            key: "KAN-1".into(),
+            project: KaneoProjectId::new("project"),
+        })),
+    };
+
+    assert_eq!(
+        Implementation.close_out(shared, &linked).await,
+        Ok(IssueCloseOut::Failed)
+    );
+    assert!(
+        !crate::integrations::linear::tests::notices(&mut received)
+            .iter()
+            .any(|notice| matches!(
+                notice,
+                ensemblr_protocol::IntegrationsNotice::KaneoCloseOutSkipped { .. }
+            ))
+    );
+}
+
 /// Verifies spec rejection installs no account and later full sync rechecks the contract.
 #[tokio::test]
 async fn spec_is_checked_on_connect_and_full_sync() {
@@ -643,11 +679,7 @@ async fn directives_use_column_targets_and_missing_accounts_skip_close_out() {
     };
     assert_eq!(
         Implementation.close_out(shared, &linked).await,
-        IssueCloseOut::Failed
-    );
-    assert_eq!(
-        crate::review::merge::close_out::unconnected(shared, IssueCloseOut::Failed, &linked),
-        Some(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
+        Err(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
     );
     assert!(
         crate::integrations::linear::tests::notices(&mut received)
@@ -887,11 +919,7 @@ async fn an_issue_two_kaneo_accounts_match_is_left_open_for_want_of_one() {
     assert_eq!(Implementation.accounts(shared).len(), 2);
     assert_eq!(
         Implementation.close_out(shared, &linked).await,
-        IssueCloseOut::Failed
-    );
-    assert_eq!(
-        crate::review::merge::close_out::unconnected(shared, IssueCloseOut::Failed, &linked),
-        Some(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
+        Err(ensemblr_core::review::merge::UnconnectedTracker::Kaneo)
     );
 }
 

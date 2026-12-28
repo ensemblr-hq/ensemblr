@@ -28,7 +28,7 @@ impl LinkedIssueCloser for Counting {
         self.0.fetch_add(1, Ordering::SeqCst);
         Box::pin(async {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            IssueCloseOut::Closed
+            Ok(IssueCloseOut::Closed)
         })
     }
 }

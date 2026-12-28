@@ -78,7 +78,7 @@ async fn repository_consumers_require_claims_and_seed_kaneo_links() {
             .closer(&linked)
             .complete(shared, &linked)
             .await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
 }
@@ -124,7 +124,7 @@ async fn repository_claims_refuse_duplicate_keys_and_final_rows() {
     let closer = shared.review.merge.closer(&linked);
     assert_eq!(
         closer.complete(shared, &linked).await,
-        IssueCloseOut::Closed
+        Ok(IssueCloseOut::Closed)
     );
     assert_eq!(fake.column_of("issue").as_deref(), Some("shipped"));
     assert_eq!(consumer_backlog(shared), []);

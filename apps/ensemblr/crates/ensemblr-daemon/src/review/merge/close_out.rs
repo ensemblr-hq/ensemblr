@@ -6,17 +6,13 @@
 
 use std::sync::Arc;
 
-use ensemblr_core::Tracker;
 use ensemblr_core::review::ReviewEvent;
 use ensemblr_core::review::events::CloseOut;
-use ensemblr_core::review::merge::{
-    IssueCloseOut, LinkedIssue, MergeOrigin, UnconnectedTracker, linked_issue,
-};
+use ensemblr_core::review::merge::{IssueCloseOut, MergeOrigin, linked_issue};
 use ensemblr_core::review::settings;
 use ensemblr_core::{BoardColumn, WorkspaceId};
 
 use super::base_sync;
-use crate::integrations::tracker::TrackerAccounts as _;
 use crate::review::forge::facts;
 use crate::review::records;
 use crate::shared::Shared;
@@ -47,8 +43,10 @@ pub(super) async fn run(
     let (issue, unconnected) = match linked_issue(&facts.source) {
         Some(linked) => {
             let closer = shared.review.merge.closer(&linked);
-            let issue = closer.complete(shared, &linked).await;
-            (issue, unconnected(shared, issue, &linked))
+            match closer.complete(shared, &linked).await {
+                Ok(issue) => (issue, None),
+                Err(tracker) => (IssueCloseOut::Failed, Some(tracker)),
+            }
         }
         None => (IssueCloseOut::NoLinkedIssue, None),
     };
@@ -82,23 +80,4 @@ pub(super) async fn run(
     }
     tracing::info!(%workspace, number, ?origin, ?done, "closed out a merged pull request");
     done
-}
-
-/// Returns the tracker whose missing account is why closing `linked` came out
-/// as `issue`: `None` unless it failed and no account in `shared` reaches it.
-/// A GitHub or GitLab issue never has one, its CLI being the account.
-pub(crate) fn unconnected(
-    shared: &Shared,
-    issue: IssueCloseOut,
-    linked: &LinkedIssue,
-) -> Option<UnconnectedTracker> {
-    let tracker = match linked.tracker {
-        Tracker::Linear(_) => UnconnectedTracker::Linear,
-        Tracker::Kaneo(_) => UnconnectedTracker::Kaneo,
-        _ => return None,
-    };
-    let reached = crate::integrations::tracker::TrackerRegistry
-        .account_for(shared, &linked.tracker)
-        .is_some();
-    (issue == IssueCloseOut::Failed && !reached).then_some(tracker)
 }

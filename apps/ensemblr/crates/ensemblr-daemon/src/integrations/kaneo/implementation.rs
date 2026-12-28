@@ -68,6 +68,19 @@ fn selected(
         }),
     }
 }
+/// Returns whether `organization` in `shared` has no account to pick and one
+/// whose server failed the spec check.
+pub(super) fn refused(shared: &Shared, organization: &str) -> bool {
+    let states: Vec<KaneoAccountState> = accounts::all(shared)
+        .into_iter()
+        .filter(|a| a.organizations.iter().any(|o| o.id == organization))
+        .map(|a| a.state)
+        .collect();
+    !states.iter().any(usable)
+        && states
+            .iter()
+            .any(|state| matches!(state, KaneoAccountState::SpecRefused { .. }))
+}
 /// Returns whether `state` permits account selection and cached project reach.
 fn usable(state: &KaneoAccountState) -> bool {
     matches!(

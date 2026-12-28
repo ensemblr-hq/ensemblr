@@ -18,7 +18,7 @@ pub(super) struct GitlabIssueCloser;
 impl LinkedIssueCloser for GitlabIssueCloser {
     /// Completes `issue` using `shared` and returns its close-out outcome.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a> {
-        Box::pin(close(&shared.config, issue))
+        Box::pin(async move { Ok(close(&shared.config, issue).await) })
     }
 }
 
