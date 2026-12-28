@@ -688,6 +688,9 @@ settings-connectors-technical = 技术详情
 # Connectors pane, shown under an open Connector that listed no tools.
 settings-connectors-no-tools = 上次连接时未提供工具。
 
+# Connectors pane, in an opened Connector that isn't connected and has no known tools.
+settings-connectors-tools-once-connected = 连接后会显示它的工具。
+
 # Connectors pane, button that shows or hides a Connector's tools. { $count } is how many.
 settings-connectors-tools-count = 工具 · { $count }
 

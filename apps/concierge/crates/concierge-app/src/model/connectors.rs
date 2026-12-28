@@ -199,6 +199,24 @@ pub(crate) fn tools_label(info: &ConnectorInfo) -> Option<String> {
     ))
 }
 
+/// What the list of tools says of a connected Connector that offered none.
+pub(crate) const OFFERED_NONE: Msg = msg("settings-connectors-no-tools");
+
+/// What the list says of a Connector with no known tools that isn't connected.
+pub(crate) const TOOLS_ONCE_CONNECTED: Msg = msg("settings-connectors-tools-once-connected");
+
+/// The line the opened row of `info` shows in place of its tools, if it knows
+/// none.
+pub(crate) fn empty_tools_note(info: &ConnectorInfo) -> Option<Msg> {
+    info.tools.is_empty().then(|| {
+        if info.status == ConnectorStatus::Connected {
+            OFFERED_NONE
+        } else {
+            TOOLS_ONCE_CONNECTED
+        }
+    })
+}
+
 /// Where it is, with the URL or the command in backticks.
 fn location(info: &ConnectorInfo) -> Option<String> {
     let location = info.location.as_deref()?.trim();
