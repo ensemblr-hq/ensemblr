@@ -687,12 +687,7 @@ impl MainWindow {
     /// matched, read through `cx`.
     fn results(&self, hits: &[SearchHit], cx: &Context<'_, Self>) -> impl IntoElement {
         let app = self.app.read(cx);
-        let highlight = HighlightStyle {
-            font_weight: Some(FontWeight::SEMIBOLD),
-            color: Some(cx.theme().foreground),
-            background_color: Some(brand(cx).opacity(0.25)),
-            ..HighlightStyle::default()
-        };
+        let highlight = match_highlight(cx);
         let mut rows: Vec<AnyElement> = hits
             .iter()
             .enumerate()
@@ -728,6 +723,7 @@ impl MainWindow {
                             .text_small()
                             .text_color(cx.theme().muted_foreground)
                             .line_clamp(3)
+                            .text_ellipsis()
                             .child(StyledText::new(text).with_highlights(
                                 matches.into_iter().map(|range| (range, highlight)),
                             )),
@@ -897,4 +893,32 @@ fn section(
                 .children(action),
         )
         .children(rows)
+}
+
+/// How a search excerpt marks a match, in the theme read through `cx`.
+///
+/// It sets no weight. GPUI picks where a clamped text ends by the widths of
+/// its own font, so a heavier match would push the ellipsis out of the three
+/// lines.
+fn match_highlight(cx: &App) -> HighlightStyle {
+    HighlightStyle {
+        color: Some(cx.theme().foreground),
+        background_color: Some(brand(cx).opacity(0.25)),
+        ..HighlightStyle::default()
+    }
+}
+
+#[cfg(test)]
+mod highlight_tests {
+    use super::match_highlight;
+
+    #[gpui::test]
+    fn a_search_match_sets_no_weight(cx: &mut gpui::TestAppContext) {
+        cx.update(gpui_component::init);
+
+        let highlight = cx.update(|cx| match_highlight(cx));
+
+        assert_eq!(highlight.font_weight, None);
+        assert!(highlight.background_color.is_some());
+    }
 }

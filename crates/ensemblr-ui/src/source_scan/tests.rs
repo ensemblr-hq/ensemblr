@@ -4,8 +4,8 @@ mod language;
 
 use super::{
     PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, calls_in, capitalised_buttons,
-    capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,
-    foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
+    capitalised_buttons_under, clamps_without_ellipsis, foreign_dialogs, foreign_dialogs_under,
+    foreign_menus, foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
     framed_scrollers_under, glossary_words, plain_refreshes, plain_refreshes_under, rust_files,
 };
 
@@ -289,4 +289,13 @@ fn a_folder_that_isnt_there_fails_the_walk() {
     let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-folder");
 
     assert!(rust_files(&missing, &[], &[]).is_err());
+}
+
+#[test]
+fn a_clamp_with_no_ellipsis_in_its_chain_is_found() {
+    let source = "fn f() {\n    div().line_clamp(2).child(t);\n    note(d, cx)\n        .line_clamp(3)\n}\n\nfn g() {\n    div().line_clamp(2).text_ellipsis().child(t);\n    div()\n        .line_clamp(LINES)\n        // a comment between links\n        .text_ellipsis()\n}\n";
+    assert_eq!(
+        clamps_without_ellipsis("f.rs", source),
+        ["f.rs:2", "f.rs:4"]
+    );
 }

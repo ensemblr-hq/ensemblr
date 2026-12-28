@@ -1079,6 +1079,19 @@ gpui-fast moves a scrolled layer only while nothing else changes:
   still for 100 ms of the wall clock only (`hover_freeze.rs`), and a frame
   drawn later than that paints its rows again.
 
+## Clamped text
+
+`line_clamp(n)` cuts text with no mark unless the element also has
+`text_ellipsis()`. A scan in each app fails on one without it
+(`ensemblr_ui::source_scan::clamps_without_ellipsis`).
+
+GPUI picks where the text ends by adding up character widths in the element's
+own font (`truncate_wrapped_line`), so a `StyledText` run with a heavier weight
+or another face wraps sooner than it counted and pushes the ellipsis out of
+the box. Highlight with colour and background only. In Inter, semibold matches
+hid the ellipsis in 417 of 624 excerpts, by up to 107 px. The test platform
+gives every font the same widths, so a `#[gpui::test]` can't catch this.
+
 ## Rows wider than their pane
 
 A `Button` doesn't shrink, so a row of them wider than its pane runs past

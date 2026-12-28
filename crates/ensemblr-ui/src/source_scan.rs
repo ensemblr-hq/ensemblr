@@ -9,6 +9,8 @@
 //! limit and runs off the window. The last finds a refresh button that
 //! swaps its icon for a spinner, where [`crate::refresh`] turns the icon.
 //! [`hand_rolled_commands`] finds a command drawn outside [`crate::commands`].
+//! [`clamps_without_ellipsis`] finds text cut to a number of lines that stops
+//! mid-word.
 
 use std::path::{Path, PathBuf};
 
@@ -112,6 +114,18 @@ pub fn framed_scrollers(name: &str, source: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// Where in `source` (the file `name`) a text is clamped to a number of lines
+/// with no `.text_ellipsis()` after it in the same chain, so that it would stop
+/// mid-word: `name:line`. Only the code before the file's own tests counts.
+#[must_use]
+pub fn clamps_without_ellipsis(name: &str, source: &str) -> Vec<String> {
+    let code = code_of(source);
+    code.match_indices(".line_clamp(")
+        .filter(|(at, _)| !chain(code, *at).contains(&"text_ellipsis"))
+        .map(|(at, _)| format!("{name}:{}", line_of(code, at)))
+        .collect()
 }
 
 /// [`framed_scrollers`] in every `.rs` file under `dir`.
