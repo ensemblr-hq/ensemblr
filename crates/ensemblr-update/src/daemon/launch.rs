@@ -64,7 +64,9 @@ impl Relaunch {
         self.run_with(lock, Launch::exec)
     }
 
-    /// Runs the handoff with the caller's instance locks and exec operation.
+    /// Runs the handoff with `take_locks` and `exec`, returning the final exec
+    /// error or an unsafe rollback failure. A verified restore is relaunched
+    /// even when recording history or clearing the marker failed.
     fn run_with<L>(
         self,
         take_locks: impl FnOnce(&Path, &Path) -> io::Result<L>,
@@ -95,9 +97,12 @@ impl Relaunch {
         let verified = installed
             .verify_backup(&lock, |_| inspect_report(&backup.self_check()?))
             .map_err(io::Error::other)?;
-        installed
-            .rollback(&lock, &verified)
-            .map_err(io::Error::other)?;
+        if let Err(error) = installed.rollback(&lock, &verified) {
+            if !installed.can_relaunch_after(&error) {
+                return Err(io::Error::other(error));
+            }
+            tracing::warn!(%error, "relaunching the verified original with rollback settlement pending");
+        }
         drop((lock, locks));
         Err(exec(&self.command))
     }

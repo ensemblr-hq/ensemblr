@@ -211,6 +211,13 @@ impl Installed {
         self.verify_contents_at(path, self.marker.backup_digest)
     }
 
+    /// Returns whether rollback `error` occurred after exchange and the original
+    /// now verifies at the install path, allowing relaunch before settlement.
+    #[cfg(feature = "daemon")]
+    pub(crate) fn can_relaunch_after(&self, error: &UpdateError) -> bool {
+        error.after_exchange() && self.verify_original_at_install_path().is_ok()
+    }
+
     /// Rolls back while holding the instance and install locks. A successful
     /// exchange with an I/O failure leaves the marker for startup recovery.
     /// `backup` must have passed `verify_backup` under `lock`. The candidate
