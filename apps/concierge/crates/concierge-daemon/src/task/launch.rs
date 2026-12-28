@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{AccessLevel, ConnectorName, Harness, Project, Task};
+use concierge_core::{AccessLevel, ConnectorName, Folder, Harness, Project, Task};
 use concierge_protocol::ModelOption;
 use concierge_store::Reader;
 use ensemblr_harness::SpawnSettings;
@@ -352,12 +352,21 @@ async fn read_project(shared: &Shared, task: &Task) -> Result<Option<Project>, S
     Ok(Some(project))
 }
 
-/// The Folders a Harness started for `task` now would be given. The error is
-/// a message for the user.
-pub(crate) async fn given_now(shared: &Shared, task: &Task) -> Result<Vec<Given>, String> {
+/// Every Folder `task` has now, its Project's too, and those of them a Harness
+/// started for it now would be given. The error is a message for the user.
+pub(crate) async fn given_now(
+    shared: &Shared,
+    task: &Task,
+) -> Result<(Vec<Folder>, Vec<Given>), String> {
     let project = read_project(shared, task).await?;
     let folders = read_folders(shared, task).await?;
-    given(task, project.as_ref(), &folders)
+    let attached = task
+        .folders(project.as_ref())
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .cloned()
+        .collect();
+    Ok((attached, given(task, project.as_ref(), &folders)?))
 }
 
 /// Where this Machine has the Folders `task` reaches, its Project's and its

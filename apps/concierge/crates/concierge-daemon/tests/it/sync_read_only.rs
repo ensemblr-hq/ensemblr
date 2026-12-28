@@ -227,6 +227,50 @@ async fn detached_in_two_batches(first: Attached) {
     until_noticed(&ac, task, &notice).await;
 }
 
+/// Machine B detaches a Folder that another one covers, then the covering
+/// one, so only the place A's agent was given is left to judge by.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_another_machine_detaches_from_under_and_around_stops_the_turn_here() {
+    let (_server, a, _b, ac, bc) = signed_pair(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}")).await;
+    let photos = directory(&a, "Photos");
+    let raw = directory(&a, "Photos/raw");
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            vec![raw.clone()],
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    ac.attach_folder(task, &photos).await.unwrap();
+    listed_with(&bc, task, |info| {
+        info.folders.contains(&photos) && info.folders.contains(&raw)
+    })
+    .await;
+
+    bc.detach_folder(task, &raw).await.unwrap();
+    listed_with(&ac, task, |info| !info.folders.contains(&raw)).await;
+    bc.detach_folder(task, &photos).await.unwrap();
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    let notice = format!("Claude stopped because {} was detached.", raw.display());
+    until_noticed(&ac, task, &notice).await;
+}
+
 /// Where the Folder that another Machine detaches is attached.
 #[derive(Clone, Copy)]
 enum Attached {

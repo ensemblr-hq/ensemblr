@@ -315,3 +315,43 @@ async fn a_folder_this_machine_has_inside_another_stays_with_its_detach() {
 
     ran_to_the_end(&client, task, &mut subscription, &gate).await;
 }
+
+/// The agent's place is judged on every detach, so a Folder detached while a
+/// Folder around it covered it is lost once that one goes too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_covered_when_detached_is_lost_with_the_folder_around_it() {
+    let gate = Gate::new();
+    let harness = Harness::sandboxed("");
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let raw = directory(&harness, "Photos/raw");
+    let task = task(&client, AccessLevel::FullAccess, None, Some(&raw)).await;
+    let mut subscription = gated_turn(&harness, &client, task, &gate).await;
+
+    client.attach_folder(task, &photos).await.unwrap();
+    client.detach_folder(task, &raw).await.unwrap();
+    assert_eq!(notices(&client, task).await, []);
+    client.detach_folder(task, &photos).await.unwrap();
+
+    stopped_for(&client, task, &mut subscription, &raw).await;
+}
+
+/// Taking a Folder off this Machine waits for the next message, so a detach
+/// that takes nothing else from the agent doesn't stop its turn (ADR 0297).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_detach_that_takes_nothing_leaves_the_turn_after_a_folder_was_mapped_away() {
+    let gate = Gate::new();
+    let harness = Harness::sandboxed("");
+    let client = harness.client().await;
+    let photos = directory(&harness, "Photos");
+    let camera = directory(&harness, "Camera");
+    let elsewhere = directory(&harness, "Elsewhere");
+    let task = task(&client, AccessLevel::FullAccess, None, Some(&camera)).await;
+    let mut subscription = gated_turn(&harness, &client, task, &gate).await;
+
+    map(&client, task, &camera, &elsewhere).await;
+    client.attach_folder(task, &photos).await.unwrap();
+    client.detach_folder(task, &photos).await.unwrap();
+
+    ran_to_the_end(&client, task, &mut subscription, &gate).await;
+}
