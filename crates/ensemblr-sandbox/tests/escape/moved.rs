@@ -85,3 +85,38 @@ async fn a_moved_home_behind_a_link_is_out_of_the_other_harnesses_reach() {
         .expect_hidden_from_the_other_harnesses(&link, &real)
         .await;
 }
+
+/// A `PATH` directory inside another Harness's home shows, read-only, and
+/// the login beside it doesn't, whether the home is where it always is or a
+/// variable moved it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_path_directory_in_another_harnesses_home_shows_alone_moved_or_not() {
+    let world = world!();
+    let moved = world.home.join(".config/moved-home");
+    for (home, variable) in [
+        (world.home.join(".codex"), None),
+        (moved.clone(), Some(moved)),
+    ] {
+        let program = home.join("bin/tool");
+        let login = home.join("auth.json");
+        write_file(&program, "tool");
+        write_file(&login, "{}");
+        let mut places = Places {
+            codex_home: variable,
+            ..world.places()
+        };
+        places.programs.push(home.join("bin"));
+        for level in LEVELS {
+            for (path, shows) in [(&program, true), (&login, level == AccessLevel::FullAccess)] {
+                let action = format!("read:{}", path.display());
+                assert_eq!(
+                    world.tries_in(level, &places, &action).await,
+                    shows,
+                    "{action} at {level}"
+                );
+            }
+        }
+        let write = format!("write:{}", program.display());
+        world.expect_kept(&places, &write, &program).await;
+    }
+}

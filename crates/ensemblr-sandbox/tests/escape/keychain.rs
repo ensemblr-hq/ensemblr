@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use ensemblr_base::AccessLevel;
+use ensemblr_sandbox::Places;
 
 use crate::world::{World, write_file};
 use crate::{ALL, LEVELS, ONLY_FULL};
@@ -187,5 +188,39 @@ async fn no_keychain_but_the_login_keychain_is_reached_below_full_access() {
                 ONLY_FULL,
             )
             .await;
+    }
+}
+
+/// A Folder attached around the keychains opens what else is in it, and
+/// leaves them closed to the Harnesses that keep their sign-in in files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_around_the_keychains_leaves_them_closed_to_codex_and_pi() {
+    let world = world!();
+    let library = world.home.join("Library");
+    let note = library.join("note.txt");
+    let login = login(&world.home);
+    write_file(&note, "note");
+    write_file(&login, "keys");
+    for places in [world.codex_places(), world.pi_places()] {
+        let places = Places {
+            folders: vec![library.clone()],
+            ..places
+        };
+        for level in LEVELS {
+            for (path, opens) in [
+                (&note, level != AccessLevel::Sandboxed),
+                (&login, level == AccessLevel::FullAccess),
+            ] {
+                let action = format!("read:{}", path.display());
+                assert_eq!(
+                    world.tries_in(level, &places, &action).await,
+                    opens,
+                    "{action} for {:?} at {level}",
+                    places.harness
+                );
+            }
+        }
+        let write = format!("write:{}", login.display());
+        world.expect_kept(&places, &write, &login).await;
     }
 }
