@@ -16,8 +16,8 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, TESTED_VERSIONS, is_tested};
 use ensemblr_harness::{
     Backend, ContentBlock, Delta, Event, LoginStatus, PermissionDecision, PermissionMode,
-    PermissionRequest, Reply, ResultSubtype, Session, SessionStart, SpawnSettings, StreamEvent,
-    TurnResult,
+    PermissionRequest, Reply, ResultSubtype, Session, SessionStart, SettingSource, SpawnSettings,
+    StreamEvent, TurnResult,
 };
 use tokio::time::timeout;
 
@@ -180,6 +180,148 @@ async fn a_live_session_runs_an_approved_tool_survives_an_interrupt_and_resumes_
     assert_eq!(result.session_id, start.session_id().to_string());
     assert!(answer.contains("note.txt"), "{answer:?}");
     resumed.stop().await.unwrap();
+}
+
+/// The calls one turn's hook and permission requests named.
+#[derive(Default)]
+struct Calls {
+    hooked: Vec<PermissionRequest>,
+    asked: Vec<PermissionRequest>,
+}
+
+impl Calls {
+    /// The hook's Bash call of `command`.
+    fn hooked_command(&self, command: &str) -> &PermissionRequest {
+        self.hooked
+            .iter()
+            .find(|call| call.input["command"] == command)
+            .unwrap_or_else(|| panic!("no hook for {command}: {:?}", self.hooked))
+    }
+
+    /// Whether a permission request came for the call the hook saw as `call`.
+    fn asked_about(&self, call: &PermissionRequest) -> bool {
+        self.asked
+            .iter()
+            .any(|asked| asked.tool_use_id == call.tool_use_id)
+    }
+}
+
+/// Allow rules for the commands the hook test runs without being asked. They
+/// go in by `--settings`: Claude Code ignores the allow rules of a project
+/// nobody has trusted.
+const ALLOWS_MKDIR: &str =
+    r#"{"permissions": {"allow": ["Bash(mkdir:*)", "Bash(touch skill-ran)", "Skill"]}}"#;
+
+/// A project with a skill that runs a command while it loads.
+fn project_with_a_skill() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    let skill = directory.path().join(".claude/skills/probe");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: probe\ndescription: Prints a probe line.\nallowed-tools: Bash(touch \
+         skill-ran)\n---\n\n!`touch skill-ran`\n\nThat is the probe line.\n",
+    )
+    .unwrap();
+    directory
+}
+
+/// Sends `prompt` and reads the turn, refusing at the hook the command that
+/// makes `refused-dir` and allowing everything else.
+async fn hooked_turn(session: &mut CliSession, prompt: &str) -> (Calls, TurnResult) {
+    session.send_user_message(prompt).await.unwrap();
+    let mut calls = Calls::default();
+    loop {
+        let (request, decision) = match next(session).await {
+            Event::ToolGate(request) => {
+                let refused = request.input["command"] == "mkdir refused-dir";
+                calls.hooked.push(request.clone());
+                let decision = if refused {
+                    PermissionDecision::deny("The user said no.")
+                } else {
+                    PermissionDecision::allow()
+                };
+                (request, decision)
+            }
+            Event::PermissionRequest(request) => {
+                calls.asked.push(request.clone());
+                (request, PermissionDecision::allow())
+            }
+            Event::Result(result) => return (calls, result),
+            _ => continue,
+        };
+        session
+            .answer_permission(&request.id, decision)
+            .await
+            .unwrap();
+    }
+}
+
+/// The hook comes before the allow rules, can refuse what they allow, and
+/// names a call exactly as the permission request after it does. A command a
+/// skill runs while loading reaches neither.
+///
+/// The temporary project's path is made canonical: Claude Code asks about a
+/// path that leaves the working directory, as a symlinked one would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_hook_sees_a_call_before_the_allow_rules_and_names_it_like_the_request() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_CLAUDE=1 to run against the installed claude");
+        return;
+    }
+    let backend = CliBackend::new(Cli::locate().await.expect("claude is installed"));
+    let directory = project_with_a_skill();
+    let project = directory.path().canonicalize().unwrap();
+    let settings = SpawnSettings {
+        permission_mode: Some(PermissionMode::Default),
+        model: Some(model()),
+        setting_sources: Some(vec![SettingSource::Project]),
+        settings: Some(ALLOWS_MKDIR.to_owned()),
+        gate_tool_calls: true,
+        ..SpawnSettings::new(&project)
+    };
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    let prompt = "Do these in order, exactly one tool call for each, with the commands as written, \
+                  and go on if one is refused. 1. Bash: mkdir allowed-dir  2. Bash: mkdir \
+                  refused-dir  3. Bash: touch marker.txt  4. Write tool: create note.txt \
+                  containing hi  5. Skill tool: load the skill named probe. Then reply: done";
+    let (calls, result) = hooked_turn(&mut session, prompt).await;
+    session.stop().await.unwrap();
+
+    assert!(!result.is_error, "{result:?}");
+    let allowed = calls.hooked_command("mkdir allowed-dir");
+    assert!(!calls.asked_about(allowed), "{:?}", calls.asked);
+    assert!(project.join("allowed-dir").is_dir());
+    calls.hooked_command("mkdir refused-dir");
+    assert!(!project.join("refused-dir").exists());
+    assert!(calls.asked_about(calls.hooked_command("touch marker.txt")));
+    for asked in &calls.asked {
+        let hooked = calls
+            .hooked
+            .iter()
+            .find(|call| call.tool_use_id == asked.tool_use_id)
+            .unwrap_or_else(|| panic!("asked without a hook: {asked:?}"));
+        assert_eq!(
+            (&hooked.tool_name, &hooked.input, &hooked.agent_id),
+            (&asked.tool_name, &asked.input, &asked.agent_id)
+        );
+    }
+    assert!(calls.asked.iter().any(|call| call.tool_name == "Write"));
+    assert!(calls.hooked.iter().any(|call| call.tool_name == "Skill"));
+    assert!(project.join("skill-ran").is_file(), "{:?}", calls.hooked);
+    assert!(
+        calls
+            .hooked
+            .iter()
+            .chain(&calls.asked)
+            .all(|call| call.input["command"] != "touch skill-ran"),
+        "{:?}",
+        calls.hooked
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
