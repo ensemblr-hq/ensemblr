@@ -154,24 +154,26 @@ review-dialogs-closing-not-found = Δεν βρέθηκαν σε συνδεδεμ
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = Δεν μπόρεσαν να ελεγχθούν, οπότε μένουν ανοιχτά: { $names }. { $reason ->
-    [not-connected] Δεν υπάρχει εδώ συνδεδεμένος λογαριασμός γι' αυτά.
+    [not-connected] Δεν αντιστοιχούν ακριβώς σε έναν συνδεδεμένο λογαριασμό.
     [sign-in] Συνδεθείτε ξανά στον λογαριασμό του συστήματος παρακολούθησης.
     [refused] Το σύστημα παρακολούθησης ζητημάτων αρνήθηκε την πρόσβαση.
     [rate-limited] Το σύστημα παρακολούθησης ζητημάτων περιορίζει τα αιτήματα.
     [unreachable] Δεν ήταν δυνατή η πρόσβαση στο σύστημα παρακολούθησης ζητημάτων.
     [rejected] Το σύστημα παρακολούθησης ζητημάτων δεν δέχτηκε την αλλαγή.
+    [no-done-state] Δεν υπάρχει κατάσταση ολοκλήρωσης για να μετακινηθούν.
     [timed-out] Ο χρόνος εξαντλήθηκε.
    *[other] Το αρχείο καταγραφής του Ensemblr λέει γιατί.
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = Δεν μπόρεσαν να κλείσουν: { $names }. { $reason ->
-    [not-connected] Δεν υπάρχει εδώ συνδεδεμένος λογαριασμός γι' αυτά.
+    [not-connected] Δεν αντιστοιχούν ακριβώς σε έναν συνδεδεμένο λογαριασμό.
     [sign-in] Συνδεθείτε ξανά στον λογαριασμό του συστήματος παρακολούθησης.
     [refused] Το σύστημα παρακολούθησης ζητημάτων αρνήθηκε την πρόσβαση.
     [rate-limited] Το σύστημα παρακολούθησης ζητημάτων περιορίζει τα αιτήματα.
     [unreachable] Δεν ήταν δυνατή η πρόσβαση στο σύστημα παρακολούθησης ζητημάτων.
     [rejected] Το σύστημα παρακολούθησης ζητημάτων δεν δέχτηκε την αλλαγή.
+    [no-done-state] Δεν υπάρχει κατάσταση ολοκλήρωσης για να μετακινηθούν.
     [timed-out] Ο χρόνος εξαντλήθηκε.
    *[other] Το αρχείο καταγραφής του Ensemblr λέει γιατί.
 }

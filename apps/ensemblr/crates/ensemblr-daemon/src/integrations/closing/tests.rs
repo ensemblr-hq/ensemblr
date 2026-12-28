@@ -448,7 +448,7 @@ async fn twenty_five_kaneo_sub_tasks_are_previewed_and_closed_in_one_request_win
     assert_eq!(outcomes(&done), [(Completes, None); 25]);
     assert_eq!(asked(&fake, before, "/task-relation/"), 2, "once a plan");
     assert_eq!(asked(&fake, before, "PATCH "), 25);
-    assert_eq!(asked(&fake, before, "/column/"), 0);
+    assert_eq!(asked(&fake, before, "/column/"), 2, "once a plan");
     assert_eq!(asked(&fake, before, "GET /task/s"), 0);
     assert!(fake.requests().len() < 100, "{}", fake.requests().len());
 }
@@ -577,4 +577,129 @@ async fn a_project_made_after_the_last_sync_is_looked_for_once_a_plan() {
     let planned = plan(shared, &scope(&fixture, None), "Closes NEW-1", later()).await;
 
     assert_eq!(fates(&planned), [("NEW-1", Completes)]);
+}
+
+/// Returns a column of the fake's one project.
+fn column(id: &str, slug: &str, position: u32, is_final: bool) -> Value {
+    json!({"id":id,"projectId":"project","name":slug,"slug":slug,"position":position,
+           "isFinal":is_final,"createdAt":"x","updatedAt":"x"})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_column_marked_final_after_the_last_sync_counts_and_is_written_to() {
+    let (fake, fixture) = kaneo().await;
+    let shared = &fixture.shared;
+    settings(&fixture, "[kaneo]\nprojects = ['kan']\n");
+    task(&fake, "t4", 4, "live");
+    fake.set(
+        "/column/project",
+        json!([
+            column("todo", "to-do", 0, false),
+            column("l", "live", 1, true),
+            column("first", "shipped", 3, true)
+        ]),
+    );
+
+    let planned = plan(
+        shared,
+        &scope(&fixture, None),
+        "Closes KAN-4, KAN-2",
+        later(),
+    )
+    .await;
+    assert_eq!(
+        fates(&planned),
+        [("KAN-4", AlreadyDone), ("KAN-2", Completes)]
+    );
+    close(shared, planned, later()).await;
+
+    assert_eq!(fake.column_of("t4").as_deref(), Some("live"));
+    assert_eq!(fake.column_of("t2").as_deref(), Some("live"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issue_finished_while_the_request_limit_is_waited_out_is_left_alone() {
+    let (fake, fixture) = kaneo().await;
+    settings(&fixture, "[kaneo]\nprojects = ['kan']\n");
+    let planned = plan(
+        &fixture.shared,
+        &scope(&fixture, None),
+        "Closes KAN-2",
+        later(),
+    )
+    .await;
+    fake.fail(KaneoFailure::RateLimitedFor(3));
+    let before = fake.requests().len();
+    let shared = Arc::clone(&fixture.shared);
+    let closing = tokio::spawn(async move { close(&shared, planned, later()).await });
+
+    while asked(&fake, before, "PATCH ") == 0 && !closing.is_finished() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    task(&fake, "t2", 2, "done");
+    fake.heal();
+
+    assert_eq!(outcomes(&closing.await.unwrap()), [(AlreadyDone, None)]);
+    assert_eq!(asked(&fake, before, "PATCH "), 1);
+    assert_eq!(fake.column_of("t2").as_deref(), Some("done"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_attempt_is_made_once_the_deadline_has_passed() {
+    let mut calls = 0;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let refused = super::past_limit(deadline, || {
+        calls += 1;
+        std::future::ready(Err::<(), _>(ClosingReason::RateLimited))
+    });
+    let late = tokio::time::advance(Duration::from_secs(10));
+
+    let (answer, ()) = tokio::join!(refused, late);
+
+    assert_eq!(answer, Err(ClosingReason::RateLimited));
+    assert_eq!(calls, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slug_changed_since_the_last_sync_is_looked_for() {
+    let (fake, fixture) = kaneo().await;
+    let shared = &fixture.shared;
+    settings(&fixture, "[kaneo]\nprojects = ['new']\n");
+    plan(shared, &scope(&fixture, None), "Closes KAN-2", later()).await;
+    fake.set(
+        "/project",
+        json!([{"id":"project","workspaceId":"org","slug":"NEW","name":"Project",
+                "createdAt":"2026-01-01","position":0,"lastTaskNumber":2}]),
+    );
+    fake.set(
+        "/task/t2",
+        json!({"id":"t2","projectId":"project","number":2,"title":"Task","status":"to-do",
+               "priority":"high","createdAt":"2026-01-01","ticketId":"NEW-2",
+               "workspaceSlug":"org"}),
+    );
+
+    let planned = plan(shared, &scope(&fixture, None), "Closes NEW-2", later()).await;
+
+    assert_eq!(fates(&planned), [("NEW-2", Completes)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_without_a_done_column_is_the_reason() {
+    let (fake, fixture) = kaneo().await;
+    let shared = &fixture.shared;
+    settings(&fixture, "[kaneo]\nprojects = ['kan']\n");
+    fake.set(
+        "/column/project",
+        json!([column("todo", "to-do", 0, false)]),
+    );
+
+    let planned = plan(shared, &scope(&fixture, None), "Closes KAN-2", later()).await;
+    let before = fake.requests().len();
+    let done = close(shared, planned, later()).await;
+
+    assert_eq!(
+        outcomes(&done),
+        [(Failed, Some(ClosingReason::NoDoneState))]
+    );
+    assert_eq!(asked(&fake, before, "PATCH "), 0);
 }

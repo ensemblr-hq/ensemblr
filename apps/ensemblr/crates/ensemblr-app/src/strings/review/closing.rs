@@ -90,6 +90,7 @@ fn why(reason: Option<ClosingReason>) -> &'static str {
         Some(ClosingReason::RateLimited) => "rate-limited",
         Some(ClosingReason::Unreachable) => "unreachable",
         Some(ClosingReason::Rejected) => "rejected",
+        Some(ClosingReason::NoDoneState) => "no-done-state",
         Some(ClosingReason::TimedOut) => "timed-out",
         Some(ClosingReason::Unknown) | None => "other",
     }

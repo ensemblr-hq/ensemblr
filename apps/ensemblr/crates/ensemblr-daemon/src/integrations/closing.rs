@@ -19,6 +19,7 @@ use ensemblr_core::review::closing::{
 };
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
 use ensemblr_core::{ProjectId, Tracker};
+use ensemblr_kaneo::model::Column;
 use ensemblr_protocol::{Failure, IntegrationsFailure, TrackerProblem};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -65,6 +66,9 @@ pub(crate) struct PlanReads {
     pub(crate) listed: HashSet<KaneoAccountId>,
     /// The linked issue's sub-tasks, by account.
     pub(crate) children: HashMap<KaneoAccountId, HashSet<String>>,
+    /// The columns of each project that holds a named issue, by account and
+    /// project, which the close writes with.
+    pub(crate) columns: HashMap<(KaneoAccountId, String), Vec<Column>>,
 }
 
 /// One issue a reference names in one account.
@@ -87,6 +91,8 @@ pub(crate) struct Plan {
     pub(crate) issues: ClosingIssues,
     /// The ones to complete, by their place in [`Plan::issues`].
     close: Vec<(usize, LinkedIssue)>,
+    /// What the plan's lookups read.
+    reads: Arc<tokio::sync::Mutex<PlanReads>>,
 }
 
 /// Returns what `description`'s closing lines ask of a merge under `scope`,
@@ -108,6 +114,7 @@ pub(crate) async fn plan(
             unnamed: u32::try_from(unnamed).unwrap_or(u32::MAX),
         },
         close: Vec::new(),
+        reads: Arc::clone(&scope.reads),
     };
     decide(plan, scope.linked.as_ref(), &references, &found)
 }
@@ -174,11 +181,12 @@ pub(crate) fn reason_of(failure: &Failure) -> ClosingReason {
 }
 
 /// Returns what `call` answers, making it again every [`RETRY`] while a
-/// tracker's request limit refuses it and `deadline` leaves time for that.
+/// tracker's request limit refuses it. No attempt starts after `deadline`; one
+/// already running may finish.
 ///
 /// # Errors
 ///
-/// `call`'s last reason.
+/// `call`'s last reason, or [`ClosingReason::TimedOut`] with no attempt made.
 async fn past_limit<T, F>(
     deadline: Instant,
     mut call: impl FnMut() -> F,
@@ -186,14 +194,17 @@ async fn past_limit<T, F>(
 where
     F: Future<Output = Result<T, ClosingReason>>,
 {
-    loop {
+    let mut last = ClosingReason::TimedOut;
+    while Instant::now() < deadline {
         match call().await {
             Err(ClosingReason::RateLimited) if Instant::now() + RETRY < deadline => {
+                last = ClosingReason::RateLimited;
                 tokio::time::sleep(RETRY).await;
             }
             answer => return answer,
         }
     }
+    Err(last)
 }
 
 /// What the lookup of one reference came to.
@@ -343,13 +354,15 @@ pub(crate) async fn close(
     mut plan: Plan,
     deadline: Instant,
 ) -> ClosingIssues {
+    let reads = plan.reads.lock().await;
     for (index, issue) in &plan.close {
         let closer = shared.review.merge.closer(issue);
-        let done = if Instant::now() < deadline {
-            past_limit(deadline, || closer.complete_further(shared, issue)).await
-        } else {
-            Err(ClosingReason::TimedOut)
-        };
+        let mut again = false;
+        let done = past_limit(deadline, || {
+            let retry = std::mem::replace(&mut again, true);
+            closer.complete_further(shared, issue, &reads, retry)
+        })
+        .await;
         let line = &mut plan.issues.issues[*index];
         (line.fate, line.reason) = match done {
             Ok(IssueCloseOut::AlreadyDone) => (ClosingFate::AlreadyDone, None),
@@ -360,6 +373,7 @@ pub(crate) async fn close(
             }
         };
     }
+    drop(reads);
     plan.issues
 }
 

@@ -8,7 +8,7 @@ use super::{
     port, problem, projects, reads, sync,
 };
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
-use crate::integrations::closing::{Named, Scope};
+use crate::integrations::closing::{Named, PlanReads, Scope};
 use crate::integrations::trackers::ready::{Ask, Ready};
 use ensemblr_core::review::closing::Reference;
 use ensemblr_core::{
@@ -414,8 +414,10 @@ impl TrackerAccounts for Implementation {
         &'a self,
         shared: &'a Arc<Shared>,
         issue: &'a LinkedIssue,
+        reads: &'a PlanReads,
+        retry: bool,
     ) -> crate::review::merge::Further<'a> {
-        Box::pin(close_out::finish(shared, issue))
+        Box::pin(close_out::finish(shared, issue, reads, retry))
     }
     /// Appends linked-issue guidance for `session` in `shared` according to `facts`.
     fn directive(

@@ -1,6 +1,6 @@
 //! Close-out alone may select a final column after a merge.
 use super::{Arc, Failure, KaneoAccountId, Shared, cache, call, changed, reads};
-use crate::integrations::closing::reason_of;
+use crate::integrations::closing::{PlanReads, reason_of};
 use ensemblr_core::{
     Tracker,
     integrations::{KaneoColumn, KaneoIssueRef, KaneoStates},
@@ -45,9 +45,10 @@ pub(super) async fn complete(
     }
 }
 
-/// Completes `issue`, which a closing line names and a plan just found open:
-/// one write of the first final column among those the cache holds for its
-/// project, with nothing read again, which spares Kaneo's request window.
+/// Completes `issue`, which a closing line names and a plan found open: one
+/// write of the first final column among those the plan `reads` for its
+/// project, which spares Kaneo's request window. A `retry` reads the task
+/// again, since it comes after a wait.
 ///
 /// # Errors
 ///
@@ -55,15 +56,28 @@ pub(super) async fn complete(
 pub(super) async fn finish(
     shared: &Arc<Shared>,
     issue: &LinkedIssue,
+    reads: &PlanReads,
+    retry: bool,
 ) -> Result<IssueCloseOut, ClosingReason> {
     let Tracker::Kaneo(reference) = &issue.tracker else {
         return Err(ClosingReason::Unknown);
     };
     let account = account_of(shared, reference)?;
+    let project = reference.project.as_str().to_owned();
+    let columns = reads
+        .columns
+        .get(&(account, project))
+        .ok_or(ClosingReason::Unknown)?;
+    let Some(target) = target(columns) else {
+        tracing::warn!(issue = %reference.key, "a Kaneo project has no final column");
+        return Err(ClosingReason::NoDoneState);
+    };
     let write = async {
-        let mut columns = cache::tables(shared, account)?.columns;
-        columns.retain(|column| column.project_id == reference.project.as_str());
-        move_to_final(shared, account, reference.issue.as_str(), &columns).await
+        let id = reference.issue.as_str();
+        if retry && finished(&reads::task(shared, account, id).await?, columns) {
+            return Ok(IssueCloseOut::AlreadyDone);
+        }
+        move_to(shared, account, id, &target).await
     };
     write.await.map_err(|failure| {
         tracing::warn!(%failure, issue = %reference.key, "couldn't complete a Kaneo issue");
@@ -89,6 +103,20 @@ fn account_of(shared: &Shared, reference: &KaneoIssueRef) -> Result<KaneoAccount
             Err(reason_of(&failure))
         }
     }
+}
+
+/// Returns the columns `project` has now, as `account` in `shared` reads them.
+///
+/// # Errors
+///
+/// The read failed.
+pub(super) async fn columns_of(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    project: &str,
+) -> Result<Vec<Column>, Failure> {
+    let path = format!("/column/{}", call::segment(project));
+    call::request(shared, account, "GET", &path, None).await
 }
 
 /// Returns whether `task` is completed or canceled, as the Backlog counts it:
@@ -117,32 +145,16 @@ async fn close(
     id: &str,
 ) -> Result<IssueCloseOut, Failure> {
     let task = reads::task(shared, account, id).await?;
-    let columns: Vec<Column> = call::request(
-        shared,
-        account,
-        "GET",
-        &format!("/column/{}", call::segment(&task.project_id)),
-        None,
-    )
-    .await?;
+    let columns = columns_of(shared, account, &task.project_id).await?;
     if finished(&task, &columns) {
         return Ok(IssueCloseOut::AlreadyDone);
     }
-    move_to_final(shared, account, &task.id, &columns).await
+    let target = target(&columns).ok_or(Failure::Unsupported)?;
+    move_to(shared, account, &task.id, &target).await
 }
 
-/// Moves task `id` as `account` in `shared` to the first final column among
-/// `columns`, its project's.
-///
-/// # Errors
-///
-/// [`Failure::Unsupported`] with no final column, or the edit's failure.
-async fn move_to_final(
-    shared: &Arc<Shared>,
-    account: KaneoAccountId,
-    id: &str,
-    columns: &[Column],
-) -> Result<IssueCloseOut, Failure> {
+/// Returns the first final column among `columns`, a project's, if it has one.
+fn target(columns: &[Column]) -> Option<KaneoColumn> {
     let states = columns
         .iter()
         .map(|c| KaneoColumn {
@@ -152,7 +164,20 @@ async fn move_to_final(
             is_final: c.is_final,
         })
         .collect::<Vec<_>>();
-    let target = KaneoStates::completed(&states).ok_or(Failure::Unsupported)?;
+    KaneoStates::completed(&states).cloned()
+}
+
+/// Moves task `id` as `account` in `shared` to the column `target`.
+///
+/// # Errors
+///
+/// The edit's failure.
+async fn move_to(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    target: &KaneoColumn,
+) -> Result<IssueCloseOut, Failure> {
     let completed: Task = call::request(
         shared,
         account,

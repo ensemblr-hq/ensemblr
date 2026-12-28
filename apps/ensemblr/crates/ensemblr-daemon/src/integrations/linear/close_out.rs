@@ -133,7 +133,7 @@ async fn close(
         .collect();
     let Some(done) = super::mapping::completed_state(&states) else {
         tracing::warn!("a Linear issue's team has no completed state");
-        return Err(ClosingReason::Rejected);
+        return Err(ClosingReason::NoDoneState);
     };
     reads::write(shared, account, &found.id, json!({"stateId": done.id}))
         .await

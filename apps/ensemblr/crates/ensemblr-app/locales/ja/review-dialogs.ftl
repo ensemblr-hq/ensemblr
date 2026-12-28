@@ -132,24 +132,26 @@ review-dialogs-closing-not-found = 接続中のアカウントに見つかりま
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = 確認できないため、オープンのままです：{ $names }。{ $reason ->
-    [not-connected] ここにはそれらに対応するアカウントが接続されていません。
+    [not-connected] 一致する接続済みのアカウントが 1 つに定まりません。
     [sign-in] トラッカーのアカウントで再サインインしてください。
     [refused] トラッカーがアクセスを拒否しました。
     [rate-limited] トラッカーがリクエストを制限しています。
     [unreachable] トラッカーに接続できませんでした。
     [rejected] トラッカーが変更を受け付けませんでした。
+    [no-done-state] 移動先の完了ステータスがありません。
     [timed-out] 時間切れになりました。
    *[other] 理由は Ensemblr のログにあります。
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = クローズできませんでした：{ $names }。{ $reason ->
-    [not-connected] ここにはそれらに対応するアカウントが接続されていません。
+    [not-connected] 一致する接続済みのアカウントが 1 つに定まりません。
     [sign-in] トラッカーのアカウントで再サインインしてください。
     [refused] トラッカーがアクセスを拒否しました。
     [rate-limited] トラッカーがリクエストを制限しています。
     [unreachable] トラッカーに接続できませんでした。
     [rejected] トラッカーが変更を受け付けませんでした。
+    [no-done-state] 移動先の完了ステータスがありません。
     [timed-out] 時間切れになりました。
    *[other] 理由は Ensemblr のログにあります。
 }

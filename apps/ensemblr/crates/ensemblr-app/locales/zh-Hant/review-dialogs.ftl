@@ -142,24 +142,26 @@ review-dialogs-closing-not-found = 在已連線帳號中找不到：{ $names }�
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = 無法查核，維持開啟：{ $names }。{ $reason ->
-    [not-connected] 此處沒有為它們連接帳戶。
+    [not-connected] 沒有唯一符合的已連線帳號。
     [sign-in] 請重新登入追蹤工具帳戶。
     [refused] 追蹤工具拒絕存取。
     [rate-limited] 追蹤工具正在限制要求。
     [unreachable] 無法連線至追蹤工具。
     [rejected] 追蹤工具未接受變更。
+    [no-done-state] 沒有可移入的完成狀態。
     [timed-out] 已逾時。
    *[other] 請查看 Ensemblr 的記錄。
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = 無法關閉：{ $names }。{ $reason ->
-    [not-connected] 此處沒有為它們連接帳戶。
+    [not-connected] 沒有唯一符合的已連線帳號。
     [sign-in] 請重新登入追蹤工具帳戶。
     [refused] 追蹤工具拒絕存取。
     [rate-limited] 追蹤工具正在限制要求。
     [unreachable] 無法連線至追蹤工具。
     [rejected] 追蹤工具未接受變更。
+    [no-done-state] 沒有可移入的完成狀態。
     [timed-out] 已逾時。
    *[other] 請查看 Ensemblr 的記錄。
 }

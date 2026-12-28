@@ -358,6 +358,9 @@ pub enum ClosingReason {
     Unreachable,
     /// The tracker didn't take the change.
     Rejected,
+    /// Its team or project has no completed state to move it to; nothing was
+    /// sent.
+    NoDoneState,
     /// The time a merge gives its issues ran out.
     TimedOut,
     /// Anything else; the daemon's log says what.

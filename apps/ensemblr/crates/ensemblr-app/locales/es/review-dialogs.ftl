@@ -147,24 +147,26 @@ review-dialogs-closing-not-found = No se encontraron en ninguna cuenta conectada
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = No se pudieron comprobar, así que siguen abiertas: { $names }. { $reason ->
-    [not-connected] Aquí no hay ninguna cuenta conectada para ellas.
+    [not-connected] No les corresponde exactamente una cuenta conectada.
     [sign-in] Vuelve a iniciar sesión en la cuenta del gestor de incidencias.
     [refused] El gestor de incidencias rechazó el acceso.
     [rate-limited] El gestor de incidencias está limitando las solicitudes.
     [unreachable] No se pudo conectar con el gestor de incidencias.
     [rejected] El gestor de incidencias no aceptó el cambio.
+    [no-done-state] No hay ningún estado de completado al que moverlas.
     [timed-out] Se agotó el tiempo.
    *[other] Consulta el registro de Ensemblr.
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = No se pudieron cerrar: { $names }. { $reason ->
-    [not-connected] Aquí no hay ninguna cuenta conectada para ellas.
+    [not-connected] No les corresponde exactamente una cuenta conectada.
     [sign-in] Vuelve a iniciar sesión en la cuenta del gestor de incidencias.
     [refused] El gestor de incidencias rechazó el acceso.
     [rate-limited] El gestor de incidencias está limitando las solicitudes.
     [unreachable] No se pudo conectar con el gestor de incidencias.
     [rejected] El gestor de incidencias no aceptó el cambio.
+    [no-done-state] No hay ningún estado de completado al que moverlas.
     [timed-out] Se agotó el tiempo.
    *[other] Consulta el registro de Ensemblr.
 }

@@ -155,24 +155,26 @@ review-dialogs-closing-not-found = Не найдены в подключённы
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = Не удалось проверить, поэтому остаются открытыми: { $names }. { $reason ->
-    [not-connected] Здесь не подключена учётная запись для них.
+    [not-connected] Им не соответствует ровно один подключённый аккаунт.
     [sign-in] Войдите в учётную запись трекера снова.
     [refused] Трекер отказал в доступе.
     [rate-limited] Трекер ограничивает запросы.
     [unreachable] Не удалось связаться с трекером.
     [rejected] Трекер не принял изменение.
+    [no-done-state] Нет состояния «готово», в которое их перевести.
     [timed-out] Время вышло.
    *[other] Причина в логе Ensemblr.
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = Не удалось закрыть: { $names }. { $reason ->
-    [not-connected] Здесь не подключена учётная запись для них.
+    [not-connected] Им не соответствует ровно один подключённый аккаунт.
     [sign-in] Войдите в учётную запись трекера снова.
     [refused] Трекер отказал в доступе.
     [rate-limited] Трекер ограничивает запросы.
     [unreachable] Не удалось связаться с трекером.
     [rejected] Трекер не принял изменение.
+    [no-done-state] Нет состояния «готово», в которое их перевести.
     [timed-out] Время вышло.
    *[other] Причина в логе Ensemblr.
 }

@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
-    IssueLink, KaneoIssueId, KaneoIssueRef, KaneoOrganizationId, KaneoProjectId, LinkTracker,
-    TrackerKey,
+    IssueLink, KaneoAccountId, KaneoIssueId, KaneoIssueRef, KaneoOrganizationId, KaneoProjectId,
+    LinkTracker, TrackerKey,
 };
 use ensemblr_core::kaneo_links;
 use ensemblr_core::review::closing::Reference;
 use ensemblr_core::review::merge::LinkedIssue;
-use ensemblr_kaneo::model::{KaneoProject, Task};
+use ensemblr_kaneo::model::{Column, KaneoProject, Task};
 use ensemblr_protocol::{Failure, KaneoAccountInfo, TrackerProblem};
 
 use super::implementation::usable;
@@ -109,8 +109,9 @@ async fn by_key(
     Ok(found)
 }
 
-/// Syncs `account` when Kaneo lists a project the cache doesn't have, so that
-/// a new project can't hide its issues. It lists them once for `scope`'s plan.
+/// Syncs `account` when Kaneo lists a project, or a project's slug, that the
+/// cache doesn't have, so that neither a new project nor a renamed one can
+/// hide its issues. It lists them once for `scope`'s plan.
 ///
 /// # Errors
 ///
@@ -129,10 +130,12 @@ async fn sync_new_projects(
         let path = format!("/project?workspaceId={}", call::segment(&organization.id));
         let listed: Vec<KaneoProject> =
             call::request(shared, account.id, "GET", &path, None).await?;
-        if listed
-            .iter()
-            .any(|new| !tables.projects.iter().any(|old| old.id == new.id))
-        {
+        if listed.iter().any(|new| {
+            !tables
+                .projects
+                .iter()
+                .any(|old| old.id == new.id && old.slug == new.slug)
+        }) {
             sync::refresh(shared, account.id, true).await?;
             break;
         }
@@ -190,7 +193,8 @@ async fn hit(
         .find(|project| project.id == task.project_id)
         .map(|project| project.slug.as_str())
         .ok_or(Failure::Internal)?;
-    let done = close_out::finished(task, &tables.columns);
+    let columns = columns(shared, account.id, &task.project_id, scope).await?;
+    let done = close_out::finished(task, &columns);
     let listed = !links.is_empty() && claimed(shared, scope.project, links, &task.project_id, slug);
     let in_scope =
         listed || (!done && sub_task(shared, account, task, &organization, scope).await?);
@@ -208,6 +212,29 @@ async fn hit(
         done,
         in_scope,
     })
+}
+
+/// Returns the columns of `project` in `account`, read once for `scope`'s
+/// plan: the cached ones miss a column added or marked final since the last
+/// sync.
+///
+/// # Errors
+///
+/// They couldn't be read.
+async fn columns(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    project: &str,
+    scope: &Scope,
+) -> Result<Vec<Column>, Failure> {
+    let mut reads = scope.reads.lock().await;
+    let key = (account, project.to_owned());
+    if let Some(columns) = reads.columns.get(&key) {
+        return Ok(columns.clone());
+    }
+    let columns = close_out::columns_of(shared, account, project).await?;
+    reads.columns.insert(key, columns.clone());
+    Ok(columns)
 }
 
 /// Returns whether `task`, of `organization`, is a sub-task of `scope`'s

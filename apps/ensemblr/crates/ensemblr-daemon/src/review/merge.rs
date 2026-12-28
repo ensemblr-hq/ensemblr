@@ -29,7 +29,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::integrations::closing::Scope;
+use crate::integrations::closing::{PlanReads, Scope};
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::closing::{ClosingIssues, ClosingReason};
 use ensemblr_core::review::events::CloseOut;
@@ -79,8 +79,10 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
     /// account to reach it is the error.
     fn complete<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
 
-    /// Completes `issue`, which a closing line names and a plan just found
-    /// open, in `shared`. By default as [`Self::complete`] does.
+    /// Completes `issue`, which a closing line names and a plan found open,
+    /// in `shared`, with what that plan `reads`. A `retry` comes after a
+    /// wait, so it reads the issue again first. By default as
+    /// [`Self::complete`] does.
     ///
     /// # Errors
     ///
@@ -89,6 +91,8 @@ pub(crate) trait LinkedIssueCloser: Send + Sync + fmt::Debug {
         &'a self,
         shared: &'a Arc<Shared>,
         issue: &'a LinkedIssue,
+        _reads: &'a PlanReads,
+        _retry: bool,
     ) -> Further<'a> {
         Box::pin(async move {
             match self.complete(shared, issue).await {

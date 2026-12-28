@@ -1,6 +1,6 @@
 //! Linear's implementation wraps its existing account, cache and API modules.
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
-use crate::integrations::closing::{Named, Scope};
+use crate::integrations::closing::{Named, PlanReads, Scope};
 use crate::integrations::tracker::{
     AccountInfo, Answer, IssueDetail, IssueFilter, IssueMetadata, Merged, ReadDepth,
     TrackerAccounts,
@@ -264,7 +264,13 @@ impl TrackerAccounts for Implementation {
         Box::pin(super::close_out::complete(shared, issue))
     }
     /// Completes the further `issue` in `shared`, saying why one stays open.
-    fn finish<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Further<'a> {
+    fn finish<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+        _reads: &'a PlanReads,
+        _retry: bool,
+    ) -> Further<'a> {
         Box::pin(super::close_out::finish(shared, issue))
     }
     /// Builds the directive from `shared`'s cache for `session` and `facts`, appending to `preamble`.

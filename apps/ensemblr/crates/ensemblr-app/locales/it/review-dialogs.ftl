@@ -148,24 +148,26 @@ review-dialogs-closing-not-found = Non trovate in un account collegato: { $names
 
 # The merge summary: further issues that couldn't be checked before the merge. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-unread = Impossibile controllarle, quindi restano aperte: { $names }. { $reason ->
-    [not-connected] Qui non c'è un account collegato per queste.
+    [not-connected] Non corrispondono a un solo account collegato.
     [sign-in] Accedi di nuovo all'account del tracker.
     [refused] Il tracker ha negato l'accesso.
     [rate-limited] Il tracker sta limitando le richieste.
     [unreachable] Impossibile raggiungere il tracker.
     [rejected] Il tracker non ha accettato la modifica.
+    [no-done-state] Non c'è uno stato completato in cui spostarle.
     [timed-out] Il tempo è scaduto.
    *[other] Il log di Ensemblr riporta il motivo.
 }
 
 # A sentence in the post-merge toast: further issues that couldn't be closed. $names is a comma-separated list, $reason says why.
 review-dialogs-closing-failed = Impossibile chiudere: { $names }. { $reason ->
-    [not-connected] Qui non c'è un account collegato per queste.
+    [not-connected] Non corrispondono a un solo account collegato.
     [sign-in] Accedi di nuovo all'account del tracker.
     [refused] Il tracker ha negato l'accesso.
     [rate-limited] Il tracker sta limitando le richieste.
     [unreachable] Impossibile raggiungere il tracker.
     [rejected] Il tracker non ha accettato la modifica.
+    [no-done-state] Non c'è uno stato completato in cui spostarle.
     [timed-out] Il tempo è scaduto.
    *[other] Il log di Ensemblr riporta il motivo.
 }

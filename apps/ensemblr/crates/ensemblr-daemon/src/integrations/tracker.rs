@@ -12,7 +12,7 @@ use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{Failure, IssueComment, IssueScope, SourceFreshness, TrackerFilter};
 
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
-use crate::integrations::closing::{Named, Scope};
+use crate::integrations::closing::{Named, PlanReads, Scope};
 use crate::integrations::trackers::ready::{Ask, Ready};
 use crate::review::merge::{Closing, Further};
 use crate::shared::Shared;
@@ -190,9 +190,16 @@ pub(crate) trait TrackerAccounts: Send + Sync + std::fmt::Debug {
     ) -> Answer<'a, Result<Issue, Trouble>>;
     /// Completes `issue` in `shared`, leaving completed and canceled issues alone.
     fn close_out<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Closing<'a>;
-    /// Completes `issue`, which a closing line names and a plan just found
-    /// open, in `shared`, saying why one stays open.
-    fn finish<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Further<'a>;
+    /// Completes `issue`, which a closing line names and a plan found open,
+    /// in `shared` with what the plan `reads`, saying why one stays open. A
+    /// `retry` reads the issue again first.
+    fn finish<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+        reads: &'a PlanReads,
+        retry: bool,
+    ) -> Further<'a>;
     /// Returns what `reference` names in the accounts of `shared`, each with
     /// whether `scope` takes it, or the failure of an account that couldn't
     /// answer: a second match can't be ruled out then.
@@ -264,8 +271,10 @@ impl crate::review::merge::LinkedIssueCloser for AccountCloser {
         &'a self,
         shared: &'a Arc<Shared>,
         issue: &'a LinkedIssue,
+        reads: &'a PlanReads,
+        retry: bool,
     ) -> Further<'a> {
-        TrackerRegistry.finish(shared, issue)
+        TrackerRegistry.finish(shared, issue, reads, retry)
     }
 }
 
@@ -578,9 +587,15 @@ impl TrackerAccounts for TrackerRegistry {
         }
     }
     /// Completes a further `issue` in `shared` through its tracker.
-    fn finish<'a>(&'a self, shared: &'a Arc<Shared>, issue: &'a LinkedIssue) -> Further<'a> {
+    fn finish<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        issue: &'a LinkedIssue,
+        reads: &'a PlanReads,
+        retry: bool,
+    ) -> Further<'a> {
         match Self::tracker(&issue.tracker) {
-            Some(implementation) => implementation.finish(shared, issue),
+            Some(implementation) => implementation.finish(shared, issue, reads, retry),
             None => Box::pin(async { Err(ClosingReason::Unknown) }),
         }
     }

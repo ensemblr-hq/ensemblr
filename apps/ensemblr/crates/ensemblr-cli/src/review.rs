@@ -559,12 +559,13 @@ fn further_lines(further: &ClosingIssues, closes: &str) -> String {
 /// Returns what follows "couldn't be read or closed" for `reason`.
 fn why(reason: Option<ClosingReason>) -> &'static str {
     match reason {
-        Some(ClosingReason::NotConnected) => ": no account is connected for it",
+        Some(ClosingReason::NotConnected) => ": no single connected account matches it",
         Some(ClosingReason::SignInAgain) => ": the account has to sign in again",
         Some(ClosingReason::Refused) => ": the tracker refused access",
         Some(ClosingReason::RateLimited) => ": the tracker is limiting requests",
         Some(ClosingReason::Unreachable) => ": the tracker couldn't be reached",
         Some(ClosingReason::Rejected) => ": the tracker didn't take the change",
+        Some(ClosingReason::NoDoneState) => ": its tracker has no done state to move it to",
         Some(ClosingReason::TimedOut) => ": the merge ran out of time for it",
         Some(ClosingReason::Unknown) | None => "; see the daemon's log",
     }

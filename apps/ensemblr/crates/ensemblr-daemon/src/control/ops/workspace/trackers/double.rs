@@ -430,6 +430,8 @@ impl TrackerAccounts for Double {
         &'a self,
         _shared: &'a Arc<Shared>,
         _issue: &'a ensemblr_core::review::merge::LinkedIssue,
+        _reads: &'a crate::integrations::closing::PlanReads,
+        _retry: bool,
     ) -> crate::review::merge::Further<'a> {
         Box::pin(ready(Ok(
             ensemblr_core::review::merge::IssueCloseOut::NoLinkedIssue,
