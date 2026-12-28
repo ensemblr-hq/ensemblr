@@ -1,8 +1,8 @@
 //! Builder B's scenes (phase 12): the confirmation card in the composer's
 //! place, at every size, light and dark, both chromes, from fixtures alone:
 //! a control write under Approval required, a peer, a frontier model, a
-//! Workspace's terminal asking, and another tab's confirmation over the tab
-//! in front.
+//! Workspace's terminal asking, another tab's confirmation over the tab in
+//! front, and a child worktree's discard.
 
 use ensemblr_client::{
     ConfirmationKind, PendingConfirmation, SessionState, SessionSummary, WorkspacesEvent,
@@ -38,6 +38,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("confirm-frontier", case::<2>),
         scene("confirm-terminal", case::<3>),
         scene("confirm-other-tab", case::<4>),
+        scene("confirm-discard-worktree", case::<5>),
     ]
 }
 
@@ -132,7 +133,8 @@ fn case<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
 /// 1. a peer conversation, with its title;
 /// 2. a named frontier model;
 /// 3. a Workspace's terminal asks: an agent the user started in the dock;
-/// 4. another tab's confirmation, over the tab in front.
+/// 4. another tab's confirmation, over the tab in front;
+/// 5. a child worktree's discard under Approval required.
 fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
     let own = Some(fixtures::session());
     let write = |op: &str| ConfirmationKind::ControlWrite { op: op.to_owned() };
@@ -176,6 +178,13 @@ fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
                 "I've read the whole diff. Waiting on the reviewer's comments before I sum up.",
             ),
             vec![pending(6, None, write("addDiffComments"))],
+        ),
+        5 => (
+            turn(
+                "The retry experiment didn't pan out. Throw its worktree away.",
+                "Discarding the retry worktree.",
+            ),
+            vec![pending(8, own, write("discardWorktree"))],
         ),
         _ => {
             let other = timeline::app(SessionState::Running)
