@@ -521,13 +521,29 @@ impl Builder {
         let real = fs::canonicalize(path).ok()?;
         if real != path {
             for ancestor in path.ancestors() {
-                let link = matches!(tree::entry(ancestor), Some(Entry::Link(_)));
-                if link && !self.shown.has(ancestor) {
-                    self.shown.set(ancestor, Show::Read);
+                if matches!(tree::entry(ancestor), Some(Entry::Link(_))) {
+                    self.show_link(ancestor);
                 }
             }
         }
         Some(real)
+    }
+
+    /// Shows the link at `path`, unless a rule names it already. Seatbelt
+    /// decides by where a link really is, so on macOS it is also shown with
+    /// the links above it resolved: there `/run/current-system` is
+    /// `/private/var/run/current-system`, as `/run` is a link too.
+    fn show_link(&mut self, path: &Path) {
+        let resolved = path
+            .parent()
+            .zip(path.file_name())
+            .filter(|_| cfg!(target_os = "macos"))
+            .and_then(|(parent, name)| Some(fs::canonicalize(parent).ok()?.join(name)));
+        for link in [Some(path.to_owned()), resolved].into_iter().flatten() {
+            if !self.shown.has(&link) {
+                self.shown.set(link, Show::Read);
+            }
+        }
     }
 
     /// Where the first missing part of `path` would be: its nearest

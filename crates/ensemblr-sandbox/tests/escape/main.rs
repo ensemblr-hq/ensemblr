@@ -200,6 +200,21 @@ async fn the_scratch_and_claude_codes_state_are_writable_at_every_level() {
     assert_eq!(lines(&current), 4, "every transcript line landed");
 }
 
+/// `NixOS` and nix-darwin put the user's programs, their shell included, behind
+/// `/run/current-system`. On macOS `/run` is a link as well, so the profile has
+/// to allow the link where it really is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_reached_through_a_link_in_run_starts_at_every_level() {
+    let program = Path::new("/run/current-system/sw/bin/sh");
+    if !program.exists() {
+        return;
+    }
+    let world = world!();
+    world
+        .expect(&format!("start:{}", program.display()), ALL)
+        .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tasks_own_session_is_kept_where_an_earlier_working_directory_left_it() {
     let world = world!();
