@@ -1478,12 +1478,13 @@ that Linux code doesn't expect:
   `crates/ensemblr-ui/src/background_blur.rs` keeps windows `Transparent` and asks the window
   server for the blur with `CGSSetWindowBackgroundBlurRadius`, as GPUI did
   before. It reports no blur while Reduce transparency is on.
-- GPUI's Metal pipelines composite alpha as Linux's wgpu renderer does: the
-  destination alpha's blend factor is one minus the source alpha
-  (`build_pipeline_state` in
-  `vendor/gpui-fast-apple-0.1.14/src/metal_renderer.rs`).
-  `window_frame::over_chrome` still thins a fill on macOS as if the two
-  alphas added, which leaves the panel too transparent there (PS-453).
+- GPUI's Metal pipelines composite a fill over what is under it, as Linux's
+  wgpu renderer does: the destination's blend factor is one minus the source
+  alpha, for the alpha too (`build_pipeline_state` in
+  `vendor/gpui-fast-apple-0.1.14/src/metal_renderer.rs`, and the same in
+  `gpui-pre-apple` 0.3.12). A translucent fill on the translucent chrome
+  needs no correction for macOS. Earlier releases added the two alphas, so
+  the content panel came out opaque there.
 - A `WindowKind::PopUp` window is a non-activating `NSPanel` at the pop-up
   level that already joins every Space and floats over full-screen apps.
   With `focus: true` it becomes key without activating the app, which is

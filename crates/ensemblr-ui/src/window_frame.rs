@@ -42,10 +42,6 @@ use crate::background_blur::{self, Blur};
 use crate::parts::no_text_selection;
 use crate::theme;
 
-mod stacked;
-
-pub use self::stacked::over_chrome;
-
 /// How far the visible frame sits inside the window's surface, leaving room
 /// for its shadow. gpui-component's dialogs and sheets read it back from the
 /// window to lay themselves out.

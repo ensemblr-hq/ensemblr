@@ -26,8 +26,10 @@ pub const PANEL_RADIUS: f32 = 9.;
 /// desktop through the chrome; what sits on it stays solid.
 pub const PANEL_OPACITY: f32 = 0.78;
 
-/// The panel the window's content sits on. With no sidebar beside it, it
-/// clears the frame's left edge as it clears the right.
+/// The panel the window's content sits on: `content`, filled with the
+/// theme's background at [`PANEL_OPACITY`] where something blurs behind the
+/// chrome and opaque where nothing does. With `sidebar_hidden`, it clears
+/// the frame's left edge as it clears the right.
 pub fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoElement {
     div()
         .flex_1()
@@ -43,9 +45,8 @@ pub fn panel(sidebar_hidden: bool, content: AnyElement, cx: &App) -> impl IntoEl
                 .rounded(px(PANEL_RADIUS))
                 .border_1()
                 .border_color(cx.theme().sidebar_border)
-                // On the chrome: on macOS the two would add up to opaque.
-                .bg(window_frame::over_chrome(
-                    window_frame::see_through(cx.theme().background.opacity(PANEL_OPACITY), cx),
+                .bg(window_frame::see_through(
+                    cx.theme().background.opacity(PANEL_OPACITY),
                     cx,
                 ))
                 .child(content),
