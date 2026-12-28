@@ -196,11 +196,12 @@ async fn a_daemon_on_an_older_protocol_inside_the_fleet_is_refused_and_the_envir
     assert!(error.to_string().contains("the daemon is older"), "{error}");
 }
 
+/// The test joins the Fleet as a member that speaks a protocol of its own. A
+/// caller on another Fleet wire version never reaches the protocol.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_daemon_refuses_another_protocol_over_the_fleet_and_says_its_own() {
     let node = app_machine().await;
     let entry = node.entry().await;
-    // This test is a member of the Fleet that speaks a protocol of its own.
     let secret = MachineSecret::generate().unwrap();
     let mut list = node.client.fleet_view().await.unwrap().list;
     list.members
@@ -233,7 +234,6 @@ async fn a_real_daemon_refuses_another_protocol_over_the_fleet_and_says_its_own(
         reader.read_to_end(&mut rest).await.unwrap();
         assert_eq!(rest, Vec::<u8>::new());
     }
-    // A caller on another Fleet wire version never reaches the protocol.
     let tcp = TcpStream::connect(address(&entry)).await.unwrap();
     let refused =
         ensemblr_fleet::connect_with_version(tcp, &secret, &entry.key, CHANNEL, WIRE_VERSION + 1)

@@ -137,6 +137,11 @@ pub(super) fn set_aside(file: &Path) -> io::Result<PathBuf> {
     Ok(aside)
 }
 
+/// What `file` holds, or `None` when there is no such file.
+///
+/// # Errors
+///
+/// [`Unreadable`] when it is there and can't be read.
 fn read_file(file: &Path) -> Result<Option<Vec<u8>>, Unreadable> {
     match std::fs::read(file) {
         Ok(text) => Ok(Some(text)),

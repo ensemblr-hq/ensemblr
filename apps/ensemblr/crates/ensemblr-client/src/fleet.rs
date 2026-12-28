@@ -229,6 +229,8 @@ mod tests {
         }
     }
 
+    /// Plays a daemon on `stream`: welcomes the client, then answers its Fleet
+    /// requests from `fake` until it hangs up.
     async fn serve(mut stream: DuplexStream, fake: Shared) {
         let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
         let welcome = HelloReply::Welcome {

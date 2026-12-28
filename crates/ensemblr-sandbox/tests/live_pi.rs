@@ -209,15 +209,14 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
         "pi didn't finish within {ANSWER:?}: {seen:#?}\nstderr:\n{stderr}"
     );
     check(&seen, &session, &stderr);
-    // What Pi, or the user's own extensions, couldn't do in the sandbox.
     if !stderr.trim().is_empty() {
         eprintln!("pi's stderr:\n{stderr}");
     }
 }
 
-/// Checks what Pi answered: its state names the Task's session directory,
-/// it lists models and Concierge's command, it answered the prompt and it
-/// wrote its session there.
+/// Checks `seen`, what Pi answered: its state names the Task's `session`
+/// directory, it lists models and Concierge's command, it answered the prompt
+/// and it wrote its session there. A failure quotes `stderr`.
 fn check(seen: &[Value], session: &Path, stderr: &str) {
     let response = |command: &str| {
         seen.iter()

@@ -53,6 +53,7 @@ use ensemblr_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+/// The Project the messages here name.
 fn project() -> ProjectId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap()
 }
