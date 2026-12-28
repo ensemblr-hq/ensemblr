@@ -433,7 +433,10 @@ async fn the_later_of_two_picks_from_before_the_first_exchange_is_kept() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_kaneo_pick_and_its_removal_have_setup_look_again_on_both_machines() {
     let (a, b, on_a, on_b) = cloned().await;
-    let _kaneo = (picks::kaneo_account(&a).await, picks::kaneo_account(&b).await);
+    let _kaneo = (
+        picks::kaneo_account(&a).await,
+        picks::kaneo_account(&b).await,
+    );
     let mut feeds = [
         a.client.subscribe_setup().await.unwrap(),
         b.client.subscribe_setup().await.unwrap(),

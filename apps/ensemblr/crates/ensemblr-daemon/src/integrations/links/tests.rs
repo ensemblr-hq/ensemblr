@@ -5,9 +5,9 @@
 use ensemblr_client::integrations::TrackersEvent;
 use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_client::{Client, ClientError};
-use ensemblr_kaneo::fake::FakeKaneo;
 use ensemblr_core::integrations::{LinearIssueId, LinkKind, TrackerKey};
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, SetupReport};
+use ensemblr_kaneo::fake::FakeKaneo;
 use ensemblr_linear::fake::{FakeLinear, Issue, org};
 use ensemblr_protocol::{LinkReach, LinkSource, NewWorkspace, SourceRequest};
 

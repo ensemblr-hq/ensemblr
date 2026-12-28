@@ -55,11 +55,10 @@ pub(crate) fn newer(check: &Check) -> bool {
 pub(crate) const fn not_connected(state: &CheckState) -> bool {
     matches!(
         state,
-        CheckState::Failed(
-            CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
-        ) | CheckState::Warning(
-            CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
-        )
+        CheckState::Failed(CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected)
+            | CheckState::Warning(
+                CheckProblem::LinearNotConnected | CheckProblem::KaneoNotConnected
+            )
     )
 }
 
@@ -448,7 +447,7 @@ mod tests {
                 (CheckId::Kaneo, CheckProblem::KaneoNotConnected),
             ]
             .map(|(id, problem)| {
-                crate::model::setup::testing::check(id, CheckState::Warning(problem), Role::Optional, Vec::new())
+                check(id, CheckState::Warning(problem), Role::Optional, Vec::new())
             })
             .into(),
             ..SetupReport::default()
