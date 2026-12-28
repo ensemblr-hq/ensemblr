@@ -336,8 +336,7 @@ fn keep_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError
 /// inside something in one that isn't writable: a writable Folder, the
 /// Scratch, the harness's state. Its own rule would let it be moved out or
 /// removed, which changes the read-only Folder (ADR 0093). What's under it
-/// stays writable. Writable entries inside fresh state, such as a Claude
-/// transcript directory, are pinned too so the next Task validates the same entry.
+/// stays writable.
 /// Appends the restrictions for `reach` to `profile`, returning a profile error
 /// if a path cannot be encoded.
 fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
@@ -348,10 +347,7 @@ fn pin_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError>
         let in_writable = path
             .parent()
             .is_some_and(|parent| shown.get(parent) == Show::Write);
-        let fresh = path
-            .parent()
-            .is_some_and(|parent| shown.get(parent) == Show::Empty);
-        if show == Show::Write && (inside || fresh) && !in_writable {
+        if show == Show::Write && inside && !in_writable {
             keep_in_place(profile, path)?;
         }
     }

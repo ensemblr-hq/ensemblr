@@ -89,7 +89,7 @@ impl Builder {
 
     /// The home that a variable moved the Task's own Harness to, if the Task
     /// in `places` writes it: Pi's stays read-only, and one that leads into
-    /// what is hidden isn't shown.
+    /// what is hidden or into a startup place isn't shown.
     pub(super) fn written_home(&self, places: &Places) -> Option<PathBuf> {
         let (value, default) = match places.harness {
             Harness::ClaudeCode => (&places.claude_home, CLAUDE_HOME),
@@ -101,8 +101,9 @@ impl Builder {
             .map(Path::to_owned)
     }
 
-    /// Whether a Harness's home at `moved` may not be shown, as
-    /// [`Builder::leads_into_hidden`] decides for `places`. One that leads
+    /// Whether a Harness's home at `moved` may not be shown: a link leads it
+    /// into what is hidden ([`Builder::leads_into_hidden`], for `places`) or
+    /// into a startup place ([`Builder::leads_into_startup`]). One that leads
     /// where `default` under the home directory does is judged as `default`,
     /// which names its own hidden entry.
     pub(super) fn home_leads_into_hidden(
@@ -114,7 +115,8 @@ impl Builder {
         let default = self.home.join(default);
         let to_default = fs::canonicalize(moved)
             .is_ok_and(|real| fs::canonicalize(&default).is_ok_and(|default| default == real));
-        self.leads_into_hidden(if to_default { &default } else { moved }, places)
+        let judged = if to_default { &default } else { moved };
+        self.leads_into_hidden(judged, places) || self.leads_into_startup(judged)
     }
 
     /// Hides the homes of the Harnesses the Task doesn't run on, wherever

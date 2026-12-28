@@ -10,11 +10,19 @@ use ensemblr_base::{AccessLevel, Harness};
 use super::{Fixture, Reach, Show};
 use crate::config::{Config, ServerException};
 use crate::places::{Places, claude_projects_entry};
+use crate::reach::Builder;
 
 const LEVELS: [AccessLevel; 3] = [
     AccessLevel::Sandboxed,
     AccessLevel::FolderAccess,
     AccessLevel::HomeAccess,
+];
+
+/// Each Harness and its home's default place.
+const HOMES: [(Harness, &str); 3] = [
+    (Harness::ClaudeCode, ".claude"),
+    (Harness::Codex, ".codex"),
+    (Harness::Pi, ".pi/agent"),
 ];
 
 const FILES: [&str; 4] = [
@@ -101,11 +109,7 @@ fn an_earlier_entry_that_is_a_link_shows_no_session_through_it() {
 
 #[test]
 fn a_harness_home_linked_into_a_secret_opens_nothing() {
-    for (harness, from) in [
-        (Harness::ClaudeCode, ".claude"),
-        (Harness::Codex, ".codex"),
-        (Harness::Pi, ".pi/agent"),
-    ] {
+    for (harness, from) in HOMES {
         let home = Fixture::new(&[".ssh/keys/id_ed25519"]);
         swapped(&home, from, ".ssh/keys");
         let places = Places {
@@ -123,21 +127,104 @@ fn a_harness_home_linked_into_a_secret_opens_nothing() {
 }
 
 #[test]
+fn a_claude_code_home_linked_to_pis_home_shows_none_of_it() {
+    for (from, variable) in [(".claude", false), ("config", true)] {
+        let files = [
+            ".pi/agent/auth.json",
+            ".pi/agent/sessions/other.jsonl",
+            ".pi/agent/.credentials.json",
+        ];
+        let home = Fixture::new(&files);
+        let link = swapped(&home, from, ".pi/agent");
+        let places = Places {
+            claude_home: variable.then_some(link),
+            ..places(&home)
+        };
+
+        for level in LEVELS {
+            let reach = reach(level, &places);
+
+            for file in files {
+                assert_eq!(
+                    home.shown(&reach, file),
+                    Show::Omit,
+                    "{file} through {from} at {level}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_harness_home_linked_into_a_startup_place_is_not_written() {
+    for (harness, from) in HOMES {
+        for target in [".config/fish", ".config/autostart/missing"] {
+            let home = Fixture::new(&[".config/fish/config.fish"]);
+            swapped(&home, from, target);
+            let places = Places {
+                harness,
+                ..places(&home)
+            };
+
+            for level in LEVELS {
+                let reach = reach(level, &places);
+                let written = reach
+                    .shown()
+                    .iter()
+                    .filter(|(_, show)| *show == Show::Write)
+                    .map(|(path, _)| path)
+                    .chain(reach.rooms.iter().map(PathBuf::as_path))
+                    .find(|path| path.starts_with(home.home.join(".config")));
+
+                assert_eq!(written, None, "{from} to {target} at {level}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_harness_home_the_user_linked_elsewhere_still_shows() {
-    let home = Fixture::new(&FILES);
-    swapped(&home, ".codex", "dotfiles/codex");
-    let places = Places {
-        harness: Harness::Codex,
-        ..places(&home)
-    };
+    for ((harness, from), shown) in HOMES
+        .into_iter()
+        .zip([Show::Write, Show::Write, Show::Read])
+    {
+        let home = Fixture::new(&["dotfiles/home/auth.json"]);
+        swapped(&home, from, "dotfiles/home");
+        let places = Places {
+            harness,
+            ..places(&home)
+        };
 
-    for level in LEVELS {
-        let reach = reach(level, &places);
+        for level in LEVELS {
+            let reach = reach(level, &places);
 
-        assert_eq!(
-            home.shown(&reach, "dotfiles/codex/auth.json"),
-            Show::Write,
-            "{level}"
+            assert_eq!(
+                home.shown(&reach, "dotfiles/home/auth.json"),
+                shown,
+                "{from} at {level}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_harness_home_linked_to_a_missing_target_is_not_refused() {
+    for (harness, from) in HOMES {
+        let home = Fixture::new(&[]);
+        let link = swapped(&home, from, "dotfiles/missing");
+        let places = Places {
+            harness,
+            ..places(&home)
+        };
+
+        for level in LEVELS {
+            let _built = reach(level, &places);
+        }
+        let builder = Builder::new(&home.home);
+
+        assert!(
+            !builder.home_leads_into_hidden(&link, from, &places),
+            "{from}"
         );
     }
 }
