@@ -26,6 +26,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - A Sandboxed Codex or Pi Task no longer skips a command you ask it to run. It was told that it has no shell, although it can ask you about each command.
 - Pi and Codex installed with npm under a prefix of your own start in a sandboxed Task. Below Full access, a Task on one of them reads the `node_modules` folder around it and can't change it, even at Home access, where such a Task could write most of the installed package.
 - A sandboxed Task can't open your secrets through a link left where a tool folder or a `PATH` folder was missing. A Task at Home access could make such a link.
+- A sandboxed Task can't swap a folder it writes for a link and so open whatever the link leads to when it next starts. Concierge also no longer follows a link that a Task left in its folders when it syncs, trashes or imports files. A Folder that has been replaced with a link since you attached it stops the Task with a message; detach it and attach it again.
 - Pi and Codex installed globally with pnpm 11 start in a sandboxed Task too, on a Mac and under a `PNPM_HOME` of your own.
 - The Access level list no longer says that a Sandboxed Task has no shell and only its Scratch. It says the Task reaches files only in its Scratch and its Project's own directory and Memory.
 - **Settings → Defaults** names the Grants a lower Access level switches off in your language, not in English.
