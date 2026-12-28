@@ -13,7 +13,11 @@ composer-send = 送信
 composer-placeholder = { $agent } に何でも質問。/ でコマンド、@ でファイル。
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = フォルダはメッセージに添付できません。代わりに、上部のフォルダボタンでタスクに添付してください。
+composer-attachments-no-folders = フォルダはメッセージに添付できません。代わりに、入力欄の下の「+」でタスクに添付してください。
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = フォルダはメッセージに添付できません。メインウィンドウでタスクを開いて添付してください。
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = 1 通のメッセージに添付できるのは最大{ $max }件です。
 

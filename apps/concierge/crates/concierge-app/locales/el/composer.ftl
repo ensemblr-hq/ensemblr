@@ -13,7 +13,11 @@ composer-send = Αποστολή
 composer-placeholder = Ρωτήστε τον { $agent }. / για εντολές, @ για αρχεία.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = Ένας φάκελος δεν μπορεί να συνοδεύει ένα μήνυμα. Συνδέστε τον στην εργασία με το κουμπί φακέλου στο πάνω μέρος.
+composer-attachments-no-folders = Ένας φάκελος δεν μπορεί να συνοδεύει ένα μήνυμα. Συνδέστε τον στην εργασία με το + κάτω από το πλαίσιο μηνύματος.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = Ένας φάκελος δεν μπορεί να συνοδεύει ένα μήνυμα. Ανοίξτε μια εργασία στο κύριο παράθυρο και συνδέστε τον εκεί.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = Ένα μήνυμα δέχεται το πολύ { $max } συνημμένα.
 

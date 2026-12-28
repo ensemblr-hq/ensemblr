@@ -24,7 +24,7 @@ Use the **+** at the end of the row to attach another Folder as **Read and write
 
 ![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
 
-A Folder can be Read and write or Read only; Claude can read a Read only Folder and never change it, apart from the Task's own working files that sit inside it (see [Access](access.md)). A dropped directory isn't attached to a message. The Composer tells you to use the Folder buttons instead.
+A Folder can be Read and write or Read only; Claude can read a Read only Folder and never change it, apart from the Task's own working files that sit inside it (see [Access](access.md)). A dropped directory isn't attached to a message. The Composer tells you to attach it to the Task with the **+** under the composer. The Quick panel tells you to open a Task in the Main window and attach it there.
 
 When you open a Task on a Machine that hasn't mapped one of its Folders, a strip above the Composer names it, for example **Receipts isn't on this Machine.** Choose **Map…** to point it at a directory on this Machine, or **Send without it** to send the message anyway. See [Access and the sandbox](access.md) for what each Access level reaches.
 

@@ -234,6 +234,7 @@ fn attachments_are_kept_once_and_folders_are_turned_away(cx: &mut TestAppContext
     composer.read_with(cx, |composer, cx| {
         assert_eq!(composer.attachments(), [report.clone(), notes.clone()]);
         assert_eq!(composer.problem(), Some(NO_FOLDERS.get()));
+        assert!(NO_FOLDERS.get().contains("+ under the composer"));
         // Attachments alone are enough to send.
         assert!(composer.can_send(cx));
     });

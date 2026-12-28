@@ -13,7 +13,11 @@ composer-send = Send
 composer-placeholder = Ask { $agent } anything. Type / for commands or @ for files.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = A Folder can't go with a message. Attach it to the Task with the Folder button at the top instead.
+composer-attachments-no-folders = A Folder can't go with a message. Attach it to the Task with the + under the composer instead.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = A Folder can't go with a message. Open a Task in the Main window and attach it there.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = A message takes at most { $max } Attachments.
 

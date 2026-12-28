@@ -16,6 +16,9 @@ pub(crate) const MAX_ATTACHMENTS: usize = 20;
 /// What the user hears when they drop a directory on the composer.
 pub(crate) const NO_FOLDERS: Msg = msg("composer-attachments-no-folders");
 
+/// The same for the Quick panel, which has no button that attaches a Folder.
+pub(crate) const NO_FOLDERS_QUICK: Msg = msg("composer-attachments-no-folders-quick");
+
 /// The files waiting to go with the next message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Attachments {
@@ -39,11 +42,13 @@ impl Attachments {
     /// Adds the files of `paths`, each with whether it is a directory: each
     /// once, no directories, and no more than the daemon takes. A file
     /// already attached is passed over, so it never counts against the limit.
-    pub(crate) fn add(&mut self, paths: Vec<(bool, PathBuf)>) {
+    /// A directory is turned away with `no_folders`, which names what that
+    /// surface offers instead.
+    pub(crate) fn add(&mut self, paths: Vec<(bool, PathBuf)>, no_folders: Msg) {
         self.problem = None;
         for (is_dir, path) in paths {
             if is_dir {
-                self.problem = Some(NO_FOLDERS.get().to_owned());
+                self.problem = Some(no_folders.get().to_owned());
             } else if !self.files.contains(&path) {
                 if self.files.len() >= MAX_ATTACHMENTS {
                     self.problem = Some(tr_with(
@@ -143,6 +148,7 @@ mod tests {
                 .iter()
                 .map(|name| (false, PathBuf::from(name)))
                 .collect(),
+            NO_FOLDERS,
         );
 
         assert_eq!(attachments.files().len(), MAX_ATTACHMENTS);
@@ -159,9 +165,9 @@ mod tests {
             .map(|n| format!("/home/me/{n}.txt"))
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        attachments.add(files(&names));
+        attachments.add(files(&names), NO_FOLDERS);
 
-        attachments.add(files(&["/home/me/0.txt"]));
+        attachments.add(files(&["/home/me/0.txt"]), NO_FOLDERS);
 
         assert_eq!(attachments.files().len(), MAX_ATTACHMENTS);
         assert_eq!(attachments.problem(), None);
@@ -172,7 +178,7 @@ mod tests {
         let mut attachments = Attachments::default();
         attachments.refuse("Couldn't keep the pasted picture.".to_owned());
 
-        attachments.add(files(&["/home/me/a.txt"]));
+        attachments.add(files(&["/home/me/a.txt"]), NO_FOLDERS);
 
         assert_eq!(attachments.problem(), None);
     }
@@ -180,9 +186,9 @@ mod tests {
     #[test]
     fn only_the_attachments_that_went_leave_once_the_message_is_sent() {
         let mut attachments = Attachments::default();
-        attachments.add(files(&["/home/me/a.txt"]));
+        attachments.add(files(&["/home/me/a.txt"]), NO_FOLDERS);
         attachments.on_its_way(attachments.files().to_vec());
-        attachments.add(files(&["/home/me/b.txt"]));
+        attachments.add(files(&["/home/me/b.txt"]), NO_FOLDERS);
         assert_eq!(attachments.staying(), [PathBuf::from("/home/me/b.txt")]);
 
         attachments.sent();
@@ -193,11 +199,11 @@ mod tests {
     #[test]
     fn one_taken_off_and_added_again_while_its_message_goes_stays() {
         let mut attachments = Attachments::default();
-        attachments.add(files(&["/home/me/a.txt"]));
+        attachments.add(files(&["/home/me/a.txt"]), NO_FOLDERS);
         attachments.on_its_way(attachments.files().to_vec());
 
         assert!(attachments.remove(0));
-        attachments.add(files(&["/home/me/a.txt"]));
+        attachments.add(files(&["/home/me/a.txt"]), NO_FOLDERS);
         attachments.sent();
 
         assert_eq!(attachments.files(), [PathBuf::from("/home/me/a.txt")]);

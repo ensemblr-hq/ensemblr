@@ -13,7 +13,11 @@ composer-send = 发送
 composer-placeholder = 向 { $agent } 提问。输入 / 查看命令，输入 @ 查找文件。
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = 文件夹无法随消息发送。可用顶部的文件夹按钮将其附加到任务。
+composer-attachments-no-folders = 文件夹无法随消息发送。可用输入框下方的 + 将其附加到任务。
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = 文件夹无法随消息发送。请在主窗口中打开一个任务，在那里附加。
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = 每条消息最多可附加 { $max } 项附件。
 

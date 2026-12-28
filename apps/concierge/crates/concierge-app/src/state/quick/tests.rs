@@ -7,6 +7,7 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::QuickPanelState;
+use crate::model::attachments::NO_FOLDERS_QUICK;
 use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::model::quick::Phase;
@@ -479,4 +480,23 @@ fn a_question_waits_for_a_picture_still_being_pasted(cx: &mut TestAppContext) {
     panel.read_with(cx, |panel, _| {
         assert_eq!(panel.question(), Some("What is this?"));
     });
+}
+
+#[gpui::test]
+fn a_dropped_folder_is_turned_away_with_the_panels_own_words_and_the_files_stay(
+    cx: &mut TestAppContext,
+) {
+    let (_app, panel, _runtime) = panel(cx);
+    let (directory, report) = a_file("report.pdf");
+
+    panel.update(cx, |panel, cx| {
+        panel.add_attachments(vec![report.clone(), directory.path().to_path_buf()], cx);
+    });
+    cx.run_until_parked();
+
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.attachments(), std::slice::from_ref(&report));
+        assert_eq!(panel.attachment_problem(), Some(NO_FOLDERS_QUICK.get()));
+    });
+    assert!(!NO_FOLDERS_QUICK.get().contains("under the composer"));
 }

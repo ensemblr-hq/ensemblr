@@ -13,7 +13,11 @@ composer-send = Enviar
 composer-placeholder = Pregunta a { $agent } lo que quieras. / para comandos, @ para archivos.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = No puedes enviar una carpeta en un mensaje. Adjúntala a la tarea con el botón de carpeta de arriba.
+composer-attachments-no-folders = No puedes enviar una carpeta en un mensaje. Adjúntala a la tarea con el + debajo del cuadro de redacción.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = No puedes enviar una carpeta en un mensaje. Abre una tarea en la ventana principal y adjúntala ahí.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = Un mensaje admite hasta { $max } adjuntos.
 

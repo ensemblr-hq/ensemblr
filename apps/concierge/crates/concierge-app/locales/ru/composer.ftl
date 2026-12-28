@@ -13,7 +13,11 @@ composer-send = Отправить
 composer-placeholder = Спросите { $agent } о чём угодно. / для команд, @ для файлов.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = Папку нельзя отправить вместе с сообщением. Прикрепите её к задаче кнопкой папки вверху.
+composer-attachments-no-folders = Папку нельзя отправить вместе с сообщением. Прикрепите её к задаче кнопкой «+» под полем ввода.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = Папку нельзя отправить вместе с сообщением. Откройте задачу в главном окне и прикрепите её там.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = В сообщение можно добавить не больше вложений: { $max }.
 

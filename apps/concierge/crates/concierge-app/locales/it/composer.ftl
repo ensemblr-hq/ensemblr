@@ -13,7 +13,11 @@ composer-send = Invia
 composer-placeholder = Chiedi a { $agent } quello che vuoi. Digita / per i comandi o @ per i file.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = Una cartella non può essere inviata con un messaggio. Allegala all’attività con il pulsante «Cartella» in alto.
+composer-attachments-no-folders = Una cartella non può essere inviata con un messaggio. Allegala all’attività con il + sotto il riquadro di scrittura.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = Una cartella non può essere inviata con un messaggio. Apri un’attività nella finestra principale e allegala lì.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = Puoi aggiungere al massimo { $max } allegati per messaggio.
 

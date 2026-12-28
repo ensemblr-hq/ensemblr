@@ -13,7 +13,11 @@ composer-send = 보내기
 composer-placeholder = { $agent }에게 무엇이든 물어보세요. 명령은 /, 파일은 @를 입력하세요.
 
 # Shown when a directory is dropped on the composer.
-composer-attachments-no-folders = 메시지에 폴더를 넣을 수 없어요. 상단의 폴더 버튼으로 작업에 첨부하세요.
+composer-attachments-no-folders = 메시지에 폴더를 넣을 수 없어요. 입력창 아래의 +로 작업에 첨부하세요.
+
+# Shown when a directory is dropped on the Quick panel, which has no button that attaches a Folder.
+composer-attachments-no-folders-quick = 메시지에 폴더를 넣을 수 없어요. 기본 창에서 작업을 열고 거기에 첨부하세요.
+
 # Shown when more files are added than a message takes. $max is the limit.
 composer-attachments-too-many = 메시지 하나에 최대 { $max }개까지 첨부할 수 있어요.
 

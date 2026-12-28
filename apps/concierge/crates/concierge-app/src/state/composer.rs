@@ -17,7 +17,7 @@ use concierge_client::{CommandOption, FileMatch};
 use concierge_core::ThinkingLevel;
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
 
-use crate::model::attachments::Attachments;
+use crate::model::attachments::{Attachments, NO_FOLDERS};
 use crate::model::composer::{
     Edit, Trigger, TriggerKind, can_send, complete, matching_commands, trigger_at,
 };
@@ -54,6 +54,7 @@ fn attachments_of(draft: &Draft) -> Attachments {
             .iter()
             .map(|path| (false, path.clone()))
             .collect(),
+        NO_FOLDERS,
     );
     attachments
 }
@@ -486,7 +487,7 @@ impl ComposerState {
             let looked_up = looked_up.await;
             let _gone = this.update(cx, |this, cx| {
                 this.looking_up -= 1;
-                this.attachments.add(looked_up);
+                this.attachments.add(looked_up, NO_FOLDERS);
                 this.save(cx);
                 this.check_reach(cx);
                 cx.notify();
