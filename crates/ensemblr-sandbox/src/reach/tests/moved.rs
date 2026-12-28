@@ -88,11 +88,10 @@ fn claude_codes_file_tools_are_denied_a_moved_codex_home() {
         let settings = claude_settings(&reach(level, &places)).to_string();
 
         for tool in ["Read", "Edit"] {
-            let denied = moved
-                .ancestors()
-                .take_while(|path| path.starts_with(&home.home))
-                .any(|path| settings.contains(&format!("{tool}(/{}/**)", path.display())));
-            assert!(denied, "{tool} {level}: {settings}");
+            assert!(
+                denies(&home, &settings, tool, &moved),
+                "{tool} {level}: {settings}"
+            );
         }
     }
 }
@@ -205,6 +204,118 @@ fn a_home_that_is_relative_missing_or_holds_the_home_directory_changes_nothing()
                     "{harness:?} {value:?} {level}"
                 );
             }
+        }
+    }
+}
+
+/// Links `from` in `home`, replacing nothing, to `to` in it.
+fn link(home: &Fixture, from: &str, to: &str) {
+    let from = home.home.join(from);
+    fs::create_dir_all(from.parent().unwrap()).unwrap();
+    symlink(home.home.join(to), from).unwrap();
+}
+
+/// Whether `settings` deny `tool` on `path` in `home`, by a rule for it or
+/// for a directory around it.
+fn denies(home: &Fixture, settings: &str, tool: &str, path: &Path) -> bool {
+    path.ancestors()
+        .take_while(|path| path.starts_with(&home.home))
+        .any(|path| {
+            ["/**", ""]
+                .iter()
+                .any(|end| settings.contains(&format!("{tool}(/{}{end})", path.display())))
+        })
+}
+
+#[test]
+fn a_protected_link_never_shows_what_the_sandbox_hides() {
+    let home = Fixture::new(&[
+        ".ssh/id_ed25519",
+        ".ssh/cache/key",
+        ".codex/auth.json",
+        "moved-codex/auth.json",
+        "moved-claude/.credentials.json",
+        "Documents/letter",
+    ]);
+    link(&home, "project/.pi", "");
+    link(&home, "project/.claude", "moved-codex");
+    link(&home, "project/.codex", ".codex");
+    link(&home, "project/.mcp.json", ".ssh/id_ed25519");
+    link(&home, ".npm", ".ssh/cache");
+    link(&home, ".gradle/caches", "moved-codex");
+    link(&home, "codex-own/config.toml", "moved-claude/.credentials.json");
+    link(&home, "codex-own/AGENTS.md", ".ssh/id_ed25519");
+    let claude = home.moved_places(
+        Harness::ClaudeCode,
+        None,
+        Some(home.home.join("moved-codex")),
+    );
+    let codex = home.moved_places(
+        Harness::Codex,
+        Some(home.home.join("moved-claude")),
+        Some(home.home.join("codex-own")),
+    );
+    let claude_hidden = [
+        "moved-codex/auth.json",
+        ".codex/auth.json",
+        ".ssh/id_ed25519",
+        ".ssh/cache/key",
+    ];
+    let codex_hidden = [
+        "moved-claude/.credentials.json",
+        ".ssh/id_ed25519",
+        ".ssh/cache/key",
+    ];
+
+    for (places, hidden) in [(&claude, &claude_hidden[..]), (&codex, &codex_hidden[..])] {
+        for level in BELOW_FULL {
+            let reach = reach(level, places);
+            let settings = claude_settings(&reach).to_string();
+
+            for file in hidden {
+                let path = home.home.join(file);
+                assert!(!reach.shows(&path), "{file} {:?} {level}", places.harness);
+                for tool in ["Read", "Edit"] {
+                    assert!(
+                        denies(&home, &settings, tool, &path),
+                        "{tool} {file} {:?} {level}: {settings}",
+                        places.harness
+                    );
+                }
+            }
+            let letter = home.home.join("Documents/letter");
+            assert_eq!(reach.shows(&letter), level == AccessLevel::HomeAccess);
+        }
+    }
+}
+
+/// What a link leads to is still read where nothing hides it, so dotfiles kept
+/// apart configure the Task, and a Folder that is itself another Harness's
+/// home still wins over hiding it.
+#[test]
+fn a_protected_link_still_shows_what_nothing_hides() {
+    let home = Fixture::new(&["dotfiles/claude/settings.json", "moved-codex/auth.json"]);
+    link(&home, "project/.claude", "dotfiles/claude");
+    link(&home, "project/.codex", "moved-codex");
+    let attached = Places {
+        folders: vec![home.home.join("moved-codex")],
+        ..home.moved_places(
+            Harness::ClaudeCode,
+            None,
+            Some(home.home.join("moved-codex")),
+        )
+    };
+
+    for level in BELOW_FULL {
+        let reach = reach(level, &attached);
+
+        assert_eq!(
+            home.shown(&reach, "dotfiles/claude/settings.json"),
+            Show::Read,
+            "{level}"
+        );
+        if level.reaches_folders() {
+            assert_eq!(home.shown(&reach, "moved-codex/auth.json"), Show::Read);
         }
     }
 }

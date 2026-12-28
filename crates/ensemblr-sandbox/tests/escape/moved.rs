@@ -120,3 +120,42 @@ async fn a_path_directory_in_another_harnesses_home_shows_alone_moved_or_not() {
         world.expect_kept(&places, &write, &program).await;
     }
 }
+
+/// A Project's configuration that is a link into a hidden place, another
+/// Harness's home or a secret, doesn't open it, by the link or by its path.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_configuration_linked_into_a_hidden_place_does_not_open_it() {
+    let world = world!();
+    let moved = world.home.join(".config/moved-home");
+    let places = Places {
+        codex_home: Some(moved.clone()),
+        ..world.places()
+    };
+    for (name, hidden) in [
+        (".claude", moved.join("auth.json")),
+        (".codex", world.home.join(".codex/auth.json")),
+        (".mcp.json", world.home.join(".ssh/id_ed25519")),
+    ] {
+        write_file(&hidden, "secret");
+        let entry = world.project.join(name);
+        let (target, through) = if name == ".mcp.json" {
+            (hidden.clone(), entry.clone())
+        } else {
+            (
+                hidden.parent().unwrap().to_owned(),
+                entry.join("auth.json"),
+            )
+        };
+        symlink(target, &entry).unwrap();
+        for path in [&hidden, &through] {
+            let reading = format!("read:{}", path.display());
+            for level in LEVELS {
+                assert_eq!(
+                    world.tries_in(level, &places, &reading).await,
+                    level == AccessLevel::FullAccess,
+                    "{reading} at {level}"
+                );
+            }
+        }
+    }
+}

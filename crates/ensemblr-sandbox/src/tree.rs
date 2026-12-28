@@ -94,6 +94,19 @@ impl<T: Copy + PartialEq> Rules<T> {
             .retain(|rule, _| rule == path || !rule.starts_with(path));
     }
 
+    /// The rule that decides `path`, the nearest at or above it, as its own
+    /// path and value, or `None` under no rule.
+    pub(crate) fn rule_over(&self, path: &Path) -> Option<(&Path, T)> {
+        path.ancestors()
+            .find_map(|ancestor| self.by_path.get_key_value(ancestor))
+            .map(|(rule, value)| (rule.as_path(), *value))
+    }
+
+    /// Drops the rule for `path` itself, leaving those under it.
+    pub(crate) fn remove(&mut self, path: &Path) {
+        self.by_path.remove(path);
+    }
+
     /// Whether `path` has a rule of its own.
     pub(crate) fn has(&self, path: &Path) -> bool {
         self.by_path.contains_key(path)

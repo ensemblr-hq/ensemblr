@@ -22,6 +22,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::iter;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use ensemblr_base::{AccessLevel, Grant, Grants, Harness};
@@ -203,6 +204,7 @@ impl Reach {
         for private in &places.private {
             builder.show(private, Show::Omit);
         }
+        builder.keep_hidden();
         match (places.harness, &places.codex_state, &places.pi_extension) {
             (Harness::Codex, Some(state), _) => builder.show(state, Show::Write),
             (Harness::Pi, _, Some(extension)) => builder.show(extension, Show::Read),
@@ -434,6 +436,9 @@ struct Builder {
     /// Read-only Folders that were writable before [`Builder::read_only`],
     /// in path order.
     read_only: Vec<PathBuf>,
+    /// What [`Builder::cover`] showed, links resolved, for
+    /// [`Builder::keep_hidden`].
+    covered: Vec<PathBuf>,
 }
 
 impl Builder {
@@ -445,6 +450,7 @@ impl Builder {
             exceptions: Vec::new(),
             protected: Vec::new(),
             read_only: Vec::new(),
+            covered: Vec::new(),
         }
     }
 
@@ -463,13 +469,46 @@ impl Builder {
     /// Shows `path` as `show` if it exists, and otherwise leaves out the
     /// path it would be, so its directory is built entry by entry and a
     /// sandbox that makes it makes it in a tmpfs of its own.
+    ///
+    /// A cover protects a path and never opens one. Where `path` is a link to
+    /// what a rule hides, or to the home directory or above it, the target
+    /// stays as it was. A rule that hides it later is
+    /// [`Builder::keep_hidden`]'s to see to.
     fn cover(&mut self, path: &Path, show: Show) {
-        if self.real(path).is_some() {
-            self.show(path, show);
+        if let Some(real) = self.real(path) {
+            if matches!(show, Show::Omit | Show::Empty) {
+                self.show(path, show);
+            } else if !self.hides(&real) && !self.holds_home(path) {
+                self.show(path, show);
+                self.covered.push(real);
+            }
         } else if let Some(would_be) = self.would_be(path) {
             self.editable.set(&would_be, false);
             self.shown.set(would_be, Show::Omit);
         }
+    }
+
+    /// Takes back each [`Builder::cover`] whose target a later rule for a
+    /// directory around it hid, since the cover's deeper rule would keep it
+    /// open. Call it once everything hidden on purpose is, and before the
+    /// Task's own directories are shown.
+    fn keep_hidden(&mut self) {
+        for path in mem::take(&mut self.covered) {
+            if path.parent().is_some_and(|parent| self.hides(parent)) {
+                self.shown.remove(&path);
+            }
+        }
+    }
+
+    /// Whether a rule keeps `path` out. A private system directory that holds
+    /// the home directory hides nothing of the user's.
+    fn hides(&self, path: &Path) -> bool {
+        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        self.shown.rule_over(path).is_some_and(|(rule, show)| {
+            let around_home =
+                home.starts_with(rule) && PRIVATE_SYSTEM.iter().any(|path| rule == Path::new(path));
+            matches!(show, Show::Omit | Show::Empty) && !around_home
+        })
     }
 
     /// Shows each of `relative`, under the home directory, as `show`.
