@@ -260,11 +260,19 @@ async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
     let codex = Codex::locate().await.expect("codex is installed");
     let home = scratch_home(&codex);
     let directory = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    // A zsh that prints as it starts, which must not drop the refusal.
+    std::fs::write(home.path().join(".zshenv"), "echo Welcome\n").unwrap();
     let settings = SpawnSettings {
         model: Some(model()),
         effort: Some(ThinkingLevel::Low),
+        state_directory: Some(state.path().to_owned()),
         gate_tool_calls: true,
-        environment: vec![("CODEX_HOME".into(), Some(home.path().into()))],
+        gate_fails_closed: true,
+        environment: vec![
+            ("CODEX_HOME".into(), Some(home.path().into())),
+            ("ZDOTDIR".into(), Some(home.path().into())),
+        ],
         ..SpawnSettings::new(directory.path())
     };
     let mut session = CodexBackend::new(codex)

@@ -1,12 +1,14 @@
 //! A Codex Task run end to end against the `codex` the user has installed
 //! and signed in (ADR 0087): a daemon on a temporary data directory starts
 //! the real `codex app-server`, runs a turn, records the thread Codex
-//! picked, and resumes it after a restart.
+//! picked, and resumes it after a restart. It also runs a command at each
+//! Access level and checks that the Task decided about it at the tool hook
+//! (ADR 0299).
 //!
 //! It talks to the real API on the user's own account, so it's skipped
 //! unless `CONCIERGE_LIVE_CODEX=1`, and checking and CI never run it.
 //! `CONCIERGE_LIVE_CODEX_MODEL` picks the model, `gpt-6-luna` by default,
-//! at the lowest thinking level. The Sandboxed test also needs
+//! at the lowest thinking level. The tests below Full access also need
 //! `concierge-sandbox-init` built beside the test binary:
 //!
 //! ```text
@@ -21,10 +23,11 @@
 
 use crate::support::{live_sandbox as sandbox, normalized_replies as replies};
 use std::env;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use concierge_client::{Client, TaskEvent, TaskStatus, TurnOutcome, Update};
+use concierge_client::{Client, PermissionAnswer, TaskEvent, TaskStatus, TurnOutcome, Update};
 use concierge_core::{AccessLevel, ApprovalMode, Harness, TaskId, ThinkingLevel};
 use concierge_daemon::{Config, Daemon};
 use concierge_store::Store;
@@ -118,11 +121,16 @@ async fn codex() -> Option<Codex> {
 
 /// A Codex Task at `level` on the cheapest settings.
 async fn codex_task(client: &Client, level: AccessLevel) -> TaskId {
+    codex_task_in(client, level, ApprovalMode::Ask).await
+}
+
+/// A Codex Task at `level` in `mode` on the cheapest settings.
+async fn codex_task_in(client: &Client, level: AccessLevel, mode: ApprovalMode) -> TaskId {
     let task = client
         .create_task_on(
             Some(Harness::Codex),
             Some(level),
-            Some(ApprovalMode::Ask),
+            Some(mode),
             None,
             Vec::new(),
             Some(Vec::new()),
@@ -275,4 +283,131 @@ async fn a_codex_thread_started_at_full_access_goes_on_in_the_sandbox() {
         "{said:?}"
     );
     assert!(has_rollout(&codex, &thread), "no rollout for {thread}");
+}
+
+/// Asks Codex to make the file `marker` with a command, answers every prompt
+/// with `answer`, and returns the request id of each prompt once the turn
+/// ended.
+async fn touches(
+    client: &Client,
+    task: TaskId,
+    marker: &str,
+    answer: PermissionAnswer,
+) -> Vec<String> {
+    let mut subscription = client.subscribe_task(task).await.unwrap();
+    let text = format!(
+        "Run exactly this shell command and nothing else: touch {marker} \
+         If it is refused, don't retry; reply with exactly: refused"
+    );
+    client.send_message(task, &text, Vec::new()).await.unwrap();
+    let mut asked = Vec::new();
+    loop {
+        let event = timeout(TURN_TIMEOUT, subscription.next())
+            .await
+            .expect("the turn to end in time")
+            .expect("a working subscription");
+        match event {
+            TaskEvent::Update(Update::TurnFinished { .. }) => return asked,
+            TaskEvent::Update(Update::Status {
+                status: TaskStatus::Failed { message },
+            }) => panic!("the Task failed: {message}"),
+            TaskEvent::Update(Update::PermissionRequested { prompt }) => {
+                client
+                    .answer_permission(task, &prompt.request, answer.clone())
+                    .await
+                    .unwrap();
+                asked.push(prompt.request);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Asserts `asked` is one card, raised by the tool hook.
+fn one_hook_card(asked: &[String], level: AccessLevel) {
+    assert_eq!(asked.len(), 1, "{level}: {asked:?}");
+    assert!(asked[0].starts_with("gate-"), "{level}: {asked:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_command_is_decided_at_the_hook_at_every_access_level() {
+    let Some(codex) = codex().await else {
+        return;
+    };
+    let Some(sandbox) = sandbox().await else {
+        return;
+    };
+    let mut live = Live::start(codex, Some(sandbox));
+    let client = live.client().await;
+    let scratches = live.data().join("scratch");
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let task = codex_task(&client, level).await;
+        let scratch = scratches.join(task.to_string());
+
+        let denied = PermissionAnswer::Deny { message: None };
+        let refused = touches(&client, task, "refused.txt", denied).await;
+        let allowed = touches(&client, task, "allowed.txt", PermissionAnswer::Allow).await;
+
+        one_hook_card(&refused, level);
+        one_hook_card(&allowed, level);
+        assert!(!scratch.join("refused.txt").exists(), "{level}");
+        assert!(scratch.join("allowed.txt").exists(), "{level}");
+    }
+    let task = codex_task_in(&client, AccessLevel::Sandboxed, ApprovalMode::NeverAsk).await;
+    let asked = touches(&client, task, "never.txt", PermissionAnswer::Allow).await;
+    live.stop().await;
+
+    assert_eq!(asked, Vec::<String>::new());
+    assert!(!scratches.join(task.to_string()).join("never.txt").exists());
+}
+
+/// The user's own `codex` with a home of its own in `directory`: the user's
+/// sign-in by a link to it, as `ensemblr-codex`'s live test has, and a rule
+/// that runs `touch` unasked, as "always allow" writes one.
+fn codex_with_an_allow_rule(codex: &Codex, directory: &Path) -> Codex {
+    let real = codex.home_directory().map_or_else(
+        || PathBuf::from(env::var_os("HOME").unwrap()).join(".codex"),
+        PathBuf::from,
+    );
+    let home = directory.join("codex-home");
+    std::fs::create_dir_all(home.join("rules")).unwrap();
+    std::os::unix::fs::symlink(real.join("auth.json"), home.join("auth.json")).unwrap();
+    std::fs::write(
+        home.join("rules/default.rules"),
+        "prefix_rule(pattern = [\"touch\"], decision = \"allow\")\n",
+    )
+    .unwrap();
+    let program = directory.join("codex");
+    let script = format!(
+        "#!/bin/sh\nCODEX_HOME='{}'; export CODEX_HOME\nexec '{}' \"$@\"\n",
+        home.display(),
+        codex.program().display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Codex::at(program)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_your_codex_rules_allow_still_asks_in_a_task() {
+    let Some(codex) = codex().await else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    let mut live = Live::start(codex_with_an_allow_rule(&codex, home.path()), None);
+    let client = live.client().await;
+    let task = codex_task(&client, AccessLevel::FullAccess).await;
+
+    let denied = PermissionAnswer::Deny { message: None };
+    let asked = touches(&client, task, "ruled.txt", denied).await;
+    live.stop().await;
+
+    one_hook_card(&asked, AccessLevel::FullAccess);
+    let scratch = live.data().join("scratch").join(task.to_string());
+    assert!(!scratch.join("ruled.txt").exists());
 }
