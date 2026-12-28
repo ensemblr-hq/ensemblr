@@ -303,7 +303,7 @@
 					"oneOf": [
 						{
 							"type": "string",
-							"description": "Legacy single run command."
+							"description": "A single run command."
 						},
 						{
 							"type": "object",
