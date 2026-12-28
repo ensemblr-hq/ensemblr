@@ -37,6 +37,7 @@ pub(super) fn publisher(fixture: &Fixture, depth: u8, state: SessionState) -> Pu
         id,
         workspace,
         harness: HarnessId::Fake,
+        pi_wired: false,
         feed,
         normalizer: Normalizer::default(),
         changes: Vec::new(),
@@ -123,6 +124,7 @@ fn run_of(out: &Publisher, seq: u64) -> Spawn {
         position: Position { seq, turn: 1 },
         resumable: false,
         can_branch: false,
+        pi_wired: false,
     }
 }
 

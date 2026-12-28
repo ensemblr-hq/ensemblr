@@ -365,25 +365,52 @@ async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
     shared.close();
 }
 
+/// Whether `session` on Pi can plan, launched with `settings`.
+async fn pi_plans(
+    shared: &Shared,
+    caller: Caller,
+    settings: &SpawnSettings,
+    session: &mut dyn ensemblr_harness::Session,
+) -> bool {
+    let wired = super::pi_wired(settings);
+    super::plan_tool_connected(shared, (caller.session, HarnessId::Pi), wired, session).await
+}
+
+/// A fake Harness's session in `top`, which Pi's check never asks.
+async fn fake_session(top: &std::path::Path) -> impl ensemblr_harness::Session + use<> {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig, Script};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let hello = r#"{"step":"text","literal":"Hello"}"#;
+    let script = Script::parse(std::path::Path::new("hello.jsonl"), hello).unwrap();
+    let scripts = std::collections::BTreeMap::from([("hello".to_owned(), script)]);
+    let mut settings = SpawnSettings::new(top);
+    settings.model = Some("hello".to_owned());
+    FakeBackend::new(FakeConfig::new(scripts))
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap()
+}
+
 /// Pi planning stops when either launch file disappears, without recreating it.
 #[tokio::test]
 async fn pi_planning_requires_both_launch_files() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
+    let mut session = fake_session(top.path()).await;
     let caller = caller(HarnessId::Pi, Lineage::ROOT);
     let launch = || {
         let settings = SpawnSettings::new(top.path());
         decorate(&shared, workspace(), Some(caller), settings)
     };
     let settings = launch();
-    assert!(super::stage::pi_ready(&shared, caller.session));
+    assert!(pi_plans(&shared, caller, &settings, &mut session).await);
     let tools = variable(&settings.environment, TOOLS_FILE).unwrap();
     std::fs::remove_file(tools).unwrap();
-    assert!(!super::stage::pi_ready(&shared, caller.session));
+    assert!(!pi_plans(&shared, caller, &settings, &mut session).await);
     let settings = launch();
-    assert!(super::stage::pi_ready(&shared, caller.session));
+    assert!(pi_plans(&shared, caller, &settings, &mut session).await);
     std::fs::remove_file(&settings.extensions[0]).unwrap();
-    assert!(!super::stage::pi_ready(&shared, caller.session));
+    assert!(!pi_plans(&shared, caller, &settings, &mut session).await);
     shared.close();
 }
 
@@ -391,51 +418,61 @@ async fn pi_planning_requires_both_launch_files() {
 /// (ADR 0223), so its planning turn is let through on every Harness.
 #[tokio::test]
 async fn a_planning_sub_agent_is_let_through_on_every_harness() {
-    use ensemblr_fake_harness::{FakeBackend, FakeConfig};
-    use ensemblr_harness::{Backend as _, SessionStart};
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let backend = FakeBackend::new(FakeConfig::new(std::collections::BTreeMap::from([(
-        "hello".to_owned(),
-        ensemblr_fake_harness::Script::parse(
-            std::path::Path::new("hello.jsonl"),
-            r#"{"step":"text","literal":"Hello"}"#,
-        )
-        .unwrap(),
-    )])));
-    let mut settings = SpawnSettings::new(top.path());
-    settings.model = Some("hello".to_owned());
-    let mut session = backend
-        .start(&settings, SessionStart::new_session())
-        .await
-        .unwrap();
+    let mut session = fake_session(top.path()).await;
     for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
         for depth in [1, 2] {
             let mut sub = caller(harness, Lineage::ROOT);
             sub.lineage.depth = depth;
             let settings = SpawnSettings::new(top.path());
-            let _wired = decorate(&shared, workspace(), Some(sub), settings);
-            let checked = super::check_plan_tool(&shared, sub.session, harness, &mut session).await;
-            assert!(checked.is_ok(), "{harness:?} at depth {depth}: {checked:?}");
+            let settings = decorate(&shared, workspace(), Some(sub), settings);
+            let connected = super::plan_tool_connected(
+                &shared,
+                (sub.session, harness),
+                super::pi_wired(&settings),
+                &mut session,
+            )
+            .await;
+            assert!(connected, "{harness:?} at depth {depth}");
         }
     }
     shared.close();
 }
 
-/// A launch that couldn't be wired isn't ready on the files an earlier one
-/// left behind.
+/// A launch that couldn't be wired isn't ready on files an earlier one left
+/// behind: with no server to call, with a tools file that can't be removed,
+/// and with one that is there but couldn't be written.
 #[tokio::test]
-async fn pi_files_left_by_an_earlier_launch_do_not_count() {
+async fn pi_files_left_behind_do_not_make_an_unwired_launch_ready() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
+    let mut session = fake_session(top.path()).await;
     let caller = caller(HarnessId::Pi, Lineage::ROOT);
     let settings = || SpawnSettings::new(top.path());
-    let _wired = decorate(&shared, workspace(), Some(caller), settings());
-    assert!(super::stage::pi_ready(&shared, caller.session));
-    let failed =
+    let wired = decorate(&shared, workspace(), Some(caller), settings());
+    let tools = std::path::PathBuf::from(variable(&wired.environment, TOOLS_FILE).unwrap());
+    let directory = tools.parent().unwrap();
+    let mode = |path: &std::path::Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    mode(directory, 0o500);
+    let no_token =
         super::decorate_with_token(&shared, workspace(), Some(caller), settings(), |_| None);
-    assert_eq!(failed.extensions, [] as [std::path::PathBuf; 0]);
-    assert!(!super::stage::pi_ready(&shared, caller.session));
+    assert!(tools.is_file(), "the unlink failed");
+    assert!(!pi_plans(&shared, caller, &no_token, &mut session).await);
+
+    mode(&tools, 0o400);
+    let unwritten = decorate(&shared, workspace(), Some(caller), settings());
+    assert!(tools.is_file());
+    assert_eq!(unwritten.extensions, [] as [std::path::PathBuf; 0]);
+    assert!(!pi_plans(&shared, caller, &unwritten, &mut session).await);
+
+    mode(&tools, 0o600);
+    mode(directory, 0o700);
+    let again = decorate(&shared, workspace(), Some(caller), settings());
+    assert!(pi_plans(&shared, caller, &again, &mut session).await);
     shared.close();
 }
 
@@ -470,14 +507,8 @@ async fn planning_waits_through_pending_reports_until_connected() {
         .await
         .unwrap();
     let before = tokio::time::Instant::now();
-    super::check_plan_tool(
-        &shared,
-        caller(HarnessId::Fake, Lineage::ROOT).session,
-        HarnessId::Fake,
-        &mut session,
-    )
-    .await
-    .unwrap();
+    let id = caller(HarnessId::Fake, Lineage::ROOT).session;
+    assert!(super::plan_tool_connected(&shared, (id, HarnessId::Fake), false, &mut session).await);
     assert_eq!(journal.plan_queries(), 3);
     assert_eq!(before.elapsed(), super::READY_POLL * 2);
     shared.close();

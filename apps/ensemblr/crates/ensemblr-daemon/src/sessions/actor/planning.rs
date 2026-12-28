@@ -1,0 +1,71 @@
+//! Planning messages and the plan tool they need (ADR 0294): whether the
+//! Harness reaches it, and who holds a message refused without it.
+
+use ensemblr_core::message::{Message, PromptId};
+use ensemblr_protocol::{AgentFailure, Failure, SessionState};
+
+use super::{Actor, followup};
+use crate::sessions::normalize::Change;
+
+impl Actor {
+    /// Whether the Harness can reach Ensemblr's plan tool now.
+    pub(super) async fn plan_tool_connected(&mut self) -> bool {
+        crate::control::launch::plan_tool_connected(
+            &self.out.shared,
+            (self.out.id, self.out.harness),
+            self.out.pi_wired,
+            self.session.as_mut(),
+        )
+        .await
+    }
+
+    /// The refusal of a planning message without the plan tool.
+    pub(super) fn plan_tool_disconnected(&self) -> Failure {
+        let session = self.out.id;
+        Failure::Agent(AgentFailure::PlanToolDisconnected { session })
+    }
+
+    /// Refuses `message`, sent as `prompt_id`, for want of the plan tool, and
+    /// answers why. A Session's first message goes into its queue, which is
+    /// held, and the Session goes idle; a queued one is there already, and any
+    /// other stays with its sender.
+    pub(super) async fn refuse_plan(
+        &mut self,
+        message: &Message,
+        prompt_id: Option<PromptId>,
+    ) -> Failure {
+        let queued = match prompt_id.map(|id| self.is_queued(id)).transpose() {
+            Ok(queued) => queued.unwrap_or(false),
+            Err(failure) => return failure,
+        };
+        if self.out.turn > 0 {
+            return self.plan_tool_disconnected();
+        }
+        if !queued && let Err(failure) = self.out.enqueue(message, prompt_id) {
+            return failure;
+        }
+        self.out.park();
+        self.apply(Change::State(SessionState::Idle)).await;
+        self.plan_tool_disconnected()
+    }
+
+    /// Whether the queue has a message under `prompt_id`.
+    fn is_queued(&self, prompt_id: PromptId) -> Result<bool, Failure> {
+        let queued = followup::queued_message(&self.out.shared, self.out.id, prompt_id, false)?;
+        Ok(queued.is_some())
+    }
+
+    /// Answers whether the Session can plan now, for a mode change or Resume.
+    ///
+    /// # Errors
+    ///
+    /// Refuses when the plan tool is missing, disconnected, or can't be
+    /// checked.
+    pub(super) async fn check_plan_tool(&mut self) -> Result<(), Failure> {
+        if self.plan_tool_connected().await {
+            Ok(())
+        } else {
+            Err(self.plan_tool_disconnected())
+        }
+    }
+}

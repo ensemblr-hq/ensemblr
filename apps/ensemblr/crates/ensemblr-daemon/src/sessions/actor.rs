@@ -37,6 +37,7 @@ pub(super) mod activity;
 pub(crate) mod continue_at;
 pub(super) mod ending;
 pub(super) mod errors;
+mod planning;
 mod points;
 mod prompts;
 #[cfg(test)]
@@ -164,6 +165,9 @@ pub(crate) struct Spawn {
     pub(crate) resumable: bool,
     /// Its Harness can branch it.
     pub(crate) can_branch: bool,
+    /// This launch gave Pi Ensemblr's extension and tools file
+    /// ([`crate::control::launch::pi_wired`]).
+    pub(crate) pi_wired: bool,
 }
 
 /// Starts the actor of a Session on `session`, registered as running.
@@ -184,6 +188,7 @@ pub(crate) fn spawn(
         id: spawn.id,
         workspace: spawn.workspace,
         harness: spawn.harness,
+        pi_wired: spawn.pi_wired,
         feed,
         normalizer: Normalizer::new(super::connectors_said(shared, spawn)),
         changes: Vec::new(),
@@ -251,6 +256,8 @@ pub(super) struct Publisher {
     pub(super) id: SessionId,
     pub(super) workspace: WorkspaceId,
     pub(super) harness: HarnessId,
+    /// The launch of this process gave Pi its tools ([`Spawn::pi_wired`]).
+    pi_wired: bool,
     pub(super) feed: Arc<SessionFeed>,
     pub(super) normalizer: Normalizer,
     /// Reused for each event's changes.
@@ -366,14 +373,7 @@ impl Actor {
                     .await;
             }
             Command::CheckPlanTool { done } => {
-                let result = crate::control::launch::check_plan_tool(
-                    &self.out.shared,
-                    self.out.id,
-                    self.out.harness,
-                    self.session.as_mut(),
-                )
-                .await;
-                let _gone = done.send(result);
+                let _gone = done.send(self.check_plan_tool().await);
             }
             Command::SendQueued { prompt_id, done } => {
                 let _gone = done.send(self.queued_message(prompt_id).await);

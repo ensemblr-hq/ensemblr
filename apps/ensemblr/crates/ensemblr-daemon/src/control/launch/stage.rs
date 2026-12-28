@@ -83,10 +83,10 @@ pub(super) fn tools_file(
     .map(|_file| path)
 }
 
-/// Whether `session` in `shared` still has the tools file its launch wrote and
-/// the staged Pi extension. The file lists what that Session may call, so a
-/// sub-agent's leaves plan submission out and still counts.
-pub(super) fn pi_ready(shared: &Shared, session: SessionId) -> bool {
+/// Whether `session`'s tools file and the staged Pi extension are in `shared`'s
+/// data directory. The file lists what that Session may call, so a sub-agent's
+/// leaves plan submission out and still counts.
+pub(super) fn pi_files(shared: &Shared, session: SessionId) -> bool {
     tools_path(shared, session).is_file()
         && root(shared)
             .join("pi")
