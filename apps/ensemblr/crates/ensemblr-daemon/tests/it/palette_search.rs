@@ -7,7 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
-use crate::support::sessions::{World, fake};
+use crate::support::sessions::{World, fake, worktree};
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{FilesIndex, MatchedOn};
 use ensemblr_core::WorkspaceId;
@@ -106,5 +106,25 @@ async fn palette_finds_a_workspace_project_session_and_file() {
     assert!(mixed.workspaces.iter().any(|hit| hit.id == world.workspace));
     assert!(mixed.sessions.iter().any(|hit| hit.id == session));
     assert_eq!(mixed.projects.len(), 1);
+    world.shutdown().await;
+}
+
+/// A folder the query matches better than any file under it takes no place
+/// among the files.
+#[tokio::test]
+async fn palette_lists_files_and_no_folders() {
+    let (world, _) = named().await;
+    let folder = worktree(&world).await.join("ledger");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("totals.txt"), "1\n").unwrap();
+
+    let found = world
+        .client
+        .palette_search(5, "ledger".to_owned(), Some(world.workspace), 1)
+        .await
+        .unwrap();
+
+    let files: Vec<&str> = found.files.iter().map(|hit| hit.id.as_str()).collect();
+    assert_eq!(files, ["ledger/totals.txt"]);
     world.shutdown().await;
 }

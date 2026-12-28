@@ -82,16 +82,18 @@ impl Tree {
         }
     }
 
-    /// The paths matching `query`, best first, at most `limit`. An empty
-    /// query lists the top of the tree: shallow paths first, then by name.
-    pub(super) fn search(&self, query: &str, limit: usize) -> Vec<FileMatch> {
+    /// The paths matching `query`, best first, at most `limit`, folders among
+    /// them when `folders` says so. An empty query lists the top of the tree:
+    /// shallow paths first, then by name.
+    pub(super) fn search(&self, query: &str, limit: usize, folders: bool) -> Vec<FileMatch> {
         let query: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
         if query.is_empty() {
-            return self.top(limit);
+            return self.top(limit, folders);
         }
         let mut found: Vec<(Score, &str, bool, Vec<u32>)> = self
             .paths
             .iter()
+            .filter(|(_, dir)| folders || !**dir)
             .filter_map(|(path, dir)| {
                 let (points, positions) = score(&query, path)?;
                 Some((points, path.as_str(), *dir, positions))
@@ -113,11 +115,13 @@ impl Tree {
             .collect()
     }
 
-    /// The `limit` shallowest paths, by name within a depth.
-    fn top(&self, limit: usize) -> Vec<FileMatch> {
+    /// The `limit` shallowest paths, by name within a depth, folders among
+    /// them when `folders` says so.
+    fn top(&self, limit: usize, folders: bool) -> Vec<FileMatch> {
         let mut all: Vec<(usize, &str, bool)> = self
             .paths
             .iter()
+            .filter(|(_, dir)| folders || !**dir)
             .map(|(path, dir)| (path.matches('/').count(), path.as_str(), *dir))
             .collect();
         if all.len() > limit && limit > 0 {
@@ -153,7 +157,7 @@ mod tests {
     }
 
     fn paths(tree: &Tree, query: &str, limit: usize) -> Vec<PathBuf> {
-        tree.search(query, limit)
+        tree.search(query, limit, true)
             .into_iter()
             .map(|found| found.path)
             .collect()
@@ -174,7 +178,7 @@ mod tests {
         assert_eq!(tree.len(), 4);
         assert_eq!(tree.state(false), IndexState::Capped { cap: 4 });
         assert_eq!(tree.state(true), IndexState::Building);
-        let found = tree.search("lib", 10);
+        let found = tree.search("lib", 10, true);
         assert_eq!(
             found.iter().map(|one| one.path.clone()).collect::<Vec<_>>(),
             [
@@ -185,7 +189,7 @@ mod tests {
         );
         assert_eq!(found[0].positions, [4, 5, 6]);
         assert!(!found[0].dir);
-        assert!(tree.search("doc", 10)[0].dir, "folders match too");
+        assert!(tree.search("doc", 10, true)[0].dir, "folders match too");
     }
 
     #[test]

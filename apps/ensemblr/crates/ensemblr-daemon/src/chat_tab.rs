@@ -32,7 +32,7 @@ pub(crate) async fn handle(
                     field: "limit".to_owned(),
                 });
             }
-            let (matches, state) = files::index::search(shared, workspace, &query, limit).await?;
+            let (matches, state) = files::index::search(shared, workspace, &query, limit, true).await?;
             Ok(Response::ChatTab(ChatTabResponse::FileMatches {
                 matches,
                 state,

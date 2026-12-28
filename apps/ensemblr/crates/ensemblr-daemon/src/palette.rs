@@ -136,7 +136,7 @@ pub(crate) async fn search(
     }
     match_records(shared, &pattern, usize::from(limit), &mut results);
     if let Some(workspace) = workspace {
-        let found = crate::files::index::search(shared, workspace, query, limit).await;
+        let found = crate::files::index::search(shared, workspace, query, limit, false).await;
         (results.files, results.files_index) = files(shared, &pattern, found)?;
     }
     Ok(answer(results))

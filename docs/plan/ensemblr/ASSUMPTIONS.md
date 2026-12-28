@@ -2203,6 +2203,7 @@ Newest first.
 - **Why:** phase 10's file view can't be opened by path from outside the Main window yet.
 - **How to undo:** `ensemblr-app`'s `model/palette.rs`, once phase 10's view opens by path.
 - **ADR:** none.
+- **Undone (2026-12-28):** the pick now opens the file in a preview tab, and the palette lists no folders.
 
 ### 2026-10-26 07:00 · Phase 15 (TSC-327)
 - **Decision:** A gh failure in a new Project reports `GhFailed { command: ApiUser }`. A failed `git init` or empty commit is `internal`, and the folder is removed.
