@@ -12,7 +12,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 ## Changes in Concierge
 
-- A Claude Code Task asks before a shell command, write or MCP call that your own Claude Code rules allow, and a Codex Task before a command that your rules in `~/.codex/rules` allow. In **Ask** that includes commands like `ls`, and in **Auto** a permanent delete. **Never ask** adds no question. A call still unanswered after 23 hours is refused.
+- A Claude Code Task asks before a shell command, write or MCP call that your own Claude Code rules allow, and a Codex Task before a command that your rules in `~/.codex/rules` allow. In **Ask** that includes commands like `ls`, and in **Auto** a permanent delete. **Never ask** adds no question. One of these calls that is still unanswered after 23 hours is refused.
 - A Sandboxed Codex Task asks about every command in **Auto** as well as **Ask**, and **Never ask** refuses the ones your rules used to let through.
 - A Codex Task needs Codex 0.166 or later. On an older one it fails and says which version to install.
 - On macOS, only a Claude Code Task can reach the login keychain below Full access. In a Codex or Pi Task, a sign-in kept there, Git's keychain helper and a `gh` token in the keychain work at Full access only.
@@ -46,6 +46,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 
 - Flinging through a long conversation redraws fewer messages.
 - A Codex command that Ensemblr refuses stays blocked when your shell's startup file prints something.
+- A Codex Session no longer runs tool calls unchecked when the hook that checks them can't run. It fails to start and says why, and Codex 0.173 or later also blocks a call whose hook fails later.
 - Moving a Workspace back to a computer it left puts the ignored files that computer had kept, such as an edited `.env`, into the Workspace again. They used to be deleted.
 - A message you send right after `/goal clear` in a Claude Code Session, or with **Send Now** while it runs, waits for it to finish and starts a turn of its own. It could be steered into the Clear. If the Clear fails or times out, the message stays in the queue.
 - **Restart** asks before it stops a Shell when you typed a line while a command was running, also right after that command ended.

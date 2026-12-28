@@ -246,7 +246,7 @@ Open the **Runs** tab for the **Run history**. Each row shows a status chip, the
 | **Failed** | The first turn ended in an error. |
 | **Interrupted** | The turn was cut short: you stopped it, or the daemon went down while it ran. |
 
-A Run in **Ask** or **Auto** can stop to ask even where your own Claude Code or Codex rules allow the call. A Codex Run at Sandboxed asks about every command in **Auto**, and a Connector set to **Ask first** asks in **Never ask** too. Open the Run to answer. A call nobody answers within 23 hours is refused, and the agent can go on without it.
+A Run in **Ask** or **Auto** can stop to ask even where your own Claude Code or Codex rules allow the call. A Codex Run at Sandboxed asks about every command in **Auto**, and a Connector set to **Ask first** asks in **Never ask** too. Open the Run to answer. A Claude Code shell command, write or MCP call, or a Codex shell command, that nobody answers within 23 hours is refused, and the agent can go on without it. Other calls, such as a Codex patch, wait until you answer.
 
 A Run stays in the history after you delete its Task. It then reads **Task deleted** and opens nothing. A Run also stays after you delete its Automation. Deleting a Run's Task shows **This Task is a Run of …. Run history keeps the Run, without its conversation.**
 

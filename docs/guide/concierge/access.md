@@ -149,7 +149,7 @@ Some calls never reach Concierge, so no mode stops them:
 
 The Access level still limits what any of these reach.
 
-A call that waits for your answer is refused after 23 hours, and stopping the agent refuses it too.
+A shell command, file write or MCP call of a Claude Code Task, and a shell command of a Codex Task, is refused if you haven't answered within 23 hours. Other calls, such as a Codex patch or any call of a Pi Task, wait until you answer. Stopping the agent refuses a waiting call of either kind.
 
 A Codex Task needs Codex 0.166 or later. Each time Codex starts, Concierge first checks that it can ask about a command from inside the Task's sandbox. If it can't, the Task fails and says why, since Codex would otherwise run commands without asking.
 
