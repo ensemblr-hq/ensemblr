@@ -220,9 +220,9 @@ impl SessionTimeline {
         self.rows = rows;
     }
 
-    /// Starts the list over from `window`.
+    /// Starts the list over from `window`. A page asked for next to the old
+    /// window is dropped: it would land in the new one.
     fn start_over(&mut self, window: Window) {
-        // A page asked for next to the old window would land in the new one.
         if matches!(self.asked, Some(Asked::Older | Asked::Newer)) {
             self.asked = None;
             self.reading = None;
@@ -233,7 +233,10 @@ impl SessionTimeline {
         *self.visible.get_mut() = None;
     }
 
-    /// Applies the window's row operations to the list.
+    /// Applies the window's row operations `ops` to the list. The rows in
+    /// view move with the rows above them: an older page puts them past
+    /// `NEAR`, so the next one waits for the wheel, even while the window is
+    /// past its cap.
     fn apply(&mut self, ops: Vec<RowOp>) {
         let lead = usize::from(self.shown.older);
         for op in ops {
@@ -251,10 +254,6 @@ impl SessionTimeline {
                             .splice(range.start + lead..range.end + lead, count);
                     }
                     self.shown.entries = self.shown.entries + count - range.len();
-                    // The rows in view move with the rows above them: an
-                    // older page puts them past `NEAR`, so the next one
-                    // waits for the wheel, even while the window is past
-                    // its cap.
                     if let Some(visible) = self.visible.get_mut()
                         && range.start <= visible.start
                     {
@@ -366,6 +365,7 @@ impl SessionTimeline {
             && sealed.text == *text
         {
             self.cache
+                .get_mut()
                 .put((entry.seq, 0), render_cache::hash(text), view, None);
         }
     }

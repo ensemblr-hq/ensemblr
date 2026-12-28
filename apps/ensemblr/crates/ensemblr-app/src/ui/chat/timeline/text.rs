@@ -92,7 +92,7 @@ fn draw(
         (None, TextPart::Prompt) => verbatim(text),
         (None, _) => text.to_string(),
     };
-    let state = timeline.update(cx, |timeline, cx| timeline.text(seq, slot, &source, cx));
+    let state = SessionTimeline::text(timeline, seq, slot, &source, cx);
     if part == TextPart::Answer && timeline.read(cx).is_parsing(seq, slot) {
         return parsing(seq, cx);
     }

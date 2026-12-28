@@ -49,7 +49,7 @@ use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListState,
+    App, AppContext as _, Context, Entity, EventEmitter, ListAlignment, ListOffset, ListState,
     SharedString, Subscription, Task, px,
 };
 use gpui_component::text::TextViewState;
@@ -197,7 +197,7 @@ pub(crate) struct SessionTimeline {
     /// `AppState` to let go ([`Recorded`]).
     retired: Vec<u64>,
     /// Each row's parsed text, by entry and part, with its source's hash.
-    cache: RenderCache,
+    cache: RefCell<RenderCache>,
     /// The window's rows in view, as the scroll handler last said; `None`
     /// while it sits at the bottom, where it opens.
     visible: RefCell<Option<Range<usize>>>,
@@ -317,6 +317,9 @@ impl SessionTimeline {
         timeline
     }
 
+    /// The timeline of `session` showing `rows` and the `live` tail, with its
+    /// `detail` if known and what its `tool_calls` did, and nothing else set:
+    /// what every constructor starts from.
     fn empty(
         session: SessionId,
         rows: Vec<Row>,
@@ -351,7 +354,7 @@ impl SessionTimeline {
             echoes: Vec::new(),
             listed: Vec::new(),
             retired: Vec::new(),
-            cache: RenderCache::default(),
+            cache: RefCell::default(),
             visible: RefCell::new(None),
             suspended: false,
             client: None,
@@ -545,33 +548,47 @@ impl SessionTimeline {
         cx.notify();
     }
 
-    /// The parsed text of part `part` of the row of `seq`, from Markdown
-    /// `source`: made once, and again only when `source` changes. Text
-    /// over 4 KiB parses in the background: [`Self::is_parsing`] says so
+    /// The parsed text of part `part` of the row of `seq` of `timeline`, from
+    /// Markdown `source`: made once, and again only when `source` changes.
+    /// Text over 4 KiB parses in the background: [`Self::is_parsing`] says so
     /// until it lands, and its row is measured again then.
+    ///
+    /// A row asks for its text as it draws, so this only reads `timeline`.
+    /// gpui-fast takes an update of an entity while the window draws for a
+    /// change of every view that read it: the timeline's own view would render
+    /// again on each frame of a fling, and its list paint its rows again.
     pub(crate) fn text(
-        &mut self,
+        timeline: &Entity<Self>,
         seq: TimelineSeq,
         part: u32,
         source: &str,
-        cx: &mut Context<'_, Self>,
+        cx: &mut App,
     ) -> Entity<TextViewState> {
         let key = (seq, part);
         let hash = render_cache::hash(source);
-        if let Some(text) = self.cache.get(key, hash) {
+        let kept = timeline.read(cx).cache.borrow_mut().get(key, hash);
+        if let Some(text) = kept {
             return text;
         }
         let text = cx.new(|cx| TextViewState::markdown(source, cx).selectable(true));
-        let parsed = (source.len() > SYNC_BYTES)
-            .then(|| cx.observe(&text, move |this, _, cx| this.landed(key, cx)));
-        self.cache.put(key, hash, text.clone(), parsed);
+        let parsed = (source.len() > SYNC_BYTES).then(|| {
+            let timeline = timeline.downgrade();
+            cx.observe(&text, move |_, cx| {
+                let _gone = timeline.update(cx, |this, cx| this.landed(key, cx));
+            })
+        });
+        timeline
+            .read(cx)
+            .cache
+            .borrow_mut()
+            .put(key, hash, text.clone(), parsed);
         text
     }
 
     /// Whether part `part` of the row of `seq` is still parsing: its row
     /// shows a skeleton until it lands.
     pub(crate) fn is_parsing(&self, seq: TimelineSeq, part: u32) -> bool {
-        self.cache.is_parsing((seq, part))
+        self.cache.borrow().is_parsing((seq, part))
     }
 
     /// The prompt that started `turn`, as the user sent it, if the window
@@ -609,7 +626,7 @@ impl SessionTimeline {
         self.reading = None;
         self.reading_prompts = None;
         self.asked = None;
-        self.cache.clear();
+        self.cache.get_mut().clear();
         self.live.clear();
         self.tail = LiveTail::default();
         self.settle();
@@ -645,7 +662,7 @@ impl SessionTimeline {
     #[cfg(test)]
     pub(crate) fn held(&self) -> (usize, usize) {
         let live = self.live.iter().filter(|live| live.view.is_some()).count();
-        (self.cache.len(), live)
+        (self.cache.borrow().len(), live)
     }
 
     /// What it reads, for the bench's fling.
@@ -660,7 +677,7 @@ impl SessionTimeline {
     #[cfg(any(test, feature = "bench"))]
     pub(crate) fn shows_content(&self) -> bool {
         let loading = self.shown.older && self.list.item_is_above_viewport(0) != Some(true);
-        self.cache.parsing() == 0 && !loading && self.opened()
+        self.cache.borrow().parsing() == 0 && !loading && self.opened()
     }
 
     /// Whether the feed's first view arrived.
@@ -702,7 +719,7 @@ impl SessionTimeline {
 
     /// The parse of `key` landed: its row is measured again.
     fn landed(&mut self, key: render_cache::Part, cx: &mut Context<'_, Self>) {
-        if !self.cache.landed(key) {
+        if !self.cache.get_mut().landed(key) {
             return;
         }
         if let Some(index) = self.row_index(key.0) {
