@@ -55,6 +55,29 @@ pub(crate) fn read_meta(connection: &Connection, key: &str) -> Result<Option<Str
         .optional()?)
 }
 
+/// Every `(key, value)` of `connection`'s meta whose key starts with
+/// `prefix`, by key, without the keys that belong to the store.
+///
+/// # Errors
+///
+/// [`StoreError::Database`] when SQLite fails.
+pub(crate) fn read_meta_with_prefix(
+    connection: &Connection,
+    prefix: &str,
+) -> Result<Vec<(String, String)>, StoreError> {
+    let mut select = connection.prepare_cached(
+        "SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+    )?;
+    let rows = select.query_map([prefix], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.filter_map(|row| match row {
+        Ok((key, _)) if RESERVED_META.contains(&key.as_str()) => None,
+        row => Some(row.map_err(StoreError::from)),
+    })
+    .collect()
+}
+
 /// The meta keys the store itself uses.
 pub(crate) const RESERVED_META: [&str; 2] = ["machine", "projections"];
 
@@ -324,18 +347,7 @@ impl Store {
     ///
     /// [`StoreError::Database`] when SQLite fails.
     pub fn meta_with_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
-        let mut select = self.connection.prepare_cached(
-            "SELECT key, value FROM meta WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
-        )?;
-        let rows = select.query_map(params![prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        let mut entries = Vec::new();
-        for row in rows {
-            let (key, value): (String, String) = row?;
-            if !RESERVED_META.contains(&key.as_str()) {
-                entries.push((key, value));
-            }
-        }
-        Ok(entries)
+        read_meta_with_prefix(&self.connection, prefix)
     }
 
     /// Empties every projection and replays the whole log into them. The
@@ -544,6 +556,21 @@ mod tests {
             )
             .unwrap();
 
+        assert_eq!(
+            store
+                .reader()
+                .unwrap()
+                .meta_with_prefix("at-work:")
+                .unwrap(),
+            [
+                ("at-work:a".to_owned(), "1".to_owned()),
+                ("at-work:b".to_owned(), "2".to_owned()),
+            ]
+        );
+        assert_eq!(
+            store.reader().unwrap().meta_with_prefix("machine").unwrap(),
+            Vec::<(String, String)>::new()
+        );
         assert_eq!(
             store.meta_with_prefix("at-work:").unwrap(),
             [

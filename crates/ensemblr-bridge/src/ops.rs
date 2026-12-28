@@ -376,6 +376,14 @@ pub struct Ack {
 pub struct Taken {
     /// The messages.
     pub messages: Vec<ConciergeMessage>,
+    /// The Concierge Tasks Ensemblr is asking the user about. Empty when it
+    /// asks about none.
+    #[serde(
+        default,
+        rename = "confirmingTasks",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub confirming_tasks: Vec<String>,
 }
 
 /// One `message_concierge` call.
@@ -389,6 +397,12 @@ pub struct ConciergeMessage {
     /// which Concierge hands to its Bridge Task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// Whether only `task` may take it, never the Bridge Task.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task_only: bool,
+    /// Whether Ensemblr wrote it, not an agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
     /// Why the agent wrote: `need_decision`, `blocked`, `brief_wrong`,
     /// `progress` or `done`. A word Concierge doesn't know is shown as it
     /// is.

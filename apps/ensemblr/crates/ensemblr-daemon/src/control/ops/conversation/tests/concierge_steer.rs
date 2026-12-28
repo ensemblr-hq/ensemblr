@@ -32,7 +32,7 @@ use crate::sessions::Command;
 use crate::{ops, sessions};
 
 /// The origin of a Concierge Task token for `task`.
-fn concierge(task: &str) -> Origin {
+pub(super) fn concierge(task: &str) -> Origin {
     Origin {
         kind: OriginKind::Concierge {
             task: task.to_owned(),
@@ -198,7 +198,7 @@ async fn a_follow_up_to_a_sub_agent_records_no_task_and_one_to_the_root_does() {
 }
 
 /// The text of every prompt in `session`'s timeline, oldest first.
-async fn prompts(world: &World, session: SessionId) -> Vec<String> {
+pub(super) async fn prompts(world: &World, session: SessionId) -> Vec<String> {
     let read = Request::ReadTimeline {
         session,
         before: None,
@@ -265,7 +265,7 @@ fn reserve_message(
 
 /// Whether `session`'s `message_concierge` budget is unspent: its next
 /// reservation is made and given back, or the code that refused it.
-fn message_budget(world: &World, session: SessionId) -> Result<(), Option<Code>> {
+pub(super) fn message_budget(world: &World, session: SessionId) -> Result<(), Option<Code>> {
     match reserve_message(world, session) {
         Ok(reservation) => {
             ledger::refund(&world.shared, reservation);
@@ -303,7 +303,7 @@ fn route(world: &World, root: SessionId) -> Option<String> {
 }
 
 /// A root whose first turn runs for as long as a test does.
-async fn running_root(world: &World) -> SessionId {
+pub(super) async fn running_root(world: &World) -> SessionId {
     let root = world.root("fake/long", None, Some("Work.")).await;
     world
         .until("the turn runs", |shared| {
@@ -352,7 +352,7 @@ async fn a_queued_steer_commits_when_the_queue_delivers_it() {
 }
 
 /// The prompt id of `session`'s first queued message.
-fn queued_prompt(world: &World, session: SessionId) -> PromptId {
+pub(super) fn queued_prompt(world: &World, session: SessionId) -> PromptId {
     let feed = world.shared.live.hub.session(session).unwrap();
     feed.detail().queue[0].prompt_id.unwrap()
 }

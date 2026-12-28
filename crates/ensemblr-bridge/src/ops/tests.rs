@@ -233,6 +233,8 @@ fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
         messages: vec![ConciergeMessage {
             id: "m3".to_owned(),
             task: Some("t-1".to_owned()),
+            task_only: false,
+            automatic: false,
             reason: "blocked".to_owned(),
             message: "The rate limiter needs a decision.".to_owned(),
             sender: Sender {
@@ -244,6 +246,7 @@ fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
                 session_title: Some("Retry budget".to_owned()),
             },
         }],
+        confirming_tasks: Vec::new(),
     };
     round_trip(
         &taken,
@@ -352,5 +355,68 @@ fn a_project_origin_is_optional_and_round_trips() {
     assert_eq!(
         serde_json::to_value(project("a", "Website")).unwrap(),
         older
+    );
+}
+
+/// A message of no Task with no new field set, as the last release writes it.
+fn plain_message() -> Value {
+    json!({
+        "id": "m4",
+        "reason": "done",
+        "message": "Merged.",
+        "sender": {"workspaceId": "w", "workspaceName": "n", "projectId": "p", "projectName": "api"}
+    })
+}
+
+#[test]
+fn a_message_without_the_new_fields_reads_as_an_agents() {
+    let message = serde_json::from_value::<ConciergeMessage>(plain_message());
+    assert!(
+        message
+            .as_ref()
+            .is_ok_and(|message| !message.task_only && !message.automatic),
+        "{message:?}"
+    );
+}
+
+#[test]
+fn new_fields_are_left_out_when_false() {
+    let message = serde_json::from_value::<ConciergeMessage>(plain_message());
+    assert_eq!(
+        message.ok().and_then(|m| serde_json::to_value(m).ok()),
+        Some(plain_message())
+    );
+    assert_eq!(
+        serde_json::to_value(Taken::default()).ok(),
+        Some(json!({"messages": []}))
+    );
+}
+
+#[test]
+fn set_message_flags_cross_the_wire() {
+    let mut wire = plain_message();
+    wire["taskOnly"] = json!(true);
+    wire["automatic"] = json!(true);
+    let message = serde_json::from_value::<ConciergeMessage>(wire.clone());
+    assert!(
+        message
+            .as_ref()
+            .is_ok_and(|message| message.task_only && message.automatic),
+        "{message:?}"
+    );
+    assert_eq!(
+        message.ok().and_then(|m| serde_json::to_value(m).ok()),
+        Some(wire)
+    );
+}
+
+#[test]
+fn confirming_tasks_cross_the_wire() {
+    round_trip(
+        &Taken {
+            messages: Vec::new(),
+            confirming_tasks: vec!["t-1".to_owned()],
+        },
+        &json!({"messages": [], "confirmingTasks": ["t-1"]}),
     );
 }

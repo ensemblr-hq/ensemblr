@@ -3,9 +3,9 @@
 //!
 //! They live only in the daemon's memory. Stopping the Task, deleting it or
 //! stopping the daemon drops them, and the Task's history says so.
-//! An update counts a Task with these messages, including Bridge messages,
-//! as running work until delivery or a notice. Forced updates use the
-//! normal shutdown notices.
+//! An update counts a Task with ordinary remote messages,
+//! as running work until delivery or a notice. Durable Bridge messages
+//! survive daemon shutdown and do not hold updates open.
 
 use std::mem;
 use std::path::PathBuf;
@@ -36,6 +36,7 @@ pub(super) struct Held {
     /// Its Attachments, already copied into the Scratch.
     attachments: Vec<PathBuf>,
     without_unmapped: bool,
+    ensemblr: Option<String>,
     /// The Machine whose turn it waits for.
     machine: String,
 }
@@ -48,23 +49,27 @@ impl Held {
             text,
             attachments,
             without_unmapped,
+            ensemblr,
             reply,
             ..
         } = message;
         if let Some(reply) = reply {
-            // The client may have hung up before its answer.
             let _gone = reply.send(Ok(Sent::Held));
         }
         Self {
             text,
             attachments,
             without_unmapped,
+            ensemblr,
             machine,
         }
     }
 
+    /// Restores this held message, including its durable Bridge identity.
     fn into_message(self) -> Outgoing {
-        Outgoing::waited(self.text, self.attachments, self.without_unmapped)
+        let mut message = Outgoing::waited(self.text, self.attachments, self.without_unmapped);
+        message.ensemblr = self.ensemblr;
+        message
     }
 }
 
@@ -72,16 +77,19 @@ impl Actor {
     /// Projects waiting remote messages, then Bridge messages, into a shared 1 MiB
     /// display budget, retaining their order and complete Attachment paths.
     pub(super) fn held_messages(&self) -> Vec<HeldMessage> {
+        let bridge = self.shared.ensemblr.messages.waiting(self.task.id());
         let texts = self
             .held_remote
             .iter()
+            .filter(|held| held.ensemblr.is_none())
             .map(|held| (held.text.as_str(), held.attachments.as_slice()))
-            .chain(
-                self.held_bridge
-                    .iter()
-                    .map(|text| (text.as_str(), [].as_slice())),
-            );
-        let count = self.held_remote.len() + self.held_bridge.len();
+            .chain(bridge.iter().map(|text| (text.as_str(), [].as_slice())));
+        let count = self
+            .held_remote
+            .iter()
+            .filter(|held| held.ensemblr.is_none())
+            .count()
+            + bridge.len();
         let total: usize = texts.clone().map(|(text, _)| text.len()).sum();
         let mut budget = DISPLAY_BYTES;
         let mut remaining = total;
@@ -106,7 +114,9 @@ impl Actor {
 
     /// Holds a message for the turn of `machine`.
     pub(super) fn hold(&mut self, message: Outgoing, machine: String) {
-        self.shared.set_held_work(self.task.id(), true);
+        if message.ensemblr.is_none() {
+            self.shared.set_held_work(self.task.id(), true);
+        }
         self.held_remote.push(Held::of(message, machine));
         self.held_changed();
         self.settle_status();
@@ -213,7 +223,14 @@ impl Actor {
         if held.is_empty() {
             return;
         }
-        self.notice(dropped_notice(&held)).await;
+        let ordinary: Vec<Held> = held
+            .into_iter()
+            .filter(|message| message.ensemblr.is_none())
+            .collect();
+        if !ordinary.is_empty() {
+            self.notice(dropped_notice(&ordinary)).await;
+        }
+        let held = ordinary;
         for message in &held {
             task_attachments::remove(&message.attachments).await;
         }
@@ -226,10 +243,9 @@ impl Actor {
     /// and so is the history that would say it.
     pub(super) async fn discard_held(&mut self) {
         let held = mem::take(&mut self.held_remote);
-        if held.is_empty() && self.held_bridge.is_empty() {
+        if held.is_empty() {
             return;
         }
-        self.held_bridge.clear();
         for message in &held {
             task_attachments::remove(&message.attachments).await;
         }
@@ -239,8 +255,10 @@ impl Actor {
 
     /// Updates the count after a held delivery or its notice has settled.
     pub(super) fn refresh_held_work(&self) {
-        let held = !self.held_remote.is_empty()
-            || !self.held_bridge.is_empty()
+        let held = self
+            .held_remote
+            .iter()
+            .any(|message| message.ensemblr.is_none())
             || self
                 .preparing
                 .as_ref()
@@ -334,7 +352,14 @@ pub(super) mod tests {
                 let (folder, mut actor, _, _) = waiting_actor_with_commands().await;
                 let attachment = folder.path().join("attachment");
                 if bridge {
-                    actor.held_bridge.push_back("Bridge message".into());
+                    actor
+                        .shared
+                        .ensemblr
+                        .messages
+                        .accept("bridge", actor.task.id(), "Bridge message".into())
+                        .await
+                        .unwrap()
+                        .unwrap();
                 } else {
                     std::fs::write(&attachment, "fixture").unwrap();
                     let mut row = held("Remote message", "Laptop");
@@ -347,7 +372,10 @@ pub(super) mod tests {
                 worker.set_installing_for_test(true);
                 if bridge {
                     actor.release_bridge().await;
-                    assert_eq!(actor.held_bridge.front().unwrap(), "Bridge message");
+                    assert_eq!(
+                        &actor.shared.ensemblr.messages.waiting(actor.task.id())[0],
+                        "Bridge message"
+                    );
                 } else {
                     actor.release_held().await;
                     assert_eq!(
@@ -356,13 +384,21 @@ pub(super) mod tests {
                     );
                     assert!(attachment.exists());
                 }
-                assert_eq!(shared.busy_tasks(), 1);
+                assert_eq!(shared.busy_tasks(), usize::from(!bridge));
                 worker.set_state_for_test(outcome);
                 actor.retry_after_update().await;
                 if bridge {
                     actor.release_bridge().await;
                 }
-                assert!(actor.held_bridge.is_empty() && actor.held_remote.is_empty());
+                assert!(
+                    actor
+                        .shared
+                        .ensemblr
+                        .messages
+                        .waiting(actor.task.id())
+                        .is_empty()
+                        && actor.held_remote.is_empty()
+                );
             }
         }
     }
@@ -370,8 +406,9 @@ pub(super) mod tests {
     /// Opens a temporary Task with the same actor initializer as a live Task,
     /// and hands back its command channel, both ends: the actor holds only a
     /// weak sender, so the strong one must outlive a test that sends, and the
-    /// receiver shows what the actor asks itself to do. Returns the folder
-    /// that holds the data, the actor and the two ends.
+    /// receiver shows what the actor asks itself to do. The Task's own actor is
+    /// stopped, so nothing else reads or settles what the Task holds. Returns
+    /// the folder that holds the data, the actor and the two ends.
     pub(in crate::task) async fn waiting_actor_with_commands() -> (
         tempfile::TempDir,
         super::Actor,
@@ -396,6 +433,7 @@ pub(super) mod tests {
             .await
             .unwrap()
             .id;
+        registry.task(task).await.unwrap().stop().await;
         let initial = registry
             .shared
             .store
@@ -413,11 +451,13 @@ pub(super) mod tests {
         (directory, actor, commands, received)
     }
 
+    /// Creates a remote-message fixture from `text` and its Machine name.
     fn held(text: &str, machine: &str) -> Held {
         Held {
             text: text.to_owned(),
             attachments: Vec::new(),
             without_unmapped: false,
+            ensemblr: None,
             machine: machine.to_owned(),
         }
     }

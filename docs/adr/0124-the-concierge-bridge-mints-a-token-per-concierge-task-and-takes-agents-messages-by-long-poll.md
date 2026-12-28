@@ -1,10 +1,18 @@
 # The Concierge Bridge mints a token per Concierge Task and takes agents' messages by long poll
 
+Amended by ADR 0306: Ensemblr posts into the mailbox too, about a turn that ended or waits for the user.
+
+Amended by ADR 0305: the picked Bridge Task must have its effective Ensemblr Connector on to take fallback messages.
+
+Amended by ADR 0302: messages from Ensemblr are saved before acknowledgement and survive a daemon stop; their recorded settlement and deduplication are atomic.
+
 Amended by ADR 0218, which removes the Dev channel and its `ensemblr-next` control path.
 
 > Amended by ADR 0180: Release-only discovery, control file v2, linked Projects, a read-only Ensemblr root and reports to the initiating Task.
 
 > Amended by ADR 0186: the Ensemblr Connector leaves the Connectors lists for controls of its own; its Off default stays.
+
+> Amended by ADR 0304: every answer to the long poll also says which Concierge Tasks Ensemblr is asking the user about.
 
 > Amended in place by ADR 0126: the Bridge now has five operations, Concierge Task tokens have renewable leases, settings writes require an exact one-use permit, and unacknowledged messages are redelivered.
 

@@ -223,7 +223,8 @@ impl Actor {
     /// the session. Moving in from no Project widens what the Task reaches,
     /// so a turn at work finishes where it began; moving out, or to another
     /// Project, takes the old Project's Folders away and stops it at once
-    /// (ADR 0083).
+    /// (ADR 0083). Open Connector reports ask again, since a Task inherits
+    /// its Project's choices.
     async fn move_to(&mut self, project: Option<ProjectId>) -> Result<(), Failure> {
         if self.task.project() == project {
             return Ok(());
@@ -254,6 +255,7 @@ impl Actor {
         let recorded = sync::move_task_into(&shared, task, project).await?;
         self.take_recorded(Ok(recorded)).await?;
         self.task = self.task.clone().moved_to(project);
+        self.shared.publish_connectors();
         match (project, name) {
             (Some(project), _) if widens => {
                 self.widened(WaitingChange::Project { project }).await;

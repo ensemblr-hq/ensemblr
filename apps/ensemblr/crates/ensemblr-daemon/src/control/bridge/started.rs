@@ -6,15 +6,14 @@
 //! Harness, as a turn or a Steer. A brief goes before it when the last brief
 //! the Harness received named another Task, or none did. Every
 //! `message_concierge` from the tree names the Task, so Concierge hands the
-//! message to it.
-//!
-//! shortcut: kept in memory for the daemon's run, so after an Ensemblr
-//! restart the tree's messages carry no Task until the next follow-up
-//! restores it, and Concierge hands them to its Bridge Task meanwhile;
-//! persist it with the Session's lineage if that matters.
+//! message to it. Targets and delivered briefs survive restarts (ADR 0303).
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock, Weak};
+
+use serde::{Deserialize, Serialize};
+
+mod store;
 
 use ensemblr_control::guardrails::Spend;
 use ensemblr_control::{Origin, OriginKind, Tree};
@@ -27,7 +26,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 
 /// The Concierge Task that started or last steered a root Session.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StartedBy {
     /// Concierge's Task id, opaque.
     pub(crate) task: String,
@@ -36,19 +35,22 @@ pub(crate) struct StartedBy {
 }
 
 /// A root a Concierge Task reaches.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Root {
     /// The reply target of its tree.
+    #[serde(flatten)]
     by: StartedBy,
     /// The Task named in the last brief its Harness received.
     told: Option<String>,
 }
 
-/// The roots Concierge Tasks started or last steered in this daemon run.
+/// The roots Concierge Tasks started or last steered, restored from local settings.
 #[derive(Debug, Default)]
 pub(crate) struct Started {
     /// Each root's reply target and last brief.
     roots: Mutex<HashMap<SessionId, Root>>,
+    /// The local store, attached before Session actors start.
+    state: OnceLock<Weak<crate::state::State>>,
     /// The claims of accepted messages that haven't reached their Harness,
     /// by Session and prompt id. Removing a queued row drops its claim.
     waiting: Mutex<HashMap<(SessionId, PromptId), Claim>>,
@@ -61,6 +63,7 @@ impl Started {
         let mut roots = lock(&self.roots);
         let told = roots.remove(&root).and_then(|known| known.told);
         roots.insert(root, Root { by, told });
+        self.save(root, roots.get(&root));
     }
 
     /// The Task that started or last steered `root`, if one did.
@@ -86,6 +89,7 @@ impl Started {
         }
         let by = by.clone();
         roots.insert(root, Root { by, told: None });
+        self.save(root, roots.get(&root));
         true
     }
 
@@ -98,6 +102,7 @@ impl Started {
             .is_some_and(|known| known.by.task == by.task && known.told.is_none())
         {
             roots.remove(&root);
+            self.save(root, None);
         }
     }
 
@@ -140,6 +145,7 @@ impl Started {
             None => roots.remove(&root).and_then(|known| known.told),
         };
         roots.insert(root, Root { by: claim.by, told });
+        self.save(root, roots.get(&root));
     }
 }
 

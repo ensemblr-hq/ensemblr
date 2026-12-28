@@ -186,7 +186,7 @@ async fn another_repository_s_answer_is_asked_again_and_a_matching_one_is_kept()
         },
         PromptAction::FixErrors { failing: vec![] },
     ] {
-        let sent = super::actions::send(&world.shared, world.workspace, None, None, action);
+        let sent = super::actions::send(&world.shared, world.workspace, None, None, action, None);
         assert_eq!(sent.await, Err(UNNAMED));
     }
     let refreshed = refresh(&world.shared, world.workspace, false).await;

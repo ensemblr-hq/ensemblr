@@ -21,7 +21,10 @@ use rusqlite::{Connection, Transaction, params};
 
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::store::StoreError;
+use crate::store::{StoreError, local_setting, put_local_setting};
+
+/// The durable high-water mark shared by spends and reset markers.
+const LAST_ID: &str = "control_ledger_last_id";
 
 /// The table, as the store's local migration `LOCAL_V9`.
 pub(crate) const LOCAL: &str = r"
@@ -102,8 +105,9 @@ pub(crate) fn reserve(
     let mut row = 0;
     store
         .local(|sql| {
+            row = allocate(sql)?;
             prune(sql, now)?;
-            row = insert(sql, ask.spend.kind(), ask.key, now)?;
+            insert(sql, row, ask.spend.kind(), ask.key, now)?;
             Ok(())
         })
         .map_err(|error| failed(&error))?;
@@ -125,9 +129,9 @@ pub(crate) fn settle(shared: &Shared, reservation: Reservation) {
 }
 
 /// The call that reserved `reservation` created nothing: its row goes. The
-/// row is matched by its kind and key as well as its id, because a row id can
-/// be reused once the rows below it are pruned or reset, and a refund must
-/// never delete a reset marker or another call's spend that took the id.
+/// row is matched by its never-reused id, kind and key, so another call's
+/// spend and reset markers survive. The held slot is released even when
+/// the database refuses the refund.
 pub(crate) fn refund(shared: &Shared, reservation: Reservation) {
     let Reservation { spend, key, row } = reservation;
     let deleted = shared.state.store().local(|sql| {
@@ -176,13 +180,14 @@ pub(crate) fn reset_lifetime(shared: &Shared, spend: Spend, key: &str) {
 fn reset_lifetime_at(shared: &Shared, spend: Spend, key: &str, now: i64) {
     let marker = reset_kind(spend);
     let cleared = shared.state.store().local(|sql| {
+        let row = allocate(sql)?;
         sql.execute(
             "DELETE FROM control_ledger WHERE (kind = ?1 AND at <= ?3 AND key = ?2) \
              OR (kind = ?4 AND key = ?2)",
             params![spend.kind(), key, now - WINDOW_MS, marker],
         )
         .map_err(StoreError::from)?;
-        insert(sql, &marker, key, now)?;
+        insert(sql, row, &marker, key, now)?;
         Ok(())
     });
     if let Err(error) = cleared {
@@ -233,14 +238,52 @@ fn counts(
     Ok((count(lifetime), count(last_minute)))
 }
 
-/// Writes one row of `kind`: its id.
-fn insert(sql: &Transaction<'_>, kind: &str, key: &str, now: i64) -> Result<i64, StoreError> {
+/// Allocates a positive id above the table and saved high-water mark in `sql`.
+/// Returns the id after saving it in the same transaction as its caller's insert.
+///
+/// # Errors
+/// Returns a store error on malformed settings, exhausted ids, or failed I/O.
+fn allocate(sql: &Transaction<'_>) -> Result<i64, StoreError> {
+    let saved = local_setting(sql, LAST_ID)?
+        .map(|value| {
+            value
+                .parse::<i64>()
+                .map_err(|_| StoreError::Refused("invalid control ledger id"))
+        })
+        .transpose()?
+        .unwrap_or(0);
+    let maximum: i64 = sql.query_row(
+        "SELECT COALESCE(MAX(id), 0) FROM control_ledger",
+        [],
+        |row| row.get(0),
+    )?;
+    let next = maximum
+        .max(saved)
+        .max(0)
+        .checked_add(1)
+        .ok_or(StoreError::Refused("control ledger ids exhausted"))?;
+    put_local_setting(sql, LAST_ID, Some(&next.to_string()))?;
+    Ok(next)
+}
+
+/// Writes `kind`, `key` and epoch milliseconds `now` at the allocated `id` in `sql`.
+/// Returns success after inserting the row.
+///
+/// # Errors
+///
+/// Returns a store error when the insert fails.
+fn insert(
+    sql: &Transaction<'_>,
+    id: i64,
+    kind: &str,
+    key: &str,
+    now: i64,
+) -> Result<(), StoreError> {
     sql.execute(
-        "INSERT INTO control_ledger (kind, key, at) VALUES (?1, ?2, ?3)",
-        params![kind, key, now],
-    )
-    .map_err(StoreError::from)?;
-    Ok(sql.last_insert_rowid())
+        "INSERT INTO control_ledger (id, kind, key, at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, kind, key, now],
+    )?;
+    Ok(())
 }
 
 /// Drops the rate-only rows older than a minute.

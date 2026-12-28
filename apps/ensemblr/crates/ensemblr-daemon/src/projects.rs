@@ -780,13 +780,13 @@ pub(crate) async fn remove(shared: &Arc<Shared>, project: ProjectId) -> Result<R
         held: _held,
     } = removable(shared, project)?;
     for (workspace, sessions) in archived {
+        let targets = &shared.control.bridge.started;
+        workspaces::record(shared, workspace, &WorkspaceEvent::Deleted, |sql| {
+            crate::control::bridge::Started::clear_saved(sql, &sessions)?;
+            workspaces::drop_rows(workspace)(sql)
+        })?;
+        targets.forget(&sessions);
         crate::media::forget(shared, sessions);
-        workspaces::record(
-            shared,
-            workspace,
-            &WorkspaceEvent::Deleted,
-            workspaces::drop_rows(workspace),
-        )?;
     }
     shared
         .state

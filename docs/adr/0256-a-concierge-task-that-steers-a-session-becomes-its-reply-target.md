@@ -25,3 +25,7 @@ A Concierge origin may also resume a stopped root Session and reopen a closed on
 ## Consequences
 
 The map stays in memory for the daemon's run, as before. A restart drops the target and the next follow-up from the Task restores it, with a fresh steering brief. A claim of a queued message is in memory too, so a row that waits across a restart goes out without a brief and commits nothing. The ledger's `message_concierge` rows are on disk, so the reset survives a restart. Until then messages fall back to the Bridge Task or a notification, as for any tree with no known Task. This amends ADR 0180: a Session tree reports back to the Task that started or last steered it, not only the one that started it. `NO_TASK`, the Bridge Task's glossary entry and the guide say so.
+
+ADR 0303 amends the in-memory reply target and review briefing decisions: targets and delivered briefs survive restarts, and a Task’s review receives its brief with the first Review prompt. Pending queued claims remain in memory.
+
+ADR 0306 adds that the reply target also hears from Ensemblr itself how each of the root's turns ends, and when it waits for the user.

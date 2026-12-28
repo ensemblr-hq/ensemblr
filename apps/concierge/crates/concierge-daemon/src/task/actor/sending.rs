@@ -34,8 +34,10 @@ pub(super) struct Outgoing {
     /// Keeps a restart that waits for idle Tasks from stopping between the
     /// message coming in and its Task working (ADR 0025).
     pub(super) admitted: Option<Arc<Admitted>>,
-    /// An Ensemblr agent wrote it to the Bridge Task (ADR 0124).
-    from_ensemblr: bool,
+    /// Ensemblr or one of its agents wrote it (ADR 0124, 0306).
+    pub(super) ensemblr: Option<String>,
+    /// A failed history append keeps the durable entry taken until daemon restart.
+    pub(super) record_failed: bool,
 }
 
 impl Outgoing {
@@ -57,7 +59,8 @@ impl Outgoing {
             without_unmapped,
             reply: Some(reply),
             admitted: None,
-            from_ensemblr: false,
+            ensemblr: None,
+            record_failed: false,
         }
     }
 
@@ -73,20 +76,21 @@ impl Outgoing {
             without_unmapped,
             reply: None,
             admitted: None,
-            from_ensemblr: false,
+            ensemblr: None,
+            record_failed: false,
         }
     }
 
-    /// A message from an Ensemblr agent, `text` with its header. One that
-    /// waited has no `reply`: Ensemblr was answered when it was held.
-    pub(super) fn from_ensemblr(text: String, reply: Option<Reply<Sent>>) -> Self {
+    /// Constructs the durable message `id` from `text` with its header; no caller waits for delivery.
+    pub(super) fn from_ensemblr(id: String, text: String) -> Self {
         Self {
             text,
             attachments: Vec::new(),
             without_unmapped: false,
-            reply,
+            reply: None,
             admitted: None,
-            from_ensemblr: true,
+            ensemblr: Some(id),
+            record_failed: false,
         }
     }
 }
@@ -97,32 +101,33 @@ impl Actor {
     /// are removed if it isn't sent. A message that starts a turn waits for
     /// the turn to be prepared, off the actor's loop, and is answered then.
     pub(super) async fn send(&mut self, mut message: Outgoing) {
+        if message.ensemblr.as_ref().is_some_and(|id| {
+            !self
+                .shared
+                .ensemblr
+                .messages
+                .ids(self.task.id())
+                .contains(id)
+        }) {
+            return;
+        }
         if let Err(failure) = self.admit(&mut message) {
             self.respond(message, Err(failure)).await;
             return;
         }
-        // Messages written before this one wait for another Machine's turn
-        // (ADR 0077). This one goes behind them, and they all go once it
-        // ends.
         if !self.held_remote.is_empty() {
             self.hold_behind(message);
             return;
         }
-        // Another message is preparing the turn: this one goes with it.
         if let Some(preparing) = &mut self.preparing {
             preparing.add(message);
             return;
         }
-        // A `claude` that ended and nothing noticed yet fails the turn it
-        // was on now, before this message starts the next one. What it
-        // said before it ended reaches history first.
         if let Slot::Running(session) = &mut self.session
             && session.has_exited()
         {
             self.drain_exited().await;
         }
-        // A message that starts a turn claims it before anything is
-        // recorded; one written during a turn goes to `claude` as it is.
         if !self.has_turn() {
             if let Err(failure) = refuse_unmapped(&self.shared, &self.task, &message).await {
                 self.respond(message, Err(failure)).await;
@@ -134,7 +139,7 @@ impl Actor {
                 return;
             }
         }
-        let result = self.start_message(&message).await.map(|()| Sent::Done);
+        let result = self.start_message(&mut message).await.map(|()| Sent::Done);
         self.respond(message, result).await;
     }
 
@@ -183,13 +188,40 @@ impl Actor {
     /// # Errors
     ///
     /// Returns what recording the message fails with.
-    pub(super) async fn start_message(&mut self, message: &Outgoing) -> Result<(), Failure> {
-        let text = message.text.clone();
-        let attachments = message.attachments.as_slice();
+    pub(super) async fn start_message(&mut self, message: &mut Outgoing) -> Result<(), Failure> {
         self.ensemblr_lease_expired();
         if self.stale.any() && !self.is_working() {
             self.stop_session().await;
         }
+        self.record_outgoing(message).await?;
+
+        self.ensemblr_lease_expired();
+        if self.stale.any() && !self.is_working() {
+            self.stop_session().await;
+        }
+        self.outputs.begin().await;
+        let text = task_attachments::message_for_claude(&message.text, &message.attachments);
+        if self.turn.stop_by.is_some()
+            || self.subagents.stop_by.is_some()
+            || self.stop_hold.winding_down()
+        {
+            self.turn.held.push(text);
+            self.settle_status();
+            return Ok(());
+        }
+        self.deliver(text).await;
+        self.settle_status();
+        if matches!(self.session, Slot::Stopped) {
+            self.start_session().await;
+        }
+        Ok(())
+    }
+
+    /// Records `message` and its initial title atomically with any durable Bridge identity.
+    /// Returns a history failure without settling or retrying the durable message.
+    async fn record_outgoing(&mut self, message: &mut Outgoing) -> Result<(), Failure> {
+        let text = message.text.clone();
+        let attachments = message.attachments.as_slice();
         let task = self.task.id();
         let mentions = mentioned(&self.shared, task, &text).await;
         let mut events: Vec<Event> = vec![
@@ -210,31 +242,24 @@ impl Actor {
         if let Some(title) = description.as_deref().and_then(record::title_from) {
             events.push(TaskEvent::Renamed { task, title }.into());
         }
-        self.record(events).await?;
+        let recorded = if let Some(id) = &message.ensemblr {
+            self.shared
+                .ensemblr
+                .messages
+                .settle(std::slice::from_ref(id), events)
+                .await
+        } else {
+            self.shared.store.append(events).await
+        };
+        if let Err(error) = self.take_recorded(recorded).await {
+            message.record_failed = true;
+            return Err(error);
+        }
         self.conversation_reached(Conversation::Started);
         if let Some(description) = description {
             self.titling = Titling::Wanted(description);
         }
 
-        self.ensemblr_lease_expired();
-        if self.stale.any() && !self.is_working() {
-            self.stop_session().await;
-        }
-        self.outputs.begin().await;
-        let text = task_attachments::message_for_claude(&text, attachments);
-        if self.turn.stop_by.is_some()
-            || self.subagents.stop_by.is_some()
-            || self.stop_hold.winding_down()
-        {
-            self.turn.held.push(text);
-            self.settle_status();
-            return Ok(());
-        }
-        self.deliver(text).await;
-        self.settle_status();
-        if matches!(self.session, Slot::Stopped) {
-            self.start_session().await;
-        }
         Ok(())
     }
 
@@ -247,22 +272,42 @@ impl Actor {
             text,
             attachments,
             reply,
-            from_ensemblr,
+            ensemblr,
+            record_failed,
             ..
         } = message;
         if let Err(failure) = &result {
             task_attachments::remove(&attachments).await;
-            if reply.is_none() {
-                let notice = if from_ensemblr {
-                    super::bridge::unsent_notice(&text, &failure.message)
-                } else {
-                    unsent_notice(&text, attachments.len(), &failure.message)
-                };
-                self.notice(notice).await;
+            if let Some(id) = ensemblr {
+                if !record_failed
+                    && !self.shared.is_stopping()
+                    && self
+                        .shared
+                        .ensemblr
+                        .messages
+                        .ids(self.task.id())
+                        .contains(&id)
+                {
+                    let text = super::bridge::unsent_notice(&text, &failure.message);
+                    self.settle_bridge(
+                        &[id],
+                        vec![
+                            TaskActivity::Notice {
+                                task: self.task.id(),
+                                text,
+                                remedy: None,
+                            }
+                            .into(),
+                        ],
+                    )
+                    .await;
+                }
+            } else if reply.is_none() {
+                self.notice(unsent_notice(&text, attachments.len(), &failure.message))
+                    .await;
             }
         }
         if let Some(reply) = reply {
-            // The client may have hung up before its answer.
             let _gone = reply.send(result);
         }
     }
@@ -283,7 +328,7 @@ pub(super) async fn refuse_unmapped(
 }
 
 /// What a message to an archived Task is refused with.
-pub(super) fn archived() -> Failure {
+pub(crate) fn archived() -> Failure {
     Failure::new(
         FailureKind::Archived,
         "This Task is archived. Unarchive it to send it a message.",
