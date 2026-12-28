@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use concierge_client::{ConnectorsReport, EnsemblrBridge, EnsemblrProjectInfo, EnsemblrState};
 use concierge_core::{Share, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
+use gpui::{
+    AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext, px, size,
+};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -24,7 +26,8 @@ use crate::state::ensemblr_links::Listing;
 use crate::state::fake_daemon::{FakeDaemon, refused, wait_until};
 use crate::state::shortcuts;
 use crate::state::task::TaskModel;
-use crate::ui::main_window::key_binding;
+use crate::ui::main_window::{SIDEBAR_WIDTH, key_binding};
+use crate::words::tr;
 
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
@@ -45,6 +48,42 @@ fn composer(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Compos
     let id = TASK.parse::<TaskId>().unwrap();
     let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
     cx.new_window_entity(|window, cx| Composer::of_task(task, window, cx))
+}
+
+#[gpui::test]
+fn a_problem_wraps_inside_the_narrowest_composer_in_every_language(cx: &mut TestAppContext) {
+    let _language = ensemblr_lang::serial();
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let id = TASK.parse::<TaskId>().unwrap();
+    let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
+    let width = px(crate::app::MIN_SIZE.0 - SIDEBAR_WIDTH);
+    let window = cx.open_window(size(width, px(600.)), |window, cx| {
+        Composer::of_task(task, window, cx)
+    });
+    let composer = window.root(cx).unwrap();
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+
+    for language in ensemblr_lang::Language::ALL {
+        ensemblr_lang::set(language);
+        composer.update(cx, |composer, cx| {
+            let problem = tr("composer-attachments-no-folders");
+            composer
+                .state
+                .update(cx, |state, cx| state.take_in(Err(problem.into()), cx));
+        });
+        redraw(cx);
+
+        let problem = cx.debug_bounds("composer-problem").unwrap();
+        assert!(problem.right() <= width, "{language:?}: {problem:?}");
+    }
+}
+
+/// Draws the window of `cx` once what is pending has run.
+fn redraw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
 }
 
 /// What the composer's text field holds.
