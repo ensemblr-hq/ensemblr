@@ -94,10 +94,11 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// The route failed, or the daemon refused or timed out.
+    /// The route failed, or the daemon refused or timed out. A socket nobody
+    /// answers is [`ClientError::Unreachable`], which `connect_or_start`
+    /// matches on to start the daemon.
     pub(crate) async fn open(route: &dyn Dial, client: &str) -> Result<Self, ClientError> {
         let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
-            // What `connect_or_start` matches on to start the daemon.
             DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
             other => ClientError::Unroutable(other),
         })?;

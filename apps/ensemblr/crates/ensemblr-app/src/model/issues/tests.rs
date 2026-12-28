@@ -421,8 +421,11 @@ fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {
         cycle: None,
         branch_name: None,
     });
-    // Done sorts after the started row.
-    assert_eq!(model.open_index(), Some(1));
+    assert_eq!(
+        model.open_index(),
+        Some(1),
+        "Done sorts after the started row"
+    );
     assert_eq!(model.shown()[1].identifier, "ENG-9");
 }
 

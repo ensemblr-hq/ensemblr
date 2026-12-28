@@ -146,6 +146,14 @@ impl Rail {
         current(&self.prompts, self.probe.anchor())
     }
 
+    /// The prompt marked in the rail as it was last drawn, by index in
+    /// [`Rail::prompts`]: behind [`Rail::current`] while a redraw is due.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub const fn marked(&self) -> Option<usize> {
+        self.drawn.at
+    }
+
     /// What a render would draw from, as the probe measures now.
     fn measured(&self) -> Drawn {
         Drawn {
@@ -231,6 +239,8 @@ impl Rail {
 }
 
 impl Render for Rail {
+    /// Draws the rail from what the probe measures now, and keeps that for
+    /// [`watch`] to tell when the drawing is out of date.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.drawn = self.measured();
         draw::rail(self, cx)

@@ -751,47 +751,6 @@ fn a_machine_that_came_through_one_account_is_refused_through_another() {
 }
 
 #[test]
-fn adopting_the_stream_keeps_the_machines_id_with_the_account_it_was_signed_in_to() {
-    let (_directory, mut store, _) = store();
-    let (_other_directory, mut other, _) = common::store_at(1_700_000_500_000);
-    store
-        .append_all([project_created(1), created(1), said(1, Author::User, "Hi")])
-        .unwrap();
-    other.append_all([created(2)]).unwrap();
-    common::deliver(&other, &mut store);
-    let legacy = store.machine();
-
-    let local = store.adopt_stream(legacy, account(1)).unwrap();
-
-    assert_ne!(local, legacy);
-    assert_eq!(store.machine(), local);
-    assert_eq!(store.stream_for(in_account(1)), Some(legacy));
-    assert_eq!(store.holds_for(account(1)).unwrap(), [(other.machine(), 1)]);
-    for thing in [
-        Thing::Project(project_id(1)),
-        Thing::Task(task_id(1)),
-        Thing::Task(task_id(2)),
-    ] {
-        assert_eq!(
-            store.home(&thing).unwrap(),
-            Some(in_account(1)),
-            "{thing:?}"
-        );
-    }
-    let next = store.append(said(1, Author::User, "Again")).unwrap();
-    assert_eq!(
-        next.id,
-        concierge_event::EventId {
-            machine: legacy,
-            sequence: 4
-        }
-    );
-    assert_eq!(events_of(&store, local), []);
-    assert!(store.adopt_stream(local, account(2)).is_ok());
-    assert!(store.adopt_stream(legacy, account(3)).is_err());
-}
-
-#[test]
 fn only_a_tombstone_may_replace_an_event_and_only_signing_out_deletes_one() {
     let (directory, mut store, _) = store();
     store.append_all([project_created(1), created(1)]).unwrap();

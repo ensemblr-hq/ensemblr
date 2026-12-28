@@ -448,9 +448,8 @@ fn the_live_tail_grows_and_its_text_moves_into_the_cache_when_it_seals(cx: &mut 
     ];
     feed(&timeline, TimelineFeed::Changes(changes), cx);
     assert_eq!(rows(&timeline, cx), ["1", "2", "3"]);
-    let from_cache = timeline.update(cx, |timeline, cx| {
-        timeline.text(TimelineSeq(2), 0, "Hello, world", cx)
-    });
+    let from_cache =
+        cx.update(|cx| SessionTimeline::text(&timeline, TimelineSeq(2), 0, "Hello, world", cx));
     assert_eq!(
         Some(from_cache),
         view_before,
@@ -471,9 +470,9 @@ fn a_hidden_tab_holds_no_rendered_rows(cx: &mut TestAppContext) {
         view((1..=5).map(|seq| text(seq, "a")).collect(), live, false),
         cx,
     );
-    timeline.update(cx, |timeline, cx| {
+    cx.update(|cx| {
         for seq in 1..=5 {
-            timeline.text(TimelineSeq(seq), 0, "a", cx);
+            SessionTimeline::text(&timeline, TimelineSeq(seq), 0, "a", cx);
         }
     });
     assert_eq!(
@@ -530,8 +529,8 @@ fn long_text_parses_in_the_background_and_says_when_it_landed(cx: &mut TestAppCo
     let timeline = timeline(cx);
     feed(&timeline, view(vec![text(1, "a")], Vec::new(), false), cx);
     let long = "word ".repeat(2_000);
-    timeline.update(cx, |timeline, cx| {
-        timeline.text(TimelineSeq(1), 0, &long, cx);
+    cx.update(|cx| SessionTimeline::text(&timeline, TimelineSeq(1), 0, &long, cx));
+    timeline.read_with(cx, |timeline, _| {
         assert!(timeline.is_parsing(TimelineSeq(1), 0));
         assert!(!timeline.shows_content());
     });
@@ -580,11 +579,11 @@ fn a_jump_to_a_prompt_past_the_window_opens_it_there_at_the_top(cx: &mut TestApp
     });
 }
 
+/// Rows folded into a turn's work line draw nothing, so one view can span
+/// every row the window holds. The page read above it must stay: evicted, it
+/// would be read again, and again.
 #[gpui::test]
 fn an_older_page_stays_when_the_view_spans_the_whole_window(cx: &mut TestAppContext) {
-    // Rows folded into a turn's work line draw nothing, so one view can
-    // span every row the window holds. The page read above it must stay:
-    // evicted, it would be read again, and again.
     let timeline = timeline(cx);
     let cap = u64::try_from(CAP).expect("a small cap");
     let held = (101..=100 + cap).map(|seq| text(seq, "a")).collect();

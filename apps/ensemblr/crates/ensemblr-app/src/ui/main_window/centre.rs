@@ -34,6 +34,9 @@ use crate::ui::status_mark::status_mark;
 impl MainWindow {
     /// The centre, for where the connection stands and what the user
     /// chose.
+    ///
+    /// The log's own path gets no Copy path: Open log and Copy diagnostics
+    /// carry it. Settings and the wizard cover the body, centre and all.
     pub(super) fn centre(&self, ctx: &Ctx, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
         match app.connection() {
@@ -46,8 +49,6 @@ impl MainWindow {
                 let mut actions = log_actions(log.clone(), report);
                 actions.extend(recovery_help(words.store.clone()));
                 let path = words.path.map(|path| Shown {
-                    // The log's own path needs no Copy path: Open log and
-                    // Copy diagnostics carry it.
                     copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH.get()),
                     text: path.display().to_string().into(),
                     copied: shell::PATH_COPIED.get(),
@@ -93,7 +94,6 @@ impl MainWindow {
                     self.welcome(first, ctx, cx).into_any_element()
                 }
                 View::Workspace => region(self.chat.clone()),
-                // Full-window views cover the body, centre and all.
                 View::Settings(_) | View::Onboarding => gpui::Empty.into_any_element(),
             },
         }

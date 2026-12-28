@@ -49,12 +49,12 @@ const CARD_MARGIN: f32 = crate::space::INLINE;
 /// How many lines of the reply the card shows.
 const REPLY_LINES: usize = 3;
 
-/// The rail of `rail`'s prompts, or nothing where it doesn't show. The view
-/// it sits in puts [`watch`] beside it, which redraws it once the probe has
-/// measured a new frame.
+/// The rail of `rail`'s prompts, or nothing where it doesn't show. It lies
+/// against the history's left edge over the full height, so its ticks centre
+/// level with the middle of what the reader is reading. The view it sits in
+/// puts [`watch`] beside it, which redraws it once the probe has measured a
+/// new frame.
 pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
-    // Against the history's left edge, the full height: the ticks centre in
-    // it, level with the middle of what the reader is reading.
     let root = div()
         .absolute()
         .top_0()
@@ -84,11 +84,12 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
 /// its probe moved the current prompt or its size from what the rail last
 /// drew from, and not for every row scrolled past: the frame that redraw
 /// costs ends the run of scrolled frames gpui-fast moves a layer for.
-/// the rail renders before the list lays out, so it would be a frame
-/// behind. The view the list is in puts it after the list, not the rail
-/// itself: that view draws again whenever the list moves, while gpui-fast
-/// draws the rail from the last frame until something it read changes,
-/// and the probe isn't an entity.
+///
+/// The rail renders before the list lays out, so on its own it would be a
+/// frame behind. The view the list is in puts this canvas after the list,
+/// not the rail itself: that view draws again whenever the list moves, while
+/// gpui-fast draws the rail from the last frame until something it read
+/// changes, and the probe isn't an entity.
 #[must_use]
 pub fn watch(rail: &Entity<Rail>) -> impl IntoElement {
     let this = rail.downgrade();

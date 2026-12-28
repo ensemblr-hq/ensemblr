@@ -232,10 +232,15 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
 /// The answer to `request`: later phases' own enums and the Create from…
 /// dialog's lists go straight to their modules, so [`handle`] stays within
 /// rust-doctor's complexity; the rest goes through it.
+///
+/// A Workspace held for a Move refuses what would change it, before any
+/// routing (ADR 0194); the choke points check again for what the daemon
+/// starts itself.
+///
+/// # Errors
+///
+/// The operation's [`Failure`], or that of the hold.
 pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
-    // A Workspace held for a Move refuses what would change it, before any
-    // routing (ADR 0194); the choke points check again for what the daemon
-    // starts itself.
     if let Some(failure) = crate::moves::hold::refuses(shared, &request) {
         return Err(failure);
     }

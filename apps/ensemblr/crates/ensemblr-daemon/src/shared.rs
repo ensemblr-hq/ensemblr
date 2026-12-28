@@ -69,7 +69,6 @@ pub(crate) struct Shared {
     /// Project automations: the engine's clock, gates and cached
     /// declarations (ADR 0250).
     pub(crate) automations: crate::automation::Automations,
-    /// Serializes each apply rescan and the writes made from its exact
     /// A test's pause, where its `PauseAt` says.
     #[cfg(test)]
     pub(crate) creation_pause: std::sync::Mutex<Option<crate::workspaces::pause::Pause>>,

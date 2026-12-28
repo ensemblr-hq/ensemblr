@@ -75,66 +75,6 @@ impl Store {
         Ok(())
     }
 
-    /// Gives the stream of This Machine only, `machine`, to `account`, the
-    /// Account a Machine from before streams is signed in to, and makes a new
-    /// stream of This Machine only, whose id it returns (ADR 0097). The
-    /// Machine id the store had stays with the Account, every other Machine
-    /// in the log is recorded as one that came through it, and everything
-    /// in the log lives in it from then on.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Unwritable`] when `machine` isn't the stream of This
-    /// Machine only, this Machine already has a stream of `account`, or it
-    /// has had another stream and `machine` holds events, which live on This
-    /// Machine only, and
-    /// [`StoreError::Database`] when SQLite fails. Nothing changes then.
-    pub fn adopt_stream(
-        &mut self,
-        machine: MachineId,
-        account: AccountId,
-    ) -> Result<MachineId, StoreError> {
-        if machine != self.streams.local {
-            return Err(StoreError::Unwritable {
-                reason: format!("{machine} isn't the stream of This Machine only"),
-            });
-        }
-        self.refuse_second_stream(account)?;
-        // A store from before streams has nothing but the stream it was
-        // seeded with. In any later one, what the stream of This Machine
-        // only holds lives there and must never reach a server.
-        let holds_this_machine_only: bool = self.connection.query_row(
-            "SELECT (SELECT count(*) FROM streams) > 1
-                AND EXISTS (SELECT 1 FROM events WHERE machine = ?1)",
-            params![key(machine.uuid())],
-            |row| row.get(0),
-        )?;
-        if holds_this_machine_only {
-            return Err(StoreError::Unwritable {
-                reason: "this Machine has had Account streams already, so its stream of This \
-                         Machine only stays its own"
-                    .to_owned(),
-            });
-        }
-        let local = streams::fresh();
-        let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "UPDATE streams SET account = ?2 WHERE machine = ?1",
-            params![key(machine.uuid()), key(account.uuid())],
-        )?;
-        streams::insert(&transaction, local, None)?;
-        transaction.execute(
-            "INSERT OR IGNORE INTO sources (machine, account)
-             SELECT DISTINCT machine, ?1 FROM events
-             WHERE machine NOT IN (SELECT machine FROM streams)",
-            params![key(account.uuid())],
-        )?;
-        projection::rebuild(&transaction)?;
-        transaction.commit()?;
-        self.streams = streams::load(&self.connection)?;
-        Ok(local)
-    }
-
     /// Drops everything of `account`, which the Machine signs out of
     /// (ADR 0097), in one transaction: deletes every event of its streams
     /// and of every Machine whose events came through it, retires its

@@ -406,9 +406,12 @@ fn a_refused_message_the_daemon_holds_is_the_rows_alone(cx: &mut TestAppContext)
 
     assert_eq!(echo_states(&app, cx), []);
     assert_eq!(toasts(cx), 1, "why it waits is said once");
-    // Another window takes the row: nothing is left here to send again.
     publish(&timeline, Vec::new(), cx);
-    assert_eq!(echo_states(&app, cx), []);
+    assert_eq!(
+        echo_states(&app, cx),
+        [],
+        "another window took the row: nothing is left to send again"
+    );
 }
 
 /// The queue's row arrives before the refusal's answer.
@@ -488,6 +491,8 @@ fn edit_of_a_row_that_just_left_says_so_and_asks_nothing(cx: &mut TestAppContext
     assert_eq!(fake.requests("take_queued").len(), 0);
 }
 
+/// Another composer takes the place of the one that asked before the daemon
+/// answers.
 #[gpui::test]
 fn a_message_taken_after_its_composer_closed_waits_for_the_tab(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
@@ -500,7 +505,6 @@ fn a_message_taken_after_its_composer_closed_waits_for_the_tab(cx: &mut TestAppC
     let state = composer_with(vec![held("first", 1)], &chat, cx);
 
     edit(&state, 1, cx);
-    // Another composer takes its place before the daemon answers.
     drop(state);
     let next = composer_with(Vec::new(), &chat, cx);
     settle(cx, |cx| draft(&next, cx) == "first");
@@ -527,9 +531,12 @@ fn after_a_lost_take(
     edit(&state, 1, cx);
     settle(cx, |cx| problem(&state, cx).is_some());
     assert_eq!(draft(&state, cx), "", "nothing until the daemon says");
-    // The queue's word before the reconnect settles nothing.
     publish(&timeline, Vec::new(), cx);
-    assert_eq!(draft(&state, cx), "");
+    assert_eq!(
+        draft(&state, cx),
+        "",
+        "the queue's word before the reconnect settles nothing"
+    );
 
     reconnect(&timeline, queue, entries, cx);
     assert_eq!(echo_states(&app, cx), [], "the copy is let go either way");

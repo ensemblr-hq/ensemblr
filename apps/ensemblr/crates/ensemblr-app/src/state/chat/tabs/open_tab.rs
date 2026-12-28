@@ -117,7 +117,8 @@ impl TabsModel {
 
     /// Hands the open tab's timeline its prompts sent and not yet
     /// recorded; a draft tab with one gets a timeline of its own to show
-    /// it, the moment Send is pressed.
+    /// it, the moment Send is pressed. A draft whose prompt was taken back to
+    /// edit loses that timeline and shows its heading again.
     pub(super) fn show_echoes(&mut self, cx: &mut Context<'_, Self>) {
         let Some((key, shown)) = self
             .open
@@ -129,7 +130,6 @@ impl TabsModel {
         };
         let echoes = self.app.read(cx).chat().echoes_of(key).to_vec();
         let timeline = match (shown, key) {
-            // Its prompt taken back to edit: the draft's heading again.
             (Some(_), TabKey::Draft(_)) if echoes.is_empty() => {
                 self.swap_timeline(None, cx);
                 return;

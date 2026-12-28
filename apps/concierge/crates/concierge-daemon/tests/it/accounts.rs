@@ -209,6 +209,9 @@ async fn only_one_code_waits_at_a_time_and_a_server_gets_one_account() {
     assert_eq!(client.accounts().await.unwrap().accounts.len(), 2);
 }
 
+/// The wait after the restart is long enough for the daemon to settle its
+/// streams with the file. The Account is listed as signed out here, to sign
+/// in again or remove.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accounts_file_that_cant_be_read_is_set_aside_and_deletes_nothing() {
     let server = Server::start(open()).await;
@@ -222,7 +225,6 @@ async fn an_accounts_file_that_cant_be_read_is_set_aside_and_deletes_nothing() {
 
     harness.restart();
     let client = harness.client().await;
-    // Long enough for the daemon to settle its streams with the file.
     sleep(Duration::from_secs(2)).await;
 
     assert_eq!(
@@ -231,7 +233,6 @@ async fn an_accounts_file_that_cant_be_read_is_set_aside_and_deletes_nothing() {
         "the Account's things stay on this Machine"
     );
     let status = client.accounts().await.unwrap();
-    // The Account is listed as signed out here, to sign in again or remove.
     assert_eq!(status.accounts.len(), 1, "{status:?}");
     assert!(status.accounts[0].signed_out_elsewhere, "{status:?}");
     assert!(

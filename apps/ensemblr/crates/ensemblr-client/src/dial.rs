@@ -211,6 +211,7 @@ mod tests {
         }
     }
 
+    /// The reply of a daemon that speaks this client's protocol.
     fn welcome() -> HelloReply {
         HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,

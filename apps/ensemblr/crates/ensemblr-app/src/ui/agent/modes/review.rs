@@ -256,7 +256,9 @@ fn refining(cx: &App) -> AnyElement {
 
 /// The timeline's Plan card: the title, a path chip, the Markdown collapsed
 /// near twelve lines with Show more, the revision. Its links open as an
-/// answer's do, `workspace`'s files in a preview tab.
+/// answer's do, `workspace`'s files in a preview tab. The title outranks the
+/// plan's own headings, so those take the reading size. Entries count from 1:
+/// seq 0 is never toggled, and tells whether a card starts open.
 pub(crate) fn plan_card(
     entry: &EntryRow,
     timeline: &Entity<SessionTimeline>,
@@ -275,7 +277,6 @@ pub(crate) fn plan_card(
     let seq = entry.entry.seq;
     let opened = {
         let timeline = timeline.read(cx);
-        // Entries count from 1, so seq 0 is never toggled: it says the default.
         timeline.is_expanded(seq) != timeline.is_expanded(TimelineSeq(0))
     };
     let whole = body(markdown, title);
@@ -284,7 +285,7 @@ pub(crate) fn plan_card(
         Some(head) if !opened => (CUT_PART, head),
         _ => (WHOLE_PART, whole),
     };
-    let text = timeline.update(cx, |timeline, cx| timeline.text(seq, part, shown, cx));
+    let text = SessionTimeline::text(timeline, seq, part, shown, cx);
     let parsing = timeline.read(cx).is_parsing(seq, part);
     let theme = cx.theme();
     let body = if parsing {
@@ -302,7 +303,6 @@ pub(crate) fn plan_card(
                         Some(timeline.read(cx).session()),
                     ))
                     .plugin(ensemblr_ui::markdown::Answer)
-                    // The card's title outranks the plan's own headings.
                     .style(
                         ensemblr_ui::markdown::answer_style(ensemblr_ui::type_ramp::READING)
                             .heading_font_size(|_, _| px(ensemblr_ui::type_ramp::READING.size)),

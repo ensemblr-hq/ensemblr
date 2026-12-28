@@ -8,8 +8,8 @@ use std::cell::Cell;
 use ensemblr_core::timeline::TimelineSeq;
 use gpui::base::Root;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, Pixels,
-    PlatformInput, ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase,
+    AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, LayoutStats, Modifiers,
+    Pixels, PlatformInput, ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase,
     VisualTestContext, Window, div, point, px, size,
 };
 
@@ -47,7 +47,7 @@ const OVERDRAWN: usize = 15;
 
 /// The frames of a test's fling, and how far the wheel turns in each: past a
 /// row, so every frame changes which rows are in view.
-const FLING_FRAMES: usize = 60;
+const FLING_FRAMES: u64 = 60;
 const FLING_STEP: f32 = ROW * 2.;
 
 fn fixed(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
@@ -173,17 +173,41 @@ fn entries(seqs: std::ops::RangeInclusive<u64>) -> Vec<ensemblr_core::timeline::
 }
 
 /// Scrolls up through the history [`FLING_STEP`] a frame, as a fling does,
-/// once the view has left the bottom. Returns how many frames drew
-/// the list by moving its layer, and how many painted its content again.
-fn fling(cx: &mut VisualTestContext) -> (u64, u64) {
+/// once the view has left the bottom. Returns what drawing it took.
+fn fling(cx: &mut VisualTestContext) -> LayoutStats {
     wheel(HEIGHT, cx);
     cx.update(|window, _| window.reset_layout_stats());
     for _ in 0..FLING_FRAMES {
         flung(FLING_STEP, cx);
     }
-    let stats = cx.update(|window, _| window.layout_stats());
-    let (composited, repainted) = (stats.layer_frames_composited, stats.layer_frames_repainted);
-    (composited, repainted)
+    cx.update(|window, _| window.layout_stats())
+}
+
+/// How many frames of `stats` drew the list only by moving its layer.
+/// gpui-fast counts a frame that painted every row of the layer again as
+/// composited too.
+fn moved(stats: &LayoutStats) -> u64 {
+    stats.layer_frames_composited - stats.layer_frames_repainted
+}
+
+/// A conversation of `rows` answers as long and as mixed as real ones: lines,
+/// paragraphs, lists, code and tables.
+fn conversation(rows: u64) -> TimelineFeed {
+    const SENTENCE: &str = "The daemon owns the **behaviour** and the app is a thin client \
+                            of it, so a `Session` keeps working while no window is open. ";
+    let answers = (1..=rows)
+        .map(|seq| {
+            let words = match seq % 5 {
+                0 => "Some **bold** words, `code` and a [link](https://example.com).".to_owned(),
+                1 => SENTENCE.repeat(4),
+                2 => format!("{SENTENCE}\n\n- one\n- two with `code`\n- three"),
+                3 => format!("{SENTENCE}\n\n```rust\nfn main() {{}}\n```\n\n{SENTENCE}"),
+                _ => format!("{SENTENCE}\n\n| Crate | Holds |\n| --- | --- |\n| core | domain |"),
+            };
+            text(seq, &words)
+        })
+        .collect();
+    view(answers, Vec::new(), false)
 }
 
 #[gpui::test]
@@ -193,39 +217,75 @@ fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestA
     let mut cx = open(&shown, cx);
     let before = top(&shown, &cx);
 
-    let (composited, repainted) = fling(&mut cx);
+    let stats = fling(&mut cx);
 
     assert!(before - top(&shown, &cx) > 20, "the fling crossed rows");
     assert!(
-        composited > repainted,
-        "fling of {FLING_FRAMES} frames: {composited} composited, {repainted} repainted"
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {FLING_FRAMES} frames moved the rows",
+        moved(&stats)
     );
 }
 
+/// Drawing a row asks the timeline for its parsed text, which must not count
+/// as a change of the timeline: its view would render every row in view again
+/// on each frame. The window has no `Root`, so no text joins a selection, and
+/// what the selection costs a fling
+/// ([`a_fling_through_a_conversation_moves_what_it_drew`]) stays out of it.
 #[gpui::test]
-fn a_fling_through_markdown_rows_moves_what_it_drew(cx: &mut TestAppContext) {
+fn a_fling_leaves_the_markdown_rows_it_drew_alone(cx: &mut TestAppContext) {
     let shown = timeline(cx);
-    let markdown = (1..=500)
-        .map(|seq| {
-            text(
-                seq,
-                "Some **bold** words, `code` and a [link](https://example.com).",
-            )
-        })
-        .collect();
-    feed(&shown, view(markdown, Vec::new(), false), cx);
+    feed(&shown, conversation(400), cx);
+    cx.update(gpui_component::init);
+    let timeline = shown.clone();
+    let window = cx.add_window(|_, cx| TimelineView::new(timeline, cx));
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(&mut cx);
+    cx.run_until_parked();
+    draw(&mut cx);
+    let before = top(&shown, &cx);
+
+    let stats = fling(&mut cx);
+
+    assert!(before - top(&shown, &cx) > 5, "the fling crossed rows");
+    assert!(
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
+    );
+    assert!(
+        stats.views_built < stats.frames * 10,
+        "{} views built in {} frames",
+        stats.views_built,
+        stats.frames
+    );
+}
+
+/// Text that can be selected keeps part of a fling's frames from being
+/// moved. gpui-base orders the texts of a window by a frame that painted all
+/// of them, and when a new one joins while the layer holds others unpainted,
+/// it asks for one whole refresh (`finish_registrations`), after which
+/// gpui-fast paints the rows in view again.
+#[gpui::test]
+fn a_fling_through_a_conversation_moves_what_it_drew(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, conversation(400), cx);
     cx.update(gpui_component::init);
     let (mut cx, _view) = open_view(shown.clone(), None, cx);
     cx.run_until_parked();
     draw(&mut cx);
     let before = top(&shown, &cx);
 
-    let (composited, repainted) = fling(&mut cx);
+    let stats = fling(&mut cx);
 
     assert!(before - top(&shown, &cx) > 5, "the fling crossed rows");
     assert!(
-        composited > repainted,
-        "fling of {FLING_FRAMES} frames: {composited} composited, {repainted} repainted"
+        moved(&stats) > FLING_FRAMES / 4,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
     );
 }
 
@@ -284,7 +344,7 @@ fn the_rail_marks_the_prompt_at_the_top_while_flinging(cx: &mut TestAppContext) 
     cx.run_until_parked();
     draw(&mut cx);
     let marked =
-        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.rail().read(cx).current());
+        |cx: &mut VisualTestContext| view.read_with(cx, |view, cx| view.rail().read(cx).marked());
     wheel(HEIGHT, &mut cx);
     cx.update(|window, _| window.reset_layout_stats());
     let mut wrong = Vec::new();
@@ -299,14 +359,14 @@ fn the_rail_marks_the_prompt_at_the_top_while_flinging(cx: &mut TestAppContext) 
         }
     }
 
+    assert_eq!(wrong, Vec::new(), "(row at the top, prompt marked)");
     let stats = cx.update(|window, _| window.layout_stats());
     assert!(
-        stats.layer_frames_composited > stats.layer_frames_repainted,
-        "{} frames composited, {} repainted",
-        stats.layer_frames_composited,
-        stats.layer_frames_repainted
+        moved(&stats) > FLING_FRAMES * 9 / 10,
+        "{} of {} frames moved the rows",
+        moved(&stats),
+        stats.frames
     );
-    assert_eq!(wrong, Vec::new(), "(row at the top, prompt marked)");
 }
 
 #[gpui::test]

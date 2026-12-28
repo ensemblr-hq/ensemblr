@@ -17,6 +17,8 @@ const HEADER_LIMIT: u64 = 64 * 1024;
 /// What a session file is named after when its header has no time.
 const EPOCH: &str = "1970-01-01T00:00:00.000Z";
 
+/// The first JSON record of the session file at `path`, its header, looked for
+/// in its first [`HEADER_LIMIT`] bytes.
 fn first_record(path: &Path) -> Option<serde_json::Value> {
     first_json_record(path, HEADER_LIMIT)
 }

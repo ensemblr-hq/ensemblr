@@ -157,7 +157,8 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
 }
 
 /// Judges `path`, makes its managed folders, and counts the clones in its
-/// `repos/` that aren't one of `known`.
+/// `repos/` that aren't one of `known`. `isolation` says which installed
+/// apps' places are refused (ADR 0218).
 fn prepare(path: &Path, known: &[PathBuf], isolation: &Isolation) -> Result<u32, Failure> {
     if let RootVerdict::Refused { problem } = disk_verdict(path, isolation) {
         return Err(Failure::Settings(SettingsFailure::RootRefused { problem }));

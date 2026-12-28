@@ -531,12 +531,12 @@ impl AppState {
     }
 
     /// The Workspace commands act on: the Board's selection on the Board,
-    /// the selected one elsewhere; only a live one.
+    /// the selected one elsewhere; only a live one. Nothing under Issues,
+    /// Settings or the wizard is acted on.
     pub(crate) fn target(&self) -> Option<WorkspaceId> {
         let target = match self.view {
             View::Board => self.cursor(),
             View::Workspace | View::History => self.selected(),
-            // Nothing under Settings or the wizard is acted on.
             View::Issues | View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store().live().any(|workspace| workspace.id == *id))

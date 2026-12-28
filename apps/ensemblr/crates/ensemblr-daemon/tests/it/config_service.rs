@@ -299,13 +299,13 @@ async fn our_own_write_is_published_once() {
     daemon.shutdown().await;
 }
 
+/// The edit lands before the watcher's debounce lets the service read it; the
+/// patch reads the file afresh and keeps it.
 #[tokio::test]
 async fn a_patch_racing_an_external_edit_keeps_both() {
     let (_directory, daemon, client, file) = daemon(Some("{}")).await;
     let mut subscription = client.subscribe_config().await.unwrap();
 
-    // The edit lands before the watcher's debounce lets the service read
-    // it; the patch reads the file afresh and keeps it.
     fs::write(
         &file,
         r#"{ "app": { "git": { "branchPrefixCustom": "mine/" } } }"#,
