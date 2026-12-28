@@ -119,6 +119,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-files-empty-folder", files_empty_folder),
         scene("review-files-icons", files_icons),
         scene("review-files-empty", files_empty),
+        scene("review-files-loading", |c, w, cx| {
+            loading(PanelTab::AllFiles, c, w, cx)
+        }),
         scene("review-changes", changes),
         scene("review-changes-folders", changes_folders),
         scene("review-changes-empty", changes_empty),
