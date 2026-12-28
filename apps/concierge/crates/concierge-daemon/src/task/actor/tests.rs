@@ -2,6 +2,8 @@
 
 use super::{Turn, taken_by};
 
+/// `texts` as the messages `claude` hasn't read, oldest first. Returns them
+/// owned.
 fn unread(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|&text| text.to_owned()).collect()
 }
