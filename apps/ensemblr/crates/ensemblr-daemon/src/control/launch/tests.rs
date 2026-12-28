@@ -371,15 +371,54 @@ async fn pi_planning_requires_both_launch_files() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
     let caller = caller(HarnessId::Pi, Lineage::ROOT);
-    let settings = decorate(
-        &shared,
-        workspace(),
-        Some(caller),
-        SpawnSettings::new(top.path()),
-    );
+    let launch = || {
+        let settings = SpawnSettings::new(top.path());
+        decorate(&shared, workspace(), Some(caller), settings)
+    };
+    let settings = launch();
+    assert!(super::stage::pi_ready(&shared, caller.session));
+    let tools = variable(&settings.environment, TOOLS_FILE).unwrap();
+    std::fs::remove_file(tools).unwrap();
+    assert!(!super::stage::pi_ready(&shared, caller.session));
+    let settings = launch();
     assert!(super::stage::pi_ready(&shared, caller.session));
     std::fs::remove_file(&settings.extensions[0]).unwrap();
     assert!(!super::stage::pi_ready(&shared, caller.session));
+    shared.close();
+}
+
+/// A sub-agent may not submit a plan and writes it in its final message
+/// (ADR 0223), so its planning turn is let through on every Harness.
+#[tokio::test]
+async fn a_planning_sub_agent_is_let_through_on_every_harness() {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let backend = FakeBackend::new(FakeConfig::new(std::collections::BTreeMap::from([(
+        "hello".to_owned(),
+        ensemblr_fake_harness::Script::parse(
+            std::path::Path::new("hello.jsonl"),
+            r#"{"step":"text","literal":"Hello"}"#,
+        )
+        .unwrap(),
+    )])));
+    let mut settings = SpawnSettings::new(top.path());
+    settings.model = Some("hello".to_owned());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    for harness in [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId::Pi] {
+        for depth in [1, 2] {
+            let mut sub = caller(harness, Lineage::ROOT);
+            sub.lineage.depth = depth;
+            let settings = SpawnSettings::new(top.path());
+            let _wired = decorate(&shared, workspace(), Some(sub), settings);
+            let checked = super::check_plan_tool(&shared, sub.session, harness, &mut session).await;
+            assert!(checked.is_ok(), "{harness:?} at depth {depth}: {checked:?}");
+        }
+    }
     shared.close();
 }
 

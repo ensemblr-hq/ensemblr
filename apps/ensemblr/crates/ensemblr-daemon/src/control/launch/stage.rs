@@ -83,20 +83,11 @@ pub(super) fn tools_file(
     .map(|_file| path)
 }
 
-/// Checks that `session` in `shared` still has its Pi tools and staged extension.
+/// Whether `session` in `shared` still has the tools file its launch wrote and
+/// the staged Pi extension. The file lists what that Session may call, so a
+/// sub-agent's leaves plan submission out and still counts.
 pub(super) fn pi_ready(shared: &Shared, session: SessionId) -> bool {
-    let tools = fs::read_to_string(tools_path(shared, session))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    let has_plan = tools
-        .as_ref()
-        .and_then(Value::as_array)
-        .is_some_and(|tools| {
-            tools.iter().any(|tool| {
-                tool.get("name").and_then(Value::as_str) == Some("ensemblr_exit_plan_mode")
-            })
-        });
-    has_plan
+    tools_path(shared, session).is_file()
         && root(shared)
             .join("pi")
             .join(staged_name(&[(EXTENSION, control::PI_EXTENSION)]))
