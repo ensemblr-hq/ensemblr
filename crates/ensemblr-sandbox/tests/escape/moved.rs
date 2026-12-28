@@ -40,12 +40,12 @@ impl World {
         let paths: [PathBuf; 2] = [login.clone(), value.join("auth.json")];
         for places in &tasks {
             for path in &paths {
-                let read = format!("read:{}", path.display());
+                let reading = format!("read:{}", path.display());
                 for level in LEVELS {
                     assert_eq!(
-                        self.tries_in(level, places, &read).await,
+                        self.tries_in(level, places, &reading).await,
                         level == AccessLevel::FullAccess,
-                        "{read} for {:?} at {level}",
+                        "{reading} for {:?} at {level}",
                         places.harness
                     );
                 }
