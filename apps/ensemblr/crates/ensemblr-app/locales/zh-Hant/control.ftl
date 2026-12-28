@@ -14,8 +14,6 @@ control-title-write = { $who }想要{ $action }
 control-title-peer = { $who }想要開啟同層對話
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }想要使用 { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who }想要變更 Ensemblr 的設定
 
 # Why Ensemblr asks, under the title.
 control-why-write = 此工作區會在代理程式變更任何內容前詢問你。
@@ -23,8 +21,6 @@ control-why-write = 此工作區會在代理程式變更任何內容前詢問你
 control-why-peer = 同層代理程式會在同一份 Git 工作副本上工作，因此 Ensemblr 一律會先詢問。
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier = 這是費用較高的前沿模型。如果你核准，此工作區的代理程式可以使用該模型，直到 Ensemblr 重新啟動。
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = 代理程式變更設定前，Ensemblr 一律會先詢問。
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = 來自「{ $tab }」分頁
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = 合併
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = 變更設定
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = 變更 { $count } 項設定
 
 # The permission card's primary answer; keep it short.
 control-allow = 允許
@@ -49,13 +41,6 @@ control-deny = 拒絕
 
 # The answer didn't reach the daemon.
 control-not-sent = 無法傳送你的回答，請重試。
-
-# A setting's new value: its default.
-control-value-default = 預設
-# A switch's new value.
-control-value-on = 開啟
-# A switch's new value.
-control-value-off = 關閉
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = 變更此工作區的內容

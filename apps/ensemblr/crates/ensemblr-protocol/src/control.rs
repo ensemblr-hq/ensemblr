@@ -73,22 +73,6 @@ pub enum ConfirmationKind {
         /// The model id.
         model: String,
     },
-    /// An agent changing the app's settings.
-    AppSettings {
-        /// The sections the patch touches (`models`, `git`).
-        sections: Vec<String>,
-        /// Each setting the patch changes, in its order.
-        changes: Vec<SettingChange>,
-    },
-}
-
-/// One setting an agent asks to change, as the confirmation shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SettingChange {
-    /// Its key in `config.json` (`app.models.default`).
-    pub key: String,
-    /// The value it would take; `None` puts back the default.
-    pub value: Option<serde_json::Value>,
 }
 
 /// A confirmation waiting for the user. It waits with no timeout, until

@@ -70,13 +70,6 @@ fn every_answer_update_and_code_reads_back() {
             op: "setWorkspaceStatus".to_owned(),
         },
         ConfirmationKind::Peer { title: None },
-        ConfirmationKind::AppSettings {
-            sections: vec!["models".to_owned()],
-            changes: vec![ensemblr_protocol::SettingChange {
-                key: "app.models.defaultModel".to_owned(),
-                value: Some("sonnet".into()),
-            }],
-        },
     ];
     for kind in kinds {
         round_trip(&Update::Control(ControlUpdate::ConfirmationPending {

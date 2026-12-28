@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use concierge_core::Harness;
-use ensemblr_claude::CliBackend;
+use ensemblr_claude::{CliBackend, resume_refused};
 use ensemblr_codex::{CodexBackend, thread_not_found};
 use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_pi::{PiBackend, session_not_found};
@@ -147,7 +147,9 @@ enum Failed {
     Other(String),
 }
 
-/// Starts `start` on `backend` with `settings`, retrying `fallback` on an immediate exit.
+/// Starts `start` on `backend` with `settings`, retrying `fallback` on an immediate exit,
+/// unless the exit is Claude Code refusing to resume another account's session: its reason
+/// is then the failure, and the conversation isn't started over.
 /// Returns the running Session or the described start failure.
 async fn start_either<B: Backend>(
     backend: &B,
@@ -157,7 +159,7 @@ async fn start_either<B: Backend>(
 ) -> Result<Box<dyn Session>, Failed> {
     match backend.start(settings, start).await {
         Ok(session) => Ok(Box::new(session)),
-        Err(error @ StartError::Exited { .. }) => {
+        Err(error @ StartError::Exited { .. }) if !resume_refused(&error) => {
             let first = describe(&error);
             tracing::info!(error = %first, ?fallback, "the harness exited while starting; trying the other way");
             backend

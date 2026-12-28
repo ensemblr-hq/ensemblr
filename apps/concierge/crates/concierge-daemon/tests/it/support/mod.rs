@@ -73,6 +73,12 @@ pub(crate) const OBEYS_THE_INTERRUPT: &str = r#"<
 > {"type":"result","subtype":"error_during_execution","is_error":true}
 "#;
 
+/// What the fake `claude` prints to refuse another account's session.
+const OTHER_ACCOUNT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../crates/ensemblr-claude/tests/fixtures/resume-other-account.jsonl"
+);
+
 /// Just enough of `codex app-server` for a Codex Task's turns; the file
 /// says what it answers.
 const FAKE_CODEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/support/fake-codex");
@@ -191,6 +197,9 @@ pub(crate) struct Fake<'a> {
     /// It knows no session to resume: `--resume` exits 1 the way Claude
     /// Code does.
     pub(crate) no_sessions: bool,
+    /// Another account started its sessions: `--resume` prints the `result`
+    /// Claude Code refuses it with, and exits 1.
+    pub(crate) other_account: bool,
     /// Tasks below Full access get a stand-in for bubblewrap that writes
     /// down its arguments and runs `claude` without a sandbox. Without it
     /// they have no sandbox and fail to start.
@@ -271,6 +280,27 @@ while [ "$1" != -- ]; do shift; done
 shift 1
 exec "$@"
 "#;
+
+/// Adds to `wrapper`, the script that runs the fake `claude`, the refusals of
+/// `--resume` that `fake` asks for.
+fn refuse_resume(wrapper: &mut String, fake: &Fake<'_>) {
+    if fake.no_sessions {
+        wrapper.push_str(
+            "for argument in \"$@\"; do\n\
+             \tcase \"$argument\" in --resume=*)\n\
+             \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
+             \tesac\n\
+             done\n",
+        );
+    }
+    if fake.other_account {
+        writeln!(
+            wrapper,
+            "case \"$*\" in *--resume=*) cat '{OTHER_ACCOUNT}'; exit 1 ;; esac"
+        )
+        .unwrap();
+    }
+}
 
 /// Writes `codex-program` in `directory`: the fake `codex` with its files
 /// there. Not `codex`, which is where a Task's Codex state goes in the data
@@ -500,15 +530,7 @@ impl Harness {
             path("auth-hangs")
         )
         .unwrap();
-        if fake.no_sessions {
-            wrapper.push_str(
-                "for argument in \"$@\"; do\n\
-                 \tcase \"$argument\" in --resume=*)\n\
-                 \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
-                 \tesac\n\
-                 done\n",
-            );
-        }
+        refuse_resume(&mut wrapper, fake);
         writeln!(
             wrapper,
             "case \"$*\" in *--append-system-prompt*) ;; \

@@ -207,6 +207,15 @@ const LABELS: [(ReviewCommand, Msg); 43] = [
     ),
 ];
 
+/// What Open on the forge is called in a thread's menu and the palette: the
+/// words its button uses where `forge` is known, the neutral label where not.
+pub(crate) fn open_on(forge: Option<Forge>) -> String {
+    forge.map_or_else(
+        || label(ReviewCommand::OpenOnGithub).to_owned(),
+        |forge| surface::on_forge(Some(forge)),
+    )
+}
+
 /// What `command` is called in every menu.
 pub(crate) fn label(command: ReviewCommand) -> &'static str {
     LABELS

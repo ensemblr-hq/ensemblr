@@ -131,9 +131,8 @@ fn case<const N: usize>(chrome: Chrome, window: &mut Window, cx: &mut App) -> An
 ///    Workspace on the board;
 /// 1. a peer conversation, with its title;
 /// 2. a named frontier model;
-/// 3. a settings change, a second confirmation waiting behind it;
-/// 4. a Workspace's terminal asks: an agent the user started in the dock;
-/// 5. another tab's confirmation, over the tab in front.
+/// 3. a Workspace's terminal asks: an agent the user started in the dock;
+/// 4. another tab's confirmation, over the tab in front.
 fn setting(n: usize) -> (Vec<Row>, Vec<PendingConfirmation>) {
     let own = Some(fixtures::session());
     let write = |op: &str| ConfirmationKind::ControlWrite { op: op.to_owned() };

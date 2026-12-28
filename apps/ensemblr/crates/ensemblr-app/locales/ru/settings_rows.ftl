@@ -37,7 +37,7 @@ settings-rows-pane-experimental = Функции, которые ещё форм
 settings-rows-pane-repo-environment = Переменные этого проекта: общие и ваши.
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = Секреты, которые получают агенты этого проекта.
+settings-rows-pane-repo-secrets = Секреты, которые получают терминалы, скрипты и задания очереди вычислений этого проекта.
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = Выберите, какие задачи Linear и Kaneo относятся к этому репозиторию. Бэклог доски и «Новое пространство» показывают только их.
@@ -389,8 +389,8 @@ settings-rows-environment-bad-name = Имя может содержать тол
 # A name already in the list.
 settings-rows-environment-already-set = Эта переменная уже задана. Измените её значение в её собственной строке.
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = Это похоже на секрет. Секреты хранятся в хранилище ключей, а не в config.json; их можно будет добавить, когда оно станет доступно.
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = Это похоже на секрет, а секретам не место в config.json. Добавьте его в настройках проекта, в разделе «Секреты», в «Строках секретов».
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Эту переменную Ensemblr задаёт в каждом рабочем пространстве.

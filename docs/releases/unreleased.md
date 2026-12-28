@@ -28,10 +28,11 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - An update that fails its check after installing no longer blocks the next one. The app puts the backup back if it can.
 - Stopping an agent that ignores the request to quit ends after two seconds, even when more commands arrive.
 - On Linux, a sandboxed Pi can lock its sign-in, settings and trust files even when a lock was already there as it started.
+- When Claude Code won't resume a conversation because another account or API key started it, the apps show its reason.
 
 ## Agent versions
 
-The supported versions haven't changed: Claude Code 2.1.290 to 2.1.336, Codex 0.166 to 0.174 and Pi 1.3 to 1.8.
+The tested versions are Claude Code 2.1.290 to 2.1.358, Codex 0.166 to 0.180 and Pi 1.3 to 1.12.
 
 ## Install
 

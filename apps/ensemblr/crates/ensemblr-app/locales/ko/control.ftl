@@ -14,8 +14,6 @@ control-title-write = { $who }의 요청 · { $action }
 control-title-peer = { $who }에서 동료 대화 시작을 요청했어요
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who }에서 { $model } 모델 사용을 요청했어요
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who }에서 Ensemblr 설정 변경을 요청했어요
 
 # Why Ensemblr asks, under the title.
 control-why-write = 이 워크스페이스에서는 에이전트가 변경하기 전에 승인을 받아요.
@@ -23,8 +21,6 @@ control-why-write = 이 워크스페이스에서는 에이전트가 변경하기
 control-why-peer = 동료 에이전트는 같은 체크아웃에서 별도로 작업하므로 Ensemblr가 항상 승인을 요청해요.
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier = 비용이 더 높은 프런티어 모델이에요. 승인하면 Ensemblr를 다시 시작할 때까지 이 워크스페이스의 에이전트가 이 모델을 사용할 수 있어요.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = 에이전트가 Ensemblr 설정을 변경하려면 항상 승인이 필요해요.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = '{ $tab }' 탭에서 요청
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = 병합
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = 설정 변경
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = 설정 { $count }개 변경
 
 # The permission card's primary answer; keep it short.
 control-allow = 허용
@@ -49,13 +41,6 @@ control-deny = 거부
 
 # The answer didn't reach the daemon.
 control-not-sent = 응답을 보내지 못했어요. 다시 시도해 주세요.
-
-# A setting's new value: its default.
-control-value-default = 기본값
-# A switch's new value.
-control-value-on = 켬
-# A switch's new value.
-control-value-off = 끔
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = 이 워크스페이스의 항목 변경

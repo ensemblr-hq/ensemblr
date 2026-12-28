@@ -14,8 +14,6 @@ control-title-write = { $who } veut { $action }
 control-title-peer = { $who } veut démarrer une conversation entre pairs
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } veut utiliser { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } veut modifier les réglages d'Ensemblr
 
 # Why Ensemblr asks, under the title.
 control-why-write = Cet espace de travail demande avant qu'un agent y change quoi que ce soit.
@@ -24,8 +22,6 @@ control-why-peer = Un pair est un second agent qui travaille dans ce même check
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     C'est un modèle de pointe, plus coûteux. Si vous approuvez, les agents de cet espace de travail pourront l'utiliser jusqu'au redémarrage d'Ensemblr.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Ensemblr demande toujours avant qu'un agent modifie ses réglages.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = Depuis l'onglet « { $tab } »
@@ -38,10 +34,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = Fusionner
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Modifier le réglage
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = Modifier { $count } réglages
 
 # The permission card's primary answer; keep it short.
 control-allow = Autoriser
@@ -50,13 +42,6 @@ control-deny = Refuser
 
 # The answer didn't reach the daemon.
 control-not-sent = Impossible d'envoyer votre réponse. Réessayez.
-
-# A setting's new value: its default.
-control-value-default = Par défaut
-# A switch's new value.
-control-value-on = Activé
-# A switch's new value.
-control-value-off = Désactivé
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = modifier quelque chose dans cet espace de travail

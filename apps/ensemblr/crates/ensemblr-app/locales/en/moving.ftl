@@ -14,8 +14,8 @@ moving-unreachable = Can't be reached right now
 moving-checking = Asking { $machine } and this computer what can move…
 # The check itself failed.
 moving-check-failed = Couldn't check this Workspace.
-# What stays behind.
-moving-stays = Terminals, running processes and gitignored files stay here.
+# What closes, and what is deleted here.
+moving-stays = Open terminals close. Files git ignores don't move and are deleted on this computer, except .context, which moves, and those that Files to copy covers, which the archive here keeps.
 # The confirm button.
 moving-confirm = Move to { $machine }
 # The confirm button before a target is checked.

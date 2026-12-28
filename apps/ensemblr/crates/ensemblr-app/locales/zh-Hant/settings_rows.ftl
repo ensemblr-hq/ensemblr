@@ -37,7 +37,7 @@ settings-rows-pane-experimental = 仍在開發中的功能。
 settings-rows-pane-repo-environment = 此專案的共用和個人變數。
 
 # What a Project's Secrets pane is for, under its title.
-settings-rows-pane-repo-secrets = 此專案的代理程式可用的機密資料。
+settings-rows-pane-repo-secrets = 此專案的終端機、指令碼和運算佇列作業可用的機密資料。
 
 # What the Repository pane Issues is for, under its title. New Workspace is the command's name.
 settings-rows-pane-repo-issues = 選擇哪些 Linear 與 Kaneo 議題屬於此儲存庫。看板的待處理和「新增工作區」只會顯示這些議題。
@@ -388,8 +388,8 @@ settings-rows-environment-bad-name = 名稱只可使用英文字母、數字和�
 # A name already in the list.
 settings-rows-environment-already-set = 此變數已有設定。請在該變數的項目中修改其值。
 
-# A secret, until phase 14's keyring.
-settings-rows-environment-secret-waits = 這看起來是機密資料。請先設定鑰匙圈，再將機密資料儲存在其中。config.json 不適合存放機密資料。
+# A secret: it belongs in Settings > Secrets, as a Secret row.
+settings-rows-environment-secret-refused = 這看起來是機密資料，機密資料不能放在 config.json。請在專案設定的「機密資料」中，將它新增到「機密項目」。
 
 # A name Ensemblr sets.
 settings-rows-environment-reserved-name = Ensemblr 會在每個工作區設定此變數。

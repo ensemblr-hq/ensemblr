@@ -11,8 +11,6 @@ control-title-write = { $who } möchte { $action }
 control-title-peer = { $who } möchte eine Peer-Unterhaltung starten
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } möchte { $model } nutzen
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } möchte die Einstellungen von Ensemblr ändern
 # Why Ensemblr asks, under the title.
 control-why-write = Dieser Workspace fragt nach, bevor ein Agent darin etwas ändert.
 # Why Ensemblr asks about a peer, under the title.
@@ -20,8 +18,6 @@ control-why-peer = Ein Peer ist ein zweiter Agent im selben Checkout, daher frag
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     Es ist ein Frontier-Modell, das mehr kostet. Wenn Sie zustimmen, können Agenten in diesem Workspace es nutzen, bis Ensemblr neu startet.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Ensemblr fragt immer nach, bevor ein Agent seine Einstellungen ändert.
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = Aus dem Tab „{ $tab }“
 # What a merge reaches when its base isn't known. $branch is the branch's name.
@@ -30,22 +26,12 @@ control-target-into-base = { $branch } in seine Basis
 control-target-merge = { $branch } → { $base }
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = Mergen
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Einstellung ändern
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = { $count } Einstellungen ändern
 # The permission card's primary answer; keep it short.
 control-allow = Erlauben
 # The permission card's secondary answer; keep it short.
 control-deny = Ablehnen
 # The answer didn't reach the daemon.
 control-not-sent = Ihre Antwort konnte nicht gesendet werden. Versuchen Sie es erneut.
-# A setting's new value: its default.
-control-value-default = Standard
-# A switch's new value.
-control-value-on = An
-# A switch's new value.
-control-value-off = Aus
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = etwas in diesem Workspace ändern
 # What an agent wants to do, as the rest of "wants to …".

@@ -14,8 +14,6 @@ control-title-write = { $who } θέλει να { $action }
 control-title-peer = { $who } θέλει να ξεκινήσει μια συνομιλία ομότιμου
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } θέλει να χρησιμοποιήσει το { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } θέλει να αλλάξει τις ρυθμίσεις του Ensemblr
 
 # Why Ensemblr asks, under the title.
 control-why-write = Αυτός ο χώρος εργασίας ρωτά πριν ένας πράκτορας αλλάξει οτιδήποτε σε αυτόν.
@@ -24,8 +22,6 @@ control-why-peer = Ένας ομότιμος είναι ένας δεύτερο�
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier =
     Είναι μοντέλο αιχμής, που κοστίζει περισσότερο. Αν εγκρίνετε, οι πράκτορες αυτού του χώρου εργασίας μπορούν να το χρησιμοποιούν μέχρι να γίνει επανεκκίνηση του Ensemblr.
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = Το Ensemblr ρωτά πάντα πριν ένας πράκτορας αλλάξει τις ρυθμίσεις του.
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = Από την καρτέλα «{ $tab }»
@@ -38,10 +34,6 @@ control-target-merge = { $branch } → { $base }
 # The primary answer on a merge's card; keep it short.
 # Same as English.
 control-approve-merge = Merge
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = Αλλαγή ρύθμισης
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = Αλλαγή { $count } ρυθμίσεων
 
 # The permission card's primary answer; keep it short.
 control-allow = Να επιτραπεί
@@ -50,13 +42,6 @@ control-deny = Άρνηση
 
 # The answer didn't reach the daemon.
 control-not-sent = Δεν ήταν δυνατή η αποστολή της απάντησής σας. Δοκιμάστε ξανά.
-
-# A setting's new value: its default.
-control-value-default = Προεπιλογή
-# A switch's new value.
-control-value-on = Ενεργό
-# A switch's new value.
-control-value-off = Ανενεργό
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = αλλάξει κάτι σε αυτόν τον χώρο εργασίας

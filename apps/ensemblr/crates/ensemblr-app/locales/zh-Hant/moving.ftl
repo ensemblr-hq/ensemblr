@@ -15,7 +15,7 @@ moving-checking = 正在向 { $machine } 和此電腦確認可移動的內容…
 # The check itself failed.
 moving-check-failed = 無法檢查此工作區。
 # What stays behind.
-moving-stays = 終端機、執行中的處理程序和 Git 忽略的檔案會留在此處。
+moving-stays = 開啟中的終端機會關閉。Git 忽略的檔案不會移動，並會從這部電腦刪除，但 .context 會一併移動，「要複製的檔案」涵蓋的檔案會保留在此處的封存中。
 # The confirm button.
 moving-confirm = 移動到 { $machine }
 # The confirm button before a target is checked.

@@ -15,6 +15,12 @@ CLI accepted.
 | `subagent-stopped.jsonl` | stdout of a 2.1.296 session whose one Subagent was stopped with a `stop_task` control request while its Bash call ran. |
 | `resume-not-found.jsonl`, `resume-not-found.stderr` | stdout and stderr of Claude Code 2.1.309, recorded on 2026-10-24, started with today's flags and `--resume` of an id it never saw, with stdin closed. It exited 1 before the handshake; `session_not_found` matches the stderr. Nothing was edited. |
 
+`resume-other-account.jsonl` isn't a recording either. It is the `result`
+line Claude Code 2.1.341 and later print when `--resume` names a session
+another sign-in started, written by hand on 2026-12-28 from the output
+quoted in public bug reports, with a made-up address. The refusal is a
+server-side rollout, so a test account may never meet it.
+
 `hook-callback.jsonl` isn't a recording. It holds four `hook_callback`
 control requests for the gate's `PreToolUse` hook: a `Read`, a Subagent's
 `Bash`, an MCP tool and `ExitPlanMode`. They were written by hand on

@@ -14,8 +14,6 @@ control-title-write = { $who } 想要{ $action }
 control-title-peer = { $who } 想要发起并行会话
 # The card's title for a frontier model. $who is the asker, $model the model's name.
 control-title-frontier = { $who } 想要使用 { $model }
-# The card's title for a settings change. $who is the asker.
-control-title-settings = { $who } 想要修改 Ensemblr 设置
 
 # Why Ensemblr asks, under the title.
 control-why-write = 智能体在此工作区中进行更改前需要你的批准。
@@ -23,8 +21,6 @@ control-why-write = 智能体在此工作区中进行更改前需要你的批准
 control-why-peer = 并行会话会让另一个智能体在同一份检出副本中工作，因此 Ensemblr 始终会征求你的批准。
 # Why Ensemblr asks about a frontier model, under the title.
 control-why-frontier = 这是使用费用较高的前沿模型。批准后，此工作区的智能体可使用该模型，直到 Ensemblr 重启。
-# Why Ensemblr asks about a settings change, under the title.
-control-why-settings = 智能体修改 Ensemblr 设置前始终需要你的批准。
 
 # The line that says which tab asked, when it isn't the one in front. $tab is the tab's title.
 control-from-tab = 来自标签页「{ $tab }」
@@ -37,10 +33,6 @@ control-target-merge = { $branch } → { $base }
 
 # The primary answer on a merge's card; keep it short.
 control-approve-merge = 合并
-# The primary answer when one setting changes; keep it short.
-control-approve-change-setting = 更改设置
-# The primary answer when several settings change; keep it short. $count is more than one.
-control-approve-change-settings = 更改 { $count } 项设置
 
 # The permission card's primary answer; keep it short.
 control-allow = 允许
@@ -49,13 +41,6 @@ control-deny = 拒绝
 
 # The answer didn't reach the daemon.
 control-not-sent = 无法发送你的答复，请重试。
-
-# A setting's new value: its default.
-control-value-default = 默认
-# A switch's new value.
-control-value-on = 开启
-# A switch's new value.
-control-value-off = 关闭
 
 # What an op does, as the rest of "wants to …": the op isn't in the table.
 control-action-unknown = 更改此工作区中的内容

@@ -15,7 +15,7 @@ moving-checking = { $machine } und dieser Computer werden gefragt, was sich vers
 # The check itself failed.
 moving-check-failed = Dieser Workspace konnte nicht geprüft werden.
 # What stays behind.
-moving-stays = Terminals, laufende Prozesse und von Git ignorierte Dateien bleiben hier.
+moving-stays = Offene Terminals werden geschlossen. Von Git ignorierte Dateien ziehen nicht mit um und werden auf diesem Computer gelöscht, außer .context, das mit umzieht, und den Dateien, die „Dateien zum Kopieren“ erfasst; diese behält das Archiv hier.
 # The confirm button.
 moving-confirm = Nach { $machine } verschieben
 # The confirm button before a target is checked.

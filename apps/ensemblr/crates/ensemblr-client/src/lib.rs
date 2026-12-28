@@ -122,7 +122,7 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{
     ConciergeNotification, ConfirmationKind, ControlFailure, ControlStatus, ControlUpdate,
-    FocusPanel, FocusTarget, OpenView, PendingConfirmation, SettingChange, WorkOnIssue,
+    FocusPanel, FocusTarget, OpenView, PendingConfirmation, WorkOnIssue,
 };
 pub use ensemblr_protocol::{
     DictationProblem, DictationStatus, ModelStatus, SpeechModel, SpeechModelId,
