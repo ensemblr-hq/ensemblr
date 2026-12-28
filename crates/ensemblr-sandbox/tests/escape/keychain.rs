@@ -71,6 +71,7 @@ impl<'a> Throwaway<'a> {
 }
 
 impl Drop for Throwaway<'_> {
+    /// Deletes the keychain.
     fn drop(&mut self) {
         security(self.0, &["delete-keychain"]);
     }
