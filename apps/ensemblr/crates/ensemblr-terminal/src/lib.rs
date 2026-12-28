@@ -220,8 +220,10 @@ const DRAIN: Duration = Duration::from_millis(200);
 /// How often a Shell's foreground job is looked at: one `ioctl`, and the
 /// leader's name read only when the job changed.
 pub const FOREGROUND_POLL: Duration = Duration::from_millis(500);
-/// Maximum grace for a submitted line that has not taken the foreground.
+/// Grace for a submitted line once the shell owns the foreground.
 const SUBMITTED_LINE_LIMIT: Duration = Duration::from_secs(5);
+/// A submitted line stays held while a foreground job can still read it.
+const SUBMITTED_TO_JOB: u64 = u64::MAX;
 
 /// One running terminal. Cheap to clone: clones share it.
 #[derive(Clone)]
@@ -252,8 +254,12 @@ pub(crate) struct Inner {
     group: Option<i32>,
     /// Origin for monotonic timestamps in `submitted_until`.
     started: Instant,
-    /// Pending line's deadline in nanoseconds since `started`, or zero.
+    /// Pending line's deadline since `started`, zero, or `SUBMITTED_TO_JOB`.
     submitted_until: AtomicU64,
+    /// Submitted-line grace in nanoseconds, replaceable by clock-free tests.
+    submitted_line_limit: AtomicU64,
+    /// Foreground observation interval; tests can hold the poller out of a handoff.
+    foreground_poll: Duration,
     exit: watch::Sender<TerminalState>,
 }
 
@@ -267,6 +273,19 @@ impl Terminal {
     /// A [`SpawnError`] when the shell is missing, no PTY opens, or the
     /// program won't start.
     pub fn spawn(spec: SpawnSpec, on_status: OnStatus) -> Result<Self, SpawnError> {
+        Self::spawn_with_timing(spec, on_status, SUBMITTED_LINE_LIMIT, FOREGROUND_POLL)
+    }
+
+    /// Starts `spec` with `on_status`, submitted-line `grace` and foreground `poll` timing.
+    ///
+    /// # Errors
+    /// Returns the PTY, executable or thread-start error when a terminal cannot start.
+    fn spawn_with_timing(
+        spec: SpawnSpec,
+        on_status: OnStatus,
+        grace: Duration,
+        poll: Duration,
+    ) -> Result<Self, SpawnError> {
         let size = spec.size.clamp();
         let opened = pty::open(&spec, size)?;
         let SpawnSpec {
@@ -301,6 +320,10 @@ impl Terminal {
             group,
             started: Instant::now(),
             submitted_until: AtomicU64::new(0),
+            submitted_line_limit: AtomicU64::new(
+                u64::try_from(grace.as_nanos()).unwrap_or(u64::MAX),
+            ),
+            foreground_poll: poll,
             exit: watch::channel(TerminalState::Running).0,
         });
         let started = inner.start_threads(opened.reader, opened.writer, opened.child, queued);
@@ -326,8 +349,8 @@ impl Terminal {
     /// Whether a program other than the login shell owns this PTY's foreground now.
     #[must_use]
     pub fn has_foreground_job(&self) -> bool {
-        lock(&self.inner.master)
-            .process_group_leader()
+        self.inner
+            .foreground()
             .is_some_and(|leader| Some(leader) != self.inner.group)
     }
 
@@ -381,7 +404,15 @@ impl Terminal {
         emu.encode(input, &mut bytes);
         let submission = (can_submit && bytes.iter().any(|byte| matches!(byte, b'\r' | b'\n')))
             .then(|| {
-                let until = self.inner.elapsed_nanos(SUBMITTED_LINE_LIMIT);
+                let master = lock(&self.inner.master);
+                let until = if master
+                    .process_group_leader()
+                    .is_some_and(|leader| Some(leader) != self.inner.group)
+                {
+                    SUBMITTED_TO_JOB
+                } else {
+                    self.inner.submission_deadline()
+                };
                 let prior = self.inner.submitted_until.swap(until, Ordering::Relaxed);
                 (until, prior)
             });
@@ -608,6 +639,23 @@ impl Inner {
         u64::try_from(self.started.elapsed().saturating_add(offset).as_nanos()).unwrap_or(u64::MAX)
     }
 
+    /// Returns the deadline after one submission grace from now.
+    fn submission_deadline(&self) -> u64 {
+        self.elapsed_nanos(Duration::from_nanos(
+            self.submitted_line_limit.load(Ordering::Relaxed),
+        ))
+    }
+
+    /// Observes the PTY's foreground and starts held input's grace when the shell owns it.
+    fn foreground(&self) -> Option<i32> {
+        let master = lock(&self.master);
+        let leader = master.process_group_leader();
+        if leader.is_some_and(|leader| Some(leader) == self.group) {
+            self.replace_submission(SUBMITTED_TO_JOB, self.submission_deadline());
+        }
+        leader
+    }
+
     /// Updates a submission from `expected` to `next` if no other thread has changed it.
     fn replace_submission(&self, expected: u64, next: u64) {
         let _replaced = self.submitted_until.compare_exchange(
@@ -651,8 +699,8 @@ impl Inner {
     /// leader of its foreground group, unless that is the Shell's own.
     fn foreground_loop(&self) {
         let mut seen = self.group;
-        while !self.wait(FOREGROUND_POLL) {
-            let leader = lock(&self.master).process_group_leader();
+        while !self.wait(self.foreground_poll) {
+            let leader = self.foreground();
             if leader == seen {
                 continue;
             }
