@@ -27,6 +27,22 @@ async fn above(
     Ok(relations)
 }
 
+/// Returns whether `parent` is a parent of `task`, read through `account` in
+/// `shared`.
+/// # Errors
+/// Returns the REST failure.
+pub(super) async fn is_child(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    task: &str,
+    parent: &str,
+) -> Result<bool, Failure> {
+    let parents = above(shared, account, task).await?;
+    Ok(parents
+        .iter()
+        .any(|relation| relation.source_task_id == parent))
+}
+
 /// Returns the parent of `task` read through `account` in `shared`, naming it
 /// by its key when `tables` hold its project, else by its id.
 /// # Errors

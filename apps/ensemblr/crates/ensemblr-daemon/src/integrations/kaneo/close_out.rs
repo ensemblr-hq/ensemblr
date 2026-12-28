@@ -5,6 +5,7 @@ use ensemblr_core::{
     integrations::{KaneoColumn, KaneoStates},
     review::merge::{IssueCloseOut, LinkedIssue, UnconnectedTracker},
 };
+use ensemblr_kaneo::model::{Column, Task};
 use ensemblr_protocol::IntegrationsNotice;
 /// Completes `linked` through `shared`, leaving a final issue alone and
 /// reporting absent accounts.
@@ -44,6 +45,16 @@ pub(super) async fn complete(
             IssueCloseOut::Failed
         }))
 }
+/// Returns whether `task` is archived, or in one of its project's final
+/// columns among `columns`: completed or canceled either way.
+pub(super) fn finished(task: &Task, columns: &[Column]) -> bool {
+    task.status == "archived"
+        || columns.iter().any(|column| {
+            column.project_id == task.project_id
+                && (column.id == task.status || column.slug == task.status)
+                && column.is_final
+        })
+}
 /// Moves `id` as `account` in `shared` to its first final column.
 /// # Errors
 /// Returns authenticated read or edit failures.
@@ -53,7 +64,7 @@ async fn close(
     id: &str,
 ) -> Result<IssueCloseOut, Failure> {
     let task = reads::task(shared, account, id).await?;
-    let columns: Vec<ensemblr_kaneo::model::Column> = call::request(
+    let columns: Vec<Column> = call::request(
         shared,
         account,
         "GET",
@@ -61,11 +72,7 @@ async fn close(
         None,
     )
     .await?;
-    if task.status == "archived"
-        || columns
-            .iter()
-            .any(|c| (c.id == task.status || c.slug == task.status) && c.is_final)
-    {
+    if finished(&task, &columns) {
         return Ok(IssueCloseOut::AlreadyDone);
     }
     let states = columns

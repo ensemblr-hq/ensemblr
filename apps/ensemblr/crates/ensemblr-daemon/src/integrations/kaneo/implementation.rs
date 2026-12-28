@@ -8,7 +8,9 @@ use super::{
     port, problem, projects, reads, sync,
 };
 use crate::control::ops::workspace::trackers::{Change, Issue, NewIssue, Trouble};
+use crate::integrations::closing::{Named, Scope};
 use crate::integrations::trackers::ready::{Ask, Ready};
+use ensemblr_core::review::closing::Reference;
 use ensemblr_core::{
     SessionId, Tracker,
     integrations::{
@@ -98,7 +100,7 @@ pub(super) fn account_in(
     }
 }
 /// Returns whether `state` permits account selection and cached project reach.
-fn usable(state: &KaneoAccountState) -> bool {
+pub(super) fn usable(state: &KaneoAccountState) -> bool {
     matches!(
         state,
         KaneoAccountState::Connected | KaneoAccountState::Unreachable
@@ -389,6 +391,16 @@ impl TrackerAccounts for Implementation {
             .map_err(|error| problem::trouble(&error))
         })
     }
+    /// Returns what `reference` names here, each with whether `scope` takes it.
+    fn named<'a>(
+        &'a self,
+        shared: &'a Arc<Shared>,
+        reference: &'a Reference,
+        scope: &'a Scope,
+    ) -> Answer<'a, Result<Vec<Named>, Failure>> {
+        Box::pin(super::closing::named(shared, reference, scope))
+    }
+
     /// Completes `issue` in `shared`, leaving final columns alone.
     fn close_out<'a>(
         &'a self,

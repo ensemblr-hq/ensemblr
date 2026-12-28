@@ -131,10 +131,12 @@ impl Double {
     }
 }
 
+use crate::integrations::closing::{Named, Scope};
 use crate::integrations::tracker::{
     self, AccountInfo, IssueDetail, IssueFilter, IssueMetadata, Merged, TrackerAccounts,
 };
 use ensemblr_core::integrations::{IssueOwner, TrackerAccountRef};
+use ensemblr_core::review::closing::Reference;
 use ensemblr_core::{SessionId, Tracker};
 use ensemblr_policy::brief::BriefFacts;
 use ensemblr_protocol::{
@@ -403,6 +405,16 @@ impl TrackerAccounts for Double {
     ) -> tracker::Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move { self.updated(self.local(account)?, id, change) })
     }
+    /// The double names no issue for a closing line.
+    fn named<'a>(
+        &'a self,
+        _shared: &'a Arc<Shared>,
+        _reference: &'a Reference,
+        _scope: &'a Scope,
+    ) -> tracker::Answer<'a, Result<Vec<Named>, Failure>> {
+        Box::pin(ready(Ok(Vec::new())))
+    }
+
     /// Returns a no-op close outcome for `_issue` in `_shared`.
     fn close_out<'a>(
         &'a self,

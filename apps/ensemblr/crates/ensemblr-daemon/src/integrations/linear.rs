@@ -27,6 +27,7 @@ pub(crate) mod assets;
 mod cache;
 mod call;
 mod close_out;
+mod closing;
 mod comments;
 mod directive;
 pub(crate) mod port;
