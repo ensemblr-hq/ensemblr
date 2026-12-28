@@ -188,15 +188,10 @@ fn packages_and_another_harnesss_moved_home_keep_each_their_own_rule() {
     ];
     for (claude, expected) in moved {
         for level in LEVELS {
-            let reach = reach(
-                &home,
-                level,
-                &["npm/lib/node_modules/pi/dist"],
-                |places| {
-                    places.harness = Harness::Codex;
-                    places.claude_home = Some(home.home.join(claude));
-                },
-            );
+            let reach = reach(&home, level, &["npm/lib/node_modules/pi/dist"], |places| {
+                places.harness = Harness::Codex;
+                places.claude_home = Some(home.home.join(claude));
+            });
 
             let around = format!("{packages}/pi/package.json");
             assert_eq!(home.shown(&reach, &around), expected, "{level}: {claude}");
@@ -206,6 +201,34 @@ fn packages_and_another_harnesss_moved_home_keep_each_their_own_rule() {
                 Show::Omit,
                 "{level}: {claude}"
             );
+        }
+    }
+}
+
+#[test]
+fn a_pnpm_bin_directory_shows_pnpms_packages_and_leaves_its_cache_a_cache() {
+    for pnpm in ["own/pnpm", "Library/pnpm", ".local/share/pnpm"] {
+        let home = Fixture::new(&[
+            &format!("{pnpm}/bin/pi"),
+            &format!("{pnpm}/global/v11/1a2b/package.json"),
+            &format!("{pnpm}/store/v11/links/pi/package.json"),
+            &format!("{pnpm}/rc"),
+        ]);
+        for level in LEVELS {
+            let reach = reach(&home, level, &[&format!("{pnpm}/bin")], |_| {});
+            let shown = |name: &str| home.shown(&reach, &format!("{pnpm}/{name}"));
+
+            assert_eq!(shown("global/v11/1a2b"), Show::Read, "{level}: {pnpm}");
+            assert!(!reach.editable.get(&home.home.join(pnpm).join("global")));
+            let store = if pnpm == ".local/share/pnpm" {
+                Show::Cache
+            } else {
+                Show::Read
+            };
+            assert_eq!(shown("store"), store, "{level}: {pnpm}");
+            if level != AccessLevel::HomeAccess && pnpm != ".local/share/pnpm" {
+                assert_eq!(shown("rc"), Show::Omit, "{level}: {pnpm}");
+            }
         }
     }
 }

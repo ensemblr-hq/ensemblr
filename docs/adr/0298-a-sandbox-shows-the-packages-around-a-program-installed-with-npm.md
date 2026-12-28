@@ -13,6 +13,8 @@ Two program directories don't get the rule:
 - `node_modules/.bin` itself. As a `PATH` entry it stands for a project's installed commands, not for one package.
 - One whose `node_modules` the sandbox hides on purpose: a secret, another Harness's home or the daemon's own files.
 
+**pnpm 11's global packages are shown the same way.** It puts each global command in `$PNPM_HOME/bin` as a shell script, and the packages in `$PNPM_HOME/global`, as links into `$PNPM_HOME/store`. So for a `bin` directory with `global/v11` beside it, `global` and `store` are read too. A directory the sandbox already decides for itself, such as the store it keeps as a cache on Linux, stays as it was. This covers pnpm's default home on a Mac, `~/Library/pnpm`, and one set with `PNPM_HOME`.
+
 The rule goes on before the Task's Folders, so a Folder that is that `node_modules`, or one inside it, stays writable: the user granted it. A `node_modules` inside a Folder is read-only.
 
 ## Considered options
@@ -27,5 +29,6 @@ The rule goes on before the Task's Folders, so a Folder that is that `node_modul
 - At Home access a Task could write most of an installed package, code that later runs outside the sandbox. It can't now. Updating the program from inside such a Task fails.
 - A `PATH` entry inside a package shows that package's `node_modules` too, whichever Harness the Task runs on.
 - A dependency that is a link out of `node_modules`, as after `npm link`, shows as a link only.
-- A program pnpm installed globally starts through a shell script in pnpm's own directory, which is inside no `node_modules`, so this rule adds nothing for it. It starts when what the sandbox already shows holds its packages.
+- pnpm 10 keeps its global commands in `PNPM_HOME` itself, so that whole directory is on the `PATH` and shown, as before.
+- A pnpm store moved elsewhere with `store-dir` isn't shown, and a program that links into it doesn't start.
 - Ensemblr doesn't sandbox its Harnesses, so nothing changes there.

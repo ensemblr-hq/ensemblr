@@ -131,6 +131,53 @@ async fn a_program_from_npm_starts_under_every_prefix_and_keeps_its_packages() {
     }
 }
 
+/// A made-up package as pnpm 11 installs it globally under `home`: a script
+/// in `bin`, which runs the package through `global`, where it is a link into
+/// `store`. Returns the script.
+fn pnpm_global(home: &Path) -> PathBuf {
+    let package = home.join("store/v11/links/harness/node_modules/harness");
+    write_file(&package.join("package.json"), MANIFEST);
+    write_file(
+        &package.join("node_modules/made-up-dependency/package.json"),
+        "{}\n",
+    );
+    write_file(&package.join("bin/cli.sh"), PROGRAM);
+    let installed = home.join("global/v11/1a2b/node_modules");
+    fs::create_dir_all(&installed).unwrap();
+    symlink(
+        "../../../../store/v11/links/harness/node_modules/harness",
+        installed.join("harness"),
+    )
+    .unwrap();
+    let shim = home.join("bin/made-up");
+    write_file(
+        &shim,
+        "#!/bin/sh\nexec sh \"${0%/*}/../global/v11/1a2b/node_modules/harness/bin/cli.sh\"\n",
+    );
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+    shim
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_from_pnpm_starts_and_keeps_its_packages() {
+    let world = world!();
+    let home = world.home.join("tools/pnpm");
+    let shim = pnpm_global(&home);
+    let mut places = world.places();
+    places.programs.push(home.join("bin"));
+    let manifest = home.join("store/v11/links/harness/node_modules/harness/package.json");
+    for level in sandboxed_levels() {
+        let start = format!("start:{}", shim.display());
+        assert!(
+            world.tries_in(level, &places, &start).await,
+            "{level}: {start}"
+        );
+        let change = format!("write:{}", manifest.display());
+        world.tries_in(level, &places, &change).await;
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), MANIFEST, "{level}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn showing_a_programs_packages_shows_nothing_beside_them() {
     let world = world!();
