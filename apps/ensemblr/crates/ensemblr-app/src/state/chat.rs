@@ -21,4 +21,5 @@ pub(crate) mod pictures;
 pub(crate) mod render_cache;
 mod restart;
 pub(crate) mod tabs;
+mod takes;
 pub(crate) mod timeline;

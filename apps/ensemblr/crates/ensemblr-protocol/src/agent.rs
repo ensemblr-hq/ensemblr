@@ -396,6 +396,9 @@ pub enum AgentFailure {
     PlanToolDisconnected {
         /// The Session.
         session: SessionId,
+        /// Whether the refused message is in the Session's queue, held;
+        /// `false` leaves it with its sender.
+        held: bool,
     },
     /// A plan waits for the user's review, so the Session takes no message
     /// until it is decided.

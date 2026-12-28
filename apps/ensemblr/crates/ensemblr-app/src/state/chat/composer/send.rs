@@ -246,7 +246,7 @@ impl ComposerState {
     /// Opens the draft tab's Session with `message`: the tab becomes the
     /// Session's. It shows at once as an echo, `echo` when it is one sent
     /// again, until the daemon records it; failed, with why, when the
-    /// Session can't open.
+    /// Session can't open, unless the opened Session's queue holds it.
     fn open_session(&mut self, message: Message, echo: Option<u64>, cx: &mut Context<'_, Self>) {
         let TabKey::Draft(number) = self.tab else {
             return;
@@ -309,8 +309,7 @@ impl ComposerState {
                 cx.update(|cx| {
                     app.update(cx, |app, cx| {
                         app.chat_mut().settle(workspace, number, false);
-                        app.chat_mut()
-                            .set_echo(echo, EchoState::Failed(failures::of(&error)));
+                        app.chat_mut().set_echo(echo, EchoState::unsent(&error));
                         cx.notify();
                     });
                 });
@@ -327,7 +326,7 @@ impl ComposerState {
     /// echo `echo` again when it is one retried or sent from the queue,
     /// until the daemon records it: at once when no turn runs, else once
     /// the daemon steered it in; a queued one waits in the queue's strip; a
-    /// refused one stays, failed, with why.
+    /// refused one stays, failed, with why, unless the queue holds it.
     pub(super) fn send_to(
         &mut self,
         session: SessionId,
@@ -354,7 +353,7 @@ impl ComposerState {
         cx.spawn(async move |this, cx| {
             let state = match sending.await {
                 Ok(disposition) => landed(disposition),
-                Err(error) => EchoState::Failed(failures::of(&error)),
+                Err(error) => EchoState::unsent(&error),
             };
             cx.update(|cx| {
                 app.update(cx, |app, cx| {

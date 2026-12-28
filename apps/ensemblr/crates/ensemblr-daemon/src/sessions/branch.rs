@@ -266,6 +266,7 @@ pub(super) async fn branch(
         id,
         workspace: fork.workspace,
         harness,
+        pi_wired: crate::control::launch::pi_wired(&settings),
         worktree: settings.working_directory,
         position: position(&fork, origin),
         resumable: fork.point.is_some(),

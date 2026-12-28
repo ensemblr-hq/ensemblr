@@ -318,7 +318,7 @@ pub(super) fn newest_failed_echo(rows: &[Row]) -> Option<usize> {
 /// keep their own reason and Retry.
 pub(super) fn pending(id: u64, message: &Message, state: &EchoState, start_blocked: bool) -> Line {
     let state = match state {
-        EchoState::Sending | EchoState::Deciding | EchoState::Queued | EchoState::Lost => {
+        EchoState::Sending | EchoState::Deciding | EchoState::Queued | EchoState::Held(_) => {
             PromptState::Sending
         }
         EchoState::Failed(_) if start_blocked => PromptState::Unsent {

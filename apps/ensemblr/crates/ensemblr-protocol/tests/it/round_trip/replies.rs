@@ -98,7 +98,9 @@ fn every_response_reads_back_as_it_was_written() {
         &[
             Response::Done,
             Response::TakenQueued {
-                message: Some(Message::text("queued")),
+                taken: Taken::You {
+                    message: Message::text("queued"),
+                },
             },
             Response::Status { status: status() },
             Response::Projects {
@@ -649,12 +651,14 @@ fn phase_23_request_failures_keep_their_details() {
     );
 }
 
-/// A message already sent or taken returns an explicit empty edit result.
+/// Each word on who else has a message asked for reads back as it was written.
 #[test]
-fn a_missing_queued_edit_round_trips_as_none() {
-    round_trip(
-        &Response::TakenQueued { message: None },
-        "type",
-        "taken_queued",
-    );
+fn a_queued_message_somebody_else_has_round_trips() {
+    for (taken, by) in [
+        (Taken::Session, "session"),
+        (Taken::Another, "another"),
+        (Taken::Unknown, "unknown"),
+    ] {
+        round_trip(&taken, "by", by);
+    }
 }

@@ -177,7 +177,7 @@ impl TabsModel {
     }
 
     /// Settles in `AppState` what `timeline` saw become of its echoes, and
-    /// says why a queue's row took one's place.
+    /// says why the queue's row has one.
     fn follow_echoes(
         &self,
         timeline: &Entity<SessionTimeline>,
@@ -186,12 +186,7 @@ impl TabsModel {
         let app = self.app.clone();
         cx.subscribe(timeline, move |_, _, settled: &Settled, cx| {
             app.update(cx, |app, cx| {
-                let chat = app.chat_mut();
-                let mut gave = false;
-                for id in &settled.back {
-                    gave |= chat.give_back_echo(*id);
-                }
-                if chat.retire(&settled.gone) || gave {
+                if app.chat_mut().retire(&settled.gone) {
                     cx.notify();
                 }
             });

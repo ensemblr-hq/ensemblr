@@ -248,7 +248,8 @@ impl Actor {
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
-    /// Holds a refused first planning message durably; other refusals precede delivery.
+    /// A planning message without the plan tool is refused before delivery
+    /// ([`Self::refuse_plan`]).
     pub(super) async fn start_turn(
         &mut self,
         message: Message,
@@ -257,29 +258,8 @@ impl Actor {
         admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
-        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan)
-            && let Err(failure) = crate::control::launch::check_plan_tool(
-                &self.out.shared,
-                self.out.id,
-                self.out.harness,
-                self.session.as_mut(),
-            )
-            .await
-        {
-            if self.out.turn == 0 {
-                let queued = match prompt_id {
-                    Some(id) => followup::queued_message(&self.out.shared, self.out.id, id, false)?
-                        .is_some(),
-                    None => false,
-                };
-                if !queued {
-                    self.out.enqueue(&message, prompt_id)?;
-                }
-                self.out.park();
-                self.apply(normalize::Change::State(SessionState::Idle))
-                    .await;
-            }
-            return Err(failure);
+        if modes::plans(&self.out.shared, self.out.id) && !self.plan_tool_connected().await {
+            return Err(self.refuse_plan(&message, prompt_id).await);
         }
         self.start_ready_turn(message, prompt_id, continued_by, admission, true)
             .await
@@ -495,14 +475,8 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
-        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan) {
-            crate::control::launch::check_plan_tool(
-                &self.out.shared,
-                self.out.id,
-                self.out.harness,
-                self.session.as_mut(),
-            )
-            .await?;
+        if modes::plans(&self.out.shared, self.out.id) && !self.plan_tool_connected().await {
+            return Err(self.plan_tool_disconnected(queued));
         }
         let briefed = self.out.shared.control.bridge.started.briefed(
             self.out.id,
@@ -584,7 +558,8 @@ impl Actor {
 
     /// Starts the next queued message, if no turn runs, the queue isn't
     /// held and no plan waits for the user, who answers it first, as a
-    /// message sent now would be refused.
+    /// message sent now would be refused. Nobody waits for the answer, so a
+    /// refusal is recorded.
     pub(super) async fn drain(&mut self) {
         self.drain_on_update = false;
         let waiting = self
@@ -607,6 +582,7 @@ impl Actor {
         let mut prompt = self.first_queued_id();
         while let Some(id) = prompt {
             let result = self.send_claimed(id, None, &admitted).await;
+            self.say_undelivered(&result).await;
             if matches!(result, Err(Failure::UpdateInProgress)) {
                 self.drain_on_update = true;
             }

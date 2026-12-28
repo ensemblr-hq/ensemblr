@@ -142,7 +142,7 @@ pub use session::{
     ContextUsage, ContinueAt, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo,
     NewSession, PendingApproval, PendingQuestion, ProblemKind, QuestionAnswer, QuestionReply,
     QueuedMessage, SessionChange, SessionDetail, SessionProblem, SessionState, SessionSummary,
-    SessionView, SlashCommandInfo, TimelinePage, TimelinePrompt,
+    SessionView, SlashCommandInfo, Taken, TimelinePage, TimelinePrompt,
 };
 pub use terminals::{
     Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,

@@ -390,6 +390,7 @@ async fn begin(
         position: super::Position::default(),
         resumable: false,
         can_branch: backend.can_branch(),
+        pi_wired: crate::control::launch::pi_wired(&settings),
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
     if let Some(message) = prompt {
@@ -760,6 +761,7 @@ async fn reopen(
         position: shared.sessions.position(session),
         resumable: record.resumable,
         can_branch: backend.can_branch(),
+        pi_wired: crate::control::launch::pi_wired(&settings),
     };
     Ok(actor::spawn(shared, &spawn, started, feed))
 }

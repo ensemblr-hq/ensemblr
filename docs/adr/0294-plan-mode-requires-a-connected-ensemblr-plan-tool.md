@@ -22,9 +22,20 @@ Claude Code's `pending` maps to Pending. Codex's `starting`, `notStarted`, or an
 
 **A Session without a process has unknown connection status.** Its mode can be selected before launch. Its first planning message is checked after the process starts and the existing startup wait finishes. A resumed process is checked anew; no prior process's status admits its message. A successful later report permits the same Session to continue. Sessions started by an agent, an automation or the CLI use the same actor boundary.
 
-**A refused first planning message has one owner: the Session's held queue.** The Session becomes idle. A queued planning message refused before delivery stays in place and the queue is held, so another drain does not retry it automatically. The app shows the row, says why in a toast, and keeps no failed echo of the same prompt id beside it. Sending it again, editing it and dropping it go through the queue's own commands by id, so a plain send never claims a queued row. A refused message the daemon did not hold stays in the app as a failed prompt with Retry and Edit. Nothing is recorded as a delivered prompt until the existing delivery path commits it.
+**The refusal says who holds the message.** A refused first planning message goes into the Session's queue, which is held, and the Session becomes idle. A queued planning message refused before delivery keeps its row, and the queue is held, so another drain doesn't retry it by itself. Both refusals carry `held: true`: the app drops its own copy at once and says why in a toast, whether or not the queue's update has arrived. A later message that was never queued is refused with `held: false` and stays in the app as a failed prompt with Retry and Edit. Nothing is recorded as a delivered prompt until the existing delivery path commits it.
 
-For Pi, this launch must have been wired with the staged extension and the Session's tools file, and both must still exist. The check doesn't read the file: it lists what the control layer serves that Session, so a sub-agent's leaves the plan tool out and the sub-agent still plans. Each launch removes the tools file an earlier one left before it writes its own, so a process started without the control layer never passes on old files. Missing files refuse planning without recreating them during the check. Pi has no MCP connection report for this extension.
+**Resume asks for the plan tool before it lets the queue go.** A Session that plans and has no tool answers Resume with the refusal, and its queue stays held. A drain has nobody waiting for its answer, so its refusal is recorded in the timeline as a notice, once, since the held queue isn't drained again.
+
+**The daemon says who has a queued message that was taken back to edit.** The app gives each click on Edit an id, and the daemon takes the row out in one step and remembers, in memory, a Session's latest 32 takes. It answers from its own records, in this order:
+
+1. This take has the message, now or from an earlier ask: it gets the message, whole.
+2. The timeline has it, as the store says: it was sent.
+3. Another take has it.
+4. None of these: unknown. The daemon restarted since the take, or the message was removed from the queue.
+
+When the connection loses the answer, the app keeps its copy and asks again under the same id after the reconnect. The message goes to the composer on 1, and the app's copy on 4, so nothing the user typed is lost. The app never works out from the queue or the timeline who has it, because it sees only part of either.
+
+For Pi, the launch says whether it gave the process the staged extension and the Session's tools file, and the process's Session keeps that answer. Pi can plan when it did and both files are still there. Files alone prove nothing: an earlier launch may have left them, or a failed write. The check doesn't read the tools file, which lists what the control layer serves that Session: a sub-agent's leaves the plan tool out, and the sub-agent still plans. Missing files refuse planning without recreating them during the check. Pi has no MCP connection report for this extension.
 
 Claude Code's native plan tools stay hidden when Ensemblr provides its own. A refused planning turn never falls back to native Plan Mode. Ordinary turns keep their existing behavior after readiness is checked.
 
@@ -34,4 +45,6 @@ The app translates `plan_tool_disconnected` in every language it supports. Check
 
 The actor handles commands in order. Stop arriving during this check waits behind it. If the Harness never answers, the readiness deadline releases the actor within ten seconds, after which the normal Stop handling runs. This bounds readiness's contribution to Stop latency; it does not change the Harness's own interrupt or termination limits.
 
-The existing Harness status interface carries the connection information. No new Harness event or stored format is needed. The daemon protocol remains at version 97, which added the refusal and the atomic queue-edit operation; no store version or `EVENT_FORMAT` changes.
+The existing Harness status interface carries the connection information, so no new Harness event is needed. The daemon protocol remains at version 97, which added the refusal and the queue-edit operation. No store version or `EVENT_FORMAT` changes: the notice is a new kind of timeline entry, and a daemon that doesn't know it leaves it out of the page.
+
+A take is forgotten when the daemon restarts. If two windows asked for the same message and one answer was lost, both can then have the text. Neither copy is sent by itself.

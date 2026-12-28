@@ -1,5 +1,8 @@
 //! Prompt delivery and admission during updates and plan review.
 
+mod refusals;
+mod takes;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -837,33 +840,6 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
     shared.close();
 }
 
-/// Two editors cannot both recover a message; the complete message is returned once.
-#[tokio::test(flavor = "multi_thread")]
-async fn taking_a_queued_message_for_edit_has_one_winner() {
-    use ensemblr_protocol::Response;
-    let (fixture, feed, _) = session().await;
-    let shared = &fixture.shared;
-    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
-    let message = Message::text("recover this");
-    followup::push(shared, feed.id(), &message, Some(id)).unwrap();
-    assert_eq!(
-        followup::take_for_edit(shared, feed.id(), id).unwrap(),
-        Response::TakenQueued {
-            message: Some(message)
-        }
-    );
-    assert_eq!(
-        followup::take_for_edit(shared, feed.id(), id).unwrap(),
-        Response::TakenQueued { message: None }
-    );
-    assert!(
-        followup::queued_message(shared, feed.id(), id, false)
-            .unwrap()
-            .is_none()
-    );
-    shared.close();
-}
-
 /// An unacknowledged written Steer stays recorded and cannot be sent again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_written_steer_with_a_lost_reply_is_never_retried() {
@@ -1014,57 +990,6 @@ async fn a_refused_first_plan_message_is_kept_in_the_held_queue() {
                 .is_none()
         );
         assert_eq!(sends(&journal), 1);
-        shared.close();
-    }
-}
-
-/// Refuse, Edit, send, Resume sends the edited message and no other. Two
-/// windows get one copy between them, and a restart's queue recovery in
-/// between changes nothing.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_refused_message_edited_from_its_row_is_sent_once() {
-    use ensemblr_core::followup::SendHow;
-    use ensemblr_protocol::Response;
-    for restart in [false, true] {
-        let (fixture, feed, journal) = session_with_script(
-            r#"{"step":"pause","ms":60000}"#,
-            SessionModes {
-                plan: true,
-                ..SessionModes::OFF
-            },
-        )
-        .await;
-        let shared = &fixture.shared;
-        let session = feed.id();
-        let refused = PromptId::from_uuid(uuid::Uuid::now_v7());
-        let how = (SendHow::Auto, Some(refused));
-        journal.disconnect_plan_tool(true);
-        let first = open::send(shared, session, Message::text("plan this"), how).await;
-        assert!(first.is_err());
-        if restart {
-            followup::recover_queues(&mut shared.state.store()).unwrap();
-            followup::publish(shared, &feed);
-        }
-        journal.disconnect_plan_tool(false);
-
-        assert!(matches!(
-            followup::take_for_edit(shared, session, refused).unwrap(),
-            Response::TakenQueued { message: Some(_) }
-        ));
-        assert!(matches!(
-            followup::take_for_edit(shared, session, refused).unwrap(),
-            Response::TakenQueued { message: None }
-        ));
-        let edited = PromptId::from_uuid(uuid::Uuid::now_v7());
-        let how = (SendHow::Auto, Some(edited));
-        open::send(shared, session, Message::text("plan that"), how)
-            .await
-            .unwrap();
-        followup::resume(shared, session).await.unwrap();
-        wait_for_actor(&shared.sessions.commands(session).unwrap()).await;
-
-        assert_eq!(sends(&journal), 1);
-        assert_eq!(feed.detail().queue, []);
         shared.close();
     }
 }

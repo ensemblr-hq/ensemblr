@@ -92,7 +92,7 @@ pub(crate) fn decorate(
 /// Adds the caller's agent mark (ADR 0237), and the available control tools
 /// after obtaining a token for the caller. The mark goes on even when the
 /// server isn't listening. The tools file an earlier launch left goes first,
-/// so only this launch's wiring can make a Pi Session ready to plan.
+/// so none outlives its process.
 fn decorate_with_token(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -282,28 +282,30 @@ pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
     }
 }
 
-/// Verifies `id` can submit plans through its live `session` on `harness` in `shared`.
-///
-/// # Errors
-/// Refuses planning when the tool is missing, disconnected, or cannot be checked.
-pub(crate) async fn check_plan_tool(
+/// Whether the launch that made `settings` gave Pi Ensemblr's extension and
+/// its tools file, as [`decorate`] says by naming the file. Its process keeps
+/// the answer: files an earlier launch left behind say nothing of it.
+pub(crate) fn pi_wired(settings: &SpawnSettings) -> bool {
+    settings
+        .environment
+        .iter()
+        .any(|(name, value)| name == TOOLS_FILE && value.is_some())
+}
+
+/// Whether Session `id` on `harness` can reach Ensemblr's plan tool through
+/// its live `session`: Pi, which reports no MCP server, when its launch was
+/// `pi_wired` and both files are still in `shared`'s data directory, any other
+/// Harness when it reports the control server connected within [`READY_WAIT`].
+pub(crate) async fn plan_tool_connected(
     shared: &Shared,
-    id: SessionId,
-    harness: HarnessId,
+    (id, harness): (SessionId, HarnessId),
+    pi_wired: bool,
     session: &mut dyn Session,
-) -> Result<(), ensemblr_protocol::Failure> {
-    let connected = if harness == HarnessId::Pi {
-        stage::pi_ready(shared, id)
-    } else {
-        connected_within(|| session.request_mcp_status().ok(), READY_WAIT).await
-    };
-    if connected {
-        Ok(())
-    } else {
-        Err(ensemblr_protocol::Failure::Agent(
-            ensemblr_protocol::AgentFailure::PlanToolDisconnected { session: id },
-        ))
+) -> bool {
+    if harness == HarnessId::Pi {
+        return pi_wired && stage::pi_files(shared, id);
     }
+    connected_within(|| session.request_mcp_status().ok(), READY_WAIT).await
 }
 
 /// Asks through `ask` every [`READY_POLL`] until the answer has the
