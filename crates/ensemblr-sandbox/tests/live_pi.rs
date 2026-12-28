@@ -5,6 +5,10 @@
 //! models and answer a prompt through the proxy and keep
 //! its session in the Task's own directory.
 //!
+//! Pi must not inherit nextest's synthetic `CFProcessPath`: Node's
+//! process-title setter crashes in CoreFoundation with that nonexistent
+//! bundle path. Removing it changes no sandbox permission.
+//!
 //! It uses the installed `pi` and the real home directory, so it only runs
 //! with `CONCIERGE_LIVE_PI=1`, and checking and CI never run it. Without
 //! that variable, `pi`, or a sandbox on this machine it skips. The prompt goes
@@ -130,6 +134,8 @@ fn places(root: &Path, id: &str) -> Places {
     }
 }
 
+/// Starts the installed Pi with the real sign-in inside a Sandboxed Task,
+/// and checks its RPC responses and saved session. Takes no arguments.
 #[tokio::test(flavor = "multi_thread")]
 async fn pi_answers_inside_a_sandboxed_pi_task() {
     if env::var_os("CONCIERGE_LIVE_PI").is_none() {
@@ -178,6 +184,7 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
     command.args(["--model", &model, "--thinking", "low"]);
     let mut child = command
         .envs(prepared.environment().iter().map(|(n, v)| (n, v)))
+        .env_remove("CFProcessPath")
         .current_dir(&scratch)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

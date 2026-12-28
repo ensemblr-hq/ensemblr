@@ -100,12 +100,17 @@ impl Pi {
     /// with the login shell's environment, without the AppImage runtime's
     /// variables, `extra` on top of it, and the wrapper's variables on top
     /// of both. Arguments added to it go to `pi`.
+    ///
+    /// `CFProcessPath` is removed: nextest sets it to a nonexistent bundle
+    /// path, which crashes Node in CoreFoundation when Pi sets its title.
     pub(crate) fn command_through(
         &self,
         wrapper: Option<&Wrapper>,
         extra: &[(OsString, OsString)],
     ) -> Command {
-        wrapped_command(&self.program, &self.environment, wrapper, extra)
+        let mut command = wrapped_command(&self.program, &self.environment, wrapper, extra);
+        command.env_remove("CFProcessPath");
+        command
     }
 
     /// The version `pi --version` reports, such as `1.3.0`.
@@ -164,16 +169,21 @@ mod tests {
 
     use super::{Pi, TESTED_VERSIONS, parse_version};
 
+    /// Checks that Pi gets neither AppImage variables nor a synthetic bundle path.
     #[test]
     fn pi_never_gets_the_appimage_runtimes_variables() {
         let pi = Pi {
             program: "/usr/bin/pi".into(),
-            environment: vec![("APPIMAGE".into(), "/a/C.AppImage".into())],
+            environment: vec![
+                ("APPIMAGE".into(), "/a/C.AppImage".into()),
+                ("CFProcessPath".into(), "/var/empty/test".into()),
+            ],
         };
 
         let command = pi.command_through(None, &[]);
 
         let envs: Vec<_> = command.as_std().get_envs().collect();
+        assert!(envs.contains(&("CFProcessPath".as_ref(), None)));
         for name in ensemblr_base::appimage::LEAKED {
             assert!(envs.contains(&(name.as_ref(), None)), "{name}");
         }
