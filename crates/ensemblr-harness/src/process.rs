@@ -463,18 +463,17 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// # Errors
 ///
-/// [`SessionError::Wait`] with unexpected EOF when the reply is lost after
-/// writing the request; delivery is uncertain. [`SessionError::Timeout`] after `timeout`.
+/// [`SessionError::Exited`] when whoever would send it is gone, as when the
+/// process's output ends, and [`SessionError::Timeout`] after `timeout`. A
+/// caller delivering a user's message passes the error through
+/// [`SessionError::after_write`].
 pub async fn await_reply<T>(
     answer: oneshot::Receiver<T>,
     timeout: Duration,
 ) -> Result<T, SessionError> {
     match time::timeout(timeout, answer).await {
         Ok(Ok(reply)) => Ok(reply),
-        Ok(Err(_)) => Err(SessionError::Wait(std::io::Error::new(
-            ErrorKind::UnexpectedEof,
-            "the agent exited before acknowledging the request",
-        ))),
+        Ok(Err(_)) => Err(SessionError::Exited),
         Err(_) => Err(SessionError::Timeout(timeout)),
     }
 }
@@ -513,7 +512,8 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::process::Command;
 
-    use super::{HarnessProcess, KEEP_BUFFER, Lines};
+    use super::{HarnessProcess, KEEP_BUFFER, Lines, await_reply};
+    use crate::SessionError;
 
     /// Long enough that only a hang runs into it, however busy the machine.
     const PATIENCE: Duration = Duration::from_secs(60);
@@ -725,18 +725,17 @@ mod tests {
         drop(release);
         assert!(ended, "the background sleep still runs");
     }
-}
 
-#[cfg(test)]
-mod delivery_tests {
-    /// A lost reply cannot establish that the written request was not delivered.
+    /// Only a written message's lost reply is uncertain; any other request's
+    /// is the process having exited.
     #[tokio::test]
-    async fn a_lost_reply_is_not_a_definitely_unsent_request() {
+    async fn a_lost_reply_is_an_exit_until_it_answers_a_written_message() {
         let (sender, answer) = tokio::sync::oneshot::channel::<()>();
         drop(sender);
-        assert!(
-            matches!(super::await_reply(answer, std::time::Duration::from_secs(1)).await,
-            Err(crate::SessionError::Wait(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof)
-        );
+        let lost = await_reply(answer, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(lost, SessionError::Exited), "{lost:?}");
+        assert!(matches!(lost.after_write(), SessionError::Unanswered));
     }
 }

@@ -334,7 +334,9 @@ impl Session for FakeSession {
         {
             let (sender, answer) = tokio::sync::oneshot::channel::<()>();
             drop(sender);
-            return ensemblr_harness::await_reply(answer, Duration::from_secs(1)).await;
+            return ensemblr_harness::await_reply(answer, Duration::from_secs(1))
+                .await
+                .map_err(SessionError::after_write);
         }
         if self.exit.is_some() || self.delivery_exited() {
             Err(SessionError::Exited)

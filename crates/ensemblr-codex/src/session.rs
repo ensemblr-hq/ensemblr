@@ -828,7 +828,9 @@ impl Session for CodexSession {
         let Some((id, message)) = self.translator.steer(text)? else {
             return self.send_user_message(text).await;
         };
-        self.send_request(id, &message, REQUEST_TIMEOUT)?.await?;
+        self.send_request(id, &message, REQUEST_TIMEOUT)?
+            .await
+            .map_err(SessionError::after_write)?;
         let replay = self.translator.replay(text);
         self.ready.push_back(replay);
         Ok(())

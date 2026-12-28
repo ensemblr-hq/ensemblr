@@ -567,7 +567,9 @@ impl Session for PiSession {
     async fn steer(&mut self, text: &str) -> Result<(), SessionError> {
         match self.translator.steer(text) {
             Some((id, command)) => {
-                self.send_request(id, &command, REQUEST_TIMEOUT)?.await?;
+                self.send_request(id, &command, REQUEST_TIMEOUT)?
+                    .await
+                    .map_err(SessionError::after_write)?;
                 self.translator.steered(text);
                 Ok(())
             }
@@ -681,7 +683,9 @@ mod tests {
     use std::path::Path;
 
     use ensemblr_base::{SessionId, ThinkingLevel};
-    use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
+    use ensemblr_harness::{
+        Backend, Session, SessionError, SessionStart, SpawnSettings, StartError,
+    };
     use serde_json::json;
 
     use super::{PiBackend, launch_home, session_not_found};
@@ -715,6 +719,7 @@ while IFS= read -r line; do
 	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
 	id=$(printf '%s' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 	kind=$(printf '%s' "$line" | sed -n 's/.*"type":"\([^"]*\)".*/\1/p')
+	[ -f "$(dirname "$0")/die" ] && exit 0
 	case "$kind" in
 	get_state) data="{\"model\":$model,\"thinkingLevel\":\"medium\"}" ;;
 	get_available_models) data="{\"models\":[$model,$luna,$sol]}" ;;
@@ -887,6 +892,36 @@ done
         let environment = fs::read_to_string(directory.path().join("env")).unwrap();
         assert_eq!(environment.trim(), "unset|set");
         session.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_steer_the_process_ended_before_answering_is_unanswered() {
+        for steer in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut session = fake_backend(directory.path())
+                .start(
+                    &SpawnSettings::new(directory.path()),
+                    SessionStart::New(id()),
+                )
+                .await
+                .unwrap();
+            session.steer("first").await.unwrap();
+            fs::write(directory.path().join("die"), "").unwrap();
+
+            let ended = if steer {
+                session.steer("more").await
+            } else {
+                session.set_model(Some("openai/luna")).await
+            };
+
+            assert!(
+                matches!(
+                    (steer, &ended),
+                    (true, Err(SessionError::Unanswered)) | (false, Err(SessionError::Exited))
+                ),
+                "{ended:?}"
+            );
+        }
     }
 
     #[tokio::test]
