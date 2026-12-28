@@ -215,7 +215,7 @@ impl Render for History {
                         )
                     })),
             )
-            .child(watch(&self.rail, cx))
+            .child(watch(&self.rail))
             .child(self.rail.clone())
     }
 }
@@ -252,6 +252,26 @@ fn history(
     cx.simulate_resize(size(px(width), px(640.)));
     cx.run_until_parked();
     (rail, offset, cx)
+}
+
+#[gpui::test]
+fn scrolling_within_one_prompts_answer_leaves_the_rail_alone(cx: &mut TestAppContext) {
+    let (rail, offset, cx) = history(30, 1200., cx);
+    let notified = Rc::new(Cell::new(0));
+    let seen = notified.clone();
+    let _watch = cx.update(|_, cx| cx.observe(&rail, move |_, _| seen.set(seen.get() + 1)));
+    let scroll = |row: f32, cx: &mut VisualTestContext| {
+        offset.set(row * ROW);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+
+    scroll(1., cx);
+    scroll(2., cx);
+    assert_eq!(notified.get(), 0, "the top row is under the same prompt");
+
+    scroll(4., cx);
+    assert_eq!(notified.get(), 1, "the next prompt is at the top");
 }
 
 #[gpui::test]

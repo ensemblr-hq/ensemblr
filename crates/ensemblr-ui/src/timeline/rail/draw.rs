@@ -5,16 +5,16 @@ use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Entity, FontWeight, Hsla,
+    AnchoredPositionMode, AnyElement, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, anchored, canvas, deferred, div, point, px,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 
+use super::Rail;
 use super::model::{
-    EDGE, PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, shows, slots, span, strength,
+    EDGE, PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, falloff, shows, slots, span, strength,
 };
-use super::{Drawn, Rail};
 use crate::theme::{self, Contrast};
 use crate::type_ramp::TypeRamp as _;
 
@@ -65,7 +65,7 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
     let Some((_, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
         return root.into_any_element();
     };
-    let at = current(&rail.prompts, rail.drawn.anchor);
+    let at = rail.drawn.at;
     let shown = span(count, at, slots(height));
     root.child(
         v_flex()
@@ -81,23 +81,24 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
 }
 
 /// A zero-size canvas, painted after the list, that redraws `rail` when
-/// its probe measured something other than what the rail last drew from:
+/// its probe moved the current prompt or its size from what the rail last
+/// drew from, and not for every row scrolled past: the frame that redraw
+/// costs ends the run of scrolled frames gpui-fast moves a layer for.
 /// the rail renders before the list lays out, so it would be a frame
 /// behind. The view the list is in puts it after the list, not the rail
 /// itself: that view draws again whenever the list moves, while gpui-fast
 /// draws the rail from the last frame until something it read changes,
 /// and the probe isn't an entity.
-pub fn watch(rail: &Entity<Rail>, cx: &App) -> impl IntoElement {
-    let drawn = rail.read(cx).drawn;
-    let probe = rail.read(cx).probe.clone();
+#[must_use]
+pub fn watch(rail: &Entity<Rail>) -> impl IntoElement {
     let this = rail.downgrade();
     canvas(
         move |_, _, cx| {
-            let now = Drawn {
-                anchor: probe.anchor(),
-                size: probe.size(),
-            };
-            if now != drawn {
+            let moved = this
+                .upgrade()
+                .map(|rail| rail.read(cx))
+                .is_some_and(|rail| rail.measured() != rail.drawn);
+            if moved {
                 cx.defer(move |cx| {
                     let _gone = this.update(cx, |_, cx| cx.notify());
                 });
