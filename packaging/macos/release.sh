@@ -196,6 +196,8 @@ check_minimum() {
 # Checks one unpacked app: every program in it is the architecture asked for
 # and needs no newer macOS than the minimum, and its signature holds. With a
 # Developer ID it also needs a ticket and Gatekeeper's yes.
+# Arguments: $1 is the app bundle, $2 is arm64 or x64. Prints the verified
+# architecture on success; returns zero or exits nonzero on any failed check.
 verify_app() {
     local app=$1 arch=$2 want program archs id expected_id executable
     case $arch in
@@ -211,7 +213,7 @@ verify_app() {
     Ensemblr.app)
         expected_id=dev.ensemblr.app
         executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
-        [ "$executable" = Ensemblr ] || fail "Squirrel would rename $app to $executable.app"
+        [ "$executable" = Ensemblr ] || fail "the bundle executable must be Ensemblr"
         ;;
     *) fail "unexpected app bundle $app" ;;
     esac
