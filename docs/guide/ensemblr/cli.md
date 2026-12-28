@@ -22,7 +22,7 @@ On a Mac, the command is inside the app bundle, at `/Applications/Ensemblr.app/C
 alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli
 ```
 
-Use an alias, not a symbolic link: run through a link, the command may not find the daemon to start it. `Contents/MacOS/ensemblr` starts the app, so replace an older link to it too.
+A symbolic link in a folder on your `PATH` works too: the command follows it to the file in the app. `Contents/MacOS/ensemblr` starts the app, though, so replace an older alias or link that points to it.
 
 `ensemblr --version` prints the version, the build's channel and who owns updates. `--help` works at every level and lists the subcommands and flags that command takes.
 
@@ -70,7 +70,7 @@ Every command connects to the daemon first, except `daemon stop` and `daemon log
 
 1. It works out the socket from the places (next section), or takes `--socket`.
 2. If a daemon answers, it uses it.
-3. If nothing is listening and you did not pass `--socket`, it starts the daemon and waits up to ten seconds for it to answer. It looks for `ensemblr-daemon` next to the `ensemblr` executable, then on `PATH`.
+3. If nothing is listening and you did not pass `--socket`, it starts the daemon and waits up to ten seconds for it to answer. It looks for `ensemblr-daemon` next to the `ensemblr` executable (next to the file, when you run it through a symbolic link), then on `PATH`.
    - On macOS, inside the app bundle, it starts the app's launchd agent, so the daemon belongs to the system and outlives the command.
    - On Linux, an installed Ensemblr starts its systemd user unit when there is one.
    - Otherwise it launches the daemon detached, with its standard streams closed. The daemon puts itself in its own session and keeps running after the command exits.

@@ -45,6 +45,7 @@ This release puts Concierge in the macOS Share menu, removes the move from 0.2 a
 - Setup no longer counts a Linear you never connected. Kaneo without an account reads **Not connected**, and the setup wizard offers to connect it.
 - A Setup or Archive script you set is labelled `settings.toml` instead of **Your override**, the automation log's heading lines up with its section, and **Developer mode** promises only the protocol version.
 - AFK refuses more `gh api` and `glab api` calls: the ones that close a pull request through its issue, review it or comment on its lines, queue or merge it, delete or rename its branch, or read a GraphQL query from a file. It also refuses `gh issue close` on a pull request's address.
+- On a Mac, the `ensemblr` command run through a symbolic link starts Ensemblr's daemon, and `ensemblr linear open` opens the app. Before, it could find neither.
 
 ## Both apps
 
