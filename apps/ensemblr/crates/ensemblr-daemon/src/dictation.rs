@@ -76,10 +76,9 @@ impl Dictations {
         if first.id == id { first } else { second }
     }
 
-    /// Where dictation stands with `selected` chosen.
-    pub(crate) fn status(&self, selected: SpeechModelId) -> DictationStatus {
+    /// Where dictation stands.
+    pub(crate) fn status(&self) -> DictationStatus {
         DictationStatus {
-            selected,
             models: SpeechModelId::ALL.map(|id| self.keeper(id).status()),
         }
     }
@@ -300,8 +299,7 @@ pub(crate) async fn handle(
     request: DictationRequest,
 ) -> Result<Response, Failure> {
     let dictations = &shared.dictation;
-    let selected = selected(shared);
-    dictations.unload_all_but(selected);
+    dictations.unload_all_but(selected(shared));
     match request {
         DictationRequest::Status => {}
         DictationRequest::Download { model } => dictations.keeper(model).start_download(),
@@ -320,7 +318,7 @@ pub(crate) async fn handle(
         }
     }
     Ok(Response::Dictation {
-        status: dictations.status(selected),
+        status: dictations.status(),
     })
 }
 
@@ -403,9 +401,9 @@ mod tests {
             .set_len(dictation.model().size)
             .unwrap();
 
-        let status = dictations.status(COHERE);
+        let status = dictations.status();
 
-        assert_eq!(status.selected().state, SpeechModel::Missing);
+        assert_eq!(status.of(COHERE).state, SpeechModel::Missing);
         assert_eq!(status.of(WHISPER).state, SpeechModel::Ready);
     }
 
@@ -415,13 +413,13 @@ mod tests {
         let dictations = Dictations::new(data.path());
         if Dictation::check_support().is_err() {
             assert!(matches!(
-                dictations.status(COHERE).selected().state,
+                dictations.status().of(COHERE).state,
                 SpeechModel::Unavailable { .. }
             ));
             return;
         }
         let cohere = dictations.keeper(COHERE);
-        let state = |id| dictations.status(COHERE).of(id).state;
+        let state = |id| dictations.status().of(id).state;
         put(&partial(cohere.dictation.model_path()), b"abc");
         assert_eq!(state(COHERE), SpeechModel::Partial { downloaded: 3 });
         assert_eq!(state(WHISPER), SpeechModel::Missing);

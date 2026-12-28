@@ -93,12 +93,11 @@ pub(super) fn install(cx: &mut App) {
     });
 }
 
-/// The daemon's status with Cohere selected, its model at `cohere` and
-/// Whisper's at `whisper`.
+/// The daemon's status with Cohere's model at `cohere` and Whisper's at
+/// `whisper`.
 fn both(cohere: SpeechModel, whisper: SpeechModel) -> DictationStatus {
     let states = [cohere, whisper];
     DictationStatus {
-        selected: SpeechModelId::default(),
         models: std::array::from_fn(|index| {
             let id = SpeechModelId::ALL[index];
             ModelStatus {
@@ -110,7 +109,8 @@ fn both(cohere: SpeechModel, whisper: SpeechModel) -> DictationStatus {
     }
 }
 
-/// The status with the selected model at `model` and Whisper's missing.
+/// The status with Cohere's model, the default, at `model` and Whisper's
+/// missing.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "every caller hands it on as the daemon's Option"
@@ -176,7 +176,7 @@ fn confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 fn downloading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     composer(
         "",
-        || Phase::Downloading,
+        || Phase::Downloading { answered: true },
         SpeechModel::Downloading { downloaded: THIRD },
         chrome,
         window,

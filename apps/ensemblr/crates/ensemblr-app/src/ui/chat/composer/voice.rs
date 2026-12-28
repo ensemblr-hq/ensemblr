@@ -45,7 +45,7 @@ fn voice_of(model: &DictationModel) -> Voice {
         Phase::Confirming => Voice::Confirming {
             size: model.progress().1,
         },
-        Phase::Downloading => {
+        Phase::Downloading { .. } => {
             let (downloaded, total) = model.progress();
             Voice::Downloading {
                 downloaded,

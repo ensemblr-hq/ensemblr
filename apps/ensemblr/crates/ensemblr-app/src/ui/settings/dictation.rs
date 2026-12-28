@@ -14,7 +14,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, Window, div};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::progress::Progress;
-use gpui_component::{ActiveTheme as _, IconName, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, v_flex};
 
 use super::row::form::Form;
 use crate::model::dictation::Trouble;
@@ -53,12 +53,13 @@ pub(super) fn group(
 
 /// A row per model, or, where dictation can't run here, one row saying why.
 fn model_rows(dictation: &Entity<DictationModel>, cx: &App) -> Vec<AnyElement> {
+    let selected = dictation.read(cx).speech_model();
     let unavailable =
         dictation
             .read(cx)
             .status()
-            .and_then(|status| match status.selected().state {
-                SpeechModel::Unavailable { why } => Some((status.selected, why)),
+            .and_then(|status| match status.of(selected).state {
+                SpeechModel::Unavailable { why } => Some((selected, why)),
                 _ => None,
             });
     match unavailable {
@@ -92,7 +93,12 @@ fn model_row(model: SpeechModelId, dictation: &Entity<DictationModel>, cx: &App)
             button: None,
             below: None,
         },
-        Some(status) => shown(status.of(model), model == status.selected, dictation, cx),
+        Some(status) => shown(
+            status.of(model),
+            model == dictation.read(cx).speech_model(),
+            dictation,
+            cx,
+        ),
     };
     let control = div().flex_none().children(shown.button).into_any_element();
     let below = v_flex()
@@ -181,7 +187,7 @@ fn shown(
         },
         SpeechModel::Ready => Shown {
             state: words::ready(size),
-            button: Some(remove(model, dictation)),
+            button: Some(remove(model, dictation).disabled(dictation.read(cx).is_using(model))),
             below: None,
         },
     }

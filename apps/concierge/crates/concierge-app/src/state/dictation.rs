@@ -504,14 +504,14 @@ impl DictationModel {
         }
     }
 
-    /// Does again what failed: downloads again, replacing an unreadable
-    /// model, or records again. After another model was picked, starts over
-    /// on that one. `cx` runs the work.
+    /// Does again what failed: downloads again, or records again. An
+    /// unreadable model is replaced even after another one was picked; every
+    /// other retry then starts over on the picked one. `cx` runs the work.
     pub(crate) fn retry(&mut self, cx: &mut Context<'_, Self>) {
         let Phase::Failed { recovery, step, .. } = self.hold.phase else {
             return;
         };
-        if self.chosen != self.dictation.model().id {
+        if recovery != Recovery::Redownload && self.chosen != self.dictation.model().id {
             self.begin(cx);
             return;
         }

@@ -23,11 +23,10 @@ const SIZE: u64 = 81_781_811;
 const COHERE: SpeechModelId = SpeechModelId::CohereTranscribe2Nano;
 const WHISPER: SpeechModelId = SpeechModelId::WhisperBaseEn;
 
-/// The daemon's status with `selected` chosen, Cohere's model at `cohere`
-/// and Whisper's at `whisper`.
-fn both(selected: SpeechModelId, cohere: SpeechModel, whisper: SpeechModel) -> DictationStatus {
+/// The daemon's status with Cohere's model at `cohere` and Whisper's at
+/// `whisper`.
+fn both(cohere: SpeechModel, whisper: SpeechModel) -> DictationStatus {
     DictationStatus {
-        selected,
         models: [
             ModelStatus {
                 id: COHERE,
@@ -43,13 +42,14 @@ fn both(selected: SpeechModelId, cohere: SpeechModel, whisper: SpeechModel) -> D
     }
 }
 
-/// The status with the selected model at `model` and the other missing.
+/// The status with Cohere's model, the default, at `model` and the other
+/// missing.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "every caller hands it on as the daemon's Option"
 )]
 fn status(model: SpeechModel) -> Option<DictationStatus> {
-    Some(both(COHERE, model, SpeechModel::Missing))
+    Some(both(model, SpeechModel::Missing))
 }
 
 /// Dictation with no daemon, the daemon having said `model`.
@@ -58,6 +58,28 @@ fn dictation(model: SpeechModel, cx: &mut TestAppContext) -> Entity<DictationMod
     let dictation = cx.update(|cx| offline(&app, cx));
     dictation.update(cx, |d, cx| d.stage(Phase::Idle, None, status(model), cx));
     dictation
+}
+
+/// The preferences with `model` as the speech model.
+fn preferring(model: SpeechModelId) -> Preferences {
+    Preferences {
+        speech_model: model,
+        ..Preferences::default()
+    }
+}
+
+/// Has the app under `dictation` prefer `model`.
+fn select(dictation: &Entity<DictationModel>, model: SpeechModelId, cx: &mut TestAppContext) {
+    let app = dictation.read_with(cx, |d, _| d.app.clone());
+    app.update(cx, |app, cx| app.take_config(preferring(model), cx));
+}
+
+/// A recording at rest, which opens no microphone.
+fn still() -> Phase {
+    Phase::Recording(Take::Still {
+        level: 0.0,
+        elapsed: Duration::ZERO,
+    })
 }
 
 /// Two composers' ids.
@@ -105,7 +127,7 @@ fn a_download_running_in_settings_is_joined_not_asked_about(cx: &mut TestAppCont
     dictation.update(cx, |d, cx| d.toggle(one, cx));
 
     dictation.read_with(cx, |d, _| {
-        assert!(matches!(d.phase(), Phase::Downloading));
+        assert!(matches!(d.phase(), Phase::Downloading { .. }));
         assert_eq!(d.progress(), (40, SIZE));
     });
 }
@@ -152,7 +174,6 @@ fn a_failed_download_offers_to_try_it_again(cx: &mut TestAppContext) {
     dictation.update(cx, |d, cx| {
         d.received(
             both(
-                COHERE,
                 SpeechModel::Failed {
                     problem: DictationProblem::Network,
                     downloaded: 40,
@@ -247,7 +268,7 @@ fn the_first_press_asks_for_cohere_though_whisper_is_downloaded(cx: &mut TestApp
     let dictation = dictation(SpeechModel::Missing, cx);
     let (one, _) = composers(cx);
     dictation.update(cx, |d, cx| {
-        let status = both(COHERE, SpeechModel::Missing, SpeechModel::Ready);
+        let status = both(SpeechModel::Missing, SpeechModel::Ready);
         d.stage(Phase::Idle, None, Some(status), cx);
         d.toggle(one, cx);
     });
@@ -262,10 +283,10 @@ fn the_other_model_arriving_does_not_start_the_recording(cx: &mut TestAppContext
     let (dictation, _) = waiting_on_cohere(cx);
     dictation.update(cx, |d, cx| {
         let cohere = SpeechModel::Downloading { downloaded: 41 };
-        d.received(both(COHERE, cohere, SpeechModel::Ready), cx);
+        d.received(both(cohere, SpeechModel::Ready), cx);
     });
     dictation.read_with(cx, |d, _| {
-        assert!(matches!(d.phase(), Phase::Downloading));
+        assert!(matches!(d.phase(), Phase::Downloading { .. }));
         assert_eq!(d.progress(), (41, SIZE));
     });
 }
@@ -273,13 +294,14 @@ fn the_other_model_arriving_does_not_start_the_recording(cx: &mut TestAppContext
 #[gpui::test]
 fn switching_models_while_waiting_keeps_the_dictation_on_its_own(cx: &mut TestAppContext) {
     let (dictation, _) = waiting_on_cohere(cx);
+    select(&dictation, WHISPER, cx);
     dictation.update(cx, |d, cx| {
         let cohere = SpeechModel::Downloading { downloaded: 41 };
-        d.received(both(WHISPER, cohere, SpeechModel::Ready), cx);
-        assert!(matches!(d.phase(), Phase::Downloading));
+        d.received(both(cohere, SpeechModel::Ready), cx);
+        assert!(matches!(d.phase(), Phase::Downloading { .. }));
         assert_eq!(d.progress(), (41, SIZE), "Cohere's, not the selected one");
 
-        d.received(both(WHISPER, SpeechModel::Ready, SpeechModel::Missing), cx);
+        d.received(both(SpeechModel::Ready, SpeechModel::Missing), cx);
         assert!(matches!(d.phase(), Phase::Starting));
     });
 }
@@ -288,23 +310,36 @@ fn switching_models_while_waiting_keeps_the_dictation_on_its_own(cx: &mut TestAp
 fn switching_models_closes_the_question_about_the_other_one(cx: &mut TestAppContext) {
     let dictation = dictation(SpeechModel::Missing, cx);
     let (one, _) = composers(cx);
-    dictation.update(cx, |d, cx| {
-        d.toggle(one, cx);
-        let status = both(WHISPER, SpeechModel::Missing, SpeechModel::Ready);
-        d.received(status, cx);
-    });
+    dictation.update(cx, |d, cx| d.toggle(one, cx));
+    select(&dictation, WHISPER, cx);
     dictation.read_with(cx, |d, _| assert!(matches!(d.phase(), Phase::Idle)));
 }
 
 #[gpui::test]
-fn downloading_the_other_model_leaves_the_question_alone(cx: &mut TestAppContext) {
+fn a_download_from_settings_leaves_the_question_alone(cx: &mut TestAppContext) {
     let dictation = dictation(SpeechModel::Missing, cx);
     let (one, _) = composers(cx);
     dictation.update(cx, |d, cx| {
         d.toggle(one, cx);
         d.download_model(WHISPER, cx);
+        d.download_model(COHERE, cx);
     });
     dictation.read_with(cx, |d, _| assert!(matches!(d.phase(), Phase::Confirming)));
+}
+
+#[gpui::test]
+fn a_model_is_in_use_from_the_microphone_to_the_words(cx: &mut TestAppContext) {
+    let dictation = dictation(SpeechModel::Ready, cx);
+    let (one, _) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        for phase in [Phase::Starting, still(), Phase::Transcribing] {
+            d.stage(phase, Some(one), status(SpeechModel::Ready), cx);
+            assert!(d.is_using(COHERE));
+            assert!(!d.is_using(WHISPER));
+        }
+        d.stage(Phase::Confirming, Some(one), status(SpeechModel::Ready), cx);
+        assert!(!d.is_using(COHERE));
+    });
 }
 
 /// A daemon that takes the app's subscription and answers each dictation
@@ -361,38 +396,14 @@ fn held(dictation: &Entity<DictationModel>, cx: &mut TestAppContext) -> Option<D
 }
 
 #[gpui::test]
-fn a_change_of_setting_asks_the_daemon_again_and_the_composer_follows(cx: &mut TestAppContext) {
-    let whisper_selected = Arc::new(AtomicBool::new(false));
-    let selected = Arc::clone(&whisper_selected);
-    let fake = daemon(move |_| {
-        let selected = if selected.load(Ordering::SeqCst) {
-            WHISPER
-        } else {
-            COHERE
-        };
-        answered(both(selected, SpeechModel::Ready, SpeechModel::Missing))
-    });
-    let (_runtime, app, dictation) = connected(&fake, cx);
+fn a_change_of_setting_asks_the_daemon_again(cx: &mut TestAppContext) {
+    let fake = daemon(|_| answered(both(SpeechModel::Ready, SpeechModel::Missing)));
+    let (_runtime, _app, dictation) = connected(&fake, cx);
     wait_until(cx, |cx| held(&dictation, cx).is_some());
 
-    whisper_selected.store(true, Ordering::SeqCst);
-    app.update(cx, |app, cx| {
-        let preferences = Preferences {
-            speech_model: WHISPER,
-            ..Preferences::default()
-        };
-        app.take_config(preferences, cx);
-    });
+    select(&dictation, WHISPER, cx);
 
-    wait_until(cx, |cx| {
-        held(&dictation, cx).is_some_and(|status| status.selected == WHISPER)
-    });
-    let (one, _) = composers(cx);
-    dictation.update(cx, |d, cx| d.toggle(one, cx));
-    dictation.read_with(cx, |d, _| {
-        assert!(matches!(d.phase(), Phase::Confirming), "Whisper is missing");
-        assert_eq!(d.progress(), (0, SIZE / 2), "the question names Whisper's");
-    });
+    wait_until(cx, |_| sent(&fake, "status").len() > 1);
 }
 
 #[gpui::test]
@@ -400,20 +411,18 @@ fn a_recording_keeps_the_model_it_began_on(cx: &mut TestAppContext) {
     let fake = daemon(|request| match request["dictation"].as_str() {
         Some("prepare") => done(),
         Some("transcribe") => json!({"ok": {"type": "transcribed", "text": "hello"}}),
-        _ => answered(both(COHERE, SpeechModel::Ready, SpeechModel::Missing)),
+        _ => answered(both(SpeechModel::Ready, SpeechModel::Missing)),
     });
     let (_runtime, _app, dictation) = connected(&fake, cx);
     wait_until(cx, |cx| held(&dictation, cx).is_some());
     let (one, _) = composers(cx);
 
     dictation.update(cx, |d, cx| {
-        let take = Take::Still {
-            level: 0.0,
-            elapsed: Duration::ZERO,
-        };
-        let status = both(COHERE, SpeechModel::Ready, SpeechModel::Missing);
-        d.stage(Phase::Recording(take), Some(one), Some(status), cx);
-        d.received(both(WHISPER, SpeechModel::Ready, SpeechModel::Missing), cx);
+        let status = both(SpeechModel::Ready, SpeechModel::Missing);
+        d.stage(still(), Some(one), Some(status), cx);
+    });
+    select(&dictation, WHISPER, cx);
+    dictation.update(cx, |d, cx| {
         d.prepare(cx);
         d.toggle(one, cx);
     });
@@ -433,19 +442,18 @@ fn failed_after_a_switch(
     cx: &mut TestAppContext,
 ) -> (FakeDaemon, tokio::runtime::Runtime, Entity<DictationModel>) {
     let fake = daemon(|_| {
-        answered(both(
-            WHISPER,
-            SpeechModel::Downloading { downloaded: 1 },
-            SpeechModel::Ready,
-        ))
+        let downloading = SpeechModel::Downloading { downloaded: 1 };
+        answered(both(downloading, SpeechModel::Ready))
     });
     let (runtime, _app, dictation) = connected(&fake, cx);
     wait_until(cx, |cx| held(&dictation, cx).is_some());
     let (one, _) = composers(cx);
     dictation.update(cx, |d, cx| {
-        let before = both(COHERE, SpeechModel::Ready, SpeechModel::Ready);
+        let before = both(SpeechModel::Ready, SpeechModel::Ready);
         d.stage(Phase::Transcribing, Some(one), Some(before), cx);
-        d.received(both(WHISPER, SpeechModel::Ready, SpeechModel::Ready), cx);
+    });
+    select(&dictation, WHISPER, cx);
+    dictation.update(cx, |d, cx| {
         let refused = ClientError::Daemon(Failure::Dictation { problem });
         d.transcribed(Some(Err(refused)), cx);
     });
@@ -482,50 +490,36 @@ fn trying_a_download_again_is_of_the_model_that_failed(cx: &mut TestAppContext) 
     assert_eq!(sent(&fake, "download")[0]["model"], COHERE.word());
 }
 
-/// A fake daemon that answers its first status request with `stale` once the
-/// test lets it go, and every later one with `current`, at once. `asked`
-/// counts them as the answers start.
-fn daemon_holding_the_first_status(
-    stale: DictationStatus,
-    current: DictationStatus,
-) -> (FakeDaemon, std::sync::mpsc::Sender<()>, Arc<AtomicUsize>) {
-    let (release, held) = gate();
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = Arc::clone(&asked);
-    let fake = daemon(move |request| {
-        if request["dictation"] == "status" && count.fetch_add(1, Ordering::SeqCst) == 0 {
-            held();
+#[gpui::test]
+fn a_request_waits_for_the_one_before_it_to_be_answered(cx: &mut TestAppContext) {
+    let stale = both(SpeechModel::Missing, SpeechModel::Missing);
+    let current = both(SpeechModel::Ready, SpeechModel::Missing);
+    let (release, held_status) = gate();
+    let answers = AtomicUsize::new(0);
+    let fake = daemon(move |_| {
+        if answers.fetch_add(1, Ordering::SeqCst) == 0 {
+            held_status();
             answered(stale)
         } else {
             answered(current)
         }
     });
-    (fake, release, asked)
-}
-
-#[gpui::test]
-fn an_answer_to_an_older_request_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
-    let stale = both(COHERE, SpeechModel::Missing, SpeechModel::Missing);
-    let current = both(COHERE, SpeechModel::Ready, SpeechModel::Missing);
-    let (fake, release, asked) = daemon_holding_the_first_status(stale, current);
     let (_runtime, _app, dictation) = connected(&fake, cx);
-    wait_until(cx, |_| asked.load(Ordering::SeqCst) == 1);
+    wait_until(cx, |_| !sent(&fake, "status").is_empty());
+
     dictation.update(cx, DictationModel::refresh);
+    cx.run_until_parked();
+    assert_eq!(sent(&fake, "status").len(), 1);
+    drop(release);
+
     wait_until(cx, |cx| held(&dictation, cx) == Some(current));
-
-    release.send(()).expect("the daemon waits");
-    wait_until(cx, |cx| {
-        held(&dictation, cx) != Some(current) || sent(&fake, "status").len() > 2
-    });
-
-    assert_eq!(held(&dictation, cx), Some(current));
 }
 
 #[gpui::test]
 fn an_answer_from_before_the_download_does_not_end_the_wait_for_it(cx: &mut TestAppContext) {
-    let stale = both(COHERE, SpeechModel::Missing, SpeechModel::Missing);
+    let stale = both(SpeechModel::Missing, SpeechModel::Missing);
     let downloading = SpeechModel::Downloading { downloaded: 1 };
-    let current = both(COHERE, downloading, SpeechModel::Missing);
+    let current = both(downloading, SpeechModel::Missing);
     let (release_download, held_download) = gate();
     let (release_status, held_status) = gate();
     let fake = daemon(move |request| {
@@ -541,17 +535,205 @@ fn an_answer_from_before_the_download_does_not_end_the_wait_for_it(cx: &mut Test
     wait_until(cx, |_| !sent(&fake, "status").is_empty());
     let (one, _) = composers(cx);
     dictation.update(cx, |d, cx| {
-        let seen = both(COHERE, SpeechModel::Missing, SpeechModel::Ready);
+        let seen = both(SpeechModel::Missing, SpeechModel::Ready);
         d.stage(Phase::Confirming, Some(one), Some(seen), cx);
         d.download(cx);
     });
 
     release_status.send(()).expect("the daemon waits");
     wait_until(cx, |cx| {
-        sent(&fake, "status").len() > 1
-            || dictation.read_with(cx, |d, _| !matches!(d.phase(), Phase::Downloading))
+        !sent(&fake, "download").is_empty()
+            || dictation.read_with(cx, |d, _| !matches!(d.phase(), Phase::Downloading { .. }))
     });
 
-    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Downloading)));
-    drop((release_download, release_status));
+    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Downloading { .. })));
+    drop(release_download);
+}
+
+#[gpui::test]
+fn a_download_asked_for_by_a_closed_composer_still_ends_for_the_next(cx: &mut TestAppContext) {
+    let (release, held_download) = gate();
+    let fake = daemon(move |request| {
+        if request["dictation"] == "download" {
+            held_download();
+            let failed = SpeechModel::Failed {
+                problem: DictationProblem::Network,
+                downloaded: 0,
+            };
+            answered(both(failed, SpeechModel::Missing))
+        } else {
+            answered(both(SpeechModel::Missing, SpeechModel::Missing))
+        }
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    wait_until(cx, |cx| held(&dictation, cx).is_some());
+    let (one, two) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        d.toggle(one, cx);
+        d.download(cx);
+        d.release(one, cx);
+        d.toggle(two, cx);
+    });
+
+    drop(release);
+
+    wait_until(cx, |cx| {
+        dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Failed { .. }))
+    });
+}
+
+#[gpui::test]
+fn a_composer_that_closes_before_the_first_status_leaves_the_microphone_off(
+    cx: &mut TestAppContext,
+) {
+    let (release, held_status) = gate();
+    let marker = SpeechModel::Partial { downloaded: 3 };
+    let answers = AtomicUsize::new(0);
+    let fake = daemon(move |_| {
+        held_status();
+        let whisper = if answers.fetch_add(1, Ordering::SeqCst) < 2 {
+            SpeechModel::Missing
+        } else {
+            marker
+        };
+        answered(both(SpeechModel::Ready, whisper))
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    let (one, _) = composers(cx);
+
+    dictation.update(cx, |d, cx| {
+        d.toggle(one, cx);
+        d.release(one, cx);
+        d.refresh(cx);
+    });
+    drop(release);
+    wait_until(cx, |cx| {
+        held(&dictation, cx).is_some_and(|status| status.of(WHISPER).state == marker)
+    });
+
+    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Idle)));
+}
+
+#[gpui::test]
+fn downloading_again_neither_records_nor_gives_up_on_a_refresh(cx: &mut TestAppContext) {
+    let (release_remove, held_remove) = gate();
+    let (release_download, held_download) = gate();
+    let downloading = SpeechModel::Downloading { downloaded: 1 };
+    let fake = daemon(move |request| match request["dictation"].as_str() {
+        Some("remove") => {
+            held_remove();
+            answered(both(SpeechModel::Missing, SpeechModel::Missing))
+        }
+        Some("download") => {
+            held_download();
+            answered(both(downloading, SpeechModel::Missing))
+        }
+        _ => answered(both(SpeechModel::Ready, SpeechModel::Missing)),
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    wait_until(cx, |cx| held(&dictation, cx).is_some());
+    let (one, _) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        let ready = both(SpeechModel::Ready, SpeechModel::Missing);
+        d.stage(Phase::Transcribing, Some(one), Some(ready), cx);
+        let problem = DictationProblem::ModelUnreadable;
+        d.transcribed(
+            Some(Err(ClientError::Daemon(Failure::Dictation { problem }))),
+            cx,
+        );
+        d.retry(cx);
+    });
+
+    dictation.update(cx, |d, cx| {
+        d.received(both(SpeechModel::Ready, SpeechModel::Missing), cx);
+        assert!(
+            matches!(d.phase(), Phase::Downloading { .. }),
+            "before the removal"
+        );
+    });
+    release_remove.send(()).expect("the daemon waits");
+    wait_until(cx, |_| !sent(&fake, "download").is_empty());
+    dictation.update(cx, |d, cx| {
+        d.received(both(SpeechModel::Missing, SpeechModel::Missing), cx);
+        assert!(
+            matches!(d.phase(), Phase::Downloading { .. }),
+            "before the download"
+        );
+    });
+    release_download.send(()).expect("the daemon waits");
+    wait_until(cx, |cx| {
+        held(&dictation, cx).is_some_and(|status| status.of(COHERE).state == downloading)
+    });
+
+    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Downloading { .. })));
+}
+
+#[gpui::test]
+fn a_download_from_settings_does_not_fail_the_one_the_composer_confirms(cx: &mut TestAppContext) {
+    let (release_whisper, held_whisper) = gate();
+    let (release_cohere, held_cohere) = gate();
+    let downloading = SpeechModel::Downloading { downloaded: 1 };
+    let cohere_asked = Arc::new(AtomicBool::new(false));
+    let asked = Arc::clone(&cohere_asked);
+    let fake = daemon(move |request| {
+        let both_running = || both(downloading, downloading);
+        match request["dictation"].as_str() {
+            Some("download") if request["model"] == WHISPER.word() => {
+                held_whisper();
+                answered(both(SpeechModel::Missing, downloading))
+            }
+            Some("download") => {
+                held_cohere();
+                asked.store(true, Ordering::SeqCst);
+                answered(both_running())
+            }
+            _ if asked.load(Ordering::SeqCst) => answered(both_running()),
+            _ => answered(both(SpeechModel::Missing, SpeechModel::Missing)),
+        }
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    wait_until(cx, |cx| held(&dictation, cx).is_some());
+    let (one, _) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        d.download_model(WHISPER, cx);
+        d.toggle(one, cx);
+        d.download(cx);
+    });
+
+    release_whisper.send(()).expect("the daemon waits");
+    wait_until(cx, |cx| {
+        dictation.read_with(cx, |d, _| !matches!(d.phase(), Phase::Downloading { .. }))
+            || held(&dictation, cx).is_some_and(|status| status.of(WHISPER).state == downloading)
+    });
+    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Downloading { .. })));
+    release_cohere.send(()).expect("the daemon waits");
+    wait_until(cx, |cx| {
+        held(&dictation, cx).is_some_and(|status| status.of(COHERE).state == downloading)
+    });
+
+    assert!(dictation.read_with(cx, |d, _| matches!(d.phase(), Phase::Downloading { .. })));
+}
+
+#[gpui::test]
+fn a_press_after_a_change_of_setting_uses_the_new_model_at_once(cx: &mut TestAppContext) {
+    let (release, held_status) = gate();
+    let answers = AtomicUsize::new(0);
+    let fake = daemon(move |_| {
+        if answers.fetch_add(1, Ordering::SeqCst) > 0 {
+            held_status();
+        }
+        answered(both(SpeechModel::Ready, SpeechModel::Missing))
+    });
+    let (_runtime, _app, dictation) = connected(&fake, cx);
+    wait_until(cx, |cx| held(&dictation, cx).is_some());
+    let (one, _) = composers(cx);
+
+    select(&dictation, WHISPER, cx);
+    dictation.update(cx, |d, cx| d.toggle(one, cx));
+
+    dictation.read_with(cx, |d, _| {
+        assert!(matches!(d.phase(), Phase::Confirming), "Whisper is missing");
+        assert_eq!(d.progress(), (0, SIZE / 2), "the question names Whisper's");
+    });
+    drop(release);
 }

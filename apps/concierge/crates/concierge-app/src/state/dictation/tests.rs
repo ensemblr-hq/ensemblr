@@ -503,3 +503,29 @@ fn trying_again_after_a_new_pick_starts_over_on_it(cx: &mut TestAppContext) {
     let whisper = Model::of(SpeechModelId::WhisperBaseEn);
     assert_eq!(size(&dictation, cx), whisper.size);
 }
+
+#[gpui::test]
+fn downloading_again_after_a_new_pick_replaces_the_file_that_failed(cx: &mut TestAppContext) {
+    let (dictation, models) = missing_model(cx);
+    put_model(models.path(), SpeechModelId::CohereTranscribe2Nano);
+    let owner = composer(cx);
+    stage(&dictation, Phase::Transcribing, owner, cx);
+    dictation.update(cx, |dictation, cx| {
+        dictation.pick(SpeechModelId::WhisperBaseEn, cx);
+        let unreadable = DictationError::ModelUnreadable {
+            path: "/m.gguf".into(),
+        };
+        dictation.fail(&unreadable, Step::Record, cx);
+    });
+
+    dictation.update(cx, DictationModel::retry);
+
+    let progress = download(&dictation, cx).expect("downloads, rather than records");
+    let cohere = Model::of(SpeechModelId::CohereTranscribe2Nano);
+    assert_eq!(size(&dictation, cx), cohere.size);
+    // Cancelled before the old file is gone, so nothing reaches the network.
+    dictation.update(cx, |dictation, cx| dictation.cancel(owner, cx));
+    assert!(progress.cancelled.load(Ordering::Relaxed));
+    cx.run_until_parked();
+    assert!(!models.path().join(cohere.file_name).exists());
+}

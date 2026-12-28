@@ -57,9 +57,6 @@ pub enum DictationRequest {
 /// Where dictation stands on this Machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictationStatus {
-    /// The model `app.dictation.speechModel` names, which a new dictation
-    /// begins on.
-    pub selected: SpeechModelId,
     /// Every model, in [`SpeechModelId::ALL`]'s order.
     pub models: [ModelStatus; SpeechModelId::ALL.len()],
 }
@@ -70,12 +67,6 @@ impl DictationStatus {
     pub fn of(&self, model: SpeechModelId) -> ModelStatus {
         let [first, second] = self.models;
         if first.id == model { first } else { second }
-    }
-
-    /// Where the selected model stands.
-    #[must_use]
-    pub fn selected(&self) -> ModelStatus {
-        self.of(self.selected)
     }
 }
 
@@ -221,7 +212,6 @@ mod tests {
         );
         let status = Response::Dictation {
             status: DictationStatus {
-                selected: SpeechModelId::CohereTranscribe2Nano,
                 models: [
                     ModelStatus {
                         id: SpeechModelId::CohereTranscribe2Nano,
@@ -243,7 +233,6 @@ mod tests {
         assert_eq!(
             written,
             json!({ "type": "dictation", "status": {
-                "selected": "cohere-transcribe-2-nano",
                 "models": [
                     { "id": "cohere-transcribe-2-nano", "state": "failed",
                       "problem": "network", "downloaded": 12, "size": 81 },

@@ -24,9 +24,7 @@ const RECORD: Duration = Duration::from_secs(5);
 /// gives up on audio that stopped flowing.
 const RECORD_GRACE: Duration = Duration::from_secs(10);
 
-/// How long a test waits for another test's download of the model.
-const DOWNLOAD_WAIT: Duration = Duration::from_mins(15);
-
+/// Whether the live test is asked for; says how to ask when it isn't.
 fn enabled() -> bool {
     let enabled = std::env::var("CONCIERGE_LIVE_DICTATION").is_ok_and(|value| value == "1");
     if !enabled {
@@ -55,43 +53,30 @@ fn ready() -> Dictation {
     dictation
 }
 
-/// Downloads the model. nextest runs each test in a process of its own, so
-/// on a first run both tests start the download; the one that finds it
-/// running waits for it, then checks what it left.
+/// Downloads `dictation`'s model, saying each tenth that arrives.
+///
+/// # Errors
+///
+/// What the download fails with, one already running elsewhere included.
 fn download(dictation: &Dictation) -> Result<(), DictationError> {
     eprintln!("downloading {}", dictation.model_path().display());
-    let deadline = Instant::now() + DOWNLOAD_WAIT;
     let mut shown = 0;
-    loop {
-        let downloaded = dictation.download_model(|have, total| {
-            let percent = have * 100 / total.max(1);
-            if percent >= shown + 10 {
-                shown = percent;
-                eprintln!("  {percent}%");
-            }
-            ControlFlow::Continue(())
-        });
-        match downloaded {
-            Err(DictationError::AlreadyDownloading) if Instant::now() < deadline => {
-                thread::sleep(Duration::from_secs(1));
-            }
-            other => return other,
+    dictation.download_model(|have, total| {
+        let percent = have * 100 / total.max(1);
+        if percent >= shown + 10 {
+            shown = percent;
+            eprintln!("  {percent}%");
         }
-    }
+        ControlFlow::Continue(())
+    })
 }
 
+/// Downloads and loads the pinned model, then records from the real
+/// microphone and transcribes it: one test, so no second one waits on the
+/// first one's download. A capture that failed says why when it finishes, so
+/// the recording is finished before its length is checked.
 #[test]
-fn the_pinned_model_downloads_and_loads() {
-    if enabled() {
-        ready();
-    }
-}
-
-/// Records from the real microphone and transcribes it. A capture that failed
-/// says why when it finishes, so the recording is finished before its length
-/// is checked.
-#[test]
-fn records_the_microphone_and_transcribes_it_on_this_machine() {
+fn the_pinned_model_downloads_and_transcribes_the_microphone() {
     if !enabled() {
         return;
     }
