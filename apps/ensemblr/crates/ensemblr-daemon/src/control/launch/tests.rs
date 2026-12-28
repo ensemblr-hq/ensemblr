@@ -364,3 +364,21 @@ async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
     assert!(decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
     shared.close();
 }
+
+/// Pi planning stops when either launch file disappears, without recreating it.
+#[tokio::test]
+async fn pi_planning_requires_both_launch_files() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let caller = caller(HarnessId::Pi, Lineage::ROOT);
+    let settings = decorate(
+        &shared,
+        workspace(),
+        Some(caller),
+        SpawnSettings::new(top.path()),
+    );
+    assert!(super::stage::pi_ready(&shared, caller.session));
+    std::fs::remove_file(&settings.extensions[0]).unwrap();
+    assert!(!super::stage::pi_ready(&shared, caller.session));
+    shared.close();
+}

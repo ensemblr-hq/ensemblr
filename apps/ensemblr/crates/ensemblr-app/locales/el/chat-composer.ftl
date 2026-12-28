@@ -98,6 +98,7 @@ chat-composer-picture-unkept = Δεν ήταν δυνατή η διατήρησ�
 chat-composer-switching = Δεν μπορείτε να επισυνάψετε κάτι όσο ο χώρος εργασίας αλλάζει περιβάλλον. Δοκιμάστε ξανά όταν τελειώσει.
 
 # A message refused because the Workspace blocks follow-ups.
+chat-composer-queued-gone = Αυτό το μήνυμα δεν βρίσκεται πλέον στην ουρά. Το πρόχειρό σας παραμένει αμετάβλητο.
 chat-composer-blocked = Εκτελείται ένας γύρος και τα συμπληρώματα περιμένουν να τελειώσει. Στείλτε ξανά τότε ή χρησιμοποιήστε την Άμεση αποστολή.
 
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.

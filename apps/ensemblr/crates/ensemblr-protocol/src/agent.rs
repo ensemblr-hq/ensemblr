@@ -391,6 +391,12 @@ pub enum AgentUpdate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "problem", rename_all = "snake_case")]
 pub enum AgentFailure {
+    /// The Harness has not connected to Ensemblr's plan submission tool.
+    #[error("Session {session} cannot plan because its Ensemblr plan tool is disconnected")]
+    PlanToolDisconnected {
+        /// The Session.
+        session: SessionId,
+    },
     /// A plan waits for the user's review, so the Session takes no message
     /// until it is decided.
     #[error("Session {session} has a plan waiting for review")]

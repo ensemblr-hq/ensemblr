@@ -851,3 +851,134 @@ async fn a_queued_prompt_survives_install_and_drains_when_admission_reopens() {
     assert!(followup::recorded(shared, session, prompt).unwrap());
     shared.close();
 }
+
+/// Two editors cannot both recover a message; the complete message is returned once.
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_a_queued_message_for_edit_has_one_winner() {
+    use ensemblr_protocol::Response;
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message::text("recover this");
+    followup::push(shared, feed.id(), &message, Some(id)).unwrap();
+    assert_eq!(
+        followup::take_for_edit(shared, feed.id(), id).unwrap(),
+        Response::TakenQueued {
+            message: Some(message)
+        }
+    );
+    assert_eq!(
+        followup::take_for_edit(shared, feed.id(), id).unwrap(),
+        Response::TakenQueued { message: None }
+    );
+    assert!(
+        followup::queued_message(shared, feed.id(), id, false)
+            .unwrap()
+            .is_none()
+    );
+    shared.close();
+}
+
+/// An unacknowledged written Steer stays recorded and cannot be sent again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_written_steer_with_a_lost_reply_is_never_retried() {
+    use ensemblr_core::followup::SendHow;
+    for queued in [false, true] {
+        let (fixture, feed, journal) =
+            session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
+        let shared = &fixture.shared;
+        let session = feed.id();
+        open::send(
+            shared,
+            session,
+            Message::text("initial"),
+            (SendHow::Queue, None),
+        )
+        .await
+        .unwrap();
+        let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+        let message = Message::text("written once");
+        if queued {
+            followup::push(shared, session, &message, Some(id)).unwrap();
+            followup::publish(shared, &feed);
+        }
+        journal.lose_next_reply();
+        let result = if queued {
+            followup::send_now(shared, session, id).await
+        } else {
+            open::send(shared, session, message.clone(), (SendHow::Steer, Some(id))).await
+        };
+        assert!(result.is_err());
+        assert!(followup::recorded(shared, session, id).unwrap());
+        assert!(
+            followup::queued_message(shared, session, id, false)
+                .unwrap()
+                .is_none()
+        );
+        let page = crate::sessions::timeline::read(
+            shared,
+            session,
+            crate::sessions::timeline::Page::Latest,
+            100,
+        )
+        .await
+        .unwrap();
+        let ensemblr_protocol::Response::Timeline { page } = page else {
+            panic!("expected timeline");
+        };
+        assert_eq!(page.entries.iter().filter(|entry| matches!(&entry.kind, ensemblr_core::timeline::EntryKind::UserPrompt { text, .. } if text == "written once")).count(), 1);
+        assert!(page.entries.iter().any(|entry| matches!(
+            entry.kind,
+            ensemblr_core::timeline::EntryKind::Failure { .. }
+        )));
+        let before = journal.calls().len();
+        let _retry = open::send(shared, session, message, (SendHow::Steer, Some(id))).await;
+        assert_eq!(journal.calls().len(), before);
+        followup::resume(shared, session).await.unwrap();
+        assert_eq!(journal.calls().len(), before);
+        shared.close();
+    }
+}
+
+/// A disconnected plan server blocks mode changes and planning turns until it reconnects.
+#[tokio::test(flavor = "multi_thread")]
+async fn planning_requires_a_connected_tool_and_recovers_in_the_same_session() {
+    use ensemblr_core::{followup::SendHow, modes::ModeChange};
+    use ensemblr_protocol::{AgentFailure, Failure};
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    journal.disconnect_plan_tool(true);
+    assert!(matches!(
+        crate::sessions::modes::set(shared, session, ModeChange::Plan(true)).await,
+        Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+    ));
+    journal.disconnect_plan_tool(false);
+    crate::sessions::modes::set(shared, session, ModeChange::Plan(true))
+        .await
+        .unwrap();
+    journal.disconnect_plan_tool(true);
+    let before = sends(&journal);
+    assert!(matches!(
+        open::send(
+            shared,
+            session,
+            Message::text("plan this"),
+            (SendHow::Queue, None)
+        )
+        .await,
+        Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+    ));
+    assert_eq!(sends(&journal), before);
+    journal.disconnect_plan_tool(false);
+    open::send(
+        shared,
+        session,
+        Message::text("plan this"),
+        (SendHow::Queue, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sends(&journal), before + 1);
+    shared.close();
+}

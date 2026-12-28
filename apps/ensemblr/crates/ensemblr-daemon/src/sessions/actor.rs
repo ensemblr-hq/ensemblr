@@ -56,6 +56,8 @@ pub(crate) type Reply<T> = oneshot::Sender<Result<T, Failure>>;
 /// What the daemon asks of a running Session.
 #[derive(Debug)]
 pub(crate) enum Command {
+    /// Checks the live Harness's connection to Ensemblr's plan tool.
+    CheckPlanTool { done: Reply<()> },
     /// A message from the user: a turn, a Steer, the queue, or refused.
     Send {
         message: Message,
@@ -362,6 +364,16 @@ impl Actor {
             } => {
                 self.send_command(message, (how, prompt_id), (armed, claim), done)
                     .await;
+            }
+            Command::CheckPlanTool { done } => {
+                let result = crate::control::launch::check_plan_tool(
+                    &self.out.shared,
+                    self.out.id,
+                    self.out.harness,
+                    self.session.as_mut(),
+                )
+                .await;
+                let _gone = done.send(result);
             }
             Command::SendQueued { prompt_id, done } => {
                 let _gone = done.send(self.queued_message(prompt_id).await);

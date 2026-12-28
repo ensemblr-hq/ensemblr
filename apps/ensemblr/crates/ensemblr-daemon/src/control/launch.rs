@@ -155,7 +155,9 @@ fn wire(
         HarnessId::Codex => settings.mcp_configs.push(codex_config(&endpoint.url)),
         HarnessId::Pi => {
             let extension = stage::pi_extension(shared);
-            let tools = stage::tools_file(shared, caller.session, audience);
+            let tools = extension
+                .as_ref()
+                .and_then(|_| stage::tools_file(shared, caller.session, audience));
             if let (Some(extension), Some(tools)) = (extension, tools) {
                 settings.extensions.push(extension);
                 tools_file = Some(tools);
@@ -275,6 +277,41 @@ pub(crate) async fn ready(session: &mut dyn Session, harness: HarnessId) {
             harness = harness.word(),
             "the Harness didn't connect to the control server in time; the message goes anyway"
         );
+    }
+}
+
+/// Verifies `id` can submit plans through its live `session` on `harness` in `shared`.
+///
+/// # Errors
+/// Refuses planning when the tool is missing, disconnected, or cannot be checked.
+pub(crate) async fn check_plan_tool(
+    shared: &Shared,
+    id: SessionId,
+    harness: HarnessId,
+    session: &mut dyn Session,
+) -> Result<(), ensemblr_protocol::Failure> {
+    let connected = if harness == HarnessId::Pi {
+        stage::pi_ready(shared, id)
+    } else {
+        match session.request_mcp_status() {
+            Ok(pending) => tokio::time::timeout(READY_WAIT, pending)
+                .await
+                .is_ok_and(|reply| {
+                    reply.is_ok_and(|servers| {
+                        servers.iter().any(|server| {
+                            server.name == SERVER && server.state == McpServerState::Connected
+                        })
+                    })
+                }),
+            Err(_) => false,
+        }
+    };
+    if connected {
+        Ok(())
+    } else {
+        Err(ensemblr_protocol::Failure::Agent(
+            ensemblr_protocol::AgentFailure::PlanToolDisconnected { session: id },
+        ))
     }
 }
 

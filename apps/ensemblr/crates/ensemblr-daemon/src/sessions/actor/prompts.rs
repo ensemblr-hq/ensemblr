@@ -251,6 +251,15 @@ impl Actor {
         admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan) {
+            crate::control::launch::check_plan_tool(
+                &self.out.shared,
+                self.out.id,
+                self.out.harness,
+                self.session.as_mut(),
+            )
+            .await?;
+        }
         self.start_ready_turn(message, prompt_id, continued_by, admission, true)
             .await
     }
@@ -465,6 +474,15 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan) {
+            crate::control::launch::check_plan_tool(
+                &self.out.shared,
+                self.out.id,
+                self.out.harness,
+                self.session.as_mut(),
+            )
+            .await?;
+        }
         let briefed = self.out.shared.control.bridge.started.briefed(
             self.out.id,
             self.claimed(prompt_id),

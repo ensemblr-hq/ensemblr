@@ -150,6 +150,8 @@ struct Journal {
     calls: Vec<FakeCall>,
     sessions: Vec<SessionId>,
     exit_next_delivery: bool,
+    lose_next_reply: bool,
+    plan_disconnected: bool,
 }
 
 impl FakeJournal {
@@ -158,6 +160,32 @@ impl FakeJournal {
         if let Ok(mut journal) = self.0.lock() {
             journal.exit_next_delivery = true;
         }
+    }
+
+    /// Makes the next Steer lose its acknowledgement after being written.
+    pub fn lose_next_reply(&self) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.lose_next_reply = true;
+        }
+    }
+
+    /// Sets whether this fake Harness reports the plan server disconnected.
+    pub fn disconnect_plan_tool(&self, disconnected: bool) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.plan_disconnected = disconnected;
+        }
+    }
+
+    /// Returns whether the fake Harness reports its plan server disconnected.
+    pub(crate) fn plan_disconnected(&self) -> bool {
+        self.0.lock().is_ok_and(|journal| journal.plan_disconnected)
+    }
+
+    /// Consumes the next Steer's simulated lost acknowledgement.
+    pub(crate) fn take_lost_reply(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|mut journal| std::mem::take(&mut journal.lose_next_reply))
     }
 
     /// Consumes the next delivery's simulated exit.
