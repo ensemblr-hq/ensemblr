@@ -276,7 +276,6 @@ async fn greet<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             let welcome = HelloReply::Welcome {
                 protocol: PROTOCOL_VERSION,
                 daemon: env!("CARGO_PKG_VERSION").to_owned(),
-                cutover_review_pending: false,
             };
             let desktop =
                 shared

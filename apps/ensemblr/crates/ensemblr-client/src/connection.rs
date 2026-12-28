@@ -253,7 +253,6 @@ mod tests {
         let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
             protocol: ensemblr_protocol::PROTOCOL_VERSION,
             daemon: "9.8.7".to_owned(),
-            cutover_review_pending: false,
         }));
 
         let connection = Connection::open(&SocketDial { socket }, "test")

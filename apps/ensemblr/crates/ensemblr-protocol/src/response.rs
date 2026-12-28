@@ -12,7 +12,6 @@ use crate::automation::AutomationResponse;
 use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
-use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
 use crate::fleet::FleetResponse;
 use crate::folder::FolderListing;
@@ -48,8 +47,6 @@ pub enum Response {
         /// The status.
         status: DaemonStatus,
     },
-    /// A phase 17 cutover answer.
-    Cutover(CutoverResponse),
     /// Every Project, by name.
     Projects {
         /// The Projects.

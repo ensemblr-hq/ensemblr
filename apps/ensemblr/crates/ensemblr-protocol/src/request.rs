@@ -20,7 +20,6 @@ use crate::automation::AutomationRequest;
 use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
-use crate::cutover::CutoverRequest;
 use crate::dictation::DictationRequest;
 use crate::fleet::FleetRequest;
 use crate::integrations::IntegrationsRequest;
@@ -41,8 +40,6 @@ pub enum Request {
     Updates(ensemblr_base::update::UpdateRequest),
     /// The daemon's version, process and places → `Status`.
     Status,
-    /// Scan or apply the one-time Release cutover (phase 17).
-    Cutover(CutoverRequest),
     /// Stop the daemon → `Done`, then it shuts down.
     Stop,
     /// Every Project → `Projects`.

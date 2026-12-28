@@ -803,7 +803,6 @@ async fn the_local_socket_is_refused_an_exchange() {
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "fleet-items-test".to_owned(),
-        offer_cutover_review: false,
     };
     write_message(&mut stream, &hello).await.unwrap();
     let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();

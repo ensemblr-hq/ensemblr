@@ -324,7 +324,6 @@ async fn open_in_daemon(listener: UnixListener, workspace: WorkspaceSummary) -> 
         &HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "test".to_owned(),
-            cutover_review_pending: false,
         },
     )
     .await

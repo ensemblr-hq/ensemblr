@@ -32,7 +32,6 @@ async fn a_hello_recorded_at_version_27_still_reads() {
         Hello {
             protocol: 27,
             client: "ensemblr-app 0.1.0".to_owned(),
-            offer_cutover_review: false,
         }
     );
 }
@@ -69,7 +68,25 @@ async fn a_welcome_recorded_at_version_27_still_reads() {
         HelloReply::Welcome {
             protocol: 27,
             daemon: "0.1.0".to_owned(),
-            cutover_review_pending: false,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_hello_from_0_3_5_offering_the_cutover_review_still_reads() {
+    let recorded =
+        framed(r#"{"protocol":96,"client":"ensemblr-app 0.3.5","offer_cutover_review":true}"#);
+
+    let hello: Hello = read_message(&mut recorded.as_slice())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        hello,
+        Hello {
+            protocol: 96,
+            client: "ensemblr-app 0.3.5".to_owned(),
         }
     );
 }

@@ -82,7 +82,6 @@ impl Machine {
             let welcome = HelloReply::Welcome {
                 protocol: hello.protocol,
                 daemon: "the unit's".to_owned(),
-                cutover_review_pending: false,
             };
             write_message(&mut stream, &welcome).await.unwrap();
             streams.push(stream);

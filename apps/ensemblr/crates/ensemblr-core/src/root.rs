@@ -82,7 +82,7 @@ pub enum RootProblem {
         entries: u32,
     },
     /// It is, or is under, `~/Ensemblr`, `~/.config/ensemblr` or
-    /// Concierge's state (ADR 0106), until cutover.
+    /// Concierge's state (ADR 0106).
     Forbidden,
 }
 

@@ -152,8 +152,7 @@ pub(crate) fn refused(failure: &Failure) -> String {
         | Failure::Control(_)
         | Failure::Integrations(_)
         | Failure::Automation(_) => feature(failure),
-        Failure::Cutover(_)
-        | Failure::Blob(_)
+        Failure::Blob(_)
         | Failure::Upload(_)
         | Failure::Folder(_)
         | Failure::Move(_)

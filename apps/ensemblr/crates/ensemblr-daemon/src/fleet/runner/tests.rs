@@ -146,7 +146,6 @@ impl Peer {
         let welcome = HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "0.0.0".to_owned(),
-            cutover_review_pending: false,
         };
         write_message(&mut writer, &welcome).await.unwrap();
         let merge: Option<ClientFrame> = read_message(&mut reader).await.unwrap();
@@ -1187,7 +1186,6 @@ async fn a_tunnel_that_passes_carries_the_apps_hello_while_the_change_lock_is_he
             let hello = Hello {
                 protocol: PROTOCOL_VERSION,
                 client: "app".to_owned(),
-                offer_cutover_review: false,
             };
             write_message(&mut app, &hello).await.unwrap();
             answer

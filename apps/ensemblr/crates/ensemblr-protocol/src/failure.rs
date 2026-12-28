@@ -19,7 +19,6 @@ use crate::automation::AutomationFailure;
 use crate::blob::BlobFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
-use crate::cutover::CutoverFailure;
 use crate::dictation::DictationProblem;
 use crate::fleet::FleetFailure;
 use crate::folder::FolderFailure;
@@ -181,9 +180,6 @@ pub enum Failure {
     /// The daemon temporarily stopped taking prompts while it installs an update.
     #[error("the daemon is installing an update; try sending the prompt again")]
     UpdateInProgress,
-    /// A phase 17 cutover code.
-    #[error(transparent)]
-    Cutover(CutoverFailure),
     /// Dictation couldn't download its model or transcribe (ADR 0142).
     #[error("{problem}")]
     Dictation {

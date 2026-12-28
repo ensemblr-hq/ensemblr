@@ -6,7 +6,6 @@ tag_fn! {
     request_tag(request: Request) {
         Request::Status => "status",
         Request::Updates(_) => "updates",
-        Request::Cutover(_) => "cutover",
         Request::Stop => "stop",
         Request::ListProjects => "list_projects",
         Request::AddProject { .. } => "add_project",
@@ -103,7 +102,7 @@ fn write_pickup() -> Request {
     }
 }
 
-/// Each request variant, including a cutover claim, round-trips on the wire.
+/// Each request variant round-trips on the wire.
 #[test]
 fn every_request_reads_back_as_it_was_written() {
     let new = |source| {
@@ -120,7 +119,6 @@ fn every_request_reads_back_as_it_was_written() {
         &[
             Request::Status,
             Request::Updates(ensemblr_protocol::UpdateRequest::Watch { after: None }),
-            Request::Cutover(CutoverRequest::Claim),
             Request::Stop,
             Request::ListProjects,
             Request::RemoveProject { project: project() },

@@ -21,6 +21,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::resolve::Source;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::paths::Places;
+use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::Failure;
 use serde_json::{Value, json};
@@ -326,6 +327,44 @@ async fn a_patch_racing_an_external_edit_keeps_both() {
         value(&snapshot, SettingId::BranchPrefixCustom).0,
         json!("mine/")
     );
+    daemon.shutdown().await;
+}
+
+/// A release build whose config folder is the one Ensemblr 0.2 used, as on
+/// Linux, writes `config.json` and no copy of it.
+#[tokio::test]
+async fn changing_a_setting_writes_no_copy_of_the_old_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().canonicalize().unwrap().join("home");
+    let places = Places {
+        root: home.join("Ensemblr"),
+        config_dir: home.join(".config/ensemblr"),
+        data_dir: directory.path().join("data"),
+        socket: directory.path().join("d.sock"),
+    };
+    fs::create_dir_all(&places.config_dir).unwrap();
+    fs::write(places.config_file(), "{}").unwrap();
+    let data = places.data_dir.clone();
+    let mut config = Config::new(places);
+    config.product = Product {
+        channel: Channel::Release,
+        update_policy: UpdatePolicy::SelfUpdating,
+    };
+    config.harnesses = false;
+    config.harness_homes.codex = home.join(".codex");
+    config.harness_homes.pi = home.join(".pi/agent");
+    config.harness_homes.home = home;
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "config tests")
+        .await
+        .unwrap();
+
+    client
+        .patch_config(set(SettingId::Theme, json!("dark")))
+        .await
+        .unwrap();
+
+    assert!(!data.join("electron-config.json").exists());
     daemon.shutdown().await;
 }
 

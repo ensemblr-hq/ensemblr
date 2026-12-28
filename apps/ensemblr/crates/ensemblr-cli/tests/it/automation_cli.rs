@@ -55,7 +55,6 @@ fn scripted(socket: &Path, answer: Answer) -> JoinHandle<Vec<Request>> {
             &HelloReply::Welcome {
                 protocol: PROTOCOL_VERSION,
                 daemon: "test".to_owned(),
-                cutover_review_pending: false,
             },
         )
         .await

@@ -490,7 +490,6 @@ async fn greet(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: CLIENT.to_owned(),
-        offer_cutover_review: false,
     };
     let welcomed = async {
         write_message(writer, &hello)
