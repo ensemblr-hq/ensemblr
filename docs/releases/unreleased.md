@@ -1,8 +1,10 @@
+<!-- Not released yet. To release: rename this file to v<version>.md, put the version in place of each <version>, and delete this comment. -->
+
 **Ensemblr 0.2 can no longer migrate.** If you're on 0.2, install the current version and add your Projects by hand. A 0.2 install that still updates itself gets this release with no migration, and on macOS it doesn't open again by itself. If your Mac runs macOS 13 or older, or your Linux has a glibc older than 2.39, this release won't run there: turn off **Update Ensemblr automatically** in 0.2's settings.
 
-0.3.6 puts Concierge in the macOS Share menu, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. They store data in the same format as 0.3.5, so if 0.3.6 fails to start after the update, the app puts 0.3.5 back.
+This release puts Concierge in the macOS Share menu, removes the move from 0.2 and fixes updates, Plan Mode and queued messages. On 0.3.0 or later, the apps download this update by themselves; click **Restart** when offered. If this release fails to start after the update, the app can put back the version it replaced, as long as that version can read the data and its backup passes a check.
 
-**If you have a Fleet, update every Machine in it.** Until a Machine runs 0.3.6, it shows **Needs an update** and the others can't reach it.
+**If you have a Fleet, update every Machine in it.** Until a Machine runs this release, it shows **Needs an update** and the others can't reach it.
 
 ## New in Concierge
 
@@ -11,7 +13,7 @@
 ## Changes in Ensemblr
 
 - **Move from Ensemblr 0.2…** and `ensemblr cutover` are gone. A root folder that already came over from 0.2 still works as before.
-- On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Point your own symlinks at `Contents/MacOS/ensemblr-cli`, for example `ln -sf /Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli <your link>`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
+- On macOS, `Ensemblr.app/Contents/MacOS/ensemblr` now starts the app, not the command-line tool, although the 0.3.2 notes said it would keep working. Replace your own symlinks with an alias in your shell's startup file: `alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. If Linear's Custom script still uses the old path, click **Update** in **Settings → Integrations → Linear**.
 
 ## Fixes in Ensemblr
 
@@ -34,9 +36,9 @@ The supported versions haven't changed: Claude Code 2.1.290 to 2.1.336, Codex 0.
 ## Install
 
 - **macOS 14 or later, on Apple silicon or Intel:** run `brew install --cask ensemblr-hq/tap/ensemblr` or `brew install --cask ensemblr-hq/tap/concierge`, or download the DMG for your Mac below. The apps are signed and notarized.
-- **Linux, 64-bit Intel or AMD:** download `Ensemblr-0.3.6-x86_64.AppImage` or `EnsemblrConcierge-0.3.6-x86_64.AppImage` below. It needs glibc 2.39 or later and FUSE; the [Linux guide](https://github.com/ensemblr-hq/ensemblr/blob/v0.3.6/docs/linux-install.md) says what to do without it.
+- **Linux, 64-bit Intel or AMD:** download `Ensemblr-<version>-x86_64.AppImage` or `EnsemblrConcierge-<version>-x86_64.AppImage` below. It needs glibc 2.39 or later and FUSE; the [Linux guide](https://github.com/ensemblr-hq/ensemblr/blob/v<version>/docs/linux-install.md) says what to do without it.
 - **Nix, on Linux:** use `github:ensemblr-hq/ensemblr/release#ensemblr` or `#concierge` for releases. Leave out `/release` to follow the latest changes.
 
 `SHA256SUMS` has a checksum for every download. Each update ZIP and AppImage also has a minisign signature beside it (`.minisig`).
 
-The [user guides](https://github.com/ensemblr-hq/ensemblr/tree/v0.3.6/docs/guide) explain both apps.
+The [user guides](https://github.com/ensemblr-hq/ensemblr/tree/v<version>/docs/guide) explain both apps.
