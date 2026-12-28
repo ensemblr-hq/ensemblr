@@ -264,7 +264,7 @@ settings-rows-labels-queue-exempt-patterns-description = Ein Befehlsmuster pro Z
 settings-rows-labels-auto-run-after-setup-description = Die Run-Skripte eines Workspace starten, sobald sein Setup fertig ist.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = Die Diagnose zeigt auch Protokoll, Rohprüfungen und das Log.
+settings-rows-labels-developer-mode-description = Die Diagnose zeigt auch die Protokollversion.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = Das Mikrofon im Eingabefeld. Sprache wird auf diesem Computer in Text umgewandelt.

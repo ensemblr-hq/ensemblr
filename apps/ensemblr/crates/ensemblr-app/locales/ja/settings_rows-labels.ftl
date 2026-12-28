@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = 1 行に 1 つのコマ
 settings-rows-labels-auto-run-after-setup-description = セットアップが終わると、ワークスペースの実行スクリプトが始まります。
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = 診断に、プロトコル、生のチェック結果、ログも表示します。
+settings-rows-labels-developer-mode-description = 診断にプロトコルのバージョンも表示します。
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = コンポーザーのマイクです。音声はこのコンピューター上でテキストに変換されます。

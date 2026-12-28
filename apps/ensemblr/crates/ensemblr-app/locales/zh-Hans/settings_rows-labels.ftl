@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = 每行一个命令匹�
 settings-rows-labels-auto-run-after-setup-description = 工作区初始化完成后启动其运行脚本。
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = 诊断还会显示协议、原始检查结果和日志。
+settings-rows-labels-developer-mode-description = 诊断还会显示协议版本。
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 使用消息输入框中的麦克风，在本机将语音转成文字。

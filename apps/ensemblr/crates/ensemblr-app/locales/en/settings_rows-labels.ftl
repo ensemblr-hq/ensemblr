@@ -256,7 +256,7 @@ settings-rows-labels-queue-exempt-patterns-description = One command pattern a l
 settings-rows-labels-auto-run-after-setup-description = A Workspace's Run scripts start once its setup finishes.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = Diagnostics also shows the protocol, raw checks and the log.
+settings-rows-labels-developer-mode-description = Diagnostics also shows the protocol version.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = The microphone in the composer. Speech is turned into text on this computer.

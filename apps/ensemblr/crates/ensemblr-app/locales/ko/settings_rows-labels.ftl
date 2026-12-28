@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = 명령 패턴을 한 �
 settings-rows-labels-auto-run-after-setup-description = 워크스페이스 설정이 끝나면 실행 스크립트를 시작해요.
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = 진단에 프로토콜, 검사 원본 및 로그도 표시돼요.
+settings-rows-labels-developer-mode-description = 진단에 프로토콜 버전도 표시돼요.
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 메시지 입력창에 마이크를 표시해요. 음성은 이 기기에서 텍스트로 변환돼요.

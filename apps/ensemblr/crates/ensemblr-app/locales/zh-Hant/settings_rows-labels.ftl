@@ -262,7 +262,7 @@ settings-rows-labels-queue-exempt-patterns-description = 每行填一個指令�
 settings-rows-labels-auto-run-after-setup-description = 工作區完成設定後會啟動其執行指令碼。
 
 # The line under the developer mode setting's label.
-settings-rows-labels-developer-mode-description = 診斷也會顯示通訊協定、原始檢查結果和記錄。
+settings-rows-labels-developer-mode-description = 診斷也會顯示通訊協定版本。
 
 # The line under the dictation enabled setting's label.
 settings-rows-labels-dictation-enabled-description = 在訊息輸入區提供麥克風。語音會在此電腦上轉成文字。
