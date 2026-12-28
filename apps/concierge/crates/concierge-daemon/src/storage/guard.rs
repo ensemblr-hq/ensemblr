@@ -35,6 +35,20 @@ pub(crate) fn refusal(path: &Path, roots: &[PathBuf]) -> Option<&'static str> {
     }
 }
 
+/// The `roots` a path may be trashed from: all but one of `folders` that is
+/// no longer its own real path. A Folder is attached with every link
+/// resolved, so such a one was swapped for a link since, or a folder above it
+/// was, and what is under it is somewhere else.
+pub(crate) fn unswapped(roots: &[PathBuf], folders: &[PathBuf]) -> Vec<PathBuf> {
+    roots
+        .iter()
+        .filter(|root| {
+            !folders.contains(root) || fs::canonicalize(root).is_ok_and(|real| real == **root)
+        })
+        .cloned()
+        .collect()
+}
+
 /// Whether `path` is absolute with no `.` or `..` in it.
 pub(crate) fn is_plain(path: &Path) -> bool {
     let mut components = path.components();
@@ -48,7 +62,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
 
-    use super::refusal;
+    use super::{refusal, unswapped};
 
     #[test]
     fn a_file_inside_a_root_may_go() {
@@ -138,5 +152,32 @@ mod tests {
 
         assert!(refusal(&root.path().join("a/../b"), &roots).is_some());
         assert!(refusal(&PathBuf::from("relative/x"), &roots).is_some());
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_link_is_no_place_to_trash_from() {
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        let (secrets, folder) = (home.join(".ssh"), home.join("work"));
+        fs::create_dir(&secrets).unwrap();
+        fs::write(secrets.join("id_ed25519"), "key").unwrap();
+        symlink(&secrets, &folder).unwrap();
+        let roots = [folder.clone(), home.clone()];
+
+        let kept = unswapped(&roots, std::slice::from_ref(&folder));
+
+        assert_eq!(kept, std::slice::from_ref(&home));
+        assert!(refusal(&folder.join("id_ed25519"), &kept).is_some());
+    }
+
+    #[test]
+    fn a_folder_that_is_where_it_was_attached_stays_a_place_to_trash_from() {
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        let folder = home.join("work");
+        fs::create_dir(&folder).unwrap();
+        let roots = [folder.clone(), home];
+
+        assert_eq!(unswapped(&roots, std::slice::from_ref(&folder)), roots);
     }
 }
