@@ -317,6 +317,7 @@ apps/concierge/crates/     Concierge's crates, Apache-2.0:
   concierge-store/         SQLite history + full-text search, its log on ensemblr-log (ADR 0007)
   concierge-protocol/      daemon <-> client wire types, internal (ADR 0003, 0012)
   concierge-published/     the page of a Published copy, rendered on the Machine (ADR 0095, 0098)
+  concierge-share/         the macOS Share extension: has macOS open what is shared in the Concierge.app around it (ADR 0292)
   concierge-client/        the client both UIs use (ADR 0003)
   concierge-daemon/        the headless daemon, its dev systemd unit and launchd agent (ADR 0003)
   concierge-cli/           `concierge`, the terminal client (ADR 0003)
