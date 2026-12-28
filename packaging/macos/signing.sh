@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# What Concierge's and Ensemblr's signing and DMG scripts share. Source it;
-# the caller defines `fail MESSAGE`, which exits, and `identity`, the signing
-# identity, `-` for ad hoc.
+# What Concierge's and Ensemblr's signing, DMG and release scripts share.
+# Source it; the caller defines `fail MESSAGE`, which exits, and for signing
+# and DMGs `identity`, the signing identity, `-` for ad hoc.
+
+# Prints the path of every program in the app at $1, its extensions' included,
+# one a line.
+programs() {
+    local program
+    for program in "$1"/Contents/MacOS/* "$1"/Contents/PlugIns/*.appex/Contents/MacOS/*; do
+        if [ -e "$program" ]; then
+            printf '%s\n' "$program"
+        fi
+    done
+}
 
 # Refuses a signature on the app at $1, or on a program in it, from any team
 # but APPLE_TEAM_ID, when that is set: a Developer ID from another account
@@ -9,11 +20,11 @@
 check_team() {
     [ -n "${APPLE_TEAM_ID:-}" ] || return 0
     local app=$1 program team
-    for program in "$app" "$app"/Contents/MacOS/*; do
+    while IFS= read -r program; do
         team=$(codesign --display --verbose=2 "$program" 2>&1 | sed -n 's/^TeamIdentifier=//p')
         [ "$team" = "$APPLE_TEAM_ID" ] ||
             fail "$(basename "$program") is signed by team ${team:-none}, not $APPLE_TEAM_ID"
-    done
+    done < <(echo "$app" && programs "$app")
 }
 
 # Packs the app at $1 and a link to /Applications into the DMG at $4, its

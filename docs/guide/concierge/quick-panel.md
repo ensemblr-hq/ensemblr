@@ -100,12 +100,23 @@ Linux has the most ways in. [Sending files, links and text to Concierge on Linux
 
 ### On macOS
 
-macOS has fewer ways in so far:
+Share to Concierge from any app with a Share menu: files in Finder, a page or selected text in Safari, a picture in Photos. macOS leaves a new entry in that menu off, so turn it on once:
 
+1. Open Concierge from Applications, so that macOS knows it.
+2. Open **System Settings** › **General** › **Login Items & Extensions**. On macOS 14, open **System Settings** › **Privacy & Security** › **Extensions**.
+3. Open **Sharing** and turn on **Concierge**.
+
+After that, choose **Share**, then **Concierge**, and the Share picker opens over the app you are in. If Concierge isn't running, this starts it without the Main window.
+
+There are three more ways in:
+
+- **Open With** in Finder, for pictures, PDFs, text, audio and video. Concierge never becomes the app that opens a file by default.
+- `concierge://share` links and bookmarklets. A link carries text, a link and a title, for example `concierge://share?text=Hello&url=https%3A%2F%2Fexample.com&title=Example`. It can't attach a file or choose a Task.
 - The global shortcut `⌃⌥S`, **Send copied text to Concierge**, opens the picker with the text on the clipboard.
-- The app's command line takes the same things directly: `concierge-app --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE ...]`. With `--task` or `--new` it skips the picker. Run it from `/Applications/Concierge.app/Contents/MacOS/concierge-app`.
 
-The Share extension, Finder and Services entries and the browser extension aren't built for macOS. `concierge share` refuses to run on macOS and says the Mac app gets sharing later.
+The app's command line takes the same things directly: `concierge-app --share [--task ID | --new] [--text TEXT] [--url URL] [--title TITLE] [FILE ...]`. With `--task` or `--new` it skips the picker. Run it from `/Applications/Concierge.app/Contents/MacOS/concierge-app`.
+
+A Services entry and the browser extension aren't built for macOS. `concierge share` refuses to run on macOS and says the Mac app gets sharing later.
 
 ### Send text from anywhere
 

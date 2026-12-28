@@ -18,6 +18,9 @@
 #   Contents/Resources/Concierge.icns      from packaging/linux's SVG
 #   Contents/Library/LaunchAgents/dev.ensemblr.concierge.daemon.plist
 #                                          the agent SMAppService registers
+#   Contents/PlugIns/ConciergeShare.appex  the Share extension (ADR 0292), a
+#                                          bundle of its own: concierge-share
+#                                          and packaging/macos/share/Info.plist
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -35,9 +38,11 @@ x64) target_arguments=(--target x86_64-apple-darwin) release="$cargo_target/x86_
 esac
 version=$("$root/packaging/version.sh")
 label=dev.ensemblr.concierge.daemon
+extension="$app/Contents/PlugIns/ConciergeShare.appex"
 
-# The Cargo packages whose binaries ship, and the binaries.
-packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app)
+# The Cargo packages whose binaries ship, and the binaries. The extension's
+# goes in its own bundle, so it isn't among them.
+packages=(concierge-daemon ensemblr-sandbox concierge-computer-use concierge-cli concierge-app concierge-share)
 binaries=(concierge-app concierge-daemon concierge-sandbox-init concierge-computer-use-mcp concierge)
 
 fail() {
@@ -95,6 +100,17 @@ make_agent() {
     plutil -lint -s "$plist"
 }
 
+# The Share extension's bundle, inside the app, which has its icon by now.
+make_extension() {
+    mkdir -p "$extension/Contents/MacOS" "$extension/Contents/Resources"
+    sed "s|@version@|$version|g" "$here/share/Info.plist" >"$extension/Contents/Info.plist"
+    plutil -lint -s "$extension/Contents/Info.plist"
+    cp "$release/concierge-share" "$extension/Contents/MacOS/concierge-share"
+    cp "$app/Contents/Resources/Concierge.icns" "$extension/Contents/Resources/Concierge.icns"
+}
+
+# Builds the app at $app from the binaries in $release, replacing one that is
+# there. It is unsigned, and incomplete when this fails.
 make_app() {
     rm -rf "$app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Library/LaunchAgents"
@@ -106,17 +122,19 @@ make_app() {
     done
     make_icon "$app/Contents/Resources/Concierge.icns"
     make_agent "$app/Contents/Library/LaunchAgents/$label.plist"
+    make_extension
 }
 
 # Asks every program for its version, and refuses a binary that loads a
 # library from /nix/store, which no other Mac has, by its install name or an
-# rpath: the load commands of every architecture.
+# rpath: the load commands of every architecture. Only macOS can start the
+# extension, so it isn't asked for its version.
 check_app() {
-    local binary commands
-    for binary in "${binaries[@]}"; do
-        commands=$(otool -l -arch all "$app/Contents/MacOS/$binary") || fail "otool can't read $binary"
+    local program commands
+    for program in "${binaries[@]/#/$app/Contents/MacOS/}" "$extension/Contents/MacOS/concierge-share"; do
+        commands=$(otool -l -arch all "$program") || fail "otool can't read $program"
         if grep -q /nix/store <<<"$commands"; then
-            fail "$binary loads from /nix/store: $(grep /nix/store <<<"$commands")"
+            fail "$program loads from /nix/store: $(grep /nix/store <<<"$commands")"
         fi
     done
     "$app/Contents/MacOS/concierge-daemon" --version

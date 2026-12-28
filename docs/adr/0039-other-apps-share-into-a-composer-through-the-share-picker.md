@@ -34,3 +34,5 @@ Linux has no one place where apps send things to other apps. Each desktop and ea
 - The daemon and its protocol don't change.
 
 Update (ADR 0063): On macOS the Share extension, the one piece that may still be Swift, comes in phase 16, which builds the app bundle. Until then no other app shares into it on macOS; a second `concierge-app --share` still does, over the app's socket.
+
+Update (ADR 0292): On macOS the Share extension has the system open files and a `concierge://share` link in the app. It is written in Rust.

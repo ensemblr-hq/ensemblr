@@ -10,6 +10,51 @@
   <string>en</string>
   <key>CFBundleDisplayName</key>
   <string>Concierge</string>
+  <!-- macOS lets the sandboxed Share extension open a file only in an app that
+       declares its type (ADR 0292). The first entry puts Concierge in Finder's
+       Open With, for types every Mac opens in an app of its own, so Concierge
+       is never the only one and never becomes the default. The second takes
+       every other file from the extension and shows nowhere. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>File to share</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+        <string>com.apple.quicktime-movie</string>
+        <string>com.compuserve.gif</string>
+        <string>com.microsoft.bmp</string>
+        <string>com.microsoft.waveform-audio</string>
+        <string>public.heic</string>
+        <string>public.jpeg</string>
+        <string>public.mp3</string>
+        <string>public.mpeg-4</string>
+        <string>public.plain-text</string>
+        <string>public.png</string>
+        <string>public.rtf</string>
+        <string>public.tiff</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Anything to share</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>None</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.data</string>
+        <string>public.directory</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleExecutable</key>
   <string>concierge-app</string>
   <key>CFBundleIconFile</key>
@@ -25,6 +70,20 @@
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>@version@</string>
+  <!-- `concierge://share` links (ADR 0039). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLName</key>
+      <string>Share to Concierge</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>concierge</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>@version@</string>
   <key>LSApplicationCategoryType</key>
