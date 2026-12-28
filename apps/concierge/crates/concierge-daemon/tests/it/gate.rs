@@ -330,6 +330,7 @@ async fn a_request_with_a_changed_input_is_decided_as_a_call_of_its_own() {
     assert_eq!(kept(&client, task).await.len(), 2);
 }
 
+/// The last request names a call whose allowance is used up.
 #[tokio::test(flavor = "multi_thread")]
 async fn identical_commands_of_different_calls_each_use_their_own_allowance() {
     let ls = bash("ls");
@@ -340,7 +341,6 @@ async fn identical_commands_of_different_calls_each_use_their_own_allowance() {
         native(2, "Bash", &ls),
         native(1, "Bash", &ls),
         native(3, "Bash", &ls),
-        // The allowance of call-1 is used up.
         format!("{}<\n", native_line(4, 1, "Bash", &ls)),
     ];
     let harness = Harness::start(HANDSHAKE);
@@ -477,6 +477,8 @@ async fn a_new_approval_mode_decides_about_a_held_call_again() {
     assert_eq!(behavior(&harness, 1), "allow");
 }
 
+/// The two invocations allowed are the warm spare and the next one, so the
+/// Chat started no `claude` of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_claude_started_ahead_of_time_asks_at_the_hook_too() {
     let ls = bash("ls");
@@ -504,7 +506,6 @@ async fn a_claude_started_ahead_of_time_asks_at_the_hook_too() {
     updates_until(&mut subscription, turn_finished).await;
 
     assert_eq!(hooked(&harness, 1), "continue");
-    // The spare and the next one: the Chat started no `claude` of its own.
     assert!(
         harness.invocations().len() <= 2,
         "{:?}",

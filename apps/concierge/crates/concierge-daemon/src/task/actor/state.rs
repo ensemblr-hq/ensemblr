@@ -267,8 +267,6 @@ impl Actor {
         }
     }
 
-    /// Withdraws every waiting request and Question. The caller settles the
-    /// status.
     /// Withdraws every request and Question that waits. The caller settles
     /// the status.
     pub(super) async fn withdraw_prompts(&mut self) {
