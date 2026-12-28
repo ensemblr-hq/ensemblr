@@ -135,6 +135,7 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::MarkRead { .. }
         | Request::AnswerApproval { .. }
         | Request::AnswerQuestion { .. }
+        | Request::TakeQueued { .. }
         | Request::EditQueue { .. }
         | Request::ResumeQueue { .. }
         | Request::SendQueued { .. }

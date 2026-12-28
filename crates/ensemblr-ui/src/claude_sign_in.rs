@@ -78,8 +78,10 @@ mod tests {
         }
     }
 
+    /// Formats sign-in failures in the selected language while holding its serial guard.
     #[test]
     fn a_sign_in_that_never_started_is_said_in_the_users_language() {
+        let _language = ensemblr_lang::serial();
         let not_launched = ClaudeSignInFailure::NotLaunched {
             program: "/opt/claude".to_owned(),
             detail: "No such file or directory (os error 2)".to_owned(),

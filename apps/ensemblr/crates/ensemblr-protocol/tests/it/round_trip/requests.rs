@@ -55,6 +55,7 @@ tag_fn! {
         Request::AnswerApproval { .. } => "answer_approval",
         Request::AnswerQuestion { .. } => "answer_question",
         Request::EditQueue { .. } => "edit_queue",
+        Request::TakeQueued { .. } => "take_queued",
         Request::ResumeQueue { .. } => "resume_queue",
         Request::SendQueued { .. } => "send_queued",
         Request::ReadTimeline { .. } => "read_timeline",
@@ -302,6 +303,10 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
                     None,
                 ],
                 base: vec!["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()],
+            },
+            Request::TakeQueued {
+                session: session(),
+                prompt_id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
             },
             Request::ResumeQueue { session: session() },
             Request::SendQueued {

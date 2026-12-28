@@ -305,18 +305,18 @@ async fn a_first_message_waits_until_the_control_server_connects() {
     assert_eq!(asked, 3);
 }
 
+/// A pending server waits to the total deadline, while a lost process is refused.
 #[tokio::test(start_paused = true)]
 async fn a_harness_that_never_connects_holds_its_first_message_only_so_long() {
     let ask = || {
-        let servers = vec![status(super::SERVER, McpServerState::Failed)];
+        let servers = vec![status(super::SERVER, McpServerState::Pending)];
         let pending: PendingMcpStatus = Box::pin(std::future::ready(Ok(servers)));
         Some(pending)
     };
     let before = tokio::time::Instant::now();
     assert!(!connected_within(ask, Duration::from_secs(10)).await);
     assert!(before.elapsed() >= Duration::from_secs(10));
-    // A process that went has nothing to wait for.
-    assert!(connected_within(|| None, Duration::from_secs(10)).await);
+    assert!(!connected_within(|| None, Duration::from_secs(10)).await);
 }
 
 #[tokio::test]
@@ -363,4 +363,110 @@ async fn native_plan_mode_tools_depend_on_the_wired_plan_tool() {
     server::stopping(&shared);
     assert!(decorate(&shared, workspace(), Some(root), settings()).native_plan_mode);
     shared.close();
+}
+
+/// Pi planning stops when either launch file disappears, without recreating it.
+#[tokio::test]
+async fn pi_planning_requires_both_launch_files() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let caller = caller(HarnessId::Pi, Lineage::ROOT);
+    let settings = decorate(
+        &shared,
+        workspace(),
+        Some(caller),
+        SpawnSettings::new(top.path()),
+    );
+    assert!(super::stage::pi_ready(&shared, caller.session));
+    std::fs::remove_file(&settings.extensions[0]).unwrap();
+    assert!(!super::stage::pi_ready(&shared, caller.session));
+    shared.close();
+}
+
+/// Planning waits for a pending plan server to connect instead of refusing its first report.
+#[tokio::test(start_paused = true)]
+async fn planning_waits_through_pending_reports_until_connected() {
+    use ensemblr_fake_harness::{FakeBackend, FakeConfig, FakeJournal};
+    use ensemblr_harness::{Backend as _, SessionStart};
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let journal = FakeJournal::default();
+    journal.plan_tool_reports(vec![
+        McpServerState::Pending,
+        McpServerState::Pending,
+        McpServerState::Connected,
+    ]);
+    let backend = FakeBackend::new(FakeConfig {
+        journal: Some(journal.clone()),
+        ..FakeConfig::new(std::collections::BTreeMap::from([(
+            "hello".to_owned(),
+            ensemblr_fake_harness::Script::parse(
+                std::path::Path::new("hello.jsonl"),
+                r#"{"step":"text","literal":"Hello"}"#,
+            )
+            .unwrap(),
+        )]))
+    });
+    let mut settings = SpawnSettings::new(top.path());
+    settings.model = Some("hello".to_owned());
+    let mut session = backend
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+    let before = tokio::time::Instant::now();
+    super::check_plan_tool(
+        &shared,
+        caller(HarnessId::Fake, Lineage::ROOT).session,
+        HarnessId::Fake,
+        &mut session,
+    )
+    .await
+    .unwrap();
+    assert_eq!(journal.plan_queries(), 3);
+    assert_eq!(before.elapsed(), super::READY_POLL * 2);
+    shared.close();
+}
+
+/// A definitive failure, absent server or missing status request is refused without polling.
+#[tokio::test(start_paused = true)]
+async fn terminal_plan_connection_reports_are_refused_immediately() {
+    for state in [
+        McpServerState::Failed,
+        McpServerState::Disabled,
+        McpServerState::NeedsAuth,
+        McpServerState::Other("unknown".to_owned()),
+    ] {
+        let mut asked = 0;
+        let before = tokio::time::Instant::now();
+        let connected = connected_within(
+            || {
+                asked += 1;
+                Some(Box::pin(std::future::ready(Ok(vec![status(
+                    super::SERVER,
+                    state.clone(),
+                )]))) as PendingMcpStatus)
+            },
+            super::READY_WAIT,
+        )
+        .await;
+        assert!(!connected);
+        assert_eq!(asked, 1);
+        assert_eq!(before.elapsed(), Duration::ZERO);
+    }
+    assert!(!connected_within(|| None, super::READY_WAIT).await);
+    assert!(
+        !connected_within(
+            || Some(Box::pin(std::future::ready(Ok(Vec::new())))),
+            super::READY_WAIT
+        )
+        .await
+    );
+}
+
+/// An unanswered status request is bounded by the same readiness timeout.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_plan_status_is_bounded_by_the_readiness_deadline() {
+    let before = tokio::time::Instant::now();
+    assert!(!connected_within(|| Some(Box::pin(std::future::pending())), super::READY_WAIT).await);
+    assert_eq!(before.elapsed(), super::READY_WAIT);
 }

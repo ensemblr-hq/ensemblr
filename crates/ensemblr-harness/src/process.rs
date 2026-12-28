@@ -57,6 +57,7 @@ pub struct HarnessProcess {
     stderr: Arc<Mutex<String>>,
     stderr_reader: JoinHandle<()>,
     exit: Option<Exit>,
+    termination_deadline: Option<time::Instant>,
     /// Its group's entry on the daemon's ledger, if there is one. Dropped
     /// when the child is reaped, or with the process.
     registration: Option<Registration>,
@@ -116,6 +117,7 @@ impl HarnessProcess {
             group,
             leftovers: None,
             exit: None,
+            termination_deadline: None,
         };
         process.registration = register_group(ledger, pid, name).await;
         Some((process, stdout, weak))
@@ -165,7 +167,8 @@ impl HarnessProcess {
     /// process hasn't exited once the grace is over, the group is killed;
     /// if it has, what it left running is told to end, as after
     /// [`HarnessProcess::stop`]. Returns the exit status and stderr tail,
-    /// using the saved exit on repeat calls.
+    /// using the saved exit on repeat calls. Cancelling this future keeps
+    /// the first request's deadline for every subsequent shutdown call.
     ///
     /// # Errors
     ///
@@ -174,6 +177,8 @@ impl HarnessProcess {
         if let Some(exit) = &self.exit {
             return Ok(exit.clone());
         }
+        self.termination_deadline
+            .get_or_insert_with(|| time::Instant::now() + TERMINATE_GRACE);
         if !self.signal_group(Signal::TERM) {
             tracing::debug!(program = self.name, "couldn't terminate the process group");
         }
@@ -224,10 +229,13 @@ impl HarnessProcess {
         }
     }
 
-    /// Reaps the child after `wait`, or kills its group and reaps it if it
-    /// hasn't exited by the end of `grace`.
+    /// Reaps the child within `grace`, capped by the first termination deadline,
+    /// then kills its group if needed. Returns its status or a wait error.
     async fn reap(&mut self, grace: Duration) -> Result<ExitStatus, SessionError> {
-        let status = if let Ok(status) = time::timeout(grace, self.child.wait()).await {
+        let deadline = self
+            .termination_deadline
+            .unwrap_or_else(|| time::Instant::now() + grace);
+        let status = if let Ok(status) = time::timeout_at(deadline, self.child.wait()).await {
             status
         } else {
             self.kill();
@@ -455,15 +463,18 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// # Errors
 ///
-/// [`SessionError::Exited`] when whoever would send it is gone, as when the
-/// process's output ends, and [`SessionError::Timeout`] after `timeout`.
+/// [`SessionError::Wait`] with unexpected EOF when the reply is lost after
+/// writing the request; delivery is uncertain. [`SessionError::Timeout`] after `timeout`.
 pub async fn await_reply<T>(
     answer: oneshot::Receiver<T>,
     timeout: Duration,
 ) -> Result<T, SessionError> {
     match time::timeout(timeout, answer).await {
         Ok(Ok(reply)) => Ok(reply),
-        Ok(Err(_)) => Err(SessionError::Exited),
+        Ok(Err(_)) => Err(SessionError::Wait(std::io::Error::new(
+            ErrorKind::UnexpectedEof,
+            "the agent exited before acknowledging the request",
+        ))),
         Err(_) => Err(SessionError::Timeout(timeout)),
     }
 }
@@ -573,6 +584,41 @@ mod tests {
         false
     }
 
+    /// Repeated commands may cancel termination, but cannot postpone the first deadline.
+    #[tokio::test]
+    async fn cancelled_termination_keeps_its_first_deadline() {
+        let child = shell("trap '' TERM; echo ready; while :; do read line; done")
+            .spawn()
+            .unwrap();
+        let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
+        let mut reader = BufReader::new(stdout);
+        let mut ready = String::new();
+        tokio::time::timeout(PATIENCE, reader.read_line(&mut ready))
+            .await
+            .unwrap()
+            .unwrap();
+        let started = tokio::time::Instant::now();
+        let mut commands = tokio::time::interval(Duration::from_millis(300));
+        commands.tick().await;
+        let exit = tokio::time::timeout(PATIENCE, async {
+            loop {
+                tokio::select! {
+                    exit = process.terminate() => break exit.unwrap(),
+                    _ = commands.tick(), if started.elapsed() < Duration::from_secs(4) => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "termination was postponed: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(process.stop().await.unwrap(), exit);
+        assert_eq!(process.terminate().await.unwrap(), exit);
+    }
+
     #[tokio::test]
     async fn repeated_shutdown_returns_the_same_status_and_stderr() {
         let child = shell("echo retained >&2; echo ready; exit 7")
@@ -678,5 +724,19 @@ mod tests {
         let ended = ends(left).await;
         drop(release);
         assert!(ended, "the background sleep still runs");
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    /// A lost reply cannot establish that the written request was not delivered.
+    #[tokio::test]
+    async fn a_lost_reply_is_not_a_definitely_unsent_request() {
+        let (sender, answer) = tokio::sync::oneshot::channel::<()>();
+        drop(sender);
+        assert!(
+            matches!(super::await_reply(answer, std::time::Duration::from_secs(1)).await,
+            Err(crate::SessionError::Wait(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof)
+        );
     }
 }

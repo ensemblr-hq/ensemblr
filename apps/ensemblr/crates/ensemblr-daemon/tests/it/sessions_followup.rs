@@ -413,3 +413,63 @@ async fn a_queued_factory_command_the_session_cant_run_stays_parked_and_says_why
     );
     world.shutdown().await;
 }
+
+/// Concurrent clients recover a queued message once, including inline links and the tray.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_clients_take_a_queued_message_for_edit_once() {
+    use ensemblr_core::{
+        attachment::{Attachment, AttachmentKind},
+        message::Token,
+    };
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let (session, _follow) = running(&world, "long").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    let message = Message {
+        text: "PS-123".to_owned(),
+        tokens: vec![Token {
+            range: 0..6,
+            attachment: Attachment {
+                kind: AttachmentKind::GithubIssue,
+                name: "PS-123".to_owned(),
+                path: "https://github.com/example/sample/issues/123".into(),
+                bytes: 0,
+                preview: None,
+            },
+        }],
+        tray: vec![Attachment {
+            kind: AttachmentKind::Text,
+            name: "Notes".to_owned(),
+            path: "notes.txt".into(),
+            bytes: 4,
+            preview: Some("notes".to_owned()),
+        }],
+    };
+    world
+        .client
+        .send_as(session, message.clone(), (SendHow::Queue, Some(id)))
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        world.client.take_queued(session, id),
+        world.client.take_queued(session, id)
+    );
+    let taken: Vec<_> = [a.unwrap(), b.unwrap()].into_iter().flatten().collect();
+    assert_eq!(taken, [message]);
+    assert_eq!(world.client.take_queued(session, id).await.unwrap(), None);
+    world.shutdown().await;
+}
+
+/// Editing a message already sent returns no content for the composer to restore.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sent_message_cannot_be_taken_back_for_edit() {
+    let world = World::new(fake(RATE), None).await;
+    let (session, _follow) = running(&world, "long").await;
+    let id = PromptId::from_uuid(uuid::Uuid::now_v7());
+    world
+        .client
+        .send_as(session, Message::text("sent"), (SendHow::Steer, Some(id)))
+        .await
+        .unwrap();
+    assert_eq!(world.client.take_queued(session, id).await.unwrap(), None);
+    world.shutdown().await;
+}

@@ -138,6 +138,16 @@ fn toasts() -> Vec<Surface> {
                 Notification::success(merged_on(&MergeOutcome::Queued { number: 97 }, None)),
             );
         }),
+        surface("surface-toast-plan-tool-disconnected", crowded, |d| {
+            toast(
+                d,
+                Notification::error(crate::strings::agent::failure(
+                    &ensemblr_client::AgentFailure::PlanToolDisconnected {
+                        session: ensemblr_core::SessionId::from_uuid(uuid::Uuid::nil()),
+                    },
+                )),
+            );
+        }),
         surface("surface-toast-error", crowded, |d| {
             toast(
                 d,

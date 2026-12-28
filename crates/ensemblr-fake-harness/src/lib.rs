@@ -34,7 +34,7 @@ mod session;
 mod stamp;
 mod words;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::future::{Future, ready};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -146,10 +146,19 @@ pub struct FakeJournal(Arc<Mutex<Journal>>);
 
 /// The calls, and the sessions that started, which a resume may reopen.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch models an independent transport fault or plan-server condition"
+)]
 struct Journal {
     calls: Vec<FakeCall>,
     sessions: Vec<SessionId>,
     exit_next_delivery: bool,
+    lose_next_reply: bool,
+    plan_disconnected: bool,
+    plan_states: VecDeque<ensemblr_harness::McpServerState>,
+    plan_silent: bool,
+    plan_queries: usize,
 }
 
 impl FakeJournal {
@@ -158,6 +167,67 @@ impl FakeJournal {
         if let Ok(mut journal) = self.0.lock() {
             journal.exit_next_delivery = true;
         }
+    }
+
+    /// Makes the next Steer lose its acknowledgement after being written.
+    pub fn lose_next_reply(&self) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.lose_next_reply = true;
+        }
+    }
+
+    /// Sets whether this fake Harness reports the plan server disconnected.
+    pub fn disconnect_plan_tool(&self, disconnected: bool) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.plan_disconnected = disconnected;
+        }
+    }
+
+    /// Replays `states` on plan status requests, retaining the final state.
+    pub fn plan_tool_reports(&self, states: Vec<ensemblr_harness::McpServerState>) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.plan_states = states.into();
+        }
+    }
+
+    /// Makes plan status requests wait without an answer when `silent`.
+    pub fn silence_plan_tool(&self, silent: bool) {
+        if let Ok(mut journal) = self.0.lock() {
+            journal.plan_silent = silent;
+        }
+    }
+
+    /// Returns how many plan status requests the fake has received.
+    #[must_use]
+    pub fn plan_queries(&self) -> usize {
+        self.0.lock().map_or(0, |journal| journal.plan_queries)
+    }
+
+    /// Reads the next plan status, or leaves the request unanswered.
+    pub(crate) fn plan_report(&self) -> Option<ensemblr_harness::McpServerState> {
+        let mut journal = self.0.lock().ok()?;
+        journal.plan_queries += 1;
+        if journal.plan_silent {
+            return None;
+        }
+        if let Some(state) = journal.plan_states.front().cloned() {
+            if journal.plan_states.len() > 1 {
+                journal.plan_states.pop_front();
+            }
+            return Some(state);
+        }
+        Some(if journal.plan_disconnected {
+            ensemblr_harness::McpServerState::Failed
+        } else {
+            ensemblr_harness::McpServerState::Connected
+        })
+    }
+
+    /// Consumes the next Steer's simulated lost acknowledgement.
+    pub(crate) fn take_lost_reply(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|mut journal| std::mem::take(&mut journal.lose_next_reply))
     }
 
     /// Consumes the next delivery's simulated exit.

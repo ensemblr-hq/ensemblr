@@ -819,3 +819,42 @@ fn recover_at(
         }
     }
 }
+
+/// Recovers a candidate whose recorded identity matches but contents fail verification.
+#[test]
+fn a_failed_candidate_check_restores_only_a_verified_compatible_backup() {
+    for (rollback, backup) in [
+        (true, "verified"),
+        (true, "wrong-version"),
+        (true, "missing"),
+        (true, "wrong-digest"),
+        (false, "verified"),
+    ] {
+        let (_scratch, mut installed, owner, _) = fixture(rollback);
+        installed.marker.candidate_digest = Some([0; 32]);
+        match backup {
+            "wrong-version" => installed.marker.old_version = "1.0.1".into(),
+            "missing" => fs::remove_file(&installed.marker.incoming).unwrap(),
+            "wrong-digest" => installed.marker.backup_digest = Some([0; 32]),
+            _ => {}
+        }
+        installed
+            .layout
+            .lock()
+            .unwrap()
+            .arm(&installed.marker)
+            .unwrap();
+        let restored = rollback && backup == "verified";
+        let relaunch = start(&owner, "boot");
+        assert_eq!(relaunch.is_some(), restored);
+        assert!(!installed.layout.marker().exists());
+        assert_eq!(
+            installed
+                .matches_backup(installed.layout.install_path())
+                .unwrap(),
+            restored
+        );
+        assert!(owner.gate().probation.is_none());
+        assert!(start(&owner, "boot").is_none());
+    }
+}

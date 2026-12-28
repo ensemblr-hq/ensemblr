@@ -41,6 +41,11 @@ impl Actor {
         {
             return Ok(Disposition::Start);
         }
+        if let Some(prompt_id) = prompt_id
+            && followup::queued_message(&self.out.shared, self.out.id, prompt_id, false)?.is_some()
+        {
+            return self.send_claimed(prompt_id, continued_by, &admitted).await;
+        }
         if let Some(result) = self.composer_goal(&message, prompt_id, &admitted).await {
             return result;
         }
@@ -219,6 +224,12 @@ impl Actor {
         prompt_id: PromptId,
         result: Result<Disposition, Failure>,
     ) -> Result<Disposition, Failure> {
+        if matches!(
+            &result,
+            Err(Failure::Agent(AgentFailure::PlanToolDisconnected { .. }))
+        ) {
+            self.out.park();
+        }
         if matches!(result, Err(Failure::PromptNotSaved)) {
             return result;
         }
@@ -242,7 +253,7 @@ impl Actor {
     }
 
     /// Starts a turn for `message` using its optional prompt and continuation IDs.
-    /// Refuses before writing the prompt if a plan awaits review or update admission is closed.
+    /// Holds a refused first planning message durably; other refusals precede delivery.
     pub(super) async fn start_turn(
         &mut self,
         message: Message,
@@ -251,6 +262,30 @@ impl Actor {
         admission: Option<&Admitted>,
     ) -> Result<(), Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan)
+            && let Err(failure) = crate::control::launch::check_plan_tool(
+                &self.out.shared,
+                self.out.id,
+                self.out.harness,
+                self.session.as_mut(),
+            )
+            .await
+        {
+            if self.out.turn == 0 {
+                let queued = match prompt_id {
+                    Some(id) => followup::queued_message(&self.out.shared, self.out.id, id, false)?
+                        .is_some(),
+                    None => false,
+                };
+                if !queued {
+                    self.out.enqueue(&message, prompt_id)?;
+                }
+                self.out.park();
+                self.apply(normalize::Change::State(SessionState::Idle))
+                    .await;
+            }
+            return Err(failure);
+        }
         self.start_ready_turn(message, prompt_id, continued_by, admission, true)
             .await
     }
@@ -465,6 +500,15 @@ impl Actor {
         queued: bool,
     ) -> Result<Disposition, Failure> {
         modes::check_send(&self.out.shared, self.out.id)?;
+        if modes::read_facts(&self.out.shared, self.out.id).is_some_and(|facts| facts.modes.plan) {
+            crate::control::launch::check_plan_tool(
+                &self.out.shared,
+                self.out.id,
+                self.out.harness,
+                self.session.as_mut(),
+            )
+            .await?;
+        }
         let briefed = self.out.shared.control.bridge.started.briefed(
             self.out.id,
             self.claimed(prompt_id),

@@ -38,6 +38,11 @@ pub enum Response {
     UpdateSnapshot(ensemblr_base::update::UpdateSnapshot),
     /// Disposition of an update installation request.
     UpdateRestart(ensemblr_base::update::UpdateRestart),
+    /// The queued message taken for editing, or none if it has already left.
+    TakenQueued {
+        /// The whole message, including attachments and links.
+        message: Option<ensemblr_core::message::Message>,
+    },
     /// It's done.
     Done,
     /// The output tail read for one background task.

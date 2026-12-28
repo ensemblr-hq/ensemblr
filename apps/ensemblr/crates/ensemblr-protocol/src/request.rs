@@ -395,6 +395,13 @@ pub enum Request {
         /// an agent's follow-up), stays, after the client's.
         base: Vec<PromptId>,
     },
+    /// Atomically take a queued message back for editing → `TakenQueued`.
+    TakeQueued {
+        /// The Session.
+        session: SessionId,
+        /// The queued message's stable id.
+        prompt_id: PromptId,
+    },
     /// Let a held queue go again → `Done`.
     ResumeQueue {
         /// The Session.

@@ -62,14 +62,13 @@ fn probe() {
     let worked = match verb {
         "read" => fs::read(target).is_ok(),
         "write" => append(Path::new(target)),
-        // Makes the directories on the way first.
         "make" => {
             let path = Path::new(target);
             fs::create_dir_all(path.parent().unwrap()).is_ok() && append(path)
         }
+        "lock" => fs::create_dir(target).is_ok() && fs::remove_dir(target).is_ok(),
         "remove" => fs::remove_file(target).is_ok(),
         "rename" => fs::rename(target, format!("{target}.moved")).is_ok(),
-        // `rm -rf <directory>`, and `mv <from> <to>`: `renameto:<from>|<to>`.
         "removeall" => fs::remove_dir_all(target).is_ok(),
         "renameto" => target
             .split_once('|')

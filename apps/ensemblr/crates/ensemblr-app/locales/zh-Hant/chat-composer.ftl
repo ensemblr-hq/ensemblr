@@ -98,6 +98,7 @@ chat-composer-picture-unkept = 無法儲存貼上的圖片。
 chat-composer-switching = 工作區切換環境時無法附加任何內容。請等候切換完成後再試。
 
 # A message refused because the Workspace blocks follow-ups.
+chat-composer-queued-gone = 此訊息已離開佇列。您的草稿未變更。
 chat-composer-blocked = 目前這輪仍在進行，後續訊息須等到結束才能送出。請稍後重試，或選擇立即傳送。
 
 # Retry or Edit prompt on a turn whose prompt the window no longer holds.

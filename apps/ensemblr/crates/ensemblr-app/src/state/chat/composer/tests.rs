@@ -644,3 +644,57 @@ fn an_open_hash_popup_says_its_machine_went_offline(cx: &mut TestAppContext) {
         [PopupItem::HeldBack(lists::issues_offline(&machine))]
     );
 }
+
+/// Edit cannot restore a queued message before the daemon confirms its removal.
+#[gpui::test]
+fn a_queued_edit_waits_for_daemon_confirmation(cx: &mut TestAppContext) {
+    use crate::state::chat::timeline::SessionTimeline;
+    use ensemblr_client::{QueuedMessage, SessionDetail};
+    use ensemblr_core::{
+        SessionId,
+        message::{Message, PromptId},
+    };
+    let composer = composer(cx);
+    let session = SessionId::from_uuid(uuid::Uuid::from_u128(17));
+    let id = PromptId::from_uuid(uuid::Uuid::from_u128(18));
+    let timeline = cx.new(|_| {
+        SessionTimeline::with_rows(
+            session,
+            Vec::new(),
+            Vec::new(),
+            Some(SessionDetail {
+                queue: vec![QueuedMessage {
+                    message: Message::text("queued"),
+                    prompt_id: Some(id),
+                    parked: true,
+                }],
+                ..SessionDetail::default()
+            }),
+        )
+    });
+    let events: std::rc::Rc<std::cell::RefCell<Vec<ComposerEvent>>> = std::rc::Rc::default();
+    let heard = std::rc::Rc::clone(&events);
+    cx.update(|cx| {
+        cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+            heard.borrow_mut().push(event.clone());
+        })
+        .detach();
+    });
+    composer.update(cx, |state, cx| {
+        state.tab = TabKey::Session(session);
+        state.timeline = Some(timeline);
+        let content = InputContent::new("keep my draft".to_owned());
+        state.edited(&content, 13, cx);
+        state.edit_queued((0, Some(id)), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        !events
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, ComposerEvent::GiveBack(_)))
+    );
+    composer.read_with(cx, |state, cx| {
+        assert_eq!(state.draft(cx).message.text, "keep my draft");
+    });
+}

@@ -14,6 +14,9 @@ use crate::model::chat::sub_agent::Kind;
 use crate::strings::forge::forge_arg;
 use crate::strings::{msg, tr, tr_with};
 
+/// A queued message was already sent or taken by another window.
+pub(crate) const QUEUED_GONE: Msg = msg("chat-composer-queued-gone");
+
 /// The empty field, in a draft tab and a Session's alike, naming the pull
 /// or merge requests of `forge`.
 pub(crate) fn placeholder(forge: Option<Forge>) -> String {

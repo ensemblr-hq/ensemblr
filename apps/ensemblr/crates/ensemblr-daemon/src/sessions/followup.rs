@@ -347,6 +347,36 @@ fn reconciled(
     kept.into_iter().flatten().collect()
 }
 
+/// Takes `prompt_id` back from `session` in `shared`, publishing its removal.
+///
+/// # Errors
+/// Refuses a claimed queue, an unknown Session, or a store failure.
+pub(super) fn take_for_edit(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    prompt_id: PromptId,
+) -> Result<Response, Failure> {
+    let feed = super::open_feed(shared, session)?;
+    let claimed = feed
+        .queue_claimed
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *claimed {
+        return Err(Failure::TurnRunning);
+    }
+    let message = if recorded(shared, session, prompt_id)? {
+        None
+    } else {
+        queued_message(shared, session, prompt_id, true)?
+    };
+    if message.is_some() {
+        drop_claims(shared, session, vec![prompt_id]);
+    }
+    drop(claimed);
+    publish(shared, &feed);
+    Ok(Response::TakenQueued { message })
+}
+
 /// Sends the message queued as `prompt_id` as a Steer or a new turn.
 /// The actor consumes the row only after admission or recorded delivery.
 pub(super) async fn send_now(

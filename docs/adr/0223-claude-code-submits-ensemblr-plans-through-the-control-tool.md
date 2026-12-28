@@ -1,5 +1,7 @@
 # Claude Code submits Ensemblr plans through the control tool
 
+Amended by [ADR 0294](0294-plan-mode-requires-a-connected-ensemblr-plan-tool.md): planning requires a connected Ensemblr plan tool.
+
 ## Context
 
 ADR 0121 puts Plan Mode in the daemon. Claude Code still uses its default permission mode. In six live Sessions on Claude Code 2.1.332, four native `ExitPlanMode` calls returned “You are not in plan mode.” Two included a plan and two omitted it. None of the four calls submitted a plan through the daemon's gate. All four calls to Ensemblr's `exit_plan_mode` submitted a plan. Two Sessions ended without a submitted plan. These observations cover 2.1.332.

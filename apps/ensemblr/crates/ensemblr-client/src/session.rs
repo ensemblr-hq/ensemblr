@@ -361,6 +361,24 @@ impl Client {
         }
     }
 
+    /// Takes `prompt_id` from `session` for editing, or returns none if it left.
+    ///
+    /// # Errors
+    /// Returns a client error if the daemon cannot be reached or refuses the take.
+    pub async fn take_queued(
+        &self,
+        session: SessionId,
+        prompt_id: PromptId,
+    ) -> Result<Option<Message>, ClientError> {
+        match self
+            .request(Request::TakeQueued { session, prompt_id })
+            .await?
+        {
+            Response::TakenQueued { message } => Ok(message),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// Lets a held queue go again.
     ///
     /// # Errors
