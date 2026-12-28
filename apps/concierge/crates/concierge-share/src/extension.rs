@@ -321,6 +321,7 @@ fn read_file(
     place: Place,
     reads: Sender<(Place, Read)>,
 ) {
+    let is_picture = kind.to_string() == PICTURE;
     let done = RcBlock::new(move |url: *mut NSURL, error: *mut NSError| {
         // SAFETY: macOS passes an address or null, and it lives until the
         // block returns.
@@ -328,7 +329,7 @@ fn read_file(
         let read = file
             .ok_or_else(|| format!("couldn't read something shared: {}", reason(error)))
             .and_then(|file| {
-                kept(&file)
+                kept(&file, is_picture)
                     .map(Piece::File)
                     .map_err(|error| format!("couldn't keep something shared: {error}"))
             });
@@ -341,12 +342,12 @@ fn read_file(
     }
 }
 
-/// Keeps `file` where the app finds it, and returns its new path. A picture an
-/// app shares from memory has no format, so macOS gives its file no extension:
-/// that one is kept as a PNG.
-fn kept(file: &Path) -> io::Result<PathBuf> {
+/// Keeps `file` where the app finds it, and returns its new path. When it
+/// `is_picture` that an app shared from memory, it has no format, so macOS
+/// gives it no extension: that one is kept as a PNG.
+fn kept(file: &Path, is_picture: bool) -> io::Result<PathBuf> {
     let directory = kept_in(&home()?);
-    let picture = if file.extension().is_none() {
+    let picture = if is_picture && file.extension().is_none() {
         png(&fs::read(file)?)
     } else {
         None

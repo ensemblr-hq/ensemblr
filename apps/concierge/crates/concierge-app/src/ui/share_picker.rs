@@ -4,6 +4,8 @@
 //! the arrows move, Tab picks a new Task's Project, Enter puts the Share in
 //! the Task's Composer and Esc closes the picker. Nothing is sent.
 
+use std::path::PathBuf;
+
 use concierge_core::Share;
 use ensemblr_lang::Msg;
 use ensemblr_ui::language::FollowsLanguage as _;
@@ -133,6 +135,11 @@ impl SharePicker {
     /// Adds what another app shared while the picker is open.
     pub(crate) fn add(&self, share: Share, cx: &mut Context<'_, Self>) {
         self.state.update(cx, |state, cx| state.add(share, cx));
+    }
+
+    /// The files the picker holds.
+    pub(crate) fn files(&self, cx: &App) -> Vec<PathBuf> {
+        self.state.read(cx).share().files().to_vec()
     }
 
     /// Says why a Share came back to the picker.

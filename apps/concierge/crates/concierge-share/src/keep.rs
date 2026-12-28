@@ -16,8 +16,8 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 /// The folder under the user's cache folder that the app keeps pasted
-/// pictures in, `clipboard::pictures` there. `concierge-share.entitlements`
-/// names it too.
+/// pictures in, `clipboard::pictures` there. The extension's entitlements,
+/// `packaging/macos/share/share.entitlements`, name it too.
 pub const KEPT_IN: &str = "concierge/pasted";
 
 /// How many files of one name the folder holds at once.

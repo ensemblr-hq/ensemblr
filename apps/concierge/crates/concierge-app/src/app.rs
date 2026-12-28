@@ -29,6 +29,7 @@ mod resident;
 
 use std::env;
 use std::io::{self, IsTerminal as _, Read, Write as _};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -271,7 +272,7 @@ fn start(
     computer_use::start(&app, cx);
     dictation::start(cx);
     let drafts = app.clone();
-    clipboard::start(move |cx| drafts.read(cx).draft_files(), cx);
+    clipboard::start(move |cx| held_files(&drafts, cx), cx);
     motion::start(io, cx);
     cx.set_global(Concierge {
         app,
@@ -325,6 +326,21 @@ fn start(
 
     startup.main_window &= !at_login;
     open_first(startup, opened, cx);
+}
+
+/// The files that wait for their message: what `app`'s drafts and waiting
+/// Shares hold, and the open Share picker.
+fn held_files(app: &Entity<AppState>, cx: &App) -> Vec<PathBuf> {
+    let sharing = cx
+        .try_global::<Concierge>()
+        .and_then(|concierge| concierge.share_picker.as_ref())
+        .and_then(|(_, picker)| picker.upgrade())
+        .map(|picker| picker.read(cx).files(cx));
+    let drafts = app.read(cx).draft_files();
+    drafts
+        .into_iter()
+        .chain(sharing.unwrap_or_default())
+        .collect()
 }
 
 /// Opens what `startup` asks for, and what macOS had the app open while it

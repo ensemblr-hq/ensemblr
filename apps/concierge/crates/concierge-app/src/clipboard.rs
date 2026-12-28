@@ -31,7 +31,7 @@ use macos as platform;
 /// Reads the files on the clipboard: `None` when it holds none.
 type ReadFiles = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
 
-/// The files the composers' drafts hold, which pruning leaves alone.
+/// The files that wait for their message, which pruning leaves alone.
 type Held = Rc<dyn Fn(&App) -> Vec<PathBuf>>;
 
 /// The app's clipboard: where pasted pictures wait, how the clipboard's
@@ -108,7 +108,7 @@ pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, Strin
     })
 }
 
-/// Clears the kept files that are old enough and that no draft holds, off the
+/// Clears the kept files that are old enough and wait for no message, off the
 /// UI thread. A Share that macOS had the app open may have brought new ones
 /// (ADR 0292), which an app left running would otherwise keep until a paste.
 pub(crate) fn clear_old(cx: &App) {

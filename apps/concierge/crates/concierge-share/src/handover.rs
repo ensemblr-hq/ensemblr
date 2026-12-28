@@ -2,11 +2,11 @@
 //! links and title as one `concierge://share` link.
 //!
 //! The app checks and limits everything itself, as it does for any Share, and
-//! tells the user what it left out. So nothing is dropped here.
+//! tells the user what it left out. So nothing it would take is dropped here.
 
 use std::path::{Path, PathBuf};
 
-use concierge_core::{MAX_SHARED_TEXT, MAX_TITLE_LENGTH, share_link};
+use concierge_core::{MAX_SHARED_TEXT, MAX_TITLE_LENGTH, Share, share_link};
 
 /// The most text handed over, in bytes. Twice what the app keeps, so the app
 /// still sees that text was cut, and a link never grows without a limit.
@@ -45,7 +45,9 @@ pub struct Handover {
 }
 
 impl Handover {
-    /// Sorts `items` into files and one link. A title alone shares nothing.
+    /// Sorts `items` into files and one link. An address the app takes for no
+    /// link, such as a `mailto:` one, goes as text. A title alone shares
+    /// nothing, and neither does text the app would find empty.
     #[must_use]
     pub fn of(items: Vec<Item>) -> Self {
         let mut files = Vec::new();
@@ -59,15 +61,17 @@ impl Handover {
             for piece in item.pieces {
                 match piece {
                     Piece::File(file) => files.push(file),
-                    Piece::Link(link) => links.push(link),
+                    Piece::Link(link) if is_link(&link) => links.push(link),
+                    Piece::Link(address) => texts.push(address),
                     Piece::Text(text) => texts.push(text),
                 }
             }
         }
         let text = cut(texts.join("\n\n"));
         let title = titles.first().map(String::as_str);
-        let link =
-            (!text.is_empty() || !links.is_empty()).then(|| share_link(&text, &links, title));
+        let link = share_link(&text, &links, title);
+        let has_something = Share::from_link(&link).is_ok_and(|share| !share.is_empty());
+        let link = has_something.then_some(link);
         Self { files, link }
     }
 
@@ -81,35 +85,36 @@ impl Handover {
 impl Item {
     /// The item's title, and its content when that is text to share. Beside a
     /// link, content as short as a title is the page's title when the item has
-    /// no other: Safari sends it that way. Content that repeats the title or
-    /// stands in a text piece is left out.
+    /// no other: Safari sends it that way. Content is left out when a text
+    /// piece says the same.
     fn title_and_text(&self) -> (Option<String>, Option<String>) {
         let filled = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
         let title = filled(&self.title);
         let Some(content) = filled(&self.content) else {
             return (title, None);
         };
+        let says_the_same = |text: &str| text.trim() == content.trim();
+        let mut pieces = self.pieces.iter();
+        if pieces.any(|piece| matches!(piece, Piece::Text(text) if says_the_same(text))) {
+            return (title, None);
+        }
         let has_link = self
             .pieces
             .iter()
             .any(|piece| matches!(piece, Piece::Link(_)));
-        let repeats = |text: &str| text.contains(content.trim());
-        let is_repeated = title
-            .as_deref()
-            .is_some_and(|title| title.trim() == content.trim())
-            || self
-                .pieces
-                .iter()
-                .any(|piece| matches!(piece, Piece::Text(text) if repeats(text)));
         let reads_as_title = content.len() <= MAX_TITLE_LENGTH && !content.trim().contains('\n');
-        if is_repeated {
-            (title, None)
-        } else if has_link && reads_as_title && title.is_none() {
-            (Some(content), None)
+        let is_title = title.as_deref().is_none_or(says_the_same);
+        if has_link && reads_as_title && is_title {
+            (title.or(Some(content)), None)
         } else {
             (title, Some(content))
         }
     }
+}
+
+/// Whether the app takes `address` for a link.
+fn is_link(address: &str) -> bool {
+    !Share::new().with_link(address).links().is_empty()
 }
 
 /// `text` cut to [`MAX_HANDED_TEXT`] on a character boundary.
@@ -130,8 +135,6 @@ pub fn enclosing_app(extension: &Path) -> Option<&Path> {
 
 #[cfg(test)]
 mod tests {
-    use concierge_core::Share;
-
     use super::*;
 
     /// The Share the app reads from `handover`'s link.
@@ -224,6 +227,31 @@ mod tests {
     }
 
     #[test]
+    fn text_is_left_out_only_when_a_piece_says_the_same() {
+        let no = item(Some("no"), vec![Piece::Text("not approved".to_owned())]);
+        let titled = Item {
+            title: Some("Tea".to_owned()),
+            ..item(Some("Tea"), Vec::new())
+        };
+
+        assert_eq!(read(&Handover::of(vec![no])).text(), "no\n\nnot approved");
+        assert_eq!(read(&Handover::of(vec![titled])).text(), "Tea");
+    }
+
+    #[test]
+    fn an_address_that_isnt_a_link_to_the_app_goes_as_text() {
+        let address = "mailto:me@example.com";
+
+        let share = read(&Handover::of(vec![item(
+            None,
+            vec![Piece::Link(address.to_owned())],
+        )]));
+
+        assert_eq!(share.text(), address);
+        assert_eq!(share.links(), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_files_caption_goes_along_as_text() {
         let handover = Handover::of(vec![item(
             Some("Look at this"),
@@ -243,7 +271,9 @@ mod tests {
 
         assert!(Handover::of(Vec::new()).is_empty());
         assert!(Handover::of(vec![titled]).is_empty());
-        assert!(Handover::of(vec![item(Some(" \n"), Vec::new())]).is_empty());
+        for unseen in [" \n", "\u{200B}\u{7}"] {
+            assert!(Handover::of(vec![item(Some(unseen), Vec::new())]).is_empty());
+        }
     }
 
     #[test]
