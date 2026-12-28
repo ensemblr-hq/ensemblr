@@ -217,7 +217,10 @@ impl Updates {
     ) -> Result<Option<Relaunch>, UpdateError> {
         if let Err(error) = installed.verify_installed() {
             self.set_state(failed(&error));
-            return Ok(None);
+            if temporary_stage_error(&error) || matches!(error, UpdateError::Io(_)) {
+                return Ok(None);
+            }
+            return Self::recover_failed_candidate(installation, &installed, lock);
         }
         if installed.marker.version != installation.config.current_version {
             return Self::handover_stale(installation, &installed);
@@ -232,6 +235,39 @@ impl Updates {
         }
         installed.sync_copies()?;
         self.gate().probation = Some(Probation::new(installed, limit));
+        Ok(None)
+    }
+
+    /// Restores a verified compatible backup after a permanent candidate failure.
+    /// `installed` and `lock` identify the transaction; `installation` supplies
+    /// the backup self-check and relaunch. Temporary failures keep the record.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the record changes, cannot be cleared, or rollback fails.
+    fn recover_failed_candidate(
+        installation: &launch::Installation,
+        installed: &Installed,
+        lock: &crate::layout::LockGuard,
+    ) -> Result<Option<Relaunch>, UpdateError> {
+        installed.recheck(lock)?;
+        if installed.marker.rollback {
+            match installed.verify_backup(lock, |path| installation.inspect(path)) {
+                Ok(backup) => {
+                    installed.rollback(lock, &backup)?;
+                    return Ok(Some(installation.relaunch(None)));
+                }
+                Err(error) if temporary_stage_error(&error) => return Ok(None),
+                Err(error) => {
+                    if matches!(error, UpdateError::Io(_)) && !missing_backup(installed, &error) {
+                        return Ok(None);
+                    }
+                    tracing::warn!(%error, "retiring an update whose candidate and backup cannot be used");
+                }
+            }
+        }
+        installed.recheck(lock)?;
+        lock.clear()?;
         Ok(None)
     }
 

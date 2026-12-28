@@ -213,13 +213,20 @@ impl Installed {
 
     /// Rolls back while holding the instance and install locks. A successful
     /// exchange with an I/O failure leaves the marker for startup recovery.
+    /// `backup` must have passed `verify_backup` under `lock`. The candidate
+    /// needs only its recorded identity: it is displaced, never executed.
     pub(crate) fn rollback(
         &self,
         lock: &LockGuard,
         backup: &crate::inspect::CopyStamp,
     ) -> Result<(), UpdateError> {
         self.recheck(lock)?;
-        let candidate = self.verify_installed()?;
+        let candidate = self
+            .marker
+            .new_stamp
+            .as_ref()
+            .ok_or(UpdateError::InstallSuperseded)?
+            .read_again(self.layout.install_path())?;
         if !self.marker.rollback
             || !backup.matches_before_exchange(&self.marker.incoming)
             || !candidate.matches_before_exchange(self.layout.install_path())
