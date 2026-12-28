@@ -10,7 +10,8 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::onboarding::wizard;
+use super::fixtures::{crowded, empty};
+use super::onboarding::{wizard, wizard_over};
 use super::settings::on_settings;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
@@ -21,6 +22,7 @@ use crate::model::fix_row::testing::{
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
 use crate::model::settings::Pane;
+use crate::state::app::AppState;
 use crate::state::prefs::Prefs;
 use crate::ui::settings::row::scenes as row_scenes;
 
@@ -45,6 +47,11 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("setup-gitlab-install", gitlab_install),
         scene("setup-gitlab-sign-in-hosts", gitlab_sign_in_hosts),
         scene("setup-gitlab-sign-in-any-host", gitlab_sign_in_any_host),
+        scene("setup-gitlab-sign-in-hosts-terminal", gitlab_terminal_hosts),
+        scene(
+            "setup-gitlab-sign-in-any-host-terminal",
+            gitlab_terminal_any_host,
+        ),
         scene("settings-diagnostics-fixes", diagnostics_fixes),
         scene("settings-harnesses-sign-in-again", harnesses_sign_in_again),
         scene("settings-harnesses-signing-in", harnesses_signing_in),
@@ -171,8 +178,31 @@ fn harness_waiting(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
     harness_step(report, &[], chrome, window, cx)
 }
 
-/// The wizard on its forge step with `report`.
+/// [`gitlab_sign_in_hosts`] with a Workspace selected: Run in a terminal on
+/// each.
+fn gitlab_terminal_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    github_step_over(crowded(), glab_signed_out_on(&HOSTS), chrome, window, cx)
+}
+
+/// [`gitlab_sign_in_any_host`] with a Workspace selected: one Run in a
+/// terminal.
+fn gitlab_terminal_any_host(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    github_step_over(crowded(), glab_signed_out_on(&[]), chrome, window, cx)
+}
+
+/// The wizard on its forge step with `report`, with no Workspace yet.
 fn github_step(report: SetupReport, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    github_step_over(empty(), report, chrome, window, cx)
+}
+
+/// The wizard on its forge step with `report`, over `state`.
+fn github_step_over(
+    state: AppState,
+    report: SetupReport,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     // A Harness is ready, so the wizard's second step is the forge step.
     let runs = report.runs.clone();
     let report = with(
@@ -180,7 +210,8 @@ fn github_step(report: SetupReport, chrome: Chrome, window: &mut Window, cx: &mu
         vec![ready(CLAUDE, "2.4.1", "/Users/you/.local/bin/claude")],
         runs,
     );
-    wizard(
+    wizard_over(
+        state,
         report,
         |onboarding, cx| {
             onboarding.pick(Some(Start::New), cx);
@@ -215,29 +246,30 @@ fn gitlab_install(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
     github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
 }
 
-/// GitLab chosen, `glab` installed and signed in to neither of two hosts:
-/// a Run in a terminal and a command to copy for each.
-fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let hosts = ["gitlab.com", "git.acme.dev:8443"];
+/// Two GitLab hosts `glab` may sign in to.
+const HOSTS: [&str; 2] = ["gitlab.com", "git.acme.dev:8443"];
+
+/// `glab` installed and signed out, `hosts` being those the Projects name.
+fn glab_signed_out_on(hosts: &[&str]) -> SetupReport {
     let rows = gitlab(
         CheckState::Passed,
         CheckState::Passed,
-        glab_signed_out(&hosts),
-        (false, &hosts),
+        glab_signed_out(hosts),
+        (false, hosts),
     );
-    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
+    with(none_ready(), rows, Vec::new())
+}
+
+/// GitLab chosen, `glab` installed and signed in to neither of two hosts, with
+/// no Workspace yet: a command to copy for each.
+fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    github_step(glab_signed_out_on(&HOSTS), chrome, window, cx)
 }
 
 /// GitLab chosen, `glab` installed and signed out, and no Project names a
-/// host: one Run in a terminal and the command to copy.
+/// host, with no Workspace yet: one command to copy.
 fn gitlab_sign_in_any_host(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = gitlab(
-        CheckState::Passed,
-        CheckState::Passed,
-        glab_signed_out(&[]),
-        (false, &[]),
-    );
-    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
+    github_step(glab_signed_out_on(&[]), chrome, window, cx)
 }
 
 /// The GitHub step with git and `gh` missing and GitHub signed out.

@@ -11,6 +11,7 @@ use crate::model::fix_row::testing::{gitlab, glab_missing, glab_signed_out, with
 use crate::model::issues::IssuesModel;
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{all_but_linear, codex_only, none_ready, snapshot};
+use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
@@ -46,7 +47,20 @@ pub(super) fn wizard(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let app = cx.new(|_| empty());
+    wizard_over(empty(), report, then, chrome, window, cx)
+}
+
+/// [`wizard`] over `state`, such as one with a Workspace selected, as when the
+/// wizard is run again from Diagnostics.
+pub(super) fn wizard_over(
+    state: AppState,
+    report: SetupReport,
+    then: impl FnOnce(&mut Onboarding, &mut Context<'_, Onboarding>),
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let app = cx.new(|_| state);
     Prefs::offline(&app, cx);
     if let Some(prefs) = Prefs::get(cx) {
         let (config, onboarding) = (prefs.config.clone(), prefs.onboarding.clone());
