@@ -266,8 +266,6 @@ Other git-ignored files, such as an `.env` that **Files to copy** doesn't name, 
 
 The branch stays, unless the Project's **Delete the branch on archive** setting is on and the Workspace cut the branch. The remote branch is never deleted. A branch the Workspace adopted is always kept, and a notice says so.
 
-Files that git ignores are deleted with the worktree, except `.context/` and those that **Files to copy** covers. In its Child worktrees, which are discarded first, ignored files are deleted too.
-
 The setting **Archive after merge** archives a Workspace when its pull request merges. It is off by default. It deletes ignored files the same way, with nothing to confirm.
 
 ### History

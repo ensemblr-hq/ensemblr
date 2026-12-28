@@ -24,18 +24,6 @@ Use the **+** at the end of the row to attach another Folder as **Read and write
 
 ![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
 
-A Folder can be Read and write or Read only; Claude can read a Read only Folder and never change it, apart from the Task's own working files that sit inside it (see [Access](access.md)). A dropped directory isn't attached to a message. The Composer tells you to use the Folder buttons instead.
-
-When you open a Task on a Machine that hasn't mapped one of its Folders, a strip above the Composer names it, for example **Receipts isn't on this Machine.** Choose **Map…** to point it at a directory on this Machine, or **Send without it** to send the message anyway. See [Access and the sandbox](access.md) for what each Access level reaches.
-
-![A strip above the Composer saying Receipts isn't on this Machine, with Map and Send without it](images/tasks-unmapped-folder.png)
-
-![The menu over the Composer with Access Level, Approval Mode and Grants](images/tasks-reach-menu.png)
-
-Use the **+** at the end of the row to attach another Folder as **Read and write** or **Read only**, and the **x** on a chip to detach one.
-
-![The + button's menu with Read and write and Read only](images/tasks-attach-folder-menu.png)
-
 A Folder can be Read and write or Read only; Claude can read a Read only Folder and never change it, apart from the Task's own working files that sit inside it (see [Access](access.md)). A dropped directory isn't attached to a message. The Composer tells you to attach it to the Task with the **+** under the composer. The Quick panel tells you to open a Task in the Main window and attach it there.
 
 When you open a Task on a Machine that hasn't mapped one of its Folders, a strip above the Composer names it, for example **Receipts isn't on this Machine.** Choose **Map…** to point it at a directory on this Machine, or **Send without it** to send the message anyway. See [Access and the sandbox](access.md) for what each Access level reaches.
@@ -261,7 +249,7 @@ If the Task you have open is deleted, its view says "This Task was deleted" and 
 
 ## The Task header
 
-Some changes give a Task more: a higher Access level, a Grant, a Connector that asks less, a move into a Project, or a Folder made Read and write again. Made while a turn is running, such a change waits for the turn to end, and a line under the header says so, for example "Switches to Full access when this turn ends." The opposite change stops the agent at once, and the history offers **Continue**. A Folder you attach or detach counts from your next message, and a turn already running keeps the Folders it had.
+Some changes give a Task more: a higher Access level, a Grant, a Connector that asks less, a move into a Project, or a Folder made Read and write again. Made while a turn is running, such a change waits for the turn to end, and a line under the header says so, for example "Switches to Full access when this turn ends." The opposite change stops the agent at once, and the history offers **Continue**. A Folder you attach counts from your next message, and a turn already running goes on without it. Detaching a Folder from a working Task stops the agent at once, unless the Task still has it another way or is at Sandboxed.
 
 ![A line under the header saying the Task switches to Full access when this turn ends](images/tasks-waiting-line.png)
 

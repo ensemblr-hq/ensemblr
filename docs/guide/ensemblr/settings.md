@@ -284,7 +284,7 @@ The **Shortcuts** pane is the keyboard reference. [Keyboard shortcuts](#keyboard
 | Setting | Options | Default |
 | --- | --- | --- |
 | **Start Run scripts after setup** | On or off. The default Run script starts once a Workspace's setup finishes, if none is running. | Off |
-| **Developer mode** | On or off. Diagnostics also shows the protocol. | Off |
+| **Developer mode** | On or off. Diagnostics also shows the protocol version. | Off |
 
 [Terminals](terminals.md) covers Run scripts.
 
@@ -494,7 +494,7 @@ Once you type, it groups matches under these headings, each showing its best fiv
 | **Workspaces** | Workspaces, by name or branch. |
 | **Projects** | Projects. A pick unfolds the Project in the sidebar and opens its newest live Workspace. |
 | **Chats** | Sessions, by their tab's name. A pick opens the tab in its Workspace. The row names the Workspace. |
-| **Files** | The selected Workspace's files. A pick shows the Workspace's **All Files** list. |
+| **Files** | The selected Workspace's files, not its folders. A pick opens the file in a tab of its Workspace. |
 
 The groups sort by their best match. If nothing matches while the Workspace's files are still being listed, the palette says `Still listing this Workspace's files.`, and otherwise `Nothing matches.` A command that can't run right now shows its reason in its row, and choosing it explains why in a message. Commands for a Session's background activity are hidden when they can't run. The macOS-only commands (**Hide Ensemblr**, **Hide Others** and **Show All**) don't appear on Linux.
 
@@ -504,7 +504,7 @@ The groups sort by their best match. If nothing matches while the Workspace's fi
 
 **Open in** opens the selected Workspace's folder in an app on this computer: an editor, a terminal or a file manager. It sits in the title band while a Workspace shows, as a button split in two. The main part shows the primary app's icon and opens the Workspace in it. `⌘O` or `Ctrl+O` does the same. The chevron opens a menu of every app Ensemblr found.
 
-The menu groups the apps by kind (editors first, then terminals, then file managers), with a line between kinds. The first nine have a number key. The first time, the primary is a preferred editor if one is installed on Linux, and the first installed editor from A to Z on macOS. With no editor, it is the first app in the list. After that, the primary is the app you used last. The menu ends with **Copy Path**, which copies the Workspace's folder, and **Look for Apps Again**, which scans again. If Ensemblr finds no app, the menu says `No editor, terminal or file manager found`. **Open in…** in the Workspace menu and the palette open the same menu.
+The menu groups the apps by kind (editors first, then terminals, then file managers), with a line between kinds. The first nine have a number key. Among editors, Visual Studio Code, Zed, Cursor and Sublime Text come first, and the others follow from A to Z; on Linux, GNOME Text Editor, Kate and gedit are preferred too. The first time, the primary is the first app in the list. After that, the primary is the app you used last. The menu ends with **Copy Path**, which copies the Workspace's folder, and **Look for Apps Again**, which scans again. If Ensemblr finds no app, the menu says `No editor, terminal or file manager found`. **Open in…** in a Workspace's menu, from any sidebar row or Board card, and in the command palette opens the same menu without selecting the Workspace.
 
 ![The Open in menu listing editors, terminals and file managers with number keys, ending with Copy Path and Look for Apps Again](images/settings-open-in.png)
 
@@ -539,7 +539,7 @@ Ensemblr is ready once one Harness runs. Gaps elsewhere only limit what you can 
 
 ![Diagnostics with Install and Use GitHub's release buttons for the GitHub CLI, Codex needing sign-in, an install command for Pi, and git waiting for the macOS installer](images/settings-setup-checks-fixes.png)
 
-The health mark at the foot of the sidebar opens a popover with the daemon, each Harness, up to four setup checks and **Open Diagnostics**.
+The health mark at the foot of the sidebar opens a popover with the daemon, each Harness, up to four setup checks that want a look and **Open Diagnostics**. A Linear or Kaneo account you never connected isn't one of them; an account that has to be connected again is.
 
 ![The setup popover above the sidebar's health mark, with Open Diagnostics](images/settings-setup-popover.png)
 
