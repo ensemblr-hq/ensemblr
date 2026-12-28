@@ -24,6 +24,8 @@ pub(super) async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child 
     run_command(&relay.command(), input).await
 }
 
+/// Runs `command` through `/bin/sh -c` with `input` on its stdin, and
+/// returns it running.
 async fn run_command(command: &str, input: &serde_json::Value) -> Child {
     let mut child = Command::new("/bin/sh")
         .arg("-c")
@@ -40,6 +42,7 @@ async fn run_command(command: &str, input: &serde_json::Value) -> Child {
     child
 }
 
+/// The hook's input for a shell call of `command`.
 pub(super) fn bash_call(command: &str) -> serde_json::Value {
     json!({
         "session_id": "thr_1",
@@ -275,12 +278,13 @@ async fn the_probe_fails_a_shell_that_cannot_start() {
     assert!(failure.contains("its shell couldn't start"), "{failure}");
 }
 
+/// Another process of the same user writes to the call's FIFO before the
+/// session does.
 #[tokio::test]
 async fn an_allow_without_the_calls_token_blocks_it() {
     let mut relay = open();
     let hook = run_hook(&relay, &bash_call("git push --force")).await;
     let request = next_request(&mut relay).await;
-    // Another process of the same user writes to the call's FIFO first.
     let fifo = relay.open[&request.id].directory.path().join("a");
     tokio::task::spawn_blocking(move || std::fs::write(fifo, "allow\n"))
         .await
@@ -306,6 +310,8 @@ async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
+/// A writer's nonblocking open succeeds only once the script's `cat` has the
+/// FIFO open, and held, it leaves that `cat` blocked in its read.
 #[tokio::test]
 async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadline() {
     let mut relay = open();
@@ -320,8 +326,6 @@ async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadli
         .directory
         .path()
         .join(ANSWER);
-    // A writer's nonblocking open succeeds only once the script's `cat`
-    // has the FIFO open, and held, it leaves that `cat` blocked in its read.
     let writer = timeout(WAIT, async {
         loop {
             let opened = std::fs::OpenOptions::new()
@@ -407,6 +411,8 @@ async fn only_the_hooks_own_calls_are_answered_by_it() {
     assert!(!relay.answer(&theirs, &PermissionDecision::allow()));
 }
 
+/// The hash of the fixed definition is Codex 0.167's own, as its
+/// `hooks.state` records it.
 #[tokio::test]
 async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
     let relay = open();
@@ -417,7 +423,6 @@ async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
         config["state"][HOOK_KEY],
         json!({"enabled": true, "trusted_hash": trust_hash(handler)})
     );
-    // Codex 0.167's hash of this definition, as its `hooks.state` records it.
     let known =
         json!({"async": false, "command": "/usr/bin/true", "timeout": 86_400, "type": "command"});
     assert_eq!(

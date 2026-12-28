@@ -251,6 +251,8 @@ fn scratch_home(codex: &Codex) -> tempfile::TempDir {
     home
 }
 
+/// The rule keeps Codex's own approval request away, and the gate still
+/// sees the call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate_and_a_printing_zsh_keeps_the_refusal()
  {
@@ -298,6 +300,5 @@ async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate_and_a_prin
         turn.gated
     );
     assert!(!directory.path().join("x").exists());
-    // The rule kept Codex's own approval request away.
     assert_eq!(turn.asked, Vec::<String>::new());
 }
