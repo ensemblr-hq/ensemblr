@@ -15,9 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_claude::{
-    Cli, CliBackend, CliSession, is_tested, resume_refused, session_not_found,
-};
+use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, resume_refused, session_not_found};
 use ensemblr_harness::{
     Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
     McpServerConfig, McpServerState, PermissionDecision, Registration, Reply, Session,
@@ -1142,7 +1140,7 @@ async fn a_replayed_prompt_names_the_last_message_before_it_as_its_branch_point(
 /// its `result` line and the reason in it.
 fn other_account_refusal() -> (&'static str, String) {
     let line = include_str!("fixtures/resume-other-account.jsonl").trim();
-    let result: serde_json::Value = serde_json::from_str(line).unwrap();
+    let result: Value = serde_json::from_str(line).unwrap();
     (line, result["errors"][0].as_str().unwrap().to_owned())
 }
 
@@ -1162,7 +1160,10 @@ async fn a_refused_resume_of_another_accounts_session_ends_with_claude_codes_rea
         };
         assert!(resume_refused(&refused), "{refused:?}");
         assert!(!session_not_found(&refused), "{refused:?}");
-        assert!(refused.to_string().ends_with(&format!("{reason})")), "{refused}");
+        assert!(
+            refused.to_string().ends_with(&format!("{reason})")),
+            "{refused}"
+        );
         let StartError::Exited { stderr, .. } = refused else {
             panic!("{refused:?}")
         };

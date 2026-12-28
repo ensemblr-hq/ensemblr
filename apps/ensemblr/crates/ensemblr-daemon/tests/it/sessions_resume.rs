@@ -15,6 +15,7 @@ use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId};
+use ensemblr_daemon::testing::InProcess;
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use ensemblr_harness::SessionStart;
 use ensemblr_protocol::Request;
@@ -136,8 +137,9 @@ async fn archiving_stops_a_sessions_harness_and_restoring_resumes_it() {
 }
 
 /// What the fake `claude` prints to refuse another account's session.
-const OTHER_ACCOUNT: &str =
-    include_str!("../../../../../../crates/ensemblr-claude/tests/fixtures/resume-other-account.jsonl");
+const OTHER_ACCOUNT: &str = include_str!(
+    "../../../../../../crates/ensemblr-claude/tests/fixtures/resume-other-account.jsonl"
+);
 
 /// A fake `claude` that answers each prompt, takes each session id once and
 /// refuses `--resume` with the `refusal` file beside it. With a `replays` file
@@ -174,6 +176,22 @@ while IFS= read -r line; do
 done
 "#;
 
+/// Waits until `session`, of `daemon`, holds its first answer.
+#[expect(clippy::unwrap_used, reason = "a wait that runs out fails the test")]
+async fn answered(daemon: &InProcess, session: SessionId) {
+    tokio::time::timeout(PATIENCE, async {
+        while !entries(daemon, session)
+            .await
+            .iter()
+            .any(|entry| matches!(entry.kind, EntryKind::Text { .. }))
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Claude Code refusing to resume another account's session reaches the user as
 /// a refused resume carrying its reason, whether the daemon resumes the
 /// conversation at once or, never having heard it was kept, tries its id as a
@@ -190,17 +208,7 @@ async fn a_refused_claude_resume_fails_with_claude_codes_reason() {
         let session = start(&daemon, workspace, "claude-code/opus", "work")
             .await
             .id;
-        tokio::time::timeout(PATIENCE, async {
-            while !entries(&daemon, session)
-                .await
-                .iter()
-                .any(|entry| matches!(entry.kind, EntryKind::Text { .. }))
-            {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
+        answered(&daemon, session).await;
         daemon
             .request(Request::RestartHarness { session })
             .await

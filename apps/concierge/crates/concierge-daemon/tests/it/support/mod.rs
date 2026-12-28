@@ -281,6 +281,27 @@ shift 1
 exec "$@"
 "#;
 
+/// Adds to `wrapper`, the script that runs the fake `claude`, the refusals of
+/// `--resume` that `fake` asks for.
+fn refuse_resume(wrapper: &mut String, fake: &Fake<'_>) {
+    if fake.no_sessions {
+        wrapper.push_str(
+            "for argument in \"$@\"; do\n\
+             \tcase \"$argument\" in --resume=*)\n\
+             \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
+             \tesac\n\
+             done\n",
+        );
+    }
+    if fake.other_account {
+        writeln!(
+            wrapper,
+            "case \"$*\" in *--resume=*) cat '{OTHER_ACCOUNT}'; exit 1 ;; esac"
+        )
+        .unwrap();
+    }
+}
+
 /// Writes `codex-program` in `directory`: the fake `codex` with its files
 /// there. Not `codex`, which is where a Task's Codex state goes in the data
 /// directory.
@@ -509,22 +530,7 @@ impl Harness {
             path("auth-hangs")
         )
         .unwrap();
-        if fake.no_sessions {
-            wrapper.push_str(
-                "for argument in \"$@\"; do\n\
-                 \tcase \"$argument\" in --resume=*)\n\
-                 \t\techo 'No conversation found with session ID' >&2; exit 1 ;;\n\
-                 \tesac\n\
-                 done\n",
-            );
-        }
-        if fake.other_account {
-            writeln!(
-                wrapper,
-                "case \"$*\" in *--resume=*) cat '{OTHER_ACCOUNT}'; exit 1 ;; esac"
-            )
-            .unwrap();
-        }
+        refuse_resume(&mut wrapper, fake);
         writeln!(
             wrapper,
             "case \"$*\" in *--append-system-prompt*) ;; \
