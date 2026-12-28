@@ -548,8 +548,16 @@ fn record(shared: &Arc<Shared>, workspace: WorkspaceId, snapshot: &PrSnapshot) {
     });
     if due {
         let shared = Arc::clone(shared);
+        let description = snapshot.body.clone();
         shared.tasks.clone().spawn(async move {
-            merge::close_out(&shared, workspace, number, MergeOrigin::Observed).await;
+            merge::close_out(
+                &shared,
+                workspace,
+                number,
+                description,
+                MergeOrigin::Observed,
+            )
+            .await;
         });
     }
 }

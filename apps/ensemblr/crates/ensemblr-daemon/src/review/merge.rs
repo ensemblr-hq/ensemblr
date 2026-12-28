@@ -5,7 +5,8 @@
 //! per Workspace and pull request however the merge happened: one shared
 //! future per `(workspace, number)` here, and `ClosedOut` in the log across
 //! restarts and Machines. Its steps: the card to Done, the linked issue
-//! through a [`LinkedIssueCloser`], the local Base branch fast-forwarded
+//! through a [`LinkedIssueCloser`], the issues the description's closing
+//! lines name (ADR 0300), the local Base branch fast-forwarded
 //! (`ensemblr_core::review::base_sync`), archive on merge (never for an
 //! agent's merge). A step that fails is recorded and the rest go on. Plan
 //! §1.9, §2.8.
@@ -17,6 +18,8 @@ mod preview;
 
 pub(crate) use preview::preview;
 #[cfg(test)]
+mod closing_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
@@ -26,12 +29,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::integrations::closing::Scope;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::closing::ClosingIssues;
 use ensemblr_core::review::events::CloseOut;
 use ensemblr_core::review::merge::{
-    self as rules, Blocker, IssueCloseOut, LinkedIssue, MergeMethod, MergeOrigin, MergeOutcome,
-    UnconnectedTracker,
+    self as rules, Blocker, IssueCloseOut, LinkedIssue, LocalBaseSync, MergeMethod, MergeOrigin,
+    MergeOutcome, UnconnectedTracker, linked_issue,
 };
 use ensemblr_core::review::pr::{Mergeable, PrSnapshot, PrState};
 use ensemblr_core::{Tracker, WorkspaceId};
@@ -211,7 +215,7 @@ pub(crate) async fn merge(
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     let number = snapshot.pr.number;
     if matches!(snapshot.state, PrState::Merged { .. }) {
-        return Ok(merged(shared, workspace, number, origin).await);
+        return Ok(merged(shared, workspace, number, snapshot.body, origin).await);
     }
     if origin == MergeOrigin::Agent
         && facts.carried(Some(snapshot.head)).await.is_some()
@@ -300,25 +304,50 @@ async fn run_merge(
             refusal(shared, workspace, snapshot, &ran).await
         });
     }
-    if repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
-        && serde_json::from_slice::<serde_json::Value>(&ran.stdout)
-            .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "merged"))
-    {
-        if let Err(failure) = forge::refresh(shared, workspace, false).await {
-            tracing::debug!(%failure, "the refresh after the GitLab merge failed");
-        }
-        return Ok(merged(shared, workspace, number, origin).await);
+    if gitlab_said_merged(repo, &ran.stdout) {
+        let read = forge::refresh(shared, workspace, false)
+            .await
+            .inspect_err(|failure| {
+                tracing::debug!(%failure, "the refresh after the GitLab merge failed");
+            })
+            .ok()
+            .flatten();
+        let description = read.map_or_else(|| snapshot.body.clone(), |read| read.body);
+        return Ok(merged(shared, workspace, number, description, origin).await);
     }
+    settled(shared, workspace, number, origin).await
+}
+
+/// Returns whether `repo` is a GitLab project whose merge answered `said`
+/// with the merge request already merged.
+fn gitlab_said_merged(repo: &forge::store::Repo, said: &[u8]) -> bool {
+    repo.forge.forge == ensemblr_core::forge::Forge::Gitlab
+        && serde_json::from_slice::<serde_json::Value>(said)
+            .is_ok_and(|mr| mr.get("state").is_some_and(|state| state == "merged"))
+}
+
+/// Reads pull request `number` of `workspace` again after its merge command,
+/// until the forge shows it merged, as `origin`. Returns the merged close-out,
+/// or Queued when it is still open.
+///
+/// # Errors
+///
+/// A failed read, or a pull request closed without a merge.
+async fn settled(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    number: u64,
+    origin: MergeOrigin,
+) -> Result<MergeOutcome, Failure> {
     for attempt in 0..2 {
         if attempt > 0 {
             tokio::time::sleep(SETTLE).await;
         }
-        let now = forge::refresh(shared, workspace, false).await?;
-        match now.map(|snapshot| snapshot.state) {
-            Some(PrState::Merged { .. }) => {
-                return Ok(merged(shared, workspace, number, origin).await);
+        match forge::refresh(shared, workspace, false).await? {
+            Some(now) if matches!(now.state, PrState::Merged { .. }) => {
+                return Ok(merged(shared, workspace, number, now.body, origin).await);
             }
-            Some(PrState::Closed) => {
+            Some(now) if now.state == PrState::Closed => {
                 return Err(Failure::Review(ReviewFailure::PullRequestNotOpen {
                     state: PrState::Closed,
                 }));
@@ -376,21 +405,39 @@ async fn refusal(
     Failure::Review(ReviewFailure::MergeRefused { reason })
 }
 
-/// The outcome of a merged pull request: its close-out, run or recorded.
+/// Returns the scope a merge of the Workspace of `facts` closes issues
+/// within.
+fn closing_scope(facts: &facts::Facts) -> Scope {
+    Scope {
+        project: facts.project,
+        root: facts.root.clone(),
+        linked: linked_issue(&facts.source),
+    }
+}
+
+/// The close-out of a merge that couldn't be closed out.
+fn unfinished() -> CloseOut {
+    CloseOut {
+        issue: IssueCloseOut::Failed,
+        unconnected: None,
+        further: ClosingIssues::default(),
+        base: LocalBaseSync::Unavailable,
+        archived: false,
+    }
+}
+
+/// Returns the outcome of merged pull request `number` of `workspace`: its
+/// close-out, run or recorded, with `description` and `origin` as
+/// [`close_out`] takes them.
 async fn merged(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     number: u64,
+    description: String,
     origin: MergeOrigin,
 ) -> MergeOutcome {
-    let closed = close_out(shared, workspace, number, origin).await;
-    let closed = closed.unwrap_or(CloseOut {
-        issue: IssueCloseOut::Failed,
-        unconnected: None,
-        further: ClosingIssues::default(),
-        base: ensemblr_core::review::merge::LocalBaseSync::Unavailable,
-        archived: false,
-    });
+    let closed = close_out(shared, workspace, number, description, origin).await;
+    let closed = closed.unwrap_or_else(unfinished);
     MergeOutcome::Merged {
         number,
         issue: closed.issue,
@@ -402,12 +449,14 @@ async fn merged(
 }
 
 /// Closes out pull request `number` of `workspace`, merged by `origin`:
-/// once, whoever asks; a second caller awaits the first's. What it did,
-/// as recorded.
+/// once, whoever asks; a second caller awaits the first's. `description` is
+/// the pull request's, from the forge read that saw the merge; the first
+/// caller's counts. Returns what it did, as recorded.
 pub(crate) async fn close_out(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     number: u64,
+    description: String,
     origin: MergeOrigin,
 ) -> Option<CloseOut> {
     let recorded = shared
@@ -436,7 +485,7 @@ pub(crate) async fn close_out(
             };
             let shared = Arc::clone(shared);
             shared.tasks.clone().spawn(async move {
-                let done = close_out::run(&shared, workspace, number, origin).await;
+                let done = close_out::run(&shared, workspace, number, origin, description).await;
                 sender.send_replace(Some(done));
             });
             receiver
