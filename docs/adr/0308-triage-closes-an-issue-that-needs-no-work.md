@@ -10,7 +10,7 @@ The tracker port permits this exception only for a root Session opened by the us
 
 A duplicate names its original with `duplicateOf`, by id or key in the same account. The original can't be the issue itself, a canceled issue or another duplicate. The relation is written before the state. If the move fails after linking, the reply says which part succeeded. A retry reuses an existing relation.
 
-Linear uses a duplicate relation and the team's duplicate state, falling back to canceled when there is no duplicate state. Kaneo uses a related relation and a Duplicate or Canceled column. Its canceled, cancelled and duplicate slugs count as canceled even when marked final; merge completion skips them. Without a suitable column, triage parks the issue instead. It never archives an issue.
+Linear uses a duplicate relation and the team's duplicate state, falling back to canceled when there is no duplicate state. Kaneo uses a related relation and a Duplicate or Canceled column. Its canceled, cancelled and duplicate slugs count as canceled even when marked final; merge completion skips them. Without a suitable column, triage parks the issue instead. It never archives an issue. A custom Kaneo column whose slug has the word `triage` (`Needs triage`, say) counts as untouched, and work never starts in it.
 
 GitHub and GitLab closing remains an instruction in the skill, using their own CLIs. There is no new shell restriction. Closing approves no code, so an outside author's issue may close too.
 
