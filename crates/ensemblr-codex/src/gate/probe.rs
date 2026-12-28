@@ -16,8 +16,8 @@ use tokio::time;
 
 use super::Relay;
 
-/// The flag Codex hands its shell the hook's command with.
-pub(crate) const SHELL_FLAG: &str = "-lc";
+/// The flag Codex hands its shell the hook's command with: not a login shell.
+pub(crate) const SHELL_FLAG: &str = "-c";
 /// How long the probe's hook may take: a shell reading its profile on a busy
 /// machine.
 pub(crate) const PROBE_WAIT: Duration = Duration::from_mins(1);

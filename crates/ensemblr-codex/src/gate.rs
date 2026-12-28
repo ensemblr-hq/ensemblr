@@ -174,7 +174,7 @@ impl Relay {
         })
     }
 
-    /// The hook's command line, for Codex's `$SHELL -lc`.
+    /// The hook's command line, for the shell Codex runs it with.
     fn command(&self) -> String {
         self.command_with(SCRIPT_DEADLINE)
     }

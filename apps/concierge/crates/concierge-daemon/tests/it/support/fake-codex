@@ -89,7 +89,7 @@ hook_of() {
 # Runs the hook for a call, as Codex does, and records how it ended.
 hook_call() {
 	printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_use_id":"%s","tool_input":%s}' "$thread" "$2" "$3" "$4" |
-		"${SHELL:-/bin/sh}" -lc "$hook" >"$beside/hook-$1.out" 2>"$beside/hook-$1.err"
+		/bin/sh -c "$hook" >"$beside/hook-$1.out" 2>"$beside/hook-$1.err"
 	echo $? >"$beside/hook-$1.tmp"
 	mv "$beside/hook-$1.tmp" "$beside/hook-$1.status"
 }

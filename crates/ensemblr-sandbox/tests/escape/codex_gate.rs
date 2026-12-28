@@ -4,6 +4,7 @@
 //! the answer cross real FIFOs between the sandbox and this process. A start
 //! that succeeds is the proof: it fails when the hook can't run there.
 
+use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,23 @@ while IFS= read -r line; do
 	printf '{"id":%s,"result":%s}\n' "$id" "$result"
 done
 "#;
+
+/// The places of the world's Codex Task with the programs the daemon shows a
+/// Task: every directory of the `PATH`, and the one of the user's shell,
+/// which Codex runs hooks with.
+fn places(world: &World) -> Places {
+    let places = world.codex_places();
+    let path = env::var_os("PATH").unwrap_or_default();
+    let shell = env::var_os("SHELL").unwrap_or_default();
+    let programs = places
+        .programs
+        .iter()
+        .cloned()
+        .chain(env::split_paths(&path))
+        .chain(Path::new(&shell).parent().map(Path::to_owned))
+        .collect();
+    Places { programs, ..places }
+}
 
 /// Writes the stand-in where every level can run it, and returns its path.
 fn stand_in(world: &World) -> PathBuf {
@@ -78,7 +96,6 @@ async fn start(
     let settings = SpawnSettings {
         wrapper,
         state_directory: state.map(Path::to_owned),
-        environment: vec![("SHELL".into(), Some("/bin/sh".into()))],
         gate_tool_calls: true,
         gate_fails_closed: true,
         ..SpawnSettings::new(&world.scratch)
@@ -94,7 +111,7 @@ async fn start(
 #[tokio::test(flavor = "multi_thread")]
 async fn codexs_hook_reaches_the_daemon_from_inside_the_sandbox_at_every_level() {
     let world = world!();
-    let places = world.codex_places();
+    let places = places(&world);
     let state = world.codex_state();
     for level in LEVELS {
         let state = (level != AccessLevel::FullAccess).then_some(state.as_path());
@@ -109,7 +126,7 @@ async fn codexs_hook_works_at_full_access_with_a_read_only_folder() {
     let world = world!();
     let places = Places {
         read_only: world.read_only_places().read_only,
-        ..world.codex_places()
+        ..places(&world)
     };
     let level = AccessLevel::FullAccess;
     assert!(Reach::new(level, &places, &world.config()).is_some());
@@ -121,7 +138,7 @@ async fn codexs_hook_works_at_full_access_with_a_read_only_folder() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_whose_relay_the_sandbox_hides_fails_the_start() {
     let world = world!();
-    let places = world.codex_places();
+    let places = places(&world);
 
     let error = start(&world, AccessLevel::Sandboxed, &places, None)
         .await
