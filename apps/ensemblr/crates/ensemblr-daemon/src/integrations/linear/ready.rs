@@ -104,7 +104,7 @@ pub(in crate::integrations) async fn carries_marker(
     match reads::lookup(shared, account, issue.issue.as_str()).await {
         Ok(found) => {
             let gone = found.archived_at.is_some() || found.trashed == Some(true);
-            let done = matches!(found.state.kind.as_str(), "completed" | "canceled");
+            let done = super::CLOSED_TYPES.contains(&found.state.kind.as_str());
             Some(!gone && !done && carries(&found.state.name))
         }
         Err(Problem::NotFound) => Some(false),
@@ -117,7 +117,7 @@ pub(in crate::integrations) async fn carries_marker(
 fn status(marker: &str) -> Value {
     json!({
         "name": {"eqIgnoreCase": marker.trim()},
-        "type": {"nin": ["completed", "canceled"]},
+        "type": {"nin": super::CLOSED_TYPES},
     })
 }
 
@@ -546,7 +546,7 @@ mod tests {
             json!({"or": [{"id": {"in": [id]}}, {"key": {"eqIgnoreCase": "ENG"}}]})
         );
         let state =
-            json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled"]}});
+            json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled", "duplicate"]}});
         let terms = [json!({"team": {"id": {"in": ["a"]}}})];
         assert_eq!(
             filter(" Ready ", &terms),

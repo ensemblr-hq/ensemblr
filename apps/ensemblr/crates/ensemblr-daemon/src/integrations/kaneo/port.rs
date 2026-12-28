@@ -307,6 +307,7 @@ fn containers(
                     .into_iter()
                     .map(|c| StateChoice {
                         id: c.id.clone(),
+                        closed: c.is_final,
                         name: c.name.clone(),
                         state: Some(if c.is_final {
                             ensemblr_core::integrations::IssueState::Completed

@@ -130,7 +130,7 @@ pickup-choices-no-team = 请先指定团队。
 pickup-choices-no-project = 请先指定项目。
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = 不自动接手 { $tracker } 事项：在“{ settings-pane-issues }”中未选择任何内容。
-pickup-choices-no-status = { $tracker } 中没有此名称的状态。
+pickup-choices-no-status = { $tracker } 中没有此名称的未关闭状态。
 pickup-choices-no-label = { $tracker } 中没有此名称的标签。
 # $teams is a list of team or project keys.
 pickup-choices-partly = 并非所有团队都有：{ $teams } 中缺少此项。

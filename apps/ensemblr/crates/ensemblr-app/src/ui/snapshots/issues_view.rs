@@ -229,11 +229,13 @@ pub(crate) fn fixture(editing: bool) -> IssuesModel {
                     id: "started".to_owned(),
                     name: "In Progress".to_owned(),
                     state: Some(IssueState::Started),
+                    closed: false,
                 },
                 StateChoice {
                     id: "completed".to_owned(),
                     name: "Done".to_owned(),
                     state: Some(IssueState::Completed),
+                    closed: false,
                 },
             ],
         }],

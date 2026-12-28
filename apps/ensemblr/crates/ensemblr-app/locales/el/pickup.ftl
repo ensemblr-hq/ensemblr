@@ -131,7 +131,7 @@ pickup-choices-no-team = Ορίστε πρώτα μια ομάδα.
 pickup-choices-no-project = Ορίστε πρώτα ένα έργο.
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = Δεν αναλαμβάνονται ζητήματα από το { $tracker }: δεν έχει επιλεγεί τίποτα στα { settings-pane-issues }.
-pickup-choices-no-status = Το { $tracker } δεν έχει κατάσταση με αυτό το όνομα.
+pickup-choices-no-status = Το { $tracker } δεν έχει ανοιχτή κατάσταση με αυτό το όνομα.
 pickup-choices-no-label = Το { $tracker } δεν έχει ετικέτα με αυτό το όνομα.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Δεν υπάρχει σε όλες τις ομάδες: λείπει από { $teams }.

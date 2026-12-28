@@ -131,7 +131,7 @@ pickup-choices-no-team = Indiquez d'abord une équipe.
 pickup-choices-no-project = Indiquez d'abord un projet.
 # $tracker is Linear or Kaneo. Every link was removed under Repository → Issues, which counts instead of the file.
 pickup-choices-none-picked = Les tickets de { $tracker } ne sont pas pris en charge : rien n'est choisi dans { settings-pane-issues }.
-pickup-choices-no-status = { $tracker } n'a aucun statut de ce nom.
+pickup-choices-no-status = { $tracker } n'a aucun statut ouvert de ce nom.
 pickup-choices-no-label = { $tracker } n'a aucune étiquette de ce nom.
 # $teams is a list of team or project keys.
 pickup-choices-partly = Absent de certaines équipes : manque dans { $teams }.

@@ -443,6 +443,7 @@ pub(super) async fn metadata(
                     .into_iter()
                     .map(|state| StateChoice {
                         state: super::mapping::of_linear(&state.kind),
+                        closed: super::CLOSED_TYPES.contains(&state.kind.as_str()),
                         id: state.id,
                         name: state.name,
                     })

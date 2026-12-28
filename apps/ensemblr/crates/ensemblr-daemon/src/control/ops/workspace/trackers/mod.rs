@@ -67,7 +67,7 @@ const DESCRIPTION_MAX: usize = 8_000;
 const OPEN_TYPES: [&str; 3] = ["backlog", "triage", "unstarted"];
 
 /// The workflow types an agent may never move an issue to.
-const TERMINAL_TYPES: [&str; 2] = ["completed", "canceled"];
+use crate::integrations::linear::CLOSED_TYPES as TERMINAL_TYPES;
 
 mod model;
 pub(crate) use model::*;

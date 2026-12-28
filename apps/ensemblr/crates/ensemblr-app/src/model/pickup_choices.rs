@@ -201,22 +201,28 @@ pub(crate) struct MarkerGroup {
     pub(crate) held: Option<Held>,
 }
 
-/// The statuses of `containers`, a name once, each with the containers that
-/// have it.
+/// The names of the statuses of `container` an issue can be ready in: not the
+/// completed, canceled and duplicate ones, nor a final Kaneo column, which a
+/// pickup skips.
+fn open_statuses(container: &ContainerChoice) -> impl Iterator<Item = &str> {
+    let open = container.states.iter().filter(|state| !state.closed);
+    open.map(|state| state.name.as_str())
+}
+
+/// The open statuses of `containers`, a name once, each with the containers
+/// that have it.
 fn statuses(containers: &[&ContainerChoice]) -> Vec<Marker> {
     let mut markers: Vec<Marker> = Vec::new();
     for container in containers {
-        for state in &container.states {
-            match markers
-                .iter_mut()
-                .find(|held| marks(&held.name, &state.name))
+        for name in open_statuses(container) {
+            match markers.iter_mut().find(|held| marks(&held.name, name))
             {
                 Some(held) if !held.keys.contains(&container.key) => {
                     held.keys.push(container.key.clone());
                 }
                 Some(_) => {}
                 None => markers.push(Marker {
-                    name: state.name.clone(),
+                    name: name.to_owned(),
                     keys: vec![container.key.clone()],
                 }),
             }
@@ -260,7 +266,7 @@ fn status_group(
 }
 
 /// The ready marker's menu: a group per tracker that has something to say, with
-/// the statuses of what `links` may take issues of.
+/// the open statuses of what `links` may take issues of.
 pub(crate) fn marker_groups(sources: &Sources, links: &Links) -> Vec<MarkerGroup> {
     let forge = sources.forge.as_ref().map(|(forge, labels)| {
         let (names, held) = match labels {
@@ -297,6 +303,7 @@ pub(crate) fn marker_groups(sources: &Sources, links: &Links) -> Vec<MarkerGroup
     ]
     .into_iter()
     .flatten()
+    .filter(|group| !group.markers.is_empty() || group.held.is_some())
     .collect()
 }
 
@@ -360,12 +367,7 @@ fn status_missing(
     }
     let lacking: Vec<String> = containers
         .iter()
-        .filter(|container| {
-            !container
-                .states
-                .iter()
-                .any(|state| marks(marker, &state.name))
-        })
+        .filter(|container| !open_statuses(container).any(|name| marks(marker, name)))
         .map(|container| container.key.clone())
         .collect();
     if lacking.len() == containers.len() {
@@ -640,6 +642,7 @@ pub(crate) mod testing {
                     id: (*state).to_owned(),
                     name: (*state).to_owned(),
                     state: None,
+                    closed: false,
                 })
                 .collect(),
         }
@@ -981,5 +984,75 @@ mod tests {
             marker_kind(&sources, &filed(&scope(&["WEB"]))),
             MarkerKind::StatusOrLabel
         );
+    }
+
+    /// A Linear team `key` with `states`, each a status's name and whether it
+    /// is closed.
+    fn team(key: &str, states: &[(&str, bool)]) -> ContainerChoice {
+        let names: Vec<&str> = states.iter().map(|(name, _)| *name).collect();
+        let mut team = container(&format!("team-{key}"), key, key, &names);
+        for (choice, (_, closed)) in team.states.iter_mut().zip(states) {
+            choice.closed = *closed;
+        }
+        team
+    }
+
+    #[test]
+    fn closed_statuses_are_not_offered_and_a_saved_one_is_reported_missing() {
+        let web = team(
+            "WEB",
+            &[
+                ("Todo", false),
+                ("Ready", false),
+                ("Done", true),
+                ("Duplicate", true),
+                ("Parked", true),
+            ],
+        );
+        let api = team("API", &[("Parked", false)]);
+        let sources = Sources {
+            linear: read(vec![table("Acme", vec![web, api], &[])]),
+            ..Sources::default()
+        };
+        let links = filed(&scope(&["WEB", "API"]));
+
+        let groups = marker_groups(&sources, &links);
+        let offered: Vec<(&str, Vec<&str>)> = groups[0]
+            .markers
+            .iter()
+            .map(|marker| {
+                (
+                    marker.name.as_str(),
+                    marker.keys.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            offered,
+            [
+                ("Todo", vec!["WEB"]),
+                ("Ready", vec!["WEB"]),
+                ("Parked", vec!["API"]),
+            ]
+        );
+        assert_eq!(
+            missing(&sources, &links, "Done"),
+            [Missing::Status(IssueSource::Linear)]
+        );
+    }
+
+    #[test]
+    fn a_tracker_with_only_closed_statuses_has_no_group() {
+        let sources = Sources {
+            linear: read(vec![table(
+                "Acme",
+                vec![team("WEB", &[("Done", true)])],
+                &[],
+            )]),
+            ..Sources::default()
+        };
+
+        assert_eq!(marker_groups(&sources, &filed(&scope(&["WEB"]))), []);
     }
 }
