@@ -42,7 +42,10 @@ pub(crate) enum Until {
 /// Puts `prompt` in `waiting`, in the place of the one with its request id
 /// if one waits. Returns whether it is a new one.
 fn queue(waiting: &mut VecDeque<PermissionPrompt>, prompt: PermissionPrompt) -> bool {
-    match waiting.iter_mut().find(|each| each.request == prompt.request) {
+    match waiting
+        .iter_mut()
+        .find(|each| each.request == prompt.request)
+    {
         Some(each) => {
             *each = prompt;
             false

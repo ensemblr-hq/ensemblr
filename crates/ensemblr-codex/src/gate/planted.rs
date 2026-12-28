@@ -11,9 +11,9 @@ use nix::sys::stat::Mode;
 use serde_json::json;
 use tokio::time::timeout;
 
-use super::{MAX_OPEN_CALLS, Relay};
 use super::dir::{ANSWER, MAX_REQUEST, QUEUE, REQUEST};
 use super::tests::{WAIT, bash_call, next_request, run_hook};
+use super::{MAX_OPEN_CALLS, Relay};
 
 /// A token of the shape the script draws.
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";

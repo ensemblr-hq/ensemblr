@@ -384,18 +384,18 @@ async fn read_queue(
             continue;
         };
         match read_call(call, token, place).await {
-            Some(Ok(call)) if possible_control_server(&call.input) => {
+            Some((call, Some(why))) => {
+                let refusal = answer_line(&PermissionDecision::deny(why), &call.token);
+                tokio::spawn(reply(call, refusal));
+            }
+            Some((call, None)) if possible_control_server(&call.input) => {
                 let pass = answer_line(&PermissionDecision::allow(), &call.token);
                 tokio::spawn(reply(call, pass));
             }
-            Some(Ok(call)) => {
+            Some((call, None)) => {
                 if calls.send(call).await.is_err() {
                     break;
                 }
-            }
-            Some(Err((call, why))) => {
-                let refusal = answer_line(&PermissionDecision::deny(why), &call.token);
-                tokio::spawn(reply(call, refusal));
             }
             None => {}
         }
@@ -427,14 +427,13 @@ fn out_of_files(error: &io::Error) -> bool {
 }
 
 /// Reads the hook input of the call in `directory`, off the async threads,
-/// keeping it in `place`. Returns the call, the call and why to refuse it
-/// when its input can't be read or kept, or `None` when the read itself was
-/// lost.
+/// keeping it in `place`. Returns the call, with why to refuse it when its
+/// input can't be read or kept, or `None` when the read itself was lost.
 async fn read_call(
     directory: CallDir,
     token: String,
     mut place: Place,
-) -> Option<Result<Call, (Call, &'static str)>> {
+) -> Option<(Call, Option<&'static str>)> {
     let read = move || {
         let (input, refusal) = match directory.request() {
             Ok((input, bytes)) if place.keep(bytes) => (input, None),
@@ -450,10 +449,7 @@ async fn read_call(
             input,
             _place: place,
         };
-        match refusal {
-            None => Ok(call),
-            Some(why) => Err((call, why)),
-        }
+        (call, refusal)
     };
     tokio::task::spawn_blocking(read).await.ok()
 }
