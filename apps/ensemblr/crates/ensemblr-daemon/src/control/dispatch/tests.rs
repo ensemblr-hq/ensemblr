@@ -248,7 +248,11 @@ async fn a_settings_change_concierge_approved_applies_once() {
     };
     let denied = Some(Code::DeniedPermission);
 
-    assert_eq!(code(&change(&approved).await.unwrap()), denied, "no approval");
+    assert_eq!(
+        code(&change(&approved).await.unwrap()),
+        denied,
+        "no approval"
+    );
     let OpArgs::Workspace(workspace::Args::UpdateAppSettings(input)) =
         parsed(Op::UpdateAppSettings, approved.clone())
     else {
