@@ -241,7 +241,8 @@ fn window_of(
     (main, review)
 }
 
-/// [`window_of`] before the daemon has answered: every tab still loads.
+/// [`window_of`] before the daemon has answered: All files, Changes and
+/// Checks still load.
 fn unfed(
     app: AppState,
     chrome: Chrome,
