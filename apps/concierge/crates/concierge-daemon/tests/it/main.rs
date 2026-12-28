@@ -11,6 +11,7 @@ mod automations;
 mod changing_harness;
 mod claude_setup;
 mod codex_apps;
+mod codex_gate;
 mod collaborators;
 mod composer;
 mod computer_use;

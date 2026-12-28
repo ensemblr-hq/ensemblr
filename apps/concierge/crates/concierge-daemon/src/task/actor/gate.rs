@@ -1,5 +1,8 @@
 //! The Harness's `PreToolUse` hook (ADR 0299): the Task decides about a shell
-//! command, write or MCP call before the Harness's own rules run it.
+//! command, write or MCP call before the Harness's own rules run it. Codex's
+//! hook decides shell commands alone: its patches give the hook nothing to
+//! read, and an MCP call there has a name and no server, so both are judged
+//! when Codex asks.
 //!
 //! A call the hook lets go on is remembered once, so the permission request
 //! those rules may still send for it raises no second card. A call it holds
@@ -8,6 +11,7 @@
 
 use std::mem;
 
+use concierge_core::Harness;
 use concierge_protocol::Resolution;
 use ensemblr_harness::{
     PermissionDecision, PermissionRequest, PermissionRequestId, STOPPED, SessionError,
@@ -25,6 +29,9 @@ const UNANSWERED: &str =
 /// Why a hook that names no call is refused: it couldn't be told apart from
 /// the request that follows it.
 const UNNAMED: &str = "Concierge couldn't tell which call this is, so it refused it.";
+
+/// Why a shell command the hook gives no text of is refused.
+const UNREAD: &str = "Concierge couldn't read this command, so it refused it.";
 
 /// Why a held call is refused when the Task's Harness is about to stop.
 pub(super) const CLOSING: &str = "Concierge is stopping this session, so it refused this call.";
@@ -56,10 +63,15 @@ impl Actor {
             return;
         }
         let stopping = request.agent_id.is_some() && self.subagents.stop_by.is_some();
-        let refusal = match (stopping, &request.tool_use_id) {
-            (true, _) => Some(STOPPED),
-            (false, None) => Some(UNNAMED),
-            (false, Some(_)) => None,
+        let unnamed = request.tool_use_id.as_deref().is_none_or(str::is_empty);
+        let unread = request.tool_name == "Bash"
+            && !request.input.get("command").is_some_and(Value::is_string);
+        let refusal = if stopping {
+            Some(STOPPED)
+        } else if unnamed {
+            Some(UNNAMED)
+        } else {
+            unread.then_some(UNREAD)
         };
         if let Some(message) = refusal {
             self.refuse_unasked(&request.id, request.tool_use_id, message)
@@ -90,7 +102,9 @@ impl Actor {
 
     /// Whether `request` repeats a call the hook let go on: the same call id,
     /// Subagent, tool and input. The call's allowance is used up either way.
+    /// Of a Codex command only the command is compared (see [`same_input`]).
     pub(super) fn take_allowance(&mut self, request: &PermissionRequest) -> bool {
+        let harness = self.task.harness();
         request
             .tool_use_id
             .as_deref()
@@ -98,7 +112,7 @@ impl Actor {
             .is_some_and(|allowance| {
                 allowance.agent == request.agent_id
                     && allowance.tool == request.tool_name
-                    && allowance.input == request.input
+                    && same_input(harness, &allowance.tool, &allowance.input, &request.input)
             })
     }
 
@@ -173,5 +187,17 @@ impl Actor {
                 tracing::warn!(task = %self.task.id(), error = %describe(&error), "couldn't refuse a held call");
             }
         }
+    }
+}
+
+/// Whether `asked`, the input of a Harness's own request for a call of `tool`,
+/// is what the hook judged as `judged`. Codex's request names a command and
+/// nothing else, while its hook's input can carry more, so a Codex command is
+/// compared by itself.
+fn same_input(harness: Harness, tool: &str, judged: &Value, asked: &Value) -> bool {
+    if harness == Harness::Codex && tool == "Bash" {
+        judged.get("command") == asked.get("command")
+    } else {
+        judged == asked
     }
 }
