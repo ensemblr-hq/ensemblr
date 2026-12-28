@@ -103,7 +103,7 @@ grep -A1 'NSHumanReadableCopyright' "$root/packaging/macos/ensemblr/Info.plist.i
 
 (
     here="$root/packaging/macos"
-    eval "$(sed -n '/^make_app() {/,/^}/p; /^make_shipit_relaunch() {/,/^}/p' "$here/ensemblr-bundle.sh")"
+    eval "$(sed -n '/^make_app() {/,/^}/p' "$here/ensemblr-bundle.sh")"
     plutil() { :; }
     make_icon() { :; }
     make_agent() { :; }
@@ -111,7 +111,7 @@ grep -A1 'NSHumanReadableCopyright' "$root/packaging/macos/ensemblr/Info.plist.i
     ENSEMBLR_RELEASE_DIR="$scratch/release"
     ENSEMBLR_APP_NAME=Ensemblr ENSEMBLR_APP_ID=dev.ensemblr.app ENSEMBLR_VERSION=0.0.1
     ENSEMBLR_AGENT_LABEL=dev.ensemblr.app.daemon
-    mkdir -p "$ENSEMBLR_RELEASE_DIR" "$scratch/bundle/Elsewhere.app"
+    mkdir -p "$ENSEMBLR_RELEASE_DIR"
     for binary in ensemblr-app ensemblr-daemon ensemblr; do
         printf '%s\n' "$binary" >"$ENSEMBLR_RELEASE_DIR/$binary"
     done
@@ -120,22 +120,6 @@ grep -A1 'NSHumanReadableCopyright' "$root/packaging/macos/ensemblr/Info.plist.i
         fail "the main executable was overwritten by the CLI"
     grep -qx ensemblr "$ENSEMBLR_APP/Contents/MacOS/ensemblr-cli" ||
         fail "the CLI was not packaged under a distinct filename"
-    framework="$ENSEMBLR_APP/Contents/Frameworks/Squirrel.framework"
-    relaunch="$framework/Versions/A/Resources/ShipIt"
-    for helper in "$relaunch" "$framework/Resources/ShipIt" "$framework/Versions/Current/Resources/ShipIt"; do
-        [ -x "$helper" ] || fail "ShipIt cannot exec $helper"
-        "$helper" || fail "ShipIt would make launchd retry its default invocation"
-        "$helper" --other || fail "ShipIt would make launchd retry an unknown request"
-        if "$helper" ___launch___; then
-            fail "ShipIt accepted a relaunch request with no bundle"
-        fi
-        if "$helper" ___launch___ "$scratch/bundle/Elsewhere.app"; then
-            fail "ShipIt relaunched a bundle other than its own"
-        fi
-    done
-    sed 's|^exec /usr/bin/open |printf "%s\\n" |' "$relaunch" >"$relaunch.test"
-    [ "$(sh "$relaunch.test" ___launch___ "$ENSEMBLR_APP")" = "$(cd "$ENSEMBLR_APP" && pwd -P)" ] ||
-        fail "ShipIt does not pass its own app bundle to Launch Services"
 )
 
 if grep -qE 'EnvironmentVariables|Library/Logs|@log_variable@' \

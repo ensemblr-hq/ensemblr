@@ -86,18 +86,6 @@ make_app() {
     cp "$ENSEMBLR_RELEASE_DIR/ensemblr-app" "$ENSEMBLR_APP/Contents/MacOS/Ensemblr"
     make_icon "$ENSEMBLR_APP/Contents/Resources"
     make_agent "$ENSEMBLR_APP/Contents/Library/LaunchAgents/$ENSEMBLR_AGENT_LABEL.plist"
-    make_shipit_relaunch "$ENSEMBLR_APP/Contents"
-}
-
-# Installs the relaunch-only helper at ShipIt's old resource paths. The
-# framework symlink keeps the script sealed as a resource by codesign.
-make_shipit_relaunch() {
-    local contents=$1 shim=$1/Resources/SquirrelShim
-    mkdir -p "$shim/Versions/A/Resources" "$contents/Frameworks"
-    install -m 755 "$here/ensemblr/shipit-relaunch.sh" "$shim/Versions/A/Resources/ShipIt"
-    ln -s A "$shim/Versions/Current"
-    ln -s Versions/Current/Resources "$shim/Resources"
-    ln -s ../Resources/SquirrelShim "$contents/Frameworks/Squirrel.framework"
 }
 
 check_app() {
