@@ -225,7 +225,7 @@ async fn the_probe_passes_a_shell_that_runs_the_hook() {
 async fn the_probe_fails_a_hook_that_codex_would_not_hear_from() {
     for (script, why) in [
         ("exit 127", "exit status: 127"),
-        ("exit 0", "exit status: 0"),
+        ("exit 0", "its shell ended before the hook ran"),
         (
             r#"echo "[profile] ready"; eval "$2""#,
             "your shell profile prints output",
@@ -235,6 +235,36 @@ async fn the_probe_fails_a_hook_that_codex_would_not_hear_from() {
         assert!(failure.contains(why), "{script}: {failure}");
         assert!(failure.starts_with("Codex can't run the tool approval hook here"));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_probe_that_runs_out_of_time_ends_what_its_shell_started() {
+    let directory = tempfile::tempdir().unwrap();
+    let child = directory.path().join("child");
+    let mut relay = open();
+    let mut shell = Command::new("/bin/sh");
+    let script = format!("sleep 600 & echo $! > '{}'; wait", child.display());
+    shell.args(["-c", &script, "sh"]);
+
+    let failure = probe::run(&mut relay, shell, "-c", Duration::from_secs(2))
+        .await
+        .unwrap_err();
+
+    assert!(failure.contains("didn't answer in time"), "{failure}");
+    let pid = std::fs::read_to_string(&child)
+        .unwrap()
+        .trim()
+        .parse()
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .unwrap();
+    let ended = timeout(WAIT, async {
+        while rustix::process::test_kill_process(pid).is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the probe's child {pid:?} still runs");
 }
 
 #[tokio::test]

@@ -375,11 +375,7 @@ async fn spawn(
         .kill_on_drop(true);
     apply_environment(&mut command, &settings.environment);
     let gate = if settings.gate_tool_calls {
-        let blocks = settings.gate_fails_closed
-            && codex
-                .version()
-                .await
-                .is_ok_and(|version| version >= FAILURE_POLICY_SINCE);
+        let blocks = settings.gate_fails_closed && blocks_on_failure(codex).await?;
         let parent = settings.state_directory.as_deref();
         Some(Relay::open(parent, blocks).map_err(spawn_error)?)
     } else {
@@ -393,6 +389,23 @@ async fn spawn(
     let mut session = CodexSession::attach(process, stdout, id, translator);
     session.gate = gate;
     Ok(session)
+}
+
+/// Whether `codex` takes `onFailure: block` for the hook of a session that
+/// has to fail closed.
+///
+/// # Errors
+///
+/// A startup error when Codex doesn't say its version: assuming an older one
+/// would run a call whose hook fails.
+async fn blocks_on_failure(codex: &Codex) -> Result<bool, StartError> {
+    match codex.version().await {
+        Ok(version) => Ok(version >= FAILURE_POLICY_SINCE),
+        Err(error) => Err(StartError::Handshake(SessionError::Refused(format!(
+            "Codex didn't say its version, which a session that checks every command needs: \
+             {error}"
+        )))),
+    }
 }
 
 /// The flags that keep Codex's databases and logs in `directory`, the

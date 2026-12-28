@@ -34,6 +34,7 @@ const FORK: &str = "01a15d9e-0000-7000-8000-000000000002";
 /// The `ignore-term` marker keeps the script running during termination grace.
 /// The `paged-status` marker puts the control server on the second page of
 /// `mcpServerStatus/list`.
+/// The `no-version` marker fails `codex --version`.
 /// The `drop-lists` marker holds how many `skills/list` requests to leave
 /// unanswered before answering one with a skill, `review`.
 #[expect(
@@ -45,6 +46,11 @@ fn fake_codex(directory: &Path) -> Codex {
     let script = format!(
         r#"#!/bin/sh
 here=$(dirname "$0")
+if [ "$1" = --version ]; then
+	[ -f "$here/no-version" ] && exit 1
+	echo 'codex-cli 0.180.0'
+	exit 0
+fi
 if [ -f "$here/ignore-term" ]; then trap '' TERM; fi
 printf '%s|%s\n' "${{ENSEMBLR_CONTROL_TOKEN-unset}}" "${{CODEX_PROBE-unset}}" >"$here/env"
 thread={THREAD}
@@ -1127,4 +1133,26 @@ async fn deadline_prefers_a_received_completion() {
     }
     tokio::time::resume();
     session.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_session_that_checks_every_command_fails_to_start_without_codexs_version() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("no-version"), "").unwrap();
+    let settings = SpawnSettings {
+        gate_tool_calls: true,
+        gate_fails_closed: true,
+        ..SpawnSettings::new(directory.path())
+    };
+
+    let failure = CodexBackend::new(fake_codex(directory.path()))
+        .start(&settings, SessionStart::new_session())
+        .await
+        .err()
+        .expect("the start to fail");
+
+    let StartError::Handshake(SessionError::Refused(why)) = failure else {
+        panic!("not a refusal: {failure:?}");
+    };
+    assert!(why.contains("version"), "{why}");
 }
