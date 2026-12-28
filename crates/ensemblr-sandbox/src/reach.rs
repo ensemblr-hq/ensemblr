@@ -477,11 +477,12 @@ impl Builder {
     /// a private system directory, but not to the whole of one.
     fn cover(&mut self, path: &Path, show: Show) {
         if let Some(real) = self.real(path) {
+            let cache = show == Show::Cache;
             if matches!(show, Show::Omit | Show::Empty) {
                 self.show(path, show);
-            } else if !self.hides(&real, show == Show::Cache)
-                && !(show == Show::Cache && private_system(&real))
-                && !self.holds_home(path)
+            } else if !(self.hides(&real, cache)
+                || cache && private_system(&real)
+                || self.holds_home(path))
             {
                 self.show(path, show);
                 self.covered.push(real);
