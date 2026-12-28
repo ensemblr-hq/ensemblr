@@ -20,9 +20,9 @@ use super::commands::{keep_open, on_file, on_thread};
 use crate::command::menus::{Entry, entries};
 use crate::command::review::{ReviewCommand, ReviewPlace};
 use crate::command::{CommandId, Ctx, MenuPlace, action, availability};
+use crate::model::review::checks::forge_of;
 use crate::state::layout::SavedLayout;
 use crate::state::review::{ReviewState, ThreadRef};
-use crate::model::review::checks::forge_of;
 use crate::strings::commands::label;
 use crate::ui::sidebar::menu::OpenMenu;
 

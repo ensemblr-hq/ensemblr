@@ -624,9 +624,9 @@ impl Requests {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_core::forge::Forge;
     use ensemblr_client::SessionState;
     use ensemblr_client::settings::{FilesIndex, Hit, MatchedOn, PaletteResults};
+    use ensemblr_core::forge::Forge;
 
     use super::{
         Group, Item, Line, Pick, Requests, Scorer, Sources, lines, match_commands, remembered,
