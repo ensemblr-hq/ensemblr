@@ -1,6 +1,6 @@
 # The ensemblr command line
 
-`ensemblr` is a terminal client for the same daemon the app talks to. It covers Projects, Workspaces, Sessions, terminals, review, settings, integrations and the Fleet, and it is the way to drive a Machine that has no window, such as a server you reach over `ssh`.
+`ensemblr` is a terminal client for the same daemon the app talks to. It covers Projects, Workspaces, Sessions, terminals, review, settings, integrations, automations and the Fleet, and it is the way to drive a Machine that has no window, such as a server you reach over `ssh`.
 
 The CLI has no logic of its own. Each command asks the daemon for something, prints the answer and exits. Closing the terminal never stops a Session: the daemon keeps running it.
 
@@ -16,11 +16,19 @@ ensemblr --version
 ensemblr <command> --help
 ```
 
+On a Mac, the command is inside the app bundle, at `/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli`. To call it `ensemblr`, add an alias to your shell's startup file, such as `~/.zshrc`:
+
+```sh
+alias ensemblr=/Applications/Ensemblr.app/Contents/MacOS/ensemblr-cli
+```
+
+Use an alias, not a symbolic link: run through a link, the command may not find the daemon to start it. `Contents/MacOS/ensemblr` starts the app, so replace an older link to it too.
+
 `ensemblr --version` prints the version, the build's channel and who owns updates. `--help` works at every level and lists the subcommands and flags that command takes.
 
 | Flag | Applies to | What it does |
 | --- | --- | --- |
-| `--socket PATH` | Every command | Talk to the daemon listening on this socket instead of the one the places resolve to (see below). No daemon is started for it. |
+| `--socket PATH` | Every command except `daemon pipe` | Talk to the daemon listening on this socket instead of the one the places resolve to (see below). No daemon is started for it. |
 | `-V`, `--version` | Top level | Print the version and exit. |
 | `-h`, `--help` | Everywhere | Print usage. |
 
@@ -54,7 +62,7 @@ A usage error comes from one of two places:
 
 `pr merge` without `--yes` also exits 2. It asks the daemon for the merge preview, prints it, says `nothing merged; pass --yes to merge` and merges nothing.
 
-`session send --wait` exits 1 when the turn failed or was stopped, or the Session closed under it. `daemon logs --follow` exits with the status of `tail`.
+`session send --wait` exits 1 when the turn failed or was stopped, or the Session closed under it. `daemon logs --follow` exits 1 when `tail` fails. `setup --recheck` exits 1 when the checks don't finish in time.
 
 ## How it finds the daemon
 
@@ -64,7 +72,8 @@ Every command connects to the daemon first, except `daemon stop` and `daemon log
 2. If a daemon answers, it uses it.
 3. If nothing is listening and you did not pass `--socket`, it starts the daemon and waits up to ten seconds for it to answer. It looks for `ensemblr-daemon` next to the `ensemblr` executable, then on `PATH`.
    - On macOS, inside the app bundle, it starts the app's launchd agent, so the daemon belongs to the system and outlives the command.
-   - Elsewhere it launches the daemon detached, with its standard streams closed. The daemon puts itself in its own session and keeps running after the command exits.
+   - On Linux, an installed Ensemblr starts its systemd user unit when there is one.
+   - Otherwise it launches the daemon detached, with its standard streams closed. The daemon puts itself in its own session and keeps running after the command exits.
 4. If two commands start at once, the second daemon exits quietly and both commands use the first.
 
 If the daemon cannot start, the error says why. When the daemon refused to start on its own, the reason it wrote down is part of the message.
@@ -133,7 +142,7 @@ ensemblr project add --clone ensemblr-hq/ensemblr --json
 
 | Command | What it does |
 | --- | --- |
-| `ensemblr workspace create <PROJECT>` | Create a Workspace: a worktree on a new branch cut from the Base branch, or on an existing branch, pull request or issue. |
+| `ensemblr workspace create <PROJECT>` | Create a Workspace: a worktree on a new branch cut from the Base branch, or on an existing branch, pull request, merge request or issue. |
 | `ensemblr workspace list` | List live Workspaces. |
 | `ensemblr workspace rename <WORKSPACE>` | Rename a Workspace, its branch, or both. |
 | `ensemblr workspace mode <WORKSPACE> <MODE>` | Set the Workspace's Permission mode. |
@@ -147,14 +156,17 @@ ensemblr project add --clone ensemblr-hq/ensemblr --json
 | --- | --- |
 | `--branch <BRANCH>` | Adopt this existing branch. |
 | `--duplicate` | With `--branch`, cut a new branch from its tip instead of adopting it. The new branch merges back into the original. Needs `--branch`. |
-| `--pr <NUMBER>` | Adopt this pull request's head branch. |
-| `--issue <NUMBER>` | Cut a branch for this GitHub issue, named after its title. |
+| `--pr <NUMBER>` (alias `--mr`) | Adopt this pull request's or merge request's head branch. For one from your fork or from the parent repository, cut a branch at its head. |
+| `--issue <NUMBER\|URL>` | Cut a branch for a GitHub or GitLab issue number, or for a link to an issue in a connected Kaneo account. The branch is named after the issue's title. |
+| `--linear <IDENTIFIER>` | Cut a branch for this Linear issue, such as `TSC-419`, looked up in every connected Linear account. |
 | `--base <BRANCH>` | The Base branch. Defaults to the source's, or the Project's. |
 | `--name <NAME>` | The Workspace's name. Defaults to a generated one. |
 | `--prompt <TEXT>` | The first prompt, which names the Workspace until you do. |
 | `--json` | Print the Workspace as JSON. |
 
-`--branch`, `--pr` and `--issue` are mutually exclusive, with one exception: `--branch` plus `--duplicate`. With none of them, the Workspace is cut from the Project's default branch.
+`--branch`, `--pr`, `--issue` and `--linear` are mutually exclusive, with one exception: `--branch` plus `--duplicate`. With none of them, the Workspace is cut from the Project's default branch.
+
+The CLI does not create a Workspace for a pull request that comes from someone else's repository. It exits 2 and tells you to agree to running that code in the app, under **Create Workspace from…**.
 
 `workspace list` flags: `--project <PROJECT>` limits it to one Project, `--archived` lists archived Workspaces instead of live ones, `--json` prints JSON.
 
@@ -202,6 +214,8 @@ A Session is one agent's saved work in a Workspace, run by Claude Code, Codex or
 | `--model <MODEL>` | A model as `ensemblr model list` names it. Defaults to the one in `config.json`. |
 | `--thinking <LEVEL>` | `low`, `medium`, `high`, `xhigh` or `max`. |
 | `-m`, `--message <TEXT>` | The first message. |
+| `--afk` | Open the Session in AFK mode, before its first turn. Cannot be combined with `--plan`. |
+| `--plan` | Open the Session in Plan Mode, before its first turn. |
 | `--json` | Print the Session as JSON. |
 
 `session send` flags:
@@ -254,8 +268,8 @@ See [Terminals and scripts](terminals.md).
 | --- | --- |
 | `ensemblr terminal list <WORKSPACE>` | List the Workspace's terminals: id, what it runs, its state, its port, whether it waits at a password prompt, and its title. `--json` for JSON. |
 | `ensemblr terminal start <WORKSPACE>` | Start a terminal. Needs exactly one of `--shell`, `--setup` or `--run`. |
-| `ensemblr terminal stop <TERMINAL>` | Stop a terminal by id. `--close` also removes its tab. |
-| `ensemblr terminal snapshot <TERMINAL>` | Print the terminal's last lines. |
+| `ensemblr terminal stop <TERMINAL>` | Stop a terminal by its whole id, as `terminal list` prints it. `--close` also removes its tab. |
+| `ensemblr terminal snapshot <TERMINAL>` | Print the last lines of the terminal with this whole id. |
 
 `terminal start` flags:
 
@@ -271,7 +285,7 @@ See [Terminals and scripts](terminals.md).
 
 ```
 ensemblr terminal start bach --run check
-ensemblr terminal snapshot 0192f2a0 --lines 40
+ensemblr terminal snapshot 0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e --lines 40
 ```
 
 ## Reviewing changes
@@ -283,9 +297,9 @@ See [Review](review.md). These commands are small on purpose: enough to read a d
 | `ensemblr changes <WORKSPACE>` | List changed files with their status and added and removed line counts. |
 | `ensemblr diff <WORKSPACE> <PATH>` | Show one file's diff. |
 | `ensemblr comment add <WORKSPACE> <AT> <TEXT>` | Add a review comment on a file, or a line of it. Prints the comment's id. |
-| `ensemblr comment list <WORKSPACE>` | List comments (and to-dos) with their id, place, author and first line. |
+| `ensemblr comment list <WORKSPACE>` | List comments with their id, place, author and first line, then the to-dos with a tick box and their text. |
 | `ensemblr comment resolve <WORKSPACE> <ID>...` | Resolve comments. Reports each id as `resolved` or `not found`. |
-| `ensemblr pr status <WORKSPACE>` | Refresh from GitHub, then show the pull request, its checks and the git status. |
+| `ensemblr pr status <WORKSPACE>` | Refresh from GitHub or GitLab, then show the pull request or merge request, its checks and the git status. |
 | `ensemblr pr push <WORKSPACE>` | Push the branch. Says when it also set the upstream. |
 | `ensemblr pr merge <WORKSPACE>` | Preview a merge, or perform it with `--yes`. |
 
@@ -304,7 +318,7 @@ See [Review](review.md). These commands are small on purpose: enough to read a d
 
 | Flag | What it does |
 | --- | --- |
-| `--method <METHOD>` | `squash` (default), `merge` or `rebase`. |
+| `--method <METHOD>` | `squash`, `merge` or `rebase`. Without it: `merge` when the commits must keep their ids, else `squash`. If they must and the repository forbids merge commits, `--yes` merges nothing and exits 2. |
 | `--admin` | Merge despite failing or pending checks, where the repository's policy allows. |
 | `--yes` | Actually merge. Without it, the command prints what would happen (checks, unresolved comments, open to-dos, conflicts, blockers and the close-out) and exits 2. |
 
@@ -327,12 +341,12 @@ See [Settings](settings.md).
 | `ensemblr config set <KEY> [VALUE]` | Change a setting through the daemon's one writer. The value is JSON; a bare word is taken as a string, so `dark` means `"dark"`. With no value, the setting is removed and its default fills in. |
 | `ensemblr config path` | Print where `config.json` is. |
 | `ensemblr setup` | Print the setup checks and whether Ensemblr is ready (a Harness is ready). |
-| `ensemblr diagnostics` | Print the redacted diagnostics bundle, for a bug report. |
+| `ensemblr diagnostics` | Print the diagnostics bundle, for a bug report. Redaction can miss things, so [read it before you share it](settings.md#diagnostics). |
 | `ensemblr open-in <WORKSPACE> [TARGET]` | With no target, list the editors, terminals and file managers found (the primary one is marked `*`). With a target's id, open the Workspace's folder in it. |
 
 In `config get`, a setting that comes from `config.json` is marked `(config.json)`, one the daemon holds locked `(locked)`, and problems in the file print as `warning:` lines.
 
-`setup` flags: `--recheck` runs the checks again first, `--json` prints JSON. It waits up to 30 seconds for running checks. Each check line shows `passed`, `warning`, `failed`, `pending` or `running`, and the fixes underneath. The CLI never installs or signs in for you: it prints the command to run.
+`setup` flags: `--recheck` runs the checks again first, `--json` prints JSON. It waits up to 30 seconds for running checks. Each check line shows `passed`, `warning`, `failed`, `pending`, `running` or `not used`, and the fixes underneath. The CLI never installs or signs in for you: it prints the command to run.
 
 `diagnostics --save` prints the path where the bundle was saved instead of its text.
 
@@ -353,6 +367,9 @@ See [Integrations](integrations.md). A secret's value is read from standard inpu
 | `ensemblr linear disconnect <ACCOUNT>` | Revoke the account's token and forget its cached issues. `<ACCOUNT>` is an id, an organization's name or its URL key. Two matches are refused. |
 | `ensemblr linear open [--issue ID] [--work-dir DIR]` | Open a Linear issue in the app, as Linear's **Work on issue → Custom script** does: a Workspace, selected, with the issue in a draft. `--issue` defaults to the `LINEAR_ISSUE_IDENTIFIER` environment variable and `--work-dir` to `LINEAR_WORK_DIR`; a variable that is empty counts as absent, and a relative folder is taken from the current directory. It brings the app forward, starting it if needed: `open -a` on the `.app` that holds the command on macOS, the AppImage or the `ensemblr-app` beside the command on Linux. Exits 0 when the issue opened and 1 with the reason when it was refused. See [Work on issue from Linear](integrations.md#work-on-issue-from-linear). |
 | `ensemblr linear setup-script [--replace]` | Write Ensemblr's `openIssue` entry in Linear's `~/.linear/coding-tools.json`, then print the file's path and what it holds. It keeps every other key. It refuses to replace another program's command unless you give `--replace`, and then copies the file to `coding-tools.json.bak` first; it writes nothing when the entry is already this install's. A file that isn't valid JSON is refused and left alone. |
+| `ensemblr kaneo connect` | Connect a Kaneo account with an API key, read from standard input or a hidden prompt. `--address <ADDRESS>` is the address you open in the browser (default `https://cloud.kaneo.app`). `--api-address <API_ADDRESS>` is for an instance that serves its API somewhere else. |
+| `ensemblr kaneo accounts` (alias `list`) | List the Kaneo accounts on this Machine with their id, address, user and state. `--json` for JSON. |
+| `ensemblr kaneo disconnect <ACCOUNT>` | Disconnect the account with this id, as `kaneo accounts` shows it. |
 | `ensemblr infisical list` (alias `ls`) | List the Machine Identities on this Machine. `--json` for JSON. |
 | `ensemblr infisical add <INSTANCE> <CLIENT_ID>` | Add a Machine Identity. `<INSTANCE>` is `us`, `eu` or an address like `https://...`. The client secret comes from standard input. It logs in first and keeps the secret in the keyring only if that worked. `--label <LABEL>` names it (the instance's host by default). |
 | `ensemblr infisical check <ACCOUNT>` | Log a Machine Identity in again and say how it went. It takes a label, an id or the start of an id. |
@@ -361,7 +378,7 @@ See [Integrations](integrations.md). A secret's value is read from standard inpu
 | `ensemblr secrets list` (alias `ls`) | List Secret rows: names and lengths, never values. `--json` for JSON. |
 | `ensemblr secrets set <NAME>` | Set a Secret row. The value comes from standard input. |
 | `ensemblr secrets remove <NAME>` (alias `rm`) | Remove a Secret row. |
-| `ensemblr secrets use-file-store` | Keep secrets in a file in the data directory because this Machine has no keyring, a server with no desktop session for example. The file is readable only by your user but is not encrypted by a login. Asks first unless `--yes`. |
+| `ensemblr secrets use-file-store` | Keep secrets in a file in the data directory because this Machine has no keyring, a server with no desktop session for example. The file is readable only by your user but is not encrypted by a login. Asks first unless `--yes`; with no terminal to ask on, it refuses and exits 2. |
 | `ensemblr issues` | List the Backlog's Tracker issues: identifier, source and title. `--refresh` asks every source again first. `--json` for JSON. |
 
 `secrets list`, `set` and `remove` act on the app's rows by default. `--project <PROJECT>` or `--workspace <WORKSPACE>` choose that scope's rows instead (not both). A source that failed to refresh says so on standard error, and `issues` still lists its cached issues.
@@ -369,6 +386,31 @@ See [Integrations](integrations.md). A secret's value is read from standard inpu
 ```
 printf '%s' "$TOKEN" | ensemblr secrets set API_TOKEN --project bach
 ensemblr infisical add eu 7f3c... --label work < secret.txt
+printf '%s' "$KANEO_KEY" | ensemblr kaneo connect
+```
+
+## Automations
+
+An automation is a command, or an issue pickup, that a Project's Base branch declares and the daemon runs on an interval once you turn it on. Only you turn one on or off, or run it: agents have no control tool for it. Every command below except `limit` and `machine` takes `--project <PROJECT>`, which is required.
+
+| Command | What it does |
+| --- | --- |
+| `ensemblr automation list --project <PROJECT>` | List the Project's automations with their kind (`command`, `pickup` or `batch`), state (`off`, `on`, `changed` or `failing`), interval, next due time and latest run. `--json` for JSON. |
+| `ensemblr automation enable <NAME> --project <PROJECT>` | Show what the automation will run, then turn it on. If [what you approve](automations.md#turn-one-on) changed while you were turning it on, nothing is enabled. |
+| `ensemblr automation disable <NAME> --project <PROJECT>` | Turn it off. A running command finishes, one still waiting is cancelled, and a pickup makes no further Workspace. See [Turn one on](automations.md#turn-one-on). |
+| `ensemblr automation run-now <NAME> --project <PROJECT>` | Queue a run now, whatever the interval. Prints the run's id. |
+| `ensemblr automation log <NAME> --project <PROJECT>` | Print the latest run's log. `--run <RUN-ID>` prints another run's. The last 50 runs of an automation are kept. |
+| `ensemblr automation limit [LIMIT]` | Show or set how many pickup Sessions of one Project may be at work at once on this Machine: 1 to 10, or `default` for what each repository says. A batch counts as one. |
+| `ensemblr automation machine show` | Show which Machine of the Fleet runs automations and which it is waiting for. `--json` for JSON. |
+| `ensemblr automation machine set <MEMBER>` | Run automations on this member of the Fleet and nowhere else. `<MEMBER>` is its name or the start of its fingerprint. Asks first unless `--yes`. Turn the automations on there with `automation enable`. |
+| `ensemblr automation machine give-up <MEMBER>` | Stop waiting for a Machine that won't come back. Asks first unless `--yes`. |
+
+A Machine that is in no Fleet runs its own automations. In a Fleet, one selected Machine runs them, and `list` and `enable` say so when they will not run on the Machine you are on.
+
+```
+ensemblr automation list --project bach
+ensemblr automation enable nightly --project bach
+ensemblr automation log nightly --project bach
 ```
 
 ## The Fleet
@@ -393,7 +435,7 @@ These commands manage the daemon itself. `daemon stop` and `daemon logs` do not 
 | Command | What it does |
 | --- | --- |
 | `ensemblr daemon start` | Start the daemon unless it runs, then say its version, process id and socket. |
-| `ensemblr daemon stop` | Ask the daemon to stop and wait up to 15 seconds for its socket to go away. The next command starts it again. Says so if it was not running. |
+| `ensemblr daemon stop` | Ask the daemon to stop and wait up to 30 seconds for its socket to go away. The next command starts it again. Says so if it was not running. |
 | `ensemblr daemon logs` | Print the daemon's log file. |
 | `ensemblr daemon logs --follow` | Keep printing new lines, using `tail -F`. |
 | `ensemblr daemon pipe` | Joins standard input and output to the daemon's socket, starting the daemon first. The app runs it over `ssh` to reach an Environment on another Machine. You have no reason to run it by hand. |

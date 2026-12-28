@@ -9,10 +9,10 @@ The Dock sits under the Session and its timeline of the selected Workspace. Each
 The tab bar has these tabs, from left to right:
 
 - **Setup**, the output of the Setup script. It always shows.
-- **Run**, the output of the Run script that is running, or of the one that ran last. Its icon is the icon of that script, or of the default script when none has run.
-- **Terminal**, then **Terminal 2**, **Terminal 3** and so on, one tab for each terminal you opened. A tab takes the name of the program in its foreground (`bun`, `vim`) while one runs. A terminal that runs in a Child worktree shows the name of that worktree after its tab name.
+- **Run**, the output of the Run script that is running, or of the one that ran last. Its icon is always a play triangle; the script's own icon is on the Run button.
+- **Terminal**, then **Terminal 2**, **Terminal 3** and so on, one tab for each terminal you opened. A tab takes the name of the program in its foreground (`bun`, `vim`) while one runs, and its tooltip adds the title the program set. A terminal that runs in a Child worktree shows the name of that worktree after its tab name. Point at a terminal tab and an × appears on it, which closes the terminal.
 
-At the left end of the bar is a button that hides or shows the Dock (**Hide the Dock** and **Show the Dock** in its tooltip). At the right end are a button that opens a new terminal and the Run button, described under [Run scripts](#run-scripts).
+At the left end of the bar is a button that hides or shows the Dock (**Hide the Dock** and **Show the Dock** in its tooltip). The button that opens a new terminal follows the last tab, and tabs that don't fit scroll sideways. At the right end are **Open :PORT**, while a Run script listens on an address, and the Run button, both described under [Run scripts](#run-scripts).
 
 Each tab carries an icon that shows its state: running, finished, failed, or needs you. Needs you means a script is waiting at a password prompt. A shell that is open shows the idle state, since a shell always runs.
 
@@ -20,7 +20,9 @@ The first time you open a Workspace's Terminal tab, Ensemblr starts a shell behi
 
 To change the height of the Dock, drag the small handle on its top edge. Drag it to the bottom of the window to collapse it. A new Dock takes about a third of the height of the Workspace's view, and never less than 160 px.
 
-![The Dock open on a Terminal tab, with Setup, Run and a second terminal named after its program](images/terminals-dock-terminal.png)
+![The Main window with the Dock open on a Terminal tab under the Session, with Setup, Run, a second terminal named after its program, Open :3000 and Stop](images/terminals-dock-terminal.png)
+
+![The Dock with a tab named Terminal · rate-limits, a shell in a Child worktree](images/terminals-child-tab.png)
 
 | Action | macOS | Linux |
 | --- | --- | --- |
@@ -51,13 +53,17 @@ A script and a shell differ in how they start. A shell starts your login shell, 
 
 A script pane's header shows the state of its terminal: **Running**, **Finished** (exit code 0), **Exited with code N**, **Stopped by signal N** or **Ended**. A terminal that cannot start says why: no shell was found, the system would not open a terminal for it, or the program could not be launched.
 
-A shell stays open after its program ends. When it has ended, its tab offers **Restart**, which starts a fresh shell in its place, and **Close**, which removes the tab.
+A shell whose program exits closes with its tab, as in a terminal app. A shell that could not start stays open and says why, with **Restart**, which starts a fresh shell in its place, and **Close**, which removes the tab.
+
+![A Terminal tab that reads The terminal couldn't start: no shell was found, with Restart and Close](images/terminals-shell-failed.png)
 
 ### Scrollback
 
 Each terminal keeps a limited amount of output. The limit is a size in megabytes, 10 MB by default, and the daemon turns it into a number of lines at the width of the terminal. Change it with **Scrollback** in **Settings** > **Appearance** > **Terminal** (1 to 200 MB). A new value applies to every terminal that is open.
 
-Shells survive a restart of the Ensemblr daemon. When the daemon stops, or when a Workspace is archived, it saves each shell's scrollback to `.context/terminals/<id>.log` in the worktree, readable by you only. After a restart the shell comes back with that history above a dim line that reads **Restored from before the restart**, and a fresh process below it. Script terminals do not come back.
+Shells survive a restart of the Ensemblr daemon. When the daemon stops, or when a Workspace is archived, it saves each shell's scrollback to `.context/terminals/<id>.log` in the worktree, readable by you only. After a restart the shell comes back under a bar that reads **Restored from before the restart**, with that history above a dim line and a fresh process below it. Script terminals do not come back.
+
+![A restored terminal with a bar reading Restored from before the restart above its history](images/terminals-restored.png)
 
 ### Fonts
 
@@ -65,7 +71,7 @@ Shells survive a restart of the Ensemblr daemon. When the daemon stops, or when 
 
 ### Typing, copy and paste
 
-A focused terminal sends every key to its program, except the app's own shortcuts: **Toggle Dock**, **New Terminal**, **Next Terminal**, **Previous Terminal**, the shortcuts that move between regions of the window, and Copy and Paste. On Linux, `Ctrl+C` therefore reaches the program as an interrupt, and the terminal's copy is `Ctrl+Shift+C`.
+A focused terminal sends every key to its program, except some of the app's own shortcuts, such as **Toggle Dock**, **New Terminal**, and Copy and Paste. [Global shortcuts](settings.md#global) says which. On Linux, `Ctrl+C` therefore reaches the program as an interrupt, and the terminal's copy is `Ctrl+Shift+C`.
 
 | Action | macOS | Linux |
 | --- | --- | --- |
@@ -73,6 +79,10 @@ A focused terminal sends every key to its program, except the app's own shortcut
 | **Paste** | `⌘V` | `Ctrl+Shift+V` |
 
 Right-click a terminal for a menu with **Copy**, **Paste** and **Attach Selection to Chat**. A paste over 4 MB is refused whole, with the message **That paste is over 4 MB, so none of it was sent.**
+
+![The terminal's right-click menu with Copy, Paste and Attach Selection to Chat](images/terminals-context-menu.png)
+
+![The notice That paste is over 4 MB, so none of it was sent](images/terminals-paste-refused.png)
 
 On Linux a finished selection also becomes the primary selection, and a middle click pastes it.
 
@@ -83,9 +93,13 @@ On Linux a finished selection also becomes the primary selection, and a middle c
 - When a program asks for the mouse (as `vim` or `htop` can), clicks and drags go to the program. Hold `Shift` to select text in the terminal instead.
 - Hold `⌘` on macOS or `Ctrl` on Linux and click a link to open it. Links are `http://` and `https://` addresses in the text and hyperlinks that a program writes itself. The link under the pointer is underlined while you hold the key. A terminal that runs on another Machine opens web links only.
 
+![A link in a Run terminal, underlined while the pointer is on it](images/terminals-link.png)
+
 ### Attach a selection to the Session
 
 Select text in a terminal and choose **Attach Selection to Chat**, from the right-click menu. The selection joins the composer's attachments as **Terminal selection**. With nothing selected you get **Select text in the terminal to attach it.** See [Sessions](sessions.md) for the composer.
+
+![The composer with a Terminal selection attachment above a question about it](images/terminals-selection-chip.png)
 
 ### Secrets in output
 
@@ -93,7 +107,7 @@ Ensemblr removes secret values from a terminal's output before the terminal draw
 
 ### Passwords in scripts
 
-A script cannot take typing, with one exception. When the cursor line of a Setup or Run script names a password or passphrase and ends in a colon, as `sudo`, `doas`, `ssh` and Git over HTTPS do, the tab shows **Waiting for a password** and a masked field labelled **Password** appears over the output. Type the password and choose **Send**. Ensemblr echoes it back as `••••••••`. If the prompt is gone before your answer arrives, nothing is sent and you see **The prompt closed before the answer arrived.**
+A script cannot take typing, with one exception. When the cursor line of a Setup or Run script names a password or passphrase (in English, German, French, Spanish, Russian or Greek) and ends in a colon, as `sudo`, `doas`, `ssh` and Git over HTTPS do, the tab shows **Waiting for a password** and a masked field labelled **Password** appears over the output. Type the password and choose **Send**. Ensemblr echoes it back as `••••••••`. If the prompt is gone before your answer arrives, nothing is sent and you see **The prompt closed before the answer arrived.**
 
 ![The Setup tab waiting at a sudo password prompt, with the masked field and Send button](images/terminals-password-prompt.png)
 
@@ -111,6 +125,8 @@ Ensemblr opens a new terminal in the Dock, types the command at it and sends the
 - The command is typed into your login shell, with your aliases and environment. The terminal stays after the command ends, and you can use it as any other terminal. Closing it is up to you.
 - If the terminal cannot start, the command comes back into the composer as the draft.
 
+![The composer holding !just ui-snapshots-fast ensemblr, with the line Runs in a new terminal in the Dock. The agent watches it.](images/terminals-composer-shell.png)
+
 ## Setup scripts
 
 The Setup script is the command in `[scripts] setup`. Ensemblr runs it in the **Setup** tab when a Workspace is opened, created or restored.
@@ -124,6 +140,16 @@ The Setup tab offers:
 - **Set up scripts** when no script is set. The pane then reads **No Setup script in** `.ensemblr/settings.toml`. The button opens the Scripts pane described below.
 - **Setup hasn't run in this Workspace.** until it has run once.
 
+The pane's header names the state and the command of the script.
+
+![The Setup tab before the script has run, saying Setup hasn't run in this Workspace, with Run Setup script](images/terminals-setup-not-run.png)
+
+![The Setup tab while the Setup script runs, with its command in the header and a Stop button](images/terminals-setup-running.png)
+
+![The Setup tab after the script finished, with Run Setup script](images/terminals-setup-finished.png)
+
+![The Setup tab of a repository with no Setup script, with Set up scripts](images/terminals-no-setup-script.png)
+
 The Setup script can also start the default Run script when it succeeds: see `auto_run_after_setup` in the reference.
 
 ## Run scripts
@@ -134,9 +160,17 @@ The default Run script is the one marked `default = true`, or the first one decl
 
 ### Start, stop and restart
 
-The Run button at the right end of the tab bar runs the default script. While a script runs, it becomes **Stop `<script>`**. Its menu, **Run scripts**, lists every script with its icon and ends with **Configure**, which opens the Scripts pane. A script that this Machine is not offered shows **Not on this machine** and cannot be started.
+The Run button at the right end of the tab bar shows the default script's icon and name, and runs it. While a script runs, the button reads **Stop**. The arrow beside it opens **Run scripts**, which lists every script with its icon and ends with **Configure**, which opens the Scripts pane. The script the button runs has a check mark. While one script runs, it carries a dot and every other says **Stop `<script>` first**. A script that this Machine is not offered shows **Not on this machine** and cannot be started. With no Run scripts, the button reads **Set up scripts**, and the Run tab shows **No Run scripts in** `.ensemblr/settings.toml`.
 
-The Run tab's header offers the same actions: run, **Restart** and **Stop**. While a script listens on a local address, the header and the bar also show **Open :PORT**, which opens that address in your browser. For a Workspace on another Machine, it opens the same port at that Machine's address. If you reach that Machine by a name that exists only in `~/.ssh/config`, Ensemblr asks `ssh` for the real host and opens its IP address. Ensemblr reads the address from the script's output: `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` followed by a port, with or without `http://`. An address printed as the very last thing a script ever writes may be missed.
+The Run tab's header shows the script's name, state and command. While a script listens on a local address, the bar also shows **Open :PORT**, which opens that address in your browser. For a Workspace on another Machine, it opens the same port at that Machine's address. If you reach that Machine by a name that exists only in `~/.ssh/config`, Ensemblr asks `ssh` for the real host and opens its IP address. Ensemblr reads the port from the script's output: `localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]` or `[::]` followed by a port, bare or after `http://` or `https://`, or a line such as `listening on port 3000`. An address printed as the very last thing a script ever writes may be missed.
+
+![The Run tab of a running dev server, with Open :3000, Stop and the arrow for the other scripts](images/terminals-run-tab.png)
+
+![The Run tab of a repository with no Run scripts, with Set up scripts](images/terminals-no-run-scripts.png)
+
+The **View** menu also has a **Run** submenu that lists every script.
+
+![On Linux, the View menu open on its Run submenu, listing Dev server, Storybook and E2e](images/terminals-view-run-menu.png)
 
 | Action | macOS | Linux |
 | --- | --- | --- |
@@ -151,7 +185,9 @@ On Linux a plain `Ctrl+R` stays a shell's reverse search. The commands are disab
 
 A script that is not in the file fails with **There's no Run script called `<script>`.**; one the Machine is not offered fails with **`<script>` isn't available on this machine.**
 
-![The Run scripts menu open, listing three scripts and Configure](images/terminals-run-menu.png)
+![The Run scripts menu with the default Dev server checked, Storybook, a script marked Not on this machine, and Configure](images/terminals-run-menu.png)
+
+![The same menu while Dev server runs: it has a dot, and Storybook says Stop Dev server first](images/terminals-run-menu-running.png)
 
 ### One Workspace or several
 
@@ -159,9 +195,23 @@ A script that is not in the file fails with **There's no Run script called `<scr
 
 ### The Scripts pane
 
-The Repository Settings panes in **Settings** include a **Scripts** pane. It edits the `[scripts]` block of the Workspace chosen in its **Writes to** row, since the file is committed on that Workspace's branch. Your changes reach the Project when that branch merges. The pane shows **Setup** and **Archive** (under **Lifecycle**), **Run scripts in**, **Run after setup**, **Default script** and the list of **Run scripts**, with **Add a Run script** for a name and a command. A name that is empty, already used or without a command is refused. When the file changed on disk since the pane read it, nothing is saved and you see "The file changed since it was read, so nothing was saved. Make the change again." The pane writes only `[scripts]` (and `[infisical]`) and leaves every other byte of the file as it was.
+The Repository Settings panes in **Settings** include a **Scripts** pane. It edits the `[scripts]` block of the Workspace chosen in its **Writes to** row, since the file is committed on that Workspace's branch. Your changes reach the Project when that branch merges. The pane shows **Setup** and **Archive** (under **Lifecycle**), **Run scripts in**, **Run after setup**, **Default script** and the list of **Run scripts**, with **Add a Run script** for a name and a command. A name that is empty, already used or without a command is refused. When the file changed on disk since the pane read it, nothing is saved and you see "The file changed since it was read, so nothing was saved. Make the change again." A change here rewrites only `[scripts]` and leaves every other byte of the file as it was. The same pane has **Issue pickup** and **Automations** sections, described in [Automations](automations.md).
 
-![The Scripts pane of the Repository settings, with Setup, Archive, Run scripts in, Run after setup and the list of Run scripts](images/terminals-scripts-pane.png)
+![The Scripts pane of the Repository settings, with Writes to, Setup, Archive and Run scripts in](images/terminals-scripts-pane.png)
+
+![The Run scripts list of the Scripts pane, with Default script and Add a Run script below it](images/terminals-scripts-bottom.png)
+
+Each Run script has a command field, a button that picks its icon and an × that removes it.
+
+![The icon menu of a Run script open in the Scripts pane](images/terminals-script-icon.png)
+
+Removing a script asks first, with **Remove `<name>`?**
+
+![The question Remove check? with Cancel and Remove](images/terminals-script-remove.png)
+
+With no Workspace to write to, the pane offers **Create a Workspace for scripts**.
+
+![The Scripts pane with No Workspace to write to and the button Create a Workspace for scripts](images/terminals-scripts-no-workspace.png)
 
 ## Environment of scripts and terminals
 
@@ -190,6 +240,8 @@ In a Child worktree, `ENSEMBLR_WORKSPACE_PATH` names the child's folder and `ENS
 
 `[scripts] archive` runs once before a Workspace is archived, in the worktree and with the environment above. It has no pane: its output is discarded and it cannot ask for input. It has 5 minutes, after which Ensemblr kills it and its whole process group. If it fails, archiving goes on and you see a notice, **The archive script failed with status N.** or **The archive script didn't finish.**
 
+![The notice The archive script failed with status 1](images/terminals-archive-failed.png)
+
 ## Agents and terminals
 
 Agents can start, read, write to and stop terminals through the control tools, and they go through the same rules: one running Setup and one running Run terminal per worktree, redaction, and the [compute queue](orchestration.md). A heavy Setup or Run script holds a slot of the compute queue while it runs. Your own commands never wait for the queue.
@@ -207,7 +259,7 @@ A repository commits `.ensemblr/settings.toml` to share its scripts, Git default
 - A key it does not know is ignored, with the warning **Ensemblr doesn't know this key**. A value of the wrong type or outside its choices is ignored with a reason. Both show under the matching row of a Repository pane as **Ignored: `<reason>`.**
 - A file that does not parse at all is read as if it set nothing, and the error names its line and column.
 - Each key falls back on its own. One bad key never drops the rest of its table, except where the table below says the table is ignored.
-- A committed value outranks your personal override for the same Project, which outranks the app-wide default from `config.json`, which outranks the built-in value. `[scripts]` has no personal layer, and `[prompts]` is the exception to the order: your own prompt text outranks the committed one, for you only.
+- A committed value outranks your personal override for the same Project, which outranks the app-wide default from `config.json`, which outranks the built-in value. `[scripts]` has no personal layer (when the file sets no `setup` or `archive`, a command from `config.json` applies), and `[prompts]` is the exception to the order: your own prompt text outranks the committed one, for you only.
 
 ### Example
 
@@ -241,8 +293,10 @@ icon = "upload"
 | `[environment_variables]` | table of strings | none | Variables for agents, scripts and terminals of this repository. A name must be letters, digits and `_` and must not start with a digit. The file is committed, so never put a secret here. This layer wins over every other plain variable. |
 | `[git]` | table | see below | Per-repository Git defaults. |
 | `[scripts]` | table | see below | Setup, archive and Run scripts. |
+| `[automations.<name>]` | tables | none | Commands and issue pickup that run on an interval. See [Automations](automations.md). |
 | `[infisical]` | table | see below | Where the repository's secrets come from. |
 | `[linear]` | table | see below | The team's default for which Linear issues belong to the repository. |
+| `[kaneo]` | table | see below | The same for Kaneo issues. |
 | `[prompts]` | table | see below | Team-shared instructions for the Workspace buttons. |
 | `enterprise_data_privacy` | boolean | none | Type-checked and ignored. Nothing reads it. |
 | `[spotlight_testing]` | table | none | Type-checked and ignored. Nothing reads it. |
@@ -260,6 +314,7 @@ icon = "upload"
 | `update_base_after_merge` | boolean | `true` | After a pull request merges, fetch the base branch and fast-forward the local copy. A branch with local commits of its own is never touched. |
 | `set_upstream_on_push` | boolean | `true` | Set the upstream of the branch when you push. |
 | `show_upstream_issues` | boolean | `false` | List the GitHub issues of a fork's upstream instead of the repository `origin` points at. |
+| `forge` | `"auto"`, `"github"`, `"gitlab"` or `"none"` | `auto` | Where the repository's pull or merge requests live. `auto` decides from `origin`: `github.com` is GitHub, `gitlab.com` and every host `glab` is signed in to is GitLab, and any other host has none. `gitlab` makes any host GitLab, `github` accepts `github.com` only, and `none` turns pull requests and Checks off. |
 
 The defaults in the table are the app-wide ones, which you can change in **Settings** > **Git**. See [Workspaces](workspaces.md) and [Review](review.md) for what each does.
 
@@ -286,9 +341,23 @@ The table's key is the script's name. The Dock shows it with capital and spaces:
 
 The 57 icons: `activity`, `badge-check`, `blocks`, `book-open`, `box`, `bug`, `calculator`, `cloud`, `code`, `cog`, `component`, `container`, `cpu`, `database`, `download`, `eye`, `file-code`, `flame`, `flask-conical`, `folder`, `gauge`, `git-branch`, `git-merge`, `git-pull-request`, `globe`, `hammer`, `hard-drive`, `key`, `layers`, `layout-dashboard`, `list-checks`, `lock`, `microscope`, `monitor`, `network`, `package`, `paintbrush`, `palette`, `play`, `plug`, `refresh-cw`, `repeat`, `rocket`, `search`, `send`, `server`, `settings`, `shield-check`, `smartphone`, `sparkles`, `terminal`, `test-tube`, `timer`, `trending-up`, `upload`, `wrench`, `zap`.
 
+### `[automations.<name>]`
+
+A name takes 1 to 64 letters, digits and `-`. A block is either a command (`command`, `timeout`) or issue pickup (`issues`, `prompt`, `max_active`, `batch`), never both. Ensemblr drops a block that mixes them, lacks a required key or has a value it can't use; a bad `timeout` only falls back to `10m`. An automation does nothing until you turn it on for an Environment, and only the file merged on the Base branch counts. [Automations](automations.md) describes them.
+
+| Key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `every` | string: a whole number and `s`, `m` or `h` | none, required | How often it runs. At least `1m`. |
+| `command` | string | none | The shell command to run. |
+| `timeout` | string, as `every` | `10m` | How long a run may last before Ensemblr stops it. |
+| `issues` | string | none | The ready marker: a workflow status name on Linear and Kaneo, a label name on GitHub and GitLab. |
+| `prompt` | string | none | What the Session is told, ahead of the issue's page. |
+| `max_active` | number from 1 to 10 | `2` | The most picked-up Sessions of the repository at work at once. |
+| `batch` | boolean | `false` | Start one Session in one Workspace for all free ready issues, at most 20. |
+
 ### `[infisical]`
 
-The block links the repository to an Infisical project, so a teammate who clones it is pointed at the right secrets. Never write a credential here: the Machine Identity belongs to each Machine. The values reach the environment of terminals and scripts, and they are redacted from the output. See [Integrations](integrations.md) for the setup. The block is ignored, with errors, when `project_id` or `environment` is missing or empty.
+The block links the repository to an Infisical project, so a teammate who clones it is pointed at the right secrets. Never write a credential here: the Machine Identity belongs to each Machine. The values reach the environment of terminals and scripts, and they are redacted from the output. See [The Secrets link](integrations.md#the-secrets-link) for the setup and for when a Workspace's own block counts. The block is ignored, with errors, when `project_id` or `environment` is missing or empty.
 
 | Key | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -307,6 +376,12 @@ Keys that Ensemblr does not model are allowed in this block and kept when the ap
 | --- | --- | --- | --- |
 | `teams` | list of strings | none | Linear teams whose issues belong to this repository, each as its key (`THE`, matched case-insensitively) or its id. A list picked in **Settings**, **Issues** is used instead of this one. Without either, and without `projects`, the repository takes every connected account's issues. An empty string in the list makes Ensemblr ignore the whole list. |
 | `projects` | list of strings | none | Linear projects whose issues belong to this repository, each as its name (matched case-insensitively) or its id. With `teams` too, only those teams' issues in these projects do. A list picked in **Settings**, **Issues** is used instead of this one as well. |
+
+### `[kaneo]`
+
+| Key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `projects` | list of strings | none | Kaneo projects whose issues belong to this repository, each as its key (matched case-insensitively) or its exact id. Unset, the repository takes every project you can reach. |
 
 ### `[prompts]`
 
@@ -328,5 +403,6 @@ All values are strings. See [Review](review.md) for the buttons.
 - [Sessions](sessions.md): the composer, attachments and the `!` shell command in context.
 - [Orchestration](orchestration.md): control tools, Child worktrees and the compute queue.
 - [Integrations](integrations.md): Infisical and Linear in full.
+- [Automations](automations.md): commands and issue pickup on an interval.
 - [Workspaces](workspaces.md): creating, archiving and the Git defaults in practice.
 - [Settings](settings.md): every Settings pane, including Appearance and the keyboard shortcuts.
