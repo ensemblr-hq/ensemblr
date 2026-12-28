@@ -8,7 +8,10 @@
 
 use crate::common::sharing::{ADA, BO, account, email, shared_from};
 use crate::common::{deliver, store, store_at, task, task_id};
-use concierge_core::{Harness, Model, SessionId, TaskId, ThinkingLevel};
+use concierge_core::{
+    Access, AccessLevel, ApprovalMode, Grant, Harness, Model, SessionId, Task, TaskId,
+    ThinkingLevel,
+};
 use concierge_event::{Author, Event, TaskActivity, TaskEvent};
 use concierge_store::{Store, TaskSummary};
 use uuid::Uuid;
@@ -40,6 +43,26 @@ fn message(task: TaskId) -> Event {
         mentions: Vec::new(),
         subagent: None,
     })
+}
+
+/// A Full access Task holding every Grant.
+fn holding_every_grant() -> Task {
+    let mine = task(1);
+    Task::new(mine.id(), mine.session(), every_grant(), ApprovalMode::Auto)
+}
+
+/// Full access with both Grants switched on.
+fn every_grant() -> Access {
+    Grant::ALL
+        .into_iter()
+        .fold(Access::new(AccessLevel::FullAccess), |access, grant| {
+            access.with_grant(grant).unwrap()
+        })
+}
+
+/// The Grants `store` holds for the Task.
+fn grants(store: &Store) -> Vec<Grant> {
+    summary(store).task.access().grants().iter().collect()
 }
 
 fn summary(store: &Store) -> TaskSummary {
@@ -206,4 +229,61 @@ fn only_the_account_that_started_a_task_changes_its_harness_and_a_collaborator_k
     assert_eq!(theirs.task.model(), None);
     assert_eq!(theirs.task.thinking_level(), None);
     assert_eq!(summary(&ada).task.model().map(Model::as_str), Some("opus"));
+}
+
+#[test]
+fn a_change_of_harness_drops_the_grants_it_cannot_use_from_every_accounts_copy() {
+    let (_ada_dir, mut ada, ada_clock) = store_at(1_000);
+    let (_bo_dir, mut bo, bo_clock) = store_at(1_000);
+    ada.append(Event::Task(TaskEvent::Created(holding_every_grant())))
+        .unwrap();
+    ada.append(Event::Task(TaskEvent::CollaboratorInvited {
+        task: task_id(1),
+        account: account(BO),
+        email: email(BO),
+        public_key: None,
+    }))
+    .unwrap();
+    bo.ingest_shared(shared_from(&ada, ADA, 0)).unwrap();
+    bo_clock.set(2_000);
+    bo.append(Event::Task(TaskEvent::AccessChanged {
+        task: task_id(1),
+        access: every_grant(),
+    }))
+    .unwrap();
+
+    ada_clock.set(3_000);
+    ada.append(to_codex(task_id(1))).unwrap();
+    bo.ingest_shared(shared_from(&ada, ADA, 2)).unwrap();
+
+    assert_eq!(grants(&ada), [Grant::ComputerUse]);
+    assert_eq!(grants(&bo), [Grant::ComputerUse]);
+
+    ada.append(to_claude_code_on_opus(task_id(1))).unwrap();
+    bo.ingest_shared(shared_from(&ada, ADA, 3)).unwrap();
+
+    assert_eq!(grants(&ada), [Grant::ComputerUse]);
+    assert_eq!(grants(&bo), [Grant::ComputerUse]);
+    assert_eq!(summary(&bo).task.access().level(), AccessLevel::FullAccess);
+}
+
+#[test]
+fn a_change_that_crossed_the_first_message_keeps_the_grants() {
+    let (_a_dir, mut a, a_clock) = store_at(1_000);
+    let (_b_dir, mut b, b_clock) = store_at(1_000);
+    a.append(Event::Task(TaskEvent::Created(holding_every_grant())))
+        .unwrap();
+    deliver(&a, &mut b);
+    a_clock.set(2_000);
+    a.append(message(task_id(1))).unwrap();
+    b_clock.set(3_000);
+    b.append(to_codex(task_id(1))).unwrap();
+    assert_eq!(grants(&b), [Grant::ComputerUse]);
+
+    deliver(&a, &mut b);
+    deliver(&b, &mut a);
+
+    for store in [&a, &b] {
+        assert_eq!(grants(store), Grant::ALL);
+    }
 }

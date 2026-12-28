@@ -63,16 +63,26 @@ impl Actor {
     /// MCP servers when it starts, so the next message starts it again with
     /// the new Grants. Switching one on lets a turn at work finish without
     /// it; switching one off stops the turn at once (ADR 0083).
+    ///
+    /// Switching on a Grant the Task's Harness can't use is refused, even in
+    /// a Task that holds it from an older version. Switching it off works.
+    ///
+    /// # Errors
+    ///
+    /// Also refused above the Task's Access level, and while something on
+    /// screen forbids widening. Fails when the store can't be written.
     pub(in super::super) async fn set_grant(
         &mut self,
         grant: Grant,
         enabled: bool,
     ) -> Result<(), Failure> {
+        if enabled {
+            grants::require_working(&[grant], self.task.harness())?;
+        }
         if self.task.access().grants().contains(grant) == enabled {
             return Ok(());
         }
         if enabled {
-            grants::require_working(&[grant], self.task.harness())?;
             self.shared.computer_use.refuse_widening()?;
         }
         let task = if enabled {
@@ -135,7 +145,7 @@ impl Actor {
     }
 
     /// Records the Access level and Grants of `task` as they now are.
-    pub(in super::super) async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
+    async fn record_access(&mut self, task: &Task) -> Result<(), Failure> {
         self.record(vec![
             TaskEvent::AccessChanged {
                 task: task.id(),

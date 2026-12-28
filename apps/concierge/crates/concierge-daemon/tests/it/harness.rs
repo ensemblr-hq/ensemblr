@@ -19,7 +19,9 @@ use concierge_client::{
     Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
     TaskInfo, TriggerSpec, TurnOutcome, Update,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness as TaskHarness};
+use concierge_core::{Access, AccessLevel, ApprovalMode, Grant, Harness as TaskHarness};
+use concierge_event::{Event, TaskEvent};
+use concierge_store::Store;
 use ensemblr_pi::EXTENSION;
 
 fn harness() -> Harness {
@@ -740,6 +742,40 @@ async fn browser_control_is_refused_for_a_codex_task_at_creation_and_later() {
     assert!(needs_claude_code(&created), "{created:?}");
     assert_eq!(held_grants(&client, &task).await, Vec::<Grant>::new());
     assert_eq!(client.list_tasks(false).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_control_an_older_version_left_on_a_codex_task_only_switches_off() {
+    let mut harness = with_codex();
+    let task = codex_task(&harness.client().await).await;
+    harness.stop().await;
+    {
+        let access = Access::new(AccessLevel::FolderAccess)
+            .with_grant(Grant::BrowserControl)
+            .unwrap();
+        Store::open(harness.data().join("concierge.db"))
+            .unwrap()
+            .append(Event::Task(TaskEvent::AccessChanged {
+                task: task.id,
+                access,
+            }))
+            .unwrap();
+    }
+    harness.restart();
+    let client = harness.client().await;
+    assert_eq!(held_grants(&client, &task).await, [Grant::BrowserControl]);
+
+    let refused = client
+        .set_grant(task.id, Grant::BrowserControl, true)
+        .await
+        .unwrap_err();
+    client
+        .set_grant(task.id, Grant::BrowserControl, false)
+        .await
+        .unwrap();
+
+    assert!(needs_claude_code(&refused), "{refused:?}");
+    assert_eq!(held_grants(&client, &task).await, Vec::<Grant>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]

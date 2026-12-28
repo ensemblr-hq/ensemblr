@@ -386,7 +386,16 @@ fn apply_task_setting(
 /// started: then its Harness is fixed, on every Machine alike (ADR 0088).
 /// It starts on the model and thinking level the event names when this
 /// Account's `machine` wrote it, and on the Harness's defaults in a
-/// Collaborator's copy, whose model is its own.
+/// Collaborator's copy, whose model is its own. In every copy, the Grants
+/// the Harness can't use are switched off and the others stay. Claude Code
+/// is written as no word, as a Task created on it is.
+///
+/// `transaction` folds the `event` written at `at`; anything but a
+/// `HarnessChanged` is left alone.
+///
+/// # Errors
+///
+/// [`StoreError`] when the store can't be read or written.
 fn change_harness(
     transaction: &Transaction<'_>,
     at: Hlc,
@@ -414,9 +423,10 @@ fn change_harness(
     } else {
         (model.clone(), level.clone())
     };
-    // Claude Code is written as no word, as a Task created on it is.
+    let known = Harness::from_word(harness);
     let harness = (harness != Harness::ClaudeCode.word()).then(|| harness.clone());
     change_task(transaction, *task, at, |stored| StoredTask {
+        access: known.map_or(stored.access, |known| stored.access.working_on(known)),
         harness,
         model,
         thinking_level: level,

@@ -13,10 +13,18 @@ use crate::task::record;
 
 impl Actor {
     /// Moves the Task to `harness`, on the model and thinking level a new
-    /// Task on it starts with. Refused in a Task another Account started,
-    /// once the conversation has started or a message is on its way, and
-    /// for a Harness this Machine doesn't have. The Grants `harness` can't
-    /// use are switched off.
+    /// Task on it starts with. The store's fold switches off the Grants
+    /// `harness` can't use, and the Task here follows it.
+    ///
+    /// Another Machine's first message may be in the store already and still
+    /// on its way to this actor. The fold then kept the Harness, and so does
+    /// the Task here.
+    ///
+    /// # Errors
+    ///
+    /// Refused in a Task another Account started, once the conversation has
+    /// started or a message is on its way, and for a Harness this Machine
+    /// doesn't have. Fails when the store can't be read or written.
     pub(super) async fn set_harness(&mut self, harness: Harness) -> Result<(), Failure> {
         self.refuse_not_owner("choose the program it runs on")?;
         if self.harness_fixed() {
@@ -45,9 +53,6 @@ impl Actor {
             .into(),
         ])
         .await?;
-        // Another Machine's first message may be in the store already and
-        // still on its way to this actor. The fold then kept the Harness,
-        // and so does the Task here.
         if let Some(fresh) = read_task(&self.shared, task).await
             && fresh.task.harness() != harness
         {
@@ -56,33 +61,19 @@ impl Actor {
             return Err(self.fixed_harness());
         }
         tracing::info!(%task, %harness, "the Task moved to another Harness before its first message");
-        self.task = self
+        let moved = self
             .task
             .clone()
             .with_harness(harness)
             .with_model(model)
             .with_thinking_level(level);
-        let dropped = self.drop_idle_grants().await;
-        self.harness_switched().await;
-        dropped
-    }
-
-    /// Switches off the Grants the Task's Harness can't use, after a change
-    /// of Harness. Switching back doesn't switch them on again.
-    async fn drop_idle_grants(&mut self) -> Result<(), Failure> {
-        let working = self.task.access().working_on(self.task.harness()).grants();
-        let task = self
-            .task
+        self.task = moved
             .access()
             .grants()
             .iter()
-            .filter(|grant| !working.contains(*grant))
-            .fold(self.task.clone(), |task, grant| task.without_grant(grant));
-        if task == self.task {
-            return Ok(());
-        }
-        self.record_access(&task).await?;
-        self.task = task;
+            .filter(|grant| !grant.works_on(harness))
+            .fold(moved, |task, grant| task.without_grant(grant));
+        self.harness_switched().await;
         Ok(())
     }
 
