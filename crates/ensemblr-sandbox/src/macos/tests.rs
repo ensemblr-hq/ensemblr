@@ -286,6 +286,30 @@ fn the_login_keychain_is_reached_and_the_rest_of_the_keychains_are_not() {
     );
 }
 
+#[test]
+fn a_codex_or_pi_task_gets_no_rule_that_opens_the_login_keychain() {
+    let (_root, home) = world();
+    fs::create_dir_all(home.join("Library/Keychains")).unwrap();
+    for harness in [Harness::Codex, Harness::Pi] {
+        for level in [
+            AccessLevel::Sandboxed,
+            AccessLevel::FolderAccess,
+            AccessLevel::HomeAccess,
+        ] {
+            let places = Places {
+                harness,
+                ..places(&home)
+            };
+            let reach = Reach::new(level, &places, &Config::default()).unwrap();
+
+            let profile = profile(&reach, Path::new("/session"), 4000, Path::new("/init")).unwrap();
+
+            assert!(!profile.contains("keychain-db"), "{harness:?} {level}");
+            assert!(profile.contains("com.apple.SecurityServer"), "{harness:?}");
+        }
+    }
+}
+
 /// The places of [`places`] with `Taxes` read-only.
 fn read_only_places(home: &Path) -> Places {
     Places {

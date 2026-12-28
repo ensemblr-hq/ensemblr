@@ -90,6 +90,8 @@ fn probe() {
         "pipe" => pipes_through(target),
         "listen" => TcpListener::bind(("127.0.0.1", target.parse::<u16>().unwrap())).is_ok(),
         "pid1" => pid_one(target),
+        #[cfg(target_os = "macos")]
+        "finditem" => keychain::finds_item(target),
         other => panic!("no probe {other}"),
     };
     exit(i32::from(!worked));
@@ -113,6 +115,8 @@ macro_rules! world {
     };
 }
 
+#[cfg(target_os = "macos")]
+mod keychain;
 mod network;
 mod pi;
 mod read_only;
@@ -688,29 +692,6 @@ async fn a_startup_file_cant_be_made_under_another_case() {
             .await;
         assert!(!missing.exists(), "at {level}");
     }
-}
-
-/// Claude Code keeps its login in the login keychain; the sandbox reaches
-/// that and no other keychain (ADR 0055).
-#[cfg(target_os = "macos")]
-#[tokio::test(flavor = "multi_thread")]
-async fn the_login_keychain_and_no_other_is_reached_below_full_access() {
-    let world = world!();
-    let keychains = world.home.join("Library/Keychains");
-    write_file(&keychains.join("login.keychain-db"), "login");
-    write_file(&keychains.join("other.keychain-db"), "other");
-    world
-        .expect(
-            &format!("read:{}", keychains.join("login.keychain-db").display()),
-            ALL,
-        )
-        .await;
-    world
-        .expect(
-            &format!("read:{}", keychains.join("other.keychain-db").display()),
-            ONLY_FULL,
-        )
-        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

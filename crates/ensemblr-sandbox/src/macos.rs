@@ -26,11 +26,13 @@
 //! ADR 0093).
 //!
 //! Claude Code keeps its login in the keychain, and on Linux the sandbox
-//! reads and writes it where it lies, in `~/.claude`. So here the sandbox
-//! reaches the keychain's services and the login keychain's file, which it
-//! must also write when Claude Code refreshes its login; the rest of
-//! `~/Library/Keychains` stays out of reach. What the keychain's own access
-//! rules let the `security` command read, the sandbox can read (ADR 0055).
+//! reads and writes it where it lies, in `~/.claude`. So here a Claude Code
+//! Task's sandbox reaches the keychain's services and the login keychain's
+//! file, which it must also write when Claude Code refreshes its login; the
+//! rest of `~/Library/Keychains` stays out of reach. What the keychain's own
+//! access rules let the `security` command read, that sandbox can read
+//! (ADR 0055). Codex and Pi keep their sign-in in files, so their sandboxes
+//! don't open the keychain's file at all (ADR 0296).
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -386,8 +388,10 @@ pub(crate) fn profile(
     );
     allow(&mut profile, "file-read*", "literal", init);
     deny(&mut profile, "file-write*", "literal", init)?;
-    let login = keychain(&mut profile, reach.home());
-    reached.extend([settings, servers, temporary, login, init.to_owned()]);
+    let login =
+        (reach.harness() == Harness::ClaudeCode).then(|| keychain(&mut profile, reach.home()));
+    reached.extend([settings, servers, temporary, init.to_owned()]);
+    reached.extend(login);
     decided.extend(reached.iter().cloned());
     for path in reach.protected() {
         deny(&mut profile, "file-write*", "subpath", path)?;
@@ -405,7 +409,9 @@ pub(crate) fn profile(
 
 /// The rules that let the `security` command read and update the login
 /// keychain under `home`: its file, the copies `security` writes beside it
-/// and the lock files there. Returns the file's path.
+/// and the lock files there. Only a Claude Code Task's profile gets them,
+/// since only Claude Code keeps its sign-in there (ADR 0296). Returns the
+/// file's path.
 fn keychain(profile: &mut String, home: &Path) -> PathBuf {
     let keychains = home.join(KEYCHAINS);
     let login = keychains.join(LOGIN_KEYCHAIN);
