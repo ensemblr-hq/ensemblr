@@ -303,3 +303,48 @@ fn a_missing_shell_is_its_own_failure() {
 
     assert!(matches!(failed, Err(SpawnError::ShellMissing { .. })));
 }
+
+/// Keeps Restart guarded after a foreground job consumes a newly submitted line.
+#[test]
+fn a_line_submitted_during_a_job_still_guards_restart_after_it_ends() {
+    let temp = tempfile::tempdir().unwrap();
+    let terminal = Terminal::spawn(
+        spec(
+            temp.path(),
+            Program::LoginShell {
+                shell: "/bin/sh".into(),
+            },
+            false,
+        ),
+        quiet(),
+    )
+    .unwrap();
+    terminal
+        .input(Input::Text(
+            "mkfifo gate; sh -c 'echo ready; read line; echo consumed; cat gate >/dev/null'\r"
+                .to_owned(),
+        ))
+        .unwrap();
+    eventually("the job is waiting for input", || {
+        terminal
+            .text(false, 10)
+            .lines()
+            .any(|line| line.trim() == "ready")
+            && terminal.has_foreground_job()
+    });
+    terminal.input(Input::Text("pending\r".to_owned())).unwrap();
+    eventually("the job consumed the line", || {
+        terminal
+            .text(false, 10)
+            .lines()
+            .any(|line| line.trim() == "consumed")
+    });
+    assert!(terminal.has_foreground_job());
+    std::fs::write(temp.path().join("gate"), "release\n").unwrap();
+    eventually("the shell owns the foreground again", || {
+        !terminal.has_foreground_job()
+    });
+    assert!(terminal.has_restart_work());
+    terminal.stop(StopHow::Hangup);
+    assert!(terminal.wait(PATIENCE));
+}

@@ -326,14 +326,9 @@ impl Terminal {
     /// Whether a program other than the login shell owns this PTY's foreground now.
     #[must_use]
     pub fn has_foreground_job(&self) -> bool {
-        let pending = self.inner.submitted_until.load(Ordering::Relaxed);
-        let busy = lock(&self.inner.master)
+        lock(&self.inner.master)
             .process_group_leader()
-            .is_some_and(|leader| Some(leader) != self.inner.group);
-        if busy {
-            self.inner.replace_submission(pending, 0);
-        }
-        busy
+            .is_some_and(|leader| Some(leader) != self.inner.group)
     }
 
     /// Whether a foreground job or a recently submitted line could be stopped by Restart.
@@ -654,19 +649,14 @@ impl Inner {
 
     /// Names the program in the PTY's foreground while the Shell runs: the
     /// leader of its foreground group, unless that is the Shell's own.
-    /// Clears the line observed before the foreground changes to a job.
     fn foreground_loop(&self) {
         let mut seen = self.group;
         while !self.wait(FOREGROUND_POLL) {
-            let pending = self.submitted_until.load(Ordering::Relaxed);
             let leader = lock(&self.master).process_group_leader();
             if leader == seen {
                 continue;
             }
             seen = leader;
-            if leader.is_some_and(|leader| Some(leader) != self.group) {
-                self.replace_submission(pending, 0);
-            }
             let command = leader
                 .filter(|leader| Some(*leader) != self.group)
                 .and_then(pty::process_name);
