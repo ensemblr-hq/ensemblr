@@ -41,23 +41,38 @@ impl SessionTimeline {
         }));
     }
 
-    /// Asks for the page the view needs, if none is on its way: older near
-    /// the top or while the window is short, newer coming back down.
+    /// Asks for the page the view needs, if none is on its way. `cx` runs
+    /// the read.
     pub(super) fn ask_for_pages(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(asked) = self.page_wanted() {
+            self.read(asked, cx);
+        }
+    }
+
+    /// The page the view needs and can ask for now: older near the top or
+    /// while the window is short, newer coming back down. `None` while a
+    /// page is on its way or the timeline can't read one.
+    pub(super) fn page_wanted(&self) -> Option<Asked> {
         if self.asked.is_some()
             || self.stalled
             || self.suspended
             || !self.opened()
             || self.fixed.is_some()
         {
-            return;
+            return None;
         }
         let visible = self.visible();
         if self.window.wants_older(&visible) {
-            self.read(Asked::Older, cx);
-        } else if self.window.wants_newer(&visible).is_some() {
-            self.read(Asked::Newer, cx);
+            Some(Asked::Older)
+        } else {
+            self.window.wants_newer(&visible).map(|_| Asked::Newer)
         }
+    }
+
+    /// Whether the older page was asked for and hasn't arrived.
+    #[cfg(test)]
+    pub(crate) fn awaits_older_page(&self) -> bool {
+        self.asked == Some(Asked::Older)
     }
 
     /// Reads the page `asked`; without a client (a test's timeline) it only

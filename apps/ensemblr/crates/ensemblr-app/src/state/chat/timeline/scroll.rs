@@ -11,16 +11,14 @@ use super::SessionTimeline;
 impl SessionTimeline {
     /// Hears the list scroll: whether the user left the bottom, and where
     /// the view is, which may want a page.
+    ///
+    /// The list is borrowed while it calls the handler, so the timeline
+    /// only notes the event there and reads pages later.
     pub(super) fn watch_scrolling(&self, cx: &mut Context<'_, Self>) {
         let this = cx.weak_entity();
         self.list.set_scroll_handler(move |event, _, cx| {
-            // The list is borrowed while it calls this: the timeline only
-            // notes the event here and reads pages later. Updated only when
-            // the event changes what it notes: gpui-fast takes a wheel that
-            // updated an entity for a change, and draws the rows again
-            // rather than scrolling the ones it drew.
             if let Some(timeline) = this.upgrade()
-                && timeline.read(cx).scroll_changes(event)
+                && timeline.read(cx).hears_more_than_rows(event)
             {
                 timeline.update(cx, |timeline, cx| timeline.scrolled(event, cx));
             }
@@ -44,18 +42,31 @@ impl SessionTimeline {
         ((!following).then_some(start..end), following)
     }
 
-    /// Whether `event` changes what [`Self::scrolled`] notes.
-    fn scroll_changes(&self, event: &ListScrollEvent) -> bool {
+    /// Notes the rows `event` shows, in place: they are never drawn, so
+    /// they need no update. Returns whether the event also changes what
+    /// [`Self::scrolled`] acts on: following, a stalled page, the pin or a
+    /// page to ask for.
+    ///
+    /// gpui-fast takes a wheel during which any entity was updated for a
+    /// change of what it scrolled, and paints the rows again rather than
+    /// moving the ones it drew. A fling crosses a row in most frames.
+    fn hears_more_than_rows(&self, event: &ListScrollEvent) -> bool {
         let (visible, following) = self.scroll_view(event);
+        self.visible.replace(visible);
         self.stalled
-            || self.visible != visible
             || following != self.following
             || self.pinned_short(event)
+            || self.page_wanted().is_some()
     }
 
+    /// Takes in what `event` changed beyond the rows in view, which
+    /// [`Self::hears_more_than_rows`] noted, and asks for a page if the
+    /// view wants one. `cx` redraws the timeline when following changed.
+    ///
+    /// The unpinning is deferred because the list is borrowed while its
+    /// scroll handler runs.
     fn scrolled(&mut self, event: &ListScrollEvent, cx: &mut Context<'_, Self>) {
-        let (visible, following) = self.scroll_view(event);
-        self.visible = visible;
+        let (_, following) = self.scroll_view(event);
         self.stalled = false;
         if following != self.following {
             self.following = following;
@@ -66,7 +77,6 @@ impl SessionTimeline {
         }
         if self.pinned_short(event) {
             let list = self.list.clone();
-            // The list is borrowed while its scroll handler runs.
             cx.defer(move |_| unpin(&list));
         }
         self.ask_for_pages(cx);
@@ -83,7 +93,7 @@ impl SessionTimeline {
     /// The window's rows in view: the bottom until the user scrolls.
     pub(super) fn visible(&self) -> Range<usize> {
         let rows = self.window.rows().len();
-        self.visible.clone().unwrap_or(rows..rows)
+        self.visible.borrow().clone().unwrap_or(rows..rows)
     }
 }
 

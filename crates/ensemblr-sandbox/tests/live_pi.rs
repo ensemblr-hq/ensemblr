@@ -2,17 +2,16 @@
 //! the daemon starts it, and answers: the proof that the reach it is given
 //! (ADR 0089) is enough for Pi to run with its home read-only, load
 //! Concierge's extension from a directory the Task can't see, list its
-//! models and, given a model, answer a prompt through the proxy and keep
+//! models and answer a prompt through the proxy and keep
 //! its session in the Task's own directory.
 //!
 //! It uses the installed `pi` and the real home directory, so it only runs
 //! with `CONCIERGE_LIVE_PI=1`, and checking and CI never run it. Without
-//! that variable, `pi`, or a sandbox on this machine it skips. With
-//! `CONCIERGE_LIVE_PI_MODEL` set to a model Pi has signed in, such as
-//! `openai-codex/gpt-6-luna`, it also sends one short prompt.
+//! that variable, `pi`, or a sandbox on this machine it skips. The prompt goes
+//! to `CONCIERGE_LIVE_PI_MODEL`, or `openai-codex/gpt-6-luna` without it.
 //!
 //! ```text
-//! CONCIERGE_LIVE_PI=1 CONCIERGE_LIVE_PI_MODEL=openai-codex/gpt-6-luna \
+//! CONCIERGE_LIVE_PI=1 \
 //!   cargo nextest run -p ensemblr-sandbox --test live_pi --no-capture
 //! ```
 #![expect(clippy::unwrap_used, reason = "a broken fixture fails the test")]
@@ -166,7 +165,7 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
         .await
         .unwrap();
 
-    let model = env::var("CONCIERGE_LIVE_PI_MODEL").ok();
+    let model = ensemblr_pi::live_test_model(env::var("CONCIERGE_LIVE_PI_MODEL").ok());
     let mut command = Command::new(prepared.program());
     command
         .args(prepared.arguments())
@@ -176,9 +175,7 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
         .arg("--session-dir")
         .arg(&session)
         .args(["--session-id", &id]);
-    if let Some(model) = &model {
-        command.args(["--model", model, "--thinking", "low"]);
-    }
+    command.args(["--model", &model, "--thinking", "low"]);
     let mut child = command
         .envs(prepared.environment().iter().map(|(n, v)| (n, v)))
         .current_dir(&scratch)
@@ -191,34 +188,27 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
 
-    let mut requests = vec![
+    let requests = [
         json!({"id": "1", "type": "get_state"}),
         json!({"id": "2", "type": "get_available_models"}),
         json!({"id": "3", "type": "get_commands"}),
+        json!({"id": "4", "type": "prompt",
+            "message": "Reply with the single word pong, and use no tools."}),
     ];
-    if model.is_some() {
-        requests.push(json!({"id": "4", "type": "prompt",
-            "message": "Reply with the single word pong, and use no tools."}));
-    }
-    let last = if model.is_some() {
-        "agent_end"
-    } else {
-        "get_commands"
-    };
     for request in &requests {
         stdin
             .write_all(format!("{request}\n").as_bytes())
             .await
             .unwrap();
     }
-    let (seen, finished) = read_until(&mut lines, last).await;
+    let (seen, finished) = read_until(&mut lines, "agent_end").await;
 
     let stderr = stop(&mut child).await;
     assert!(
         finished,
         "pi didn't finish within {ANSWER:?}: {seen:#?}\nstderr:\n{stderr}"
     );
-    check(&seen, &session, model.is_some(), &stderr);
+    check(&seen, &session, &stderr);
     // What Pi, or the user's own extensions, couldn't do in the sandbox.
     if !stderr.trim().is_empty() {
         eprintln!("pi's stderr:\n{stderr}");
@@ -226,9 +216,9 @@ async fn pi_answers_inside_a_sandboxed_pi_task() {
 }
 
 /// Checks what Pi answered: its state names the Task's session directory,
-/// it lists models and Concierge's command, and given a model it answered
-/// the prompt and wrote its session there.
-fn check(seen: &[Value], session: &Path, prompted: bool, stderr: &str) {
+/// it lists models and Concierge's command, it answered the prompt and it
+/// wrote its session there.
+fn check(seen: &[Value], session: &Path, stderr: &str) {
     let response = |command: &str| {
         seen.iter()
             .find(|message| message["type"] == "response" && message["command"] == command)
@@ -253,9 +243,6 @@ fn check(seen: &[Value], session: &Path, prompted: bool, stderr: &str) {
         .collect();
     assert!(names.contains(&"concierge-live"), "{commands}");
     eprintln!("pi lists {count} models and the extension's command inside the sandbox");
-    if !prompted {
-        return;
-    }
     let answer = seen
         .iter()
         .rev()

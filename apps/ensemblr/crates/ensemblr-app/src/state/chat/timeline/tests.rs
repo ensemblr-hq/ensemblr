@@ -590,7 +590,7 @@ fn an_older_page_stays_when_the_view_spans_the_whole_window(cx: &mut TestAppCont
     let held = (101..=100 + cap).map(|seq| text(seq, "a")).collect();
     feed(&timeline, view(held, Vec::new(), true), cx);
     timeline.update(cx, |timeline, cx| {
-        timeline.visible = Some(0..CAP);
+        *timeline.visible.get_mut() = Some(0..CAP);
         timeline.ask_for_pages(cx);
         assert_eq!(timeline.asked, Some(Asked::Older));
     });

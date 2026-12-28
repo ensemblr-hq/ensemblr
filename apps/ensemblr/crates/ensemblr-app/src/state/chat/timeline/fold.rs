@@ -230,7 +230,7 @@ impl SessionTimeline {
         self.window = window;
         self.shown = self.wanted();
         self.list.reset(self.shown.total());
-        self.visible = None;
+        *self.visible.get_mut() = None;
     }
 
     /// Applies the window's row operations to the list.
@@ -255,7 +255,7 @@ impl SessionTimeline {
                     // older page puts them past `NEAR`, so the next one
                     // waits for the wheel, even while the window is past
                     // its cap.
-                    if let Some(visible) = &mut self.visible
+                    if let Some(visible) = self.visible.get_mut()
                         && range.start <= visible.start
                     {
                         let moved = |at: usize| (at + count).saturating_sub(range.len());
@@ -309,7 +309,7 @@ impl SessionTimeline {
     /// at, or else from the view. A view at the bottom, which a flick can
     /// reach while an older page is on its way, is the side to keep.
     fn evict(&mut self, arrived: Option<Edge>) {
-        let arrived = arrived.filter(|_| self.visible.is_some());
+        let arrived = arrived.filter(|_| self.visible.borrow().is_some());
         let visible = self.visible();
         let ops = self.window.evict(&visible, CAP, arrived);
         self.apply(ops);

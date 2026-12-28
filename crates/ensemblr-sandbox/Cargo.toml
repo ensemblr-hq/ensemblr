@@ -34,6 +34,7 @@ seccompiler.workspace = true
 rustix = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
+ensemblr-pi.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 

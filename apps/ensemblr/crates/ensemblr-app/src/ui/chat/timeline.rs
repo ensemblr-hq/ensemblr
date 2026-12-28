@@ -351,6 +351,8 @@ impl TimelineView {
 }
 
 impl Render for TimelineView {
+    /// The transcript in `cx`: its lines, the prompt rail, and Jump to latest
+    /// when the view has left the bottom.
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.refresh(cx);
         self.keep_time(cx);
@@ -373,7 +375,7 @@ impl Render for TimelineView {
             // The viewport first, so the rail measures it before the rows.
             .child(probe.viewport())
             .child(rows)
-            .child(ensemblr_ui::timeline::rail::watch(&self.rail, cx))
+            .child(ensemblr_ui::timeline::rail::watch(&self.rail))
             .child(self.rail.clone())
             .when(!following, |this| this.child(jump(unseen, cx)))
     }

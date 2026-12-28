@@ -34,6 +34,7 @@ mod toggles;
 
 use super::activity;
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -199,7 +200,7 @@ pub(crate) struct SessionTimeline {
     cache: RenderCache,
     /// The window's rows in view, as the scroll handler last said; `None`
     /// while it sits at the bottom, where it opens.
-    visible: Option<Range<usize>>,
+    visible: RefCell<Option<Range<usize>>>,
     /// Its tab is off screen.
     pub(super) suspended: bool,
     pub(super) client: Option<Client>,
@@ -351,7 +352,7 @@ impl SessionTimeline {
             listed: Vec::new(),
             retired: Vec::new(),
             cache: RenderCache::default(),
-            visible: None,
+            visible: RefCell::new(None),
             suspended: false,
             client: None,
             io: None,
@@ -496,7 +497,7 @@ impl SessionTimeline {
         if self.window.attached() {
             self.list.scroll_to_end();
             self.following = true;
-            self.visible = None;
+            *self.visible.get_mut() = None;
         } else {
             self.read(Asked::Latest, cx);
         }
@@ -532,12 +533,12 @@ impl SessionTimeline {
             self.list.scroll_to_end();
             self.following = true;
             self.below = 0;
-            self.visible = None;
+            *self.visible.get_mut() = None;
         } else {
             let rows = self.window.rows().len();
             let top = self.list.logical_scroll_top().item_ix;
             let start = top.saturating_sub(usize::from(self.shown.older)).min(rows);
-            self.visible = Some(start..rows.min(start + NEAR));
+            *self.visible.get_mut() = Some(start..rows.min(start + NEAR));
             self.following = false;
         }
         self.ask_for_pages(cx);
