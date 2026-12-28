@@ -426,7 +426,9 @@ fn settings_scene(
     on_settings(pane, snapshot, |_, _| {}, chrome, window, cx)
 }
 
-/// General with the root's confirmation open over it.
+/// Returns General with the root's confirmation for `verdict` over it, drawn
+/// with `chrome` in `window` of `cx`. The dialog opens after the build, since
+/// it needs the window's root.
 fn root_dialog(verdict: RootVerdict, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let view = on_settings(
         Pane::General,
@@ -442,7 +444,6 @@ fn root_dialog(verdict: RootVerdict, chrome: Chrome, window: &mut Window, cx: &m
             verdict,
             Some(std::path::Path::new("/Users/you")),
         );
-        // After the build: the dialog needs the window's root.
         window.defer(cx, move |window, cx| {
             scenes::open_root_confirm(config, confirm, window, cx);
         });

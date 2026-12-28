@@ -92,7 +92,7 @@ fn project_account(project: ProjectId) -> AccountChoice {
     }
 }
 
-/// Signs `app` in to both Accounts, with the work one as the Default
+/// Signs `app` in to both Accounts in `cx`, with the work one as the Default
 /// Account, and puts the sample things in them: Taxes and its Tasks at work,
 /// Home and the trip at home, the newsletter on This Machine only.
 pub(super) fn sign_in_to_both(app: &mut AppState, cx: &mut gpui::Context<'_, AppState>) {

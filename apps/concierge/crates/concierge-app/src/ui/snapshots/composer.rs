@@ -375,9 +375,8 @@ fn unsent(scene: Scene) -> bool {
     }
 }
 
-/// The Task the composer of `scene` belongs to. The daemon lets a Task's
-/// Account change only before its first message and outside a Project, which
-/// decides it there.
+/// Returns the Task the composer of `scene` belongs to. The composer offers a
+/// choice of Account only before the first message and outside a Project.
 fn scene_task(scene: Scene) -> TaskInfo {
     let on_model = matches!(scene, Scene::Model | Scene::ModelMenu | Scene::Picker(_));
     let mut info = tasks().remove(0);
@@ -460,7 +459,13 @@ fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
     }
 }
 
-/// Types, attaches or starts what the scene shows in the composer.
+/// Types, attaches or starts what `scene` shows in `composer`, which `window`
+/// of `cx` holds. The download scene, which `render_the_composer` renders only
+/// on Linux, runs on `dictation`.
+///
+/// # Panics
+/// Panics if the window can't be updated, or the download scene has no
+/// `dictation`.
 fn stage(
     scene: Scene,
     cx: &mut gpui::HeadlessAppContext,
@@ -508,7 +513,6 @@ fn stage(
             });
         }
         Scene::Download => {
-            // `render_the_composer` renders this scene only on Linux.
             let dictation = dictation.unwrap();
             let progress = Arc::new(Progress::default());
             progress.set(168 * 1024 * 1024, 527_797_280);
