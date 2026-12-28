@@ -27,6 +27,8 @@ struct Installed {
 }
 
 impl Installed {
+    /// A package in `prefix`, with a dependency, a file beside the packages
+    /// and the link in `bin` that npm makes.
     fn new(prefix: PathBuf) -> Self {
         let package = prefix.join("lib/node_modules/@made-up/harness");
         write_file(&package.join("package.json"), MANIFEST);
@@ -47,14 +49,17 @@ impl Installed {
         Self { prefix, package }
     }
 
-    /// `places` with the programs the daemon would list for this one: the
-    /// `PATH` entry and the directory the program is in.
+    /// `places` as the daemon would fill them for a Task whose Harness is
+    /// this one: the `PATH` entry and the directory the program is in, and
+    /// the program itself.
     fn places(&self, mut places: Places) -> Places {
         places.programs.push(self.prefix.join("bin"));
         places.programs.push(self.package.join("bin"));
+        places.harness_program = Some(self.prefix.join("bin/made-up"));
         places
     }
 
+    /// The probe's action that starts the program through its link in `bin`.
     fn start(&self) -> String {
         format!("start:{}", self.prefix.join("bin/made-up").display())
     }
@@ -72,6 +77,8 @@ impl Installed {
         ]
     }
 
+    /// Panics, naming `when`, if any of [`Installed::changes`] took effect
+    /// outside the sandbox.
     fn assert_unchanged(&self, when: &str) {
         let manifest = fs::read_to_string(self.package.join("package.json")).unwrap();
         assert_eq!(manifest, MANIFEST, "{when}");
@@ -165,6 +172,7 @@ async fn a_program_from_pnpm_starts_and_keeps_its_packages() {
     let shim = pnpm_global(&home);
     let mut places = world.places();
     places.programs.push(home.join("bin"));
+    places.harness_program = Some(shim.clone());
     let manifest = home.join("store/v11/links/harness/node_modules/harness/package.json");
     for level in sandboxed_levels() {
         let start = format!("start:{}", shim.display());

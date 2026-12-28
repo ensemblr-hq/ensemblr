@@ -79,6 +79,7 @@ impl Fixture {
             mandatory_read_only: Vec::new(),
             private: Vec::new(),
             programs: Vec::new(),
+            harness_program: None,
             working_directory: self.project.clone(),
             session: session.map(str::to_owned),
             earlier: vec![self.home.join("left")],

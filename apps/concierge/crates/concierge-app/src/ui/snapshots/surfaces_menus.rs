@@ -164,6 +164,8 @@ fn open_new_automation(mode: ThemeMode) -> Opened {
     opened
 }
 
+/// Opens an Automation's view in `mode` with the menu or popup that `scene`
+/// names, and returns it for capture.
 fn automation_scene(scene: Scene, mode: ThemeMode) -> Opened {
     if matches!(scene, Scene::AutomationAccount) {
         let mut opened = open_new_automation(mode);

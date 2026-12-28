@@ -61,12 +61,22 @@ impl Shared {
         })
     }
 
+    /// The program of `harness`, or `None` if it isn't installed on this
+    /// Machine.
+    pub(crate) fn harness_program(&self, harness: Harness) -> Option<&Path> {
+        match harness {
+            Harness::ClaudeCode => self.backend.as_ref().map(|backend| backend.cli().program()),
+            Harness::Codex => self.codex.as_ref().map(|backend| backend.codex().program()),
+            Harness::Pi => self.pi.as_ref().map(|backend| backend.pi().program()),
+        }
+    }
+
     /// The program of each Harness installed on this Machine.
     pub(crate) fn harness_programs(&self) -> Vec<&Path> {
-        let claude = self.backend.as_ref().map(|backend| backend.cli().program());
-        let codex = self.codex.as_ref().map(|backend| backend.codex().program());
-        let pi = self.pi.as_ref().map(|backend| backend.pi().program());
-        [claude, codex, pi].into_iter().flatten().collect()
+        Harness::ALL
+            .into_iter()
+            .filter_map(|harness| self.harness_program(harness))
+            .collect()
     }
 
     /// The Harnesses installed on this Machine, Claude Code first.
