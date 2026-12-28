@@ -80,6 +80,10 @@ pub(super) fn scenes() -> Vec<Surface> {
             },
         ),
         still("composer-problem", problem),
+        still(
+            "composer-resume-refused",
+            super::super::chat::composer::resume_refused,
+        ),
         still("composer-queued-gone", queued_gone),
         surface(
             "hover-timeline-file-chip",

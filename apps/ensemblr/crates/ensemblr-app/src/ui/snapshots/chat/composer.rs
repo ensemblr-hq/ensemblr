@@ -779,6 +779,26 @@ fn queue_parked(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     chat_window(app, Some(queued(true)), chrome, window, cx, |_, _, _, _| {})
 }
 
+/// The same held queue once Resume was refused because the plan tool isn't
+/// connected: the strip says why.
+pub(in crate::ui::snapshots) fn resume_refused(
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let mut sessions = three_tabs();
+    sessions[0].state = SessionState::Idle;
+    let app = app_with(sessions, TabKey::Session(open_session()), None);
+    let refused = |_: &_, composer: Option<&Entity<ComposerView>>, _: &mut _, cx: &mut App| {
+        let state = composer.map(|composer| composer.read(cx).state().clone());
+        if let Some(state) = state {
+            let why = crate::strings::tr("agent-failure-plan-tool-disconnected");
+            state.update(cx, |state, cx| state.show_problem(why, cx));
+        }
+    };
+    chat_window(app, Some(queued(true)), chrome, window, cx, refused)
+}
+
 /// C7: files dragged over the composer light its border.
 /// In `chrome` and `window`, through `cx`.
 fn drop(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

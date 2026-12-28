@@ -48,6 +48,10 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-failure-signing-in", failure_scenes::signing_in),
         scene("timeline-notices-harness", failure_scenes::notices),
         scene(
+            "timeline-notices-plan-tool",
+            failure_scenes::notice_plan_tool,
+        ),
+        scene(
             "timeline-notices-connectors",
             failure_scenes::notices_connectors,
         ),

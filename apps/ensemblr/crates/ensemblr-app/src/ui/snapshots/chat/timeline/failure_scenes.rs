@@ -102,6 +102,12 @@ pub(super) fn notices(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyV
     )
 }
 
+/// A queued message the disconnected plan tool held back: the longest notice,
+/// which wraps, under a short one.
+pub(super) fn notice_plan_tool(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    idle(fixtures::plan_tool_notice_rows(), &[], chrome, window, cx)
+}
+
 /// Eight claude.ai Connectors signed out as the Harness starts: one notice
 /// for them all at the last one's row, its names open.
 pub(super) fn notices_connectors(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
