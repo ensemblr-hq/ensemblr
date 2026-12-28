@@ -3,6 +3,7 @@
 mod activity;
 #[cfg(test)]
 mod fake_codex;
+mod mcp;
 mod pipes;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
 use activity::Activity;
+use mcp::{MAX_STATUS_PAGES, list_mcp_servers, status_pages};
 use pipes::{Waiter, Waiting};
 
 /// How long a new process gets to answer `initialize`.
@@ -145,49 +147,6 @@ impl CodexBackend {
             tracing::debug!(%error, "the probe's codex didn't stop cleanly");
         }
         listed.map_err(StartError::Handshake)
-    }
-}
-
-/// How many pages of `mcpServerStatus/list` one listing reads at most.
-const MAX_STATUS_PAGES: usize = 20;
-
-/// Every page of `mcpServerStatus/list` with no thread, as servers.
-async fn list_mcp_servers(
-    session: &mut CodexSession,
-) -> Result<Vec<McpServerStatus>, SessionError> {
-    let mut left = 1..MAX_STATUS_PAGES;
-    let mut ask = |cursor: Option<String>| {
-        let params = json!({"detail": "toolsAndAuthOnly", "cursor": cursor});
-        session.request("mcpServerStatus/list", params, THREAD_TIMEOUT)
-    };
-    let first = ask(None)?;
-    status_pages(first, |cursor| left.next().map(|_| ask(Some(cursor)))).await
-}
-
-/// The servers on the `first` page of `mcpServerStatus/list` and on each one
-/// after it, which `ask` requests by the cursor the page before gave; `None`
-/// from `ask` ends the listing at its page limit.
-///
-/// # Errors
-///
-/// Returns why a page couldn't be requested or answered.
-async fn status_pages<F>(
-    first: F,
-    mut ask: impl FnMut(String) -> Option<Result<F, SessionError>>,
-) -> Result<Vec<McpServerStatus>, SessionError>
-where
-    F: Future<Output = Result<Value, SessionError>>,
-{
-    let mut servers = Vec::new();
-    let mut page = first;
-    loop {
-        let answer = page.await?;
-        servers.extend(options::mcp_status(&answer));
-        let cursor = answer.get("nextCursor").and_then(Value::as_str);
-        match cursor.and_then(|cursor| ask(cursor.to_owned())) {
-            Some(next) => page = next?,
-            None => return Ok(servers),
-        }
     }
 }
 
