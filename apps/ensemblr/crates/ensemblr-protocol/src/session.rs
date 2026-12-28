@@ -414,8 +414,9 @@ pub enum Taken {
     Session,
     /// Another take, another window's say.
     Another,
-    /// Nobody the daemon knows of: it restarted since a take, or the message
-    /// was removed from the queue.
+    /// Nobody the daemon knows of: it restarted since a take, the message was
+    /// removed from the queue, or this take got it too long ago for the daemon
+    /// to still have it.
     Unknown,
 }
 

@@ -12,6 +12,7 @@ use ensemblr_client::AgentFailure;
 use ensemblr_core::links::LinkProblem;
 
 use crate::command::agent::AgentCommand;
+use crate::strings::chat::composer::QUEUED_GONE;
 use crate::strings::{tr, tr_with};
 
 /// What a phase 11 command is called in every menu.
@@ -36,6 +37,7 @@ pub(crate) fn failure(failure: &AgentFailure) -> String {
         AgentFailure::PlanToolDisconnected { .. } => {
             tr("agent-failure-plan-tool-disconnected").to_owned()
         }
+        AgentFailure::QueuedMessageTaken { .. } => QUEUED_GONE.to_string(),
         AgentFailure::PlanReviewPending { .. } => {
             tr("agent-failure-plan-review-pending").to_owned()
         }

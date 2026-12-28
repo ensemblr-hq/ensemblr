@@ -2,7 +2,7 @@
 //! its own records, whatever answer was lost and whoever else asked.
 
 use ensemblr_core::SessionId;
-use ensemblr_core::followup::SendHow;
+use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId, TakeId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_protocol::{AgentFailure, Failure, Response, Taken};
@@ -57,10 +57,172 @@ async fn a_take_asked_again_gets_the_answer_it_had() {
         you("recover this"),
         "another window closed the Session meanwhile"
     );
+    assert_eq!(asked(shared, session, id, loser), Taken::Another);
+    crate::sessions::edit::reopen(shared, session)
+        .await
+        .unwrap();
+    assert_eq!(asked(shared, session, id, loser), Taken::Another);
+    shared.close();
+}
+
+/// A closed Session says who has a message as an open one does, and lets none
+/// go that is still in its queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_session_answers_from_its_records_and_lets_no_row_go() {
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let (session, sent, left) = (feed.id(), prompt(), prompt());
+    followup::push(shared, session, &Message::text("sent"), Some(sent)).unwrap();
+    followup::publish(shared, &feed);
+    followup::send_now(shared, session, sent).await.unwrap();
+
+    crate::sessions::edit::close(shared, session).await.unwrap();
+    assert_eq!(asked(shared, session, sent, click()), Taken::Session);
+    assert_eq!(asked(shared, session, prompt(), click()), Taken::Unknown);
+    followup::push(shared, session, &Message::text("left"), Some(left)).unwrap();
     assert!(matches!(
-        takes::take(shared, session, id, loser),
+        takes::take(shared, session, left, click()),
         Err(Failure::SessionClosed { .. })
     ));
+
+    crate::sessions::edit::reopen(shared, session)
+        .await
+        .unwrap();
+    assert_eq!(asked(shared, session, sent, click()), Taken::Session);
+    assert_eq!(asked(shared, session, left, click()), you("left"));
+    shared.close();
+}
+
+/// A lost answer can be asked for again after any number of other edits: only
+/// the message itself is forgotten, so its winner is told to use its own copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_many_edits_ago_still_has_its_winner() {
+    let (fixture, feed, _) = session().await;
+    let shared = &fixture.shared;
+    let session = feed.id();
+    let takes: Vec<_> = (0..33).map(|_| (prompt(), click())).collect();
+    for (id, take) in &takes {
+        followup::push(shared, session, &Message::text("edit"), Some(*id)).unwrap();
+        assert_eq!(asked(shared, session, *id, *take), you("edit"));
+    }
+
+    let (first, winner) = takes[0];
+    assert_eq!(asked(shared, session, first, click()), Taken::Another);
+    assert_eq!(asked(shared, session, first, winner), Taken::Unknown);
+    let (second, winner) = takes[1];
+    assert_eq!(asked(shared, session, second, winner), you("edit"));
+    shared.close();
+}
+
+/// Sends `text` to `session` under `id`, as `how` says.
+async fn sent_under(
+    shared: &std::sync::Arc<Shared>,
+    session: SessionId,
+    text: &str,
+    (how, id): (SendHow, PromptId),
+) -> Result<Response, Failure> {
+    open::send(shared, session, Message::text(text), (how, Some(id))).await
+}
+
+/// The answers to a queued message's Send are lost and it is sent again: one
+/// row, which one of two windows gets, and nothing is left to send.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_again_under_its_id_is_queued_once() {
+    let (fixture, feed, journal) =
+        session_with_script(r#"{"step":"pause","ms":60000}"#, SessionModes::OFF).await;
+    let shared = &fixture.shared;
+    let (session, id) = (feed.id(), prompt());
+    sent_under(shared, session, "work", (SendHow::Auto, prompt()))
+        .await
+        .unwrap();
+    for (text, how) in [
+        ("then this", SendHow::Queue),
+        ("sent again", SendHow::Queue),
+        ("sent again", SendHow::Steer),
+    ] {
+        let sent = sent_under(shared, session, text, (how, id)).await;
+        let queued = Response::Sent {
+            disposition: Disposition::Queue,
+        };
+        assert_eq!(sent, Ok(queued), "{how:?}");
+    }
+
+    assert_eq!(asked(shared, session, id, click()), you("then this"));
+    assert_eq!(asked(shared, session, id, click()), Taken::Another);
+    crate::sessions::edit::interrupt(shared, session)
+        .await
+        .unwrap();
+    followup::resume(shared, session).await.unwrap();
+    wait_for_actor(&shared.sessions.commands(session).unwrap()).await;
+    assert_eq!(sends(&journal), 1);
+    assert!(!followup::recorded(shared, session, id).unwrap());
+    shared.close();
+}
+
+/// How many rows `session`'s queue has in the store.
+fn rows(shared: &Shared, session: SessionId) -> i64 {
+    let count = "SELECT COUNT(*) FROM queued_messages WHERE session = ?1";
+    let store = shared.state.store();
+    store
+        .read(|sql| Ok(sql.query_row(count, [session.to_string()], |row| row.get(0))?))
+        .unwrap()
+}
+
+/// A release that queued a message twice under one id left two rows: they
+/// show as one, and an edit, a removal and a delivery each end both.
+#[tokio::test(flavor = "multi_thread")]
+async fn rows_an_older_release_doubled_go_together() {
+    for way in ["take", "remove", "deliver"] {
+        let (fixture, feed, journal) = session().await;
+        let shared = &fixture.shared;
+        let (session, id) = (feed.id(), prompt());
+        followup::push(shared, session, &Message::text("twice"), Some(id)).unwrap();
+        let double = "INSERT INTO queued_messages (session, position, text, message, parked)
+             SELECT session, position + 1, text, message, parked FROM queued_messages";
+        let doubled = shared
+            .state
+            .store()
+            .local(|sql| Ok(sql.execute(double, [])?));
+        assert_eq!(doubled.unwrap(), 1);
+        followup::publish(shared, &feed);
+        assert_eq!(feed.detail().queue.len(), 1, "{way}");
+
+        match way {
+            "take" => {
+                assert_eq!(asked(shared, session, id, click()), you("twice"));
+                assert_eq!(asked(shared, session, id, click()), Taken::Another);
+            }
+            "remove" => {
+                followup::edit(shared, session, (&[], &[]), &[id]).unwrap();
+            }
+            _ => {
+                followup::resume(shared, session).await.unwrap();
+                wait_for_actor(&shared.sessions.commands(session).unwrap()).await;
+            }
+        }
+        assert_eq!(rows(shared, session), 0, "{way}");
+        assert_eq!(sends(&journal), usize::from(way == "deliver"), "{way}");
+        shared.close();
+    }
+}
+
+/// Its answer was lost, another window took the row to edit, and this one
+/// clicks Retry.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_another_window_edits_is_refused_when_sent_again() {
+    let (fixture, feed, journal) = session().await;
+    let shared = &fixture.shared;
+    let (session, id) = (feed.id(), prompt());
+    followup::push(shared, session, &Message::text("mine"), Some(id)).unwrap();
+    assert_eq!(asked(shared, session, id, click()), you("mine"));
+
+    for how in [SendHow::Auto, SendHow::Queue, SendHow::Steer] {
+        let sent = sent_under(shared, session, "mine", (how, id)).await;
+        let taken = Failure::Agent(AgentFailure::QueuedMessageTaken { session });
+        assert_eq!(sent, Err(taken), "{how:?}");
+    }
+    assert_eq!(rows(shared, session), 0);
+    assert_eq!(sends(&journal), 0);
     shared.close();
 }
 

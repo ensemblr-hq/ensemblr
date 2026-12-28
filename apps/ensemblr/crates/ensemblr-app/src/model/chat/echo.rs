@@ -21,8 +21,8 @@
 //! shows before the queue's strip does. A queued one shows as sending once
 //! the queue it was seen in let it go. One the daemon refuses, or can't be
 //! sent, stays failed with why, Retry and Edit, unless the refusal says the
-//! queue holds it: a message has one owner, and then it is the queue's row
-//! (ADR 0294).
+//! queue holds it or another edit took it from there: a message has one owner,
+//! and then it isn't this one (ADR 0294).
 
 use ensemblr_client::{AgentFailure, ClientError, Failure};
 use ensemblr_core::message::{Message, PromptId};
@@ -55,21 +55,22 @@ pub(crate) enum EchoState {
     Queued,
     /// It wasn't sent, for this reason.
     Failed(String),
-    /// The daemon refused it for this reason and holds it in the queue: its
-    /// row has it, so this shows nowhere and goes once the reason is said.
+    /// The daemon refused it for this reason, and the queue's row or whoever
+    /// took that row to edit has it: this shows nowhere and goes once the
+    /// reason is said.
     Held(String),
 }
 
 impl EchoState {
     /// Where a message the daemon didn't take stands, by the `error` it got:
-    /// with the queue's row when the refusal says so, else failed.
+    /// elsewhere when the refusal says who has it, else failed.
     pub(crate) fn unsent(error: &ClientError) -> Self {
         let why = failures::of(error);
         match error {
-            ClientError::Daemon(Failure::Agent(AgentFailure::PlanToolDisconnected {
-                held: true,
-                ..
-            })) => Self::Held(why),
+            ClientError::Daemon(Failure::Agent(
+                AgentFailure::PlanToolDisconnected { held: true, .. }
+                | AgentFailure::QueuedMessageTaken { .. },
+            )) => Self::Held(why),
             _ => Self::Failed(why),
         }
     }

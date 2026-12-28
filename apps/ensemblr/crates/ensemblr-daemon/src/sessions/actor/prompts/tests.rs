@@ -648,6 +648,7 @@ async fn session_with_script(
     let journal = FakeJournal::default();
     let fixture = Fixture::with_config(|config| {
         let script = Script::parse(Path::new("hello.jsonl"), source).unwrap();
+        config.continue_margin = Duration::from_millis(25);
         config.fake = Some(FakeConfig {
             journal: Some(journal.clone()),
             ..FakeConfig::new(BTreeMap::from([("hello".to_owned(), script)]))
@@ -784,16 +785,16 @@ async fn a_queued_prompts_id_survives_a_retry_and_a_committed_prompt_is_never_re
     followup::publish(shared, &feed);
     let id = feed.detail().queue[0].prompt_id.unwrap();
 
-    open::send(
-        shared,
-        session,
-        Message::text("queued prompt"),
-        (ensemblr_core::followup::SendHow::Queue, Some(id)),
-    )
-    .await
-    .unwrap();
-    assert!(followup::recorded(shared, session, id).unwrap());
+    let again = || {
+        let how = (ensemblr_core::followup::SendHow::Queue, Some(id));
+        open::send(shared, session, Message::text("queued prompt"), how)
+    };
+    again().await.unwrap();
+    assert!(!followup::recorded(shared, session, id).unwrap());
+    assert_eq!(feed.detail().queue.len(), 1, "the row has it");
     followup::send_now(shared, session, id).await.unwrap();
+    assert!(followup::recorded(shared, session, id).unwrap());
+    again().await.unwrap();
     assert_eq!(
         feed.detail().queue,
         [] as [ensemblr_protocol::QueuedMessage; 0]
