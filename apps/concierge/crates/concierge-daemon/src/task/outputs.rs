@@ -55,8 +55,9 @@ pub(crate) struct Outputs {
     /// The Task's Scratch, whether it exists yet or not.
     scratch: PathBuf,
     /// File tool calls waiting for their result, by call id: the Output
-    /// each makes if it succeeds and its file is outside the Scratch.
-    calls: HashMap<String, Output>,
+    /// each makes if it succeeds and its file is outside the Scratch, and
+    /// where its path led when the call was made ([`leads_to`]).
+    calls: HashMap<String, (Output, PathBuf)>,
     /// The Scratch as the last scan found it, or `None` before the first.
     baseline: Option<Snapshot>,
 }
@@ -91,23 +92,24 @@ impl Outputs {
             Ok(true) => OutputChange::Changed,
             Ok(false) | Err(_) => OutputChange::Created,
         };
+        let target = leads_to(&path).await;
         if let Ok(output) = Output::new(path, change) {
-            self.calls.insert(call.to_owned(), output);
+            self.calls.insert(call.to_owned(), (output, target));
         }
     }
 
     /// Notes a tool call's result. Returns the Output a file tool made
     /// outside the Scratch; the next scan reports the ones inside it.
     pub(crate) async fn call_finished(&mut self, call: &str, failed: bool) -> Option<Output> {
-        let output = self.calls.remove(call)?;
+        let (output, target) = self.calls.remove(call)?;
         if failed {
             return None;
         }
-        // Where the file really is decides, so a file written through a
-        // symbolic link is recorded at its target.
-        let real = tokio::fs::canonicalize(output.path())
-            .await
-            .unwrap_or_else(|_| output.path().to_owned());
+        let real = leads_to(output.path()).await;
+        if real != target {
+            tracing::warn!(path = %output.path().display(), "didn't record an Output whose path leads elsewhere than when it was written");
+            return None;
+        }
         if real.starts_with(&self.scratch) {
             return None;
         }
@@ -137,6 +139,27 @@ impl Outputs {
         self.baseline = Some(after);
         outputs
     }
+}
+
+/// Where `path` leads now: its nearest ancestor that exists with every link
+/// resolved, and the names below it.
+///
+/// An Output is recorded where its file really is, so a file written through
+/// a symbolic link is recorded at its target. That has to be the target the
+/// path had before the write: a Task that swaps a folder for a link
+/// afterwards would otherwise have the daemon record, and trash with the
+/// Task, a file it never wrote.
+async fn leads_to(path: &Path) -> PathBuf {
+    for ancestor in path.ancestors() {
+        let Ok(real) = tokio::fs::canonicalize(ancestor).await else {
+            continue;
+        };
+        return match path.strip_prefix(ancestor) {
+            Ok(rest) if !rest.as_os_str().is_empty() => real.join(rest),
+            _ => real,
+        };
+    }
+    path.to_owned()
 }
 
 /// The file a call to one of Claude Code's file tools writes, or `None`
@@ -525,6 +548,41 @@ mod tests {
         assert_eq!(
             outputs.call_finished("2", false).await,
             Some(output(&existing, OutputChange::Changed))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_whose_folder_was_swapped_for_a_link_after_the_write_is_no_output() {
+        let (_directory, scratch, folder) = places();
+        let (work, secrets) = (folder.join("work"), folder.join("secrets"));
+        fs::create_dir(&secrets).unwrap();
+        fs::write(secrets.join("id"), "key").unwrap();
+        let mut outputs = Outputs::new(scratch);
+        let write = json!({"file_path": work.join("id")});
+        outputs.call_started("1", "Write", &write, &folder).await;
+        fs::create_dir(&work).unwrap();
+        fs::write(work.join("id"), "mine").unwrap();
+
+        fs::remove_dir_all(&work).unwrap();
+        std::os::unix::fs::symlink(&secrets, &work).unwrap();
+
+        assert_eq!(outputs.call_finished("1", false).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_file_written_through_a_link_that_was_there_is_recorded_at_its_target() {
+        let (_directory, scratch, folder) = places();
+        let (real, linked) = (folder.join("real"), folder.join("linked"));
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        let mut outputs = Outputs::new(scratch);
+        let write = json!({"file_path": linked.join("a.md")});
+        outputs.call_started("1", "Write", &write, &folder).await;
+        fs::write(linked.join("a.md"), "x").unwrap();
+
+        assert_eq!(
+            outputs.call_finished("1", false).await,
+            Some(output(&real.join("a.md"), OutputChange::Created))
         );
     }
 
