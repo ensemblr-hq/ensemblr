@@ -42,9 +42,10 @@ keychain=""
 # 14 runner, so the release proves it from the binaries themselves.
 minimum_macos=14.0
 
-# Ensemblr 0.2.6's designated requirement: Squirrel installs the new bundle
-# only when it satisfies it, which is what makes Electron's update land.
-electron_requirement='identifier "dev.ensemblr.app" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP'
+# The designated requirement of the installed 0.3 app, which codesign derives
+# from the bundle id and the Developer ID team. The updater in 0.3 installs a
+# new bundle only when it satisfies the running app's (ADR 0220, ADR 0292).
+installed_requirement='identifier "dev.ensemblr.app" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP'
 
 fail() {
     echo "release (macOS): $*" >&2
@@ -211,8 +212,6 @@ verify_app() {
         expected_id=dev.ensemblr.app
         executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")
         [ "$executable" = Ensemblr ] || fail "Squirrel would rename $app to $executable.app"
-        [ -x "$app/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt" ] ||
-            fail "$app cannot relaunch after a Squirrel update"
         ;;
     *) fail "unexpected app bundle $app" ;;
     esac
@@ -250,9 +249,9 @@ verify_artifacts() {
     done
     if [ "$dry_run" != 1 ]; then
         app="$out/Ensemblr.app"
-        codesign --verify -R="$electron_requirement" "$app" ||
-            fail "Ensemblr.app doesn't satisfy Ensemblr 0.2.6's designated requirement"
-        echo "release (macOS): Ensemblr.app satisfies Ensemblr 0.2.6's designated requirement"
+        codesign --verify -R="$installed_requirement" "$app" ||
+            fail "Ensemblr.app doesn't satisfy the installed app's designated requirement"
+        echo "release (macOS): Ensemblr.app satisfies the installed app's designated requirement"
     fi
     rm -rf "$staging"
 }

@@ -194,9 +194,6 @@ commands-reason-not-on-board = ボードで使えます。
 commands-reason-no-sidebar = この画面にサイドバーはありません。
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = この操作は、インストール済みの Ensemblr でのみ行えます。
-
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = すべての環境が接続されています。
 
 # Why the command is disabled, for its tooltip and the palette.
@@ -261,9 +258,6 @@ commands-activity-resume = ゴールを再開
 
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = インストールとサインインを停止
-
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Ensemblr 0.2 から移行…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = 子ワークツリーで新規チャット…

@@ -82,7 +82,6 @@ Use 해요체 in sentences and short nouns or verbs in controls. Use Arabic nume
 | Dev | 개발 |  |
 | Environment | 환경 |  |
 | Fleet | 플릿 |  |
-| Cutover plan | 전환 계획 |  |
 | Workspace | 워크스페이스 |  |
 | Root worktree | 루트 워크트리 |  |
 | Child worktree | 하위 워크트리 |  |

@@ -832,33 +832,18 @@ async fn a_prompt_that_cannot_commit_keeps_its_queue_row() {
 
 /// Verifies durable identity and a single Harness send across a queued prompt retry.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_legacy_queue_id_survives_a_retry_and_a_committed_prompt_is_never_resent() {
+async fn a_queued_prompts_id_survives_a_retry_and_a_committed_prompt_is_never_resent() {
     let (fixture, feed, journal) = session().await;
     let shared = &fixture.shared;
     let session = feed.id();
-    shared
-        .state
-        .store()
-        .local(|sql| {
-            sql.execute(
-                "INSERT INTO queued_messages (session, position, text, parked)
-             VALUES (?1, 1, 'legacy queued prompt', 0)",
-                [session.to_string()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    followup::name_legacy(shared, session).unwrap();
+    followup::push(shared, session, &Message::text("queued prompt"), None).unwrap();
     followup::publish(shared, &feed);
     let id = feed.detail().queue[0].prompt_id.unwrap();
-    followup::name_legacy(shared, session).unwrap();
-    followup::publish(shared, &feed);
-    assert_eq!(feed.detail().queue[0].prompt_id, Some(id));
 
     open::send(
         shared,
         session,
-        Message::text("legacy queued prompt"),
+        Message::text("queued prompt"),
         (ensemblr_core::followup::SendHow::Queue, Some(id)),
     )
     .await

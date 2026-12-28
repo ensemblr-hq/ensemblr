@@ -1,5 +1,7 @@
 # Workspace names use readable words
 
+Amended by [ADR 0292](0292-ensemblr-0-2-support-ends.md): the repair at startup is gone.
+
 Workspaces created from a branch or given a slug-style name could show the raw branch segment in the sidebar. Issue titles and first messages already gave Workspaces names in words.
 
 ## Decision

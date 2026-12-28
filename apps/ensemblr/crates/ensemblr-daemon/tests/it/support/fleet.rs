@@ -187,7 +187,6 @@ pub(crate) async fn status_over(
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "fleet-test".to_owned(),
-        offer_cutover_review: false,
     };
     write_message(writer, &hello).await.unwrap();
     let reply: Option<HelloReply> = read_message(reader).await.unwrap();

@@ -109,9 +109,6 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("updates-notice-conflict", |ch, w, cx| {
             ready_over(super::review::conflict(ch, w, cx), cx)
         }),
-        scene("updates-notice-cutover", |ch, w, cx| {
-            ready_over(super::cutover::ready(ch, w, cx), cx)
-        }),
         scene("updates-notice-onboarding", |ch, w, cx| {
             ready_over(super::onboarding::welcome(ch, w, cx), cx)
         }),

@@ -123,7 +123,6 @@ aziende. I prestiti tecnici restano invariati al plurale.
 | Worktree | worktree | maschile |
 | Root worktree | worktree principale | |
 | Child worktree | worktree figlio | |
-| Cutover plan | piano di migrazione | |
 | Workspace bundle | pacchetto dello spazio di lavoro | |
 | Linked directory | directory collegata | |
 | Tracker issue | issue del tracker | femminile |

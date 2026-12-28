@@ -39,7 +39,6 @@ mod automation;
 mod blob;
 mod chat_tab;
 mod control;
-mod cutover;
 mod dictation;
 mod failure;
 mod fleet;
@@ -92,10 +91,6 @@ pub use control::{
     ConciergeNotification, ConfirmationKind, ControlFailure, ControlRequest, ControlResponse,
     ControlStatus, ControlUpdate, FocusPanel, FocusTarget, OpenView, PendingConfirmation,
     SettingChange, WorkOnIssue,
-};
-pub use cutover::{
-    CutoverApplyProblem, CutoverClaim, CutoverEvidenceProblem, CutoverFailure, CutoverOffer,
-    CutoverRequest, CutoverResource, CutoverResponse, CutoverScanProblem,
 };
 pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, ModelStatus, SpeechModel,

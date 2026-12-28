@@ -195,9 +195,6 @@ commands-reason-not-on-board = Works on the Board.
 commands-reason-no-sidebar = This view has no sidebar.
 
 # Why the command is disabled, for its tooltip and the palette.
-commands-reason-wrong-channel = Only an installed copy of Ensemblr can do this.
-
-# Why the command is disabled, for its tooltip and the palette.
 commands-reason-all-connected = Every Environment is connected.
 
 # Why the command is disabled, for its tooltip and the palette.
@@ -262,9 +259,6 @@ commands-activity-resume = Resume Goal
 
 # The label of the command that stops the running Install and Sign-in.
 commands-label-stop-setup-runs = Stop Install and Sign-in
-
-# The label of the command that opens the move from Ensemblr 0.2.
-commands-label-cutover = Move from Ensemblr 0.2…
 
 # The label of a child worktree command.
 commands-label-worktree-new-chat = New Chat in Child Worktree…

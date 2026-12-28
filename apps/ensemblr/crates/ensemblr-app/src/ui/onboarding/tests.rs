@@ -14,6 +14,7 @@ use crate::state::config::ConfigModel;
 use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 use crate::state::onboarding::Onboarding;
 use crate::state::prefs::Prefs;
+use crate::ui::testing::{open_window, settle};
 
 /// The wizard's and the config's entities, offline, the config fed
 /// `completed_at`.
@@ -31,11 +32,19 @@ fn offline(
     (app, config, onboarding)
 }
 
-/// The local setup flow reaches Ready and records its completion on the fake daemon.
-#[gpui::test]
-fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
+/// A connected app's runtime, fake daemon, app and wizard, the daemon
+/// answering with `completed_at` as `app.onboarding.completedAt`.
+fn connected(
+    completed_at: Option<&str>,
+    cx: &mut TestAppContext,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Onboarding>,
+) {
     FakeDaemon::allow(cx);
-    let config = serde_json::to_value(snapshot(None)).expect("a snapshot serializes");
+    let config = serde_json::to_value(snapshot(completed_at)).expect("a snapshot serializes");
     let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
         Some("subscribe_config") => {
@@ -59,10 +68,42 @@ fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
             .onboarding
             .clone()
     });
+    (runtime, fake, app, onboarding)
+}
 
+#[gpui::test]
+fn a_first_launch_opens_the_wizard(cx: &mut TestAppContext) {
+    let (_runtime, _fake, app, onboarding) = connected(None, cx);
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
-    let window = crate::ui::cutover::tests::open_window(app.clone(), cx);
-    crate::ui::cutover::tests::settle(window, |window| {
+    let window = open_window(app.clone(), cx);
+
+    settle(window, |window| {
+        app.read_with(window, |app, _| app.view() == View::Onboarding)
+    });
+
+    assert!(!onboarding.read_with(window, |onboarding, _| onboarding.done_before_this_run()));
+}
+
+#[gpui::test]
+fn a_finished_setup_stays_closed(cx: &mut TestAppContext) {
+    let (_runtime, _fake, app, onboarding) = connected(Some("2026-10-01T09:30:00Z"), cx);
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let window = open_window(app.clone(), cx);
+
+    settle(window, |window| {
+        onboarding.read_with(window, |onboarding, _| onboarding.done_before_this_run())
+    });
+
+    assert_eq!(app.read_with(window, |app, _| app.view()), View::Workspace);
+}
+
+/// The local setup flow reaches Ready and records its completion on the fake daemon.
+#[gpui::test]
+fn wizard_completes_against_fakes(cx: &mut TestAppContext) {
+    let (_runtime, fake, app, onboarding) = connected(None, cx);
+    cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
+    let window = open_window(app.clone(), cx);
+    settle(window, |window| {
         app.read_with(window, |app, _| app.view() == View::Onboarding)
     });
     onboarding.update(cx, |onboarding, cx| {
@@ -135,7 +176,7 @@ fn rerun_doesnt_clear_completed_at(cx: &mut TestAppContext) {
 fn the_title_band_stays_over_the_wizard(cx: &mut TestAppContext) {
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
     let (app, _, onboarding) = offline(None, cx);
-    let cx = crate::ui::cutover::tests::open_window(app.clone(), cx);
+    let cx = open_window(app.clone(), cx);
     onboarding.update(cx, Onboarding::first_run);
     cx.run_until_parked();
 

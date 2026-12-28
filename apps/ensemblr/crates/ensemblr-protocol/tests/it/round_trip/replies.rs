@@ -8,7 +8,6 @@ tag_fn! {
         Response::UpdateRestart(_) => "update_restart",
         Response::BackgroundOutput(_) => "background_output",
         Response::Status { .. } => "status",
-        Response::Cutover(_) => "cutover",
         Response::Projects { .. } => "projects",
         Response::Project { .. } => "project",
         Response::Branches { .. } => "branches",
@@ -102,9 +101,6 @@ fn every_response_reads_back_as_it_was_written() {
                 message: Some(Message::text("queued")),
             },
             Response::Status { status: status() },
-            Response::Cutover(CutoverResponse::Plan {
-                plan: cutover_plan(),
-            }),
             Response::Projects {
                 projects: vec![project_info()],
             },
@@ -358,7 +354,6 @@ tag_fn! {
         Failure::UpdateInProgress => "update_in_progress",
         Failure::Internal => "internal",
         Failure::SettingsChanged => "settings_changed",
-        Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
         Failure::UnknownProject { .. } => "unknown_project",
         Failure::UnknownWorkspace { .. } => "unknown_workspace",
@@ -454,9 +449,6 @@ fn every_early_failure_reads_back_as_it_was_written() {
             },
             Failure::Internal,
             Failure::SettingsChanged,
-            Failure::Cutover(CutoverFailure::WrongChannel {
-                channel: ensemblr_core::product::Channel::Release,
-            }),
             Failure::UnknownProject { project: project() },
             Failure::UnknownWorkspace {
                 workspace: workspace(),

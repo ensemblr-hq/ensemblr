@@ -92,7 +92,6 @@ push, worktree, pull request, diff).
 | Role names (Sage, Coder, Builder, Grunt, Explorer) | Σύμβουλος, Μηχανικός, Υλοποιητής, Διεκπεραιωτής, Ερευνητής | in the same order |
 | Todo | todo | kept Latin |
 | Keyring | θησαυροφυλάκιο κλειδιών | 0.2 glossary |
-| Cutover | Μετάβαση | |
 | Scratch (Concierge) | Πρόχειρος χώρος | |
 | Output(s) (Concierge) | Αποτέλεσμα / Αποτελέσματα | |
 | Run (Automation) / Run now | Εκτέλεση / Άμεση εκτέλεση | |

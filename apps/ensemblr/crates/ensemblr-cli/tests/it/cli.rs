@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use ensemblr_core::env::DISPLAY_VARIABLES;
 use ensemblr_core::paths::Places;
-use ensemblr_core::product::{Channel, Product, UpdatePolicy};
 use ensemblr_core::{BranchName, WorkspaceName};
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::frame::{read_message, write_message};
@@ -164,101 +163,6 @@ async fn daemon_start_names_the_running_daemon_and_daemon_stop_stops_it() {
         stderr(&stopped)
     );
     assert!(!socket.exists());
-}
-
-/// The CLI previews a suggested root and applies an alternate root only after confirmation.
-#[tokio::test(flavor = "multi_thread")]
-async fn cutover_previews_the_suggested_root_and_applies_only_the_confirmed_root() {
-    let directory = tempfile::tempdir().unwrap();
-    let scratch = directory.path().canonicalize().unwrap();
-    let home = scratch.join("home");
-    let places = Places {
-        root: home.join("Ensemblr"),
-        config_dir: home.join(".config/ensemblr"),
-        data_dir: scratch.join("data"),
-        socket: directory.path().join("d.sock"),
-    };
-    std::fs::create_dir_all(&places.config_dir).unwrap();
-    std::fs::write(places.config_file(), "{\"schemaVersion\":1}\n").unwrap();
-    let suggested_root = places.root.clone();
-    let source_root = home.join("Legacy Root");
-    std::fs::create_dir_all(&source_root).unwrap();
-    let mut config = Config::new(places);
-    config.product = Product {
-        channel: Channel::Release,
-        update_policy: UpdatePolicy::SelfUpdating,
-    };
-    config.harnesses = false;
-    config.harness_homes.codex = home.join(".codex");
-    config.harness_homes.pi = home.join(".pi/agent");
-    config.harness_homes.home = home;
-    let receipt = config.places.data_dir.join("cutover-applied");
-    let daemon = Daemon::start(config).await.unwrap();
-    let socket = daemon.socket().to_owned();
-
-    let missing = ensemblr(&socket, &["cutover", "--dry-run"]).await;
-    assert_eq!(missing.status.code(), Some(1));
-    let instruction = stderr(&missing);
-    let suggested = suggested_root.to_str().unwrap();
-    assert!(instruction.contains(suggested), "{instruction}");
-    assert!(instruction.contains("--root PATH"), "{instruction}");
-    assert_eq!(missing.stdout.as_slice(), b"");
-    assert!(!suggested_root.exists());
-
-    std::fs::create_dir(&suggested_root).unwrap();
-    let preview = ensemblr(&socket, &["cutover", "--dry-run"]).await;
-    assert!(preview.status.success(), "{}", stderr(&preview));
-    let preview = String::from_utf8(preview.stdout).unwrap();
-    assert!(preview.starts_with("Cutover plan "), "{preview}");
-    assert!(
-        preview.contains(&format!("source_root={suggested};")),
-        "{preview}"
-    );
-    assert!(preview.contains("Projects: 0 adopt"), "{preview}");
-    assert!(preview.contains("Board state: not counted"), "{preview}");
-    assert!(!receipt.exists());
-
-    let root = source_root.to_str().unwrap();
-    let alternate = ensemblr(&socket, &["cutover", "--dry-run", "--root", root]).await;
-    assert!(alternate.status.success(), "{}", stderr(&alternate));
-    let alternate = String::from_utf8(alternate.stdout).unwrap();
-    assert!(
-        alternate.contains(&format!("source_root={root};")),
-        "{alternate}"
-    );
-    assert!(!receipt.exists());
-
-    let canceled = ensemblr_with_input(&socket, &["cutover"], b"no\n").await;
-    assert!(canceled.status.success(), "{}", stderr(&canceled));
-    let prompt = stderr(&canceled);
-    assert!(prompt.contains(suggested), "{prompt}");
-    assert_eq!(prompt.matches("Type yes").count(), 1, "{prompt}");
-    assert!(
-        String::from_utf8(canceled.stdout)
-            .unwrap()
-            .contains("Cutover canceled.")
-    );
-    assert!(!receipt.exists());
-
-    let applied = ensemblr_with_input(&socket, &["cutover", "--root", root], b"yes\n").await;
-    assert!(applied.status.success(), "{}", stderr(&applied));
-    let prompt = stderr(&applied);
-    assert!(prompt.contains(root), "{prompt}");
-    assert_eq!(prompt.matches("Type yes").count(), 1, "{prompt}");
-    let applied = String::from_utf8(applied.stdout).unwrap();
-    assert!(
-        applied.contains(&format!("source_root={root};")),
-        "{applied}"
-    );
-    assert!(
-        applied.contains("Adopted 0 Projects, 0 Workspaces and 0 Sessions."),
-        "{applied}"
-    );
-    let receipt: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
-    assert_eq!(receipt["root"].as_str(), Some(root));
-
-    daemon.shutdown().await;
 }
 
 /// The developer CLI refuses the installed socket before dialing it.
@@ -420,7 +324,6 @@ async fn open_in_daemon(listener: UnixListener, workspace: WorkspaceSummary) -> 
         &HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "test".to_owned(),
-            cutover_review_pending: false,
         },
     )
     .await

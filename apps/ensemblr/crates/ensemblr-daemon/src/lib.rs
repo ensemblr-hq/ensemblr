@@ -81,7 +81,6 @@ mod connectors;
 mod context_files;
 mod continued;
 mod control;
-mod cutover;
 mod daemon;
 mod diagnostics;
 mod dictation;

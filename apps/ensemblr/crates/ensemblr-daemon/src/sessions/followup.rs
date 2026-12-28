@@ -137,44 +137,6 @@ fn insert(sql: &Connection, session: SessionId, text: &str, json: &str) -> Resul
     Ok(())
 }
 
-/// Gives the legacy rows of `session` stable ids before they can be sent.
-pub(super) fn name_legacy(shared: &Shared, session: SessionId) -> Result<(), Failure> {
-    let mut store = shared.state.store();
-    let rows = store
-        .read(|sql| {
-            let mut select = sql.prepare_cached(
-                "SELECT position, text, message FROM queued_messages WHERE session = ?1",
-            )?;
-            let rows = select.query_map([session.to_string()], |row| {
-                let (message, id) = message_of(row.get(1)?, row.get(2)?);
-                Ok((row.get::<_, i64>(0)?, message, id))
-            })?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .map_err(|error| workspaces::internal(&error))?;
-    let unnamed = rows
-        .into_iter()
-        .filter(|(_, _, id)| id.is_none())
-        .map(|(position, message, _)| {
-            json_of(&message, Some(named(None))).map(|json| (position, json))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if unnamed.is_empty() {
-        return Ok(());
-    }
-    store
-        .local(|sql| {
-            for (position, json) in unnamed {
-                sql.execute(
-                    "UPDATE queued_messages SET message = ?3 WHERE session = ?1 AND position = ?2",
-                    params![session.to_string(), position, json],
-                )?;
-            }
-            Ok(())
-        })
-        .map_err(|error| workspaces::internal(&error))
-}
-
 /// Holds or lets go `session`'s queue, or with `None` every Session's.
 pub(super) fn set_parked(
     shared: &Shared,

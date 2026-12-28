@@ -20,10 +20,10 @@ use crate::model::settings::{Pane, Route};
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
-use crate::ui::cutover::tests::linux;
 use crate::ui::main_window::MainWindow;
 use crate::ui::review::fixtures as review_data;
 use crate::ui::snapshots::chat::timeline;
+use crate::ui::testing::linux;
 
 /// More presses than any window here has stops: enough to come round again.
 const PRESSES: usize = 200;

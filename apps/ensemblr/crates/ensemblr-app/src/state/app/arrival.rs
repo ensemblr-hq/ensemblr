@@ -6,7 +6,7 @@
 //! writing in the one shown, or another Machine of the Fleet asked for it
 //! (`asked_from_another_machine`): the host's own app lists it and stays
 //! where the user is, and only the app that asked selects it, on the
-//! daemon's answer. Settings, the wizard, the cutover and Linear
+//! daemon's answer. Settings, the wizard and Linear
 //! keep the user where they are: the app's own buttons there select what
 //! they made on its answer, or mean not to (Settings › Scripts). The first
 //! list and a reconnect's list are what was there already: they move

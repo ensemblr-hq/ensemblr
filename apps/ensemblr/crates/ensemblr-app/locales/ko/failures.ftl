@@ -40,14 +40,6 @@ failures-folder-not-found = 해당 위치에 폴더가 없어요.
 failures-folder-not-a-folder = 폴더가 아니에요.
 failures-folder-denied = Ensemblr가 해당 폴더를 읽을 수 없어요.
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 설치된 Ensemblr에서만 이 작업을 할 수 있습니다.
-failures-cutover-legacy-running = Ensemblr 0.2를 종료한 뒤 다시 확인하세요.
-failures-cutover-stale-plan = 검토한 뒤 Ensemblr 0.2의 파일이 변경되었습니다. 계획을 적용하기 전에 다시 확인하세요.
-failures-cutover-unsafe-source = Ensemblr 0.2 폴더의 경로가 안전하지 않습니다. 다른 폴더를 선택하세요.
-failures-cutover-scan = Ensemblr가 0.2 설치를 확인하지 못했습니다. 데몬 로그에서 원인을 확인할 수 있습니다.
-failures-cutover-apply = Ensemblr가 항목 추가를 마치지 못했습니다. 0.2 파일은 원래 위치에 있습니다. 자세한 내용은 데몬 로그를 확인하세요.
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr 데몬이 요청을 받지 않았어요. 앱과 데몬을 함께 업데이트해 주세요.
 failures-internal = 데몬에서 오류가 발생했어요. 데몬 로그에서 자세한 내용을 확인할 수 있어요.

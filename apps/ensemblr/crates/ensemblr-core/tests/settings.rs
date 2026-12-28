@@ -164,7 +164,7 @@ fn a_file_without_scripts_has_none() {
 }
 
 #[test]
-fn the_legacy_run_string_is_one_default_script_named_run() {
+fn the_single_run_string_is_one_default_script_named_run() {
     let parsed = settings::parse("[scripts]\nrun = \"bun run dev\"\n");
 
     assert_eq!(parsed.diagnostics, []);
@@ -410,8 +410,8 @@ fn a_changed_value_keeps_its_comment() {
 }
 
 #[test]
-fn the_legacy_string_stays_a_string_while_it_can() {
-    let legacy = "[scripts]\nrun = \"bun dev\"\n";
+fn the_single_string_stays_a_string_while_it_can() {
+    let single = "[scripts]\nrun = \"bun dev\"\n";
     let changed = Scripts {
         run: vec![RunScript {
             default: true,
@@ -425,10 +425,10 @@ fn the_legacy_string_stays_a_string_while_it_can() {
     };
 
     assert_eq!(
-        edit_scripts(Some(legacy), &changed).unwrap(),
+        edit_scripts(Some(single), &changed).unwrap(),
         "[scripts]\nrun = \"bun run dev\"\n"
     );
-    let upgraded = edit_scripts(Some(legacy), &two).unwrap();
+    let upgraded = edit_scripts(Some(single), &two).unwrap();
     assert_eq!(settings::parse(&upgraded).settings.scripts, two);
     assert!(!upgraded.contains("run = "), "{upgraded}");
 }

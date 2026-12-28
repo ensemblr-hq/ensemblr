@@ -1,6 +1,5 @@
 //! `accounts.json`: every Account this Machine is signed in to, kept across
-//! restarts (ADR 0097), and the `account.json` a daemon from before it kept
-//! its one Account in (ADR 0070).
+//! restarts (ADR 0097).
 //!
 //! It holds the Machine's tokens, so it is readable by the user alone, is
 //! replaced in one rename, and its contents never reach the log.
@@ -74,16 +73,7 @@ impl std::fmt::Debug for SecretText {
     }
 }
 
-/// What `account.json` held, before a Machine could have several Accounts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Legacy {
-    pub(super) server: String,
-    pub(super) email: String,
-    pub(super) account: String,
-    pub(super) token: MachineToken,
-}
-
-/// Why `accounts.json` or `account.json` couldn't be read.
+/// Why `accounts.json` couldn't be read.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Unreadable {
     #[error("couldn't read it: {0}")]
@@ -114,31 +104,9 @@ impl Saved {
     }
 }
 
-impl Legacy {
-    /// The Account, checked.
-    pub(super) fn account_id(&self) -> Option<AccountId> {
-        self.account.parse().ok()
-    }
-
-    /// This entry in `accounts.json`, with `stream` as its stream.
-    pub(super) fn with_stream(self, stream: MachineId) -> Saved {
-        Saved {
-            server: self.server,
-            email: self.email,
-            account: self.account,
-            token: self.token,
-            stream: stream.to_string(),
-            key: None,
-            wrapped_key: None,
-            public_key: None,
-            signed_out_elsewhere: false,
-            alias: None,
-        }
-    }
-}
-
 /// Reads `accounts.json`: empty when there is none. An entry this daemon
 /// can't use is left out, with a warning.
+#[cfg(test)]
 pub(super) fn read(file: &Path) -> Result<Vec<Saved>, Unreadable> {
     read_all(file).map(|(valid, _broken)| valid)
 }
@@ -167,23 +135,6 @@ pub(super) fn set_aside(file: &Path) -> io::Result<PathBuf> {
     );
     std::fs::rename(file, &aside)?;
     Ok(aside)
-}
-
-/// Reads `account.json`, which a daemon from before several Accounts
-/// wrote: `None` when there is none.
-pub(super) fn read_legacy(file: &Path) -> Result<Option<Legacy>, Unreadable> {
-    let Some(text) = read_file(file)? else {
-        return Ok(None);
-    };
-    let legacy: Legacy = serde_json::from_slice(&text).map_err(|error| malformed(&error))?;
-    let valid = ServerAddress::parse(&legacy.server).is_ok() && legacy.account_id().is_some();
-    if valid {
-        Ok(Some(legacy))
-    } else {
-        Err(Unreadable::Malformed(
-            "its server or Account isn't one".to_owned(),
-        ))
-    }
 }
 
 fn read_file(file: &Path) -> Result<Option<Vec<u8>>, Unreadable> {
@@ -238,7 +189,7 @@ mod tests {
 
     use ensemblr_sync::wire::MachineToken;
 
-    use super::{Saved, SecretText, read, read_legacy, remove, write};
+    use super::{Saved, SecretText, read, remove, write};
 
     fn saved(server: &str) -> Saved {
         Saved {
@@ -310,10 +261,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("accounts.json");
         assert_eq!(read(&file).unwrap(), []);
-        assert_eq!(
-            read_legacy(&directory.path().join("account.json")).unwrap(),
-            None
-        );
         remove(&file).unwrap();
     }
 
@@ -334,15 +281,9 @@ mod tests {
     #[test]
     fn a_broken_file_is_refused_without_showing_its_contents() {
         let directory = tempfile::tempdir().unwrap();
-        for name in ["accounts.json", "account.json"] {
-            let file = directory.path().join(name);
-            std::fs::write(&file, r#"{"token":"secret-token","#).unwrap();
-            let error = if name == "accounts.json" {
-                read(&file).unwrap_err().to_string()
-            } else {
-                read_legacy(&file).unwrap_err().to_string()
-            };
-            assert!(!error.contains("secret-token"), "{error}");
-        }
+        let file = directory.path().join("accounts.json");
+        std::fs::write(&file, r#"{"token":"secret-token","#).unwrap();
+        let error = read(&file).unwrap_err().to_string();
+        assert!(!error.contains("secret-token"), "{error}");
     }
 }

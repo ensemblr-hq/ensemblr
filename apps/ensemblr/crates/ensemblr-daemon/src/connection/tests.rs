@@ -247,7 +247,6 @@ async fn an_aborted_connections_writer_stops_mid_write() {
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         client: "test".to_owned(),
-        offer_cutover_review: false,
     };
     write_message(&mut requests, &hello).await.unwrap();
     let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();

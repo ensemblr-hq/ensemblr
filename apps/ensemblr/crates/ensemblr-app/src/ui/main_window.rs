@@ -45,7 +45,6 @@ use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use crate::app::window::place_known;
 use crate::command::agent::handlers as agent_handlers;
 use crate::command::chat::handlers as chat_handlers;
-use crate::command::cutover::handlers as cutover_handlers;
 use crate::command::environments::handlers as environment_handlers;
 use crate::command::integrations::handlers as integrations_handlers;
 use crate::command::{
@@ -196,11 +195,6 @@ impl MainWindow {
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.keep_bounds(window, cx)),
             cx.on_focus_lost(window, Self::restore_focus),
-            cx.on_focus_in(&focus, window, |this, _, cx| {
-                if this.app.read(cx).cutover_needs_frame() {
-                    cx.notify();
-                }
-            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 this.app
@@ -364,23 +358,18 @@ impl MainWindow {
             })
     }
 
-    /// Restores focus to the review or Main when a control disappears from `window`.
+    /// Restores focus to Main when a control disappears from `window`, unless a
+    /// dialog is up.
     fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if super::cutover::dialog_open(window, cx) {
+        if dialog_open(window, cx) {
             return;
         }
-        self.cutover_focus(cx)
-            .unwrap_or_else(|| self.focus.clone())
-            .focus(window, cx);
+        self.focus.focus(window, cx);
     }
 
-    /// Cycles focus forward or backward in `window`, keeping it in a visible review.
+    /// Cycles focus forward or backward in `window`.
     /// The Main regions restore their last focused control when it is still present.
     fn cycle(&mut self, forward: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.app.read(cx).view() == View::Cutover {
-            self.restore_focus(window, cx);
-            return;
-        }
         let shown = self.shown(window, cx);
         let here = shown
             .iter()
@@ -580,17 +569,9 @@ impl MainWindow {
     }
 }
 
-impl MainWindow {
-    /// Gives the app a chance to present an offer after this Main window draws.
-    fn check_cutover(&self, window: &Window, cx: &gpui::App) {
-        if self.app.read(cx).cutover_needs_frame() {
-            let app = self.app.clone();
-            window.on_next_frame(move |window, cx| {
-                let dialog_open = super::cutover::dialog_open(window, cx);
-                crate::state::cutover::main_ready(&app, dialog_open, cx);
-            });
-        }
-    }
+/// Whether `window` has a dialog up.
+fn dialog_open(window: &mut Window, cx: &mut gpui::App) -> bool {
+    window.root::<gpui::base::Root>().flatten().is_some() && window.has_active_dialog(cx)
 }
 
 impl Render for MainWindow {
@@ -602,7 +583,6 @@ impl Render for MainWindow {
         if self.follows_window {
             self.chrome = Chrome::of(window);
         }
-        self.check_cutover(window, cx);
         let (regions, workspace) = self.regions(window, cx);
         self.size_right_panel(regions.right_panel, cx);
         let ctx = Ctx::of(self.app.read(cx), self.layout.read(cx).saved(), true, cx);
@@ -618,7 +598,6 @@ impl Render for MainWindow {
         let root = dock::attach(root, &ctx, &self.dock, &self.chat);
         let root = agent_handlers::attach(root, &ctx, &self.app, &self.chat);
         let root = integrations_handlers::attach(root, &ctx, &self.app);
-        let root = cutover_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::updates::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::fixes::attach(root, &ctx);

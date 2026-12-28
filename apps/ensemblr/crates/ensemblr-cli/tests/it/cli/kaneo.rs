@@ -143,7 +143,6 @@ pub(super) async fn sequence(listener: UnixListener, responses: Vec<Outcome>) ->
         &HelloReply::Welcome {
             protocol: PROTOCOL_VERSION,
             daemon: "test".into(),
-            cutover_review_pending: false,
         },
     )
     .await

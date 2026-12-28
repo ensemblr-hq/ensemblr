@@ -51,7 +51,7 @@ const RETRY: Duration = Duration::from_millis(150);
 pub(crate) struct Service {
     path: PathBuf,
     now: Mutex<Now>,
-    /// Held across a patch and while cutover reads the legacy input.
+    /// Held across a patch.
     pub(crate) writing: tokio::sync::Mutex<()>,
 }
 
@@ -206,14 +206,9 @@ pub(crate) async fn patch(
     let service = &shared.settings.config;
     let _writing = service.writing.lock().await;
     let path = service.path.clone();
-    let writing = Arc::clone(shared);
-    let written = tokio::task::spawn_blocking(move || {
-        write::patch(&path, &changes, |before| {
-            crate::cutover::preserve_config(&writing.config, before)
-        })
-    })
-    .await
-    .map_err(|_| Failure::Internal)??;
+    let written = tokio::task::spawn_blocking(move || write::patch(&path, &changes))
+        .await
+        .map_err(|_| Failure::Internal)??;
     match written {
         Some(_) => {
             let shared = Arc::clone(shared);

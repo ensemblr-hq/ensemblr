@@ -50,7 +50,7 @@ use ensemblr_host::replace::write_replacing;
 
 pub use config::{session_directory, session_file};
 pub use pi::{OLDEST_SUPPORTED, Pi, TESTED_VERSIONS};
-pub use placement::{DiscoveredSession, find_session_file, session_file_name, sessions_by_cwd};
+pub use placement::{find_session_file, session_file_name};
 pub use session::{PiBackend, PiSession, session_not_found};
 
 /// Concierge's Pi extension, which a session loads with `-e`: it makes Pi

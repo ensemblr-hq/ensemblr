@@ -5,91 +5,17 @@
 //! These read the file system without an async runtime, for the daemons'
 //! blocking file passes.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use ensemblr_base::SessionId;
-use ensemblr_harness::{
-    DiscoveryBudget, DiscoveryError, DiscoveryItem, bounded_directories, first_json_record,
-    index_directory, sort_newest_first,
-};
+use ensemblr_harness::first_json_record;
 
 /// How much of a session file's start is read for its header.
 const HEADER_LIMIT: u64 = 64 * 1024;
 
 /// What a session file is named after when its header has no time.
 const EPOCH: &str = "1970-01-01T00:00:00.000Z";
-
-/// One resumable Pi session for a working directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiscoveredSession {
-    /// Pi's session id, recorded in the session header and file name.
-    pub id: SessionId,
-    /// The session file. It is always a regular file, never a link.
-    pub path: PathBuf,
-    /// The file's modification time, for newest-first presentation.
-    pub modified: SystemTime,
-}
-
-impl DiscoveryItem for DiscoveredSession {
-    fn id(&self) -> SessionId {
-        self.id
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn modified(&self) -> SystemTime {
-        self.modified
-    }
-}
-
-/// Indexes every Pi session under `pi_home`, Pi's home folder, by its
-/// canonical recorded CWD in one store walk bounded by `budget`.
-///
-/// # Errors
-///
-/// [`DiscoveryError`] when a directory cannot be read or the aggregate limits
-/// are exceeded.
-pub fn sessions_by_cwd(
-    pi_home: &Path,
-    budget: &mut DiscoveryBudget,
-) -> Result<BTreeMap<PathBuf, Vec<DiscoveredSession>>, DiscoveryError> {
-    let mut indexed = BTreeMap::<PathBuf, Vec<DiscoveredSession>>::new();
-    for directory in bounded_directories(&pi_home.join("sessions"), budget)? {
-        index_directory(&directory, budget, &mut indexed, |path, modified| {
-            let (id, recorded) = session_header(&path)?;
-            file_names_session(&path, id)
-                .then_some((recorded, DiscoveredSession { id, path, modified }))
-        })?;
-    }
-    for found in indexed.values_mut() {
-        sort_newest_first(found);
-    }
-    Ok(indexed)
-}
-
-fn session_header(path: &Path) -> Option<(SessionId, PathBuf)> {
-    let header = first_record(path)?;
-    if header.get("type")?.as_str()? != "session" {
-        return None;
-    }
-    let id = header.get("id")?.as_str()?.parse().ok()?;
-    let cwd = Path::new(header.get("cwd")?.as_str()?);
-    if !cwd.is_absolute() {
-        return None;
-    }
-    let cwd = fs::canonicalize(cwd).ok()?;
-    Some((id, cwd))
-}
-
-fn file_names_session(path: &Path, id: SessionId) -> bool {
-    path.file_name()
-        .is_some_and(|name| name.to_string_lossy().ends_with(&format!("_{id}.jsonl")))
-}
 
 fn first_record(path: &Path) -> Option<serde_json::Value> {
     first_json_record(path, HEADER_LIMIT)
@@ -143,9 +69,7 @@ mod tests {
 
     use ensemblr_base::SessionId;
 
-    use ensemblr_harness::discover_for_cwd;
-
-    use super::{find_session_file, session_file_name, sessions_by_cwd};
+    use super::{find_session_file, session_file_name};
     use crate::session_directory;
 
     const ID: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
@@ -195,54 +119,5 @@ mod tests {
 
         assert_eq!(find_session_file(&directory, session), Some(newer));
         assert_eq!(find_session_file(&home.path().join("none"), session), None);
-    }
-
-    #[test]
-    fn sessions_match_their_bounded_header_and_never_follow_links() {
-        let home = tempfile::tempdir().unwrap();
-        let cwd = home.path().join("work");
-        let elsewhere = home.path().join("elsewhere");
-        fs::create_dir(&cwd).unwrap();
-        fs::create_dir(&elsewhere).unwrap();
-        let sessions = home.path().join("pi/sessions");
-        let here_directory = sessions.join(format!("concierge-{ID}"));
-        fs::create_dir_all(&here_directory).unwrap();
-        let here = here_directory.join(format!("2026-10-27T01-00-00-000Z_{ID}.jsonl"));
-        fs::write(&here, header(&cwd, ID)).unwrap();
-        let other_id = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f";
-        let other_directory = sessions.join(format!("concierge-{other_id}"));
-        fs::create_dir(&other_directory).unwrap();
-        fs::write(
-            other_directory.join(format!("2026-10-27T02-00-00-000Z_{other_id}.jsonl")),
-            header(&elsewhere, other_id),
-        )
-        .unwrap();
-        fs::write(here_directory.join("malformed.jsonl"), "not json\n").unwrap();
-        symlink(
-            &here,
-            here_directory
-                .join("2026-10-27T03-00-00-000Z_0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70.jsonl"),
-        )
-        .unwrap();
-
-        let found = discover_for_cwd(&cwd, |budget| {
-            sessions_by_cwd(&home.path().join("pi"), budget)
-        })
-        .unwrap();
-
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].id.to_string(), ID);
-        assert_eq!(found[0].path, here);
-    }
-
-    fn header(cwd: &std::path::Path, id: &str) -> String {
-        serde_json::json!({
-            "type": "session",
-            "id": id,
-            "timestamp": "2026-10-27T01:00:00.000Z",
-            "cwd": cwd,
-        })
-        .to_string()
-            + "\n"
     }
 }

@@ -18,7 +18,6 @@ const DIRECTORY: &str = ".linear";
 const FILE: &str = "coding-tools.json";
 const ENTRY: &str = "openIssue";
 const CLI_ARGS: &[&str] = &["linear", "open"];
-const LEGACY_APPIMAGE_ARGS: &[&str] = &["--appimage-extract-and-run", "cli", "linear", "open"];
 const APPIMAGE_ARGS: &[&str] = &["cli", "linear", "open"];
 const ENV_PROGRAM: &str = "/usr/bin/env";
 const EXTRACT_ENV: [&str; 2] = ["APPIMAGE_EXTRACT_AND_RUN=1", "NO_CLEANUP=1"];
@@ -298,9 +297,7 @@ fn classify(entry: Option<&Value>, (executable, current_args): &ScriptCommand) -
         return LinearScriptKind::OtherEnsemblr { path: image.into() };
     }
     let path = PathBuf::from(path);
-    if has_prefix(args, LEGACY_APPIMAGE_ARGS) {
-        LinearScriptKind::OtherEnsemblr { path }
-    } else if has_prefix(args, CLI_ARGS) || has_prefix(args, APPIMAGE_ARGS) {
+    if has_prefix(args, CLI_ARGS) || has_prefix(args, APPIMAGE_ARGS) {
         if path == *executable && path != Path::new(ENV_PROGRAM) {
             LinearScriptKind::Ensemblr
         } else {

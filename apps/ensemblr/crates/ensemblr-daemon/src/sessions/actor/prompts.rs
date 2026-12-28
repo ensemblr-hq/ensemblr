@@ -614,8 +614,7 @@ impl Actor {
 
     /// Starts the next queued message, if no turn runs, the queue isn't
     /// held and no plan waits for the user, who answers it first, as a
-    /// message sent now would be refused. A legacy row gets an id before
-    /// going through the same admission and delivery as other prompts.
+    /// message sent now would be refused.
     pub(super) async fn drain(&mut self) {
         self.drain_on_update = false;
         let waiting = self
@@ -636,14 +635,6 @@ impl Actor {
             return;
         };
         let mut prompt = self.first_queued_id();
-        if prompt.is_none() {
-            if let Err(error) = followup::name_legacy(&self.out.shared, self.out.id) {
-                tracing::warn!(session = %self.out.id, %error, "couldn't name the queued prompt");
-                return;
-            }
-            self.out.publish_queue();
-            prompt = self.first_queued_id();
-        }
         while let Some(id) = prompt {
             let result = self.send_claimed(id, None, &admitted).await;
             if matches!(result, Err(Failure::UpdateInProgress)) {

@@ -40,14 +40,6 @@ failures-folder-not-found = 該資料夾不存在。
 failures-folder-not-a-folder = 該項目並非資料夾。
 failures-folder-denied = Ensemblr 無法讀取該資料夾。
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = 只有已安裝的 Ensemblr 才能執行此操作。
-failures-cutover-legacy-running = 請結束 Ensemblr 0.2，再重新檢查。
-failures-cutover-stale-plan = 核對後，Ensemblr 0.2 的檔案已變更。請在套用前重新檢查。
-failures-cutover-unsafe-source = Ensemblr 0.2 的資料夾路徑不安全。請選擇其他資料夾。
-failures-cutover-scan = Ensemblr 無法檢查 0.2 的安裝內容。請在背景服務程式記錄中查看原因。
-failures-cutover-apply = Ensemblr 未能完成新增。0.2 的檔案仍在原處。常駐程式記錄中有詳細資訊。
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Ensemblr 的背景服務程式未接受該要求。請一併更新應用程式和背景服務程式。
 failures-internal = 背景服務程式發生錯誤。請查看背景服務程式記錄。

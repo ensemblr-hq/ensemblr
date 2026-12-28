@@ -76,7 +76,6 @@ Ensemblr, Concierge, Claude, Claude Code, Codex, Pi, Linear, GitHub, Infisical, 
 | Fleet | Fleet | Kept in Latin as a feature name; «Добавить в мой Fleet». Machine in a Fleet context: «система». |
 | Machine | Система | 0.2 term for the computer Ensemblr runs on. |
 | Product / Channel | Продукт / Канал | new |
-| Cutover plan | План перехода | new |
 
 ## Concierge terms (new; 0.2 lacks them)
 

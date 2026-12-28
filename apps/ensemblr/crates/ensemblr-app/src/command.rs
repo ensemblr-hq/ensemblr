@@ -27,7 +27,6 @@ pub(crate) mod agent;
 mod availability;
 mod busy;
 pub(crate) mod chat;
-pub(crate) mod cutover;
 pub(crate) mod environments;
 pub(crate) mod failures;
 pub(crate) mod fixes;
@@ -258,8 +257,6 @@ pub(crate) enum CommandId {
     /// Phase 14's: Linear, Infisical, Secrets and the Backlog's Tracker
     /// issues (`command::integrations`).
     Integrations(integrations::IntegrationsCommand),
-    /// Phase 17's legacy Release cutover (`command::cutover`).
-    Cutover(cutover::CutoverCommand),
     /// Installs the update ready on this Machine.
     RestartToUpdate,
     /// Checks this Machine's update feed now.
@@ -751,7 +748,6 @@ const TABLES: &[&[Command]] = &[
     chat::COMMANDS,
     agent::COMMANDS,
     integrations::COMMANDS,
-    cutover::COMMANDS,
     environments::COMMANDS,
     fixes::COMMANDS,
     worktrees::COMMANDS,
@@ -917,7 +913,6 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::ChatTab(id) => chat::availability(id, ctx),
         CommandId::Agent(id) => agent::availability(id, ctx),
         CommandId::Integrations(id) => integrations::availability(id, ctx),
-        CommandId::Cutover(id) => cutover::availability(id, ctx),
         CommandId::RestartToUpdate => updates::availability(ctx),
         CommandId::CheckForUpdates => updates::check_availability(ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
@@ -943,7 +938,6 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::ChatTab(id) => chat::action(id),
         CommandId::Agent(id) => agent::action(id),
         CommandId::Integrations(id) => integrations::action(id),
-        CommandId::Cutover(id) => cutover::action(id),
         CommandId::RestartToUpdate => Box::new(updates::RestartToUpdate),
         CommandId::CheckForUpdates => Box::new(updates::CheckForUpdates),
         CommandId::Environment(id) => environments::action(id),

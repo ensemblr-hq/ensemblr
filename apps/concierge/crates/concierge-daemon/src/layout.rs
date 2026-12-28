@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! concierge.db             the history (ADR 0007)
-//! account.json             the Account this Machine is signed in to, and its token (ADR 0065)
+//! accounts.json            the Accounts this Machine is signed in to, and their tokens (ADR 0097)
 //! projects/<project-id>/   a Project's directory; its CLAUDE.md is the Instructions
 //! memory/<project-id>/     a Project's Memory, which every Harness reads and adds to (ADR 0090)
 //! skills/                  the enabled Concierge Skills, as every Harness loads them (ADR 0090)
@@ -32,9 +32,6 @@ use tokio::fs::{DirBuilder, OpenOptions};
 
 /// The history database's file name.
 const DATABASE: &str = "concierge.db";
-
-/// The signed-in Account's file name.
-const ACCOUNT: &str = "account.json";
 
 /// Every Account this Machine is signed in to, with its tokens (ADR 0097).
 const ACCOUNTS: &str = "accounts.json";
@@ -193,12 +190,6 @@ impl Layout {
         self.data.join(DATABASE)
     }
 
-    /// The one Account a daemon from before several Accounts kept, with
-    /// its token; the daemon makes it the first of [`Layout::accounts`].
-    pub(crate) fn account(&self) -> PathBuf {
-        self.data.join(ACCOUNT)
-    }
-
     /// Every Account this Machine is signed in to, with its tokens.
     pub(crate) fn accounts(&self) -> PathBuf {
         self.data.join(ACCOUNTS)
@@ -224,7 +215,6 @@ impl Layout {
             .iter()
             .any(|directory| path.starts_with(directory))
             || file_starts_with(&self.data, DATABASE)
-            || file_starts_with(&self.data, ACCOUNT)
             || file_starts_with(&self.data, ACCOUNTS)
             || file_starts_with(&self.home, CLAUDE_STATE)
             || (cfg!(target_os = "macos") && path.parent() == Some(self.data.as_path()))

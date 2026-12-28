@@ -99,13 +99,13 @@ fn write_scripts(root: &mut Table, scripts: &Scripts, modelled: &[String]) {
     }
 }
 
-/// `scripts.run`: kept as the legacy string while it still says the same
+/// `scripts.run`: kept as a single string while it still says the same
 /// thing, otherwise one table per script. Only tables named in `modelled`
 /// (what the reader saw before) are removed when `run` no longer has them.
 fn write_run(scripts: &mut dyn TableLike, run: &[RunScript], modelled: &[String]) {
-    let legacy = scripts.get("run").is_some_and(Item::is_str);
+    let single = scripts.get("run").is_some_and(Item::is_str);
     if let [only] = run
-        && legacy
+        && single
         && only.name == "run"
         && only.icon == RunIcon::Play
         && only.available_in.is_none()

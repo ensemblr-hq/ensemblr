@@ -40,14 +40,6 @@ failures-folder-not-found = La cartella non esiste.
 failures-folder-not-a-folder = Il percorso non è una cartella.
 failures-folder-denied = Ensemblr non può leggere questa cartella.
 
-# Why the one-time move from Ensemblr 0.2 was refused.
-failures-cutover-wrong-channel = Solo una copia installata di Ensemblr può farlo.
-failures-cutover-legacy-running = Chiudi Ensemblr 0.2 e ripeti il controllo.
-failures-cutover-stale-plan = I file di Ensemblr 0.2 sono cambiati dopo la revisione. Controllali di nuovo prima di applicare il piano.
-failures-cutover-unsafe-source = Il percorso della cartella di Ensemblr 0.2 non è sicuro. Scegli un’altra cartella.
-failures-cutover-scan = Ensemblr non ha potuto verificare l’installazione 0.2. Trovi il motivo nel log del demone.
-failures-cutover-apply = Ensemblr non ha potuto completare l’aggiunta. I file della versione 0.2 restano al loro posto. Per i dettagli, consulta il registro del demone.
-
 # Toast: a request the daemon couldn't take.
 failures-request-invalid = Il demone non ha accettato la richiesta. Aggiorna insieme app e demone.
 failures-internal = Si è verificato un errore nel demone. Trovi i dettagli nel log.

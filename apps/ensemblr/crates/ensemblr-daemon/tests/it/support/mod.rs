@@ -37,7 +37,6 @@ use tokio::time::timeout;
 // lines. B the Sessions' (a daemon on the fake, its journal), C the
 // timeline's and the feeds'.
 pub(crate) mod control;
-pub(crate) mod cutover;
 pub(crate) mod fleet;
 pub(crate) mod gitlab;
 pub(crate) mod gitlab_review;
@@ -343,7 +342,6 @@ impl Fixture {
                 .collect(),
             harnesses: false,
             checkpoint_limit: PATIENCE,
-            cutover_git_limit: PATIENCE,
             ..Config::new(self.places.clone()).without_file_watching()
         }
     }

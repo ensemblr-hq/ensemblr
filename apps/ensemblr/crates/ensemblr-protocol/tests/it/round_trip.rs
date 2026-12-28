@@ -39,21 +39,19 @@ use ensemblr_core::{
 };
 use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ChatTabRequest,
-    ChatTabResponse, ClientFrame, ContextUsage, CutoverFailure, CutoverRequest, CutoverResponse,
-    DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForgeInfo,
-    ForkedBecause, GhCommand, GitCommand, GlabCommand, HarnessInfo, IndexState, IssueInfo,
-    KeptBecause, LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice,
-    Outcome, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo, PullRequestState,
-    QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request,
-    RequestId, Response, ResumeProblem, ReviewFailure, ReviewResponse, ReviewUpdate, SavedSummary,
-    ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
-    SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
+    ChatTabResponse, ClientFrame, ContextUsage, DaemonMetrics, DaemonStatus, Failure, FileChange,
+    FileMatch, FileStatus, ForgeInfo, ForkedBecause, GhCommand, GitCommand, GlabCommand,
+    HarnessInfo, IndexState, IssueInfo, KeptBecause, LineCounts, LiveBlock, LiveKind,
+    McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion,
+    ProjectInfo, PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage,
+    Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem,
+    ReviewFailure, ReviewResponse, ReviewUpdate, SavedSummary, ServerFrame, SessionChange,
+    SessionDetail, SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo,
+    SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState, WorkState, WorkspaceDetail,
+    WorkspaceSummary, WorktreeSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-
-use super::cutover::plan as cutover_plan;
 
 fn project() -> ProjectId {
     "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e".parse().unwrap()

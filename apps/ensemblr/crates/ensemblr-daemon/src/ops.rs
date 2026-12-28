@@ -71,7 +71,6 @@ async fn route(shared: &Arc<Shared>, request: Request) -> Result<Response, Failu
         | Request::LogTail { .. }
         | Request::Dictation(_)
         | Request::Updates(_)
-        | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
         | Request::ListPullRequests { .. }
@@ -249,7 +248,6 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
             Box::pin(crate::integrations::handle(shared, request)).await
         }
         Request::Updates(request) => crate::updates::answer(shared, request, None).await,
-        Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Media(request) => crate::media::handle(shared, request).await,
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
@@ -293,7 +291,6 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
 /// before any Session can start a turn, which may be the one that takes one.
 pub(crate) fn started(shared: &Arc<Shared>) {
     crate::leftovers::sweep(shared);
-    workspaces::repair_at_start(shared);
     crate::control::notifications::restore(shared);
     projects::publish_all(shared);
     workspaces::publish_all(shared);

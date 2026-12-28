@@ -52,7 +52,7 @@ impl Machine {
 
     /// Connects as a client of this machine does.
     async fn connect(&self) -> Result<crate::Client, ClientError> {
-        super::connect_local(&self.places, "test", &self.daemon, false, Some(&self.unit)).await
+        super::connect_local(&self.places, "test", &self.daemon, Some(&self.unit)).await
     }
 
     /// Returns once `systemctl` was asked to start the unit; fails the
@@ -82,7 +82,6 @@ impl Machine {
             let welcome = HelloReply::Welcome {
                 protocol: hello.protocol,
                 daemon: "the unit's".to_owned(),
-                cutover_review_pending: false,
             };
             write_message(&mut stream, &welcome).await.unwrap();
             streams.push(stream);
