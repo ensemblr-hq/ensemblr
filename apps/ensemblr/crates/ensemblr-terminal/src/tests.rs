@@ -656,9 +656,12 @@ fn submission_shell() -> (tempfile::TempDir, crate::Terminal) {
     (top, terminal)
 }
 
-/// Waits for the terminal's `ready` event, failing within twenty seconds.
+/// How long a test waits for a shell's event before it counts as hung.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Waits for the terminal's `ready` event, failing after [`PATIENCE`].
 fn submission_event(ready: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + PATIENCE;
     while !ready() {
         assert!(Instant::now() < deadline, "terminal event did not arrive");
         std::thread::yield_now();
@@ -706,7 +709,7 @@ fn a_job_submission_gets_its_grace_at_handoff_even_before_the_poller() {
         "the grace must not restart on every observation"
     );
     terminal.stop(crate::StopHow::Hangup);
-    assert!(terminal.wait(Duration::from_secs(20)));
+    assert!(terminal.wait(PATIENCE));
 }
 
 /// A line submitted to the shell itself still expires on its own deadline.
@@ -725,5 +728,5 @@ fn a_shell_submission_still_uses_its_original_grace() {
     assert!(!terminal.has_foreground_job());
     assert!(!terminal.has_restart_work());
     terminal.stop(crate::StopHow::Hangup);
-    assert!(terminal.wait(Duration::from_secs(20)));
+    assert!(terminal.wait(PATIENCE));
 }
