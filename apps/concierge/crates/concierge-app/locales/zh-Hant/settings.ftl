@@ -13,9 +13,6 @@ settings-m-defaults-off-one = 「{ $level }」不允許使用 { $name }，因此
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = 「{ $level }」不允許使用 { $names }，因此已關閉。
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } 和 { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = 要讓所有新任務使用「完整存取」嗎？
 

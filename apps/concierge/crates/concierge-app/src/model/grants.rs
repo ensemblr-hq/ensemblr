@@ -277,8 +277,9 @@ pub(crate) fn grants_label(on: &[Grant]) -> String {
     }
 }
 
-/// The names of `grants` as one list: "Browser control and Computer use".
-fn names(grants: &[Grant]) -> String {
+/// The names of `grants` in the language on screen, as one list: "Browser
+/// control and Computer use". Empty for none.
+pub(crate) fn names(grants: &[Grant]) -> String {
     match grants {
         [] => String::new(),
         [one] => ensemblr_ui::labels::grant(*one).to_owned(),

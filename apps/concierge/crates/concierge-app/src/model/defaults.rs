@@ -12,7 +12,7 @@ use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use ensemblr_lang::Msg;
 
 use crate::model::approval::{NEVER_ASK_DETAIL, USE_NEVER_ASK, ask_before};
-use crate::model::grants::{LEVELS, describe_level, widens_approval};
+use crate::model::grants::{LEVELS, describe_level, names, widens_approval};
 use crate::words::{msg, tr, tr_with};
 
 pub(crate) mod models;
@@ -101,41 +101,16 @@ pub(crate) fn switched_off(from: &NewTaskDefaults, to: &NewTaskDefaults) -> Vec<
         .collect()
 }
 
-/// What switching `grants` off says: "Browser control is now off: Sandboxed
-/// doesn't permit it."
+/// What switching `grants` off at `level` says: "Browser control is now off:
+/// Sandboxed doesn't permit it." `None` when `grants` is empty.
 pub(crate) fn switched_off_note(grants: &[Grant], level: AccessLevel) -> Option<String> {
-    let names: Vec<String> = grants.iter().map(ToString::to_string).collect();
-    match names.as_slice() {
+    let level = ensemblr_ui::labels::access_level(level);
+    let args = |key: &'static str| [(key, names(grants).into()), ("level", level.into())];
+    match grants {
         [] => None,
-        [one] => Some(tr_with(
-            "settings-m-defaults-off-one",
-            &[
-                ("name", one.as_str().into()),
-                ("level", ensemblr_ui::labels::access_level(level).into()),
-            ],
-        )),
-        many => Some(tr_with(
-            "settings-m-defaults-off-many",
-            &[
-                ("names", and_list(many).into()),
-                ("level", ensemblr_ui::labels::access_level(level).into()),
-            ],
-        )),
+        [_] => Some(tr_with("settings-m-defaults-off-one", &args("name"))),
+        _ => Some(tr_with("settings-m-defaults-off-many", &args("names"))),
     }
-}
-
-/// `names` as one phrase: each joined to the next with "and".
-fn and_list(names: &[String]) -> String {
-    names
-        .iter()
-        .cloned()
-        .reduce(|joined, next| {
-            tr_with(
-                "settings-m-defaults-and",
-                &[("first", joined.into()), ("second", next.into())],
-            )
-        })
-        .unwrap_or_default()
 }
 
 /// The question a widening change asks before it is saved.
@@ -231,15 +206,14 @@ pub(crate) fn level_rows(defaults: &NewTaskDefaults, no_sandbox: Option<&str>) -
                 || {
                     let off =
                         switched_off(defaults, &apply(defaults, DefaultsChange::Access(level)));
-                    let names: Vec<String> = off.iter().map(ToString::to_string).collect();
-                    if names.is_empty() {
+                    if off.is_empty() {
                         describe_level(level).to_owned()
                     } else {
                         tr_with(
                             "settings-m-defaults-level-switches-off",
                             &[
                                 ("note", describe_level(level).into()),
-                                ("names", and_list(&names).into()),
+                                ("names", names(&off).into()),
                             ],
                         )
                     }
@@ -301,6 +275,21 @@ mod tests {
             switched_off_note(&switched_off(&from, &to), to.access).as_deref(),
             Some("Computer use is now off: Folder access doesn't permit it.")
         );
+    }
+
+    #[test]
+    fn a_switched_off_grant_is_named_in_the_language_on_screen() {
+        let _language = ensemblr_lang::serial();
+        ensemblr_lang::set(ensemblr_lang::Language::Spanish);
+        let from = defaults(AccessLevel::FullAccess, vec![Grant::BrowserControl]);
+
+        let row = level_rows(&from, None).remove(0).note;
+        let told = switched_off_note(&[Grant::BrowserControl], AccessLevel::Sandboxed);
+
+        for said in [row, told.unwrap()] {
+            assert!(said.contains("Control del navegador"), "{said}");
+            assert!(!said.contains("Browser control"), "{said}");
+        }
     }
 
     #[test]
