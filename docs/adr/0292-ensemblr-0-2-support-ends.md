@@ -12,7 +12,7 @@ Gone:
 
 - The cutover: the daemon's scan and apply, `ensemblr cutover`, the review screen, its palette and menu command and its protocol messages. `PROTOCOL_VERSION` goes to 97. The daemon no longer copies `config.json` to `electron-config.json`.
 - The hand-off in packaging: the ShipIt relaunch helper, the desktop executable passing an `ensemblr` invocation on to `ensemblr-cli`, and the package priority over 0.2 in `nix/ensemblr.nix`.
-- The readers of old forms that no release wrote: queued messages without a prompt id, question replies without a request id, translated state labels in the Issues layout, a Linear script with the old AppImage arguments, and Concierge's move from `account.json`.
+- The readers of old forms that no release wrote: queued messages without a prompt id, question replies without a request id, English state labels in the Issues layout, a Linear script with the old AppImage arguments, and Concierge's move from `account.json`.
 - The repair at startup of hyphenated and branch-derived Workspace names (ADR 0226), which only 0.3.0 wrote.
 
 **The one thing kept is the record of an adopted root.** A root that came through the cutover holds content of its own. The cutover wrote `cutover-applied` in the data directory, naming that root, and the setup wizard's root check still reads it: the named root passes, any other root with unmanaged content is refused, and a missing or unreadable file counts as not adopted.
@@ -29,6 +29,6 @@ The update feed's format and the 23 asset names stay, since the 0.3 apps read th
 ## Consequences
 
 - A 0.2 install that still updates itself gets this build with no migration. On macOS it doesn't open again by itself.
-- On macOS, `Contents/MacOS/ensemblr` now starts the app, because the default volume ignores case. A symlink or a saved Linear script that used it has to point at `ensemblr-cli`. v0.3.1 put the command-line tool at that path, and the notes of v0.3.2 said the path would keep working.
+- On macOS, `Contents/MacOS/ensemblr` now starts the app, because the default volume ignores case. A symlink or a saved Linear script that used it has to point at `ensemblr-cli`. v0.3.0 and v0.3.1 put the command-line tool at that path, and the notes of v0.3.2 said the path would keep working.
 - Someone who updates from 0.3.0 straight to this build keeps the hyphenated Workspace names it wrote.
 - Files the cutover left in the data directory stay where they are.

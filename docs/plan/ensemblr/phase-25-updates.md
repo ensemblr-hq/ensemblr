@@ -1,5 +1,7 @@
 # Phase 25: The apps update themselves, and Ensemblr 0.2 updates into Ensemblr
 
+> The cutover review ended on 2026-12-28 (ADR 0292). What this file says of it is history.
+
 - Linear: [TSC-407](https://linear.app/theswisscheese/issue/TSC-407)
 - Milestone: M7 Release
 - Depends on: [phase 17](phase-17-linux-packaging-and-cutover.md) and [phase 18](phase-18-macos.md)
@@ -11,7 +13,7 @@
 
 Neither app updates itself. DMG users download each release by hand, and the Bridge refuses to connect a Concierge and an Ensemblr of different versions until they do. Ensemblr 0.2, the Electron app, is still installed: its last release, 0.2.6, was downloaded 79 times, 29 for Apple silicon, 22 for Intel Macs and 28 as an AppImage. Its updater reads this repository's releases, and it will install the Rust Ensemblr only if the new bundle has 0.2's bundle id and team.
 
-After this phase, both apps update themselves on macOS and Linux, and one click on Restart usually updates both. Ensemblr 0.2 on a Mac or in an AppImage updates into the Rust Ensemblr with one click on Restart, and lands in the cutover review.
+After this phase, both apps update themselves on macOS and Linux, and one click on Restart usually updates both. Ensemblr 0.2 on a Mac or in an AppImage updates into the Rust Ensemblr with one click on Restart. It no longer lands in the cutover review, which is gone (ADR 0292).
 
 ## Decisions
 
