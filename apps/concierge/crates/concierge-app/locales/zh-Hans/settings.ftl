@@ -775,11 +775,17 @@ settings-hotkeys-change-in-desktop = 请在桌面的键盘设置中更改。
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = 其他应用已在使用此快捷键。仍可通过菜单栏图标打开快捷面板。
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = 其他应用已在使用此快捷键。
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = 全局快捷键
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = 这些快捷键由桌面环境管理。Concierge 运行时，可在任何应用中使用。
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = 这些快捷键由 Concierge 设置。Concierge 运行时，可在任何应用中使用。
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = 发送消息快捷键

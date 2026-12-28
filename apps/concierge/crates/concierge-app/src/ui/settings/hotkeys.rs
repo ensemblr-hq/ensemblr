@@ -1,4 +1,4 @@
-//! The Hotkeys pane of Settings: the global shortcuts the desktop owns, the
+//! The Hotkeys pane of Settings: the global shortcuts, the
 //! key that sends from a composer, and the in-app shortcuts with a recorder
 //! to rebind each (ADR 0040).
 //!
@@ -23,6 +23,7 @@ use gpui_component::{
 };
 
 use super::parts::{caps_of_trigger, group, key_caps, note, row, section};
+use crate::command::UiCommand;
 use crate::hotkey::{OFF_SWITCH, SHORTCUTS, Shortcut};
 use crate::model::shortcuts::{Command, KeyStyle, Keys, Modifiers, SendKey, Shortcuts};
 use crate::model::status::Hotkey;
@@ -51,8 +52,39 @@ const NOT_SET: Msg = msg("settings-hotkeys-not-set");
 /// What a global shortcut says when its keys change only in the desktop.
 const CHANGE_IN_DESKTOP: Msg = msg("settings-hotkeys-change-in-desktop");
 
-/// What a global shortcut says on macOS when it couldn't be registered.
+/// What the Quick panel's shortcut says on macOS when it couldn't be
+/// registered.
 const KEYS_TAKEN: Msg = msg("settings-hotkeys-keys-taken");
+
+/// The same for a shortcut other than the Quick panel's, which the menu-bar
+/// icon doesn't open.
+const KEYS_TAKEN_OTHER: Msg = msg("settings-hotkeys-keys-taken-other");
+
+/// The line under the heading of the global shortcuts, on a Mac when `mac`.
+const fn global_line(mac: bool) -> Msg {
+    if mac {
+        msg("settings-hotkeys-global-line-mac")
+    } else {
+        msg("settings-hotkeys-global-line")
+    }
+}
+
+/// What the row of `shortcut` says when another app holds its keys, which
+/// only macOS tells apart, so `None` unless `mac`.
+fn taken_note(mac: bool, hotkey: &Hotkey, shortcut: &Shortcut) -> Option<Msg> {
+    let taken = match hotkey {
+        Hotkey::Unavailable { .. } => true,
+        Hotkey::Bound { .. } => hotkey.trigger(shortcut.id).is_none_or(str::is_empty),
+        Hotkey::Starting | Hotkey::Off => false,
+    };
+    (mac && taken).then(|| {
+        if shortcut.command == UiCommand::ToggleQuickPanel {
+            KEYS_TAKEN
+        } else {
+            KEYS_TAKEN_OTHER
+        }
+    })
+}
 
 /// The Hotkeys pane.
 pub(crate) struct HotkeysPane {
@@ -218,7 +250,7 @@ impl HotkeysPane {
             .collect();
         section(
             msg("settings-hotkeys-global-title").get(),
-            Some(msg("settings-hotkeys-global-line").get()),
+            Some(global_line(shortcuts::key_style(cx) == KeyStyle::Mac).get()),
             group(rows, cx),
             cx,
         )
@@ -381,7 +413,7 @@ impl HotkeysPane {
 /// bind it by hand. Once the desktop's settings for them failed to open,
 /// `failure` says why and the row says to change them there instead. On macOS
 /// the app registers the keys itself, so there are no desktop settings to
-/// send the user to. `index` numbers the row's button and `cx` reads the
+/// send the user to, and a shortcut without keys says another app has them. `index` numbers the row's button and `cx` reads the
 /// theme.
 fn global_row(
     index: usize,
@@ -433,15 +465,16 @@ fn global_row(
                         .child(note(CHANGE_IN_DESKTOP, cx))
                         .into_any_element(),
                 ),
-                None => {
-                    (!configurable && !mac).then(|| note(CHANGE_IN_DESKTOP, cx).into_any_element())
+                None if mac => {
+                    taken_note(mac, hotkey, shortcut).map(|line| note(line, cx).into_any_element())
                 }
+                None => (!configurable).then(|| note(CHANGE_IN_DESKTOP, cx).into_any_element()),
             };
             (control, below)
         }
         Hotkey::Unavailable { .. } if mac => (
             muted(NOT_SET, cx).into_any_element(),
-            Some(note(KEYS_TAKEN, cx).into_any_element()),
+            taken_note(mac, hotkey, shortcut).map(|line| note(line, cx).into_any_element()),
         ),
         Hotkey::Unavailable { .. } => (
             muted(NOT_SET, cx).into_any_element(),

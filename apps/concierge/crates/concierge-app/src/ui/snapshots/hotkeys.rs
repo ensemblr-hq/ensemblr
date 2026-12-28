@@ -2,7 +2,7 @@
 //! it: once with the global shortcut bound, two in-app shortcuts on one
 //! keystroke and the recorder waiting, once on a desktop without the
 //! shortcuts portal, sending with Ctrl+Enter, and once on a Mac where
-//! another app holds the global keys.
+//! another app holds the global keys, or one of them.
 
 use std::path::Path;
 
@@ -32,6 +32,8 @@ enum Scene {
     NoPortal,
     /// A Mac where another app holds both global shortcuts' keys.
     TakenMac,
+    /// A Mac where another app holds only the copied-text shortcut's keys.
+    OneTakenMac,
 }
 
 /// The hotkeys a desktop bound, each shortcut's id and keys, with whether it
@@ -54,7 +56,7 @@ fn height(scene: Scene) -> f32 {
     match scene {
         _ if !cfg!(target_os = "macos") => 1280.,
         Scene::Bound => 1280.,
-        Scene::BoundLinux | Scene::TakenMac => 405.,
+        Scene::BoundLinux | Scene::TakenMac | Scene::OneTakenMac => 405.,
         Scene::NoPortal => 490.,
     }
 }
@@ -83,7 +85,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         match scene {
             Scene::Bound => {}
             Scene::BoundLinux | Scene::NoPortal => cx.set_global(KeyStyle { mac: false }),
-            Scene::TakenMac => cx.set_global(KeyStyle { mac: true }),
+            Scene::TakenMac | Scene::OneTakenMac => cx.set_global(KeyStyle { mac: true }),
         }
         let hotkey = match scene {
             Scene::Bound if cfg!(target_os = "macos") => bound(
@@ -103,6 +105,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             Scene::TakenMac => Hotkey::Unavailable {
                 reason: "another app holds the keys".to_owned(),
             },
+            Scene::OneTakenMac => {
+                bound([("quick-panel", "⌃⌥Space"), ("share-selection", "")], false)
+            }
         };
         app.update(cx, |app, cx| app.set_hotkey(hotkey, cx));
         model.update(cx, |model, cx| match scene {
@@ -111,7 +116,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 model.rebind(Command::SearchTasks, Keys::ctrl("v"), cx);
             }
             Scene::NoPortal => model.set_send_key(SendKey::CtrlEnter, cx),
-            Scene::TakenMac => {}
+            Scene::TakenMac | Scene::OneTakenMac => {}
         });
         Theme::change(mode, None, cx);
         cx.refresh_windows();
@@ -144,6 +149,7 @@ pub(super) fn render_the_hotkeys_pane() {
             (Scene::BoundLinux, "settings-hotkeys-linux"),
             (Scene::NoPortal, "settings-hotkeys-no-portal"),
             (Scene::TakenMac, "settings-hotkeys-taken-mac"),
+            (Scene::OneTakenMac, "settings-hotkeys-one-taken-mac"),
         ],
         render,
     );

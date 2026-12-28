@@ -798,11 +798,17 @@ settings-hotkeys-change-in-desktop = Αλλάξτε το στις ρυθμίσε
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = Μια άλλη εφαρμογή χρησιμοποιεί ήδη αυτά τα πλήκτρα. Το Γρήγορο πάνελ εξακολουθεί να ανοίγει από το εικονίδιο της γραμμής μενού.
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = Μια άλλη εφαρμογή χρησιμοποιεί ήδη αυτά τα πλήκτρα.
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = Καθολικές συντομεύσεις
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = Αυτά τα πλήκτρα ανήκουν στην επιφάνεια εργασίας σας. Λειτουργούν από οποιαδήποτε εφαρμογή όσο εκτελείται το Concierge.
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = Το Concierge ορίζει αυτά τα πλήκτρα. Λειτουργούν από οποιαδήποτε εφαρμογή όσο εκτελείται.
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = Αποστολή μηνυμάτων με

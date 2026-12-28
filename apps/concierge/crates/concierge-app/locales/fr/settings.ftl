@@ -804,11 +804,17 @@ settings-hotkeys-change-in-desktop = Changez-le dans les réglages clavier de vo
 # Hotkeys pane, macOS: under a global shortcut that couldn't be registered.
 settings-hotkeys-keys-taken = Une autre app utilise déjà ces touches. Le panneau rapide s’ouvre toujours depuis l’icône de la barre des menus.
 
+# Hotkeys pane, macOS: under a shortcut other than the Quick panel's that couldn't be registered.
+settings-hotkeys-keys-taken-other = Une autre app utilise déjà ces touches.
+
 # Hotkeys pane, heading of the global shortcuts section.
 settings-hotkeys-global-title = Raccourcis globaux
 
 # Hotkeys pane, under the global shortcuts heading.
 settings-hotkeys-global-line = Votre environnement de bureau gère ces raccourcis. Ils fonctionnent dans toutes les apps tant que Concierge est en cours d’exécution.
+
+# Hotkeys pane, macOS: under the global shortcuts heading.
+settings-hotkeys-global-line-mac = Concierge définit ces raccourcis. Ils fonctionnent dans toutes les apps tant qu’il est en cours d’exécution.
 
 # Hotkeys pane, heading of the section that picks the key that sends a message.
 settings-hotkeys-send-title = Envoyer les messages avec
