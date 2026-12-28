@@ -54,6 +54,8 @@ therefore leaves the original installed with `rolling_back` set; the next
 start serves it and retries settlement. A crash after exchange but before
 history has the same result. Once history and marker writes work again, the
 failed version is recorded and the marker is cleared without another swap.
+The failed-exec path uses the same rule and starts the verified original even
+when rollback settlement fails.
 
 ## Considered options
 
