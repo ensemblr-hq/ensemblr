@@ -157,11 +157,22 @@ fn wheel(dy: f32, cx: &mut VisualTestContext) {
 /// Turns the wheel by `dy` as one frame of a fling: draws only if the event
 /// didn't, since a second frame with no scroll in it would end the run of
 /// scrolled frames gpui-fast moves a layer for.
+///
+/// Nothing a fling counts may hang on the wall clock, or a busy machine counts
+/// otherwise. Motion is reduced, for the bounce and the fade. The turn is a
+/// swipe with the fingers down: gpui-fast then holds hover still until they
+/// lift, where after any other turn it does so for 100 ms only, and a frame
+/// drawn later than that paints its rows again.
 fn flung(dy: f32, cx: &mut VisualTestContext) {
     let frames = |cx: &mut VisualTestContext| cx.update(|window, _| window.layout_stats().frames);
     let before = frames(cx);
     cx.update(|window, cx| {
-        window.dispatch_event(PlatformInput::Scroll(turn(dy)), cx);
+        cx.set_reduce_motion(true);
+        let swipe = ScrollEvent {
+            touch_phase: TouchPhase::Started,
+            ..turn(dy)
+        };
+        window.dispatch_event(PlatformInput::Scroll(swipe), cx);
     });
     if frames(cx) == before {
         draw(cx);

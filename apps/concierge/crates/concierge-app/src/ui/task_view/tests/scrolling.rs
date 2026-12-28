@@ -169,9 +169,12 @@ fn a_history_read_again_forgets_the_copied_mark_and_the_pointed_message(cx: &mut
 /// frames than it paints it again.
 ///
 /// Motion is reduced: the bounce and the fade run on the wall clock, which
-/// makes the counts differ from run to run. Each turn of the wheel is drawn
-/// at most once, since a second frame with no scroll in it ends the run of
-/// scrolled frames gpui-fast moves a layer for.
+/// makes the counts differ from run to run. So does the hover gpui-fast holds
+/// still for 100 ms after a wheel event, so each turn is a swipe with the
+/// fingers down, which holds it until they lift.
+///
+/// Each turn of the wheel is drawn at most once, since a second frame with no
+/// scroll in it ends the run of scrolled frames gpui-fast moves a layer for.
 #[gpui::test]
 fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestAppContext) {
     let (_view, model, cx, _kept) = task_view(cx);
@@ -190,7 +193,7 @@ fn a_fling_moves_the_rows_it_drew_rather_than_painting_them_again(cx: &mut TestA
                 PlatformInput::Scroll(ScrollEvent {
                     position: point(px(500.), px(300.)),
                     delta: ScrollDelta::Pixels(point(px(0.), px(80.))),
-                    touch_phase: TouchPhase::Moved,
+                    touch_phase: TouchPhase::Started,
                     ..Default::default()
                 }),
                 cx,

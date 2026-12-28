@@ -1094,7 +1094,10 @@ gpui-fast moves a scrolled layer only while nothing else changes:
   test window draws by itself after an event, so draw only if
   `layout_stats().frames` didn't move. Reduce motion where a bounce or a
   fade is on screen: they run on the wall clock, and the counts then
-  differ from run to run.
+  differ from run to run. Scroll with `TouchPhase::Started` too, a swipe
+  with the fingers down: after any other wheel event gpui-fast holds hover
+  still for 100 ms of the wall clock only (`hover_freeze.rs`), and a frame
+  drawn later than that paints its rows again.
 
 ## Rows wider than their pane
 
