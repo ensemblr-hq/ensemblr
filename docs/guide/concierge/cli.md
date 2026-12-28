@@ -13,26 +13,27 @@ The socket is chosen in this order:
 3. On Linux, `$XDG_RUNTIME_DIR/concierge/daemon.sock`.
 4. On macOS, `~/Library/Application Support/Concierge/daemon.sock`.
 
-A relative path in `--socket` or an environment variable is refused, and so is a missing `XDG_RUNTIME_DIR` on Linux.
+A relative path in `CONCIERGE_SOCKET` or `XDG_RUNTIME_DIR` is refused, and so is a missing `XDG_RUNTIME_DIR` on Linux when nothing else names the socket.
 
 From a checkout of the repository, run the CLI with `just concierge …`, for example `just concierge chat "hello"`. It builds and runs `concierge-cli` and passes every argument through.
 
 ## Global options
 
-`--socket` and `--account` work after any command. `--version` works on its own, as `concierge --version`.
+`--socket` works after any command. So does `--account`, except on the `account` commands that take `ACCOUNT` as an argument: `unlock`, `recovery-key`, `alias`, `default`, `sign-out` and `sign-out-machine`. `--version` works on its own, as `concierge --version`.
 
 | Flag | Meaning |
 | --- | --- |
 | `--socket PATH` | The daemon's socket. See the order above. |
 | `--account ACCOUNT` | Where a new Task, Project, Automation or Skill lives: one of this Machine's Accounts by its email address or Sync server, or `this-machine`. Without it, the Default Account (`concierge account default`). See [Accounts and Machines](machines.md). |
-| `--version` | Print the CLI's version. Use it as `concierge --version`, without a command. |
-| `--help` | Print help for the command. |
+| `--version`, `-V` | Print the CLI's version. Use it as `concierge --version`, without a command. |
+| `--help`, `-h` | Print help for the command. `concierge help COMMAND` does the same. |
 
 ## Output, input and exit codes
 
 - The answer goes to stdout. Everything else goes to stderr: Task ids, notices, prompts and errors. `concierge chat "…" > answer.md` keeps only the answer.
 - Lists and tables print to stdout.
 - A failed command prints `concierge: <message>` to stderr and exits with 1.
+- If you answer no to a confirmation (Never ask, `account sign-out` or `storage clean`), nothing changes and the command exits with 0.
 - `chat`, `attach`, `run` and `automation run-now --follow` follow a Task and set the exit code from how it ended:
 
 | Code | Meaning |
@@ -41,7 +42,7 @@ From a checkout of the repository, run the CLI with `just concierge …`, for ex
 | 1 | The turn was interrupted or failed, the Task is Failed, or the Task was deleted. |
 | 130 | You pressed Ctrl-C. The CLI only detaches: the Task keeps going in the daemon. |
 
-- Clap itself rejects a malformed command line with its usual usage error, before any of this runs.
+- A malformed command line, such as an unknown flag or two flags that exclude each other, prints a usage error and exits with 2.
 - Where a command takes a Task, you can give its whole id or the start of it. If the start matches more than one Task, the command asks for more of it. `concierge tasks --all` lists the ids.
 - A Project is named by its name (any case), its id or the start of its id. An Automation is named by its slug (`hows-it-going` for `How's it going`), its name, its id or the start of its id.
 - Every Folder path you give is made absolute from the current directory.
@@ -78,7 +79,7 @@ Never ask needs a confirmation. On a terminal the CLI prints a warning and asks 
 While the Task works, the CLI asks you about permission requests and Claude's Questions on the terminal:
 
 - A permission request prints what Claude wants to do and asks `Allow? [y/n]`. When the request can be allowed for the rest of the Task, the prompt is `Allow? [y/n/t]`, and `t` allows it for the rest of the Task.
-- Claude's Questions print as numbered questions. After the last one, the CLI asks `Send these answers? [y = send, n = start over, decline = refuse]`.
+- Claude's Questions print as numbered questions. Press Enter to skip one, or type `decline` to refuse them. After the last of several, the CLI asks `Send these answers? [y = send, n = start over, decline = refuse]`.
 - When the CLI has no terminal to ask on, it prints the request, says `Waiting for approval` or `Waiting for an answer`, and waits. Answer it in the app, or with `concierge attach` in a terminal.
 
 ### attach
@@ -106,13 +107,13 @@ Each takes one `TASK`.
 
 ### mode, access and grant
 
-These change a Task that exists. Each tells you on stderr when the change takes effect. See [Access levels and the sandbox](access.md).
+These change a Task that exists. A higher Access level or a Grant switched on waits for a running turn to end; a lower level or a Grant switched off stops the turn at once. A new Approval mode counts at once. `access` and `grant` say on stderr that the change counts from the Task's next message. `mode` prints nothing when it succeeds. See [Access levels and the sandbox](access.md).
 
 | Command | Effect |
 | --- | --- |
 | `concierge mode TASK MODE [--yes]` | Change the Approval mode. `MODE` is `ask`, `auto` or `never-ask`. Never ask asks for the same confirmation as `chat`, and `--yes` confirms it. |
 | `concierge access TASK LEVEL` | Change the Access level: `sandboxed`, `folder`, `home` or `full`. The Task's agent starts again at the new level with the next message and resumes where it left off. |
-| `concierge grant TASK GRANT STATE` | Switch a Grant on or off. `GRANT` is `browser-control` or `computer-use`. `STATE` is `on` or `off`. The change applies from the next message. |
+| `concierge grant TASK GRANT STATE` | Switch a Grant on or off. `GRANT` is `browser-control` or `computer-use`. `STATE` is `on` or `off`. |
 | `concierge grants` | Show whether each Grant can work on this machine. |
 | `concierge computer-use stop TASK` | Stop the Task's Computer use session for the rest of its turn. The next turn asks for consent again. |
 
@@ -127,7 +128,7 @@ These change a Task that exists. Each tells you on stderr when the change takes 
 | `--task TASK` | Put it in this Task's Composer. |
 | `--new` | Put it in a new Chat's Composer. Cannot be combined with `--task`. |
 
-A Share holds at most 20 files, 20 links of at most 8 KiB each and 100,000 bytes of text. Text past the limit is cut off. The command hands the Share to the app that is already running, or starts `concierge-app` with it. Set `CONCIERGE_APP` to start a different program. It prints `shared` when the running app took the Share and `opened` when it started the app. A Share on macOS is refused: sharing works with the Linux app only. See [the Linux Share guide](../../linux-share.md).
+A Share holds at most 20 files, 20 links of at most 8 KiB each and 100,000 bytes of text. Text past the limit is cut off. The command hands the Share to the app that is already running, or starts `concierge-app` with it. Set `CONCIERGE_APP` to start a different program. When it succeeds, it says on stderr where the Share went and whether it had to start the app. `concierge share` is refused on macOS. There, share from an app's Share menu instead: see [the Quick panel guide](quick-panel.md#on-macos). For Linux, see [the Linux Share guide](../../linux-share.md).
 
 The CLI also has a hidden `browser-host` command, which the browser extension starts. You do not run it yourself.
 
@@ -254,7 +255,7 @@ See [Automations](automations.md) for Triggers, Runs and Run machines.
 
 `concierge connectors [--project PROJECT | --automation AUTOMATION | --task TASK] [-v | --tools]` lists every MCP server Claude Code loads and each Codex app, as Connectors, with what Tasks may do with each: Allowed, Ask first or Off. Without a scope flag it shows the defaults for every Task. Name at most one scope. `-v` or `--tools` also lists each Connector's tools. See [Connectors](connectors.md).
 
-`concierge connectors set [SCOPE] [--others] [--unseen] NAME SETTING` changes one. `SETTING` is `allowed`, `ask` (ask first on every call, even in Auto), `off`, or `default` to follow the layer below. `NAME` is the whole name (`plugin:hm:mailspring`) or its title when only one Connector has it, in any case. `--others` takes the place of `NAME` and sets every Connector the scope does not name, so the command is `concierge connectors set --others SETTING`. `--unseen` takes a name this computer has not seen. A change for a Task stops its Claude, and its next message starts it again with the change. The scope flags work before or after `set`.
+`concierge connectors set [SCOPE] [--others] [--unseen] NAME SETTING` changes one. `SETTING` is `allowed`, `ask` (ask first on every call, even in Auto), `off`, or `default` to follow the layer below. `NAME` is the whole name (`plugin:hm:mailspring`) or its title when only one Connector has it, in any case. `--others` takes the place of `NAME` and sets every Connector the scope does not name, so the command is `concierge connectors set --others SETTING`. `--unseen` takes a name this computer has not seen. A change for a Task that only opens Connectors up waits for a running turn to end. Any other change stops its agent at once, and its next message starts it again with the change. The scope flags work before or after `set`.
 
 ### defaults
 
@@ -301,13 +302,13 @@ See [Accounts and Machines](machines.md) for what these are.
 
 | Command | Effect |
 | --- | --- |
-| `concierge account sign-in SERVER EMAIL [--recovery-key KEY] [--print-key]` | Sign this Machine in to one more Account. The server mails a code to `EMAIL`, which you type in. The code is read from stdin when it is not a terminal. `SERVER` is `https://` and its host, or `http://` for a server on this computer. `--recovery-key` is for an Account that exists already. Without it, a terminal asks for the key without showing it. Elsewhere the Machine signs in locked. `--print-key` prints a new Account's Recovery key even when the output is not a terminal. |
+| `concierge account sign-in SERVER EMAIL [--recovery-key KEY] [--print-key]` | Sign this Machine in to one more Account. The server mails a code to `EMAIL`, which you type in. The code is read from stdin when it is not a terminal. A mistyped code can be tried again on a terminal, three tries in all. `SERVER` is `https://` and its host, or `http://` for a server on this computer. `--recovery-key` is for an Account that exists already. Without it, a terminal asks for the key without showing it. Elsewhere the Machine signs in locked. A key passed as an argument shows in `ps` and stays in the shell's history, so prefer the prompt or `account unlock`. `--print-key` prints a new Account's Recovery key even when the output is not a terminal. |
 | `concierge account unlock ACCOUNT [--recovery-key KEY]` | Unlock an Account this Machine signed in to without its Recovery key. Without the flag, a terminal asks for the key, and otherwise it is read as one line from stdin. |
-| `concierge account recovery-key ACCOUNT [--print-key]` | Make a new Recovery key and show it once. It replaces the old one. |
+| `concierge account recovery-key ACCOUNT [--print-key]` | Make a new Recovery key and show it once. It replaces the old one. `--print-key` shows it even when the output is not a terminal. |
 | `concierge account alias ACCOUNT [ALIAS]` | Give an Account an Alias. Leave `ALIAS` out to take it away. |
 | `concierge account cancel` | Forget the sign-in code that is on its way. |
 | `concierge account default [ACCOUNT]` | Show the Default Account, or make `ACCOUNT` it. `ACCOUNT` is an email address or Sync server, or `this-machine`. |
-| `concierge account sign-out [--force] [--yes] ACCOUNT` | Sign this Machine out of an Account, which removes the Account's things from this Machine. `ACCOUNT` must be the full email address or the full host of its Sync server. `--force` forgets the Account here even when the server cannot be told. `--yes` skips the question. |
+| `concierge account sign-out [--force] [--yes] ACCOUNT` | Sign this Machine out of an Account, which removes the Account's things from this Machine. `ACCOUNT` must be the full email address or the full host of its Sync server. `--force` forgets the Account here even when the server cannot be told. `--yes` skips the question, and is needed when stdin is not a terminal. |
 | `concierge account sign-out-machine ACCOUNT MACHINE` | Sign another of an Account's Machines out. Its token stops working at once. `MACHINE` is its id, the start of its id or its exact name. |
 
 For the other `ACCOUNT` arguments, give an Alias, an email address, a Sync server's host, or the start of one.
