@@ -1,6 +1,6 @@
 # Phase 17: Linux packaging and cutover
 
-> The cutover ended on 2026-12-28 (ADR 0292). Kept as history.
+> The cutover ended on 2026-12-28 (ADR 0295). Kept as history.
 
 - Linear: [TSC-329](https://linear.app/theswisscheese/issue/TSC-329)
 - Milestone: M7 Release

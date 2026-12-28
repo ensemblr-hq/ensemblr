@@ -4939,7 +4939,7 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - **Why:** the issue asks for the cutover and its old forms to go; what stays still has a reader or protects a user's files.
 - **Known limits:** pre-release development data in the old forms is no longer read.
 - **How to undo:** revert the `cutover-removal` commits.
-- **ADR:** 0292, which also amends 0226.
+- **ADR:** 0295, which also amends 0226.
 
 ### 2026-12-28 · The live Pi tests' default model (PS-401)
 

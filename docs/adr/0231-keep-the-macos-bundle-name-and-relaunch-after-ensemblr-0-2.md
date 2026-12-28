@@ -1,6 +1,6 @@
 # Keep the macOS bundle name and relaunch after Ensemblr 0.2
 
-Amended by [ADR 0292](0292-ensemblr-0-2-support-ends.md): the relaunch script, cutover's recognition and the old `ensemblr` name's hand-over are gone.
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): the relaunch script, cutover's recognition and the old `ensemblr` name's hand-over are gone.
 
 Amends ADR 0193 and ADR 0220.
 

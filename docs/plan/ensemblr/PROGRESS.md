@@ -212,4 +212,4 @@ the reference both while scrolling and at the end of the conversation.
 - 2026-12-28 · PS-401 · built: the live Pi tests' default model is written once, in `ensemblr_pi::live_test_model`, for both apps. `just test-live-pi` and the full check were not run.
 - 2026-12-28 · PS-399 · built: a fling through the timeline moves the drawn rows' layer instead of painting them again. `just bench` and `just bench-soak` on the Linux desktop are still open; the full check was not run.
 - 2026-12-28 · PS-415 · built: the session, queue, update, sandbox and Plan Mode fixes (ADR 0293, 0294), and a lost reply no longer sends a message twice. The full check was not run.
-- 2026-12-28 · PS-439 · built: the cutover from Ensemblr 0.2 and its old forms are gone (ADR 0292). The update from an installed 0.3.x is checked on the release draft; the full check was not run.
+- 2026-12-28 · PS-439 · built: the cutover from Ensemblr 0.2 and its old forms are gone (ADR 0295). The update from an installed 0.3.x is checked on the release draft; the full check was not run.

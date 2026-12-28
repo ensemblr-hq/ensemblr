@@ -1,6 +1,6 @@
 # Ensemblr 0.2's files on disk keep working
 
-Amended by [ADR 0292](0292-ensemblr-0-2-support-ends.md): the files still work, the cutover and the `electron-config.json` copy are gone.
+Amended by [ADR 0295](0295-ensemblr-0-2-support-ends.md): the files still work, the cutover and the `electron-config.json` copy are gone.
 
 Partly superseded by ADR 0142. `config.json` no longer has `app.dictation.baseUrl`, `app.dictation.model` or `app.dictation.language`: a file with them loads without a diagnostic and keeps them, and nothing reads them. `app.dictation.enabled` now defaults to on. The text below is kept as the record of the earlier decision.
 

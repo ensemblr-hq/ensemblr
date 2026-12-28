@@ -44,7 +44,7 @@ minimum_macos=14.0
 
 # The designated requirement of the installed 0.3 app, which codesign derives
 # from the bundle id and the Developer ID team. The updater in 0.3 installs a
-# new bundle only when it satisfies the running app's (ADR 0220, ADR 0292).
+# new bundle only when it satisfies the running app's (ADR 0220, ADR 0295).
 installed_requirement='identifier "dev.ensemblr.app" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = MSU5X4VMMP'
 
 # shellcheck source=packaging/macos/signing.sh
