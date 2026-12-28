@@ -247,13 +247,16 @@ impl ComposerState {
     /// Session's. It shows at once as an echo, `echo` when it is one sent
     /// again, until the daemon records it; failed, with why, when the
     /// Session can't open, unless the opened Session's queue holds it.
+    ///
+    /// The app names the Session, so the tab knows its summary on arrival, and
+    /// a send again names the same one, which the daemon may already have: one
+    /// recorded before its start failed keeps the tab, and the echo says why in
+    /// whichever tab holds it by then.
     fn open_session(&mut self, message: Message, echo: Option<u64>, cx: &mut Context<'_, Self>) {
         let TabKey::Draft(number) = self.tab else {
             return;
         };
         let draft = self.draft(cx);
-        // Named here, so the tab knows its Session's summary on arrival; a
-        // send again names the same one, which the daemon may already have.
         let pending = self
             .app
             .read(cx)
@@ -304,8 +307,6 @@ impl ComposerState {
                 });
             }
             Err(error) => {
-                // A Session recorded before its start failed keeps the tab;
-                // the echo says why in whichever tab holds it now.
                 cx.update(|cx| {
                     app.update(cx, |app, cx| {
                         app.chat_mut().settle(workspace, number, false);
