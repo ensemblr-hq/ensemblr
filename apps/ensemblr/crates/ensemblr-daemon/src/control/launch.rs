@@ -91,7 +91,8 @@ pub(crate) fn decorate(
 
 /// Adds the caller's agent mark (ADR 0237), and the available control tools
 /// after obtaining a token for the caller. The mark goes on even when the
-/// server isn't listening.
+/// server isn't listening. The tools file an earlier launch left goes first,
+/// so only this launch's wiring can make a Pi Session ready to plan.
 fn decorate_with_token(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -102,6 +103,7 @@ fn decorate_with_token(
     let Some(caller) = caller else {
         return settings;
     };
+    stage::forget_tools(shared, caller.session);
     let mut settings = appended(settings, ensemblr_chart::INSTRUCTIONS);
     settings
         .environment
@@ -306,7 +308,8 @@ pub(crate) async fn check_plan_tool(
 
 /// Asks through `ask` every [`READY_POLL`] until the answer has the
 /// control server connected, for at most `within`. Returns false immediately
-/// for a missing server, terminal state or failed request; only Pending is retried.
+/// for a terminal state or a failed request; a server that is Pending, or
+/// that the Harness doesn't list yet, is asked for again.
 async fn connected_within(
     mut ask: impl FnMut() -> Option<PendingMcpStatus>,
     within: Duration,
@@ -325,7 +328,7 @@ async fn connected_within(
                 .map(|server| &server.state)
             {
                 Some(McpServerState::Connected) => return true,
-                Some(McpServerState::Pending) => tokio::time::sleep(READY_POLL).await,
+                Some(McpServerState::Pending) | None => tokio::time::sleep(READY_POLL).await,
                 _ => return false,
             }
         }
