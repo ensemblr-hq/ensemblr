@@ -120,6 +120,7 @@ macro_rules! world {
     };
 }
 
+mod codex_gate;
 #[cfg(target_os = "macos")]
 mod keychain;
 mod moved;
