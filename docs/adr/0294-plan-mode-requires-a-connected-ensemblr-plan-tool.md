@@ -51,6 +51,6 @@ The actor handles commands in order. Stop arriving during this check waits behin
 
 The existing Harness status interface carries the connection information, so no new Harness event is needed. The daemon protocol remains at version 97, which added the refusal and the queue-edit operation. No store version or `EVENT_FORMAT` changes: the notice is a new kind of timeline entry, and a daemon that doesn't know it leaves it out of the page.
 
-While the daemon runs, one window at most gets a message taken back to edit. A take is forgotten when the daemon restarts. If two windows asked for the same message and one answer was lost, both can then have the text. Neither copy is sent by itself.
+While the daemon runs, one window at most gets a message taken back to edit, unless it was removed from the queue. A take is forgotten when the daemon restarts. If two windows asked for the same message and one answer was lost, both can then have the text. Neither copy is sent by itself.
 
 A failed prompt whose answer was lost offers Edit as well as Retry, and Edit doesn't ask the daemon. If another window took that message from the queue before this one saw it there, Edit leaves the text in both drafts, and each is sent only when the user sends it.
