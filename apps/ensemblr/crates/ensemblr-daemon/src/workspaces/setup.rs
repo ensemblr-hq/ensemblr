@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_core::fingerprint::{LOCKFILES, fingerprint};
-use ensemblr_core::{Lifecycle, WorkspaceId, layers};
+use ensemblr_core::{Lifecycle, MoveId, WorkspaceId, layers};
 use ensemblr_protocol::settings::{RepoKey, SettingsResponse};
 use ensemblr_protocol::{Failure, Response, SetupState, StartTerminal, TerminalFailure, WorkState};
 
@@ -24,13 +24,20 @@ use crate::{repo_settings, settings, terminals, workspaces};
 /// Starts `workspace`'s setup in the background, unless it is running: as it
 /// gets its first detail subscriber, among others. `shared` is the daemon.
 pub(crate) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let arrival = match crate::moves::setup_arrival(shared, workspace) {
+        Ok(arrival) => arrival,
+        Err(error) => {
+            tracing::warn!(%workspace, %error, "setup deferred while arrival cannot be read");
+            return;
+        }
+    };
     let mut setups = shared.state.setups();
     if setups.contains_key(&workspace) {
         return;
     }
     let owned = Arc::clone(shared);
     let task = tokio::spawn(async move {
-        run(&owned, workspace).await;
+        run(&owned, workspace, arrival).await;
         owned.state.setups().remove(&workspace);
     });
     setups.insert(
@@ -106,7 +113,8 @@ async fn fingerprint_at(worktree: &Path, command: &str) -> [u8; 32] {
     fingerprint(command, &present)
 }
 
-async fn run(shared: &Arc<Shared>, workspace: WorkspaceId) {
+/// Runs `workspace` setup in `shared`, settling `arrival` with its durable result.
+async fn run(shared: &Arc<Shared>, workspace: WorkspaceId, arrival: Option<MoveId>) {
     let (ready, mark) = {
         let records = shared.state.records();
         let Some(entry) = records.workspaces.get(&workspace) else {
@@ -125,7 +133,9 @@ async fn run(shared: &Arc<Shared>, workspace: WorkspaceId) {
         return;
     };
     let Some(command) = layers::setup_command(&layers.layers()) else {
-        set(shared, workspace, SetupState::NotConfigured);
+        if settle(shared, workspace, arrival, None) {
+            set(shared, workspace, SetupState::NotConfigured);
+        }
         return;
     };
     let Some((worktree, _)) = workspaces::environment(shared, workspace) else {
@@ -139,37 +149,80 @@ async fn run(shared: &Arc<Shared>, workspace: WorkspaceId) {
     .await;
     let before = fingerprint_at(&worktree, &command).await;
     if mark.is_some_and(|mark| mark.command == command && mark.fingerprint == before) {
-        set(shared, workspace, SetupState::Skipped);
+        if settle(shared, workspace, arrival, None) {
+            set(shared, workspace, SetupState::Skipped);
+        }
         return;
     }
+    run_script(shared, workspace, arrival, &command, &worktree, auto_run).await;
+}
+
+/// Executes `command` for `workspace` at `worktree` in `shared`, settling `arrival`.
+/// Starts the default run script after durable success when `auto_run` is true.
+async fn run_script(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    arrival: Option<MoveId>,
+    command: &str,
+    worktree: &Path,
+    auto_run: bool,
+) {
     set(shared, workspace, SetupState::Running);
     let status = execute(shared, workspace).await;
+    #[cfg(test)]
+    super::pause::pause_for_test(shared, super::pause::PauseAt::SetupSettling).await;
     if status != Some(0) {
-        set(shared, workspace, SetupState::Failed { status });
+        if status.is_none() || settle(shared, workspace, arrival, None) {
+            set(shared, workspace, SetupState::Failed { status });
+        }
         return;
     }
     let mark = SetupMark {
-        fingerprint: fingerprint_at(&worktree, &command).await,
-        command,
+        fingerprint: fingerprint_at(worktree, command).await,
+        command: command.to_owned(),
         completed_at: chrono::Utc::now().to_rfc3339(),
     };
-    keep_mark(shared, workspace, mark);
+    if !settle(shared, workspace, arrival, Some(mark)) {
+        return;
+    }
     set(shared, workspace, SetupState::Succeeded);
     if auto_run {
         run_default(shared, workspace).await;
     }
 }
 
-/// Keeps `mark`, so an unchanged setup is skipped next time.
-fn keep_mark(shared: &Shared, workspace: WorkspaceId, mark: SetupMark) {
-    let stored = shared
-        .state
-        .store()
-        .local(|sql| store::put_mark(sql, workspace, Some(&mark)));
-    if let Err(error) = stored {
-        tracing::error!(%error, %workspace, "couldn't keep the setup mark");
-    } else {
-        workspaces::change(shared, workspace, |entry| entry.mark = Some(mark));
+/// Saves `workspace`'s optional successful `mark` in `shared`, settling only
+/// `arrival`'s still-pending finish in the same transaction. Returns false
+/// for a stale completion or failed transaction, leaving pending work intact.
+fn settle(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    arrival: Option<MoveId>,
+    mark: Option<SetupMark>,
+) -> bool {
+    let stored = shared.state.store().local(|sql| {
+        if let Some(mv) = arrival
+            && !crate::moves::ledger::settle_setup(sql, workspace, mv)?
+        {
+            return Ok(false);
+        }
+        if let Some(mark) = &mark {
+            store::put_mark(sql, workspace, Some(mark))?;
+        }
+        Ok(true)
+    });
+    match stored {
+        Ok(true) => {
+            if let Some(mark) = mark {
+                workspaces::change(shared, workspace, |entry| entry.mark = Some(mark));
+            }
+            true
+        }
+        Ok(false) => false,
+        Err(error) => {
+            tracing::error!(%error, %workspace, "couldn't settle setup");
+            false
+        }
     }
 }
 

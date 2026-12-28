@@ -119,9 +119,9 @@ pub(crate) fn allocate(
     Ok(Allocated { path, slug, port })
 }
 
-/// What a Workspace that arrived by a Move gets once it is live, as a new
-/// one does: its files copied in from the Project's checkout, the
-/// watcher told, and its setup script started.
+/// What `workspace`, arrived by a Move and live in `shared`, gets as a new one
+/// does before its setup: its files copied in from the Project's checkout,
+/// best effort, and the watcher told. The caller starts setup.
 pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let found = shared
         .state
@@ -146,7 +146,6 @@ pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
         }
     }
     names::branch_moved(shared, workspace);
-    setup::start(shared, workspace);
 }
 
 /// `CreateWorkspace`.

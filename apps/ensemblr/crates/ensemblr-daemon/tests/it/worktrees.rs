@@ -220,6 +220,11 @@ async fn merging_back_makes_a_merge_commit_and_removes_the_child() {
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "from the child\n");
+    let exclude = git_out(&world.root, &["rev-parse", "--git-path", "info/exclude"]);
+    let exclude = world.root.join(exclude);
+    let kept = fs::read_to_string(&exclude).unwrap();
+    fs::write(&exclude, format!("{kept}\n*.env\n")).unwrap();
+    fs::write(folder.join("local.env"), "only in the child").unwrap();
     let child_tip = head(&folder);
     let root_before = head(&world.root);
 
@@ -242,7 +247,11 @@ async fn merging_back_makes_a_merge_commit_and_removes_the_child() {
         fs::read_to_string(world.root.join("child.txt")).unwrap(),
         "from the child\n"
     );
-    assert!(!folder.exists());
+    assert!(!folder.exists(), "the ignored file went with the folder");
+    assert!(
+        !world.root.join("local.env").exists(),
+        "and no merge brought it"
+    );
     assert!(!branch_exists(&world.root, summary.branch.as_str()));
     assert!(matches!(
         world.state_of(summary.id).await,

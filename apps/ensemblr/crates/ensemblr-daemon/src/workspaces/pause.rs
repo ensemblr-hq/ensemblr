@@ -15,6 +15,10 @@ pub(crate) enum PauseAt {
     AfterMake,
     /// After an issue pickup's Workspace is recorded.
     AfterRecord,
+    /// Before a recorded arrival copies its files.
+    BeforeArrivalCopy,
+    /// After setup exits, before its mark and pending journal settle.
+    SetupSettling,
     /// Before a Session is recorded, once its Workspace's tab order is held.
     BeforeSession,
     /// After a Session is recorded, before its Harness starts.
