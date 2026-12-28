@@ -18,7 +18,7 @@ Kaneo (`usekaneo/kaneo`, MIT) is an open-source project manager. It runs as Kane
 
 **Kaneo's columns map onto core's issue states by slug.** `planned` is backlog, `to-do` is unstarted, `in-progress` and `in-review` are started, `done` is completed and `archived` is canceled. Any other column is completed when Kaneo marks it final, and started otherwise. The directive moves an issue to `in-progress` when work starts, or else to the first started column by position, and to `in-review` when the work is ready, skipping that step where a Kaneo project has no such column.
 
-**Close-out moves the Linked issue to its Kaneo project's first final column.** An issue already in a final column is left alone. Kaneo's own GitHub and GitLab integration may move the issue on the same merge. Whichever runs second finds it done and does nothing, so Ensemblr doesn't ask whether that integration is on.
+**Close-out moves the Linked issue to its Kaneo project's first final column that isn't Canceled or Duplicate.** An issue already completed or canceled is left alone. Kaneo's own GitHub and GitLab integration may move the issue on the same merge. Whichever runs second finds it done and does nothing, so Ensemblr doesn't ask whether that integration is on.
 
 **A repository names its Kaneo projects in `[kaneo] projects`** in `.ensemblr/settings.toml`, the way `[linear] teams` names teams. A key matches case-insensitively, and an id pins one Kaneo project when two share a key. When unset, the repository takes every issue the account reaches. The block is new to the schema copied from 0.2.
 

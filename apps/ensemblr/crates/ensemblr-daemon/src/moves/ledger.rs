@@ -303,12 +303,12 @@ pub(super) fn in_committed_journal(
         .map_err(|error| store_failed(&error))
 }
 
-/// Reads `workspace`'s latest Arrived ID and folded lifecycle from `sql` in log order.
-/// Failed reads or decoding return a store error, so setup cannot guess it is ready.
-pub(crate) fn latest_arrival(
+/// Returns `workspace`'s decoded events from `sql` in log order, logging skipped payloads.
+/// SQL read failures are returned to the caller.
+pub(crate) fn workspace_events(
     sql: &Connection,
     workspace: WorkspaceId,
-) -> Result<(Option<MoveId>, Option<Lifecycle>), StoreError> {
+) -> Result<Vec<WorkspaceEvent>, StoreError> {
     let mut statement = sql.prepare("SELECT payload FROM events WHERE subject_kind = ?1 AND subject = ?2 ORDER BY hlc, machine, sequence")?;
     let payloads = statement.query_map(
         params![
@@ -317,12 +317,26 @@ pub(crate) fn latest_arrival(
         ],
         |row| row.get::<_, String>(0),
     )?;
-    let read = payloads
-        .map(|payload| {
-            ensemblr_event::from_json::<WorkspaceEvent>(&payload?)
-                .map_err(|error| StoreError::Encode(error.to_string()))
+    Ok(payloads
+        .collect::<Result<Vec<_>, _>>()?
+        .iter()
+        .filter_map(|payload| {
+            ensemblr_event::from_json(payload)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "skipping an unreadable Workspace event");
+                })
+                .ok()
         })
-        .collect::<Result<Vec<_>, StoreError>>()?;
+        .collect())
+}
+
+/// Reads `workspace`'s latest Arrived ID and folded lifecycle from `sql` in log order.
+/// Failed SQL reads return a store error; unreadable events are logged and skipped.
+pub(crate) fn latest_arrival(
+    sql: &Connection,
+    workspace: WorkspaceId,
+) -> Result<(Option<MoveId>, Option<Lifecycle>), StoreError> {
+    let read = workspace_events(sql, workspace)?;
     let latest = read.iter().rev().find_map(|event| match event {
         WorkspaceEvent::Arrived { mv, .. } => Some(*mv),
         _ => None,
@@ -522,5 +536,27 @@ mod tests {
         }
         assert_eq!(InState::parse("nonsense"), None);
         assert!(InState::Committed.is_final() && !InState::Applied.is_final());
+    }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    #[test]
+    fn unreadable_workspace_events_do_not_block_setup() {
+        let sql = rusqlite::Connection::open_in_memory().unwrap();
+        sql.execute_batch("CREATE TABLE events(subject_kind TEXT, subject BLOB, payload TEXT, hlc INTEGER, machine INTEGER, sequence INTEGER)").unwrap();
+        let workspace = ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        sql.execute(
+            "INSERT INTO events VALUES (?1, ?2, 'invalid', 1, 1, 1)",
+            rusqlite::params![
+                ensemblr_core::events::WORKSPACE.as_str(),
+                workspace.uuid().as_bytes().as_slice()
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            super::latest_arrival(&sql, workspace).unwrap(),
+            (None, None)
+        );
     }
 }

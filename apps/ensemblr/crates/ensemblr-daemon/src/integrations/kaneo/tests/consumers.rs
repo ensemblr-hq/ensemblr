@@ -284,13 +284,13 @@ async fn unset_claims_allow_create_from() {
     );
 }
 
-/// Verifies Backlog inclusion follows actual column final flags and the archived slug.
 #[tokio::test]
-async fn backlog_uses_actual_column_flags() {
+async fn backlog_excludes_terminal_states() {
     for (slug, final_column, expected) in [
         ("in-review", true, 0),
-        ("done", false, 1),
+        ("done", false, 0),
         ("archived", false, 0),
+        ("canceled", false, 0),
     ] {
         let fake = fake().await;
         fake.set("/column/project", json!([{"id":"state","projectId":"project","name":"State","slug":slug,"position":0,"isFinal":final_column,"createdAt":"x","updatedAt":"x"}]));

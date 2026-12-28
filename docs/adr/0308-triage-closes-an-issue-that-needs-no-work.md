@@ -1,6 +1,6 @@
 # Triage closes an issue that needs no work
 
-Applies to Ensemblr. Amends ADR 0284 and ADR 0111. Concierge has no factory or Issue pickup.
+Applies to Ensemblr. Amends ADR 0284, ADR 0111 and ADR 0253. Concierge has no factory or Issue pickup.
 
 ## Decision
 
