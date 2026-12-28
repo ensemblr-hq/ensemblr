@@ -526,6 +526,7 @@ esac
                         program: Program::Harness(HarnessId::ClaudeCode),
                         ways: vec![step(Way::Vendor, "claude auth login --claudeai")],
                         copy: "claude auth login".to_owned(),
+                        host: None,
                     }],
                     facts: Vec::new(),
                     checked_at_ms: None,

@@ -131,6 +131,7 @@ pub(super) fn gh_sign_in() -> Vec<Fix> {
         program: Program::Gh,
         ways: vec![step(Way::Vendor, GH_SIGN_IN, "GitHub, in your browser")],
         copy: "gh auth login --hostname github.com".to_owned(),
+        host: None,
     }]
 }
 
@@ -264,6 +265,7 @@ fn sign_in(harness: HarnessId, vendor: Option<&Vendor>) -> Vec<Fix> {
         program,
         ways,
         copy: command.to_owned(),
+        host: None,
     }]
 }
 
@@ -286,22 +288,26 @@ pub(super) fn glab(offer: Offer) -> Vec<Fix> {
 /// Offers a terminal sign-in that asks which host to use, for when no Project
 /// names one: GitLab.com is no more the answer than a self-managed server.
 pub(super) fn glab_sign_in_any_host() -> Vec<Fix> {
-    let copy = "glab auth login --web".to_owned();
-    vec![Fix::SignIn {
-        program: Program::Glab,
-        ways: vec![step(Way::Terminal, &copy, "GitLab CLI")],
-        copy,
-    }]
+    glab_terminal_sign_in("glab auth login --web".to_owned(), None)
 }
 
 /// Offers a terminal sign-in for `host`, with a shell-quoted copy command.
 pub(super) fn glab_sign_in(host: &str) -> Vec<Fix> {
-    let host = host.replace('\'', "'\"'\"'");
-    let copy = format!("glab auth login --hostname '{host}' --web");
+    let quoted = host.replace('\'', "'\"'\"'");
+    glab_terminal_sign_in(
+        format!("glab auth login --hostname '{quoted}' --web"),
+        Some(host.to_owned()),
+    )
+}
+
+/// The terminal Sign-in that runs `copy`, for `host` when there is one.
+/// Returns the one Fix.
+fn glab_terminal_sign_in(copy: String, host: Option<String>) -> Vec<Fix> {
     vec![Fix::SignIn {
         program: Program::Glab,
         ways: vec![step(Way::Terminal, &copy, "GitLab CLI")],
         copy,
+        host,
     }]
 }
 
@@ -473,6 +479,7 @@ mod tests {
             program,
             ways,
             copy,
+            ..
         } = &signed_out.fixes[0]
         else {
             panic!("{:?}", signed_out.fixes);
@@ -511,5 +518,29 @@ mod tests {
         };
         assert!(!copy.starts_with("http"), "{copy}");
         assert_eq!(copy, "open https://cli.github.com/");
+    }
+
+    #[test]
+    fn a_gitlab_sign_in_runs_the_command_it_shows_and_names_its_host_apart() {
+        for (fixes, command, expected) in [
+            (super::glab_sign_in_any_host(), "glab auth login --web", None),
+            (
+                super::glab_sign_in("gitlab.com"),
+                "glab auth login --hostname 'gitlab.com' --web",
+                Some("gitlab.com"),
+            ),
+            (
+                super::glab_sign_in("git.acme.dev:8443"),
+                "glab auth login --hostname 'git.acme.dev:8443' --web",
+                Some("git.acme.dev:8443"),
+            ),
+        ] {
+            let [Fix::SignIn { ways, copy, host, .. }] = fixes.as_slice() else {
+                panic!("one Sign-in, not {fixes:?}");
+            };
+            assert_eq!(copy, command);
+            assert_eq!(ways[0].runs, command);
+            assert_eq!(host.as_deref(), expected);
+        }
     }
 }

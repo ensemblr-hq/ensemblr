@@ -31,8 +31,8 @@ pub(crate) struct Choice {
 /// to run in a terminal (ADR 0242).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HostSignIn {
-    /// The host, such as `gitlab.com`.
-    pub(crate) host: String,
+    /// The host, such as `gitlab.com`; `None` where no Project names one.
+    pub(crate) host: Option<String>,
     /// The command that signs in to it, to type in a terminal or copy.
     pub(crate) command: String,
 }
@@ -79,15 +79,8 @@ fn is_for(check: CheckId, run: &FixRun) -> bool {
     }
 }
 
-/// The host a `glab auth login --hostname <host>` command signs in to.
-fn host_of(command: &str) -> Option<&str> {
-    let mut words = command.split_whitespace();
-    words.find(|word| *word == "--hostname")?;
-    words.next()
-}
-
-/// The hosts `check` offers a terminal sign-in for, one per Sign-in whose
-/// way is a [`Way::Terminal`]: empty for any other check.
+/// The terminal sign-ins `check` offers, one per Sign-in whose way is a
+/// [`Way::Terminal`], in the daemon's order: empty for any other check.
 pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
     check
         .fixes
@@ -97,12 +90,11 @@ pub(crate) fn terminal_hosts(check: &Check) -> Vec<HostSignIn> {
                 program: Program::Glab,
                 ways,
                 copy,
-            } if ways.iter().any(|step| step.way == Way::Terminal) => {
-                host_of(copy).map(|host| HostSignIn {
-                    host: host.to_owned(),
-                    command: copy.clone(),
-                })
-            }
+                host,
+            } if ways.iter().any(|step| step.way == Way::Terminal) => Some(HostSignIn {
+                host: host.clone(),
+                command: copy.clone(),
+            }),
             _ => None,
         })
         .collect()
@@ -120,6 +112,7 @@ fn offered(check: &Check) -> Option<(Program, FixKind, &[Step], &str)> {
             program,
             ways,
             copy,
+            ..
         } => Some((*program, FixKind::SignIn, ways.as_slice(), copy.as_str())),
         _ => None,
     })
@@ -324,13 +317,13 @@ mod tests {
             CheckId::GlabSignedIn,
             state(hosts),
             Role::Optional,
-            hosts.iter().map(|host| glab_sign_in(host)).collect(),
+            hosts.iter().map(|host| glab_sign_in(Some(host))).collect(),
         )
     }
 
     #[test]
     fn glab_signed_out_offers_one_terminal_sign_in_per_host() {
-        let check = glab_signed_out(&["gitlab.com", "git.acme.dev"]);
+        let check = glab_signed_out(&["gitlab.com", "git.acme.dev:8443"]);
 
         let Plan::Terminal { hosts } = plan(&check, &[], true) else {
             panic!("a signed-out glab offers terminal sign-ins");
@@ -340,12 +333,12 @@ mod tests {
             hosts,
             [
                 HostSignIn {
-                    host: "gitlab.com".to_owned(),
-                    command: "glab auth login --hostname gitlab.com --web".to_owned(),
+                    host: Some("gitlab.com".to_owned()),
+                    command: "glab auth login --hostname 'gitlab.com'".to_owned(),
                 },
                 HostSignIn {
-                    host: "git.acme.dev".to_owned(),
-                    command: "glab auth login --hostname git.acme.dev --web".to_owned(),
+                    host: Some("git.acme.dev:8443".to_owned()),
+                    command: "glab auth login --hostname 'git.acme.dev:8443'".to_owned(),
                 },
             ]
         );
@@ -359,20 +352,24 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_without_a_hostname_offers_no_terminal_row() {
-        let fix = Fix::SignIn {
-            program: Program::Glab,
-            ways: vec![step(Way::Terminal, "glab auth login", "glab")],
-            copy: "glab auth login".to_owned(),
-        };
+    fn a_sign_in_with_no_host_still_offers_its_terminal_row() {
         let check = check(
             CheckId::GlabSignedIn,
-            CheckState::Pending,
+            CheckState::Running,
             Role::Optional,
-            vec![fix],
+            vec![testing::glab_sign_in(None)],
         );
 
-        assert_eq!(terminal_hosts(&check), Vec::new());
+        let Plan::Terminal { hosts } = plan(&check, &[], true) else {
+            panic!("a sign-in with no host runs in a terminal too");
+        };
+        assert_eq!(
+            hosts,
+            [HostSignIn {
+                host: None,
+                command: "glab auth login".to_owned(),
+            }]
+        );
     }
 
     #[test]

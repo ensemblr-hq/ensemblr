@@ -44,6 +44,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("wizard-github-code", github_code),
         scene("setup-gitlab-install", gitlab_install),
         scene("setup-gitlab-sign-in-hosts", gitlab_sign_in_hosts),
+        scene("setup-gitlab-sign-in-any-host", gitlab_sign_in_any_host),
         scene("settings-diagnostics-fixes", diagnostics_fixes),
         scene("settings-harnesses-sign-in-again", harnesses_sign_in_again),
         scene("settings-harnesses-signing-in", harnesses_signing_in),
@@ -217,12 +218,24 @@ fn gitlab_install(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 /// GitLab chosen, `glab` installed and signed in to neither of two hosts:
 /// a Run in a terminal and a command to copy for each.
 fn gitlab_sign_in_hosts(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let hosts = ["gitlab.com", "git.acme.dev"];
+    let hosts = ["gitlab.com", "git.acme.dev:8443"];
     let rows = gitlab(
         CheckState::Passed,
         CheckState::Passed,
         glab_signed_out(&hosts),
         (false, &hosts),
+    );
+    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
+}
+
+/// GitLab chosen, `glab` installed and signed out, and no Project names a
+/// host: one Run in a terminal and the command to copy.
+fn gitlab_sign_in_any_host(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let rows = gitlab(
+        CheckState::Passed,
+        CheckState::Passed,
+        glab_signed_out(&[]),
+        (false, &[]),
     );
     github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
 }
