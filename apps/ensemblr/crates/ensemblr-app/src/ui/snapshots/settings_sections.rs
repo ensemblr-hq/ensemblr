@@ -35,6 +35,7 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.click("env-documented");
             d.scroll_down("settings-pane", TO_THE_END);
         }),
+        Surface::both("settings-variables-secret", variables, Some(secret_refused)),
         guide("settings-git-after-merge", git, to_the_end),
         guide("settings-appearance-terminal", appearance, to_the_end),
         guide("settings-diagnostics-daemon", developer, bundle_copied),
@@ -52,6 +53,13 @@ fn guide(name: &'static str, build: Build, act: Act) -> Surface {
         build,
         act: Some(act),
     }
+}
+
+/// Types a secret's name in `d` and adds it, which Variables refuses.
+fn secret_refused(d: &mut Driver<'_>) {
+    d.focus_by_click("env-name");
+    d.keys("a p i _ t o k e n");
+    d.click("env-add");
 }
 
 /// Scrolls the pane `d` drives to its end.

@@ -295,6 +295,7 @@ impl EnvironmentPane {
                 div()
                     .w(px(NAME_WIDTH))
                     .flex_none()
+                    .probe("env-name")
                     .child(Input::new(&self.name).dense().disabled(off)),
             )
             .child(
@@ -305,6 +306,7 @@ impl EnvironmentPane {
             )
             .child(action_slot(
                 Button::new("env-add")
+                    .probe("env-add")
                     .outline()
                     .dense()
                     .label(words::ADD)
