@@ -15,7 +15,7 @@ moving-checking = Comprobando qué se puede trasladar entre este equipo y { $mac
 # The check itself failed.
 moving-check-failed = No se pudo comprobar este espacio de trabajo.
 # What stays behind.
-moving-stays = Las terminales abiertas se cierran. Los archivos que git ignora no se trasladan y se eliminan de este equipo, salvo .context, que se traslada, y los que cubre «Archivos para copiar», que el archivo conserva aquí.
+moving-stays = Las terminales abiertas se cierran. Los archivos que git ignora no se trasladan y se eliminan de este equipo, salvo .context, que se traslada, y los que cubre «Archivos para copiar», que se conservan aquí con el espacio de trabajo archivado.
 # The confirm button.
 moving-confirm = Trasladar a { $machine }
 # The confirm button before a target is checked.

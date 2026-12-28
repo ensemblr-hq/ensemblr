@@ -14,7 +14,7 @@ access-never-ask-confirm = Usar «No preguntar nunca»
 access-change-note = Un nivel más bajo detiene a { $agent } en esta tarea al instante; uno más alto espera a que termine el turno. Tu próximo mensaje lo reinicia con el nuevo nivel.
 
 # The Grant picker's footer. $agent is the agent's name (Claude Code, Codex, Pi).
-access-grant-change-note = Desactivar uno detiene a { $agent } en esta tarea al instante; activar uno espera a que termine el turno. Tu próximo mensaje lo reinicia.
+access-grant-change-note = Desactivar una autorización detiene a { $agent } en esta tarea al instante; activar una espera a que termine el turno. Tu próximo mensaje lo reinicia.
 
 # Why something that widens a Task's reach can't be chosen while a Task uses the computer: its pointer could choose it.
 access-held-back = Esta opción no está disponible mientras una tarea use tu equipo.
