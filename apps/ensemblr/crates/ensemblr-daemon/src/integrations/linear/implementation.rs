@@ -375,7 +375,7 @@ fn control_failure(problem: Trouble, id: &str) -> Failure {
         Trouble::NotFound => Problem::NotFound,
         Trouble::PermissionDenied => Problem::PermissionDenied,
         Trouble::Network => Problem::Unreachable,
-        Trouble::InvalidRequest => Problem::Invalid,
+        Trouble::InvalidRequest | Trouble::DuplicateLinkedMoveFailed => Problem::Invalid,
         Trouble::RateLimited { retry_after_s } => Problem::RateLimited {
             reset_at_ms: retry_after_s
                 .and_then(|seconds| i64::try_from(seconds).ok())

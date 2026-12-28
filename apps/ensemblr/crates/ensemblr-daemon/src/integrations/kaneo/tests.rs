@@ -758,6 +758,7 @@ async fn writes_update_the_cached_rows() {
         title: Some("Renamed work".into()),
         description: None,
         parent_id: None,
+        duplicate_of: None,
     };
     Implementation
         .update(shared, account.into(), &created.id, &change)

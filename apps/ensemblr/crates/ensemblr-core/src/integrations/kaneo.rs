@@ -27,12 +27,11 @@ impl KaneoStates {
     #[must_use]
     pub fn state(slug: &str, is_final: bool) -> IssueState {
         match slug {
+            "canceled" | "cancelled" | "duplicate" | "archived" => IssueState::Canceled,
+            _ if is_final => IssueState::Completed,
             "planned" => IssueState::Backlog,
             "to-do" => IssueState::Unstarted,
-            "in-progress" | "in-review" => IssueState::Started,
             "done" => IssueState::Completed,
-            "archived" => IssueState::Canceled,
-            _ if is_final => IssueState::Completed,
             _ => IssueState::Started,
         }
     }
@@ -64,7 +63,7 @@ impl KaneoStates {
     pub fn completed(columns: &[KaneoColumn]) -> Option<&KaneoColumn> {
         columns
             .iter()
-            .filter(|c| c.is_final)
+            .filter(|c| c.is_final && Self::state(&c.slug, c.is_final) == IssueState::Completed)
             .min_by(|a, b| a.position.total_cmp(&b.position))
     }
 }
@@ -78,11 +77,16 @@ mod tests {
     fn slugs_and_custom_final_columns_follow_adr_0249() {
         for (slug, final_column, expected) in [
             ("planned", false, IssueState::Backlog),
+            ("planned", true, IssueState::Completed),
+            ("in-review", true, IssueState::Completed),
             ("to-do", false, IssueState::Unstarted),
             ("in-progress", false, IssueState::Started),
             ("in-review", false, IssueState::Started),
             ("done", false, IssueState::Completed),
             ("archived", false, IssueState::Canceled),
+            ("canceled", true, IssueState::Canceled),
+            ("cancelled", false, IssueState::Canceled),
+            ("duplicate", true, IssueState::Canceled),
             ("shipped", true, IssueState::Completed),
             ("waiting", false, IssueState::Started),
         ] {
@@ -94,6 +98,12 @@ mod tests {
     #[test]
     fn targets_prefer_slugs_and_fall_back_in_board_order() {
         let columns = [
+            KaneoColumn {
+                id: "cancel".into(),
+                slug: "canceled".into(),
+                position: -1.0,
+                is_final: true,
+            },
             KaneoColumn {
                 id: "wait".into(),
                 slug: "waiting".into(),
@@ -123,7 +133,7 @@ mod tests {
             Some("ship")
         );
         assert_eq!(
-            KaneoStates::started(&columns[..1]).map(|c| c.id.as_str()),
+            KaneoStates::started(&columns[1..2]).map(|c| c.id.as_str()),
             Some("wait")
         );
     }

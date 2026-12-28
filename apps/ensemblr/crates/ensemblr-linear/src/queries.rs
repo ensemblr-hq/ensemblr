@@ -142,6 +142,18 @@ pub const ISSUE_UPDATE: Operation = Operation {
     ),
 };
 
+/// Pages outgoing issue relations for `$id` after `$after`.
+pub const ISSUE_DUPLICATE_RELATIONS: Operation = Operation {
+    name: "IssueDuplicateRelations",
+    document: "query IssueDuplicateRelations($id: String!, $after: String) { issue(id: $id) { relations(first: 100, after: $after) { nodes { type relatedIssue { id } } pageInfo { hasNextPage endCursor } } } }",
+};
+
+/// Links a duplicate to its original using `$input: IssueRelationCreateInput!`.
+pub const ISSUE_RELATION_CREATE: Operation = Operation {
+    name: "IssueRelationCreate",
+    document: "mutation IssueRelationCreate($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }",
+};
+
 /// Comments on an issue: `$input: CommentCreateInput!`.
 pub const COMMENT_CREATE: Operation = Operation {
     name: "CommentCreate",
@@ -201,7 +213,7 @@ pub const READY_ISSUES: Operation = Operation {
 };
 
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 15] = [
+pub const ALL: [Operation; 17] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
@@ -211,6 +223,8 @@ pub const ALL: [Operation; 15] = [
     ISSUE_DETAIL,
     ISSUE_COMMENTS,
     ISSUE_UPDATE,
+    ISSUE_RELATION_CREATE,
+    ISSUE_DUPLICATE_RELATIONS,
     COMMENT_CREATE,
     ISSUE_CREATE,
     READY_TEAMS,

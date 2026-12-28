@@ -43,3 +43,7 @@ Run `/factory:adopt` in each adopted repository, merge it, turn `explore` and `i
 
 - No code checks what an agent writes. Protected paths, the review rounds and "never close an issue" are instructions, and the user's review before the merge is the last check.
 - The flags that keep a skill from starting by itself do not stop an agent that reads the files or sends the command to another Session.
+
+## Amendment: triage closes unused work
+
+[ADR 0308](0308-triage-closes-an-issue-that-needs-no-work.md) allows only a `/factory:maintain explore` root run to cancel an untouched issue or mark it a duplicate with its original linked. The skill comments first; completed states remain refused. The user still merges and completes delivered work.

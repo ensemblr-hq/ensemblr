@@ -22,7 +22,7 @@ Running this command is the user's request for the sub-agents it names. Under na
 - **One closing line per issue delivered.** You write it: one for this issue, or for a master one for itself and one for each sub-issue that is listed and built. Any other closing keyword, `#<n>` or `@name` you repeat goes in a code span.
 - **Protected paths stay as they are:** `.github/**`, `.gitlab-ci.yml`, `.gitlab/**`, `.ensemblr/**`, `.ensemblr-factory/**`, `**/.claude/**`, `**/.codex/**`, `**/.agents/**`, `**/.pi/**`, `.mcp.json`, `.husky/**`, lefthook and pre-commit config, and every `AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md` and `CLAUDE.local.md`. An issue that needs one changed is **blocked**.
 - **Post one comment per issue and leave the assignee alone**, also where a context line asks for more.
-- **The user finishes.** Never merge, close an issue, or move one to a completed or canceled status.
+- **The user finishes.** Never merge, and never move an issue to a completed status. `explore` alone may close one, as canceled or duplicate, by its verdict. `implement` closes nothing.
 - **Code only.** Work on production data, deploys and third-party services becomes a follow-up in the pull request.
 
 ## 1. Start
@@ -87,13 +87,14 @@ Ensemblr archives a triage Workspace by itself only when it holds nothing to kee
 
 First deal with the [masters](references/masters.md#explore-masters-first) that are there already. Then, for each issue you don't skip, run the comparison in [who decides](references/trackers.md#who-decides), note its text and your findings in `$RUN/<key>.md`, and judge it:
 
-1. **Repeat?** Search the tracker for the same outcome in your own words, open and finished issues alike, and compare it with the rest of the batch. Confirm a match in the code. Of two in one batch, one is the `duplicate` of the other.
+1. **Repeat?** Search the tracker for the same outcome in your own words, open and finished issues alike, and compare it with the rest of the batch. Confirm a match in the code. Of two in one batch, one is the `duplicate` of the other: keep the one with more in it, and never close both.
 2. **Rejected?** Match the issue against each `.out-of-scope/` file.
-3. **Real and clear?** Find the code it is about. For a bug, reproduce it or find the line that causes it. Check it against `docs/adr/` and the protected paths.
+3. **Real and clear?** Judge against `origin/<base>`, not a branch. Find the code it is about. For a bug, reproduce it or find the line that causes it. Check it against `docs/adr/` and the protected paths.
 4. Pick the verdict:
 
    | Verdict | When |
    | --- | --- |
+   | `nothing left` | the fault is already gone from the base branch, or what it is about was removed. Name the commit, file or ADR that shows it; when you cannot, `needs a person` |
    | `duplicate` | an open issue covers it, or a completed one whose fix is in the code |
    | `out of scope` | an `.out-of-scope/` file rejects it |
    | `needs a person` | two readings lead to different products, or it lacks a decision, an access or a protected path that only the user can give |

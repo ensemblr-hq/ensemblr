@@ -51,3 +51,7 @@ Every route authenticates, `/health` too. A token the daemon doesn't know gets 4
 - A slow op can't stall the UI: each runs off the daemon's main loop, bounded by the dispatch timeout.
 - `ensemblr_message_concierge` and the Concierge-only ops change meaning as ADR 0112 says.
 - A sandboxed workspace (ADR 0109, later) has to forward the control port in, as ADR 0054 does for MCP servers.
+
+## Amendment: triage closes unused work
+
+[ADR 0308](0308-triage-closes-an-issue-that-needs-no-work.md) allows only a `/factory:maintain explore` root run to cancel an untouched issue or mark it a duplicate with its original linked. The skill comments first; completed states remain refused. The user still merges and completes delivered work.

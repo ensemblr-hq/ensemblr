@@ -157,6 +157,7 @@ pub(crate) async fn update_user(
             ensemblr_protocol::Assignee::User { id } => id.clone(),
         }),
         parent_id: None,
+        duplicate_of: None,
     };
     port::update(shared, account, issue, &change).await?;
     let detail = reads::detail(shared, account, issue, super::tracker::ReadDepth::Detail).await?;

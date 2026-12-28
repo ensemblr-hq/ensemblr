@@ -222,7 +222,9 @@ pub struct ListWorktrees {}
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MergeWorktree {
     /// The Child worktree to merge back into the root worktree, from
-    /// `list_worktrees`.
+    /// `list_worktrees`. Removing the Child worktree deletes any files git
+    /// ignores there, except the shared .context. Copy anything you need
+    /// first.
     pub worktree_id: String,
 }
 
@@ -372,7 +374,7 @@ pub struct LinearUpdateIssue {
     pub account_id: Option<String>,
     /// The issue: its id or its key, `ENG-123`.
     pub issue_id: String,
-    /// A state that isn't completed or canceled.
+    /// An open state, or canceled/duplicate in a factory explore run.
     pub state_id: Option<String>,
     /// Who it goes to.
     pub assignee_id: Option<String>,
@@ -384,6 +386,8 @@ pub struct LinearUpdateIssue {
     pub description: Option<String>,
     /// The parent issue's id or key; empty detaches the issue from its parent.
     pub parent_id: Option<String>,
+    /// The original issue id or key, only with a canceled or duplicate state.
+    pub duplicate_of: Option<String>,
 }
 
 mod kaneo;
@@ -586,6 +590,12 @@ fn new_issue(args: &LinearCreateIssue) -> Result<(), Envelope> {
 /// # Errors
 /// Returns the invalid-arguments answer.
 fn issue_change(args: &LinearUpdateIssue) -> Result<(), Envelope> {
+    if let Some(original) = &args.duplicate_of {
+        if args.state_id.is_none() {
+            return Err(invalid("`duplicateOf` needs `stateId`."));
+        }
+        text("duplicateOf", original, LINEAR_TITLE_MAX)?;
+    }
     let fields = [
         args.state_id.is_some(),
         args.assignee_id.is_some(),
@@ -854,6 +864,18 @@ mod tests {
         assert!(refused(Op::ResolveDiffComments, json!({"commentIds": ids})));
         let fine = json!({"comments": [{"filePath": "a.rs", "lineNumber": null, "body": "b"}]});
         assert!(!refused(Op::AddDiffComments, fine));
+    }
+
+    #[test]
+    fn a_duplicate_without_a_state_is_refused() {
+        assert!(refused(
+            Op::LinearUpdateIssue,
+            json!({"issueId": "ENG-1", "duplicateOf": "ENG-2"})
+        ));
+        assert!(!refused(
+            Op::LinearUpdateIssue,
+            json!({"issueId": "ENG-1", "stateId": "canceled", "duplicateOf": "ENG-2"})
+        ));
     }
 
     #[test]

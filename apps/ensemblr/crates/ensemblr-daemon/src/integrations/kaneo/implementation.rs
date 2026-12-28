@@ -381,14 +381,13 @@ impl TrackerAccounts for Implementation {
         change: &'a Change,
     ) -> Answer<'a, Result<Issue, Trouble>> {
         Box::pin(async move {
-            port::update(
+            port::control_update(
                 shared,
                 id(account).map_err(|error| problem::trouble(&error))?,
                 issue,
                 change,
             )
             .await
-            .map_err(|error| problem::trouble(&error))
         })
     }
     /// Returns what `reference` names here, each with whether `scope` takes it.

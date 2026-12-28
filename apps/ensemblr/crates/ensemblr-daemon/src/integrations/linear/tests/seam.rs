@@ -552,3 +552,73 @@ async fn tracker_run(shared: &Arc<Shared>, origin: &Origin, op: Op, arguments: V
     };
     run(shared, origin, op, arguments).await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_duplicate_is_linked_before_it_moves() {
+    use crate::control::ops::workspace::trackers::{Change, Trouble};
+    for case in implementations() {
+        let (fake, fixture) = case.world().await;
+        fake.unpaced();
+        let account = case.sign_in(&fixture.shared, &fake, "org-a").await;
+        let implementation = case.implementation();
+        let state = if matches!(case, Case::Linear) {
+            "team-a-duplicate"
+        } else {
+            "done"
+        };
+        if matches!(case, Case::Linear) {
+            let unlinked = Change {
+                state_id: Some(state.into()),
+                ..Change::default()
+            };
+            assert_eq!(
+                implementation
+                    .update(&fixture.shared, account, "a-2", &unlinked)
+                    .await,
+                Err(Trouble::InvalidRequest)
+            );
+        }
+        let change = Change {
+            duplicate_of: Some("a-1".into()),
+            state_id: Some(state.into()),
+            ..Change::default()
+        };
+        let before = relation_writes(&fake);
+        let result = implementation
+            .update(&fixture.shared, account, "a-2", &change)
+            .await;
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(relation_writes(&fake), before + 1);
+        let result = implementation
+            .update(&fixture.shared, account, "a-2", &change)
+            .await;
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(relation_writes(&fake), before + 1);
+        let broken = Change {
+            state_id: Some("missing-state".into()),
+            ..change
+        };
+        let result = implementation
+            .update(&fixture.shared, account, "a-2", &broken)
+            .await;
+        assert_eq!(result, Err(Trouble::DuplicateLinkedMoveFailed));
+        assert_eq!(relation_writes(&fake), before + 1);
+    }
+}
+
+/// Counts duplicate-relation writes recorded by `fake`, returning the total.
+fn relation_writes(fake: &Fake) -> usize {
+    match fake {
+        Fake::Linear(fake) => fake
+            .requests()
+            .iter()
+            .filter(|r| r.operation.as_deref() == Some("IssueRelationCreate"))
+            .count(),
+        Fake::Kaneo(pair) => pair
+            .0
+            .requests()
+            .iter()
+            .filter(|r| r.as_str() == "POST /task-relation")
+            .count(),
+    }
+}

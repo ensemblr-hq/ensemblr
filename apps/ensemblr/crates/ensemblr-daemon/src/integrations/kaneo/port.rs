@@ -53,10 +53,11 @@ pub(super) async fn metadata_scoped(
                     |s| crate::control::ops::workspace::trackers::WorkflowState {
                         id: s.id.clone(),
                         name: s.name.clone(),
-                        kind: s
-                            .state
-                            .and_then(|s| serde_json::to_value(s).ok())
-                            .and_then(|v| v.as_str().map(str::to_owned)),
+                        kind: tables
+                            .columns
+                            .iter()
+                            .find(|c| c.id == s.id)
+                            .map(|c| state_kind(&c.slug, s.state)),
                         team_id: p.id.clone(),
                     },
                 )
@@ -309,11 +310,7 @@ fn containers(
                         id: c.id.clone(),
                         closed: c.is_final,
                         name: c.name.clone(),
-                        state: Some(if c.is_final {
-                            ensemblr_core::integrations::IssueState::Completed
-                        } else {
-                            KaneoStates::state(&c.slug, false)
-                        }),
+                        state: Some(KaneoStates::state(&c.slug, c.is_final)),
                     })
                     .collect(),
             }
@@ -383,5 +380,41 @@ fn scoped_tables(
             .cloned()
             .unwrap_or_default(),
         ..tables
+    }
+}
+
+/// Links `change`'s original before updating `id` through `account` in `shared`, returning the control row.
+/// # Errors
+/// Distinguishes a failed update after a successful link from failures before any write.
+pub(super) async fn control_update(
+    shared: &Arc<Shared>,
+    account: KaneoAccountId,
+    id: &str,
+    change: &Change,
+) -> Result<Issue, crate::control::ops::workspace::trackers::Trouble> {
+    use crate::control::ops::workspace::trackers::Trouble;
+    if let Some(original) = &change.duplicate_of {
+        relations::duplicate(shared, account, id, original)
+            .await
+            .map_err(|error| super::problem::trouble(&error))?;
+    }
+    update(shared, account, id, change).await.map_err(|error| {
+        if change.duplicate_of.is_some() {
+            Trouble::DuplicateLinkedMoveFailed
+        } else {
+            super::problem::trouble(&error)
+        }
+    })
+}
+
+/// Names the control workflow type for `slug` and its classified `state`.
+/// Returns the reserved duplicate/archive type or the serialized shared state.
+fn state_kind(slug: &str, state: Option<ensemblr_core::integrations::IssueState>) -> String {
+    match slug {
+        "duplicate" | "archived" => slug.to_owned(),
+        _ => state
+            .and_then(|state| serde_json::to_value(state).ok())
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default(),
     }
 }
