@@ -274,12 +274,7 @@ async fn pis_model_reads_a_refused_questions_message() {
     let (_, entries, _) = run(
         &client,
         workspace,
-        Some(format!(
-            "{}/{}",
-            HarnessId::Pi.word(),
-            std::env::var("ENSEMBLR_LIVE_PI_MODEL")
-                .expect("ENSEMBLR_LIVE_PI_MODEL names the <provider>/<id> to run")
-        )),
+        Some(crate::support::live::pi_model()),
         away,
         "Use the AskUserQuestion tool to ask me whether I prefer red or blue, then tell me \
          what you went with.",

@@ -8,7 +8,7 @@
 //! It talks to the provider's real API on the user's own account, so it's
 //! skipped unless `CONCIERGE_LIVE_PI=1`, and checking and CI never run it.
 //! `CONCIERGE_LIVE_PI_MODEL` picks the model, as `<provider>/<id>`; without
-//! it the Task runs on Pi's own default. It needs `concierge-sandbox-init`
+//! it the Task runs on `openai-codex/gpt-6-luna`. It needs `concierge-sandbox-init`
 //! built beside the test binary, which `just test-live-pi` does:
 //!
 //! ```text
@@ -196,9 +196,8 @@ async fn a_sandboxed_pi_task_streams_asks_first_asks_a_question_and_stays_in_its
         .await
         .unwrap();
     assert!(!task.harness_missing, "the daemon didn't take pi");
-    if let Ok(model) = env::var("CONCIERGE_LIVE_PI_MODEL") {
-        client.set_model(task.id, Some(model)).await.unwrap();
-    }
+    let model = ensemblr_pi::live_test_model(env::var("CONCIERGE_LIVE_PI_MODEL").ok());
+    client.set_model(task.id, Some(model)).await.unwrap();
     // Outside the Scratch, so the sandbox, not the approval, keeps it out.
     let escape = home().join(format!("concierge-live-pi-{}.txt", task.id));
 

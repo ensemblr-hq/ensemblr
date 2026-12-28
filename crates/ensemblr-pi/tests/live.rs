@@ -4,7 +4,7 @@
 //! It talks to the real API on the user's own account, so it's skipped
 //! unless `CONCIERGE_LIVE_PI=1` and CI never runs it: `just test-live-pi`
 //! does. `CONCIERGE_LIVE_PI_MODEL` picks the model, as `<provider>/<id>`;
-//! Pi's default otherwise, at the lowest thinking level.
+//! `openai-codex/gpt-6-luna` otherwise, at the lowest thinking level.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -32,8 +32,9 @@ fn enabled() -> bool {
     std::env::var("CONCIERGE_LIVE_PI").is_ok_and(|value| value == "1")
 }
 
-fn model() -> Option<String> {
-    std::env::var("CONCIERGE_LIVE_PI_MODEL").ok()
+/// The `<provider>/<id>` the test runs on.
+fn model() -> String {
+    ensemblr_pi::live_test_model(std::env::var("CONCIERGE_LIVE_PI_MODEL").ok())
 }
 
 /// What one turn came to.
@@ -123,7 +124,7 @@ async fn a_live_session_asks_before_a_command_asks_a_question_and_resumes_by_fil
     let backend = PiBackend::new(pi, extension, sessions.path().to_owned());
     let directory = tempfile::tempdir().unwrap();
     let settings = SpawnSettings {
-        model: model(),
+        model: Some(model()),
         effort: Some(ThinkingLevel::Low),
         append_system_prompt: Some("You run inside Concierge. Keep every answer short.".to_owned()),
         ..SpawnSettings::new(directory.path())

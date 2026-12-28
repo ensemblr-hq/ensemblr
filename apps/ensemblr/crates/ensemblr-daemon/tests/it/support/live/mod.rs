@@ -50,6 +50,14 @@ pub(crate) fn enabled(variable: &str) -> bool {
     on
 }
 
+/// The model id every live Pi test opens its Session on:
+/// `ENSEMBLR_LIVE_PI_MODEL`, or the default of
+/// [`ensemblr_pi::live_test_model`], prefixed with Pi's word.
+pub(crate) fn pi_model() -> String {
+    let model = ensemblr_pi::live_test_model(std::env::var("ENSEMBLR_LIVE_PI_MODEL").ok());
+    format!("{}/{model}", HarnessId::Pi.word())
+}
+
 /// A daemon on `fixture`, a client, and the Workspace the test works in.
 struct World {
     daemon: Daemon,

@@ -330,7 +330,8 @@ test-live-codex:
 # Uses the real API on your account, so `check` and CI never run it.
 # Smoke-test ensemblr-pi against the installed pi and its providers, then a
 # real pi inside a Pi Task's sandbox, then a Sandboxed Pi Task through the
-# daemon. CONCIERGE_LIVE_PI_MODEL picks the model as <provider>/<id>.
+# daemon. CONCIERGE_LIVE_PI_MODEL picks the model as <provider>/<id>,
+# openai-codex/gpt-6-luna otherwise.
 test-live-pi:
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-pi --locked --test live --no-capture
     CONCIERGE_LIVE_PI=1 cargo nextest run -p ensemblr-sandbox --locked --test live_pi --no-capture
@@ -470,7 +471,8 @@ ensemblr-test-live-codex:
     ENSEMBLR_LIVE_CODEX=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_codex|modes_live)::/)' --run-ignored only --no-capture
 
 # Uses a Pi provider's account, so `check` and CI never run it.
-# ENSEMBLR_LIVE_PI_MODEL names the model as <provider>/<id>; it is required.
+# ENSEMBLR_LIVE_PI_MODEL picks the model as <provider>/<id>,
+# openai-codex/gpt-6-luna otherwise.
 # Smoke-test Ensemblr's daemon against the installed pi.
 ensemblr-test-live-pi:
     ENSEMBLR_LIVE_PI=1 cargo nextest run -p ensemblr-daemon --locked --test it -E 'test(/^(live_pi|modes_live)::/)' --run-ignored only --no-capture
