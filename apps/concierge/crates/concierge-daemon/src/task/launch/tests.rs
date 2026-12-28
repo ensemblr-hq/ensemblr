@@ -640,7 +640,7 @@ async fn a_scratch_behind_a_link_is_refused_as_concierges_own_folder_and_not_as_
     std::os::unix::fs::symlink(&moved, &scratch).unwrap();
     let attached = SpawnSettings {
         additional_directories: vec![scratch.clone()],
-        ..SpawnSettings::default()
+        ..SpawnSettings::new(root.clone())
     };
 
     let own = check_folders(&attached, AccessLevel::FolderAccess, &scratch)
