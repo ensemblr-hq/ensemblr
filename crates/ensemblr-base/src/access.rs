@@ -10,8 +10,9 @@ use std::fmt;
 /// "`a` allows less than `b`".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AccessLevel {
-    /// No shell, files only in the Task's Scratch, and the web only through
-    /// search and fetch.
+    /// Files only in the Task's Scratch and its Project's directory, shell
+    /// commands outside the level, web search only where the model's
+    /// provider runs it, and no page opens from the user's computer.
     Sandboxed,
     /// A contained shell and the Task's attached Folders. Network goes
     /// through an allowlist.

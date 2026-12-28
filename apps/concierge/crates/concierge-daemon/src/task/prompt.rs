@@ -274,11 +274,20 @@ fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String>
     }
 }
 
-/// What `level` lets the Task reach.
+/// What `level` lets the Task reach, in words true on every Harness: Codex
+/// and Pi can ask to run a command at Sandboxed, and only a provider that
+/// searches on its own servers gives a search there.
+///
+/// Args:
+///     level: the Task's Access level.
+///
+/// Returns: the sentence for the prompt.
 const fn reach(level: AccessLevel) -> &'static str {
     match level {
         AccessLevel::Sandboxed => {
-            "No shell, files only in the Scratch, and the web only through search and fetch."
+            "Files only in the Scratch and any Project directory, shell commands outside the \
+             level, web search only where the model's provider runs it, and opening a page from \
+             this computer fails because of the sandbox, not because the site is down."
         }
         AccessLevel::FolderAccess => {
             "A contained shell, the Task's Folders, and the network through an allowlist."

@@ -109,7 +109,7 @@ How far a Task can reach on the user's machine. A Task has exactly one Access le
 _Avoid_: Trust level, Permission mode, Profile
 
 **Sandboxed**:
-The lowest Access level. No shell, files only in the Task's Scratch, and the web only through search and fetch.
+The lowest Access level. Files only in the Task's Scratch and its Project's directory, shell commands outside the level, web search only where the model's provider runs it, and no page opens from the user's computer.
 _Avoid_: Safe mode, Restricted
 
 **Folder access**:
