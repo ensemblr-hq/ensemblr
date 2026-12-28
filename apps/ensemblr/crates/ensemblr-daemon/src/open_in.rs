@@ -38,16 +38,21 @@ use crate::store;
 /// The local table's key for the target used last.
 const PRIMARY: &str = "open_in.primary";
 
-/// The editors a first Open in prefers, by desktop file id, best first;
-/// after them the rest, A to Z.
-const PREFERRED: [&str; 8] = [
+/// The editors a first Open in prefers, best first; after them the rest, A to
+/// Z. Linux names them by desktop file id and macOS by bundle id, so one list
+/// holds both and each system only ever matches its own.
+const PREFERRED: [&str; 12] = [
     "code.desktop",
+    "com.microsoft.VSCode",
     "dev.zed.Zed.desktop",
     "zed.desktop",
+    "dev.zed.Zed",
     "cursor.desktop",
+    "com.todesktop.230313mzl4w4u92",
     "org.gnome.TextEditor.desktop",
     "org.kde.kate.desktop",
     "sublime_text.desktop",
+    "com.sublimetext.4",
     "org.gnome.gedit.desktop",
 ];
 
@@ -84,19 +89,16 @@ impl Service {
 /// Editors, then terminals, then file managers; in each, the preferred
 /// editors first, then by name.
 fn sort(found: &mut [Found]) {
-    let rank = |found: &Found| {
-        PREFERRED
-            .iter()
-            .position(|id| *id == found.target.id)
-            .unwrap_or(PREFERRED.len())
-    };
-    found.sort_by(|one, two| {
-        (one.target.kind, rank(one), one.target.name.to_lowercase()).cmp(&(
-            two.target.kind,
-            rank(two),
-            two.target.name.to_lowercase(),
-        ))
-    });
+    found.sort_by_cached_key(|found| order(&found.target));
+}
+
+/// Where `target` goes: its kind, its place among [`PREFERRED`] and its name.
+fn order(target: &OpenTarget) -> (TargetKind, usize, String) {
+    let rank = PREFERRED
+        .iter()
+        .position(|id| *id == target.id)
+        .unwrap_or(PREFERRED.len());
+    (target.kind, rank, target.name.to_lowercase())
 }
 
 /// The targets, found once and cached; again with `rescan`.
@@ -319,8 +321,9 @@ pub(crate) async fn open_remote(
 mod tests {
     use ensemblr_core::RepoPath;
     use ensemblr_core::desktop_entry::TargetKind;
-    use ensemblr_protocol::settings::LaunchEnv;
+    use ensemblr_protocol::settings::{LaunchEnv, OpenTarget};
 
+    use super::order;
     use super::{environment, place};
 
     #[tokio::test]
@@ -381,6 +384,46 @@ mod tests {
                 ("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned()),
                 ("DISPLAY".to_owned(), ":0".to_owned()),
                 ("XDG_ACTIVATION_TOKEN".to_owned(), "token-1".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn mac_ids_get_the_preferred_order() {
+        let mut targets: Vec<OpenTarget> = [
+            (TargetKind::FileManager, "com.apple.finder", "Finder"),
+            (TargetKind::Terminal, "com.apple.Terminal", "Terminal"),
+            (TargetKind::Editor, "com.barebones.bbedit", "BBEdit"),
+            (TargetKind::Editor, "com.sublimetext.4", "Sublime Text"),
+            (TargetKind::Editor, "com.todesktop.230313mzl4w4u92", "Cursor"),
+            (TargetKind::Editor, "com.microsoft.VSCodeInsiders", "Visual Studio Code Insiders"),
+            (TargetKind::Editor, "dev.zed.Zed", "Zed"),
+            (TargetKind::Editor, "com.microsoft.VSCode", "Visual Studio Code"),
+        ]
+        .into_iter()
+        .map(|(kind, id, name)| OpenTarget {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind,
+            icon: None,
+            ssh: false,
+        })
+        .collect();
+
+        targets.sort_by_cached_key(order);
+
+        let names: Vec<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Visual Studio Code",
+                "Zed",
+                "Cursor",
+                "Sublime Text",
+                "BBEdit",
+                "Visual Studio Code Insiders",
+                "Terminal",
+                "Finder",
             ]
         );
     }
