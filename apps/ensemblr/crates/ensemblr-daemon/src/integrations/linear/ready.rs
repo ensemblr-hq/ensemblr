@@ -545,8 +545,7 @@ mod tests {
             any_of(&claims, "key"),
             json!({"or": [{"id": {"in": [id]}}, {"key": {"eqIgnoreCase": "ENG"}}]})
         );
-        let state =
-            json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled", "duplicate"]}});
+        let state = json!({"name": {"eqIgnoreCase": "Ready"}, "type": {"nin": ["completed", "canceled", "duplicate"]}});
         let terms = [json!({"team": {"id": {"in": ["a"]}}})];
         assert_eq!(
             filter(" Ready ", &terms),

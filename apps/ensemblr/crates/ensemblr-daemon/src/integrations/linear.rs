@@ -21,8 +21,8 @@
 pub(crate) mod accounts;
 mod implementation;
 mod mapping;
-pub(crate) use mapping::CLOSED_TYPES;
 pub(crate) use implementation::Implementation;
+pub(crate) use mapping::CLOSED_TYPES;
 pub(crate) mod assets;
 mod cache;
 mod call;
