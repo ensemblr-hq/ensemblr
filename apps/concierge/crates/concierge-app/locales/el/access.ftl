@@ -34,7 +34,7 @@ access-grant-browser = Ο { $agent } χρησιμοποιεί το πραγμα�
 access-grant-computer = Ο { $agent } βλέπει την οθόνη και χειρίζεται το ποντίκι και το πληκτρολόγιο, με την άδειά σας σε κάθε γύρο.
 
 # What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
-access-level-sandboxed = Αρχεία μόνο στον πρόχειρο χώρο της εργασίας και στον φάκελο και τη μνήμη του έργου της.
+access-level-sandboxed = Αρχεία μόνο στον πρόχειρο χώρο της εργασίας και στον κατάλογο και τη μνήμη του έργου της.
 
 # What the Folder access level allows.
 access-level-folder = Ένα περιορισμένο shell και οι συνημμένοι φάκελοι.

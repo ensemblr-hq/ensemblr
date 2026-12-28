@@ -350,7 +350,9 @@ fn remove_button(
     } else {
         (UNLINK, tr_with("connectors-links-unlink-named", &args))
     };
-    Button::new(SharedString::from(format!("{id}-remove")))
+    let selector = format!("{id}-remove");
+    Button::new(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
         .ghost()
         .dense()
         .icon(IconName::Close)

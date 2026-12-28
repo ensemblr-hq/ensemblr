@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
@@ -16,6 +16,7 @@ use crate::model::connectors::ensemblr::links::{LinkRow, REFUSED};
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+use crate::ui::connectors::ensemblr_links::LinkField;
 
 const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000001bb";
 const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000cc";
@@ -347,6 +348,42 @@ fn unlink_refusal_restores_both_sources(cx: &mut TestAppContext) {
     });
 
     assert!(dual(&rows(&model, cx)));
+}
+
+#[gpui::test]
+fn the_remove_button_of_a_chip_linked_twice_leaves_the_projects_link(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let own = vec![info("web", "Website")];
+    let (_app, model, _runtime) = connected(&fake, Owner::Task(task_id()), own, cx);
+    listed(&model, cx);
+    cx.update(gpui_component::init);
+    let shown = model.clone();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let field = cx.new(|cx| LinkField::new(shown, window, cx));
+        gpui::base::Root::new(field, window, cx)
+    });
+    window.run_until_parked();
+    let remove = window
+        .debug_bounds("ensemblr-link-0190f0e2-6c1e-7b1a-9f00-0000000000cc-chip-web-remove")
+        .unwrap();
+
+    window.simulate_click(remove.center(), Modifiers::none());
+
+    wait_until(window, |_| {
+        fake.requests("set_ensemblr_projects").len() == 1
+    });
+    assert_eq!(
+        fake.requests("set_ensemblr_projects")[0]["projects"],
+        json!([])
+    );
+    let left = model.read_with(window, EnsemblrLinksModel::rows);
+    assert!(left[0].inherited && !left[0].own, "{left:?}");
+    window.run_until_parked();
+    assert!(
+        window
+            .debug_bounds("ensemblr-link-0190f0e2-6c1e-7b1a-9f00-0000000000cc-chip-web-remove")
+            .is_none()
+    );
 }
 
 #[gpui::test]
