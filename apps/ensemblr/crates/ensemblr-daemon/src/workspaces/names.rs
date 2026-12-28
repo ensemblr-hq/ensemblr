@@ -10,12 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_core::branch::{self, BranchRename};
-use ensemblr_core::events::{self, NamedBy, WorkspaceEvent};
+use ensemblr_core::events::{NamedBy, WorkspaceEvent};
 use ensemblr_core::{
-    BaseBranch, BranchName, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceId,
-    WorkspaceName, layers, naming,
+    BaseBranch, BranchName, Workspace, WorkspaceId, WorkspaceName, layers, naming,
 };
-use ensemblr_event::Subject;
 use ensemblr_protocol::{Failure, Notice, Response};
 
 use super::base;
@@ -24,118 +22,6 @@ use crate::review;
 use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces;
-
-/// Repairs branch-derived names in `shared` before publishing its Workspaces.
-pub(crate) fn repair_at_start(shared: &Shared) {
-    let repairs: Vec<_> = shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .filter_map(|entry| {
-            let workspace = &entry.workspace;
-            legacy_name_event(workspace).map(|event| (workspace.id, event))
-        })
-        .collect();
-    for (workspace, event) in repairs {
-        if let Err(failure) = repair_name(shared, workspace, &event) {
-            tracing::warn!(%workspace, %failure, "couldn't repair the Workspace name");
-        }
-    }
-}
-
-/// Returns a name-only event for a live local `workspace` with a legacy
-/// slug-style name or an old display name from its adopted source branch.
-fn legacy_name_event(workspace: &Workspace) -> Option<WorkspaceEvent> {
-    if workspace.lifecycle != Lifecycle::Live
-        || workspace.moved_to.is_some()
-        || workspace.naming.placeholder
-        || naming::is_composer_title(workspace.name.as_str())
-    {
-        return None;
-    }
-    let source = repair_source(workspace)?;
-    let name = naming::display_name(source).filter(|name| name != &workspace.name)?;
-    let by = named_by(workspace.naming)?;
-    Some(WorkspaceEvent::Named {
-        name: Some(name),
-        branch: None,
-        by,
-    })
-}
-
-/// Returns the text to repair `workspace`'s name from, or `None` when its
-/// name does not match a legacy branch-derived form.
-fn repair_source(workspace: &Workspace) -> Option<&str> {
-    let label = workspace.name.as_str();
-    let adopted_branch = match (workspace.ownership, &workspace.source) {
-        (
-            Ownership::Adopted,
-            Source::Branch {
-                name,
-                duplicate: false,
-            },
-        ) => Some(name.as_str()),
-        _ => None,
-    };
-    let branch = adopted_branch.unwrap_or(workspace.branch.as_str());
-    let last = branch.rsplit('/').next()?;
-    let has_separator = label.contains(['-', '_']);
-    let slug_like = has_separator && !label.contains(char::is_whitespace);
-    if adopted_branch.is_some()
-        && has_separator
-        && branch.contains('/')
-        && naming::display_name(&branch.replace('/', " ")).as_ref() == Some(&workspace.name)
-    {
-        Some(last)
-    } else if slug_like && (workspace.ownership == Ownership::Cut || label == last) {
-        Some(label)
-    } else {
-        None
-    }
-}
-
-/// Returns who named a Workspace from `naming`, or `None` for an invalid state.
-const fn named_by(naming: NameState) -> Option<NamedBy> {
-    match (naming.named, naming.provisional) {
-        (true, false) => Some(NamedBy::Agent),
-        (false, true) => Some(NamedBy::Provisional),
-        (false, false) => Some(NamedBy::User),
-        (true, true) => None,
-    }
-}
-
-/// Records a name-only `event` for `workspace` in `shared` if its history
-/// is readable and contains no user naming event with a name.
-fn repair_name(
-    shared: &Shared,
-    workspace: WorkspaceId,
-    event: &WorkspaceEvent,
-) -> Result<(), Failure> {
-    let history = shared
-        .state
-        .store()
-        .subject_events(Subject {
-            kind: events::WORKSPACE,
-            id: workspace.uuid(),
-        })
-        .map_err(|error| workspaces::internal(&error))?;
-    for previous in history {
-        let previous = serde_json::from_str::<WorkspaceEvent>(&previous.payload)
-            .map_err(|error| workspaces::internal(&error))?;
-        if matches!(
-            previous,
-            WorkspaceEvent::Named {
-                name: Some(_),
-                by: NamedBy::User,
-                ..
-            }
-        ) {
-            return Ok(());
-        }
-    }
-    workspaces::record(shared, workspace, event, |_| Ok(()))
-}
 
 /// The Workspace's record and its Project's checkout.
 pub(super) fn current(

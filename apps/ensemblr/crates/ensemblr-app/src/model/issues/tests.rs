@@ -391,34 +391,6 @@ fn an_unnamed_backlog_and_a_state_named_backlog_are_two_filters() {
     assert_eq!(shown, ["ENG-1"]);
 }
 
-#[test]
-fn a_saved_english_label_for_an_unnamed_state_becomes_its_type() {
-    let mut model = IssuesModel {
-        state: Some(StateKey::Named("Backlog".to_owned())),
-        ..IssuesModel::default()
-    };
-    model.set_list(vec![named("ENG-1", IssueState::Backlog, "")], Vec::new());
-    assert_eq!(
-        model.state,
-        Some(StateKey::Kind {
-            kind: IssueState::Backlog
-        })
-    );
-
-    let mut model = IssuesModel {
-        state: Some(StateKey::Named("Backlog".to_owned())),
-        ..IssuesModel::default()
-    };
-    model.set_list(
-        vec![
-            named("ENG-1", IssueState::Backlog, ""),
-            named("ENG-2", IssueState::Started, "Backlog"),
-        ],
-        Vec::new(),
-    );
-    assert_eq!(model.state, Some(StateKey::Named("Backlog".to_owned())));
-}
-
 /// Checks that an open issue remains visible after filters exclude it; takes no inputs.
 #[test]
 fn the_open_issue_stays_listed_though_the_filters_leave_it_out() {

@@ -158,21 +158,15 @@ impl Pairings {
             .collect();
         let mut paired = Self::default();
         for (_, row) in group {
-            let EntryKind::QuestionAsked { request, questions } = &row.entry.kind else {
+            let EntryKind::QuestionAsked { request, .. } = &row.entry.kind else {
                 continue;
             };
-            let Some((_, declined, _)) = answer_of(row) else {
+            if answer_of(row).is_none() {
                 continue;
-            };
+            }
             let selected = calls
                 .iter()
-                .position(|call| call.request() == Some(request.as_str()))
-                .or_else(|| {
-                    request
-                        .starts_with("control-")
-                        .then(|| unique_legacy(&calls, row.entry.seq, questions, declined))
-                        .flatten()
-                });
+                .position(|call| call.request() == Some(request.as_str()));
             if let Some(index) = selected {
                 let call = calls.remove(index);
                 paired.hidden.insert(call.seq);
@@ -183,33 +177,16 @@ impl Pairings {
     }
 }
 
-/// Finds the sole legacy match in `calls` for the panel at `seq` with these
-/// `questions` and dismissal flag `declined`, returning its index.
-fn unique_legacy(
-    calls: &[AskCall<'_>],
-    seq: TimelineSeq,
-    questions: &[QuestionItem],
-    declined: bool,
-) -> Option<usize> {
-    let mut matching = calls
-        .iter()
-        .enumerate()
-        .filter(|(_, call)| call.matches_legacy(seq, questions, declined));
-    let (index, _) = matching.next()?;
-    matching.next().is_none().then_some(index)
-}
-
 /// A Control call and its readable reply, eligible to own a question set.
-struct AskCall<'a> {
+struct AskCall {
     seq: TimelineSeq,
-    input: &'a Value,
     reply: Value,
 }
 
-impl<'a> AskCall<'a> {
+impl AskCall {
     /// Reads an exact Control ask from `row`, excluding failed and unanswered calls.
-    fn of(row: &'a EntryRow) -> Option<Self> {
-        let EntryKind::ToolCall { tool, input, .. } = &row.entry.kind else {
+    fn of(row: &EntryRow) -> Option<Self> {
+        let EntryKind::ToolCall { tool, .. } = &row.entry.kind else {
             return None;
         };
         if control::operation(tool) != Some(Op::AskUserQuestion) {
@@ -227,7 +204,6 @@ impl<'a> AskCall<'a> {
         }
         Some(Self {
             seq: row.entry.seq,
-            input,
             reply,
         })
     }
@@ -236,40 +212,6 @@ impl<'a> AskCall<'a> {
     fn request(&self) -> Option<&str> {
         self.reply.get("requestId")?.as_str()
     }
-
-    /// Whether this completed reply without an id matches the panel at `seq`.
-    fn matches_legacy(&self, seq: TimelineSeq, questions: &[QuestionItem], declined: bool) -> bool {
-        let Some(answers) = self.reply.get("answers").and_then(Value::as_array) else {
-            return false;
-        };
-        let texts = || questions.iter().map(|question| question.question.as_str());
-        self.seq < seq
-            && self.request().is_none()
-            && self.reply.get("cancelled").and_then(Value::as_bool) == Some(declined)
-            && !questions.is_empty()
-            && asked_in(self.input).into_iter().eq(texts())
-            && if declined {
-                answers.is_empty()
-            } else {
-                answers
-                    .iter()
-                    .map(|answer| answer.get("question").and_then(Value::as_str))
-                    .eq(texts().map(Some))
-            }
-    }
-}
-
-/// The Questions' texts in an `ensemblr_ask_user_question` call's input,
-/// trimmed as the daemon trims them.
-fn asked_in(input: &Value) -> Vec<&str> {
-    input
-        .get("questions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|question| question.get("question").and_then(Value::as_str))
-        .map(str::trim)
-        .collect()
 }
 
 #[cfg(test)]

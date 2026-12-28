@@ -113,7 +113,7 @@ fn a_native_answer_that_looks_like_two_picks_stays_whole() {
     assert_eq!(answered(&built.lines[1]).asked[0].picks, ["A, B"]);
 }
 
-/// An answered panel keeps the recorded headers, count, time and joined legacy answers.
+/// An answered panel keeps the recorded headers, count, time and joined answers.
 #[test]
 fn an_answered_set_is_one_panel_with_each_question_whole() {
     let questions = vec![
@@ -153,12 +153,16 @@ fn an_answered_set_is_one_panel_with_each_question_whole() {
     assert_eq!(panel.asked[2].picks.len(), 0);
 }
 
-/// A legacy dismissal replaces the matching call with just the panel heading.
+/// A dismissal replaces the matching call with just the panel heading.
 #[test]
 fn a_dismissed_set_is_the_head_alone() {
     let rows = [
         prompt(1, 1, false),
-        repeated_call(2, ASK, Some(json!({"answers": [], "cancelled": true}))),
+        repeated_call(
+            2,
+            ASK,
+            Some(json!({"answers": [], "cancelled": true, "requestId": "control-ask"})),
+        ),
         asked_row(
             vec![item("", "Which?", false, &[])],
             vec![answered_at(4, 3_000, &[], true)],
@@ -243,7 +247,8 @@ fn one_answered_set_does_not_hide_its_neighbours() {
             ASK,
             Some(json!({
                 "answers": [{"question": "Which?", "picked": ["A"]}],
-                "cancelled": false
+                "cancelled": false,
+                "requestId": "control-ask"
             })),
         ),
         repeated_call(3, "mcp__other__ensemblr_ask_user_question", None),
@@ -315,9 +320,9 @@ fn one_answered_set_does_not_hide_its_neighbours() {
     assert_eq!(refused.verb, "Didn't ask you");
 }
 
-/// Legacy pairing keeps both completed matches and unreadable calls visible.
+/// A call whose reply names no request, or can't be read, stays visible.
 #[test]
-fn ambiguous_or_unreadable_legacy_calls_stay_visible() {
+fn calls_without_the_request_id_stay_visible() {
     let reply = json!({
         "answers": [{"question": "Which?", "picked": ["A"]}],
         "cancelled": false

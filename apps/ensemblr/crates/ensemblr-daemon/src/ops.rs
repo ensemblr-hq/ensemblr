@@ -290,7 +290,6 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
 /// before any Session can start a turn, which may be the one that takes one.
 pub(crate) fn started(shared: &Arc<Shared>) {
     crate::leftovers::sweep(shared);
-    workspaces::repair_at_start(shared);
     crate::control::notifications::restore(shared);
     projects::publish_all(shared);
     workspaces::publish_all(shared);
