@@ -40,9 +40,23 @@ pub(crate) enum Until {
 }
 
 /// Puts `prompt` in `waiting`, in the place of the one with its request id
-/// if one waits. Returns whether it is a new one.
-fn queue(waiting: &mut VecDeque<PermissionPrompt>, prompt: PermissionPrompt) -> bool {
-    if let Some(each) = waiting.iter_mut().find(|each| each.request == prompt.request) {
+/// if one waits. Clears `asking`, the request on screen, when that one comes
+/// back with other choices, so the question is put again. Returns whether
+/// `prompt` is a new one.
+fn queue(
+    waiting: &mut VecDeque<PermissionPrompt>,
+    asking: &mut Option<String>,
+    prompt: PermissionPrompt,
+) -> bool {
+    if let Some(each) = waiting
+        .iter_mut()
+        .find(|each| each.request == prompt.request)
+    {
+        if asking.as_ref() == Some(&prompt.request)
+            && render::question(each) != render::question(&prompt)
+        {
+            *asking = None;
+        }
         *each = prompt;
         false
     } else {
@@ -530,7 +544,7 @@ impl Follow<'_> {
     /// says of its call now, replaces the one that waits.
     fn prompt_arrived(&mut self, prompt: PermissionPrompt) {
         let printed = self.terminal.is_none().then(|| prompt.clone());
-        if queue(&mut self.prompts, prompt)
+        if queue(&mut self.prompts, &mut self.asking, prompt)
             && let Some(prompt) = printed
         {
             self.end_line();

@@ -475,12 +475,41 @@ fn a_permission_request_sent_again_takes_the_place_of_the_one_that_waits() {
         allow_for_task: offered.map(str::to_owned),
     };
     let mut waiting = VecDeque::from([asked("r1", Some("rm")), asked("r2", None)]);
+    let mut asking = None;
 
-    assert!(!queue(&mut waiting, asked("r1", None)));
-    assert!(queue(&mut waiting, asked("r3", None)));
+    assert!(!queue(&mut waiting, &mut asking, asked("r1", None)));
+    assert!(queue(&mut waiting, &mut asking, asked("r3", None)));
 
     assert_eq!(
         waiting,
         [asked("r1", None), asked("r2", None), asked("r3", None)]
     );
+}
+
+#[test]
+fn the_question_on_screen_is_asked_again_only_when_its_choices_change() {
+    let asked = |request: &str, offered: Option<&str>, why: AskReason| PermissionPrompt {
+        request: request.to_owned(),
+        tool: "Bash".to_owned(),
+        display_name: None,
+        description: None,
+        input: String::new(),
+        reason: None,
+        blocked_path: None,
+        why,
+        trigger: None,
+        allow_for_task: offered.map(str::to_owned),
+    };
+    let delete = AskReason::PermanentDelete;
+    let first = asked("r1", Some("rm"), delete);
+    let mut waiting = VecDeque::from([first, asked("r2", None, delete)]);
+    let mut asking = Some("r1".to_owned());
+
+    let same = asked("r1", Some("rm"), AskReason::ApprovalMode);
+    queue(&mut waiting, &mut asking, same);
+    queue(&mut waiting, &mut asking, asked("r2", Some("rm"), delete));
+    assert_eq!(asking.as_deref(), Some("r1"));
+
+    queue(&mut waiting, &mut asking, asked("r1", None, delete));
+    assert_eq!(asking, None);
 }
