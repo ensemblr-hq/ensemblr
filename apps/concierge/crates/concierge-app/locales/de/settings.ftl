@@ -13,9 +13,6 @@ settings-m-defaults-off-one = { $name } ist jetzt aus: { $level } erlaubt es nic
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = { $names } sind jetzt aus: { $level } erlaubt sie nicht.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } und { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = Jede neue Aufgabe mit Vollzugriff starten?
 

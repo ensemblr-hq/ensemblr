@@ -13,9 +13,6 @@ settings-m-defaults-off-one = Выключено: { $name }. Уровень «{ 
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = Выключено: { $names }. Уровень «{ $level }» этого не разрешает.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } и { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = Начинать каждую новую задачу с полным доступом?
 

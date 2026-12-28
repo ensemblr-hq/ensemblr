@@ -33,8 +33,8 @@ access-grant-browser = { $agent } uses your real, logged-in browser.
 # What the Computer use Grant does. $agent is the agent's name.
 access-grant-computer = { $agent } sees the screen and drives the mouse and keyboard, after you allow it each turn.
 
-# What the Sandboxed Access level allows. "Scratch" is a glossary term.
-access-level-sandboxed = No shell, files only in the Task's Scratch.
+# What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
+access-level-sandboxed = Files only in the Task's Scratch and its Project's own directory and Memory.
 
 # What the Folder access level allows.
 access-level-folder = A contained shell and the attached Folders.

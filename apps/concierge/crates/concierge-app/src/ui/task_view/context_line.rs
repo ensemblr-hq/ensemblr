@@ -5,6 +5,7 @@
 //! panel it opens hangs upward.
 
 use concierge_client::TaskInfo;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -113,7 +114,7 @@ impl TaskView {
             .when_some(open, |popover, menu| {
                 popover.content(move |_, _, _| menu.clone())
             });
-        div().flex_none().child(popover)
+        div().flex_none().probe("task-attach-folder").child(popover)
     }
 
     /// Opens Add Folder's menu, the keyboard in it, or closes it. It stays

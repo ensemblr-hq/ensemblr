@@ -33,8 +33,8 @@ access-grant-browser = { $agent } がログイン済みの実際のブラウザ�
 # What the Computer use Grant does. $agent is the agent's name.
 access-grant-computer = { $agent } が画面を見て、マウスとキーボードを操作します。ターンごとに許可が必要です。
 
-# What the Sandboxed Access level allows. "Scratch" is a glossary term.
-access-level-sandboxed = シェルなし。ファイルはタスクの作業用領域のみ。
+# What the Sandboxed Access level allows. "Scratch", "Project" and "Memory" are glossary terms.
+access-level-sandboxed = ファイルは、タスクの作業用領域と、プロジェクトのディレクトリおよびメモリのみ。
 
 # What the Folder access level allows.
 access-level-folder = 隔離されたシェルと、添付したフォルダ。

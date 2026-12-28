@@ -13,9 +13,6 @@ settings-m-defaults-off-one = { $name } is now off: { $level } doesn't permit it
 # Same for several Grants. { $names } is a list of Grants.
 settings-m-defaults-off-many = { $names } are now off: { $level } doesn't permit them.
 
-# Joins two names into a list, such as "Browser control and Computer use".
-settings-m-defaults-and = { $first } and { $second }
-
 # Confirm dialog title before every new Task starts at Full access.
 settings-m-defaults-full-title = Start every new Task at Full access?
 

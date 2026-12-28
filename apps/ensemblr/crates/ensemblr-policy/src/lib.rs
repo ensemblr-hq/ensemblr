@@ -40,7 +40,7 @@ mod tool;
 
 pub use ensemblr_core::permission::RefuseReason;
 pub use gate::{
-    Call, Gate, Moment, Refusal, Role, Spelling, gate, gate_with_display_name, in_other_worktree,
-    in_scratch,
+    Call, Gate, Moment, Refusal, Role, Spelling, codex_tool_label, gate, gate_with_display_name,
+    in_other_worktree, in_scratch,
 };
 pub use tool::{ToolKind, kind};
