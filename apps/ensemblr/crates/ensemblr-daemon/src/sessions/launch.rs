@@ -82,6 +82,9 @@ fn explicit_bare_repositories(set: Option<&str>) -> (OsString, Option<OsString>)
 
 /// The settings `workspace`'s Session starts its Harness with.
 ///
+/// Every call goes through the gate (phase 11, ADR 0121), and a Codex whose
+/// hook can't run doesn't start, as Codex would run the call (ADR 0299).
+///
 /// # Errors
 ///
 /// `unknown_workspace`, or `no_live_workspace` for one without a
@@ -113,8 +116,8 @@ pub(crate) fn settings(
         environment,
         setting_sources: setting_sources(workspace),
         additional_directories: launch.linked,
-        // Every call goes through the gate (phase 11, ADR 0121).
         gate_tool_calls: true,
+        gate_fails_closed: true,
         ..SpawnSettings::new(worktree)
     };
     // The control layer's environment goes last, over every layer (phase 12).
