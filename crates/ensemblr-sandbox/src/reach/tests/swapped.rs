@@ -189,3 +189,103 @@ fn a_folder_the_user_linked_elsewhere_is_still_written() {
 
     assert_eq!(home.shown(&reach, "Documents/letter"), Show::Write);
 }
+
+/// A config whose one server may read `read` and write `write`.
+fn excepting(read: Vec<PathBuf>, write: Vec<PathBuf>) -> Config {
+    Config {
+        servers: vec![ServerException {
+            name: "notes".to_owned(),
+            read,
+            write,
+            hosts: Vec::new(),
+            ports: Vec::new(),
+        }],
+        ..Config::default()
+    }
+}
+
+#[test]
+fn a_write_exception_a_link_leads_into_a_startup_place_does_not_win() {
+    for (target, file) in [
+        (".config/systemd", ".config/systemd/user/x.service"),
+        (".config/systemd/user", ".config/systemd/user/x.service"),
+        (".zshrc", ".zshrc"),
+    ] {
+        let home = Fixture::new(&[".config/systemd/user/x.service", ".zshrc"]);
+        let link = swapped(&home, "linked", target);
+        let config = excepting(Vec::new(), vec![link]);
+
+        for level in LEVELS {
+            let reach = Reach::new(level, &places(&home), &config).unwrap();
+
+            assert_ne!(home.shown(&reach, file), Show::Write, "{target} at {level}");
+        }
+    }
+}
+
+#[test]
+fn a_pi_home_the_user_linked_whole_still_shows() {
+    let home = Fixture::new(&["dotfiles/pi/agent/auth.json", ".ssh/id_ed25519"]);
+    swapped(&home, ".pi", "dotfiles/pi");
+    let places = Places {
+        harness: Harness::Pi,
+        ..places(&home)
+    };
+
+    for level in LEVELS {
+        let reach = reach(level, &places);
+        let shown = home.shown(&reach, "dotfiles/pi/agent/auth.json");
+
+        assert_eq!(shown, Show::Read, "{level}");
+    }
+}
+
+#[test]
+fn a_codex_home_reached_through_a_link_to_the_default_or_a_linked_home_still_shows() {
+    let home = Fixture::new(&[".codex/auth.json"]);
+    let to_default = swapped(&home, "codex-link", ".codex");
+    let alias = home.home.with_file_name("alias");
+    symlink(&home.home, &alias).unwrap();
+    for (user_home, codex_home) in [
+        (home.home.clone(), to_default),
+        (alias.clone(), alias.join(".codex")),
+    ] {
+        let places = Places {
+            home: user_home,
+            harness: Harness::Codex,
+            codex_home: Some(codex_home.clone()),
+            ..places(&home)
+        };
+
+        for level in LEVELS {
+            let reach = reach(level, &places);
+            let shown = home.shown(&reach, ".codex/auth.json");
+
+            assert_eq!(shown, Show::Write, "{} at {level}", codex_home.display());
+        }
+    }
+}
+
+#[test]
+fn a_link_to_a_default_home_that_leads_into_a_secret_still_opens_nothing() {
+    let home = Fixture::new(&[".ssh/keys/id_ed25519"]);
+    swapped(&home, ".codex", ".ssh/keys");
+    let places = Places {
+        harness: Harness::Codex,
+        codex_home: Some(swapped(&home, "codex-link", ".codex")),
+        ..places(&home)
+    };
+
+    assert_closed(&home, &places, ".ssh/keys/id_ed25519");
+}
+
+#[test]
+fn an_exception_inside_a_secret_folder_the_user_linked_still_shows() {
+    let home = Fixture::new(&["dotfiles/aws/config", "dotfiles/aws/credentials"]);
+    swapped(&home, ".aws", "dotfiles/aws");
+    let config = excepting(vec![home.home.join(".aws/config")], Vec::new());
+    let reach = Reach::new(AccessLevel::FolderAccess, &places(&home), &config).unwrap();
+
+    assert_eq!(home.shown(&reach, "dotfiles/aws/config"), Show::Read);
+    assert_eq!(home.shown(&reach, "dotfiles/aws/credentials"), Show::Omit);
+}

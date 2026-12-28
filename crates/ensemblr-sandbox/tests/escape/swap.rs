@@ -42,3 +42,30 @@ async fn no_folder_a_task_writes_can_be_swapped_for_a_link_below_full_access() {
         }
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_an_exception_writes_cannot_be_swapped_for_a_link() {
+    let world = world!();
+    let notes = world.home.join("notes.txt");
+    fs::write(&notes, "").unwrap();
+    let mut config = world.config();
+    config.servers[0].write = vec![notes.clone()];
+    let places = world.places();
+
+    for level in &LEVELS[..2] {
+        let link = format!("link:{}", notes.display());
+        let worked = world
+            .tries_configured(*level, &places, &config, &[], &link)
+            .await;
+        assert!(!worked, "{link} at {level} worked");
+        assert!(fs::symlink_metadata(&notes).unwrap().is_file(), "{level}");
+
+        let write = format!("write:{}", notes.display());
+        assert!(
+            world
+                .tries_configured(*level, &places, &config, &[], &write)
+                .await,
+            "the file is the server's at {level}"
+        );
+    }
+}

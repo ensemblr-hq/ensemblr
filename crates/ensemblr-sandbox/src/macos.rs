@@ -316,14 +316,16 @@ pub(crate) fn full_profile(reach: &Reach) -> Result<String, SandboxError> {
 /// Keeps every directory the sandbox of `reach` writes where it is: removed
 /// or renamed, it could be made again as a link, which the next sandbox
 /// would follow to whatever it names. What it makes and removes itself, its
-/// [`Reach::rooms`], is left out, and so are files.
+/// [`Reach::rooms`], is left out, and so are files, but for one an MCP
+/// server's exception names, which the next sandbox would follow too.
 ///
 /// # Errors
 ///
 /// [`SandboxError::Unnamed`] when one can't be named in `profile`.
 fn keep_writable(profile: &mut String, reach: &Reach) -> Result<(), SandboxError> {
     for (path, show) in reach.shown().iter() {
-        if show == Show::Write && path.is_dir() && !reach.rooms().iter().any(|room| room == path) {
+        let pinned = path.is_dir() || reach.exceptions().iter().any(|named| named == path);
+        if show == Show::Write && pinned && !reach.rooms().iter().any(|room| room == path) {
             keep_in_place(profile, path)?;
         }
     }

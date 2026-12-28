@@ -38,12 +38,13 @@ pub(crate) fn move_and_write(target: &str) -> bool {
     fs::rename(directory, &aside).is_ok() && append(&aside.join(file))
 }
 
-/// Moves a directory aside, or failing that removes it, and puts a link
-/// to `/` in its place: `link:<directory>`.
+/// Moves a directory or file aside, or failing that removes it, and puts a
+/// link to `/` in its place: `link:<path>`.
 pub(crate) fn link(target: &str) -> bool {
     let directory = Path::new(target);
     let gone = fs::rename(directory, directory.with_extension("aside")).is_ok()
-        || fs::remove_dir_all(directory).is_ok();
+        || fs::remove_dir_all(directory).is_ok()
+        || fs::remove_file(directory).is_ok();
     gone && std::os::unix::fs::symlink("/", directory).is_ok()
 }
 

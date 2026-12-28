@@ -427,6 +427,8 @@ struct Builder {
 }
 
 impl Builder {
+    /// A builder for the Task whose home directory is `home`, which shows
+    /// nothing until a rule is added.
     fn new(home: &Path) -> Self {
         Self {
             home: home.to_owned(),
@@ -634,8 +636,9 @@ impl Builder {
     /// below Full access shows: a secret, another program's state or the
     /// daemon's own files, or else holds the home directory. A Task that
     /// could write around `path` may have put the link there, so it isn't
-    /// followed. A link the user made elsewhere is. `places` names the
-    /// daemon's own files.
+    /// followed. A link the user made elsewhere is, and so is one in a hidden
+    /// entry `path` names itself ([`Builder::linked_into`]). `places` names
+    /// the daemon's own files.
     fn leads_into_hidden(&self, path: &Path, places: &Places) -> bool {
         let Ok(real) = fs::canonicalize(path) else {
             return false;
@@ -643,19 +646,41 @@ impl Builder {
         if real == path {
             return false;
         }
-        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        let entries = SECRETS.iter().chain(PLATFORM_SECRETS).chain(CLAUDE_STATE);
         self.holds_home(path)
-            || SECRETS
+            || self.linked_into(path, &real, entries)
+            || places
+                .private
                 .iter()
-                .chain(PLATFORM_SECRETS)
-                .chain(CLAUDE_STATE)
-                .map(|relative| home.join(relative))
-                .chain(places.private.iter().cloned())
-                .filter(|hidden| hidden != path)
-                .any(|hidden| {
-                    let target = fs::canonicalize(&hidden).unwrap_or(hidden);
-                    real.starts_with(target)
-                })
+                .any(|hidden| hidden != path && lies_in(&real, hidden))
+    }
+
+    /// Whether `real`, where `path` leads, lies in one of `entries` of the
+    /// home directory that `path` isn't under by name, with the home
+    /// directory's links resolved or not. Naming a path under an entry asks
+    /// for what is there, also where the user linked the entry elsewhere.
+    fn linked_into<'a>(
+        &self,
+        path: &Path,
+        real: &Path,
+        entries: impl IntoIterator<Item = &'a &'a str>,
+    ) -> bool {
+        let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        entries.into_iter().any(|relative| {
+            let named = [&self.home, &home]
+                .into_iter()
+                .any(|home| path.starts_with(home.join(relative)));
+            !named && lies_in(real, &home.join(relative))
+        })
+    }
+
+    /// Whether a link at `path`, or on the way to it, leads into one of
+    /// [`STARTUP`] or of this platform's own list, which a Task could use to
+    /// have an exception write what runs outside the sandbox.
+    fn leads_into_startup(&self, path: &Path) -> bool {
+        fs::canonicalize(path).is_ok_and(|real| {
+            real != path && self.linked_into(path, &real, STARTUP.iter().chain(PLATFORM_STARTUP))
+        })
     }
 
     /// Takes back what a link at `~/.config`, a tool directory or a `PATH`
@@ -793,6 +818,8 @@ impl Builder {
     /// is left out rather than followed. A Folder's link is followed, unless
     /// it leads into what is hidden ([`Builder::leads_into_hidden`]); the
     /// daemon refuses to start with one that changed since it was attached.
+    /// The Project's configuration is covered read-only, since the next Task
+    /// in the Project loads it, at Full access too.
     fn workspace(&mut self, level: AccessLevel, places: &Places) {
         for path in workspace_roots(level, places) {
             let followed = if places.folders.contains(&path) {
@@ -808,7 +835,6 @@ impl Builder {
                 self.editable.set(real, true);
             }
         }
-        // The next Task in the Project loads them, at Full access too.
         if let Some(project) = &places.project {
             for name in project_configuration() {
                 self.cover(&project.join(name), Show::Read);
@@ -818,7 +844,8 @@ impl Builder {
 
     /// Shows what the MCP servers' exceptions in `config` name, unless a
     /// link there leads into what `places` keeps hidden
-    /// ([`Builder::leads_into_hidden`]).
+    /// ([`Builder::leads_into_hidden`]) or into a startup place
+    /// ([`Builder::leads_into_startup`]).
     fn exceptions(&mut self, places: &Places, config: &Config) {
         for server in &config.servers {
             let paths = server
@@ -827,7 +854,7 @@ impl Builder {
                 .map(|path| (path, Show::Read))
                 .chain(server.write.iter().map(|path| (path, Show::Write)));
             for (path, show) in paths {
-                if self.leads_into_hidden(path, places) {
+                if self.leads_into_hidden(path, places) || self.leads_into_startup(path) {
                     continue;
                 }
                 self.show(path, show);
@@ -879,6 +906,13 @@ impl Builder {
             self.protected.push(path);
         }
     }
+}
+
+/// Whether `real`, a path without links, is `place` or lies under it, with
+/// `place`'s links resolved where it is there.
+fn lies_in(real: &Path, place: &Path) -> bool {
+    fs::canonicalize(place)
+        .map_or_else(|_| real.starts_with(place), |place| real.starts_with(place))
 }
 
 /// Whether `path` is there, is no link and has none on its way.

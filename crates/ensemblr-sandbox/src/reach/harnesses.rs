@@ -24,11 +24,13 @@ impl Builder {
     ///
     /// Every thread's rollout lies in `sessions`, so unlike Claude Code's
     /// transcripts a Codex Task can read the others'; Codex finds the one it
-    /// resumes by its name, which no sandbox can give it alone.
+    /// resumes by its name, which no sandbox can give it alone. Claude
+    /// Code's file tools have no business in Codex's home, so it is never
+    /// theirs to edit.
     pub(super) fn codex_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
         let codex = self.codex_home(places);
-        if self.leads_into_hidden(&codex, places) {
+        if self.home_leads_into_hidden(&codex, CODEX_HOME, places) {
             return;
         }
         self.show(&codex, Show::Write);
@@ -42,10 +44,20 @@ impl Builder {
                 self.cover(&path, Show::Omit);
             }
         }
-        // Its file tools have no business there.
         if let Some(real) = self.real(&codex) {
             self.editable.set(real, false);
         }
+    }
+
+    /// Whether a Harness's home at `moved` may not be shown, as
+    /// [`Builder::leads_into_hidden`] decides for `places`. One that leads
+    /// where `default` under the home directory does is judged as `default`,
+    /// which names its own hidden entry.
+    fn home_leads_into_hidden(&self, moved: &Path, default: &str, places: &Places) -> bool {
+        let default = self.home.join(default);
+        let to_default = fs::canonicalize(moved)
+            .is_ok_and(|real| fs::canonicalize(&default).is_ok_and(|default| default == real));
+        self.leads_into_hidden(if to_default { &default } else { moved }, places)
     }
 
     /// Hides the homes of the Harnesses the Task doesn't run on, wherever
@@ -121,7 +133,7 @@ impl Builder {
     pub(super) fn pi_state(&mut self, places: &Places) {
         self.relative(CLAUDE_STATE, Show::Omit);
         let pi = self.pi_home(places);
-        if self.leads_into_hidden(&pi, places) {
+        if self.home_leads_into_hidden(&pi, PI_HOME, places) {
             return;
         }
         self.show(&pi, Show::Read);
