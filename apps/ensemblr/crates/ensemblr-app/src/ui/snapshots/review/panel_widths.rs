@@ -138,9 +138,11 @@ fn floating() -> Vec<Surface> {
     ]
 }
 
-/// Scrolls the long list so its rows run under the tools.
+/// Scrolls the long list so its rows run under the tools, and leaves the
+/// pointer between two of them, over no control and no row.
 fn scroll(driver: &mut Driver<'_>) {
     driver.scroll_down("change-part_03.rs", SCROLLED);
+    driver.move_onto("panel-tools-floating");
 }
 
 /// The Main window with a panel `width` wide on Changes, over Child

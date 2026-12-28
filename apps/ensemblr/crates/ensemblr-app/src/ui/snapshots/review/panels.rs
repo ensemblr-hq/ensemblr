@@ -3,7 +3,7 @@
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
-use super::{data, fixtures, window, window_of};
+use super::{data, fixtures, unfed, window, window_of};
 use crate::model::review::PanelTab;
 use crate::model::review::changes::Grouping;
 use crate::model::workspaces::testing::workspace_id;
@@ -27,6 +27,26 @@ pub(super) fn files(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
             cx,
         );
     });
+    main.into()
+}
+
+/// All files of a worktree that holds nothing.
+pub(super) fn files_empty(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::AllFiles, w, cx);
+    review.update(cx, |review, cx| {
+        let listing = ensemblr_client::DirListing {
+            dir: None,
+            entries: Vec::new(),
+            more: 0,
+        };
+        review.receive_listing(workspace_id(fixtures::SELECTED), listing, 0, cx);
+    });
+    main.into()
+}
+
+/// The panel on `tab` before the daemon has answered.
+pub(super) fn loading(tab: PanelTab, chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, _) = unfed(fixtures::crowded(), chrome, true, tab, w, cx);
     main.into()
 }
 

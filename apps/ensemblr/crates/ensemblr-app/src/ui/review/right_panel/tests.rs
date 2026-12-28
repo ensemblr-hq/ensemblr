@@ -362,6 +362,11 @@ fn a_tab_without_tools_keeps_no_room_for_them(cx: &mut TestAppContext) {
         |cx: &mut VisualTestContext| review.read_with(cx, |review, _| review.tools_float());
     assert!(!floats(cx), "Checks has no Refresh before a forge is known");
     review.update(cx, |review, cx| {
+        review.receive_checks(Box::default(), cx);
+    });
+    draw(cx);
+    assert!(!floats(cx), "nor on no forge");
+    review.update(cx, |review, cx| {
         let checks = fixtures::checks(ensemblr_core::review::pr::PrPill::Ready);
         review.receive_checks(Box::new(checks), cx);
     });
