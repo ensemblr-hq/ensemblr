@@ -21,7 +21,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ensemblr_core::ProjectId;
-use ensemblr_core::forge::Forge;
 use ensemblr_core::integrations::{ContainerId, TrackerKey};
 use ensemblr_protocol::{
     Failure, ForgeIssueRefusal, IntegrationsFailure, IntegrationsRequest, IntegrationsResponse,
@@ -29,7 +28,7 @@ use ensemblr_protocol::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 
-use self::call::{Ask, Viewer};
+use self::call::Viewer;
 use self::index::{Aliases, Repository};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -178,39 +177,4 @@ fn path_now(shared: &Shared, repository: &Repository) -> String {
         .get(&id)
         .and_then(|page| page.strip_prefix(&host))
         .map_or_else(|| repository.repo.path.clone(), str::to_owned)
-}
-
-/// Who is signed in to each host of `repositories`, asked anew.
-async fn viewers(
-    shared: &Arc<Shared>,
-    repositories: &[Repository],
-) -> HashMap<String, Result<Viewer, SourceProblem>> {
-    let mut hosts: HashMap<String, (Forge, &Repository)> = HashMap::new();
-    for repository in repositories {
-        hosts
-            .entry(repository.repo.host.clone())
-            .or_insert((repository.repo.forge, repository));
-    }
-    let mut runs = tokio::task::JoinSet::new();
-    for (host, (forge, repository)) in hosts {
-        let Some(dir) = index::checkout(shared, repository) else {
-            continue;
-        };
-        let shared = Arc::clone(shared);
-        runs.spawn(async move {
-            let ask = Ask {
-                shared: &shared,
-                dir: &dir,
-                waited: false,
-            };
-            let viewer = call::viewer(ask, forge, &host).await;
-            (host, viewer)
-        });
-    }
-    let mut viewers = HashMap::new();
-    while let Some(Ok((host, viewer))) = runs.join_next().await {
-        refresh::checked(shared, &host, &viewer);
-        viewers.insert(host, viewer);
-    }
-    viewers
 }

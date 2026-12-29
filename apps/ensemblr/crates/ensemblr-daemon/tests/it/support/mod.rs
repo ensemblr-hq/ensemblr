@@ -344,6 +344,7 @@ impl Fixture {
             checkpoint_limit: PATIENCE,
             forge_issues_wait: PATIENCE,
             forge_issues_follow_wait: PATIENCE,
+            forge_search_wait: PATIENCE,
             ..Config::new(self.places.clone()).without_file_watching()
         }
     }

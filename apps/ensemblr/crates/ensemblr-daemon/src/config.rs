@@ -201,6 +201,10 @@ const FORGE_ISSUES_WAIT: Duration = Duration::from_secs(2);
 /// to change before it says it is unchanged.
 const FORGE_ISSUES_FOLLOW_WAIT: Duration = Duration::from_secs(30);
 
+/// How long a whole search of the forges' issues takes before it answers with
+/// the hits it has, each source still unfinished named as failed.
+const FORGE_SEARCH_WAIT: Duration = Duration::from_secs(15);
+
 /// How long an Overview waits for repositories to be named: less than the 5 s
 /// after which the app's Machine dialog drops a survey.
 const SURVEY_PATIENCE: Duration = Duration::from_secs(3);
@@ -298,6 +302,9 @@ pub struct Config {
     /// for a change ([`FORGE_ISSUES_FOLLOW_WAIT`] in [`Config::new`], which
     /// tests raise).
     pub forge_issues_follow_wait: Duration,
+    /// How long a whole search of the forges' issues takes
+    /// ([`FORGE_SEARCH_WAIT`] in [`Config::new`], which tests raise).
+    pub forge_search_wait: Duration,
     /// How long a Fleet connection gets to send its `Hello`
     /// ([`HELLO_WAIT`](crate::fleet::HELLO_WAIT)).
     pub fleet_hello_wait: Duration,
@@ -429,6 +436,7 @@ impl Config {
             survey_patience: SURVEY_PATIENCE,
             forge_issues_wait: FORGE_ISSUES_WAIT,
             forge_issues_follow_wait: FORGE_ISSUES_FOLLOW_WAIT,
+            forge_search_wait: FORGE_SEARCH_WAIT,
             fleet_hello_wait: crate::fleet::HELLO_WAIT,
             first_archive_after: crate::automation::engine::TICK,
         }

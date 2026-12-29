@@ -664,3 +664,95 @@ async fn a_stopping_daemon_answers_a_waiting_follow_up() {
     assert!(told(following.await.unwrap()).is_some());
     drop(slowed.held);
 }
+
+/// A closed GitHub issue of the demo repository, as its search finds it.
+fn closed_hit(fixture: &Fixture) {
+    let found = json!({"total_count": 1, "items": [{
+        "number": 9,
+        "node_id": "I_9",
+        "title": "Closed",
+        "html_url": page(9),
+        "updated_at": "2026-12-09T10:00:00Z",
+        "state": "closed",
+        "assignees": [],
+    }]});
+    fixture.write_api(
+        Forge::Github,
+        "GET",
+        "search/issues",
+        200,
+        None,
+        &found.to_string(),
+    );
+}
+
+const HIT: (&str, u64) = ("github.com/octocat/demo", 9);
+
+/// GitHub and GitLab Projects, both listed, under a daemon of `config`, with
+/// a closed hit for GitHub's search; and the two Projects.
+async fn searchable(fixture: &Fixture, config: Config) -> (Daemon, Client, ProjectId, ProjectId) {
+    demo_issue(fixture);
+    closed_hit(fixture);
+    let checkout = lab(fixture);
+    let (daemon, client) = started(fixture, config).await;
+    let demo = client.add_project(fixture.root.clone()).await.unwrap().id;
+    let lab = client.add_project(checkout).await.unwrap().id;
+    listed_by(&client, false).await;
+    (daemon, client, demo, lab)
+}
+
+/// GitLab is held at its sign-in check, then at its search.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_answers_by_its_deadline_with_the_hits_it_has() {
+    let fixture = Fixture::new();
+    let config = Config {
+        forge_search_wait: Duration::from_secs(5),
+        ..fixture.config()
+    };
+    let (daemon, client, demo, lab) = searchable(&fixture, config).await;
+
+    for held in ["api/GET/user.hold", "search.hold"] {
+        let gate = Gate::new(fixture.glab.join(held));
+        let other = client.clone();
+        let searching =
+            tokio::spawn(async move { other.search_forge_issues("closed", None, None).await });
+        let waiting = gate.reached().await;
+
+        let found = tokio::time::timeout(PATIENCE, searching).await;
+        let found = found.unwrap().unwrap().unwrap();
+
+        assert!(shows(&found, &[HIT]), "{held}: {:?}", numbers(&found));
+        assert_eq!(source_of(&found.sources, demo).failure, None, "{held}");
+        let failure = &source_of(&found.sources, lab).failure;
+        assert_eq!(failure, &Some(SourceProblem::GlabFailed), "{held}");
+        assert_eq!(viewers(&found), [Some("mona"), Some("tanuki")], "{held}");
+        let searched = calls(&fixture, Forge::Gitlab, "search=").len();
+        assert_eq!(searched, usize::from(held == "search.hold"), "{held}");
+        drop(waiting);
+    }
+
+    let next = client.search_forge_issues("retry", None, None);
+    let next = tokio::time::timeout(PATIENCE, next).await.unwrap().unwrap();
+    assert!(shows(&next, &[HIT, LAB]), "{:?}", numbers(&next));
+    assert_eq!(source_of(&next.sources, lab).failure, None);
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_search_asks_nothing_of_a_signed_out_host() {
+    let fixture = Fixture::new();
+    let (daemon, client, _, lab) = searchable(&fixture, fixture.config()).await;
+    fixture.write_api(Forge::Gitlab, "GET", "user", 401, None, "{}");
+
+    let found = client.search_forge_issues("closed", None, None);
+    let found = found.await.unwrap();
+
+    assert!(shows(&found, &[HIT]), "{:?}", numbers(&found));
+    assert!(matches!(
+        source_of(&found.sources, lab).failure,
+        Some(SourceProblem::GlabNotAuthenticated { .. })
+    ));
+    let searched = calls(&fixture, Forge::Gitlab, "search=");
+    assert!(searched.is_empty(), "{searched:?}");
+    daemon.shutdown().await;
+}

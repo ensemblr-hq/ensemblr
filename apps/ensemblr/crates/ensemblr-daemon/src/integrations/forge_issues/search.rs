@@ -1,16 +1,20 @@
 //! Search of the repositories' issues, in every state (ADR 0314): one GitHub
-//! search over its repositories, one GitLab call per project. A source that
-//! fails keeps the others' hits and says so. Nothing found is kept.
+//! search over its repositories, one GitLab call per project, each host's as
+//! soon as its sign-in check answers. A source that fails, or isn't done by
+//! the search's deadline, keeps the others' hits and says so. Nothing found is
+//! kept.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ensemblr_core::forge::Forge;
+use ensemblr_core::integrations::ContainerId;
 use ensemblr_protocol::{ForgeIssueList, SourceFreshness, SourceProblem, TrackerSource};
 use serde::Deserialize;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
-use super::call::{self, Ask, Miss};
+use super::call::{self, Ask, Miss, Viewer};
 use super::index::{self, Index, Repository};
 use super::list::{bounded, signs_out, source_of};
 use super::refresh;
@@ -46,14 +50,16 @@ struct Found {
 }
 
 /// The issues `term` finds in the repositories that `forge` and `repository`
-/// leave.
+/// leave, answered within `Config::forge_search_wait`: a source that isn't
+/// done by then is failed.
 pub(super) async fn answer(
     shared: &Arc<Shared>,
     term: &str,
     forge: Option<Forge>,
     repository: Option<&str>,
 ) -> ForgeIssueList {
-    let (index, snapshot) = refresh::settled(shared).await;
+    let deadline = Instant::now() + shared.config.forge_search_wait;
+    let (index, snapshot) = refresh::settled(shared, deadline).await;
     let asked: Vec<Repository> = index
         .repositories()
         .iter()
@@ -81,69 +87,204 @@ pub(super) async fn answer(
     if term.trim().is_empty() {
         return list;
     }
-    let lists = &shared.integrations.forge_issues.lists;
-    let mark = lists.mark();
-    let viewers = super::viewers(shared, &asked).await;
-    let logins: HashMap<String, String> = viewers
-        .iter()
-        .filter_map(|(host, viewer)| {
-            let login = match viewer {
-                Ok(viewer) => Some(viewer.login.clone()),
-                Err(problem) if signs_out(problem) => None,
-                Err(_) => super::known_viewer(shared, host),
-            };
-            Some((host.clone(), login?))
-        })
-        .collect();
-    for (listed, held) in list.repositories.iter_mut().zip(&asked) {
-        listed.viewer = logins.get(&held.repo.host).cloned();
+    let mut search = Search {
+        shared,
+        term: term.to_owned(),
+        index: Arc::new(index),
+        mark: shared.integrations.forge_issues.lists.mark(),
+        unfinished: asked.iter().map(Repository::id).collect(),
+        viewers: HashMap::new(),
+        logins: HashMap::new(),
+        steps: JoinSet::new(),
+        list,
+        cut: BTreeSet::new(),
+    };
+    search.run(&asked, deadline).await;
+    search.finish(&asked)
+}
+
+/// One finished step of a search.
+enum Step {
+    /// A host's sign-in check.
+    Checked(String, Result<Viewer, SourceProblem>),
+    /// One search call.
+    Searched(Found),
+}
+
+/// A search on its way.
+struct Search<'a> {
+    shared: &'a Arc<Shared>,
+    term: String,
+    index: Arc<Index>,
+    /// How many edits were saved when it began.
+    mark: u64,
+    /// The repositories no source says anything of yet.
+    unfinished: HashSet<ContainerId>,
+    /// What each host's sign-in check said.
+    viewers: HashMap<String, Result<Viewer, SourceProblem>>,
+    /// Whose hits each checked host's are; `None` when nobody can be named.
+    logins: HashMap<String, Option<String>>,
+    /// The checks and calls under way; dropping them ends their CLIs.
+    steps: JoinSet<Step>,
+    list: ForgeIssueList,
+    /// The repositories with more hits than the list says.
+    cut: BTreeSet<ContainerId>,
+}
+
+impl Search<'_> {
+    /// Checks the sign-in of each host of `asked` and searches it as soon as
+    /// that answers, until all is done or `deadline` passes.
+    async fn run(&mut self, asked: &[Repository], deadline: Instant) {
+        let mut hosts: BTreeMap<&str, Vec<Repository>> = BTreeMap::new();
+        for held in asked {
+            hosts
+                .entry(held.repo.host.as_str())
+                .or_default()
+                .push(held.clone());
+        }
+        for (host, held) in &hosts {
+            self.check(host, held);
+        }
+        while let Ok(Some(step)) = tokio::time::timeout_at(deadline, self.steps.join_next()).await {
+            match step {
+                Ok(Step::Checked(host, viewer)) => {
+                    let held = hosts.remove(host.as_str()).unwrap_or_default();
+                    self.checked(host, viewer, held);
+                }
+                Ok(Step::Searched(found)) => self.searched(found),
+                Err(error) => tracing::warn!(%error, "a step of a search failed"),
+            }
+        }
     }
-    let index = Arc::new(index);
-    let (github, gitlab): (Vec<_>, Vec<_>) = asked
-        .into_iter()
-        .partition(|held| held.repo.forge == Forge::Github);
-    let mut calls = JoinSet::new();
-    for batch in github.chunks(BATCH) {
-        let (shared, index) = (Arc::clone(shared), Arc::clone(&index));
-        let (batch, term) = (batch.to_vec(), term.to_owned());
-        calls.spawn(async move { search_github(&shared, &index, batch, &term).await });
-    }
-    for held in gitlab {
-        let (shared, term) = (Arc::clone(shared), term.to_owned());
-        calls.spawn(async move { search_gitlab(&shared, held, &term).await });
-    }
-    let mut cut = BTreeSet::new();
-    while let Some(found) = calls.join_next().await {
-        let Ok(found) = found else {
-            continue;
+
+    /// Starts the sign-in check of `host`, whose repositories are `held`;
+    /// without a checkout to ask from there is nothing to search.
+    fn check(&mut self, host: &str, held: &[Repository]) {
+        let checkout = held.iter().find_map(|held| {
+            let dir = index::checkout(self.shared, held)?;
+            Some((held.repo.forge, dir))
+        });
+        let Some((forge, dir)) = checkout else {
+            for held in held {
+                self.report(held, None);
+            }
+            return;
         };
+        let shared = Arc::clone(self.shared);
+        let host = host.to_owned();
+        self.steps.spawn(async move {
+            let ask = Ask {
+                shared: &shared,
+                dir: &dir,
+                waited: false,
+            };
+            let viewer = call::viewer(ask, forge, &host).await;
+            Step::Checked(host, viewer)
+        });
+    }
+
+    /// Takes in the sign-in check of `host` and searches `held`, its
+    /// repositories, as who is signed in, or was last seen when the check
+    /// failed in passing. With nobody to search as they are done.
+    fn checked(
+        &mut self,
+        host: String,
+        viewer: Result<Viewer, SourceProblem>,
+        held: Vec<Repository>,
+    ) {
+        refresh::checked(self.shared, &host, &viewer);
+        let login = match &viewer {
+            Ok(viewer) => Some(viewer.login.clone()),
+            Err(problem) if signs_out(problem) => None,
+            Err(_) => super::known_viewer(self.shared, &host),
+        };
+        let searched = login.is_some();
+        self.logins.insert(host.clone(), login);
+        let problem = viewer.as_ref().err().cloned();
+        self.viewers.insert(host, viewer);
+        if searched {
+            self.search(held);
+        } else {
+            for held in &held {
+                self.report(held, problem.as_ref());
+            }
+        }
+    }
+
+    /// Starts the calls that search `held`, which are of one host.
+    fn search(&mut self, held: Vec<Repository>) {
+        let (github, gitlab): (Vec<_>, Vec<_>) = held
+            .into_iter()
+            .partition(|held| held.repo.forge == Forge::Github);
+        for batch in github.chunks(BATCH) {
+            let (shared, index) = (Arc::clone(self.shared), Arc::clone(&self.index));
+            let (batch, term) = (batch.to_vec(), self.term.clone());
+            self.steps.spawn(async move {
+                Step::Searched(search_github(&shared, &index, batch, &term).await)
+            });
+        }
+        for held in gitlab {
+            let (shared, term) = (Arc::clone(self.shared), self.term.clone());
+            self.steps
+                .spawn(async move { Step::Searched(search_gitlab(&shared, held, &term).await) });
+        }
+    }
+
+    /// Takes in one call: where its sources stand, and its hits.
+    fn searched(&mut self, found: Found) {
         for held in &found.asked {
-            let problem = match (viewers.get(&held.repo.host), &found.hits) {
-                (Some(Err(problem)), _) | (_, Err(problem)) => Some(problem),
+            let problem = match (self.viewers.get(&held.repo.host), &found.hits) {
+                (Some(Err(problem)), _) | (_, Err(problem)) => Some(problem.clone()),
                 _ => None,
             };
-            list.sources
-                .extend(held.projects.iter().map(|&project| SourceFreshness {
-                    source: source_of(held, project),
-                    fetched_at: None,
-                    refreshing: false,
-                    failure: problem.cloned(),
-                    failure_since: None,
-                }));
+            self.report(held, problem.as_ref());
             if found.cut {
-                cut.insert(held.id());
+                self.cut.insert(held.id());
             }
         }
+        let lists = &self.shared.integrations.forge_issues.lists;
         for (held, issue) in found.hits.into_iter().flatten() {
-            if let Some(login) = logins.get(&held.repo.host) {
+            if let Some(Some(login)) = self.logins.get(&held.repo.host) {
                 let row = issue.row(&held, login);
-                list.rows.push(lists.current(&held.id(), row, mark));
+                let row = lists.current(&held.id(), row, self.mark);
+                self.list.rows.push(row);
             }
         }
     }
-    bounded(&mut list.rows, &mut cut);
-    list.cut = cut.into_iter().collect();
-    list
+
+    /// Says where the sources of `held` stand: done, with `problem` if the
+    /// search of it failed.
+    fn report(&mut self, held: &Repository, problem: Option<&SourceProblem>) {
+        self.unfinished.remove(&held.id());
+        let sources = held.projects.iter().map(|&project| SourceFreshness {
+            source: source_of(held, project),
+            fetched_at: None,
+            refreshing: false,
+            failure: problem.cloned(),
+            failure_since: None,
+        });
+        self.list.sources.extend(sources);
+    }
+
+    /// The answer: what of `asked` isn't done failed, and each repository
+    /// names whose hits it has, or who was last seen on a host never checked.
+    fn finish(mut self, asked: &[Repository]) -> ForgeIssueList {
+        for held in asked {
+            if self.unfinished.contains(&held.id()) {
+                self.report(held, Some(&call::failed(held.repo.forge)));
+            }
+        }
+        for (listed, held) in self.list.repositories.iter_mut().zip(asked) {
+            let host = &held.repo.host;
+            listed.viewer = match self.logins.get(host) {
+                Some(login) => login.clone(),
+                None => super::known_viewer(self.shared, host),
+            };
+        }
+        bounded(&mut self.list.rows, &mut self.cut);
+        self.list.cut = self.cut.into_iter().collect();
+        self.list
+    }
 }
 
 /// The user's words as GitHub's search takes them: each one quoted, so none

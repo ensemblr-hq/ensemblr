@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::Instant;
 
 use super::call::{self, Ask, Viewer};
 use super::index::{self, Index, Mark, Repository};
@@ -254,10 +255,10 @@ pub(super) async fn named(shared: &Arc<Shared>, found: impl Fn(&Index) -> bool) 
 }
 
 /// [`named`] for everything, waiting no longer than
-/// `Config::forge_issues_wait`.
-pub(super) async fn settled(shared: &Arc<Shared>) -> (Index, Snapshot) {
-    let wait = shared.config.forge_issues_wait;
-    let _bounded = tokio::time::timeout(wait, named(shared, |_| false)).await;
+/// `Config::forge_issues_wait`, nor past `deadline`.
+pub(super) async fn settled(shared: &Arc<Shared>, deadline: Instant) -> (Index, Snapshot) {
+    let until = deadline.min(Instant::now() + shared.config.forge_issues_wait);
+    let _bounded = tokio::time::timeout_at(until, named(shared, |_| false)).await;
     let snapshot = lock(&shared.integrations.forge_issues.work.plan).snapshot();
     (trusted(shared).0, snapshot)
 }
