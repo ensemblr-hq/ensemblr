@@ -800,3 +800,37 @@ async fn a_read_of_an_unmatched_page_doesnt_wait_out_an_unrelated_naming() {
     assert_eq!(read, ForgeIssueRefusal::UnknownRepository);
     daemon.shutdown().await;
 }
+
+/// Mona's list is being read when a read of one issue finds `gh` switched to
+/// hubot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_switch_a_detail_read_finds_reads_the_list_again_as_the_new_user() {
+    let fixture = Fixture::new();
+    let monas_rows = [row("octocat/demo", 1, "Mona's", &["mona"], 3)];
+    listed(&fixture, "octocat/demo", &monas_rows);
+    let (daemon, client) = daemon(&fixture).await;
+    client.add_project(fixture.root.clone()).await.unwrap();
+    let gate = Gate::new(fixture.gh.join("issues-octocat-demo.hold"));
+    let other = client.clone();
+    let monas = tokio::spawn(async move { listed_by(&other, false).await });
+    let waiting = gate.reached().await;
+
+    fs::write(fixture.gh.join("login"), "hubot\n").unwrap();
+    let hubots_rows = [row("octocat/demo", 2, "Hubot's", &["hubot"], 3)];
+    listed(&fixture, "octocat/demo", &hubots_rows);
+    let mut detail = github_issue(1, "Text", &[], 3);
+    detail["data"]["viewer"]["login"] = json!("hubot");
+    graphql(&fixture, "octocat_demo_1", &detail);
+    client.forge_issue(&page(1)).await.unwrap();
+    drop(waiting);
+
+    let list = tokio::time::timeout(PATIENCE, monas)
+        .await
+        .unwrap()
+        .unwrap();
+    let hubots = [("github.com/octocat/demo", 2)];
+    assert!(shows(&list, &hubots), "{:?}", numbers(&list));
+    assert_eq!(viewers(&list), [Some("hubot")]);
+    assert_eq!(list_reads(&fixture, "demo"), 2);
+    daemon.shutdown().await;
+}

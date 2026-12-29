@@ -47,8 +47,6 @@ struct Plan {
     round: u64,
     /// The last round a Refresh began.
     forced: u64,
-    /// The last round that reads lists.
-    listed: u64,
     /// Whether a list request's round is under way, so another request joins
     /// it. A naming a detail waits for is under way without one.
     open: bool,
@@ -189,7 +187,6 @@ pub(super) async fn list(shared: &Arc<Shared>, force: bool, seen: Option<u64>) -
                 plan.forced = plan.round;
             }
         }
-        plan.listed = plan.round;
         let moved = plan.see(marks);
         let due = plan.due(shared);
         plan.open = plan.pending();
@@ -277,10 +274,24 @@ fn trusted(shared: &Shared) -> (Index, bool) {
 
 /// Takes in what a sign-in check of `host` said, at once: the lists of a user
 /// who is signed out or switched are cleared, and a check that failed in
-/// passing keeps them.
-pub(super) fn checked(shared: &Shared, host: &str, viewer: &Result<Viewer, SourceProblem>) {
-    let mut plan = lock(&shared.integrations.forge_issues.work.plan);
-    plan.checked(shared, host, viewer);
+/// passing keeps them. A switch found while a list request's round is under
+/// way reads that host's lists again as the new user.
+pub(super) fn checked(shared: &Arc<Shared>, host: &str, viewer: &Result<Viewer, SourceProblem>) {
+    let state = &shared.integrations.forge_issues;
+    let due = {
+        let mut plan = lock(&state.work.plan);
+        let switched = plan.checked(shared, host, viewer);
+        if !(switched && plan.open) {
+            return;
+        }
+        let due = plan.due(shared);
+        plan.open = plan.pending();
+        if !due.is_empty() {
+            state.lists.publish();
+        }
+        due
+    };
+    start(shared, due);
 }
 
 /// Starts each job of `due` as a task of the daemon.
@@ -313,7 +324,9 @@ async fn run(flying: Flying, job: Job) {
                 waited: false,
             };
             let viewer = call::viewer(ask, forge, &host).await;
-            flying.land(|plan| plan.checked(&shared, &host, &viewer));
+            flying.land(|plan| {
+                plan.checked(&shared, &host, &viewer);
+            });
         }
         (Job::Read(repository, viewer), _) => {
             let lists = &shared.integrations.forge_issues.lists;
@@ -455,13 +468,10 @@ impl Plan {
         due
     }
 
-    /// Everything that is due: the namings, and in a round that reads lists the
-    /// sign-in checks and then the lists of the hosts that answered.
+    /// Everything that is due: the namings, the sign-in checks and then the
+    /// lists of the hosts that answered.
     fn due(&mut self, shared: &Shared) -> Vec<Due> {
         let mut due = self.names_due(false);
-        if self.listed != self.round {
-            return due;
-        }
         let index = self.index(false);
         let lists = &shared.integrations.forge_issues.lists;
         lists.keep(&index);
@@ -550,7 +560,18 @@ impl Plan {
     }
 
     /// [`checked`], under the plan's lock.
-    fn checked(&mut self, shared: &Shared, host: &str, viewer: &Result<Viewer, SourceProblem>) {
+    ///
+    /// # Returns
+    ///
+    /// Whether a list was last read, or is being read, as someone else than
+    /// who is signed in now. Such a read no longer counts: its piece is as one
+    /// that never ran.
+    fn checked(
+        &mut self,
+        shared: &Shared,
+        host: &str,
+        viewer: &Result<Viewer, SourceProblem>,
+    ) -> bool {
         super::noted(shared, host, viewer);
         let login = viewer
             .as_ref()
@@ -559,17 +580,26 @@ impl Plan {
         let index = self.index(false);
         let lists = &shared.integrations.forge_issues.lists;
         let signed_out = login.as_ref().is_err_and(list::signs_out);
+        let mut switched = false;
         for repository in index.repositories() {
             if repository.repo.host != host {
                 continue;
             }
             let id = repository.id();
             lists.checked(&id, &login);
-            if signed_out && let Some(read) = self.lists.get_mut(&id) {
+            let Some(read) = self.lists.get_mut(&id) else {
+                continue;
+            };
+            if login.as_ref().is_ok_and(|login| read.viewer != *login) {
+                read.piece = Piece::default();
+                switched = true;
+            }
+            if signed_out {
                 read.piece.ticket = None;
             }
         }
         self.hosts.entry(host.to_owned()).or_default().login = Some(login);
+        switched
     }
 
     /// The repositories with a name, or with `trusted` those named under what
